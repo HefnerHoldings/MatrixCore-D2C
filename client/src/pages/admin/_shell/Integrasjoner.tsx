@@ -22,6 +22,7 @@ import {
   type InstalledConnector,
   type IntegrasjonerTab,
 } from "./integrasjoner/types";
+import { useTranslation } from "react-i18next";
 import { ConnectorsTab, TabButton } from "./integrasjoner/ConnectorsTab";
 import { WebhookInboxPanel } from "./integrasjoner/WebhookInboxPanel";
 import { MappingHealthAlertsPanel } from "./integrasjoner/MappingHealthAlertsPanel";
@@ -34,6 +35,7 @@ export type { InstalledConnector, RecurringAlertItem } from "./integrasjoner/typ
 const accent = ACCENTS.cyan;
 
 export function Integrasjoner() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
   const [tab, setTab] = useState<IntegrasjonerTab>("connectors");
@@ -126,8 +128,8 @@ export function Integrasjoner() {
       brand="MatrixCore"
       productName="MATRIXCORE"
       pageCrumbs={["Koblinger", "Integrasjoner"]}
-      pageTitle="Integrasjoner"
-      pageSubtitle="Connectors, secrets, webhook-mappinger og innboks"
+      pageTitle={t("integrations.page.title")}
+      pageSubtitle={t("integrations.page.subtitle")}
       nav={useKoblingerNav("integrasjoner")}
       accent={accent}
     >

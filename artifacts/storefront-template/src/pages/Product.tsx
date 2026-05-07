@@ -848,9 +848,39 @@ function PurchaseTypeAndAddToCart({
   const [purchaseType, setPurchaseType] = useState<"one_time" | "subscription">(
     "one_time",
   );
+  // Task #1623 — Fornyelses-intervall (uker). Default 4 — det er den
+  // mest brukte kadensen for Royal Tan-abonnementer i dag og matcher
+  // hva tidligere flyt sendte serveren implisitt. Velgeren vises kun
+  // når kunden har valgt "Abonnement"; engangs-ordre lagrer ingen
+  // intervall i kurv-linjen.
+  const [intervalWeeks, setIntervalWeeks] = useState<4 | 6 | 8>(4);
   const [, setLocation] = useLocation();
   const { track } = useTracking();
+  const { formatPrice } = useI18n();
   const isSubscription = subscriptionsEnabled && purchaseType === "subscription";
+
+  // Task #1622 — Vis "Abonner og spar X%" + ny pris rett i radioen.
+  // `subscription.discountPercent` kommer fra storefront-kontrakten;
+  // server returnerer `null` når det ikke finnes noen rabatt og vi
+  // faller da tilbake til ren "Abonnement"-tekst (gammel oppførsel).
+  const discountPercent =
+    product.subscription?.discountPercent != null &&
+    product.subscription.discountPercent > 0
+      ? product.subscription.discountPercent
+      : null;
+  const cadenceLabel = product.subscription?.cadenceLabel ?? null;
+  const subscriptionPriceMinor =
+    discountPercent != null
+      ? Math.round(product.priceMinor * (1 - discountPercent / 100))
+      : null;
+  const subscriptionLabel =
+    discountPercent != null
+      ? `Abonner og spar ${discountPercent}%`
+      : "Abonnement";
+  const subscriptionSubLabel =
+    discountPercent != null && subscriptionPriceMinor != null
+      ? `${formatPrice(subscriptionPriceMinor, product.currency)}${cadenceLabel ? ` · ${cadenceLabel}` : ""}`
+      : cadenceLabel;
 
   function onAdd() {
     addProductToCart({
@@ -858,6 +888,7 @@ function PurchaseTypeAndAddToCart({
       name: product.name,
       unitPriceMinor: product.priceMinor,
       isSubscription,
+      subscriptionIntervalWeeks: isSubscription ? intervalWeeks : undefined,
     });
     void track({
       eventName: "add_to_cart",
@@ -870,6 +901,9 @@ function PurchaseTypeAndAddToCart({
         qty: 1,
         source: "product_page",
         purchaseType: isSubscription ? "subscription" : "one_time",
+        ...(isSubscription
+          ? { subscriptionIntervalWeeks: intervalWeeks }
+          : {}),
       },
     });
     setLocation("/kasse");
@@ -900,10 +934,66 @@ function PurchaseTypeAndAddToCart({
           />
           <PurchaseTypeOption
             value="subscription"
-            label="Abonnement"
+            label={subscriptionLabel}
+            subLabel={subscriptionSubLabel}
+            badge={
+              discountPercent != null ? `-${discountPercent}%` : null
+            }
             checked={purchaseType === "subscription"}
             onSelect={() => setPurchaseType("subscription")}
           />
+        </div>
+      )}
+      {isSubscription && (
+        <div
+          data-testid="subscription-interval-block"
+          style={{ display: "flex", flexDirection: "column", gap: 6 }}
+        >
+          <span
+            id="label-subscription-interval"
+            data-testid="label-subscription-interval"
+            style={{ fontSize: 13, color: "#475569", fontWeight: 600 }}
+          >
+            Fornyes hver
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby="label-subscription-interval"
+            data-testid="radiogroup-subscription-interval"
+            style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+          >
+            {([4, 6, 8] as const).map((weeks) => {
+              const checked = intervalWeeks === weeks;
+              return (
+                <label
+                  key={weeks}
+                  data-testid={`option-subscription-interval-${weeks}`}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "8px 12px",
+                    border: checked
+                      ? "2px solid #0f172a"
+                      : "1px solid #cbd5e1",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    background: checked ? "#f1f5f9" : "white",
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="subscription-interval"
+                    value={weeks}
+                    checked={checked}
+                    onChange={() => setIntervalWeeks(weeks)}
+                    data-testid={`radio-subscription-interval-${weeks}`}
+                  />
+                  <span>{weeks}. uke</span>
+                </label>
+              );
+            })}
+          </div>
         </div>
       )}
       <button
@@ -1198,11 +1288,18 @@ export function Spin360({
 function PurchaseTypeOption({
   value,
   label,
+  subLabel,
+  badge,
   checked,
   onSelect,
 }: {
   value: "one_time" | "subscription";
   label: string;
+  // Task #1622 — valgfri under-tekst (typisk ny pris + cadence) og
+  // valgfri prosent-badge for sparingen. Begge er null/undefined for
+  // engangs-valget og når server ikke har konfigurert noen rabatt.
+  subLabel?: string | null;
+  badge?: string | null;
   checked: boolean;
   onSelect: () => void;
 }) {
@@ -1228,7 +1325,35 @@ function PurchaseTypeOption({
         onChange={onSelect}
         data-testid={`radio-purchase-${value}`}
       />
-      <span>{label}</span>
+      <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span data-testid={`text-purchase-${value}-label`}>{label}</span>
+          {badge ? (
+            <span
+              data-testid={`badge-purchase-${value}-discount`}
+              style={{
+                background: "#0f172a",
+                color: "white",
+                fontSize: 11,
+                fontWeight: 600,
+                padding: "2px 6px",
+                borderRadius: 999,
+                lineHeight: 1.2,
+              }}
+            >
+              {badge}
+            </span>
+          ) : null}
+        </span>
+        {subLabel ? (
+          <span
+            data-testid={`text-purchase-${value}-sublabel`}
+            style={{ fontSize: 12, color: "#475569" }}
+          >
+            {subLabel}
+          </span>
+        ) : null}
+      </span>
     </label>
   );
 }

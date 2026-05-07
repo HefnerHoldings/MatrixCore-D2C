@@ -5,6 +5,7 @@ import { AiPolicyDetaljDrawerOverlay, AiPolicyRecord } from "./AiPolicyDetaljDra
 import { useOverlayParam } from "./useOverlayParam";
 import { ErrorBanner, LoadingPanel, MockDataDisclaimer, describeError, AdminEmptyState } from "./_states";
 import { useAiProviderStatus, useAutopilotDashboard } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
@@ -18,6 +19,7 @@ const providerLabel = (p: string): string => {
 };
 
 export default function AiPolicies() {
+  const { t } = useTranslation();
   const provider = useAiProviderStatus();
   const autopilot = useAutopilotDashboard();
 
@@ -116,8 +118,8 @@ export default function AiPolicies() {
         brand="Royal Tan"
         productName="MATRIXCORE"
         pageCrumbs={["MatrixCore", "Innstillinger", "AI-policies"]}
-        pageTitle="AI-policies"
-        pageSubtitle="Hvilke modeller, hvilke begrensninger, status på leverandører"
+        pageTitle={t("aiPolicies.page.title")}
+        pageSubtitle={t("aiPolicies.page.subtitle")}
         nav={matrixcoreNav("ai-pol")}
         accent={accent}
         headerActions={

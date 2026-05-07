@@ -12,6 +12,7 @@ import {
   useAdminAccessLog,
   type AdminAccessEvent,
 } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
@@ -40,6 +41,7 @@ function severityFor(ev: AdminAccessEvent): "info" | "warn" | "crit" {
 const sevLabel = { info: "Info", warn: "Advarsel", crit: "Kritisk" } as const;
 
 export default function TilgangsLogg() {
+  const { t } = useTranslation();
   const access = useAdminAccessLog(200);
   const [outcomeFilter, setOutcomeFilter] = useState<"all" | "denied" | "allowed">("all");
   const [reasonFilter, setReasonFilter] = useState<string>("all");
@@ -79,8 +81,8 @@ export default function TilgangsLogg() {
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Sikkerhet", "Tilgangs-logg"]}
-      pageTitle="Tilgangs-logg"
-      pageSubtitle="Avviste tilgangsforsøk og sensitive operasjoner — siste 200 hendelser"
+      pageTitle={t("security.accessLog.title")}
+      pageSubtitle={t("security.accessLog.subtitle")}
       nav={matrixcoreNav("tilgang-logg")}
       accent={accent}
     >

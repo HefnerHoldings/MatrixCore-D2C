@@ -106,6 +106,50 @@ function pctTone(pct: number): "ok" | "warn" | "crit" {
   return "ok";
 }
 
+function DiffArrow({
+  from,
+  to,
+  kind,
+  suffix,
+  testId,
+}: {
+  from: number;
+  to: number;
+  kind: "price" | "quota";
+  suffix?: string;
+  testId?: string;
+}) {
+  if (from === to) return null;
+  // For kvoter brukes negative tall som «ubegrenset» (∞). Normaliser før
+  // sammenligning slik at ∞ alltid er høyere enn alle endelige verdier.
+  const norm = (v: number) =>
+    kind === "quota" && v < 0 ? Number.POSITIVE_INFINITY : v;
+  const nFrom = norm(from);
+  const nTo = norm(to);
+  if (nFrom === nTo) return null;
+  const up = nTo > nFrom;
+  // For kvoter: høyere = bedre (grønn), lavere = dårligere (rød).
+  // For priser: høyere = dyrere (rød), lavere = billigere (grønn).
+  const isPositive = kind === "quota" ? up : !up;
+  const color = isPositive ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10" : "text-rose-400 border-rose-500/40 bg-rose-500/10";
+  const arrow = up ? "↑" : "↓";
+  const fmtVal = (v: number) => {
+    if (kind === "price") return `${fmtNok(v)} kr`;
+    if (v < 0) return "∞";
+    return `${fmtNum(v)}${suffix ?? ""}`;
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-mono ${color}`}
+      title={`Snapshot: ${fmtVal(from)} → Dagens: ${fmtVal(to)}`}
+      data-testid={testId}
+    >
+      <span aria-hidden>{arrow}</span>
+      <span>{fmtVal(to)}</span>
+    </span>
+  );
+}
+
 function PctBar({ pct }: { pct: number }) {
   const tone = pctTone(pct);
   const color = tone === "crit" ? "#ef4444" : tone === "warn" ? "#f59e0b" : "#22c55e";
@@ -564,6 +608,10 @@ export default function PlattformFakturering() {
                       const front = overviewQuery.data?.fronts.find((f) => f.frontId === inv.frontId);
                       const snap = inv.planSnapshot;
                       const expanded = expandedInvoiceId === inv.id;
+                      const currentPlan = snap
+                        ? (plansQuery.data?.plans ?? []).find((p) => p.code === snap.planCode)
+                        : undefined;
+                      const planMissing = !!snap && !currentPlan;
                       return (
                         <React.Fragment key={inv.id}>
                         <tr className="border-b border-white/[0.04] hover:bg-white/[0.02]" data-testid={`row-invoice-${inv.id}`}>
@@ -625,6 +673,20 @@ export default function PlattformFakturering() {
                                 </div>
                               )}
                               {snap && (
+                                <>
+                                  {planMissing && (
+                                    <div
+                                      className="mb-3 px-3 py-2 rounded bg-zinc-500/10 text-zinc-300 border border-zinc-500/30 text-[11px]"
+                                      data-testid={`text-current-plan-missing-${inv.id}`}
+                                    >
+                                      Dagens plan med kode <span className="font-mono">{snap.planCode}</span> finnes ikke lenger — kan ikke vise differanse mot gjeldende plan.
+                                    </div>
+                                  )}
+                                  {currentPlan && (
+                                    <div className="mb-3 text-[10px] text-zinc-500" data-testid={`text-diff-legend-${inv.id}`}>
+                                      Sammenligning mot dagens plan «{currentPlan.name}». Endringer er markert med pil og farge.
+                                    </div>
+                                  )}
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                   <div>
                                     <div className="flex items-baseline justify-between mb-2">
@@ -639,25 +701,52 @@ export default function PlattformFakturering() {
                                           {fmtNok(snap.monthlyPriceOre)} kr
                                         </div>
                                         <div className="text-[10px] text-zinc-500">/måned (grunnpris)</div>
+                                        {currentPlan && currentPlan.monthlyPriceOre !== snap.monthlyPriceOre && (
+                                          <DiffArrow
+                                            from={snap.monthlyPriceOre}
+                                            to={currentPlan.monthlyPriceOre}
+                                            kind="price"
+                                            testId={`diff-monthly-${inv.id}`}
+                                          />
+                                        )}
                                       </div>
                                     </div>
                                     <div className="border-t border-white/[0.05] pt-2 space-y-0.5">
                                       <div className="text-[10px] font-mono tracking-[0.15em] text-zinc-500 uppercase mb-1">Kvoter</div>
                                       {METRIC_KEYS.map((m) => {
                                         const limit = snap.limits[m] ?? 0;
+                                        const curLimit = currentPlan?.limits[m];
+                                        const changed = currentPlan != null && curLimit !== undefined && curLimit !== limit;
                                         return (
                                           <div key={m} className="flex items-center justify-between text-[10px]">
                                             <span className="text-zinc-500">{METRIC_LABEL[m]}</span>
-                                            <span className="text-zinc-300 font-mono" data-testid={`text-snapshot-limit-${inv.id}-${m}`}>
-                                              {limit < 0 ? "∞" : fmtNum(limit)}
+                                            <span className="text-zinc-300 font-mono flex items-center gap-2" data-testid={`text-snapshot-limit-${inv.id}-${m}`}>
+                                              <span>{limit < 0 ? "∞" : fmtNum(limit)}</span>
+                                              {changed && (
+                                                <DiffArrow
+                                                  from={limit}
+                                                  to={curLimit!}
+                                                  kind="quota"
+                                                  testId={`diff-limit-${inv.id}-${m}`}
+                                                />
+                                              )}
                                             </span>
                                           </div>
                                         );
                                       })}
                                       <div className="flex items-center justify-between text-[10px] pt-1.5 mt-1.5 border-t border-white/[0.05]">
                                         <span className="text-zinc-500">{METRIC_LABEL.api_rate_per_min}</span>
-                                        <span className="text-zinc-300 font-mono" data-testid={`text-snapshot-limit-${inv.id}-api_rate_per_min`}>
-                                          {snap.limits.api_rate_per_min < 0 ? "∞" : `${snap.limits.api_rate_per_min}/min`}
+                                        <span className="text-zinc-300 font-mono flex items-center gap-2" data-testid={`text-snapshot-limit-${inv.id}-api_rate_per_min`}>
+                                          <span>{snap.limits.api_rate_per_min < 0 ? "∞" : `${snap.limits.api_rate_per_min}/min`}</span>
+                                          {currentPlan && currentPlan.limits.api_rate_per_min !== snap.limits.api_rate_per_min && (
+                                            <DiffArrow
+                                              from={snap.limits.api_rate_per_min}
+                                              to={currentPlan.limits.api_rate_per_min}
+                                              kind="quota"
+                                              suffix="/min"
+                                              testId={`diff-limit-${inv.id}-api_rate_per_min`}
+                                            />
+                                          )}
                                         </span>
                                       </div>
                                     </div>
@@ -666,15 +755,26 @@ export default function PlattformFakturering() {
                                     <div className="text-[10px] font-mono tracking-[0.15em] text-zinc-500 uppercase mb-1">Overstigningspriser</div>
                                     <div className="space-y-0.5">
                                       {METRIC_KEYS.map((m) => {
-                                        const rate = snap.overageRates[m as Exclude<Metric, "api_rate_per_min" | "max_fronts">] ?? 0;
+                                        const key = m as Exclude<Metric, "api_rate_per_min" | "max_fronts">;
+                                        const rate = snap.overageRates[key] ?? 0;
+                                        const curRate = currentPlan?.overageRates[key];
+                                        const changed = currentPlan != null && curRate !== undefined && curRate !== rate;
                                         return (
                                           <div key={m} className="flex items-center justify-between text-[10px]">
                                             <span className="text-zinc-500">
                                               {METRIC_LABEL[m]}
                                               {m === "ai_tokens" && <span className="text-zinc-600"> (per 1000)</span>}
                                             </span>
-                                            <span className="text-zinc-300 font-mono" data-testid={`text-snapshot-overage-${inv.id}-${m}`}>
-                                              {rate > 0 ? `${fmtNok(rate)} kr` : "—"}
+                                            <span className="text-zinc-300 font-mono flex items-center gap-2" data-testid={`text-snapshot-overage-${inv.id}-${m}`}>
+                                              <span>{rate > 0 ? `${fmtNok(rate)} kr` : "—"}</span>
+                                              {changed && (
+                                                <DiffArrow
+                                                  from={rate}
+                                                  to={curRate!}
+                                                  kind="price"
+                                                  testId={`diff-overage-${inv.id}-${m}`}
+                                                />
+                                              )}
                                             </span>
                                           </div>
                                         );
@@ -682,6 +782,7 @@ export default function PlattformFakturering() {
                                     </div>
                                   </div>
                                 </div>
+                                </>
                               )}
                             </td>
                           </tr>

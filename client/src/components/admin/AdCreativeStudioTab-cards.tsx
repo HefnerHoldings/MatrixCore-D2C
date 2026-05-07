@@ -1,6 +1,7 @@
 import {
   Eye, EyeOff, Star, Play, PauseCircle, Plus,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { VariantData } from "./AdCreativeStudioTab-types";
 import { VGNativePreview, AddVariantInline } from "./AdCreativeStudioTab-helpers";
 
@@ -19,6 +20,7 @@ export function CampaignExpandedContent({
   campaignId, variants, updatingVariant, previewVariantId,
   setPreviewVariantId, updateVariantStatus, isAddingVariant, setAddingVariantCampaignId,
 }: CampaignExpandedContentProps) {
+  const { t } = useTranslation();
   return (
     <>
       {variants.length > 0 && (
@@ -150,7 +152,7 @@ export function CampaignExpandedContent({
             />
           ) : (
             <div className="px-4 py-3 flex items-center justify-between">
-              <p className="text-[10px] text-stone-400">Ingen varianter ennå</p>
+              <p className="text-[10px] text-stone-400">{t("adCreative.cards.noVariants", "Ingen varianter ennå")}</p>
               <button
                 onClick={() => setAddingVariantCampaignId(campaignId)}
                 className="flex items-center gap-1 text-[10px] text-[#D4AF37] hover:text-[#C4A030] transition-colors"

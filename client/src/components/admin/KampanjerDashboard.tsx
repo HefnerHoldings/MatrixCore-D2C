@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
@@ -187,6 +188,7 @@ interface VgPerformance {
 }
 
 export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
   const [showQuickLaunch, setShowQuickLaunch] = useState(false);
@@ -342,9 +344,9 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
       <div className="mb-5">
         <div className="flex items-center gap-2.5 mb-1">
           <Megaphone size={20} className="text-[#D4AF37]" />
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Kampanjer</h2>
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">{t("kampanjeHub.dashboard.title", "Kampanjer")}</h2>
         </div>
-        <p className="text-xs text-stone-500 mb-4">Annonsekampanjer, målgrupper, A/B-tester og markedsinnsikt samlet i ett dashboard.</p>
+        <p className="text-xs text-stone-500 mb-4">{t("kampanjeHub.dashboard.subtitle", "Annonsekampanjer, målgrupper, A/B-tester og markedsinnsikt samlet i ett dashboard.")}</p>
         <div className="flex items-center gap-1 flex-wrap">
           <button
             onClick={() => window.open('/api/admin/export/report-pdf?type=campaigns&period=30', '_blank')}

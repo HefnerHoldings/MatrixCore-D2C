@@ -12,6 +12,7 @@ import {
   FileText,
   Users,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/admin-utils";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { type PeriodSelection } from "@/components/admin/shared/PeriodSelector";
@@ -47,6 +48,7 @@ function MiniSparkline({ data, color = "#D4AF37" }: { data: number[]; color?: st
 }
 
 export function SalesKPISection({ period }: { period: PeriodSelection }) {
+  const { t } = useTranslation();
   const { data: dashboard } = useQuery<SalesDashboardData>({
     queryKey: ["sales-dashboard", period.from.toISOString(), period.to.toISOString(), period.compareFrom.toISOString(), period.compareTo.toISOString()],
     queryFn: async () => {
@@ -64,72 +66,72 @@ export function SalesKPISection({ period }: { period: PeriodSelection }) {
 
   return (
     <DashboardSection
-      title="Salgs-KPIer"
+      title={t("orders.salesKpis.title")}
       icon={<TrendingUp size={18} />}
       testId="section-sales-kpis"
-      description="Nøkkeltall for valgt periode med sammenligning"
+      description={t("orders.salesKpis.description")}
     >
       <KPIGrid cols={3}>
         <KPICard
           icon={<ShoppingCart size={16} />}
-          label="Salg"
+          label={t("orders.salesKpis.sales")}
           value={cur?.totalSales?.toLocaleString("nb-NO") || "0"}
-          subValue={cur?.cancelledOrders ? `${cur.cancelledOrders} kansellert` : undefined}
+          subValue={cur?.cancelledOrders ? t("orders.salesKpis.cancelledSuffix", { count: cur.cancelledOrders }) : undefined}
           current={cur?.totalSales}
           previous={prev?.totalSales}
-          tooltip="Antall aktive ordrer (ekskl. kansellerte) i perioden"
+          tooltip={t("orders.salesKpis.salesTooltip")}
           sparkline={<MiniSparkline data={dailyOrders} />}
           testId="kpi-total-sales"
           delay={0}
         />
         <KPICard
           icon={<DollarSign size={16} />}
-          label="Brutto omsetning"
+          label={t("orders.salesKpis.grossRevenue")}
           value={formatKrCompact(cur?.grossRevenue || 0)}
           current={cur?.grossRevenue}
           previous={prev?.grossRevenue}
-          tooltip="Total omsetning inkludert frakt fra aktive ordrer"
+          tooltip={t("orders.salesKpis.grossRevenueTooltip")}
           sparkline={<MiniSparkline data={dailyRevenue} />}
           testId="kpi-gross-revenue"
           delay={0.05}
         />
         <KPICard
           icon={<Package size={16} />}
-          label="Produktinntekt"
+          label={t("orders.salesKpis.productRevenue")}
           value={formatKrCompact(cur?.productRevenue || 0)}
           current={cur?.productRevenue}
           previous={prev?.productRevenue}
-          tooltip="Omsetning fra produkter (brutto minus frakt)"
+          tooltip={t("orders.salesKpis.productRevenueTooltip")}
           testId="kpi-product-revenue"
           delay={0.1}
         />
         <KPICard
           icon={<Truck size={16} />}
-          label="Fraktinntekt"
+          label={t("orders.salesKpis.shippingRevenue")}
           value={formatKrCompact(cur?.shippingRevenue || 0)}
           current={cur?.shippingRevenue}
           previous={prev?.shippingRevenue}
-          tooltip="49 kr frakt per aktiv ordre"
+          tooltip={t("orders.salesKpis.shippingRevenueTooltip")}
           testId="kpi-shipping-revenue"
           delay={0.15}
         />
         <KPICard
           icon={<BarChart3 size={16} />}
-          label="Snitt ordreverdi"
+          label={t("orders.salesKpis.avgOrderValue")}
           value={formatKrCompact(cur?.avgOrderValue || 0)}
           current={cur?.avgOrderValue}
           previous={prev?.avgOrderValue}
-          tooltip="Gjennomsnittlig ordreverdi for aktive ordrer"
+          tooltip={t("orders.salesKpis.avgOrderValueTooltip")}
           testId="kpi-avg-order-value"
           delay={0.2}
         />
         <KPICard
           icon={<TrendingUp size={16} />}
-          label="Salg/dag"
+          label={t("orders.salesKpis.ordersPerDay")}
           value={cur?.ordersPerDay?.toFixed(1) || "0"}
           current={cur?.ordersPerDay}
           previous={prev?.ordersPerDay}
-          tooltip="Gjennomsnittlig antall salg per dag i perioden"
+          tooltip={t("orders.salesKpis.ordersPerDayTooltip")}
           testId="kpi-orders-per-day"
           delay={0.25}
         />
@@ -161,6 +163,7 @@ function HorizontalBar({ label, value, max, total }: { label: string; value: num
 }
 
 export function UserPatternsSection({ period }: { period: PeriodSelection }) {
+  const { t } = useTranslation();
   const { data: dashboard } = useQuery<SalesDashboardData>({
     queryKey: ["sales-dashboard", period.from.toISOString(), period.to.toISOString(), period.compareFrom.toISOString(), period.compareTo.toISOString()],
     queryFn: async () => {
@@ -198,15 +201,16 @@ export function UserPatternsSection({ period }: { period: PeriodSelection }) {
   const timeTotal = useMemo(() => timeDistSorted.reduce((s, d) => s + d.count, 0), [timeDistSorted]);
 
   const formatTimeBucket = (bucket: string) => {
-    const labels: Record<string, string> = {
-      "<1min": "< 1 min",
-      "1-5min": "1–5 min",
-      "5-15min": "5–15 min",
-      "15-30min": "15–30 min",
-      "30-60min": "30–60 min",
-      "60min+": "60+ min",
+    const keys: Record<string, string> = {
+      "<1min": "lt1",
+      "1-5min": "1to5",
+      "5-15min": "5to15",
+      "15-30min": "15to30",
+      "30-60min": "30to60",
+      "60min+": "60plus",
     };
-    return labels[bucket] || bucket;
+    const k = keys[bucket];
+    return k ? t(`orders.userPatterns.timeBuckets.${k}`) : bucket;
   };
 
   const formatAvgTime = (seconds: number) => {
@@ -220,46 +224,46 @@ export function UserPatternsSection({ period }: { period: PeriodSelection }) {
   if (!patterns) {
     return (
       <DashboardSection
-        title="Brukermønstre"
+        title={t("orders.userPatterns.title")}
         icon={<Users size={18} />}
         testId="section-user-patterns"
-        description="Sider, tid og atferd før kjøp"
+        description={t("orders.userPatterns.description")}
       >
-        <p className="text-stone-400 text-sm text-center py-6" data-testid="text-patterns-empty">Ingen data tilgjengelig</p>
+        <p className="text-stone-400 text-sm text-center py-6" data-testid="text-patterns-empty">{t("orders.userPatterns.noData")}</p>
       </DashboardSection>
     );
   }
 
   return (
     <DashboardSection
-      title="Brukermønstre"
+      title={t("orders.userPatterns.title")}
       icon={<Users size={18} />}
       testId="section-user-patterns"
-      description="Sider, tid og atferd før kjøp"
+      description={t("orders.userPatterns.description")}
     >
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div data-testid="panel-pages-before-purchase">
           <div className="flex items-center gap-2 mb-3">
             <FileText size={14} className="text-[#D4AF37]" />
-            <h4 className="text-[12px] font-semibold text-stone-800">Sider før kjøp</h4>
+            <h4 className="text-[12px] font-semibold text-stone-800">{t("orders.userPatterns.pagesBeforePurchase")}</h4>
           </div>
           <div className="bg-stone-50 border border-stone-100 px-3 py-2 mb-3 flex items-center justify-between">
-            <span className="text-[11px] text-stone-500">Gjennomsnitt</span>
-            <span className="text-sm font-bold text-stone-900" data-testid="text-avg-pages">{patterns.avgPagesBeforePurchase} sider</span>
+            <span className="text-[11px] text-stone-500">{t("orders.userPatterns.average")}</span>
+            <span className="text-sm font-bold text-stone-900" data-testid="text-avg-pages">{t("orders.userPatterns.pagesUnit", { count: patterns.avgPagesBeforePurchase })}</span>
           </div>
           <div className="space-y-1.5">
             {pageDistSorted.length > 0 ? (
               pageDistSorted.map((d) => (
                 <HorizontalBar
                   key={d.pages}
-                  label={d.pages === "10+" ? "10+" : `${d.pages} s.`}
+                  label={d.pages === "10+" ? t("orders.userPatterns.tenPlus") : t("orders.userPatterns.pagesShortUnit", { count: d.pages })}
                   value={d.count}
                   max={pageMax}
                   total={pageTotal}
                 />
               ))
             ) : (
-              <p className="text-[11px] text-stone-400 text-center py-2">Ingen data</p>
+              <p className="text-[11px] text-stone-400 text-center py-2">{t("orders.userPatterns.noDataShort")}</p>
             )}
           </div>
         </div>
@@ -267,10 +271,10 @@ export function UserPatternsSection({ period }: { period: PeriodSelection }) {
         <div data-testid="panel-time-to-convert">
           <div className="flex items-center gap-2 mb-3">
             <Timer size={14} className="text-[#D4AF37]" />
-            <h4 className="text-[12px] font-semibold text-stone-800">Tid til konvertering</h4>
+            <h4 className="text-[12px] font-semibold text-stone-800">{t("orders.userPatterns.timeToConvert")}</h4>
           </div>
           <div className="bg-stone-50 border border-stone-100 px-3 py-2 mb-3 flex items-center justify-between">
-            <span className="text-[11px] text-stone-500">Gjennomsnitt</span>
+            <span className="text-[11px] text-stone-500">{t("orders.userPatterns.average")}</span>
             <span className="text-sm font-bold text-stone-900" data-testid="text-avg-time">{formatAvgTime(patterns.avgTimeToConvert)}</span>
           </div>
           <div className="space-y-1.5">
@@ -285,7 +289,7 @@ export function UserPatternsSection({ period }: { period: PeriodSelection }) {
                 />
               ))
             ) : (
-              <p className="text-[11px] text-stone-400 text-center py-2">Ingen data</p>
+              <p className="text-[11px] text-stone-400 text-center py-2">{t("orders.userPatterns.noDataShort")}</p>
             )}
           </div>
         </div>
@@ -293,10 +297,10 @@ export function UserPatternsSection({ period }: { period: PeriodSelection }) {
         <div data-testid="panel-persuasion-pages">
           <div className="flex items-center gap-2 mb-3">
             <Target size={14} className="text-[#D4AF37]" />
-            <h4 className="text-[12px] font-semibold text-stone-800">Overtakelsessider</h4>
-            <InfoTooltip text="Topp 5 sider besøkt rett før checkout — sidene som overbeviser kunden" />
+            <h4 className="text-[12px] font-semibold text-stone-800">{t("orders.userPatterns.persuasionPages")}</h4>
+            <InfoTooltip text={t("orders.userPatterns.persuasionTooltip")} />
           </div>
-          <p className="text-[10px] text-stone-400 mb-3">Siste side før /bestill</p>
+          <p className="text-[10px] text-stone-400 mb-3">{t("orders.userPatterns.persuasionSubtitle")}</p>
           {patterns.persuasionPages && patterns.persuasionPages.length > 0 ? (
             <div className="space-y-2">
               {patterns.persuasionPages.map((p, idx) => (
@@ -308,12 +312,12 @@ export function UserPatternsSection({ period }: { period: PeriodSelection }) {
                   <span className="text-[10px] font-bold text-[#D4AF37] w-4 text-center">{idx + 1}</span>
                   <span className="text-xs text-stone-700 flex-1 truncate" title={p.page}>{p.page}</span>
                   <span className="text-xs font-semibold text-stone-800">{p.count}</span>
-                  <span className="text-[10px] text-stone-400">kjøp</span>
+                  <span className="text-[10px] text-stone-400">{t("orders.userPatterns.purchases")}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[11px] text-stone-400 text-center py-2">Ingen data</p>
+            <p className="text-[11px] text-stone-400 text-center py-2">{t("orders.userPatterns.noDataShort")}</p>
           )}
         </div>
       </div>

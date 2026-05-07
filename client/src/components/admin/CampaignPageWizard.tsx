@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,7 @@ interface WizardState {
 }
 
 function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const { data: pages = [], isLoading } = useQuery<CampaignPage[]>({
     queryKey: ["campaign-pages"],
@@ -56,7 +58,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["campaign-pages"] });
-      toast({ title: "Kampanjeside slettet" });
+      toast({ title: t("pages.campaignWizard.toast.deleted", "Kampanjeside slettet") });
     },
   });
 
@@ -72,7 +74,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["campaign-pages"] });
-      toast({ title: "Status oppdatert" });
+      toast({ title: t("pages.campaignWizard.toast.statusUpdated", "Status oppdatert") });
     },
   });
 
@@ -88,7 +90,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["campaign-pages"] });
-      toast({ title: "A/B-variant opprettet" });
+      toast({ title: t("pages.campaignWizard.toast.abCreated", "A/B-variant opprettet") });
     },
   });
 
@@ -100,16 +102,16 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
   };
 
   const statusLabels: Record<string, string> = {
-    draft: "Utkast",
-    review: "Til gjennomgang",
-    published: "Publisert",
-    archived: "Arkivert",
+    draft: t("pages.campaignWizard.status.draft", "Utkast"),
+    review: t("pages.campaignWizard.status.review", "Til gjennomgang"),
+    published: t("pages.campaignWizard.status.published", "Publisert"),
+    archived: t("pages.campaignWizard.status.archived", "Arkivert"),
   };
 
   const typeLabels: Record<string, string> = {
-    conversion_lp: "Conversion LP",
-    native_advertorial: "Native Advertorial",
-    editorial_review: "Editorial Review",
+    conversion_lp: t("pages.campaignWizard.pageTypes.conversionLp.label", "Conversion LP"),
+    native_advertorial: t("pages.campaignWizard.pageTypes.nativeAdvertorial.label", "Native Advertorial"),
+    editorial_review: t("pages.campaignWizard.pageTypes.editorialReview.label", "Editorial Review"),
   };
 
   if (isLoading) {
@@ -124,20 +126,20 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
     <div data-testid="panel-campaign-pages-list">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-lg font-bold text-stone-800" data-testid="heading-campaign-pages">Kampanjesider</h2>
-          <p className="text-sm text-stone-500">{pages.length} sider totalt</p>
+          <h2 className="text-lg font-bold text-stone-800" data-testid="heading-campaign-pages">{t("pages.campaignWizard.list.heading", "Kampanjesider")}</h2>
+          <p className="text-sm text-stone-500">{t("pages.campaignWizard.list.totalCount", "{{count}} sider totalt", { count: pages.length })}</p>
         </div>
         <Button onClick={onCreateNew} className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold" data-testid="button-new-campaign-page">
           <FileText className="w-4 h-4 mr-2" />
-          Ny kampanjeside
+          {t("pages.campaignWizard.list.newPage", "Ny kampanjeside")}
         </Button>
       </div>
 
       {pages.length === 0 ? (
         <div className="text-center py-16 bg-stone-50 rounded-none border border-dashed border-stone-300">
           <FileText className="w-10 h-10 text-stone-300 mx-auto mb-3" />
-          <p className="text-stone-500 mb-4">Ingen kampanjesider ennå</p>
-          <Button onClick={onCreateNew} variant="outline" data-testid="button-create-first-page">Opprett din første kampanjeside</Button>
+          <p className="text-stone-500 mb-4">{t("pages.campaignWizard.list.empty", "Ingen kampanjesider ennå")}</p>
+          <Button onClick={onCreateNew} variant="outline" data-testid="button-create-first-page">{t("pages.campaignWizard.list.createFirst", "Opprett din første kampanjeside")}</Button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -152,7 +154,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                     </span>
                     {page.abVariantOf && (
                       <span className="text-xs bg-stone-100 text-stone-700 px-2 py-0.5 rounded-sm">
-                        Variant {page.abVariantLabel || 'B'}
+                        {t("pages.campaignWizard.list.variantLabel", "Variant {{label}}", { label: page.abVariantLabel || 'B' })}
                       </span>
                     )}
                   </div>
@@ -161,19 +163,19 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                     <span>/lp/{page.slug}</span>
                     {page.messageMatchScore != null && (
                       <span className={`font-medium ${page.messageMatchScore >= 80 ? 'text-[#D4AF37]' : page.messageMatchScore >= 60 ? 'text-stone-500' : 'text-stone-500'}`}>
-                        Match: {page.messageMatchScore}%
+                        {t("pages.campaignWizard.list.matchScore", "Match: {{score}}%", { score: page.messageMatchScore })}
                       </span>
                     )}
-                    {page.views != null && <span>{page.views} visninger</span>}
+                    {page.views != null && <span>{t("pages.campaignWizard.list.viewsCount", "{{count}} visninger", { count: page.views })}</span>}
                   </div>
                   {page.conversionChecks && (
                     <div className="flex gap-1.5 mt-2">
                       {[
-                        { key: 'hasHero', label: 'Hero' },
-                        { key: 'hasUsp', label: 'USP' },
-                        { key: 'hasSocialProof', label: 'Social Proof' },
-                        { key: 'hasCta', label: 'CTA' },
-                        { key: 'isMobileOptimized', label: 'Mobil' },
+                        { key: 'hasHero', label: t("pages.campaignWizard.list.checks.hero", "Hero") },
+                        { key: 'hasUsp', label: t("pages.campaignWizard.list.checks.usp", "USP") },
+                        { key: 'hasSocialProof', label: t("pages.campaignWizard.list.checks.socialProof", "Social Proof") },
+                        { key: 'hasCta', label: t("pages.campaignWizard.list.checks.cta", "CTA") },
+                        { key: 'isMobileOptimized', label: t("pages.campaignWizard.list.checks.mobile", "Mobil") },
                       ].map(({ key, label }) => (
                         <span
                           key={key}
@@ -198,7 +200,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                   <button
                     onClick={() => duplicateMutation.mutate(page.id)}
                     className="p-1.5 rounded hover:bg-stone-100"
-                    title="Opprett A/B-variant"
+                    title={t("pages.campaignWizard.list.createAbVariant", "Opprett A/B-variant")}
                     data-testid={`button-duplicate-${page.id}`}
                   >
                     <Copy className="w-4 h-4 text-stone-400" />
@@ -207,7 +209,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                     <button
                       onClick={() => publishMutation.mutate({ id: page.id, status: "published" })}
                       className="p-1.5 rounded hover:bg-stone-50"
-                      title="Publiser"
+                      title={t("pages.campaignWizard.list.publish", "Publiser")}
                       data-testid={`button-publish-${page.id}`}
                     >
                       <Globe className="w-4 h-4 text-[#D4AF37]" />
@@ -217,14 +219,14 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                     <button
                       onClick={() => publishMutation.mutate({ id: page.id, status: "archived" })}
                       className="p-1.5 rounded hover:bg-stone-100"
-                      title="Arkiver"
+                      title={t("pages.campaignWizard.list.archive", "Arkiver")}
                       data-testid={`button-archive-${page.id}`}
                     >
                       <BarChart3 className="w-4 h-4 text-stone-400" />
                     </button>
                   )}
                   <button
-                    onClick={() => { if (confirm("Slett denne kampanjesiden?")) deleteMutation.mutate(page.id); }}
+                    onClick={() => { if (confirm(t("pages.campaignWizard.list.confirmDelete", "Slett denne kampanjesiden?"))) deleteMutation.mutate(page.id); }}
                     className="p-1.5 rounded hover:bg-stone-50"
                     data-testid={`button-delete-${page.id}`}
                   >
@@ -241,6 +243,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
 }
 
 function MessageMatchPanel({ pageId }: { pageId: string }) {
+  const { t } = useTranslation();
   const [adText, setAdText] = useState("");
   const { toast } = useToast();
 
@@ -256,19 +259,19 @@ function MessageMatchPanel({ pageId }: { pageId: string }) {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["campaign-pages"] });
-      toast({ title: `Message Match: ${data.score}%`, description: data.suggestions?.[0] || "Evaluering fullført" });
+      toast({ title: t("pages.campaignWizard.messageMatch.result", "Message Match: {{score}}%", { score: data.score }), description: data.suggestions?.[0] || t("pages.campaignWizard.messageMatch.evaluationDone", "Evaluering fullført") });
     },
   });
 
   return (
     <div className="bg-stone-50 rounded-none p-4 mt-4" data-testid="panel-message-match">
       <h4 className="font-bold text-sm text-stone-700 mb-2 flex items-center gap-2">
-        <BarChart3 className="w-4 h-4" /> Message Match
+        <BarChart3 className="w-4 h-4" /> {t("pages.campaignWizard.messageMatch.title", "Message Match")}
       </h4>
       <Textarea
         value={adText}
         onChange={(e) => setAdText(e.target.value)}
-        placeholder="Lim inn annonseteksten for å evaluere budskapsamsvar..."
+        placeholder={t("pages.campaignWizard.messageMatch.placeholder", "Lim inn annonseteksten for å evaluere budskapsamsvar...")}
         className="mb-3"
         rows={3}
         data-testid="input-ad-text"
@@ -281,12 +284,12 @@ function MessageMatchPanel({ pageId }: { pageId: string }) {
         data-testid="button-evaluate-match"
       >
         {matchMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <BarChart3 className="w-4 h-4 mr-2" />}
-        Evaluer match
+        {t("pages.campaignWizard.messageMatch.evaluate", "Evaluer match")}
       </Button>
       {matchMutation.data && (
         <div className="mt-3 text-sm">
           <div className={`font-bold ${matchMutation.data.score >= 80 ? 'text-[#D4AF37]' : matchMutation.data.score >= 60 ? 'text-stone-500' : 'text-stone-500'}`}>
-            Score: {matchMutation.data.score}%
+            {t("pages.campaignWizard.messageMatch.score", "Score: {{score}}%", { score: matchMutation.data.score })}
           </div>
           {matchMutation.data.suggestions?.length > 0 && (
             <ul className="mt-2 space-y-1">
@@ -304,6 +307,7 @@ function MessageMatchPanel({ pageId }: { pageId: string }) {
 }
 
 export function CampaignPageWizard() {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"list" | "wizard" | "preview">("list");
   const [generatedPage, setGeneratedPage] = useState<CampaignPage | null>(null);
   const { toast } = useToast();
@@ -363,10 +367,10 @@ export function CampaignPageWizard() {
       setGeneratedPage(page);
       setWizard(prev => ({ ...prev, step: 4 }));
       queryClient.invalidateQueries({ queryKey: ["campaign-pages"] });
-      toast({ title: "Kampanjeside generert!" });
+      toast({ title: t("pages.campaignWizard.toast.generatedTitle", "Kampanjeside generert!") });
     },
     onError: (err: Error) => {
-      toast({ title: "Feil", description: err.message, variant: "destructive" });
+      toast({ title: t("pages.campaignWizard.toast.errorTitle", "Feil"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -400,11 +404,11 @@ export function CampaignPageWizard() {
     <div className="max-w-3xl mx-auto" data-testid="panel-campaign-page-wizard">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-lg font-bold text-stone-800">Ny kampanjeside</h2>
-          <p className="text-sm text-stone-500">Steg {wizard.step} av 4</p>
+          <h2 className="text-lg font-bold text-stone-800">{t("pages.campaignWizard.wizard.newPage", "Ny kampanjeside")}</h2>
+          <p className="text-sm text-stone-500">{t("pages.campaignWizard.wizard.stepOf", "Steg {{step}} av {{total}}", { step: wizard.step, total: 4 })}</p>
         </div>
         <Button variant="ghost" onClick={() => { setMode("list"); setWizard(prev => ({ ...prev, step: 1 })); }} data-testid="button-cancel-wizard">
-          Avbryt
+          {t("pages.campaignWizard.wizard.cancel", "Avbryt")}
         </Button>
       </div>
 
@@ -417,36 +421,36 @@ export function CampaignPageWizard() {
       {wizard.step === 1 && (
         <div className="space-y-6" data-testid="wizard-step-1">
           <div>
-            <label className="block text-sm font-medium text-stone-700 mb-3">Velg sidetype</label>
+            <label className="block text-sm font-medium text-stone-700 mb-3">{t("pages.campaignWizard.wizard.selectType", "Velg sidetype")}</label>
             <div className="grid grid-cols-3 gap-3">
-              {PAGE_TYPES.map(t => (
+              {PAGE_TYPES.map(pt => (
                 <button
-                  key={t.value}
-                  onClick={() => updateField("pageType", t.value)}
+                  key={pt.value}
+                  onClick={() => updateField("pageType", pt.value)}
                   className={`p-4 rounded-none border-2 text-left transition-all ${
-                    wizard.pageType === t.value
+                    wizard.pageType === pt.value
                       ? 'border-[#D4AF37] bg-[#D4AF37]/5'
                       : 'border-stone-200 hover:border-stone-300'
                   }`}
-                  data-testid={`button-type-${t.value}`}
+                  data-testid={`button-type-${pt.value}`}
                 >
-                  <t.icon className={`w-5 h-5 mb-2 ${wizard.pageType === t.value ? 'text-[#D4AF37]' : 'text-stone-400'}`} />
-                  <p className="font-bold text-sm text-stone-800">{t.label}</p>
-                  <p className="text-xs text-stone-500 mt-1">{t.description}</p>
+                  <pt.icon className={`w-5 h-5 mb-2 ${wizard.pageType === pt.value ? 'text-[#D4AF37]' : 'text-stone-400'}`} />
+                  <p className="font-bold text-sm text-stone-800">{pt.label}</p>
+                  <p className="text-xs text-stone-500 mt-1">{pt.description}</p>
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Tilknytt kampanje (valgfritt)</label>
+            <label className="block text-sm font-medium text-stone-700 mb-1">{t("pages.campaignWizard.wizard.linkCampaign", "Tilknytt kampanje (valgfritt)")}</label>
             <select
               value={wizard.campaignId}
               onChange={(e) => updateField("campaignId", e.target.value)}
               className="w-full border border-stone-300 rounded-sm px-3 py-2 text-sm"
               data-testid="select-campaign"
             >
-              <option value="">Ingen kampanje</option>
+              <option value="">{t("pages.campaignWizard.wizard.noCampaign", "Ingen kampanje")}</option>
               {campaigns.map(c => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
@@ -455,7 +459,7 @@ export function CampaignPageWizard() {
 
           <div className="flex justify-end">
             <Button onClick={() => updateField("step", 2)} className="bg-[#D4AF37] hover:bg-[#C4A030] text-black" data-testid="button-step-next">
-              Neste <ArrowRight className="w-4 h-4 ml-2" />
+              {t("pages.campaignWizard.wizard.next", "Neste")} <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </div>
         </div>
@@ -464,53 +468,53 @@ export function CampaignPageWizard() {
       {wizard.step === 2 && (
         <div className="space-y-6" data-testid="wizard-step-2">
           <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Vinkling / Angle *</label>
+            <label className="block text-sm font-medium text-stone-700 mb-1">{t("pages.campaignWizard.wizard.angleLabel", "Vinkling / Angle *")}</label>
             <Textarea
               value={wizard.angle}
               onChange={(e) => updateField("angle", e.target.value)}
-              placeholder="F.eks: Vitenskapelig forklaring av melaninproduksjon og hvordan betakaroten støtter naturlig brunfarge"
+              placeholder={t("pages.campaignWizard.wizard.anglePlaceholder", "F.eks: Vitenskapelig forklaring av melaninproduksjon og hvordan betakaroten støtter naturlig brunfarge")}
               rows={3}
               data-testid="input-angle"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Tone</label>
+            <label className="block text-sm font-medium text-stone-700 mb-1">{t("pages.campaignWizard.wizard.tone", "Tone")}</label>
             <div className="flex flex-wrap gap-2">
-              {TONES.map(t => (
+              {TONES.map(tn => (
                 <button
-                  key={t}
-                  onClick={() => updateField("tone", t)}
+                  key={tn}
+                  onClick={() => updateField("tone", tn)}
                   className={`text-xs px-3 py-1.5 rounded-sm border transition-all ${
-                    wizard.tone === t
+                    wizard.tone === tn
                       ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-[#D4AF37]'
                       : 'border-stone-300 text-stone-600 hover:border-stone-400'
                   }`}
-                  data-testid={`button-tone-${t.substring(0, 10)}`}
+                  data-testid={`button-tone-${tn.substring(0, 10)}`}
                 >
-                  {t}
+                  {tn}
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">UTM-slug (valgfritt)</label>
+            <label className="block text-sm font-medium text-stone-700 mb-1">{t("pages.campaignWizard.wizard.slugLabel", "UTM-slug (valgfritt)")}</label>
             <Input
               value={wizard.slug}
               onChange={(e) => updateField("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
-              placeholder="F.eks: sommerglod-2026"
+              placeholder={t("pages.campaignWizard.wizard.slugPlaceholder", "F.eks: sommerglod-2026")}
               data-testid="input-slug"
             />
-            <p className="text-xs text-stone-400 mt-1">Blir /lp/{wizard.slug || '[auto-generert]'}</p>
+            <p className="text-xs text-stone-400 mt-1">{t("pages.campaignWizard.wizard.slugHelp", "Blir /lp/{{slug}}", { slug: wizard.slug || t("pages.campaignWizard.wizard.slugAuto", "[auto-generert]") })}</p>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Annonsetekst for message-match (valgfritt)</label>
+            <label className="block text-sm font-medium text-stone-700 mb-1">{t("pages.campaignWizard.wizard.adCopyLabel", "Annonsetekst for message-match (valgfritt)")}</label>
             <Textarea
               value={wizard.adCopyText}
               onChange={(e) => updateField("adCopyText", e.target.value)}
-              placeholder="Lim inn annonseteksten som skal lede til denne landingssiden..."
+              placeholder={t("pages.campaignWizard.wizard.adCopyPlaceholder", "Lim inn annonseteksten som skal lede til denne landingssiden...")}
               rows={2}
               data-testid="input-ad-copy"
             />
@@ -518,7 +522,7 @@ export function CampaignPageWizard() {
 
           <div className="flex justify-between">
             <Button variant="outline" onClick={() => updateField("step", 1)} data-testid="button-step-back">
-              <ArrowLeft className="w-4 h-4 mr-2" /> Tilbake
+              <ArrowLeft className="w-4 h-4 mr-2" /> {t("pages.campaignWizard.wizard.back", "Tilbake")}
             </Button>
             <Button
               onClick={() => updateField("step", 3)}
@@ -526,7 +530,7 @@ export function CampaignPageWizard() {
               className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
               data-testid="button-step-next"
             >
-              Neste <ArrowRight className="w-4 h-4 ml-2" />
+              {t("pages.campaignWizard.wizard.next", "Neste")} <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </div>
         </div>
@@ -535,41 +539,41 @@ export function CampaignPageWizard() {
       {wizard.step === 3 && (
         <div className="space-y-6" data-testid="wizard-step-3">
           <div className="bg-stone-50 rounded-none p-4 space-y-3">
-            <h3 className="font-bold text-sm text-stone-700">Produktprofil</h3>
+            <h3 className="font-bold text-sm text-stone-700">{t("pages.campaignWizard.wizard.productProfile", "Produktprofil")}</h3>
             <Input
               value={wizard.productProfile.name}
               onChange={(e) => updateField("productProfile", { ...wizard.productProfile, name: e.target.value })}
-              placeholder="Produktnavn"
+              placeholder={t("pages.campaignWizard.wizard.productName", "Produktnavn")}
               data-testid="input-product-name"
             />
             <Textarea
               value={wizard.productProfile.description}
               onChange={(e) => updateField("productProfile", { ...wizard.productProfile, description: e.target.value })}
-              placeholder="Produktbeskrivelse"
+              placeholder={t("pages.campaignWizard.wizard.productDescription", "Produktbeskrivelse")}
               rows={2}
               data-testid="input-product-description"
             />
             <Input
               value={wizard.productProfile.price}
               onChange={(e) => updateField("productProfile", { ...wizard.productProfile, price: e.target.value })}
-              placeholder="Pris"
+              placeholder={t("pages.campaignWizard.wizard.price", "Pris")}
               data-testid="input-product-price"
             />
           </div>
 
           <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-none p-4">
-            <h3 className="font-bold text-sm text-stone-700 mb-2">Oppsummering</h3>
+            <h3 className="font-bold text-sm text-stone-700 mb-2">{t("pages.campaignWizard.wizard.summary", "Oppsummering")}</h3>
             <div className="grid grid-cols-2 gap-2 text-sm">
-              <div><span className="text-stone-500">Type:</span> <span className="font-medium">{PAGE_TYPES.find(t => t.value === wizard.pageType)?.label}</span></div>
-              <div><span className="text-stone-500">Tone:</span> <span className="font-medium">{wizard.tone}</span></div>
-              <div className="col-span-2"><span className="text-stone-500">Vinkling:</span> <span className="font-medium">{wizard.angle}</span></div>
-              {wizard.slug && <div className="col-span-2"><span className="text-stone-500">Slug:</span> <span className="font-medium">/lp/{wizard.slug}</span></div>}
+              <div><span className="text-stone-500">{t("pages.campaignWizard.wizard.summaryType", "Type:")}</span> <span className="font-medium">{PAGE_TYPES.find(pt => pt.value === wizard.pageType)?.label}</span></div>
+              <div><span className="text-stone-500">{t("pages.campaignWizard.wizard.summaryTone", "Tone:")}</span> <span className="font-medium">{wizard.tone}</span></div>
+              <div className="col-span-2"><span className="text-stone-500">{t("pages.campaignWizard.wizard.summaryAngle", "Vinkling:")}</span> <span className="font-medium">{wizard.angle}</span></div>
+              {wizard.slug && <div className="col-span-2"><span className="text-stone-500">{t("pages.campaignWizard.wizard.summarySlug", "Slug:")}</span> <span className="font-medium">/lp/{wizard.slug}</span></div>}
             </div>
           </div>
 
           <div className="flex justify-between">
             <Button variant="outline" onClick={() => updateField("step", 2)} data-testid="button-step-back">
-              <ArrowLeft className="w-4 h-4 mr-2" /> Tilbake
+              <ArrowLeft className="w-4 h-4 mr-2" /> {t("pages.campaignWizard.wizard.back", "Tilbake")}
             </Button>
             <Button
               onClick={() => generateMutation.mutate()}
@@ -578,9 +582,9 @@ export function CampaignPageWizard() {
               data-testid="button-generate-page"
             >
               {generateMutation.isPending ? (
-                <><Loader2 className="w-4 h-4 animate-spin mr-2" /> Genererer...</>
+                <><Loader2 className="w-4 h-4 animate-spin mr-2" /> {t("pages.campaignWizard.wizard.generating", "Genererer...")}</>
               ) : (
-                <><RefreshCw className="w-4 h-4 mr-2" /> Generer kampanjeside</>
+                <><RefreshCw className="w-4 h-4 mr-2" /> {t("pages.campaignWizard.wizard.generate", "Generer kampanjeside")}</>
               )}
             </Button>
           </div>
@@ -592,21 +596,21 @@ export function CampaignPageWizard() {
           <div className="bg-stone-50 border border-stone-200 rounded-none p-4 flex items-start gap-3">
             <Check className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-stone-800">Kampanjeside generert!</p>
-              <p className="text-sm text-stone-700">Forhåndsvis siden og publiser når du er klar.</p>
+              <p className="font-bold text-stone-800">{t("pages.campaignWizard.wizard.generated", "Kampanjeside generert!")}</p>
+              <p className="text-sm text-stone-700">{t("pages.campaignWizard.wizard.generatedDesc", "Forhåndsvis siden og publiser når du er klar.")}</p>
             </div>
           </div>
 
           {generatedPage.conversionChecks && (
             <div className="bg-white border border-stone-200 rounded-none p-4">
-              <h4 className="font-bold text-sm text-stone-700 mb-3">Konverteringselement-sjekk</h4>
+              <h4 className="font-bold text-sm text-stone-700 mb-3">{t("pages.campaignWizard.wizard.conversionChecks", "Konverteringselement-sjekk")}</h4>
               <div className="grid grid-cols-5 gap-2">
                 {[
-                  { key: 'hasHero', label: 'Hero' },
-                  { key: 'hasUsp', label: 'USP' },
-                  { key: 'hasSocialProof', label: 'Social Proof' },
-                  { key: 'hasCta', label: 'CTA' },
-                  { key: 'isMobileOptimized', label: 'Mobil' },
+                  { key: 'hasHero', label: t("pages.campaignWizard.list.checks.hero", "Hero") },
+                  { key: 'hasUsp', label: t("pages.campaignWizard.list.checks.usp", "USP") },
+                  { key: 'hasSocialProof', label: t("pages.campaignWizard.list.checks.socialProof", "Social Proof") },
+                  { key: 'hasCta', label: t("pages.campaignWizard.list.checks.cta", "CTA") },
+                  { key: 'isMobileOptimized', label: t("pages.campaignWizard.list.checks.mobile", "Mobil") },
                 ].map(({ key, label }) => (
                   <div
                     key={key}
@@ -628,7 +632,7 @@ export function CampaignPageWizard() {
 
           <div className="flex items-center justify-between">
             <Button variant="outline" onClick={() => setMode("preview")} data-testid="button-preview-page">
-              <Eye className="w-4 h-4 mr-2" /> Forhåndsvis
+              <Eye className="w-4 h-4 mr-2" /> {t("pages.campaignWizard.wizard.preview", "Forhåndsvis")}
             </Button>
             <div className="flex gap-2">
               <Button
@@ -636,7 +640,7 @@ export function CampaignPageWizard() {
                 onClick={() => { setMode("list"); setWizard(prev => ({ ...prev, step: 1 })); setGeneratedPage(null); }}
                 data-testid="button-finish"
               >
-                Ferdig
+                {t("pages.campaignWizard.wizard.finish", "Ferdig")}
               </Button>
               <Button
                 onClick={async () => {
@@ -646,7 +650,7 @@ export function CampaignPageWizard() {
                     body: JSON.stringify({ status: "published" }),
                   });
                   queryClient.invalidateQueries({ queryKey: ["campaign-pages"] });
-                  toast({ title: "Kampanjeside publisert!", description: `/lp/${generatedPage.slug}` });
+                  toast({ title: t("pages.campaignWizard.toast.publishedTitle", "Kampanjeside publisert!"), description: `/lp/${generatedPage.slug}` });
                   setMode("list");
                   setWizard(prev => ({ ...prev, step: 1 }));
                   setGeneratedPage(null);
@@ -654,7 +658,7 @@ export function CampaignPageWizard() {
                 className="bg-[#C4A030] hover:bg-stone-700 text-white"
                 data-testid="button-publish-page"
               >
-                <Globe className="w-4 h-4 mr-2" /> Publiser
+                <Globe className="w-4 h-4 mr-2" /> {t("pages.campaignWizard.wizard.publish", "Publiser")}
               </Button>
             </div>
           </div>

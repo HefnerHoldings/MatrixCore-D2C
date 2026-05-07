@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { apiRequest } from "@/lib/admin-utils";
@@ -12,6 +13,7 @@ import { OBJECTIVE_OPTIONS, getEmptyFormState } from "./AdsManagerTab-types";
 import { CampaignListView, AdBuilder, AdSetDetailView, KnowledgeBaseView } from "./AdsManagerTab-views";
 
 export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [view, setView] = useState<View>("campaigns");
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
   const openBuilder = async (campaign?: Campaign) => {
     if (campaign) {
       setEditingCampaignId(campaign.id);
-      const t = campaign.targetAudience || {};
+      const ta = campaign.targetAudience || {};
       let existingVariants: Array<{ variantLabel: string; primaryText: string; headline: string; description: string; callToAction: string }> = [];
       try {
         const v = await apiRequest<Array<{ variantLabel?: string; primaryText?: string; headline?: string; description?: string; callToAction?: string }>>(`/api/admin/ads/variants?campaignId=${campaign.id}`);
@@ -50,9 +52,9 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
           notes: campaign.notes || "", startDate: campaign.startDate || "", endDate: campaign.endDate || "",
         },
         targeting: {
-          ageMin: t.ageMin || 25, ageMax: t.ageMax || 55,
-          gender: t.gender || "female", locations: t.locations || ["Norge"],
-          interests: t.interests || [], customAudience: t.customAudience || "",
+          ageMin: ta.ageMin || 25, ageMax: ta.ageMax || 55,
+          gender: ta.gender || "female", locations: ta.locations || ["Norge"],
+          interests: ta.interests || [], customAudience: ta.customAudience || "",
         },
         variants: existingVariants,
         copyFramework: "benefit_focused",
@@ -74,7 +76,7 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       {onBack && (
         <FullScreenHeader
-          title="Annonsehåndtering"
+          title={t("adsManager.title", "Annonsehåndtering")}
           icon={<Megaphone size={16} />}
           onBack={onBack}
         />
@@ -92,16 +94,16 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
           )}
           <div>
             <h2 className="text-2xl font-serif text-[#1C1C1C]">
-              {view === "campaigns" && "Annonsehåndtering"}
-              {view === "builder" && (editingCampaignId ? "Rediger kampanje" : "Ny kampanje")}
+              {view === "campaigns" && t("adsManager.title", "Annonsehåndtering")}
+              {view === "builder" && (editingCampaignId ? t("adsManager.actions.edit", "Rediger kampanje") : t("adsManager.actions.newCampaign", "Ny kampanje"))}
               {view === "adset-detail" && campaigns.find(c => c.id === selectedCampaignId)?.name}
-              {view === "knowledge-base" && "Kunnskapsbase"}
+              {view === "knowledge-base" && t("adsManager.tabs.knowledgeBase", "Kunnskapsbase")}
             </h2>
             <p className="text-sm text-stone-500">
-              {view === "campaigns" && "Opprett, test og optimaliser Facebook-annonser"}
-              {view === "builder" && "Bygg kampanjen med skjema og AI-chat"}
-              {view === "adset-detail" && "Varianter, sporing og resultater"}
-              {view === "knowledge-base" && "Innsikt fra historiske annonseresultater"}
+              {view === "campaigns" && t("adsManager.subtitle", "Opprett, test og optimaliser Facebook-annonser")}
+              {view === "builder" && t("adsManager.builder.subtitle", "Bygg kampanjen med skjema og AI-chat")}
+              {view === "adset-detail" && t("adsManager.views.adSetDetail.subtitle", "Varianter, sporing og resultater")}
+              {view === "knowledge-base" && t("adsManager.views.knowledgeBase.subtitle", "Innsikt fra historiske annonseresultater")}
             </p>
           </div>
         </div>
@@ -109,13 +111,13 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
           {view === "campaigns" && (
             <>
               <button onClick={() => setView("knowledge-base")} className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-stone-200 rounded-none hover:bg-stone-50 transition-colors" data-testid="button-knowledge-base">
-                <Brain size={16} /> Kunnskapsbase
+                <Brain size={16} /> {t("adsManager.tabs.knowledgeBase", "Kunnskapsbase")}
               </button>
               <button onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending} className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-stone-200 rounded-none hover:bg-stone-50 transition-colors" data-testid="button-sync">
-                <RefreshCw size={16} className={syncMutation.isPending ? "animate-spin" : ""} /> Synk
+                <RefreshCw size={16} className={syncMutation.isPending ? "animate-spin" : ""} /> {t("adsManager.actions.sync", "Synk")}
               </button>
               <button onClick={() => openBuilder()} className="flex items-center gap-2 px-4 py-2 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-none hover:bg-[#C4A030] font-medium transition-colors" data-testid="button-new-campaign">
-                <Plus size={16} /> Ny kampanje
+                <Plus size={16} /> {t("adsManager.actions.newCampaign", "Ny kampanje")}
               </button>
             </>
           )}

@@ -19,6 +19,16 @@ export const users = pgTable("users", {
   // (storefront og kundeportal har egne språkpipelines og påvirkes ikke).
   // ISO 639-1: "nb" (norsk bokmål, default) eller "en" (engelsk).
   preferredLocale: varchar("preferred_locale", { length: 8 }),
+  // Task #1672 — Per-admin foretrukket tidssone for visning av tidsstempler
+  // i admin-UIet (IANA-navn, f.eks. "Europe/Oslo"). NULL = bruker default
+  // (Europe/Oslo). Påvirker kun admin; storefront/kundeportal er upåvirket.
+  preferredTimezone: varchar("preferred_timezone", { length: 64 }),
+  // Task #1672 — Per-admin foretrukket datoformat. Tillatte verdier:
+  //   "dd.MM.yyyy" (norsk, default)
+  //   "yyyy-MM-dd" (ISO)
+  //   "MM/dd/yyyy" (US)
+  //   "dd/MM/yyyy" (EU)
+  preferredDateFormat: varchar("preferred_date_format", { length: 32 }),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

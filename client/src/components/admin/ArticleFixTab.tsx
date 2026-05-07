@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -222,6 +223,7 @@ function ArticleRow({
 }
 
 export function ArticleFixTab() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
 
   const { data: articles, isLoading, error, refetch } = useQuery<ArticleFixOpportunity[]>({
@@ -340,7 +342,7 @@ export function ArticleFixTab() {
     return (
       <div className="flex items-center justify-center py-16" data-testid="status-fix-loading">
         <Loader2 className="animate-spin text-stone-400" size={28} />
-        <span className="ml-3 text-stone-500 text-sm">Analyserer alle artikler…</span>
+        <span className="ml-3 text-stone-500 text-sm">{t("articleHub.fixTab.analyzing", "Analyserer alle artikler…")}</span>
       </div>
     );
   }
@@ -348,7 +350,7 @@ export function ArticleFixTab() {
   if (error || !articles) {
     return (
       <div className="text-center py-16 text-stone-500 text-sm" data-testid="status-fix-error">
-        Kunne ikke laste analyse. Prøv igjen.
+        {t("articleHub.fixTab.errorLoad", "Kunne ikke laste analyse. Prøv igjen.")}
       </div>
     );
   }
@@ -363,15 +365,15 @@ export function ArticleFixTab() {
       <div className="grid grid-cols-3 gap-3">
         <div className="bg-white border border-stone-200 rounded p-3 text-center" data-testid="card-fix-stat-articles">
           <p className="text-2xl font-black text-[#1C1C1C]">{articles.length}</p>
-          <p className="text-xs text-stone-500 mt-0.5">Totalt artikler</p>
+          <p className="text-xs text-stone-500 mt-0.5">{t("articleHub.fixTab.totalArticles", "Totalt artikler")}</p>
         </div>
         <div className="bg-white border border-stone-200 rounded p-3 text-center" data-testid="card-fix-stat-fixes">
           <p className="text-2xl font-black text-stone-500">{totalFixes}</p>
-          <p className="text-xs text-stone-500 mt-0.5">Mulige fikser</p>
+          <p className="text-xs text-stone-500 mt-0.5">{t("articleHub.fixTab.possibleFixes", "Mulige fikser")}</p>
         </div>
         <div className="bg-white border border-stone-200 rounded p-3 text-center" data-testid="card-fix-stat-critical">
           <p className="text-2xl font-black text-stone-500">{totalCritical}</p>
-          <p className="text-xs text-stone-500 mt-0.5">Kritiske problemer</p>
+          <p className="text-xs text-stone-500 mt-0.5">{t("articleHub.fixTab.criticalIssues", "Kritiske problemer")}</p>
         </div>
       </div>
 
@@ -380,10 +382,10 @@ export function ArticleFixTab() {
         <div className="flex items-center gap-2">
           {selectedCount > 0 ? (
             <span className="text-sm text-stone-700">
-              <span className="font-semibold text-[#D4AF37]">{selectedCount}</span> fikser valgt
+              <span className="font-semibold text-[#D4AF37]">{selectedCount}</span> {t("articleHub.fixTab.fixesSelected", "fikser valgt")}
             </span>
           ) : (
-            <span className="text-sm text-stone-400">Velg fikser i tabellen under</span>
+            <span className="text-sm text-stone-400">{t("articleHub.fixTab.selectFixes", "Velg fikser i tabellen under")}</span>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -393,7 +395,7 @@ export function ArticleFixTab() {
             data-testid="button-refresh-analysis"
           >
             <RotateCcw size={13} />
-            Oppdater analyse
+            {t("articleHub.fixTab.refreshAnalysis", "Oppdater analyse")}
           </button>
           <button
             className={`flex items-center gap-1.5 px-4 py-1.5 rounded text-sm font-medium transition-colors ${
@@ -406,9 +408,9 @@ export function ArticleFixTab() {
             data-testid="button-execute-fixes"
           >
             {isExecuting ? (
-              <><Loader2 size={14} className="animate-spin" /> Utfører…</>
+              <><Loader2 size={14} className="animate-spin" /> {t("articleHub.fixTab.executing", "Utfører…")}</>
             ) : (
-              <><Zap size={14} /> Utfør {selectedCount > 0 ? selectedCount : ""} fikser</>
+              <><Zap size={14} /> {t("articleHub.fixTab.executeFixes", "Utfør {{count}} fikser", { count: selectedCount })}</>
             )}
           </button>
         </div>
@@ -420,9 +422,9 @@ export function ArticleFixTab() {
           <div className="flex items-start gap-2">
             <AlertTriangle size={16} className="text-stone-500 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-stone-700">Bekreft AI-utførelse</p>
+              <p className="text-sm font-semibold text-stone-700">{t("articleHub.fixTab.confirmTitle", "Bekreft AI-utførelse")}</p>
               <p className="text-xs text-stone-600 mt-0.5">
-                AI vil utføre {selectedCount} fikser på {Object.keys(fixesByArticle()).length} artikler. Dette kan ikke angres automatisk.
+                {t("articleHub.fixTab.confirmDesc", "AI vil utføre {{fixes}} fikser på {{articles}} artikler. Dette kan ikke angres automatisk.", { fixes: selectedCount, articles: Object.keys(fixesByArticle()).length })}
               </p>
             </div>
           </div>
@@ -432,14 +434,14 @@ export function ArticleFixTab() {
               onClick={() => setShowConfirm(false)}
               data-testid="button-cancel-fixes"
             >
-              Avbryt
+              {t("articleHub.fixTab.cancel", "Avbryt")}
             </button>
             <button
               className="px-3 py-1.5 text-xs bg-stone-500 text-white rounded hover:bg-stone-600"
               onClick={executeFixes}
               data-testid="button-confirm-fixes"
             >
-              Ja, utfør
+              {t("articleHub.fixTab.confirm", "Ja, utfør")}
             </button>
           </div>
         </div>
@@ -457,8 +459,8 @@ export function ArticleFixTab() {
         >
           {summary.failed === 0 ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
           <span className="text-sm">
-            <span className="font-semibold">{summary.applied} fikser fullført</span>
-            {summary.failed > 0 && <>, {summary.failed} feilet</>}. Scores er oppdatert.
+            <span className="font-semibold">{t("articleHub.fixTab.summaryApplied", "{{count}} fikser fullført", { count: summary.applied })}</span>
+            {summary.failed > 0 && <>{t("articleHub.fixTab.summaryFailed", ", {{count}} feilet", { count: summary.failed })}</>}{t("articleHub.fixTab.summaryScores", ". Scores er oppdatert.")}
           </span>
         </div>
       )}
@@ -477,7 +479,7 @@ export function ArticleFixTab() {
         ))}
         {articles.length === 0 && (
           <div className="text-center py-12 text-stone-400 text-sm" data-testid="status-no-articles">
-            Ingen artikler funnet.
+            {t("articleHub.fixTab.noArticles", "Ingen artikler funnet.")}
           </div>
         )}
       </div>
@@ -485,7 +487,7 @@ export function ArticleFixTab() {
       {totalFixes === 0 && articles.length > 0 && (
         <div className="text-center py-4 text-[#D4AF37] text-sm flex items-center justify-center gap-2" data-testid="status-all-good">
           <CheckCircle2 size={16} />
-          Alle artikler er i god stand — ingen fikser nødvendig!
+          {t("articleHub.fixTab.allGood", "Alle artikler er i god stand — ingen fikser nødvendig!")}
         </div>
       )}
     </div>

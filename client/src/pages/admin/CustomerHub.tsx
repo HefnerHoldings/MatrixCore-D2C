@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -192,14 +193,19 @@ interface CommunicationLog {
   hasRetryableContent?: boolean;
 }
 
-const RFM_SEGMENTS = [
-  { value: "champion", label: "Champion" },
-  { value: "loyal", label: "Lojal" },
-  { value: "at_risk", label: "I faresonen" },
-  { value: "hibernating", label: "Sovende" },
-  { value: "new", label: "Ny" },
-  { value: "lost", label: "Tapt" },
+const RFM_SEGMENT_KEYS: { value: string; key: string }[] = [
+  { value: "champion", key: "champion" },
+  { value: "loyal", key: "loyal" },
+  { value: "at_risk", key: "atRisk" },
+  { value: "hibernating", key: "hibernating" },
+  { value: "new", key: "new" },
+  { value: "lost", key: "lost" },
 ];
+
+function useRfmSegments() {
+  const { t } = useTranslation();
+  return RFM_SEGMENT_KEYS.map((s) => ({ value: s.value, label: t(`customers.hub.rfmSegments.${s.key}`) }));
+}
 
 function formatDate(dateStr: string | null) {
   if (!dateStr) return "—";
@@ -218,20 +224,25 @@ function daysSince(dateStr: string | null): number | null {
   return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
 }
 
-function getRfmBadge(segment: string | null) {
+function RfmBadge({ segment }: { segment: string | null }) {
+  const segs = useRfmSegments();
   if (!segment) return <span className="text-xs text-stone-500">—</span>;
-  const meta = RFM_SEGMENTS.find(s => s.value === segment);
+  const meta = segs.find(s => s.value === segment);
   return <span className="px-2 py-0.5 text-xs font-medium bg-stone-100 text-stone-700" data-testid={`badge-rfm-${segment}`}>{meta?.label ?? segment}</span>;
 }
 
-function getStatusBadge(status: string | null) {
+const STATUS_KEYS: Record<string, string> = {
+  pending: "pending", processing: "processing", shipped: "shipped",
+  completed: "completed", failed: "failed", cancelled: "cancelled", refunded: "refunded",
+  woo_failed: "wooFailed", woo_failed_permanent: "wooFailedPermanent",
+};
+
+function StatusBadge({ status }: { status: string | null }) {
+  const { t } = useTranslation();
   if (!status) return <span className="text-xs text-stone-500">—</span>;
-  const labels: Record<string, string> = {
-    pending: "Venter", processing: "Behandles", shipped: "Sendt",
-    completed: "Fullført", failed: "Feilet", cancelled: "Kansellert", refunded: "Refundert",
-    woo_failed: "Woo-feil", woo_failed_permanent: "Woo permanent feil",
-  };
-  return <span className="px-2 py-0.5 text-xs bg-stone-100 text-stone-700">{labels[status] ?? status}</span>;
+  const k = STATUS_KEYS[status];
+  const label = k ? t(`customers.hub.orderStatus.${k}`) : status;
+  return <span className="px-2 py-0.5 text-xs bg-stone-100 text-stone-700">{label}</span>;
 }
 
 function shortenUrl(url: string) {
@@ -249,6 +260,7 @@ interface EmailPrefill { subject?: string; body?: string }
 interface RfmPrefill { segment?: string }
 
 export function CustomerHub({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -286,11 +298,11 @@ export function CustomerHub({ customerId }: { customerId: string }) {
           className="flex items-center gap-2 text-stone-600 hover:text-stone-900 mb-4"
           data-testid="link-back-customers"
         >
-          <ArrowLeft size={16} /> Tilbake til kunder
+          <ArrowLeft size={16} /> {t("customers.hub.back")}
         </button>
         <div className="border border-stone-200 bg-white p-6">
-          <h2 className="text-lg font-semibold text-stone-900">Kunde ikke funnet</h2>
-          <p className="text-sm text-stone-600 mt-2">{error instanceof Error ? error.message : "Ukjent feil"}</p>
+          <h2 className="text-lg font-semibold text-stone-900">{t("customers.hub.notFound")}</h2>
+          <p className="text-sm text-stone-600 mt-2">{error instanceof Error ? error.message : t("customers.hub.unknownError")}</p>
         </div>
       </div>
     );
@@ -306,7 +318,7 @@ export function CustomerHub({ customerId }: { customerId: string }) {
           className="flex items-center gap-2 text-sm text-stone-600 hover:text-stone-900"
           data-testid="link-back-customers"
         >
-          <ArrowLeft size={16} /> Tilbake til kunder
+          <ArrowLeft size={16} /> {t("customers.hub.back")}
         </button>
       </div>
 
@@ -344,7 +356,7 @@ export function CustomerHub({ customerId }: { customerId: string }) {
         prefill={emailPrefill}
         onSent={() => {
           queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
-          toast({ title: "E-post sendt", description: `Sendt til ${customer.email}` });
+          toast({ title: t("customers.hub.email.toastSent"), description: t("customers.hub.email.toastSentDesc", { email: customer.email }) });
         }}
       />
 
@@ -355,7 +367,7 @@ export function CustomerHub({ customerId }: { customerId: string }) {
         onMerged={() => {
           queryClient.invalidateQueries({ queryKey: ["customer-hub", customerId] });
           queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
-          toast({ title: "Slått sammen", description: "Duplikater slått sammen" });
+          toast({ title: t("customers.hub.merge.toastMerged"), description: t("customers.hub.merge.toastMergedDesc") });
         }}
       />
 
@@ -367,7 +379,7 @@ export function CustomerHub({ customerId }: { customerId: string }) {
         onSaved={() => {
           queryClient.invalidateQueries({ queryKey: ["customer-hub", customerId] });
           queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
-          toast({ title: "RFM oppdatert" });
+          toast({ title: t("customers.hub.rfmAdjust.toastSaved") });
         }}
       />
 
@@ -383,6 +395,7 @@ export function CustomerHub({ customerId }: { customerId: string }) {
 }
 
 function CustomerHeader({ customer, fullName, ordersCount }: { customer: Customer; fullName: string; ordersCount: number }) {
+  const { t } = useTranslation();
   return (
     <div className="border border-stone-200 border-l-4 border-l-[#D4AF37] bg-white p-5" data-testid="panel-customer-header">
       <div className="flex flex-col lg:flex-row lg:items-center gap-5">
@@ -395,17 +408,17 @@ function CustomerHeader({ customer, fullName, ordersCount }: { customer: Custome
             <div className="flex flex-wrap items-center gap-3 mt-1 text-sm text-stone-600">
               <span className="flex items-center gap-1" data-testid="text-customer-phone"><Phone size={12} /> {customer.phone}</span>
               {customer.email && <span className="flex items-center gap-1" data-testid="text-customer-email"><Mail size={12} /> {customer.email}</span>}
-              {customer.isBlocked && <span className="px-2 py-0.5 bg-stone-200 text-stone-800 text-xs font-medium" data-testid="badge-blocked">Blokkert</span>}
+              {customer.isBlocked && <span className="px-2 py-0.5 bg-stone-200 text-stone-800 text-xs font-medium" data-testid="badge-blocked">{t("customers.hub.blocked")}</span>}
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-0 border border-stone-200 divide-x divide-stone-200">
-          <KpiCell icon={<TrendingUp size={11} />} label="RFM" value={getRfmBadge(customer.rfmSegment)} testId="kpi-rfm" />
-          <KpiCell icon={<DollarSign size={11} />} label="CLV" value={<span className="font-bold text-stone-900">{formatKr(customer.clv)}</span>} testId="kpi-clv" />
-          <KpiCell icon={<ShoppingCart size={11} />} label="Ordrer" value={<span className="font-bold text-stone-900">{ordersCount}</span>} testId="kpi-orders" />
-          <KpiCell icon={<Calendar size={11} />} label="Første" value={<span className="text-stone-700">{formatDate(customer.firstOrderAt)}</span>} testId="kpi-first-order" />
-          <KpiCell icon={<Calendar size={11} />} label="Siste" value={<span className="text-stone-700">{formatDate(customer.lastOrderAt)}</span>} testId="kpi-last-order" />
+          <KpiCell icon={<TrendingUp size={11} />} label={t("customers.hub.kpi.rfm")} value={<RfmBadge segment={customer.rfmSegment} />} testId="kpi-rfm" />
+          <KpiCell icon={<DollarSign size={11} />} label={t("customers.hub.kpi.clv")} value={<span className="font-bold text-stone-900">{formatKr(customer.clv)}</span>} testId="kpi-clv" />
+          <KpiCell icon={<ShoppingCart size={11} />} label={t("customers.hub.kpi.orders")} value={<span className="font-bold text-stone-900">{ordersCount}</span>} testId="kpi-orders" />
+          <KpiCell icon={<Calendar size={11} />} label={t("customers.hub.kpi.first")} value={<span className="text-stone-700">{formatDate(customer.firstOrderAt)}</span>} testId="kpi-first-order" />
+          <KpiCell icon={<Calendar size={11} />} label={t("customers.hub.kpi.last")} value={<span className="text-stone-700">{formatDate(customer.lastOrderAt)}</span>} testId="kpi-last-order" />
         </div>
       </div>
     </div>
@@ -421,26 +434,27 @@ function KpiCell({ icon, label, value, testId }: { icon: React.ReactNode; label:
   );
 }
 
-function HubTabs({ active, onChange }: { active: HubTab; onChange: (t: HubTab) => void }) {
+function HubTabs({ active, onChange }: { active: HubTab; onChange: (k: HubTab) => void }) {
+  const { t } = useTranslation();
   const tabs: { key: HubTab; label: string; icon: React.ReactNode }[] = [
-    { key: "profile", label: "Profil", icon: <Users size={14} /> },
-    { key: "orders", label: "Ordrehistorikk", icon: <ShoppingCart size={14} /> },
-    { key: "timeline", label: "Sporings-tidslinje", icon: <Activity size={14} /> },
-    { key: "communications", label: "Kommunikasjon", icon: <MessageSquare size={14} /> },
-    { key: "ai", label: "AI-anbefalinger", icon: <Sparkles size={14} /> },
+    { key: "profile", label: t("customers.hub.tabs.profile"), icon: <Users size={14} /> },
+    { key: "orders", label: t("customers.hub.tabs.orders"), icon: <ShoppingCart size={14} /> },
+    { key: "timeline", label: t("customers.hub.tabs.timeline"), icon: <Activity size={14} /> },
+    { key: "communications", label: t("customers.hub.tabs.communications"), icon: <MessageSquare size={14} /> },
+    { key: "ai", label: t("customers.hub.tabs.ai"), icon: <Sparkles size={14} /> },
   ];
   return (
     <div className="border border-stone-200 bg-white flex flex-wrap" data-testid="tabs-customer-hub">
-      {tabs.map(t => (
+      {tabs.map(tab => (
         <button
-          key={t.key}
-          onClick={() => onChange(t.key)}
+          key={tab.key}
+          onClick={() => onChange(tab.key)}
           className={`flex items-center gap-2 px-4 py-3 text-sm border-r border-stone-200 transition-colors ${
-            active === t.key ? "bg-stone-100 text-stone-900 font-medium border-b-2 border-b-[#D4AF37]" : "text-stone-600 hover:bg-stone-50"
+            active === tab.key ? "bg-stone-100 text-stone-900 font-medium border-b-2 border-b-[#D4AF37]" : "text-stone-600 hover:bg-stone-50"
           }`}
-          data-testid={`tab-${t.key}`}
+          data-testid={`tab-${tab.key}`}
         >
-          {t.icon} {t.label}
+          {tab.icon} {tab.label}
         </button>
       ))}
     </div>
@@ -448,48 +462,49 @@ function HubTabs({ active, onChange }: { active: HubTab; onChange: (t: HubTab) =
 }
 
 function ProfileTab({ customer, addresses }: { customer: Customer; addresses: CustomerAddress[] }) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-5" data-testid="panel-profile-tab">
       <ActiveConsentsCard customerId={customer.id} />
       <div className="grid md:grid-cols-2 gap-5">
         <div className="border border-stone-200 bg-white p-5" data-testid="panel-customer-stats">
-          <h3 className="text-sm font-medium text-stone-800 mb-3">Kundestatistikk</h3>
+          <h3 className="text-sm font-medium text-stone-800 mb-3">{t("customers.hub.stats.title")}</h3>
           <dl className="space-y-2 text-sm">
-            <Row label="Ordrer" value={String(customer.totalOrders)} />
-            <Row label="Total omsetning" value={formatKr(customer.totalRevenue)} />
-            <Row label="CLV" value={formatKr(customer.clv)} />
-            <Row label="Kansellerte ordrer" value={String(customer.cancelledOrders)} />
-            <Row label="Svindelscore" value={String(customer.fraudScore)} />
-            <Row label="Abonnement" value={customer.subscriptionStatus || "ingen"} />
-            {customer.subscriptionDurationDays && <Row label="Abo-varighet" value={`${customer.subscriptionDurationDays} dager`} />}
-            {customer.totalRenewals !== null && customer.totalRenewals !== undefined && <Row label="Fornyelser" value={String(customer.totalRenewals)} />}
+            <Row label={t("customers.hub.stats.orders")} value={String(customer.totalOrders)} />
+            <Row label={t("customers.hub.stats.totalRevenue")} value={formatKr(customer.totalRevenue)} />
+            <Row label={t("customers.hub.stats.clv")} value={formatKr(customer.clv)} />
+            <Row label={t("customers.hub.stats.cancelledOrders")} value={String(customer.cancelledOrders)} />
+            <Row label={t("customers.hub.stats.fraudScore")} value={String(customer.fraudScore)} />
+            <Row label={t("customers.hub.stats.subscription")} value={customer.subscriptionStatus || t("customers.hub.stats.noSubscription")} />
+            {customer.subscriptionDurationDays && <Row label={t("customers.hub.stats.subDuration")} value={`${customer.subscriptionDurationDays} ${t("customers.hub.stats.days")}`} />}
+            {customer.totalRenewals !== null && customer.totalRenewals !== undefined && <Row label={t("customers.hub.stats.renewals")} value={String(customer.totalRenewals)} />}
           </dl>
         </div>
 
         <div className="border border-stone-200 bg-white p-5" data-testid="panel-attribution">
-          <h3 className="text-sm font-medium text-stone-800 mb-3">Attribusjon</h3>
+          <h3 className="text-sm font-medium text-stone-800 mb-3">{t("customers.hub.attribution.title")}</h3>
           <div className="space-y-3 text-sm">
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Første berøring</p>
-              <Row label="Kilde" value={customer.firstUtmSource || "—"} />
-              <Row label="Medium" value={customer.firstUtmMedium || "—"} />
-              <Row label="Kampanje" value={customer.firstUtmCampaign || "—"} />
-              {customer.firstLandingPage && <Row label="Landingside" value={shortenUrl(customer.firstLandingPage)} />}
+              <p className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("customers.hub.attribution.firstTouch")}</p>
+              <Row label={t("customers.hub.attribution.source")} value={customer.firstUtmSource || "—"} />
+              <Row label={t("customers.hub.attribution.medium")} value={customer.firstUtmMedium || "—"} />
+              <Row label={t("customers.hub.attribution.campaign")} value={customer.firstUtmCampaign || "—"} />
+              {customer.firstLandingPage && <Row label={t("customers.hub.attribution.landingPage")} value={shortenUrl(customer.firstLandingPage)} />}
             </div>
             <div className="border-t border-stone-100 pt-3">
-              <p className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Siste berøring</p>
-              <Row label="Kilde" value={customer.lastUtmSource || "—"} />
-              <Row label="Medium" value={customer.lastUtmMedium || "—"} />
-              <Row label="Kampanje" value={customer.lastUtmCampaign || "—"} />
+              <p className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">{t("customers.hub.attribution.lastTouch")}</p>
+              <Row label={t("customers.hub.attribution.source")} value={customer.lastUtmSource || "—"} />
+              <Row label={t("customers.hub.attribution.medium")} value={customer.lastUtmMedium || "—"} />
+              <Row label={t("customers.hub.attribution.campaign")} value={customer.lastUtmCampaign || "—"} />
             </div>
           </div>
         </div>
       </div>
 
       <div className="border border-stone-200 bg-white p-5" data-testid="panel-addresses">
-        <h3 className="text-sm font-medium text-stone-800 mb-3 flex items-center gap-2"><MapPin size={14} /> Adresser ({addresses.length})</h3>
+        <h3 className="text-sm font-medium text-stone-800 mb-3 flex items-center gap-2"><MapPin size={14} /> {t("customers.hub.addresses.title")} ({addresses.length})</h3>
         {addresses.length === 0 ? (
-          <p className="text-sm text-stone-500 italic">Ingen adresser registrert</p>
+          <p className="text-sm text-stone-500 italic">{t("customers.hub.addresses.empty")}</p>
         ) : (
           <div className="space-y-2">
             {addresses.map(a => (
@@ -501,7 +516,7 @@ function ProfileTab({ customer, addresses }: { customer: Customer; addresses: Cu
                     {a.city && ` ${a.city}`}
                   </div>
                   <div className="text-[11px] text-stone-500 shrink-0">
-                    {a.timesUsed}× brukt · sist {formatDate(a.lastUsedAt)}
+                    {a.timesUsed}{t("customers.hub.addresses.usedSuffix", { date: formatDate(a.lastUsedAt) })}
                   </div>
                 </div>
               </div>
@@ -529,6 +544,7 @@ function Row({ label, value }: { label: string; value: string }) {
 // redaktøren — men "Se full historikk"-lenken sender dem dit med kunde-
 // filteret forhåndsutfylt om de trenger hele audit-loggen.
 function ActiveConsentsCard({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const frontsQ = useFronts();
   const [overrideRow, setOverrideRow] = useState<ConsentRow | null>(null);
@@ -556,8 +572,8 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
   }, [data?.consents]);
 
   const frontName = (id: string | null) => {
-    if (!id) return "Global";
-    return frontsQ.data?.find((f) => f.id === id)?.name ?? `Front ${id.slice(0, 8)}`;
+    if (!id) return t("customers.hub.consents.global");
+    return frontsQ.data?.find((f) => f.id === id)?.name ?? t("customers.hub.consents.frontFallback", { id: id.slice(0, 8) });
   };
 
   const sourceLabel = (s: string) => {
@@ -576,9 +592,9 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
     <div className="border border-stone-200 bg-white p-5" data-testid="panel-active-consents">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
-          <ShieldCheck size={14} className="text-stone-600" /> Aktive samtykker
+          <ShieldCheck size={14} className="text-stone-600" /> {t("customers.hub.consents.title")}
           {byFront.length > 0 && (
-            <span className="text-xs text-stone-500 font-normal">({byFront.length} front{byFront.length === 1 ? "" : "er"})</span>
+            <span className="text-xs text-stone-500 font-normal">({t("customers.hub.consents.fronts", { count: byFront.length })})</span>
           )}
         </h3>
         <button
@@ -587,25 +603,25 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
           className="text-xs text-stone-600 hover:text-stone-900 flex items-center gap-1"
           data-testid="link-consent-history"
         >
-          Se full historikk <ExternalLink size={11} />
+          {t("customers.hub.consents.viewHistory")} <ExternalLink size={11} />
         </button>
       </div>
 
       {isLoading && (
         <div className="text-sm text-stone-500 italic" data-testid="loading-active-consents">
-          Henter samtykker…
+          {t("customers.hub.consents.loading")}
         </div>
       )}
 
       {isError && (
         <div className="text-sm text-stone-500 italic" data-testid="error-active-consents">
-          Kunne ikke hente samtykker.
+          {t("customers.hub.consents.error")}
         </div>
       )}
 
       {!isLoading && !isError && byFront.length === 0 && (
         <p className="text-sm text-stone-500 italic" data-testid="empty-active-consents">
-          Ingen samtykker registrert for denne kunden ennå.
+          {t("customers.hub.consents.empty")}
         </p>
       )}
 
@@ -635,7 +651,7 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
                       className="text-[11px] text-stone-500"
                       data-testid={`text-consent-meta-${frontKey}`}
                     >
-                      Oppdatert {formatDateTime(c.createdAt)} · kilde: {sourceLabel(c.source)}
+                      {t("customers.hub.consents.updated", { date: formatDateTime(c.createdAt), source: sourceLabel(c.source) })}
                     </span>
                     <button
                       type="button"
@@ -643,7 +659,7 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
                       className="text-[11px] font-medium text-stone-700 hover:text-stone-900 underline underline-offset-2"
                       data-testid={`button-withdraw-consent-${frontKey}`}
                     >
-                      Trekk tilbake
+                      {t("customers.hub.consents.withdraw")}
                     </button>
                   </div>
                 </div>
@@ -663,7 +679,7 @@ function ActiveConsentsCard({ customerId }: { customerId: string }) {
                       className="text-[11px] text-stone-500 italic"
                       data-testid={`pill-consent-empty-${frontKey}`}
                     >
-                      avvist alle
+                      {t("customers.hub.consents.rejectedAll")}
                     </span>
                   )}
                 </div>
@@ -697,6 +713,7 @@ function WithdrawConsentDialog({
   frontLabel: string;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [draft, setDraft] = useState<Record<string, boolean>>({});
@@ -732,7 +749,7 @@ function WithdrawConsentDialog({
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["customer-consents", customerId] });
-      toast({ title: "Samtykke oppdatert", description: "Endringen er logget i audit-loggen." });
+      toast({ title: t("customers.hub.consents.toastUpdated"), description: t("customers.hub.consents.toastUpdatedDesc") });
       onClose();
     },
     onError: (err: Error) => setError(err.message),
@@ -753,11 +770,11 @@ function WithdrawConsentDialog({
         </DialogHeader>
         <div className="space-y-3">
           <p className="text-xs text-stone-600">
-            Skru av kategoriene kunden ber om å ikke lenger motta. Endringen logges som <code>admin_override</code> i audit-loggen.
+            <Trans i18nKey="customers.consentDialog.intro" components={[<code key="0" />]} />
           </p>
           <div className="space-y-2">
             {Object.keys(draft).length === 0 && (
-              <p className="text-sm text-stone-500 italic">Ingen kategorier å endre.</p>
+              <p className="text-sm text-stone-500 italic">{t("customers.consentDialog.noCategories")}</p>
             )}
             {Object.entries(draft).map(([key, value]) => (
               <label
@@ -807,23 +824,24 @@ function WithdrawConsentDialog({
 }
 
 function OrdersTab({ orders, onOpenOrder }: { orders: CustomerOrder[]; onOpenOrder: (o: Order) => void }) {
+  const { t } = useTranslation();
   return (
     <div className="border border-stone-200 bg-white" data-testid="panel-orders-tab">
       <div className="px-5 py-3 border-b border-stone-200">
-        <h3 className="text-sm font-medium text-stone-800">Ordrehistorikk ({orders.length})</h3>
+        <h3 className="text-sm font-medium text-stone-800">{t("customers.hub.ordersTab.title", { count: orders.length })}</h3>
       </div>
       {orders.length === 0 ? (
-        <div className="px-5 py-8 text-center text-stone-500 text-sm">Ingen ordrer</div>
+        <div className="px-5 py-8 text-center text-stone-500 text-sm">{t("customers.hub.ordersTab.empty")}</div>
       ) : (
         <table className="w-full text-sm">
           <thead className="bg-stone-50">
             <tr>
-              <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Dato</th>
-              <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordre-ID</th>
-              <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Verdi</th>
-              <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Status</th>
-              <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kilde</th>
-              <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Detaljer</th>
+              <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.hub.ordersTab.colDate")}</th>
+              <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.hub.ordersTab.colOrderId")}</th>
+              <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.hub.ordersTab.colValue")}</th>
+              <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.hub.ordersTab.colStatus")}</th>
+              <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.hub.ordersTab.colSource")}</th>
+              <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.hub.ordersTab.colDetails")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
@@ -842,7 +860,7 @@ function OrdersTab({ orders, onOpenOrder }: { orders: CustomerOrder[]; onOpenOrd
                     className="inline-flex items-center gap-1 text-xs text-stone-700 hover:text-[#D4AF37]"
                     data-testid={`button-view-order-${o.id}`}
                   >
-                    <Eye size={12} /> Se ordre
+                    <Eye size={12} /> {t("customers.hub.ordersTab.viewOrder")}
                   </button>
                 </td>
               </tr>
@@ -855,6 +873,7 @@ function OrdersTab({ orders, onOpenOrder }: { orders: CustomerOrder[]; onOpenOrd
 }
 
 function TimelineTab({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
   const { data, isLoading } = useQuery<TimelineData>({
     queryKey: ["customer-timeline", customerId],
     queryFn: () => apiRequest<TimelineData>(`/api/admin/customers/${customerId}/timeline`),
@@ -874,19 +893,20 @@ function TimelineTab({ customerId }: { customerId: string }) {
       });
     }
     for (const fe of data.funnelEvents) {
-      all.push({ kind: "funnel", ts: fe.createdAt, label: `Funnel: ${fe.step}`, sub: fe.page ? shortenUrl(fe.page) : undefined, visitorId: fe.visitorId });
+      all.push({ kind: "funnel", ts: fe.createdAt, label: `${t("customers.hub.timeline.funnel")} ${fe.step}`, sub: fe.page ? shortenUrl(fe.page) : undefined, visitorId: fe.visitorId });
     }
     for (const tp of data.touchpoints) {
       const parts: string[] = [];
-      if (tp.scrollDepthMax) parts.push(`scroll ${tp.scrollDepthMax}%`);
-      if (tp.ctaClickCount) parts.push(`${tp.ctaClickCount} CTA-klikk`);
+      if (tp.scrollDepthMax) parts.push(t("customers.hub.timeline.scroll", { pct: tp.scrollDepthMax }));
+      if (tp.ctaClickCount) parts.push(t("customers.hub.timeline.ctaClicks", { count: tp.ctaClickCount }));
       if (tp.timeOnPageMs) parts.push(`${Math.round(tp.timeOnPageMs / 1000)}s`);
       all.push({ kind: "touchpoint", ts: tp.createdAt, label: shortenUrl(tp.page), sub: parts.join(" · "), visitorId: tp.visitorId });
     }
     for (const o of data.orders) {
-      all.push({ kind: "order", ts: o.createdAt, label: `Ordre ${o.wooOrderId ? `#${o.wooOrderId}` : o.id.slice(0, 8)}`, sub: `${formatKr(o.orderValue || 0)} · ${o.status}`, visitorId: o.visitorId ?? undefined });
+      all.push({ kind: "order", ts: o.createdAt, label: t("customers.hub.timeline.orderLabel", { id: o.wooOrderId ? `#${o.wooOrderId}` : o.id.slice(0, 8) }), sub: `${formatKr(o.orderValue || 0)} · ${o.status}`, visitorId: o.visitorId ?? undefined });
     }
     return all.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime()).slice(0, 200);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
   if (isLoading) {
@@ -902,9 +922,14 @@ function TimelineTab({ customerId }: { customerId: string }) {
       <div className="border border-stone-200 bg-white p-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-medium text-stone-800">Tverrøkts-tidslinje</h3>
+            <h3 className="text-sm font-medium text-stone-800">{t("customers.hub.timeline.title")}</h3>
             <p className="text-xs text-stone-500 mt-1">
-              {data?.visitorIds.length ?? 0} unike besøkende-ID-er · {data?.sessions.length ?? 0} økter · {data?.pageViews.length ?? 0} sidevisninger · {data?.funnelEvents.length ?? 0} funnel-hendelser
+              {t("customers.hub.timeline.summary", {
+                visitors: data?.visitorIds.length ?? 0,
+                sessions: data?.sessions.length ?? 0,
+                pageViews: data?.pageViews.length ?? 0,
+                events: data?.funnelEvents.length ?? 0,
+              })}
             </p>
           </div>
         </div>
@@ -913,7 +938,7 @@ function TimelineTab({ customerId }: { customerId: string }) {
       {data?.sessions && data.sessions.length > 0 && (
         <div className="border border-stone-200 bg-white" data-testid="panel-sessions">
           <div className="px-5 py-3 border-b border-stone-200">
-            <h4 className="text-sm font-medium text-stone-800">Økter</h4>
+            <h4 className="text-sm font-medium text-stone-800">{t("customers.hub.timeline.sessionsTitle")}</h4>
           </div>
           <div className="divide-y divide-stone-100">
             {data.sessions.slice(0, 10).map(s => (
@@ -922,7 +947,7 @@ function TimelineTab({ customerId }: { customerId: string }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-stone-700">
                       <Globe size={12} className="text-stone-500" />
-                      <span className="text-xs font-medium">{s.utmSource || "direkte"}</span>
+                      <span className="text-xs font-medium">{s.utmSource || t("customers.hub.timeline.direct")}</span>
                       {s.utmCampaign && <span className="text-xs text-stone-500">· {s.utmCampaign}</span>}
                     </div>
                     {s.landingPage && <p className="text-xs text-stone-500 mt-1 truncate">{shortenUrl(s.landingPage)}</p>}
@@ -940,10 +965,10 @@ function TimelineTab({ customerId }: { customerId: string }) {
 
       <div className="border border-stone-200 bg-white" data-testid="panel-events">
         <div className="px-5 py-3 border-b border-stone-200">
-          <h4 className="text-sm font-medium text-stone-800">Hendelser</h4>
+          <h4 className="text-sm font-medium text-stone-800">{t("customers.hub.timeline.eventsTitle")}</h4>
         </div>
         {items.length === 0 ? (
-          <div className="px-5 py-8 text-center text-stone-500 text-sm">Ingen hendelser registrert</div>
+          <div className="px-5 py-8 text-center text-stone-500 text-sm">{t("customers.hub.timeline.noEvents")}</div>
         ) : (
           <div className="divide-y divide-stone-100">
             {items.map((item, idx) => (
@@ -1026,6 +1051,7 @@ function canRetryViaOutbox(log: CommunicationLog): boolean {
 }
 
 function CommunicationsTab({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { data, isLoading } = useQuery<CommunicationLog[]>({
@@ -1054,7 +1080,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
   const retryMutation = useMutation({
     mutationFn: async (log: CommunicationLog) => {
       const payload = buildSupportRetryPayload(log);
-      if (!payload) throw new Error("Mangler informasjon for å sende på nytt");
+      if (!payload) throw new Error(t("customers.hub.comm.missingRetryInfo"));
       const idempotencyKey = getIdempotencyKey(log.id);
       return apiRequest<{ ok: boolean; sentOk: boolean; deduplicated?: boolean; error?: string | null }>(
         `/api/admin/survey-approval-queue/${payload.queueId}/reply`,
@@ -1065,22 +1091,22 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
       queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
       if (res?.deduplicated) {
         toast({
-          title: "Allerede sendt",
-          description: "Forrige forsøk er fortsatt under behandling — vi sendte ikke på nytt.",
+          title: t("customers.hub.comm.toastAlreadySent"),
+          description: t("customers.hub.comm.toastAlreadySentDesc"),
         });
       } else if (res?.sentOk) {
-        toast({ title: "Sendt på nytt", description: "Meldingen ble levert." });
+        toast({ title: t("customers.hub.comm.toastResent"), description: t("customers.hub.comm.toastResentDesc") });
       } else {
         toast({
-          title: "Forsøk logget",
-          description: res?.error ? `Utsending feilet igjen: ${res.error}` : "Utsending feilet igjen — se loggen.",
+          title: t("customers.hub.comm.toastAttemptLogged"),
+          description: res?.error ? t("customers.hub.comm.toastFailedAgainPrefix", { error: res.error }) : t("customers.hub.comm.toastFailedAgain"),
           variant: "destructive",
         });
       }
     },
     onError: (e: unknown) => {
       toast({
-        title: "Kunne ikke sende på nytt",
+        title: t("customers.hub.comm.toastCannotRetry"),
         description: e instanceof Error ? e.message : String(e),
         variant: "destructive",
       });
@@ -1109,23 +1135,23 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
       queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
       if (res?.alreadyAcknowledged) {
         toast({
-          title: "Allerede tildelt",
+          title: t("customers.hub.comm.toastAlreadyAssigned"),
           description: res.acknowledgedByName
-            ? `${res.acknowledgedByName} har allerede tatt saken.`
-            : "Saken er allerede kvittert ut.",
+            ? t("customers.hub.comm.toastAssignedAlreadyByName", { name: res.acknowledgedByName })
+            : t("customers.hub.comm.toastAssignedAlready"),
         });
       } else {
         toast({
-          title: "Du har tatt saken",
+          title: t("customers.hub.comm.toastTakenCase"),
           description: res?.queueUpdated
-            ? "Handoff-raden og support-køen er oppdatert."
-            : "Handoff-raden er oppdatert.",
+            ? t("customers.hub.comm.toastTakenCaseQueueDesc")
+            : t("customers.hub.comm.toastTakenCaseDesc"),
         });
       }
     },
     onError: (e: unknown) => {
       toast({
-        title: "Kunne ikke kvittere ut",
+        title: t("customers.hub.comm.toastCannotAck"),
         description: e instanceof Error ? e.message : String(e),
         variant: "destructive",
       });
@@ -1150,11 +1176,11 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
       if (res?.status === "sent") {
-        toast({ title: "Sendt på nytt", description: "Meldingen ble levert via utboks." });
+        toast({ title: t("customers.hub.comm.toastResent"), description: t("customers.hub.comm.toastResentOutbox") });
       } else {
         toast({
-          title: "Forsøk logget",
-          description: res?.error ? `Utsending feilet igjen: ${res.error}` : "Utsending feilet igjen — se loggen.",
+          title: t("customers.hub.comm.toastAttemptLogged"),
+          description: res?.error ? t("customers.hub.comm.toastFailedAgainPrefix", { error: res.error }) : t("customers.hub.comm.toastFailedAgain"),
           variant: "destructive",
         });
       }
@@ -1162,7 +1188,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     onError: (e: unknown) => {
       queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
       toast({
-        title: "Kunne ikke sende på nytt",
+        title: t("customers.hub.comm.toastCannotRetry"),
         description: e instanceof Error ? e.message : String(e),
         variant: "destructive",
       });
@@ -1183,19 +1209,19 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
   return (
     <div className="border border-stone-200 bg-white" data-testid="panel-communications-tab">
       <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between">
-        <h3 className="text-sm font-medium text-stone-800">Kommunikasjonslogg ({logs.length})</h3>
+        <h3 className="text-sm font-medium text-stone-800">{t("customers.hub.comm.title", { count: logs.length })}</h3>
         {failedCount > 0 && (
           <span
             className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded"
             data-testid="badge-comm-failed-count"
           >
             <AlertTriangle size={12} />
-            {failedCount} feilet
+            {t("customers.hub.comm.failedBadge", { count: failedCount })}
           </span>
         )}
       </div>
       {logs.length === 0 ? (
-        <div className="px-5 py-8 text-center text-stone-500 text-sm">Ingen kommunikasjon registrert</div>
+        <div className="px-5 py-8 text-center text-stone-500 text-sm">{t("customers.hub.comm.empty")}</div>
       ) : (
         <div className="divide-y divide-stone-100">
           {logs.map(log => {
@@ -1245,16 +1271,18 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
             const isAckPending = ackHandoffMutation.isPending && ackHandoffMutation.variables?.id === log.id;
             const handoffTooltip = isAutoHandoff
               ? isAcknowledged
-                ? `Tatt av ${acknowledgedByName ?? acknowledgedBy ?? "agent"}${
-                    acknowledgedAt ? ` ${new Date(acknowledgedAt).toLocaleString("nb-NO")}` : ""
-                  }.`
-                : `Automatisk generert av systemet${
-                    handoffTrigger === "negative_survey_submit"
-                      ? " da kunden sendte inn et negativt tilfredshets-svar"
-                      : ""
-                  }. Ingen menneskelig agent har sett saken ennå.${
-                    handoffGeneratedAt ? ` Generert ${new Date(handoffGeneratedAt).toLocaleString("nb-NO")}.` : ""
-                  }`
+                ? t("customers.hub.comm.handoffTooltipTaken", {
+                    name: acknowledgedByName ?? acknowledgedBy ?? t("customers.hub.comm.agent"),
+                    date: acknowledgedAt ? ` ${new Date(acknowledgedAt).toLocaleString("nb-NO")}` : "",
+                  })
+                : t("customers.hub.comm.handoffTooltipAuto", {
+                    trigger: handoffTrigger === "negative_survey_submit"
+                      ? t("customers.hub.comm.handoffTriggerNegative")
+                      : "",
+                    generated: handoffGeneratedAt
+                      ? t("customers.hub.comm.handoffGenerated", { date: new Date(handoffGeneratedAt).toLocaleString("nb-NO") })
+                      : "",
+                  })
               : "";
             return (
               <div
@@ -1279,9 +1307,9 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                       {isFailed && (
                         <span
                           className="inline-flex items-center text-red-600"
-                          title={log.errorMessage ?? "Utsending feilet"}
+                          title={log.errorMessage ?? t("customers.hub.comm.sendingFailedShort")}
                           data-testid={`icon-comm-failed-${log.id}`}
-                          aria-label={`Utsending feilet${log.errorMessage ? `: ${log.errorMessage}` : ""}`}
+                          aria-label={`${t("customers.hub.comm.sendingFailedShort")}${log.errorMessage ? `: ${log.errorMessage}` : ""}`}
                         >
                           <AlertTriangle size={14} />
                         </span>
@@ -1294,7 +1322,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                           data-testid={`badge-auto-handoff-${log.id}`}
                         >
                           <Bot size={11} />
-                          Automatisk handoff
+                          {t("customers.hub.comm.autoHandoff")}
                         </span>
                       )}
                       {isAutoHandoff && isAcknowledged && (
@@ -1305,7 +1333,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                           data-testid={`badge-handoff-acknowledged-${log.id}`}
                         >
                           <CheckCircle2 size={11} />
-                          Tatt av {acknowledgedByName ?? "agent"}
+                          {t("customers.hub.comm.takenBy", { name: acknowledgedByName ?? t("customers.hub.comm.agent") })}
                         </span>
                       )}
                       <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 ${log.channel === "email" ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
@@ -1327,8 +1355,8 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                         {log.status}
                       </span>
                     </div>
-                    <p className="text-stone-800 font-medium truncate">{log.subject || "(uten emne)"}</p>
-                    <p className="text-xs text-stone-500 truncate mt-0.5">Til: {log.recipientAddress}</p>
+                    <p className="text-stone-800 font-medium truncate">{log.subject || t("customers.hub.comm.noSubject")}</p>
+                    <p className="text-xs text-stone-500 truncate mt-0.5">{t("customers.hub.comm.to")} {log.recipientAddress}</p>
                     {isFailed && log.errorMessage && (
                       <div
                         className="mt-2 flex items-start gap-1.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5"
@@ -1336,7 +1364,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                       >
                         <AlertTriangle size={12} className="mt-0.5 shrink-0" />
                         <span className="break-words">
-                          <span className="font-semibold">Utsending feilet:</span> {log.errorMessage}
+                          <span className="font-semibold">{t("customers.hub.comm.sendingFailed")}</span> {log.errorMessage}
                         </span>
                       </div>
                     )}
@@ -1345,7 +1373,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                         className="mt-2 text-xs text-red-700"
                         data-testid={`text-comm-error-${log.id}`}
                       >
-                        Utsending feilet (ingen feilmelding registrert).
+                        {t("customers.hub.comm.sendingFailedNoMessage")}
                       </div>
                     )}
                   </div>
@@ -1359,12 +1387,12 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                         disabled={ackHandoffMutation.isPending}
                         onClick={() => ackHandoffMutation.mutate(log)}
                         data-testid={`button-ack-handoff-${log.id}`}
-                        title="Marker som sett og tildel saken til deg"
+                        title={t("customers.hub.comm.assignTitle")}
                       >
                         {isAckPending ? (
-                          <><Loader2 size={12} className="mr-1 animate-spin" /> Tildeler…</>
+                          <><Loader2 size={12} className="mr-1 animate-spin" /> {t("customers.hub.comm.assigning")}</>
                         ) : (
-                          <><CheckCircle2 size={12} className="mr-1" /> Tildel meg</>
+                          <><CheckCircle2 size={12} className="mr-1" /> {t("customers.hub.comm.assignToMe")}</>
                         )}
                       </Button>
                     )}
@@ -1373,7 +1401,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                         className="text-[11px] text-stone-500 text-right"
                         data-testid={`text-handoff-acknowledged-at-${log.id}`}
                       >
-                        Tatt av {acknowledgedByName ?? acknowledgedBy ?? "agent"}<br />
+                        {t("customers.hub.comm.takenBy", { name: acknowledgedByName ?? acknowledgedBy ?? t("customers.hub.comm.agent") })}<br />
                         {formatDateTime(acknowledgedAt)}
                       </div>
                     )}
@@ -1387,9 +1415,9 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                         data-testid={`button-comm-retry-${log.id}`}
                       >
                         {isRetrying ? (
-                          <><Loader2 size={12} className="mr-1 animate-spin" /> Sender…</>
+                          <><Loader2 size={12} className="mr-1 animate-spin" /> {t("customers.hub.comm.sending")}</>
                         ) : (
-                          <><RefreshCw size={12} className="mr-1" /> Prøv igjen</>
+                          <><RefreshCw size={12} className="mr-1" /> {t("customers.hub.comm.retry")}</>
                         )}
                       </Button>
                     )}
@@ -1401,12 +1429,12 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                         disabled={outboxRetryMutation.isPending}
                         onClick={() => outboxRetryMutation.mutate(log)}
                         data-testid={`button-comm-outbox-retry-${log.id}`}
-                        title="Re-sender meldingen via utboks-køen"
+                        title={t("customers.hub.comm.retryViaOutboxTitle")}
                       >
                         {isOutboxRetrying ? (
-                          <><Loader2 size={12} className="mr-1 animate-spin" /> Sender…</>
+                          <><Loader2 size={12} className="mr-1 animate-spin" /> {t("customers.hub.comm.sending")}</>
                         ) : (
-                          <><RefreshCw size={12} className="mr-1" /> Prøv igjen via utboks</>
+                          <><RefreshCw size={12} className="mr-1" /> {t("customers.hub.comm.retryViaOutbox")}</>
                         )}
                       </Button>
                     )}
@@ -1442,6 +1470,7 @@ function AiTab({
   onSendEmail: (prefill?: EmailPrefill) => void;
   onAdjustRfm: (prefill?: RfmPrefill) => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [data, setData] = useState<AiRecommendations | null>(null);
@@ -1455,7 +1484,7 @@ function AiTab({
     mutationFn: () => apiRequest(`/api/admin/customers/${customerId}/block`, { method: "PUT", body: JSON.stringify({ isBlocked: true }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer-hub", customerId] });
-      toast({ title: "Kunde blokkert" });
+      toast({ title: t("customers.hub.tools.toastBlocked") });
     },
   });
 
@@ -1468,10 +1497,10 @@ function AiTab({
         onAdjustRfm({ segment: action.params.rfmSegment });
         break;
       case "block_customer":
-        if (confirm("Er du sikker på at du vil blokkere denne kunden?")) blockMutation.mutate();
+        if (confirm(t("customers.hub.ai.confirmBlock"))) blockMutation.mutate();
         break;
       case "manual_followup":
-        toast({ title: "Manuell oppfølging", description: action.params.note || action.description });
+        toast({ title: t("customers.hub.ai.toastManualFollowup"), description: action.params.note || action.description });
         break;
     }
   };
@@ -1484,8 +1513,8 @@ function AiTab({
       <div className="border border-stone-200 bg-white p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2"><Sparkles size={14} className="text-[#D4AF37]" /> AI-anbefalinger</h3>
-            <p className="text-xs text-stone-500 mt-1">Få konkrete forslag til neste handling for denne kunden.</p>
+            <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2"><Sparkles size={14} className="text-[#D4AF37]" /> {t("customers.hub.ai.title")}</h3>
+            <p className="text-xs text-stone-500 mt-1">{t("customers.hub.ai.subtitle")}</p>
           </div>
           <Button
             onClick={() => generate.mutate()}
@@ -1494,14 +1523,14 @@ function AiTab({
             data-testid="button-generate-recommendations"
           >
             {generate.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : <Sparkles size={14} className="mr-2" />}
-            {data ? "Generer på nytt" : "Generer anbefalinger"}
+            {data ? t("customers.hub.ai.regenerate") : t("customers.hub.ai.generate")}
           </Button>
         </div>
       </div>
 
       {generate.isError && (
         <div className="border border-stone-200 bg-stone-50 p-4 text-sm text-stone-700" data-testid="error-recommendations">
-          {(generate.error as Error)?.message || "Kunne ikke generere anbefalinger"}
+          {(generate.error as Error)?.message || t("customers.hub.ai.errorFallback")}
         </div>
       )}
 
@@ -1509,7 +1538,7 @@ function AiTab({
         <>
           {data.summary && (
             <div className="border border-stone-200 bg-white p-5" data-testid="panel-ai-summary">
-              <p className="text-[11px] text-stone-500 mb-2">Oppsummering · generert {formatDateTime(data.generatedAt)}</p>
+              <p className="text-[11px] text-stone-500 mb-2">{t("customers.hub.ai.summaryLabel", { date: formatDateTime(data.generatedAt) })}</p>
               <p className="text-sm text-stone-800 leading-relaxed">{data.summary}</p>
             </div>
           )}
@@ -1525,17 +1554,17 @@ function AiTab({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-[10px] uppercase font-semibold tracking-wider text-stone-500">
-                        {action.priority === "high" ? "Høy prioritet" : action.priority === "medium" ? "Medium" : "Lav"}
+                        {action.priority === "high" ? t("customers.hub.ai.priorityHigh") : action.priority === "medium" ? t("customers.hub.ai.priorityMedium") : t("customers.hub.ai.priorityLow")}
                       </span>
                       <span className="text-[10px] uppercase text-stone-400">· {action.actionType.replace(/_/g, " ")}</span>
                     </div>
                     <h4 className="text-sm font-semibold text-stone-900" data-testid={`text-recommendation-title-${idx}`}>{action.title}</h4>
                     <p className="text-sm text-stone-600 mt-1 leading-relaxed">{action.description}</p>
                     {action.actionType === "send_email" && action.params.subject && (
-                      <p className="text-xs text-stone-500 mt-2 italic">Foreslått emne: {action.params.subject}</p>
+                      <p className="text-xs text-stone-500 mt-2 italic">{t("customers.hub.ai.suggestedSubject", { subject: action.params.subject })}</p>
                     )}
                     {action.actionType === "adjust_rfm" && action.params.rfmSegment && (
-                      <p className="text-xs text-stone-500 mt-2 italic">Foreslått segment: {action.params.rfmSegment}</p>
+                      <p className="text-xs text-stone-500 mt-2 italic">{t("customers.hub.ai.suggestedSegment", { segment: action.params.rfmSegment })}</p>
                     )}
                   </div>
                   {action.actionType !== "note" && (
@@ -1545,14 +1574,14 @@ function AiTab({
                       className="rounded-none bg-stone-900 hover:bg-stone-800 text-white shrink-0"
                       data-testid={`button-execute-recommendation-${idx}`}
                     >
-                      Utfør
+                      {t("customers.hub.ai.execute")}
                     </Button>
                   )}
                 </div>
               </div>
             ))}
             {data.actions.length === 0 && (
-              <div className="border border-stone-200 bg-white p-5 text-sm text-stone-500 italic">Ingen handlinger foreslått.</div>
+              <div className="border border-stone-200 bg-white p-5 text-sm text-stone-500 italic">{t("customers.hub.ai.noActions")}</div>
             )}
           </div>
         </>
@@ -1569,6 +1598,7 @@ function ToolsSidebar({
   onMerge: () => void;
   onAdjustRfm: () => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -1577,7 +1607,7 @@ function ToolsSidebar({
       apiRequest(`/api/admin/customers/${customer.id}/block`, { method: "PUT", body: JSON.stringify({ isBlocked }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer-hub", customer.id] });
-      toast({ title: customer.isBlocked ? "Avblokkert" : "Blokkert" });
+      toast({ title: customer.isBlocked ? t("customers.hub.tools.toastUnblocked") : t("customers.hub.tools.toastBlocked") });
     },
   });
 
@@ -1587,7 +1617,7 @@ function ToolsSidebar({
 
   return (
     <aside className="border border-stone-200 bg-white p-4 space-y-3 h-fit lg:sticky lg:top-4" data-testid="panel-tools-sidebar">
-      <h3 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Verktøy</h3>
+      <h3 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">{t("customers.hub.tools.title")}</h3>
 
       <Button
         onClick={onSendEmail}
@@ -1595,7 +1625,7 @@ function ToolsSidebar({
         className="w-full rounded-none bg-stone-900 hover:bg-stone-800 text-white justify-start"
         data-testid="button-send-email"
       >
-        <Send size={14} className="mr-2" /> Send e-post
+        <Send size={14} className="mr-2" /> {t("customers.hub.tools.sendEmail")}
       </Button>
 
       <Button
@@ -1604,7 +1634,7 @@ function ToolsSidebar({
         className="w-full rounded-none border-stone-300 justify-start"
         data-testid="button-export-csv"
       >
-        <Download size={14} className="mr-2" /> Eksporter CSV
+        <Download size={14} className="mr-2" /> {t("customers.hub.tools.exportCsv")}
       </Button>
 
       <Button
@@ -1613,7 +1643,7 @@ function ToolsSidebar({
         className="w-full rounded-none border-stone-300 justify-start"
         data-testid="button-merge-duplicates"
       >
-        <Merge size={14} className="mr-2" /> Slå sammen duplikater
+        <Merge size={14} className="mr-2" /> {t("customers.hub.tools.mergeDuplicates")}
       </Button>
 
       <Button
@@ -1622,7 +1652,7 @@ function ToolsSidebar({
         className="w-full rounded-none border-stone-300 justify-start"
         data-testid="button-adjust-rfm"
       >
-        <Sliders size={14} className="mr-2" /> RFM-justering
+        <Sliders size={14} className="mr-2" /> {t("customers.hub.tools.rfmAdjust")}
       </Button>
 
       <div className="border-t border-stone-100 pt-3">
@@ -1634,7 +1664,7 @@ function ToolsSidebar({
           data-testid="button-toggle-block"
         >
           <AlertTriangle size={14} className="mr-2" />
-          {customer.isBlocked ? "Avblokker kunde" : "Blokker kunde"}
+          {customer.isBlocked ? t("customers.hub.unblock") : t("customers.hub.block")}
         </Button>
       </div>
     </aside>
@@ -1669,6 +1699,7 @@ function SendEmailDialog({
   onSent: () => void;
   prefill?: EmailPrefill | null;
 }) {
+  const { t } = useTranslation();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [templateType, setTemplateType] = useState<string>("__custom__");
@@ -1691,7 +1722,7 @@ function SendEmailDialog({
   const applyTemplate = (type: string) => {
     setTemplateType(type);
     if (type === "__custom__") return;
-    const tpl = templates?.find(t => t.type === type);
+    const tpl = templates?.find(tp => tp.type === type);
     if (!tpl) return;
     const vars: Record<string, string> = {
       firstName: customer.firstName || "kunde",
@@ -1724,53 +1755,53 @@ function SendEmailDialog({
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="rounded-none max-w-2xl" data-testid="dialog-send-email">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Send size={16} /> Send e-post til {customer.firstName || customer.phone}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Send size={16} /> {t("customers.hub.email.title", { name: customer.firstName || customer.phone })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-medium text-stone-600 mb-1 block">Til</label>
+            <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.to")}</label>
             <Input value={customer.email || ""} disabled className="rounded-none" data-testid="input-email-to" />
           </div>
           <div>
-            <label className="text-xs font-medium text-stone-600 mb-1 block">E-postmal</label>
+            <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.template")}</label>
             <Select value={templateType} onValueChange={applyTemplate}>
               <SelectTrigger className="rounded-none" data-testid="select-email-template">
-                <SelectValue placeholder="Velg en mal eller skriv egen melding" />
+                <SelectValue placeholder={t("customers.hub.email.templatePlaceholder")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__custom__">Egen melding (ingen mal)</SelectItem>
-                {templates?.filter(t => t.isActive).map(t => (
-                  <SelectItem key={t.type} value={t.type} data-testid={`template-option-${t.type}`}>{t.name}</SelectItem>
+                <SelectItem value="__custom__">{t("customers.hub.email.templateCustom")}</SelectItem>
+                {templates?.filter(tp => tp.isActive).map(tp => (
+                  <SelectItem key={tp.type} value={tp.type} data-testid={`template-option-${tp.type}`}>{tp.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[11px] text-stone-500 mt-1">Maler henter forhåndsdefinert emne og innhold med {`{{firstName}}`}-tokens. Du kan redigere etterpå.</p>
+            <p className="text-[11px] text-stone-500 mt-1">{t("customers.hub.email.templateHelp", { token: "{{firstName}}" })}</p>
           </div>
           <div>
-            <label className="text-xs font-medium text-stone-600 mb-1 block">Emne</label>
+            <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.subject")}</label>
             <Input
               value={subject}
               onChange={e => setSubject(e.target.value)}
               className="rounded-none"
-              placeholder="Emne for e-posten"
+              placeholder={t("customers.hub.email.subjectPlaceholder")}
               data-testid="input-email-subject"
             />
           </div>
           <div>
-            <label className="text-xs font-medium text-stone-600 mb-1 block">Innhold</label>
+            <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.content")}</label>
             <Textarea
               value={body}
               onChange={e => setBody(e.target.value)}
               rows={10}
               className="rounded-none"
-              placeholder="Skriv meldingen din her..."
+              placeholder={t("customers.hub.email.contentPlaceholder")}
               data-testid="input-email-body"
             />
           </div>
           {error && <p className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-2" data-testid="text-email-error">{error}</p>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => handleClose(false)} className="rounded-none" data-testid="button-email-cancel">Avbryt</Button>
+          <Button variant="outline" onClick={() => handleClose(false)} className="rounded-none" data-testid="button-email-cancel">{t("customers.hub.email.cancel")}</Button>
           <Button
             onClick={() => send.mutate()}
             disabled={!subject || !body || send.isPending || !customer.email}
@@ -1778,7 +1809,7 @@ function SendEmailDialog({
             data-testid="button-email-send"
           >
             {send.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : <Send size={14} className="mr-2" />}
-            Send
+            {t("customers.hub.email.send")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1791,6 +1822,7 @@ function MergeDuplicatesDialog({
 }: {
   customerId: string; open: boolean; onOpenChange: (o: boolean) => void; onMerged: () => void;
 }) {
+  const { t } = useTranslation();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
@@ -1825,13 +1857,13 @@ function MergeDuplicatesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="rounded-none max-w-2xl" data-testid="dialog-merge-duplicates">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Merge size={16} /> Slå sammen duplikater</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Merge size={16} /> {t("customers.hub.merge.title")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
-          <p className="text-sm text-stone-600">Velg kundeprofiler å slå sammen til denne. Ordrer vil flyttes og duplikatene slettes.</p>
+          <p className="text-sm text-stone-600">{t("customers.hub.merge.description")}</p>
           {isLoading && <Loader2 className="animate-spin text-stone-400" size={20} />}
           {!isLoading && candidates && candidates.length === 0 && (
-            <p className="text-sm text-stone-500 italic" data-testid="text-no-duplicates">Ingen mulige duplikater funnet</p>
+            <p className="text-sm text-stone-500 italic" data-testid="text-no-duplicates">{t("customers.hub.merge.noDuplicates")}</p>
           )}
           {candidates && candidates.length > 0 && (
             <div className="border border-stone-200 divide-y divide-stone-100 max-h-[300px] overflow-y-auto">
@@ -1845,7 +1877,7 @@ function MergeDuplicatesDialog({
                   />
                   <div className="flex-1 min-w-0">
                     <div className="text-sm text-stone-800 truncate">{c.firstName || ""} {c.lastName || ""} <span className="text-stone-500">— {c.phone}</span></div>
-                    <div className="text-xs text-stone-500">{c.email || "—"} · {c.totalOrders} ordrer · {formatKr(c.totalRevenue)}</div>
+                    <div className="text-xs text-stone-500">{c.email || "—"} · {c.totalOrders} {t("customers.hub.merge.ordersSuffix")} · {formatKr(c.totalRevenue)}</div>
                   </div>
                 </label>
               ))}
@@ -1854,7 +1886,7 @@ function MergeDuplicatesDialog({
           {error && <p className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-2">{error}</p>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-none" data-testid="button-merge-cancel">Avbryt</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-none" data-testid="button-merge-cancel">{t("customers.hub.merge.cancel")}</Button>
           <Button
             onClick={() => merge.mutate()}
             disabled={selected.size === 0 || merge.isPending}
@@ -1862,7 +1894,7 @@ function MergeDuplicatesDialog({
             data-testid="button-merge-confirm"
           >
             {merge.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : <Merge size={14} className="mr-2" />}
-            Slå sammen ({selected.size})
+            {t("customers.hub.merge.merge", { count: selected.size })}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1876,6 +1908,7 @@ function AdjustRfmDialog({
   customer: Customer; open: boolean; onOpenChange: (o: boolean) => void; onSaved: () => void;
   prefill?: RfmPrefill | null;
 }) {
+  const { t } = useTranslation();
   const [segment, setSegment] = useState(customer.rfmSegment || "new");
   const [recency, setRecency] = useState(String(customer.rfmRecency ?? ""));
   const [frequency, setFrequency] = useState(String(customer.rfmFrequency ?? ""));
@@ -1908,11 +1941,11 @@ function AdjustRfmDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="rounded-none max-w-md" data-testid="dialog-adjust-rfm">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Sliders size={16} /> Manuell RFM-justering</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Sliders size={16} /> {t("customers.hub.rfmAdjust.title")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-medium text-stone-600 mb-1 block">Segment</label>
+            <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.rfmAdjust.segment")}</label>
             <Select value={segment} onValueChange={setSegment}>
               <SelectTrigger className="rounded-none" data-testid="select-rfm-segment">
                 <SelectValue />
@@ -1936,11 +1969,11 @@ function AdjustRfmDialog({
               <Input value={monetary} onChange={e => setMonetary(e.target.value)} type="number" className="rounded-none" data-testid="input-rfm-monetary" />
             </div>
           </div>
-          <p className="text-[11px] text-stone-500">Manuell justering overstyrer den automatiske RFM-beregningen til neste re-beregning.</p>
+          <p className="text-[11px] text-stone-500">{t("customers.hub.rfmAdjust.help")}</p>
           {error && <p className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-2">{error}</p>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-none" data-testid="button-rfm-cancel">Avbryt</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-none" data-testid="button-rfm-cancel">{t("customers.hub.rfmAdjust.cancel")}</Button>
           <Button
             onClick={() => save.mutate()}
             disabled={save.isPending}
@@ -1948,7 +1981,7 @@ function AdjustRfmDialog({
             data-testid="button-rfm-save"
           >
             {save.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : null}
-            Lagre
+            {t("customers.hub.rfmAdjust.save")}
           </Button>
         </DialogFooter>
       </DialogContent>

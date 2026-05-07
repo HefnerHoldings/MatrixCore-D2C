@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Zap,
@@ -58,16 +59,8 @@ interface ContentWorkspaceProps {
 type WorkspaceSection = "pipeline" | "utkast" | "plans" | "strategy" | "ai-memory" | "oppsett";
 type OppsettSubTab = "maler" | "kategorier";
 
-const SUB_NAV_ITEMS = [
-  { key: "pipeline", label: "Pipeline", icon: <Zap size={14} /> },
-  { key: "utkast", label: "Utkast", icon: <FileText size={14} /> },
-  { key: "plans", label: "Planer", icon: <Search size={14} /> },
-  { key: "strategy", label: "Strategi", icon: <Settings size={14} /> },
-  { key: "ai-memory", label: "AI-minne", icon: <Brain size={14} /> },
-  { key: "oppsett", label: "Oppsett", icon: <Wrench size={14} /> },
-];
-
 function OppsettPanel() {
+  const { t } = useTranslation();
   const [subTab, setSubTab] = useState<OppsettSubTab>("maler");
 
   return (
@@ -82,7 +75,7 @@ function OppsettPanel() {
           }`}
           data-testid="subnav-oppsett-maler"
         >
-          Maler
+          {t("content.workspace.oppsett.templates", "Maler")}
         </button>
         <button
           onClick={() => setSubTab("kategorier")}
@@ -93,7 +86,7 @@ function OppsettPanel() {
           }`}
           data-testid="subnav-oppsett-kategorier"
         >
-          Kategorier
+          {t("content.workspace.oppsett.categories", "Kategorier")}
         </button>
       </div>
 
@@ -104,6 +97,7 @@ function OppsettPanel() {
 }
 
 function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWorkspaceProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -131,7 +125,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
     mutationFn: (id: string) => apiRequest(`/api/articles/${id}/publish`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
-      toast({ title: "Artikkel publisert" });
+      toast({ title: t("content.workspace.toasts.published", "Artikkel publisert") });
     },
   });
 
@@ -139,7 +133,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
     mutationFn: (id: string) => apiRequest(`/api/articles/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
-      toast({ title: "Artikkel slettet" });
+      toast({ title: t("content.workspace.toasts.deleted", "Artikkel slettet") });
     },
   });
 
@@ -147,10 +141,14 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
     mutationFn: (id: string) => apiRequest(`/api/articles/${id}/generate-images?force=true`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
-      toast({ title: "Bilder generert" });
+      toast({ title: t("content.workspace.toasts.imagesGenerated", "Bilder generert") });
     },
     onError: (err: Error) => {
-      toast({ title: "Feil ved bildegenerering", description: err.message, variant: "destructive" });
+      toast({
+        title: t("content.workspace.toasts.imageError", "Feil ved bildegenerering"),
+        description: err.message,
+        variant: "destructive",
+      });
     },
   });
 
@@ -158,7 +156,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
     <div data-testid="panel-drafts">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <p className="text-sm text-stone-500">{draftArticles.length} utkast under arbeid</p>
+          <p className="text-sm text-stone-500">{t("content.workspace.drafts.countLabel", "{{count}} utkast under arbeid", { count: draftArticles.length })}</p>
         </div>
         {onNewArticle && (
           <button
@@ -167,25 +165,25 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
             data-testid="button-new-draft"
           >
             <PenLine size={13} />
-            Skriv selv
+            {t("content.workspace.drafts.writeOwn", "Skriv selv")}
           </button>
         )}
       </div>
 
       {draftArticles.length === 0 ? (
         <div className="border border-stone-200 bg-white px-6 py-12 text-center">
-          <p className="text-stone-400 text-sm mb-2">Ingen utkast under arbeid</p>
-          <p className="text-xs text-stone-400">Bruk Pipeline for å generere innhold med AI, eller skriv en artikkel manuelt.</p>
+          <p className="text-stone-400 text-sm mb-2">{t("content.workspace.drafts.emptyTitle", "Ingen utkast under arbeid")}</p>
+          <p className="text-xs text-stone-400">{t("content.workspace.drafts.emptyHint", "Bruk Pipeline for å generere innhold med AI, eller skriv en artikkel manuelt.")}</p>
         </div>
       ) : (
         <div className="bg-white border border-stone-200 overflow-x-auto">
           <table className="w-full min-w-[600px]">
             <thead className="bg-stone-50 border-b border-stone-200">
               <tr>
-                <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide" style={{ minWidth: 280 }}>Artikkel</th>
-                <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">Status</th>
-                <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">Kilde</th>
-                <th className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">Opprettet</th>
+                <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide" style={{ minWidth: 280 }}>{t("content.workspace.drafts.cols.article", "Artikkel")}</th>
+                <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">{t("content.workspace.drafts.cols.status", "Status")}</th>
+                <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">{t("content.workspace.drafts.cols.source", "Kilde")}</th>
+                <th className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">{t("content.workspace.drafts.cols.created", "Opprettet")}</th>
                 <th className="w-12 px-3 py-3"></th>
               </tr>
             </thead>
@@ -247,7 +245,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
                         <button
                           onClick={() => onEditArticle?.(article)}
                           className="p-1.5 text-stone-500 hover:text-[#D4AF37] hover:bg-stone-100 transition-colors"
-                          title="Rediger"
+                          title={t("content.workspace.drafts.actions.edit", "Rediger")}
                           data-testid={`button-edit-draft-${article.id}`}
                         >
                           <Edit size={14} />
@@ -256,7 +254,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
                           <button
                             onClick={() => onReviewArticle(article.id)}
                             className="p-1.5 text-stone-500 hover:text-[#D4AF37] hover:bg-stone-100 transition-colors"
-                            title="Gjennomgå"
+                            title={t("content.workspace.drafts.actions.review", "Gjennomgå")}
                             data-testid={`button-review-draft-${article.id}`}
                           >
                             <CheckCircle size={14} />
@@ -266,19 +264,19 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
                           onClick={() => publishMutation.mutate(article.id)}
                           disabled={publishMutation.isPending}
                           className="p-1.5 text-stone-500 hover:text-[#D4AF37] hover:bg-stone-100 transition-colors disabled:opacity-50"
-                          title="Publiser"
+                          title={t("content.workspace.drafts.actions.publish", "Publiser")}
                           data-testid={`button-publish-draft-${article.id}`}
                         >
                           <Send size={14} />
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm("Er du sikker på at du vil slette dette utkastet?")) {
+                            if (confirm(t("content.workspace.drafts.confirmDelete", "Er du sikker på at du vil slette dette utkastet?"))) {
                               deleteMutation.mutate(article.id);
                             }
                           }}
                           className="p-1.5 text-stone-500 hover:text-stone-500 hover:bg-stone-50 transition-colors"
-                          title="Slett"
+                          title={t("content.workspace.drafts.actions.delete", "Slett")}
                           data-testid={`button-delete-draft-${article.id}`}
                         >
                           <Trash2 size={14} />
@@ -297,8 +295,18 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
 }
 
 export function ContentWorkspace({ onEditArticle, onNewArticle, onReviewArticle }: ContentWorkspaceProps = {}) {
+  const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<WorkspaceSection>("pipeline");
   const [wizardOpen, setWizardOpen] = useState(false);
+
+  const SUB_NAV_ITEMS = [
+    { key: "pipeline", label: t("content.workspace.subnav.pipeline", "Pipeline"), icon: <Zap size={14} /> },
+    { key: "utkast", label: t("content.workspace.subnav.drafts", "Utkast"), icon: <FileText size={14} /> },
+    { key: "plans", label: t("content.workspace.subnav.plans", "Planer"), icon: <Search size={14} /> },
+    { key: "strategy", label: t("content.workspace.subnav.strategy", "Strategi"), icon: <Settings size={14} /> },
+    { key: "ai-memory", label: t("content.workspace.subnav.aiMemory", "AI-minne"), icon: <Brain size={14} /> },
+    { key: "oppsett", label: t("content.workspace.subnav.setup", "Oppsett"), icon: <Wrench size={14} /> },
+  ];
 
   const { data: autopilotStatus } = useQuery({
     queryKey: ["/api/admin/pipeline/autopilot-status"],
@@ -319,12 +327,12 @@ export function ContentWorkspace({ onEditArticle, onNewArticle, onReviewArticle 
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-stone-900">
-                  {autopilotStatus?.active ? "Autopilot kjører — men mangler oppsett" : "Start automatisk innholdsproduksjon"}
+                  {autopilotStatus?.active ? t("content.workspace.banner.runningTitle", "Autopilot kjører — men mangler oppsett") : t("content.workspace.banner.startTitle", "Start automatisk innholdsproduksjon")}
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
                   {autopilotStatus?.active
-                    ? `${autopilotStatus.missingRequirements.length} krav mangler for optimal drift`
-                    : "Konfigurer AI-drevet artikkelgenerering med data-baserte anbefalinger"}
+                    ? t("content.workspace.banner.missing", "{{count}} krav mangler for optimal drift", { count: autopilotStatus.missingRequirements.length })
+                    : t("content.workspace.banner.startSubtitle", "Konfigurer AI-drevet artikkelgenerering med data-baserte anbefalinger")}
                 </p>
               </div>
             </div>
@@ -334,7 +342,7 @@ export function ContentWorkspace({ onEditArticle, onNewArticle, onReviewArticle 
               data-testid="button-open-wizard"
             >
               <Sparkles size={13} />
-              {autopilotStatus?.active ? "Kjør veiviser på nytt" : "Start veiviser"}
+              {autopilotStatus?.active ? t("content.workspace.banner.rerun", "Kjør veiviser på nytt") : t("content.workspace.banner.start", "Start veiviser")}
             </button>
           </div>
         </div>

@@ -116,6 +116,7 @@ async function loadLowStockForFront(
   frontId: string,
   includeNullFront: boolean,
   minThresholdOverride: number | null,
+  excludedSkus: string[] = [],
 ): Promise<LowStockSku[]> {
   const { db } = await import("../db");
   const { sql } = await import("drizzle-orm");
@@ -126,7 +127,15 @@ async function loadLowStockForFront(
   // har satt en `minThresholdOverride`, brukes GREATEST(per-sku, override)
   // som effektiv terskel — partneren får varsel tidligere uten at vi
   // dropper SKU-er med høyere per-sku-grense.
+  // Task #1475: `excludedSkus` filtrerer ut SKU-er som bevisst kjøres tomme
+  // (kampanje-SKU, utgående variant) slik at de ikke gir støy i varselet.
   const override = minThresholdOverride ?? 0;
+  const normalizedExcluded = Array.from(
+    new Set((excludedSkus ?? []).map((s) => (s ?? "").trim()).filter(Boolean)),
+  );
+  const excludedClause = normalizedExcluded.length > 0
+    ? sql`AND s.sku NOT IN (${sql.join(normalizedExcluded.map((s) => sql`${s}`), sql`, `)})`
+    : sql``;
   const rows = await db.execute(sql`
     SELECT
       s.sku AS sku,
@@ -144,6 +153,7 @@ async function loadLowStockForFront(
         w.front_id = ${frontId}
         OR (w.front_id IS NULL AND ${includeNullFront})
       )
+      ${excludedClause}
     GROUP BY s.sku, pi.product_name, pi.low_stock_threshold
     HAVING SUM(s.quantity) <= GREATEST(
       COALESCE(pi.low_stock_threshold, ${FALLBACK_LOW_STOCK_THRESHOLD}),
@@ -407,7 +417,12 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
 
       let lowSkus: LowStockSku[];
       try {
-        lowSkus = await loadLowStockForFront(front.id, isDefault, lowStockCfg.minThresholdOverride);
+        lowSkus = await loadLowStockForFront(
+          front.id,
+          isDefault,
+          lowStockCfg.minThresholdOverride,
+          lowStockCfg.excludedSkus,
+        );
       } catch (err) {
         logger.error("LowStockReport", `Lager-aggregat feilet for ${front.name}`, { error: String(err) });
         await db.insert(automationRuns).values({
@@ -521,6 +536,7 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
             skuCount: lowSkus.length,
             // Topp-N SKU-er for historikk; full liste i e-posten.
             skus: lowSkus.slice(0, 20).map((s) => ({ sku: s.sku, qty: s.qty, threshold: s.threshold })),
+            excludedSkus: lowStockCfg.excludedSkus ?? [],
             recipientCount: recipients.length,
             recipientSources: recipients.map((r) => r.source),
             usedAdminFallback: usedFallback,

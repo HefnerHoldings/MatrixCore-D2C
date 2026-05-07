@@ -16,6 +16,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import { apiRequest } from "@/lib/queryClient";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.violet ?? ACCENTS.cyan;
 
@@ -47,6 +48,7 @@ function fmtOre(ore: number): string {
 }
 
 export default function AiPrompts(): JSX.Element {
+  const { t } = useTranslation();
   const list = useQuery<ListResponse>({ queryKey: ["/api/admin/ai-prompts"] });
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
@@ -54,7 +56,7 @@ export default function AiPrompts(): JSX.Element {
     return (
       <NerveShell hub="matrixcore" title="AI-prompts" accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
-        <LoadingPanel label="Laster…" />
+        <LoadingPanel label={t("adminPages.aiPrompts.loading")} />
       </NerveShell>
     );
   }
@@ -73,27 +75,27 @@ export default function AiPrompts(): JSX.Element {
       <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
       <div className="grid grid-cols-[280px_1fr] gap-3" style={{ minHeight: "calc(100vh - 220px)" }}>
         <div className="border border-stone-200 bg-white overflow-y-auto">
-          <div className="px-3 py-2 text-[11px] font-medium text-stone-600 uppercase tracking-wide">Templates</div>
+          <div className="px-3 py-2 text-[11px] font-medium text-stone-600 uppercase tracking-wide">{t("adminPages.aiPrompts.templates")}</div>
           {templates.length === 0 ? (
-            <div className="px-3 py-2 text-[12px] text-stone-500 italic" data-testid="text-prompts-empty">Ingen prompts seedet.</div>
-          ) : templates.map((t) => (
+            <div className="px-3 py-2 text-[12px] text-stone-500 italic" data-testid="text-prompts-empty">{t("adminPages.aiPrompts.noPrompts")}</div>
+          ) : templates.map((tpl) => (
             <button
-              key={t.key}
+              key={tpl.key}
               type="button"
-              onClick={() => setActiveKey(t.key)}
-              className={`w-full text-left px-3 py-2 border-t border-stone-100 hover:bg-stone-50 ${activeKey === t.key ? "bg-violet-50" : ""}`}
-              data-testid={`btn-select-prompt-${t.key}`}
+              onClick={() => setActiveKey(tpl.key)}
+              className={`w-full text-left px-3 py-2 border-t border-stone-100 hover:bg-stone-50 ${activeKey === tpl.key ? "bg-violet-50" : ""}`}
+              data-testid={`btn-select-prompt-${tpl.key}`}
             >
-              <div className="text-[12px] font-medium" data-testid={`text-prompt-name-${t.key}`}>{t.name}</div>
-              <div className="text-[10px] text-stone-500 font-mono">{t.key}</div>
-              <div className="text-[10px] text-stone-500 mt-0.5">v{t.version} · {t.model} · t={t.temperature.toFixed(2)}</div>
+              <div className="text-[12px] font-medium" data-testid={`text-prompt-name-${tpl.key}`}>{tpl.name}</div>
+              <div className="text-[10px] text-stone-500 font-mono">{tpl.key}</div>
+              <div className="text-[10px] text-stone-500 mt-0.5">v{tpl.version} · {tpl.model} · t={tpl.temperature.toFixed(2)}</div>
             </button>
           ))}
         </div>
         <div>
           {activeKey ? <PromptEditor promptKey={activeKey} /> : (
             <div className="border border-stone-200 bg-white p-4 text-[12px] text-stone-500 italic" data-testid="text-no-selection">
-              Velg en template fra listen.
+              {t("adminPages.aiPrompts.selectTemplate")}
             </div>
           )}
         </div>

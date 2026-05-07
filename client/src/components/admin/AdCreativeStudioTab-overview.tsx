@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -19,6 +20,7 @@ import {
 import { CampaignExpandedContent } from "./AdCreativeStudioTab-cards";
 
 export function StudioOverview() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [updatingVariant, setUpdatingVariant] = useState<string | null>(null);
@@ -290,7 +292,7 @@ export function StudioOverview() {
       {showNewCampaign && (
         <div className="border border-stone-200 bg-white p-5 mb-5" data-testid="new-campaign-panel">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-stone-800">Ny kampanje</h3>
+            <h3 className="text-sm font-semibold text-stone-800">{t("adCreative.overview.newCampaign", "Ny kampanje")}</h3>
             <button onClick={() => setShowNewCampaign(false)} className="text-stone-400 hover:text-stone-600 transition-colors" data-testid="button-close-new-campaign">
               <X size={14} />
             </button>
@@ -451,8 +453,8 @@ export function StudioOverview() {
       {fullCampaigns.length === 0 ? (
         <div className="border border-stone-200 bg-white p-10 text-center">
           <BarChart3 size={36} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm font-medium text-stone-700 mb-1">Ingen kampanjer ennå</p>
-          <p className="text-xs text-stone-400 mb-4">Opprett en kampanje direkte her for å starte tracking</p>
+          <p className="text-sm font-medium text-stone-700 mb-1">{t("adCreative.overview.noCampaigns", "Ingen kampanjer ennå")}</p>
+          <p className="text-xs text-stone-400 mb-4">{t("adCreative.overview.noCampaignsHint", "Opprett en kampanje direkte her for å starte tracking")}</p>
           <button
             onClick={() => setShowNewCampaign(true)}
             className="text-xs px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] font-medium hover:bg-[#C4A030] transition-colors"

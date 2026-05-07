@@ -1,4 +1,5 @@
 import { motion, AnimatePresence } from "framer-motion";
+import { useTranslation } from "react-i18next";
 import {
   ArrowLeft, Save, Eye, Send,
   RefreshCw, Undo, Redo, Trash2, Calendar,
@@ -49,6 +50,7 @@ export function StudioToolbar({
   focusMode, setFocusMode, setShowScheduleDialog, setShowKeyboardHelp,
   wordCount,
 }: StudioToolbarProps) {
+  const { t } = useTranslation();
   return (
     <>
       <AnimatePresence>
@@ -68,7 +70,7 @@ export function StudioToolbar({
             data-testid="button-back-to-articles"
           >
             <ArrowLeft size={16} className="mr-1" />
-            <span className="text-sm">Tilbake</span>
+            <span className="text-sm">{t("articleStudio.toolbar.back", "Tilbake")}</span>
           </Button>
           
           <div className="w-px h-5 bg-white/20" />
@@ -78,11 +80,11 @@ export function StudioToolbar({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="draft">Utkast</SelectItem>
-              <SelectItem value="in_review">Til godkjenning</SelectItem>
-              <SelectItem value="scheduled">Planlagt</SelectItem>
-              <SelectItem value="published">Publisert</SelectItem>
-              <SelectItem value="archived">Arkivert</SelectItem>
+              <SelectItem value="draft">{t("articleStudio.toolbar.status.draft", "Utkast")}</SelectItem>
+              <SelectItem value="in_review">{t("articleStudio.toolbar.status.inReview", "Til godkjenning")}</SelectItem>
+              <SelectItem value="scheduled">{t("articleStudio.toolbar.status.scheduled", "Planlagt")}</SelectItem>
+              <SelectItem value="published">{t("articleStudio.toolbar.status.published", "Publisert")}</SelectItem>
+              <SelectItem value="archived">{t("articleStudio.toolbar.status.archived", "Arkivert")}</SelectItem>
             </SelectContent>
           </Select>
 
@@ -94,7 +96,7 @@ export function StudioToolbar({
               disabled={historyIndex <= 0}
               className="text-white hover:bg-white/10 h-8 w-8 p-0"
               data-testid="button-undo"
-              title="Angre"
+              title={t("articleStudio.toolbar.undo", "Angre")}
             >
               <Undo size={14} />
             </Button>
@@ -105,7 +107,7 @@ export function StudioToolbar({
               disabled={historyIndex >= contentHistoryLength - 1}
               className="text-white hover:bg-white/10 h-8 w-8 p-0"
               data-testid="button-redo"
-              title="Gjør om"
+              title={t("articleStudio.toolbar.redo", "Gjør om")}
             >
               <Redo size={14} />
             </Button>
@@ -113,9 +115,9 @@ export function StudioToolbar({
         </div>
 
         <div className="flex items-center gap-2 text-xs text-stone-500">
-          {hasUnsavedChanges && <span className="text-stone-400 text-xs">Ulagret</span>}
+          {hasUnsavedChanges && <span className="text-stone-400 text-xs">{t("articleStudio.toolbar.unsaved", "Ulagret")}</span>}
           {lastSaved && (
-            <span className="text-xs">Lagret {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
+            <span className="text-xs">{t("articleStudio.toolbar.savedAt", "Lagret {{time}}", { time: lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }) })}</span>
           )}
           {isSaving && (
             <span className="flex items-center gap-1 text-xs">
@@ -130,7 +132,7 @@ export function StudioToolbar({
             size="sm"
             onClick={() => setShowLeftPanel(!showLeftPanel)}
             className="text-white hover:bg-white/10 h-8 w-8 p-0"
-            title={showLeftPanel ? "Skjul blokker" : "Vis blokker"}
+            title={showLeftPanel ? t("articleStudio.toolbar.hideBlocks", "Skjul blokker") : t("articleStudio.toolbar.showBlocks", "Vis blokker")}
           >
             {showLeftPanel ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
           </Button>
@@ -140,7 +142,7 @@ export function StudioToolbar({
             size="sm"
             onClick={() => setShowRightPanel(!showRightPanel)}
             className="text-white hover:bg-white/10 h-8 w-8 p-0"
-            title={showRightPanel ? "Skjul panel" : "Vis panel"}
+            title={showRightPanel ? t("articleStudio.toolbar.hidePanel", "Skjul panel") : t("articleStudio.toolbar.showPanel", "Vis panel")}
           >
             {showRightPanel ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
           </Button>
@@ -167,13 +169,13 @@ export function StudioToolbar({
               if (status === "published" || articleId) {
                 window.open(`/${slug}`, "_blank");
               } else {
-                toast({ title: "Ikke tilgjengelig", description: "Lagre artikkelen først for å forhåndsvise." });
+                toast({ title: t("articleStudio.toolbar.previewUnavailable", "Ikke tilgjengelig"), description: t("articleStudio.toolbar.previewSaveFirst", "Lagre artikkelen først for å forhåndsvise.") });
               }
             }}
             data-testid="button-preview"
           >
             <Eye size={14} className="mr-1" />
-            Vis
+            {t("articleStudio.toolbar.preview", "Vis")}
           </Button>
           
           <Button 
@@ -185,7 +187,7 @@ export function StudioToolbar({
             data-testid="button-save-draft"
           >
             <Save size={14} className="mr-1" />
-            Lagre
+            {t("articleStudio.toolbar.save", "Lagre")}
           </Button>
 
           <Button 
@@ -194,7 +196,7 @@ export function StudioToolbar({
             onClick={() => setShowScheduleDialog(true)}
             className="border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0"
             data-testid="button-schedule"
-            title="Planlegg"
+            title={t("articleStudio.toolbar.schedule", "Planlegg")}
           >
             <Calendar size={14} />
           </Button>
@@ -205,7 +207,7 @@ export function StudioToolbar({
             onClick={() => setFocusMode(!focusMode)}
             className={`border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0 ${focusMode ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
             data-testid="button-focus-mode"
-            title="Fokus-modus (Ctrl+Shift+F)"
+            title={t("articleStudio.toolbar.focusMode", "Fokus-modus (Ctrl+Shift+F)")}
           >
             {focusMode ? <Minimize size={14} /> : <Maximize size={14} />}
           </Button>
@@ -216,7 +218,7 @@ export function StudioToolbar({
             onClick={() => setShowKeyboardHelp(true)}
             className="border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0"
             data-testid="button-keyboard-help"
-            title="Tastatursnarveier"
+            title={t("articleStudio.toolbar.keyboardShortcuts", "Tastatursnarveier")}
           >
             <Keyboard size={14} />
           </Button>
@@ -230,7 +232,7 @@ export function StudioToolbar({
             data-testid="button-publish"
           >
             <Send size={14} className="mr-1" />
-            Publiser
+            {t("articleStudio.toolbar.publish", "Publiser")}
           </Button>
         </div>
       </div>
@@ -242,16 +244,16 @@ export function StudioToolbar({
         <div className="h-10 bg-white border-b border-stone-100 flex items-center justify-between px-4 shrink-0">
           <button onClick={() => setFocusMode(false)} className="text-xs text-stone-400 hover:text-stone-600 transition-colors flex items-center gap-1" data-testid="button-exit-focus">
             <Minimize size={12} />
-            Avslutt fokus (Esc)
+            {t("articleStudio.toolbar.exitFocus", "Avslutt fokus (Esc)")}
           </button>
           <div className="flex items-center gap-3 text-xs text-stone-400">
-            <span>{wordCount} ord</span>
-            <span>{Math.max(1, Math.ceil(wordCount / 200))} min lesing</span>
-            {hasUnsavedChanges && <span className="text-stone-400">Ulagret</span>}
+            <span>{t("articleStudio.toolbar.wordCount", "{{count}} ord", { count: wordCount })}</span>
+            <span>{t("articleStudio.toolbar.readingTime", "{{count}} min lesing", { count: Math.max(1, Math.ceil(wordCount / 200)) })}</span>
+            {hasUnsavedChanges && <span className="text-stone-400">{t("articleStudio.toolbar.unsaved", "Ulagret")}</span>}
           </div>
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="sm" onClick={() => handleSave()} disabled={isSaving} className="h-7 px-2 text-xs text-stone-500">
-              <Save size={12} className="mr-1" />Lagre
+              <Save size={12} className="mr-1" />{t("articleStudio.toolbar.save", "Lagre")}
             </Button>
           </div>
         </div>

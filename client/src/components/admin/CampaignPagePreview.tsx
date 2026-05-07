@@ -1,4 +1,5 @@
 import { Star, Check, ChevronDown, Quote, FlaskConical, Shield, Clock, Zap, Award, ArrowRight, Sun } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import type { CampaignPage, CampaignPageSection } from "@shared/schema";
 
@@ -74,22 +75,23 @@ function UspGridSection({ content }: { content: Record<string, unknown> }) {
 }
 
 function TestimonialsSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const items = (content.items as Array<{ name: string; location?: string; text: string; rating: number }>) || [];
   return (
     <section className="py-16 bg-[#FDFCF8]" data-testid="section-testimonials">
       <div className="container mx-auto px-4 max-w-5xl">
-        <h2 className="text-3xl font-serif text-[#1C1C1C] text-center mb-10">Ekte resultater</h2>
+        <h2 className="text-3xl font-serif text-[#1C1C1C] text-center mb-10">{t("pages.campaignPreview.testimonialsHeading", "Ekte resultater")}</h2>
         <div className="grid md:grid-cols-3 gap-6">
-          {items.map((t, i) => (
+          {items.map((item, i) => (
             <div key={i} className="bg-white rounded-2xl p-6 border border-stone-200 shadow-sm" data-testid={`testimonial-${i}`}>
               <div className="flex gap-0.5 mb-3">
-                {Array.from({ length: t.rating || 5 }).map((_, j) => (
+                {Array.from({ length: item.rating || 5 }).map((_, j) => (
                   <Star key={j} className="w-4 h-4 fill-[#D4AF37] text-[#D4AF37]" />
                 ))}
               </div>
-              <p className="text-stone-700 italic mb-3 text-sm leading-relaxed">"{t.text}"</p>
-              <p className="text-xs font-bold text-[#1C1C1C]">{t.name}</p>
-              {t.location && <p className="text-xs text-stone-500">{t.location}</p>}
+              <p className="text-stone-700 italic mb-3 text-sm leading-relaxed">"{item.text}"</p>
+              <p className="text-xs font-bold text-[#1C1C1C]">{item.name}</p>
+              {item.location && <p className="text-xs text-stone-500">{item.location}</p>}
             </div>
           ))}
         </div>
@@ -127,6 +129,7 @@ function ProductHighlightSection({ content }: { content: Record<string, unknown>
 }
 
 function CtaBlockSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   return (
     <section className="py-16 bg-gradient-to-b from-[#D4AF37]/5 to-white" data-testid="section-cta-block" id="order-section">
       <div className="container mx-auto px-4 max-w-2xl text-center">
@@ -144,7 +147,7 @@ function CtaBlockSection({ content }: { content: Record<string, unknown> }) {
           className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full"
           data-testid="button-cta-block"
         >
-          {content.ctaText as string || "Bestill nå"}
+          {content.ctaText as string || t("pages.campaignPreview.ctaDefault", "Bestill nå")}
           <ArrowRight className="ml-2 w-5 h-5" />
         </Button>
       </div>
@@ -161,11 +164,12 @@ function UrgencyBannerSection({ content }: { content: Record<string, unknown> })
 }
 
 function FaqSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const items = (content.items as Array<{ question: string; answer: string }>) || [];
   return (
     <section className="py-16 bg-white" data-testid="section-faq">
       <div className="container mx-auto px-4 max-w-3xl">
-        <h2 className="text-2xl font-serif text-[#1C1C1C] text-center mb-10">Ofte stilte spørsmål</h2>
+        <h2 className="text-2xl font-serif text-[#1C1C1C] text-center mb-10">{t("pages.campaignPreview.faqHeading", "Ofte stilte spørsmål")}</h2>
         <div className="space-y-4">
           {items.map((item, i) => (
             <details key={i} className="border border-stone-200 rounded-lg" data-testid={`faq-${i}`}>
@@ -183,10 +187,11 @@ function FaqSection({ content }: { content: Record<string, unknown> }) {
 }
 
 function MagazineHeaderSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-stone-200" data-testid="section-magazine-header">
       <div className="bg-stone-100 text-center py-1">
-        <span className="text-[10px] text-stone-400 uppercase tracking-widest">{content.sponsorLabel as string || "Annonsørinnhold"}</span>
+        <span className="text-[10px] text-stone-400 uppercase tracking-widest">{content.sponsorLabel as string || t("pages.campaignPreview.sponsorLabel", "Annonsørinnhold")}</span>
       </div>
       <div className="max-w-3xl mx-auto px-4 py-3 text-center">
         <h2 className="text-lg font-bold tracking-[0.3em] uppercase text-[#1C1C1C] font-serif" data-testid="text-publication-name">
@@ -273,6 +278,7 @@ function IngredientDeepDiveSection({ content }: { content: Record<string, unknow
 }
 
 function SubtleCtaSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   return (
     <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-xl p-6 my-8 text-center" data-testid="section-subtle-cta">
       <h3 className="text-lg font-serif font-bold text-[#1C1C1C] mb-2">{content.heading as string}</h3>
@@ -282,13 +288,14 @@ function SubtleCtaSection({ content }: { content: Record<string, unknown> }) {
         className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-8 py-3 rounded-full"
         data-testid="button-subtle-cta"
       >
-        {content.ctaText as string || "Les mer"}
+        {content.ctaText as string || t("pages.campaignPreview.readMore", "Les mer")}
       </Button>
     </div>
   );
 }
 
 function ArticleCtaSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const features = (content.features as string[]) || [];
   return (
     <div className="bg-[#1C1C1C] text-white rounded-xl p-8 my-10" data-testid="section-article-cta" id="order-section">
@@ -308,7 +315,7 @@ function ArticleCtaSection({ content }: { content: Record<string, unknown> }) {
         className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-8 py-3 rounded-full w-full"
         data-testid="button-article-cta"
       >
-        {content.ctaText as string || "Bestill nå"}
+        {content.ctaText as string || t("pages.campaignPreview.ctaDefault", "Bestill nå")}
       </Button>
     </div>
   );
@@ -331,11 +338,12 @@ function ReviewHeaderSection({ content }: { content: Record<string, unknown> }) 
 }
 
 function TestJournalSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const entries = (content.entries as Array<{ day: string; title: string; observation: string }>) || [];
   return (
     <section className="py-12 bg-white" data-testid="section-test-journal">
       <div className="container mx-auto px-4 max-w-3xl">
-        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Testjournal</h2>
+        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">{t("pages.campaignPreview.testJournalHeading", "Testjournal")}</h2>
         <div className="space-y-6">
           {entries.map((e, i) => (
             <div key={i} className="flex gap-4" data-testid={`journal-entry-${i}`}>
@@ -355,11 +363,12 @@ function TestJournalSection({ content }: { content: Record<string, unknown> }) {
 }
 
 function ScorePanelSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const categories = (content.categories as Array<{ name: string; score: number; maxScore: number }>) || [];
   return (
     <section className="py-12 bg-stone-50" data-testid="section-score-panel">
       <div className="container mx-auto px-4 max-w-3xl">
-        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-6">Delkarakterer</h2>
+        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-6">{t("pages.campaignPreview.scorePanelHeading", "Delkarakterer")}</h2>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
           {categories.map((c, i) => (
             <div key={i} className="bg-white rounded-lg p-4 border border-stone-200 text-center" data-testid={`score-${i}`}>
@@ -377,17 +386,18 @@ function ScorePanelSection({ content }: { content: Record<string, unknown> }) {
 }
 
 function ComparisonTableSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const products = (content.products as Array<{ name: string; scores: Record<string, number>; isHighlighted?: boolean }>) || [];
   if (products.length === 0) return null;
   const scoreKeys = Object.keys(products[0]?.scores || {});
   return (
     <section className="py-12 bg-white" data-testid="section-comparison">
       <div className="container mx-auto px-4 max-w-4xl overflow-x-auto">
-        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-6">Sammenligning</h2>
+        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-6">{t("pages.campaignPreview.comparisonHeading", "Sammenligning")}</h2>
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-stone-200">
-              <th className="text-left py-3 px-2 font-medium text-stone-500">Produkt</th>
+              <th className="text-left py-3 px-2 font-medium text-stone-500">{t("pages.campaignPreview.comparisonProduct", "Produkt")}</th>
               {scoreKeys.map(k => <th key={k} className="text-center py-3 px-2 font-medium text-stone-500">{k}</th>)}
             </tr>
           </thead>
@@ -410,6 +420,7 @@ function ComparisonTableSection({ content }: { content: Record<string, unknown> 
 }
 
 function ProsConsSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const pros = (content.pros as string[]) || [];
   const cons = (content.cons as string[]) || [];
   return (
@@ -417,7 +428,7 @@ function ProsConsSection({ content }: { content: Record<string, unknown> }) {
       <div className="container mx-auto px-4 max-w-3xl">
         <div className="grid md:grid-cols-2 gap-6">
           <div className="bg-green-50 rounded-lg p-6">
-            <h3 className="font-bold text-green-800 mb-3">Fordeler</h3>
+            <h3 className="font-bold text-green-800 mb-3">{t("pages.campaignPreview.pros", "Fordeler")}</h3>
             <ul className="space-y-2">
               {pros.map((p, i) => (
                 <li key={i} className="flex items-start gap-2 text-sm text-green-800">
@@ -427,7 +438,7 @@ function ProsConsSection({ content }: { content: Record<string, unknown> }) {
             </ul>
           </div>
           <div className="bg-red-50 rounded-lg p-6">
-            <h3 className="font-bold text-red-800 mb-3">Ulemper</h3>
+            <h3 className="font-bold text-red-800 mb-3">{t("pages.campaignPreview.cons", "Ulemper")}</h3>
             <ul className="space-y-2">
               {cons.map((c, i) => (
                 <li key={i} className="flex items-start gap-2 text-sm text-red-800">
@@ -443,14 +454,15 @@ function ProsConsSection({ content }: { content: Record<string, unknown> }) {
 }
 
 function ConclusionSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   return (
     <section className="py-12 bg-stone-50" data-testid="section-conclusion">
       <div className="container mx-auto px-4 max-w-3xl">
-        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-4">{content.heading as string || "Konklusjon"}</h2>
+        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-4">{content.heading as string || t("pages.campaignPreview.conclusionHeading", "Konklusjon")}</h2>
         <p className="text-stone-700 leading-relaxed mb-4">{content.text as string}</p>
         {content.verdict && (
           <div className="bg-[#D4AF37]/10 rounded-lg p-4 border border-[#D4AF37]/20">
-            <p className="font-bold text-[#1C1C1C]">Vår dom: {content.verdict as string}</p>
+            <p className="font-bold text-[#1C1C1C]">{t("pages.campaignPreview.verdictLabel", "Vår dom: {{verdict}}", { verdict: content.verdict as string })}</p>
           </div>
         )}
       </div>
@@ -459,6 +471,7 @@ function ConclusionSection({ content }: { content: Record<string, unknown> }) {
 }
 
 function ReviewCtaSection({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   return (
     <section className="py-16 bg-[#1C1C1C]" data-testid="section-review-cta" id="order-section">
       <div className="container mx-auto px-4 max-w-2xl text-center">
@@ -470,7 +483,7 @@ function ReviewCtaSection({ content }: { content: Record<string, unknown> }) {
           className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full"
           data-testid="button-review-cta"
         >
-          {content.ctaText as string || "Bestill nå"}
+          {content.ctaText as string || t("pages.campaignPreview.ctaDefault", "Bestill nå")}
         </Button>
       </div>
     </section>

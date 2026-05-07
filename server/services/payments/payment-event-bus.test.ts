@@ -1,8 +1,10 @@
 // Task #1083 — Unit-tester for payment-event-bus.
+// Task #1206 — Cross-instans-leveranse via delt transport.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paymentEventBus } from "./payment-event-bus";
+import { paymentEventBus, PaymentEventBus } from "./payment-event-bus";
+import { _createInMemoryTransportForTests } from "../../cache/shared-cache";
 
 test("waitFor returnerer publish-event på samme orderId", async () => {
   paymentEventBus.__resetForTests();
@@ -50,4 +52,41 @@ test("ikke-terminal status (f.eks. requires_action) buffres ikke som recent", as
   paymentEventBus.publish({ orderId, status: "requires_action", provider: "vipps" });
   const ev = await paymentEventBus.waitFor(orderId, 30);
   assert.equal(ev, null);
+});
+
+test("cross-instans: webhook på node A vekker waitFor på node B via delt transport", async () => {
+  // Simuler to app-instanser ved å lage to PaymentEventBus-er som
+  // deler samme in-memory transport (samme rolle som Postgres
+  // LISTEN/NOTIFY har i prod).
+  const sharedTransport = _createInMemoryTransportForTests();
+  const nodeA = new PaymentEventBus();
+  const nodeB = new PaymentEventBus();
+  nodeA.__setTransportForTests(sharedTransport);
+  nodeB.__setTransportForTests(sharedTransport);
+
+  const orderId = `o_${Date.now()}_xnode`;
+  const start = Date.now();
+  const waiter = nodeB.waitFor(orderId, 1000);
+  // Webhook lander på node A (publish), men agenten venter på node B.
+  setTimeout(() => nodeA.publish({ orderId, status: "succeeded", provider: "stripe" }), 10);
+  const ev = await waiter;
+  const elapsed = Date.now() - start;
+  assert.ok(ev, "node B skal vekkes av node A sin publish");
+  assert.equal(ev?.status, "succeeded");
+  assert.ok(elapsed < 200, `forventet rask leveranse, brukte ${elapsed}ms`);
+});
+
+test("cross-instans: publisherens egen waitFor får fortsatt lokal fast-path-leveranse", async () => {
+  const sharedTransport = _createInMemoryTransportForTests();
+  const nodeA = new PaymentEventBus();
+  const nodeB = new PaymentEventBus();
+  nodeA.__setTransportForTests(sharedTransport);
+  nodeB.__setTransportForTests(sharedTransport);
+
+  const orderId = `o_${Date.now()}_local`;
+  const waiter = nodeA.waitFor(orderId, 1000);
+  setTimeout(() => nodeA.publish({ orderId, status: "succeeded", provider: "vipps" }), 5);
+  const ev = await waiter;
+  assert.ok(ev);
+  assert.equal(ev?.status, "succeeded");
 });

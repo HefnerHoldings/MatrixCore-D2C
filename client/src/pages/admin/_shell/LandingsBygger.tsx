@@ -19,7 +19,14 @@ type SegmentReport = {
   // `touchpoints`-fallback når kunden gikk innom produkt-siden først).
   // Summen = `conversions`.
   totals: { views: number; conversions: number; directConversions: number; indirectConversions: number };
-  perSegment: Record<"anonymous" | "returning" | "subscriber", { views: number; conversions: number; cvr: number | null }>;
+  // Task #1585 — `direct` / `indirect` pr segment speiler totalsplitten i
+  // `totals.directConversions` / `indirectConversions`. Sum pr segment =
+  // `conversions`. Brukes til å vise hvor mye av segmentets CVR som kommer
+  // fra ren landings-side-trafikk vs "lekkasje-stien" (LP → produkt → kjøp).
+  perSegment: Record<
+    "anonymous" | "returning" | "subscriber",
+    { views: number; conversions: number; cvr: number | null; direct?: number; indirect?: number }
+  >;
   sections: Array<{ id: string; type: string; order: number; hasReturning: boolean; hasSubscriber: boolean }>;
   sectionsConfigured: { returning: number; subscriber: number };
   sectionCount: number;
@@ -2028,12 +2035,46 @@ function SegmentReportCard({
                 // "for lite data".
                 const baselineSeg = r.perSegment.anonymous;
                 const segmentCell = (seg: "anonymous" | "returning" | "subscriber") => {
-                  const { views, conversions, cvr } = r.perSegment[seg];
+                  const { views, conversions, cvr, direct, indirect } = r.perSegment[seg];
+                  // Task #1585 — Direkte vs indirekte konverteringer pr
+                  // segment. Vises under CVR slik at admin ser om
+                  // segmentets konverteringer kommer fra ren LP-trafikk
+                  // (utm/landings-side på checkout) eller via "lekkasje-
+                  // stien" (LP → produkt → kjøp matchet via touchpoints).
+                  // Skjul splitten hvis begge er 0 (eldre rader uten data).
+                  const directN = Number(direct) || 0;
+                  const indirectN = Number(indirect) || 0;
+                  const hasAttrSplit = directN + indirectN > 0;
+                  const attrTitle = hasAttrSplit
+                    ? `Direkte ${fmt(directN)} (utm/landings-side på checkout) · Indirekte ${fmt(indirectN)} (via produkt-side)`
+                    : undefined;
+                  const attrLine = hasAttrSplit ? (
+                    <div
+                      className="text-[10px] text-slate-400 tabular-nums mt-0.5 flex items-center justify-end gap-1"
+                      title={attrTitle}
+                      data-testid={`segment-report-attr-${p.id}-${seg}`}
+                    >
+                      <span
+                        className="text-emerald-700"
+                        data-testid={`segment-report-attr-direct-${p.id}-${seg}`}
+                      >
+                        dir {fmt(directN)}
+                      </span>
+                      <span className="text-slate-300">·</span>
+                      <span
+                        className="text-indigo-700"
+                        data-testid={`segment-report-attr-indirect-${p.id}-${seg}`}
+                      >
+                        indir {fmt(indirectN)}
+                      </span>
+                    </div>
+                  ) : null;
                   if (views === 0 || cvr == null) {
                     return (
                       <div data-testid={`segment-report-cell-${p.id}-${seg}`}>
                         <div className="text-slate-700">{fmt(views)} / {fmt(conversions)}</div>
                         <div className="text-[10px] text-slate-300 italic">CVR —</div>
+                        {attrLine}
                       </div>
                     );
                   }
@@ -2061,6 +2102,7 @@ function SegmentReportCard({
                         <span data-testid={`segment-report-cvr-${p.id}-${seg}`}>{(cvr * 100).toFixed(1).replace(".", ",")} %</span>
                         {badge}
                       </div>
+                      {attrLine}
                     </div>
                   );
                 };

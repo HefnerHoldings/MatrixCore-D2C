@@ -26,7 +26,7 @@ import { I18nProvider } from "@/lib/i18n";
 // Cart-linje-shape (uten å importere modulen direkte) — vi
 // pre-populerer sessionStorage før render slik at Checkout-komponenten
 // "ser" en abonnements-kurv idet den mountes.
-function seedSubscriptionCart() {
+function seedSubscriptionCart(opts?: { intervalWeeks?: number }) {
   sessionStorage.setItem(
     "mc_cart_pending",
     JSON.stringify([
@@ -41,6 +41,7 @@ function seedSubscriptionCart() {
         fromBundleId: null,
         fromBundleInstanceId: null,
         isSubscription: true,
+        subscriptionIntervalWeeks: opts?.intervalWeeks,
       },
     ]),
   );
@@ -499,6 +500,53 @@ describe("<Checkout /> — subscriptions feature_disabled-banner", () => {
     expect(
       screen.queryByTestId("text-subscriptions-blocked-cta"),
     ).not.toBeInTheDocument();
+  });
+});
+
+// Task #1623 — Fornyelses-intervall vises på abonnements-linjer i kurven.
+describe("<Checkout /> — abonnements-intervall vises i kurven", () => {
+  beforeEach(() => {
+    createCheckoutDraftMock.mockReset();
+    listBundlesMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    listBundlesMock.mockResolvedValue({ bundles: [] });
+    getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("viser '(abonnement · fornyes hver 4. uke)' når linjen har subscriptionIntervalWeeks=4", async () => {
+    seedSubscriptionCart({ intervalWeeks: 4 });
+    renderAt("/kasse");
+
+    const tag = await screen.findByTestId(
+      "text-cart-subscription-interval-sub-line-1",
+    );
+    expect(tag).toHaveTextContent("fornyes hver 4. uke");
+  });
+
+  it("viser intervallet (6 uker) når kunden valgte 6 uker på produktsiden", async () => {
+    seedSubscriptionCart({ intervalWeeks: 6 });
+    renderAt("/kasse");
+
+    const tag = await screen.findByTestId(
+      "text-cart-subscription-interval-sub-line-1",
+    );
+    expect(tag).toHaveTextContent("fornyes hver 6. uke");
+  });
+
+  it("faller tilbake til '(abonnement)' når intervallet mangler (eldre kurv-linje)", async () => {
+    seedSubscriptionCart();
+    renderAt("/kasse");
+
+    const tag = await screen.findByTestId(
+      "text-cart-subscription-interval-sub-line-1",
+    );
+    expect(tag).toHaveTextContent("(abonnement)");
+    expect(tag).not.toHaveTextContent("fornyes hver");
   });
 });
 

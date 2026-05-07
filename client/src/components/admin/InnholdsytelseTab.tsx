@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { YtelseDashboard } from "@/components/admin/YtelseDashboard";
 import ContentAnalyticsTab from "@/components/admin/ContentAnalyticsTab";
 import { ContentBudgetTab } from "@/components/admin/ContentBudgetTab";
@@ -8,6 +9,7 @@ import { ArrowLeft, Wrench } from "lucide-react";
 type ExpandedView = null | "ytelse" | "budget" | "analyse-fiks";
 
 export function InnholdsytelseTab() {
+  const { t } = useTranslation();
   const [expandedView, setExpandedView] = useState<ExpandedView>(null);
 
   if (expandedView === "ytelse") {
@@ -36,13 +38,13 @@ export function InnholdsytelseTab() {
             data-testid="button-back-from-analyse-fiks"
           >
             <ArrowLeft size={16} />
-            Tilbake
+            {t("common.back", "Tilbake")}
           </button>
           <div className="flex items-center gap-2">
             <Wrench size={18} className="text-[#D4AF37]" />
-            <h2 className="text-lg font-bold text-[#1C1C1C]">Analyse & Fiks</h2>
+            <h2 className="text-lg font-bold text-[#1C1C1C]">{t("content.performance.title", "Analyse & Fiks")}</h2>
           </div>
-          <p className="text-xs text-stone-500 ml-2">Regelbasert SEO/LLM-analyse med AI auto-fiks</p>
+          <p className="text-xs text-stone-500 ml-2">{t("content.performance.subtitle", "Regelbasert SEO/LLM-analyse med AI auto-fiks")}</p>
         </div>
         <ArticleFixTab />
       </div>

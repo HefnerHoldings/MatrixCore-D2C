@@ -6,6 +6,7 @@
 // Sender POST /api/admin/sales/manual-orders eller /api/admin/sales/offers.
 
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
 
@@ -58,6 +59,7 @@ function computeTotals(lines: Line[]): { subtotal: number; vat: number; total: n
 interface Props { onClose: () => void }
 
 export function NyOrdreModalOverlay({ onClose }: Props) {
+  const { t } = useTranslation();
   const [step, setStep] = useState<Step>(1);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -107,7 +109,7 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
   // Søk etter kunder med debounce
   useEffect(() => {
     if (search.trim().length < 2) { setSearchResults([]); return; }
-    const t = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       try {
         const r = await fetch(`/api/admin/sales/customers/search?q=${encodeURIComponent(search)}&type=${customerType}`, { credentials: "include" });
         if (r.ok) {
@@ -116,13 +118,17 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
         }
       } catch { /* stilltient */ }
     }, 250);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [search, customerType]);
 
   const totals = useMemo(() => computeTotals(lines), [lines]);
   const selectedCountry = countries.find((c) => c.countryCode === countryCode);
   const ossNote = selectedCountry && selectedCountry.countryCode !== "NO" && selectedCountry.ossScheme !== "none"
-    ? `${selectedCountry.ossScheme.toUpperCase()} — beregnet med ${(selectedCountry.standardRate / 100).toFixed(2)}% sats for ${selectedCountry.name}.`
+    ? t("orders.newOrderModal.country.ossNote", {
+        scheme: selectedCountry.ossScheme.toUpperCase(),
+        rate: (selectedCountry.standardRate / 100).toFixed(2),
+        country: selectedCountry.name,
+      })
     : null;
 
   const onPickCustomer = (c: Customer) => {
@@ -188,10 +194,10 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
         });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) {
-          setFeedback({ kind: "err", msg: j.error ?? "Kunne ikke opprette tilbud" });
+          setFeedback({ kind: "err", msg: j.error ?? t("orders.newOrderModal.errors.createOffer") });
           return;
         }
-        setFeedback({ kind: "ok", msg: `Tilbud opprettet. Åpne Tilbud-siden for å sende.` });
+        setFeedback({ kind: "ok", msg: t("orders.newOrderModal.feedback.offerCreated") });
         setTimeout(onClose, 1200);
         return;
       }
@@ -226,10 +232,10 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
-        setFeedback({ kind: "err", msg: j.error ?? "Kunne ikke opprette ordre" });
+        setFeedback({ kind: "err", msg: j.error ?? t("orders.newOrderModal.errors.createOrder") });
         return;
       }
-      setFeedback({ kind: "ok", msg: `Ordre opprettet${j.invoice ? " og faktura utstedt" : ""}.` });
+      setFeedback({ kind: "ok", msg: j.invoice ? t("orders.newOrderModal.feedback.orderCreatedAndInvoice") : t("orders.newOrderModal.feedback.orderCreated") });
       setTimeout(onClose, 1200);
     } catch (e) {
       setFeedback({ kind: "err", msg: String(e) });
@@ -243,8 +249,8 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
       <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white">
           <div>
-            <div className="text-lg font-semibold text-slate-800">Ny manuell ordre</div>
-            <div className="text-xs text-slate-500">Steg {step} av 4 — {["Kunde", "Linjer", "Land og MVA", "Betaling"][step - 1]}</div>
+            <div className="text-lg font-semibold text-slate-800">{t("orders.newOrderModal.title")}</div>
+            <div className="text-xs text-slate-500">{t("orders.newOrderModal.stepProgress", { step, name: [t("orders.newOrderModal.stepNames.customer"), t("orders.newOrderModal.stepNames.lines"), t("orders.newOrderModal.stepNames.country"), t("orders.newOrderModal.stepNames.payment")][step - 1] })}</div>
           </div>
           <button data-testid="button-close" onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl">×</button>
         </div>
@@ -261,11 +267,11 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
           {step === 1 && (
             <div className="space-y-3">
               <div className="flex gap-2 mb-2">
-                <button data-testid="button-type-b2c" onClick={() => setCustomerType("b2c")} className={`text-xs px-3 py-1 rounded-full border ${customerType === "b2c" ? "bg-blue-50 text-blue-700 border-transparent" : "border-slate-200"}`}>B2C — privatperson</button>
-                <button data-testid="button-type-b2b" onClick={() => setCustomerType("b2b")} className={`text-xs px-3 py-1 rounded-full border ${customerType === "b2b" ? "bg-blue-50 text-blue-700 border-transparent" : "border-slate-200"}`}>B2B — bedrift</button>
+                <button data-testid="button-type-b2c" onClick={() => setCustomerType("b2c")} className={`text-xs px-3 py-1 rounded-full border ${customerType === "b2c" ? "bg-blue-50 text-blue-700 border-transparent" : "border-slate-200"}`}>{t("orders.newOrderModal.customerType.b2c")}</button>
+                <button data-testid="button-type-b2b" onClick={() => setCustomerType("b2b")} className={`text-xs px-3 py-1 rounded-full border ${customerType === "b2b" ? "bg-blue-50 text-blue-700 border-transparent" : "border-slate-200"}`}>{t("orders.newOrderModal.customerType.b2b")}</button>
               </div>
 
-              <input data-testid="input-customer-search" placeholder="Søk eksisterende kunde (telefon/navn/e-post/org.nr)…" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm" />
+              <input data-testid="input-customer-search" placeholder={t("orders.newOrderModal.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm" />
               {searchResults.length > 0 && (
                 <div className="border border-slate-200 rounded max-h-40 overflow-y-auto">
                   {searchResults.map((c) => (
@@ -278,23 +284,23 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
               )}
 
               <div className="grid grid-cols-2 gap-2">
-                <input data-testid="input-first-name" placeholder="Fornavn" value={firstName} onChange={(e) => setFirstName(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
-                <input data-testid="input-last-name" placeholder="Etternavn" value={lastName} onChange={(e) => setLastName(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
-                <input data-testid="input-email" placeholder="E-post" value={email} onChange={(e) => setEmail(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
-                <input data-testid="input-phone" placeholder="Telefon (krav)" value={phone} onChange={(e) => setPhone(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
+                <input data-testid="input-first-name" placeholder={t("orders.newOrderModal.fields.firstName")} value={firstName} onChange={(e) => setFirstName(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
+                <input data-testid="input-last-name" placeholder={t("orders.newOrderModal.fields.lastName")} value={lastName} onChange={(e) => setLastName(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
+                <input data-testid="input-email" placeholder={t("orders.newOrderModal.fields.email")} value={email} onChange={(e) => setEmail(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
+                <input data-testid="input-phone" placeholder={t("orders.newOrderModal.fields.phone")} value={phone} onChange={(e) => setPhone(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
               </div>
 
               {customerType === "b2b" && (
                 <div className="grid grid-cols-2 gap-2 p-3 bg-blue-50/50 rounded">
-                  <input data-testid="input-company-name" placeholder="Bedriftsnavn" value={companyName} onChange={(e) => setCompanyName(e.target.value)} className="px-3 py-2 border border-blue-200 rounded text-sm" />
-                  <input data-testid="input-org-number" placeholder="Org.nr (9 siffer)" value={orgNumber} onChange={(e) => setOrgNumber(e.target.value.replace(/\D/g, "").slice(0, 9))} className="px-3 py-2 border border-blue-200 rounded text-sm font-mono" />
+                  <input data-testid="input-company-name" placeholder={t("orders.newOrderModal.fields.companyName")} value={companyName} onChange={(e) => setCompanyName(e.target.value)} className="px-3 py-2 border border-blue-200 rounded text-sm" />
+                  <input data-testid="input-org-number" placeholder={t("orders.newOrderModal.fields.orgNumber")} value={orgNumber} onChange={(e) => setOrgNumber(e.target.value.replace(/\D/g, "").slice(0, 9))} className="px-3 py-2 border border-blue-200 rounded text-sm font-mono" />
                 </div>
               )}
 
               <div className="grid grid-cols-3 gap-2">
-                <input data-testid="input-address" placeholder="Adresse" value={address} onChange={(e) => setAddress(e.target.value)} className="col-span-3 px-3 py-2 border border-slate-200 rounded text-sm" />
-                <input data-testid="input-zip" placeholder="Postnr" value={zipCode} onChange={(e) => setZipCode(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
-                <input data-testid="input-city" placeholder="Sted" value={city} onChange={(e) => setCity(e.target.value)} className="col-span-2 px-3 py-2 border border-slate-200 rounded text-sm" />
+                <input data-testid="input-address" placeholder={t("orders.newOrderModal.fields.address")} value={address} onChange={(e) => setAddress(e.target.value)} className="col-span-3 px-3 py-2 border border-slate-200 rounded text-sm" />
+                <input data-testid="input-zip" placeholder={t("orders.newOrderModal.fields.zip")} value={zipCode} onChange={(e) => setZipCode(e.target.value)} className="px-3 py-2 border border-slate-200 rounded text-sm" />
+                <input data-testid="input-city" placeholder={t("orders.newOrderModal.fields.city")} value={city} onChange={(e) => setCity(e.target.value)} className="col-span-2 px-3 py-2 border border-slate-200 rounded text-sm" />
               </div>
             </div>
           )}
@@ -304,7 +310,7 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
             <div className="space-y-2">
               <table className="w-full text-sm">
                 <thead className="text-[10px] text-slate-500 border-b border-slate-100">
-                  <tr><th className="text-left py-1">Produkt</th><th className="text-right">Antall</th><th className="text-right">Pris (kr eks. mva)</th><th className="text-right">MVA %</th><th></th></tr>
+                  <tr><th className="text-left py-1">{t("orders.newOrderModal.linesTable.product")}</th><th className="text-right">{t("orders.newOrderModal.linesTable.qty")}</th><th className="text-right">{t("orders.newOrderModal.linesTable.price")}</th><th className="text-right">{t("orders.newOrderModal.linesTable.vat")}</th><th></th></tr>
                 </thead>
                 <tbody>
                   {lines.map((l, i) => (
@@ -318,12 +324,12 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
                   ))}
                 </tbody>
               </table>
-              <button data-testid="button-add-line" onClick={addLine} className="text-xs px-3 py-1 border border-slate-200 rounded hover:bg-slate-50">+ Legg til linje</button>
+              <button data-testid="button-add-line" onClick={addLine} className="text-xs px-3 py-1 border border-slate-200 rounded hover:bg-slate-50">{t("orders.newOrderModal.addLine")}</button>
 
               <div className="mt-3 p-3 bg-slate-50 rounded text-sm">
-                <div className="flex justify-between"><span>Subtotal eks. mva</span><span className="font-mono" data-testid="text-subtotal">kr {formatNok(totals.subtotal)}</span></div>
-                <div className="flex justify-between"><span>MVA</span><span className="font-mono" data-testid="text-vat">kr {formatNok(totals.vat)}</span></div>
-                <div className="flex justify-between font-semibold border-t border-slate-200 pt-1 mt-1"><span>Totalt</span><span className="font-mono" data-testid="text-total">kr {formatNok(totals.total)}</span></div>
+                <div className="flex justify-between"><span>{t("orders.newOrderModal.totals.subtotal")}</span><span className="font-mono" data-testid="text-subtotal">kr {formatNok(totals.subtotal)}</span></div>
+                <div className="flex justify-between"><span>{t("orders.newOrderModal.totals.vat")}</span><span className="font-mono" data-testid="text-vat">kr {formatNok(totals.vat)}</span></div>
+                <div className="flex justify-between font-semibold border-t border-slate-200 pt-1 mt-1"><span>{t("orders.newOrderModal.totals.total")}</span><span className="font-mono" data-testid="text-total">kr {formatNok(totals.total)}</span></div>
               </div>
             </div>
           )}
@@ -331,9 +337,9 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
           {/* Steg 3 — Land + MVA */}
           {step === 3 && (
             <div className="space-y-3">
-              <label className="text-xs text-slate-500">Mottakerland</label>
+              <label className="text-xs text-slate-500">{t("orders.newOrderModal.country.label")}</label>
               <select data-testid="select-country" value={countryCode} onChange={(e) => setCountryCode(e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm">
-                <option value="NO">NO — Norge (25%)</option>
+                <option value="NO">{t("orders.newOrderModal.country.norwayOption")}</option>
                 {countries.filter((c) => c.countryCode !== "NO").map((c) => (
                   <option key={c.countryCode} value={c.countryCode}>{c.countryCode} — {c.name} ({(c.standardRate / 100).toFixed(2)}%) {c.ossScheme !== "none" ? `· ${c.ossScheme.toUpperCase()}` : ""}</option>
                 ))}
@@ -346,7 +352,7 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
               )}
               {selectedCountry && selectedCountry.countryCode === "NO" && (
                 <div className="p-3 bg-slate-50 rounded text-xs text-slate-600">
-                  Norge: standard 25% mva. Bruk MVA-feltet på hver linje for redusert sats (15% / 12% / 0%).
+                  {t("orders.newOrderModal.country.norwayHelp")}
                 </div>
               )}
             </div>
@@ -356,44 +362,44 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
           {step === 4 && (
             <div className="space-y-3">
               <div>
-                <label className="text-xs text-slate-500">Betalingsmetode</label>
+                <label className="text-xs text-slate-500">{t("orders.newOrderModal.payment.methodLabel")}</label>
                 <select data-testid="select-payment-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm">
-                  <option value="invoice">Faktura</option>
-                  <option value="stripe">Stripe</option>
-                  <option value="vipps">Vipps</option>
-                  <option value="klarna">Klarna</option>
-                  <option value="manual">Manuell</option>
+                  <option value="invoice">{t("orders.newOrderModal.payment.methods.invoice")}</option>
+                  <option value="stripe">{t("orders.newOrderModal.payment.methods.stripe")}</option>
+                  <option value="vipps">{t("orders.newOrderModal.payment.methods.vipps")}</option>
+                  <option value="klarna">{t("orders.newOrderModal.payment.methods.klarna")}</option>
+                  <option value="manual">{t("orders.newOrderModal.payment.methods.manual")}</option>
                 </select>
               </div>
 
               {(paymentMethod === "invoice" || customerType === "b2b") && (
                 <div>
-                  <label className="text-xs text-slate-500">Betalingsfrist (dager)</label>
+                  <label className="text-xs text-slate-500">{t("orders.newOrderModal.payment.dueLabel")}</label>
                   <select data-testid="select-due-days" value={dueDays} onChange={(e) => setDueDays(parseInt(e.target.value))} className="w-full px-3 py-2 border border-slate-200 rounded text-sm">
-                    <option value={14}>Netto 14 dager</option>
-                    <option value={30}>Netto 30 dager</option>
-                    <option value={60}>Netto 60 dager</option>
+                    <option value={14}>{t("orders.newOrderModal.payment.due14")}</option>
+                    <option value={30}>{t("orders.newOrderModal.payment.due30")}</option>
+                    <option value={60}>{t("orders.newOrderModal.payment.due60")}</option>
                   </select>
                 </div>
               )}
 
-              <textarea data-testid="textarea-internal-note" placeholder="Intern notat (ikke synlig for kunde)" value={internalNote} onChange={(e) => setInternalNote(e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm h-16" />
+              <textarea data-testid="textarea-internal-note" placeholder={t("orders.newOrderModal.payment.internalNotePlaceholder")} value={internalNote} onChange={(e) => setInternalNote(e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm h-16" />
 
               <div className="space-y-2 p-3 bg-slate-50 rounded">
                 <label className="flex items-center gap-2 text-sm">
                   <input data-testid="checkbox-issue-now" type="checkbox" checked={issueImmediately} onChange={(e) => { setIssueImmediately(e.target.checked); if (e.target.checked) setCreateAsDraft(false); }} disabled={createAsDraft} />
-                  <span>Utsted faktura umiddelbart etter ordre</span>
+                  <span>{t("orders.newOrderModal.payment.issueImmediately")}</span>
                 </label>
                 <label className="flex items-center gap-2 text-sm">
                   <input data-testid="checkbox-as-draft" type="checkbox" checked={createAsDraft} onChange={(e) => { setCreateAsDraft(e.target.checked); if (e.target.checked) setIssueImmediately(false); }} />
-                  <span>Opprett som tilbud / utkast (kunde får betalingslenke)</span>
+                  <span>{t("orders.newOrderModal.payment.asDraft")}</span>
                 </label>
               </div>
 
               <div className="p-3 bg-blue-50 rounded text-xs">
-                <div className="flex justify-between"><span>Type</span><span className="font-medium">{createAsDraft ? "Tilbud (Quote)" : customerType === "b2b" ? "B2B-ordre" : "Manuell ordre"}</span></div>
-                <div className="flex justify-between"><span>Land / MVA</span><span>{countryCode} {selectedCountry ? `(${(selectedCountry.standardRate / 100).toFixed(2)}%)` : ""} {ossNote ? "· OSS" : ""}</span></div>
-                <div className="flex justify-between font-semibold mt-1"><span>Sum inkl. mva</span><span className="font-mono">kr {formatNok(totals.total)}</span></div>
+                <div className="flex justify-between"><span>{t("orders.newOrderModal.payment.summary.type")}</span><span className="font-medium">{createAsDraft ? t("orders.newOrderModal.payment.summary.typeQuote") : customerType === "b2b" ? t("orders.newOrderModal.payment.summary.typeB2bOrder") : t("orders.newOrderModal.payment.summary.typeManualOrder")}</span></div>
+                <div className="flex justify-between"><span>{t("orders.newOrderModal.payment.summary.country")}</span><span>{countryCode} {selectedCountry ? `(${(selectedCountry.standardRate / 100).toFixed(2)}%)` : ""} {ossNote ? "· OSS" : ""}</span></div>
+                <div className="flex justify-between font-semibold mt-1"><span>{t("orders.newOrderModal.payment.summary.totalIncl")}</span><span className="font-mono">kr {formatNok(totals.total)}</span></div>
               </div>
             </div>
           )}
@@ -406,12 +412,12 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
         </div>
 
         <div className="px-6 py-3 border-t border-slate-100 flex justify-between sticky bottom-0 bg-white">
-          <button data-testid="button-prev" onClick={() => setStep((s) => (s > 1 ? ((s - 1) as Step) : s))} disabled={step === 1} className="text-sm px-4 py-1.5 border border-slate-200 rounded disabled:opacity-30">Tilbake</button>
+          <button data-testid="button-prev" onClick={() => setStep((s) => (s > 1 ? ((s - 1) as Step) : s))} disabled={step === 1} className="text-sm px-4 py-1.5 border border-slate-200 rounded disabled:opacity-30">{t("orders.newOrderModal.buttons.prev")}</button>
           {step < 4 ? (
-            <button data-testid="button-next" onClick={() => setStep((s) => ((s + 1) as Step))} disabled={!canNext} className="text-sm px-4 py-1.5 bg-blue-600 text-white rounded disabled:opacity-30">Neste →</button>
+            <button data-testid="button-next" onClick={() => setStep((s) => ((s + 1) as Step))} disabled={!canNext} className="text-sm px-4 py-1.5 bg-blue-600 text-white rounded disabled:opacity-30">{t("orders.newOrderModal.buttons.next")}</button>
           ) : (
             <button data-testid="button-submit" onClick={onSubmit} disabled={submitting || !canNext} className="text-sm px-4 py-1.5 bg-green-600 text-white rounded disabled:opacity-30">
-              {submitting ? "Oppretter…" : createAsDraft ? "Opprett tilbud" : "Opprett ordre"}
+              {submitting ? t("orders.newOrderModal.buttons.submitting") : createAsDraft ? t("orders.newOrderModal.buttons.createOffer") : t("orders.newOrderModal.buttons.createOrder")}
             </button>
           )}
         </div>

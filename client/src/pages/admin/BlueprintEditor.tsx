@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useParams, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -116,6 +117,7 @@ export default function BlueprintEditor() {
   const planItemId = params.planItemId;
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { t } = useTranslation();
   const qc = useQueryClient();
 
   const [bp, setBp] = useState<Partial<Blueprint> | null>(null);
@@ -187,13 +189,13 @@ export default function BlueprintEditor() {
         setBp(next);
         setVariantInstructions(full.variantInstructions || []);
         toast({
-          title: "Blueprint duplisert",
-          description: "Lagre utkastet for å beholde det nye blueprintet.",
+          title: t("blueprintEditor.toast.duplicated", "Blueprint duplisert"),
+          description: t("blueprintEditor.toast.duplicatedDesc", "Lagre utkastet for å beholde det nye blueprintet."),
         });
         window.scrollTo({ top: 0, behavior: "smooth" });
       })
       .catch((e: Error) =>
-        toast({ title: "Kunne ikke duplisere", description: e.message, variant: "destructive" }),
+        toast({ title: t("blueprintEditor.toast.duplicateError", "Kunne ikke duplisere"), description: e.message, variant: "destructive" }),
       );
   }
 
@@ -256,9 +258,9 @@ export default function BlueprintEditor() {
       setBp(data);
       qc.invalidateQueries({ queryKey: ["blueprint-by-plan-item", planItemId] });
       qc.invalidateQueries({ queryKey: ["blueprint-history", planItemId] });
-      toast({ title: "Blueprint lagret" });
+      toast({ title: t("blueprintEditor.toast.saved", "Blueprint lagret") });
     },
-    onError: (e: Error) => toast({ title: "Kunne ikke lagre", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: t("blueprintEditor.toast.saveError", "Kunne ikke lagre"), description: e.message, variant: "destructive" }),
   });
 
   const generateMutation = useMutation({
@@ -278,15 +280,15 @@ export default function BlueprintEditor() {
       });
     },
     onSuccess: (data) => {
-      toast({ title: "Generering startet", description: data.message });
+      toast({ title: t("blueprintEditor.toast.generationStarted", "Generering startet"), description: data.message });
       navigate("/admin/innholdsplan");
     },
-    onError: (e: Error) => toast({ title: "Kunne ikke starte generering", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: t("blueprintEditor.toast.generationError", "Kunne ikke starte generering"), description: e.message, variant: "destructive" }),
   });
 
   const outlineMutation = useMutation({
     mutationFn: async () => {
-      if (!bp) throw new Error("Ingen blueprint å bruke");
+      if (!bp) throw new Error(t("blueprintEditor.toast.noBlueprint", "Ingen blueprint å bruke"));
       return apiRequest<{ outline: OutlineSection[] }>(`/api/admin/blueprints/outline-preview`, {
         method: "POST",
         body: JSON.stringify({
@@ -303,9 +305,9 @@ export default function BlueprintEditor() {
     },
     onSuccess: (data) => {
       setBp(prev => prev ? { ...prev, outline: data.outline } : prev);
-      toast({ title: "Disposisjon foreslått", description: `${data.outline.length} seksjoner generert` });
+      toast({ title: t("blueprintEditor.toast.outlineSuggested", "Disposisjon foreslått"), description: t("blueprintEditor.toast.outlineSections", "{{count}} seksjoner generert", { count: data.outline.length }) });
     },
-    onError: (e: Error) => toast({ title: "Kunne ikke hente disposisjon", description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: t("blueprintEditor.toast.outlineError", "Kunne ikke hente disposisjon"), description: e.message, variant: "destructive" }),
   });
 
   function buildPayload(): Partial<Blueprint> {
@@ -347,7 +349,7 @@ export default function BlueprintEditor() {
   }, [bp]);
 
   if (!planItemId) {
-    return <div className="p-8 text-stone-600">Ugyldig blueprint-ID</div>;
+    return <div className="p-8 text-stone-600">{t("blueprintEditor.invalidId", "Ugyldig blueprint-ID")}</div>;
   }
 
   if (aggregateQuery.isLoading || (existingQuery.isLoading && !existingQuery.isFetched) || !bp) {
@@ -355,7 +357,7 @@ export default function BlueprintEditor() {
       <div className="min-h-screen bg-stone-50 flex items-center justify-center">
         <div className="flex items-center gap-3 text-stone-600">
           <RefreshCw size={18} className="animate-spin" />
-          <span>Bygger blueprint-forslag fra AI...</span>
+          <span>{t("blueprintEditor.loading", "Bygger blueprint-forslag fra AI...")}</span>
         </div>
       </div>
     );
@@ -364,9 +366,9 @@ export default function BlueprintEditor() {
   if (aggregateQuery.error) {
     return (
       <div className="min-h-screen bg-stone-50 flex flex-col items-center justify-center gap-4">
-        <div className="text-red-600">Kunne ikke hente blueprint-data</div>
+        <div className="text-red-600">{t("blueprintEditor.errorLoad", "Kunne ikke hente blueprint-data")}</div>
         <button onClick={() => navigate("/admin/innholdsplan")} className="px-3 py-1.5 bg-stone-700 text-white text-sm">
-          Tilbake til innholdsplan
+          {t("blueprintEditor.backToPlan", "Tilbake til innholdsplan")}
         </button>
       </div>
     );
@@ -393,7 +395,7 @@ export default function BlueprintEditor() {
               <ArrowLeft size={18} />
             </button>
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-stone-500">Blueprint</div>
+              <div className="text-[11px] uppercase tracking-wide text-stone-500">{t("blueprintEditor.header.label", "Blueprint")}</div>
               <div className="text-base font-medium text-stone-900" data-testid="text-blueprint-keyword">
                 {bp.primaryKeyword}
               </div>
@@ -410,8 +412,8 @@ export default function BlueprintEditor() {
           </div>
           <div className="flex items-center gap-2">
             <div className="text-right text-[11px] text-stone-600 mr-3">
-              <div>Estimert kostnad: <span className="font-medium text-stone-900" data-testid="text-cost">~{totalCost} kr</span></div>
-              <div>Tid: ~{(bp.estimatedTimeMinutes || 5) * Math.max(1, bp.variantsCount || 1)} min</div>
+              <div>{t("blueprintEditor.header.estCost", "Estimert kostnad:")} <span className="font-medium text-stone-900" data-testid="text-cost">{t("blueprintEditor.header.costApprox", "~{{cost}} kr", { cost: totalCost })}</span></div>
+              <div>{t("blueprintEditor.header.time", "Tid: ~{{minutes}} min", { minutes: (bp.estimatedTimeMinutes || 5) * Math.max(1, bp.variantsCount || 1) })}</div>
             </div>
             {wizardCtx.fromWizard && wizardCtx.runDraftId && (
               <button
@@ -420,7 +422,7 @@ export default function BlueprintEditor() {
                 data-testid="button-return-to-wizard"
               >
                 <ArrowLeft size={13} />
-                Tilbake til wizard
+                {t("blueprintEditor.header.backToWizard", "Tilbake til wizard")}
               </button>
             )}
             <button
@@ -445,7 +447,7 @@ export default function BlueprintEditor() {
               data-testid="button-save-draft"
             >
               <Save size={13} />
-              {saveMutation.isPending ? "Lagrer..." : "Lagre utkast"}
+              {saveMutation.isPending ? t("blueprintEditor.header.saving", "Lagrer...") : t("blueprintEditor.header.saveDraft", "Lagre utkast")}
             </button>
             <button
               onClick={() => generateMutation.mutate()}
@@ -454,7 +456,7 @@ export default function BlueprintEditor() {
               data-testid="button-approve-generate"
             >
               <Zap size={13} />
-              {generateMutation.isPending ? "Starter..." : (bp.variantsCount && bp.variantsCount > 1 ? `Generer ${bp.variantsCount} varianter` : "Godkjenn og generer")}
+              {generateMutation.isPending ? t("blueprintEditor.header.starting", "Starter...") : (bp.variantsCount && bp.variantsCount > 1 ? t("blueprintEditor.header.generateVariants", "Generer {{count}} varianter", { count: bp.variantsCount }) : t("blueprintEditor.header.approveAndGenerate", "Godkjenn og generer"))}
             </button>
           </div>
         </div>
@@ -464,10 +466,10 @@ export default function BlueprintEditor() {
         {/* LEFT: Main content */}
         <div className="lg:col-span-2 space-y-6">
           {/* Tema og søkeord */}
-          <Section title="Tema og primært søkeord" icon={<Target size={14} />}>
+          <Section title={t("blueprintEditor.topic.title", "Tema og primært søkeord")} icon={<Target size={14} />}>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-stone-600 mb-1">Tema</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.topic.topic", "Tema")}</label>
                 <input
                   type="text"
                   value={bp.topic || ""}
@@ -477,7 +479,7 @@ export default function BlueprintEditor() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-stone-600 mb-1">Primært søkeord</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.topic.primaryKeyword", "Primært søkeord")}</label>
                 <input
                   type="text"
                   value={bp.primaryKeyword || ""}
@@ -490,7 +492,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Vinkling */}
-          <Section title="Vinkling" icon={<Sparkles size={14} />} subtitle="Velg én av de AI-genererte vinklingene eller skriv egen">
+          <Section title={t("blueprintEditor.angle.title", "Vinkling")} icon={<Sparkles size={14} />} subtitle={t("blueprintEditor.angle.subtitle", "Velg én av de AI-genererte vinklingene eller skriv egen")}>
             <div className="space-y-2">
               {angles.map((angle, i) => {
                 const isSelected = bp.angleTitle === angle.title;
@@ -517,19 +519,19 @@ export default function BlueprintEditor() {
                 );
               })}
               <div className="pt-2 border-t border-stone-200">
-                <label className="block text-[11px] text-stone-600 mb-1">Egen vinkling (valgfritt)</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.angle.ownLabel", "Egen vinkling (valgfritt)")}</label>
                 <input
                   type="text"
                   value={bp.angleTitle || ""}
                   onChange={(e) => setBp({ ...bp, angleTitle: e.target.value })}
-                  placeholder="Tittel"
+                  placeholder={t("blueprintEditor.angle.titlePlaceholder", "Tittel")}
                   className="w-full px-2 py-1.5 text-sm border border-stone-300 mb-2"
                   data-testid="input-angle-title"
                 />
                 <textarea
                   value={bp.angleHook || ""}
                   onChange={(e) => setBp({ ...bp, angleHook: e.target.value })}
-                  placeholder="Åpningskrok / hook"
+                  placeholder={t("blueprintEditor.angle.hookPlaceholder", "Åpningskrok / hook")}
                   rows={2}
                   className="w-full px-2 py-1.5 text-sm border border-stone-300"
                   data-testid="input-angle-hook"
@@ -539,10 +541,10 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Målgruppe og funnel */}
-          <Section title="Målgruppe og søkeintensjon" icon={<Layers size={14} />}>
+          <Section title={t("blueprintEditor.audience.title", "Målgruppe og søkeintensjon")} icon={<Layers size={14} />}>
             <div className="space-y-3">
               <div>
-                <label className="block text-[11px] text-stone-600 mb-1">Målgruppe-segment</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.audience.segment", "Målgruppe-segment")}</label>
                 <input
                   type="text"
                   value={bp.audienceSegment || ""}
@@ -553,7 +555,7 @@ export default function BlueprintEditor() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-stone-600 mb-1">Funnel-stadie</label>
+                  <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.audience.funnelStage", "Funnel-stadie")}</label>
                   <div className="flex gap-1">
                     {(["TOFU", "MOFU", "BOFU"] as Funnel[]).map(f => (
                       <button
@@ -570,43 +572,43 @@ export default function BlueprintEditor() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-stone-600 mb-1">Intent-type</label>
+                  <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.audience.intentType", "Intent-type")}</label>
                   <select
                     value={bp.intentType || "informational"}
                     onChange={(e) => setBp({ ...bp, intentType: e.target.value as Intent })}
                     className="w-full px-2 py-1.5 text-sm border border-stone-300"
                     data-testid="select-intent"
                   >
-                    <option value="informational">Informational</option>
-                    <option value="commercial">Commercial</option>
-                    <option value="transactional">Transactional</option>
-                    <option value="navigational">Navigational</option>
+                    <option value="informational">{t("blueprintEditor.audience.intent.informational", "Informational")}</option>
+                    <option value="commercial">{t("blueprintEditor.audience.intent.commercial", "Commercial")}</option>
+                    <option value="transactional">{t("blueprintEditor.audience.intent.transactional", "Transactional")}</option>
+                    <option value="navigational">{t("blueprintEditor.audience.intent.navigational", "Navigational")}</option>
                   </select>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-stone-600 mb-1">Tone</label>
+                  <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.audience.tone", "Tone")}</label>
                   <select
                     value={bp.toneOverride || ""}
                     onChange={(e) => setBp({ ...bp, toneOverride: e.target.value || null })}
                     className="w-full px-2 py-1.5 text-sm border border-stone-300"
                     data-testid="select-tone"
                   >
-                    <option value="">(pipeline-default)</option>
-                    {TONE_OPTIONS.map(t => <option key={t} value={t}>{t}</option>)}
+                    <option value="">{t("blueprintEditor.audience.pipelineDefault", "(pipeline-default)")}</option>
+                    {TONE_OPTIONS.map(to => <option key={to} value={to}>{to}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-stone-600 mb-1">Lengde</label>
+                  <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.audience.length", "Lengde")}</label>
                   <select
                     value={bp.articleLengthOverride || ""}
                     onChange={(e) => setBp({ ...bp, articleLengthOverride: e.target.value || null })}
                     className="w-full px-2 py-1.5 text-sm border border-stone-300"
                     data-testid="select-length"
                   >
-                    <option value="">(pipeline-default)</option>
-                    {LENGTH_OPTIONS.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
+                    <option value="">{t("blueprintEditor.audience.pipelineDefault", "(pipeline-default)")}</option>
+                    {LENGTH_OPTIONS.map(l => <option key={l.value} value={l.value}>{t(`blueprintEditor.length.${l.value}`, l.label)}</option>)}
                   </select>
                 </div>
               </div>
@@ -614,24 +616,24 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Topic-cluster */}
-          <Section title="Topic-cluster" icon={<Layers size={14} />}>
+          <Section title={t("blueprintEditor.cluster.title", "Topic-cluster")} icon={<Layers size={14} />}>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-stone-600 mb-1">Cluster</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.cluster.cluster", "Cluster")}</label>
                 <select
                   value={bp.topicClusterId || ""}
                   onChange={(e) => setBp({ ...bp, topicClusterId: e.target.value || null })}
                   className="w-full px-2 py-1.5 text-sm border border-stone-300"
                   data-testid="select-cluster"
                 >
-                  <option value="">— Ingen / standalone —</option>
+                  <option value="">{t("blueprintEditor.cluster.noneOption", "— Ingen / standalone —")}</option>
                   {aggData.suggestions.clusters.map(c => (
                     <option key={c.id} value={c.id}>{c.name} ({c.primaryKeyword})</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-stone-600 mb-1">Rolle</label>
+                <label className="block text-[11px] text-stone-600 mb-1">{t("blueprintEditor.cluster.role", "Rolle")}</label>
                 <div className="flex gap-1">
                   {(["pillar", "spoke", "standalone"] as ClusterRole[]).map(r => (
                     <button

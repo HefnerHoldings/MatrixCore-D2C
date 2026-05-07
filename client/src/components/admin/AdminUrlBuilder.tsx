@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link2, Filter, Copy, Check, Code, ExternalLink } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 interface VariantData {
   id: string;
@@ -43,6 +44,7 @@ interface AdminUrlBuilderProps {
 }
 
 export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilderProps) {
+  const { t } = useTranslation();
   const [filterCampaign, setFilterCampaign] = useState<string>(filterByCampaignId || "all");
   const [filterAdSet, setFilterAdSet] = useState<string>("all");
 
@@ -55,7 +57,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
     },
   });
 
-  if (isLoading) return <div className="text-stone-400 text-sm py-4">Laster URL-data...</div>;
+  if (isLoading) return <div className="text-stone-400 text-sm py-4">{t("adsManager.urlBuilder.loading", "Laster URL-data...")}</div>;
 
   const campaigns = data?.campaigns || [];
   const allAdSets = data?.adSets || [];
@@ -80,7 +82,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Link2 size={18} className="text-[#D4AF37]" />
-            <h2 className="text-lg font-serif text-[#1C1C1C]">URL Builder</h2>
+            <h2 className="text-lg font-serif text-[#1C1C1C]">{t("adsManager.urlBuilder.title", "URL Builder")}</h2>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <Filter size={12} className="text-stone-400" />
@@ -90,7 +92,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               className="text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:border-[#D4AF37]"
               data-testid="select-filter-campaign"
             >
-              <option value="all">Alle kampanjer</option>
+              <option value="all">{t("adsManager.urlBuilder.filterAllCampaigns", "Alle kampanjer")}</option>
               {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             <select
@@ -99,7 +101,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               className="text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:border-[#D4AF37]"
               data-testid="select-filter-adset"
             >
-              <option value="all">Alle adsets</option>
+              <option value="all">{t("adsManager.urlBuilder.filterAllAdSets", "Alle adsets")}</option>
               {filteredAdSets.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </div>
@@ -109,8 +111,8 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
       {filtered.length === 0 ? (
         <div className="bg-stone-50 border border-stone-200 p-8 text-center">
           <Link2 size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-stone-500 text-sm">Ingen sporings-URLer funnet</p>
-          <p className="text-stone-400 text-xs mt-1">Opprett annonse-varianter i kampanjer for å generere sporings-URLer</p>
+          <p className="text-stone-500 text-sm">{t("adsManager.urlBuilder.empty", "Ingen sporings-URLer funnet")}</p>
+          <p className="text-stone-400 text-xs mt-1">{t("adsManager.urlBuilder.emptyHelp", "Opprett annonse-varianter i kampanjer for å generere sporings-URLer")}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -122,7 +124,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
                     {v.variantLabel}
                   </span>
                   <div>
-                    <p className="text-sm font-medium text-[#1C1C1C]">{v.headline || `Variant ${v.variantLabel}`}</p>
+                    <p className="text-sm font-medium text-[#1C1C1C]">{v.headline || `${t("adsManager.urlBuilder.variant", "Variant")} ${v.variantLabel}`}</p>
                     <p className="text-[10px] text-stone-500">
                       {getCampaignName(v.campaignId)}
                       {v.adSetId && ` / ${getAdSetName(v.adSetId)}`}
@@ -144,7 +146,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               {v.trackingUrl && (
                 <div className="mb-3">
                   <p className="text-[10px] text-stone-500 mb-1 flex items-center gap-1">
-                    <ExternalLink size={10} /> Sporings-URL
+                    <ExternalLink size={10} /> {t("adsManager.urlBuilder.trackingUrl", "Sporings-URL")}
                   </p>
                   <div className="bg-white border border-stone-200 p-2.5 flex items-start gap-2">
                     <code className="text-[11px] text-stone-700 font-mono break-all flex-1">{v.trackingUrl}</code>
@@ -156,7 +158,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               {v.trackingUrl && (
                 <div>
                   <p className="text-[10px] text-stone-500 mb-1 flex items-center gap-1">
-                    <Code size={10} /> Piksel HTML
+                    <Code size={10} /> {t("adsManager.urlBuilder.pixelHtml", "Piksel HTML")}
                   </p>
                   <div className="bg-white border border-stone-200 p-2.5 flex items-start gap-2">
                     <code className="text-[11px] text-stone-700 font-mono break-all flex-1">{generatePixel(v.trackingUrl)}</code>
@@ -166,10 +168,10 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
               )}
 
               {v.bannerSize && (
-                <p className="text-[10px] text-stone-500 mt-2">Bannerstørrelse: <span className="text-stone-700">{v.bannerSize}</span></p>
+                <p className="text-[10px] text-stone-500 mt-2">{t("adsManager.urlBuilder.bannerSize", "Bannerstørrelse")}: <span className="text-stone-700">{v.bannerSize}</span></p>
               )}
               {v.placementType && (
-                <p className="text-[10px] text-stone-500 mt-1">Plassering: <span className="text-stone-700">{v.placementType}</span></p>
+                <p className="text-[10px] text-stone-500 mt-1">{t("adsManager.urlBuilder.placement", "Plassering")}: <span className="text-stone-700">{v.placementType}</span></p>
               )}
             </div>
           ))}

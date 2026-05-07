@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { AdminEmptyState } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("lager");
@@ -46,6 +47,7 @@ function formatKr(ore: number | null): string {
 }
 
 export default function PrisImport() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
@@ -109,8 +111,8 @@ export default function PrisImport() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Lager", "Pris-import"]}
-      pageTitle="Bulk pris-import"
-      pageSubtitle="Last ned Excel, rediger priser, last opp og bekreft diffen"
+      pageTitle={t("inventory.priceImport.title")}
+      pageSubtitle={t("inventory.priceImport.subtitle")}
       nav={nav}
       accent={accent}
       headerActions={

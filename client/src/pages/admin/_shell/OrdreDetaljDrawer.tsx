@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 import { useEscClose } from "./_shell";
 import { ProductThumb } from "./_thumb";
@@ -10,6 +11,7 @@ import {
   useOrderDetail,
   useOrderMargin,
   useCreateRefund,
+  useRefreshOrderTracking,
   type RefundReason,
   type OrderDetailRateAtDate,
 } from "@/hooks/useAdminApi";
@@ -366,6 +368,7 @@ export function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
 
 export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: OrdreRecord }) {
   useEscClose(onClose);
+  const { t } = useTranslation();
   const r: OrdreRecord = record ?? standardRecord;
   const init = r.initialer ?? initialer(r.kunde);
   const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${standardRecord.tid} — Royal Tan AS`;
@@ -427,7 +430,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     ? fallbackDetail
     : tomDetalj;
   const refusjonNotat = r.status === "Returnert"
-    ? "Refundert delvis — se RET-1042 for detaljer."
+    ? t("orders.detail.notes.refundNote")
     : null;
 
   // Brukerlagrede notater per ordre-id (synkes mot serveren slik at andre
@@ -478,7 +481,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const persisterNotater = async (oppdatert: Notat[]): Promise<boolean> => {
     const ok = await saveOrderNotes(r.dbId ?? r.id, oppdatert);
     if (!ok) {
-      setLagringsFeil("Kunne ikke lagre notat på server — prøv igjen.");
+      setLagringsFeil(t("orders.detail.notes.saveError"));
       return false;
     }
     setLagringsFeil(null);
@@ -544,6 +547,56 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const synligeCarrier = carrierUtvidet ? carrierSteg : carrierSteg.slice(0, SYNLIGE_CARRIER);
   const skjulteCarrier = Math.max(0, carrierSteg.length - synligeCarrier.length);
 
+  // Task #1568 — manuell carrier-poll. Knappen er kun aktiv når vi har
+  // ekte DB-data (ikke demo) og når sporing er synlig. Backend rate-
+  // limiter pr. shipment (60 sek) og returnerer 429 — vi viser
+  // melding inline.
+  const refreshTracking = useRefreshOrderTracking(r.dbId ?? null);
+  const [trackingMelding, setTrackingMelding] = useState<{
+    tone: "ok" | "info" | "feil";
+    tekst: string;
+  } | null>(null);
+  useEffect(() => {
+    setTrackingMelding(null);
+  }, [r.id]);
+  const trackingKnappAktiv = !!r.dbId && !erDemoData && carrierSteg.length > 0 && !refreshTracking.isPending;
+  const oppdaterSporing = async () => {
+    if (!r.dbId) return;
+    setTrackingMelding(null);
+    try {
+      const resp = await refreshTracking.mutateAsync();
+      if (!resp.ok) {
+        setTrackingMelding({
+          tone: "feil",
+          tekst: resp.error
+            ? `Kunne ikke nå transportør (${resp.error})`
+            : "Kunne ikke nå transportør",
+        });
+        return;
+      }
+      if (resp.newEvents > 0) {
+        setTrackingMelding({
+          tone: "ok",
+          tekst: `${resp.newEvents} ${resp.newEvents === 1 ? "ny hendelse" : "nye hendelser"} hentet`,
+        });
+      } else {
+        setTrackingMelding({ tone: "info", tekst: "Ingen nye hendelser hos transportør ennå" });
+      }
+    } catch (err: unknown) {
+      const msg = String((err as Error)?.message ?? err);
+      // Backend sender 429 ved cooldown — vi ekstraherer en lesbar
+      // melding uten å avsløre rå feil-tekster i UI-en.
+      if (/429/.test(msg) || /retryAfter/i.test(msg)) {
+        setTrackingMelding({
+          tone: "info",
+          tekst: "Sporing ble nettopp oppdatert — vent et minutt før neste forsøk",
+        });
+      } else {
+        setTrackingMelding({ tone: "feil", tekst: "Kunne ikke oppdatere sporing" });
+      }
+    }
+  };
+
   const orderIdForMargin = r.id.startsWith("#") ? r.id.slice(1) : r.id;
   const marginQ = useOrderMargin(orderIdForMargin);
   const margin = marginQ.data;
@@ -553,12 +606,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     ? `${margin.marginPercent.toFixed(1)} %`
     : "—";
   const marginSub = marginQ.isLoading
-    ? "henter…"
+    ? t("orders.detail.payment.marginLoading")
     : marginQ.isError
-    ? "kunne ikke beregne"
+    ? t("orders.detail.payment.marginError")
     : margin?.available
-    ? `inntekt kr ${(margin.revenueOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })} − kost kr ${(margin.cogsOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}`
-    : "ingen produkt-cost registrert for denne ordren";
+    ? t("orders.detail.payment.marginSub", {
+        revenue: (margin.revenueOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 }),
+        cogs: (margin.cogsOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 }),
+      })
+    : t("orders.detail.payment.marginNotRegistered");
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
@@ -569,21 +625,21 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <div className="flex items-start justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <div className="text-base font-semibold text-slate-900 font-mono" data-testid="text-ordre-nr">Ordre {r.id}</div>
+                <div className="text-base font-semibold text-slate-900 font-mono" data-testid="text-ordre-nr">{t("orders.detail.orderLabel", { id: r.id })}</div>
                 <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusToneClass(r.status)}`} data-testid="status-ordre">{r.status ?? "Betalt"}</span>
                 {erDemoData && (
                   <span
                     className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300"
-                    title={r.dbId ? "Ordre-id-en finnes ikke i databasen — viser demo-data." : "Standalone-visning uten kobling til database — viser demo-data."}
+                    title={r.dbId ? t("orders.detail.demoTooltipMissingDb") : t("orders.detail.demoTooltipStandalone")}
                     data-testid="badge-demo-data"
                   >
-                    Demo-data
+                    {t("orders.detail.demoBadge")}
                   </span>
                 )}
               </div>
               <div className="text-[12px] text-slate-500 mt-1">{tidLinje}</div>
             </div>
-            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">{t("orders.detail.footer.close")}</button>
           </div>
           <div className="mt-3 flex items-center gap-3 p-3 rounded-md bg-slate-50 border border-slate-200">
             <div className="w-8 h-8 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-xs font-semibold">{init}</div>
@@ -591,7 +647,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               <div className="text-sm font-medium text-slate-800" data-testid="text-kunde">{r.kunde}</div>
               <div className="text-[11px] text-slate-500" data-testid="text-kontakt">{detalj.kontakt.epost} — {detalj.kontakt.tlf}</div>
             </div>
-            <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-kunde360">Vis kunde 360 →</button>
+            <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-kunde360">{t("orders.detail.viewCustomer360")}</button>
           </div>
           {erLasterEkte && (
             <div
@@ -600,7 +656,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             >
               <div className="w-3 h-3 rounded-full border-2 border-slate-300 border-t-slate-600 animate-spin" />
               <div className="text-[12px] text-slate-700">
-                Henter ordre-detaljer fra databasen…
+                {t("orders.detail.loadingBanner")}
               </div>
             </div>
           )}
@@ -610,9 +666,9 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               data-testid="banner-hentefeil"
             >
               <div className="text-[12px] text-rose-800">
-                <div className="font-semibold">Kunne ikke hente ordre-detaljer.</div>
+                <div className="font-semibold">{t("orders.detail.errorBanner.title")}</div>
                 <div className="text-rose-700 mt-0.5">
-                  Prøv igjen, eller last siden på nytt.
+                  {t("orders.detail.errorBanner.subtitle")}
                 </div>
               </div>
               <button
@@ -620,7 +676,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 className="text-[11px] font-medium px-2 py-1 rounded border border-rose-300 text-rose-800 hover:bg-rose-100"
                 data-testid="btn-prov-igjen"
               >
-                Prøv igjen
+                {t("orders.detail.errorBanner.retry")}
               </button>
             </div>
           )}
@@ -628,15 +684,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Produktlinjer</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("orders.detail.sections.lines")}</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
               {detalj.linjer.length === 0 ? (
                 <li className="px-3 py-3 text-[12px] text-slate-500" data-testid="row-linje-tom">
                   {erLasterEkte
-                    ? "Henter linjer…"
+                    ? t("orders.detail.lines.loading")
                     : erHentefeil
-                    ? "Linjer ikke tilgjengelig — last på nytt."
-                    : "Ingen linjer registrert på denne ordren."}
+                    ? t("orders.detail.lines.error")
+                    : t("orders.detail.lines.none")}
                 </li>
               ) : (
                 detalj.linjer.map((l, i) => (
@@ -645,7 +701,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                       <ProductThumb url={l.bildeUrl} name={l.navn} fallbackKey={l.navn} size="w-10 h-10" testIdPrefix="linje" testIdSuffix={String(i)} />
                       <div className="min-w-0">
                         <div className="text-sm text-slate-800 truncate">{l.navn}</div>
-                        <div className="text-[11px] text-slate-500">{l.antall} stk</div>
+                        <div className="text-[11px] text-slate-500">{t("orders.detail.lines.qtyUnit", { count: l.antall })}</div>
                       </div>
                     </div>
                     <div className="text-sm font-semibold tabular-nums shrink-0">{l.sum}</div>
@@ -657,11 +713,11 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
           <div className="grid grid-cols-2 gap-4">
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Betaling</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("orders.detail.sections.payment")}</div>
               <div className="rounded-md border border-slate-200 p-3 text-sm">
-                <div className="flex justify-between"><span className="text-slate-500">Metode</span><span className="font-medium text-slate-800" data-testid="text-betalingsmetode">{detalj.betaling.metode}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">{t("orders.detail.payment.method")}</span><span className="font-medium text-slate-800" data-testid="text-betalingsmetode">{detalj.betaling.metode}</span></div>
                 <div className="flex justify-between mt-1">
-                  <span className="text-slate-500">Sum</span>
+                  <span className="text-slate-500">{t("orders.detail.payment.sum")}</span>
                   <span className="font-semibold tabular-nums" data-testid="text-belop">
                     {r.belop ?? "kr 1 890"}
                     <span className="ml-1 text-[11px] font-normal text-slate-500" data-testid="text-belop-valuta">
@@ -671,7 +727,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 </div>
                 {r.visningsValuta && r.visningsValuta.toUpperCase() !== (r.valuta ?? "NOK").toUpperCase() && (
                   <div className="flex justify-between mt-1" data-testid="row-belop-visning">
-                    <span className="text-slate-500">Vist i kassen</span>
+                    <span className="text-slate-500">{t("orders.detail.payment.displayedAtCheckout")}</span>
                     <span className="text-[12px] text-slate-600 tabular-nums" data-testid="text-belop-visning">
                       {r.visningsValuta.toUpperCase()}
                     </span>
@@ -690,7 +746,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                   return (
                     <div className="mt-1" data-testid="row-kurs-paa-ordre-dato">
                       <div className="flex justify-between">
-                        <span className="text-slate-500">Kurs på ordre-dato</span>
+                        <span className="text-slate-500">{t("orders.detail.payment.rateOnDate")}</span>
                         <span className="text-[12px] text-slate-700 tabular-nums" data-testid="text-kurs-paa-ordre-dato">
                           1 {k.base} = {Number(k.rate).toFixed(4)} {k.quote}
                         </span>
@@ -698,7 +754,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                       {/* Task #1595 — bokført sum × kurs i begge valutaer. */}
                       {k.orderAmountFormatted && k.convertedAmountFormatted && (
                         <div className="flex justify-between mt-0.5" data-testid="row-bokfort-sum-konvertert">
-                          <span className="text-slate-500">Bokført sum</span>
+                          <span className="text-slate-500">{t("orders.detail.payment.bookedSum")}</span>
                           <span
                             className="text-[12px] text-slate-700 tabular-nums"
                             data-testid="text-bokfort-sum-konvertert"
@@ -713,7 +769,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                             ? `${k.effectiveDate} · ${k.source}`
                             : (
                               <span data-testid="text-kurs-fallback-notis">
-                                Ingen kurs registrert {k.orderDate} — bruker nærmeste tidligere ({k.effectiveDate} · {k.source})
+                                {t("orders.detail.payment.fxFallbackNote", { orderDate: k.orderDate, effectiveDate: k.effectiveDate, source: k.source })}
                               </span>
                             )}
                         </span>
@@ -722,22 +778,22 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                           className="text-[11px] text-cyan-700 hover:underline"
                           data-testid="link-kurs-historikk"
                         >
-                          Vis i historikk
+                          {t("orders.detail.payment.viewInHistory")}
                         </Link>
                       </div>
                     </div>
                   );
                 })()}
-                <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700" data-testid="text-betalingsref">{detalj.betaling.ref}</span></div>
+                <div className="flex justify-between mt-1"><span className="text-slate-500">{t("orders.detail.payment.ref")}</span><span className="font-mono text-[12px] text-slate-700" data-testid="text-betalingsref">{detalj.betaling.ref}</span></div>
                 <div className="flex justify-between mt-1 pt-1 border-t border-slate-100">
-                  <span className="text-slate-500">Margin</span>
+                  <span className="text-slate-500">{t("orders.detail.payment.margin")}</span>
                   <span className="font-semibold tabular-nums text-slate-800" data-testid="text-margin">{marginValue}</span>
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5" data-testid="text-margin-sub">{marginSub}</div>
               </div>
             </section>
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Leveringsadresse</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("orders.detail.sections.address")}</div>
               <div className="rounded-md border border-slate-200 p-3 text-sm leading-snug text-slate-700" data-testid="text-leveringsadresse">
                 <div className="font-medium text-slate-900">{r.kunde}</div>
                 <div>{detalj.adresse.gate}</div>
@@ -748,40 +804,40 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           </div>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidslinje</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("orders.detail.sections.timeline")}</div>
             {detalj.tidslinje.length === 0 && tidslinjeNotater.length === 0 ? (
               <div className="text-[12px] text-slate-500" data-testid="step-tom">
                 {erLasterEkte
-                  ? "Henter hendelses-historikk…"
+                  ? t("orders.detail.timeline.loading")
                   : erHentefeil
-                  ? "Tidslinje ikke tilgjengelig."
-                  : "Ingen hendelser registrert enda."}
+                  ? t("orders.detail.timeline.error")
+                  : t("orders.detail.timeline.none")}
               </div>
             ) : (
               <div className="space-y-4">
                 {(interneSteg.length > 0 || tidslinjeNotater.length > 0) && (
                   <div data-testid="gruppe-interne">
-                    <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5">Interne milepæler</div>
+                    <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5">{t("orders.detail.timeline.internalMilestones")}</div>
                     <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-                      {interneSteg.map((t, i) => (
+                      {interneSteg.map((step, i) => (
                         <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
-                          <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
-                            {t.ferdig ? "✓" : "◯"}
+                          <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${step.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
+                            {step.ferdig ? "✓" : "◯"}
                           </span>
                           <div className="text-sm text-slate-800 flex items-center gap-2">
-                            {t.tekst}
-                            {!t.ferdig && <span className="text-[11px] text-slate-500">— venter</span>}
+                            {step.tekst}
+                            {!step.ferdig && <span className="text-[11px] text-slate-500">{t("orders.detail.timeline.waiting")}</span>}
                           </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">{step.tid}</div>
                         </li>
                       ))}
                       {tidslinjeNotater.map((n, i) => (
                         <li key={`tidslinje-notat-${n.id ?? i}`} className="relative" data-testid={`step-notat-${i}`}>
                           <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
-                          <div className="text-sm text-slate-800">Internt notat lagt til</div>
+                          <div className="text-sm text-slate-800">{t("orders.detail.timeline.internalNoteAdded")}</div>
                           <div className="text-[11px] text-slate-500">
                             {n.av} — {n.tid}
-                            {n.endret && <span className="ml-1 text-slate-400">· Redigert {n.endret}</span>}
+                            {n.endret && <span className="ml-1 text-slate-400">· {t("orders.detail.timeline.edited", { time: n.endret })}</span>}
                           </div>
                           <div className="text-[12px] text-slate-600 mt-0.5 italic">«{n.tekst}»</div>
                         </li>
@@ -793,17 +849,45 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 {carrierSteg.length > 0 && (
                   <div data-testid="gruppe-carrier">
                     <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5 flex items-center gap-2">
-                      <span>Sporing fra {carrierKilde ?? "transportør"}</span>
+                      <span>{t("orders.detail.timeline.trackingFrom", { carrier: carrierKilde ?? t("orders.detail.timeline.trackingFromGeneric") })}</span>
                       <span className="text-[10px] font-normal normal-case text-slate-400">
-                        {carrierSteg.length} {carrierSteg.length === 1 ? "hendelse" : "hendelser"}
+                        {t("orders.detail.timeline.events", { count: carrierSteg.length })}
                       </span>
+                      <button
+                        type="button"
+                        onClick={oppdaterSporing}
+                        disabled={!trackingKnappAktiv}
+                        className="ml-auto text-[11px] font-normal normal-case px-2 py-0.5 rounded border border-sky-200 text-sky-700 hover:bg-sky-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        data-testid="button-refresh-tracking"
+                        title={
+                          erDemoData
+                            ? "Tilgjengelig kun for ekte ordrer"
+                            : "Hent siste sporings-events fra transportør nå"
+                        }
+                      >
+                        {refreshTracking.isPending ? "Henter…" : "Oppdater sporing nå"}
+                      </button>
                     </div>
+                    {trackingMelding && (
+                      <div
+                        className={`mb-2 ml-2 text-[11px] ${
+                          trackingMelding.tone === "ok"
+                            ? "text-emerald-700"
+                            : trackingMelding.tone === "feil"
+                            ? "text-rose-700"
+                            : "text-slate-600"
+                        }`}
+                        data-testid="text-refresh-tracking-status"
+                      >
+                        {trackingMelding.tekst}
+                      </div>
+                    )}
                     <ol className="relative border-l border-sky-200 ml-2 space-y-3 pl-4">
-                      {synligeCarrier.map((t, i) => (
+                      {synligeCarrier.map((ev, i) => (
                         <li key={`carrier-step-${i}`} className="relative" data-testid={`step-carrier-${i}`}>
                           <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-sky-500 text-white">●</span>
-                          <div className="text-sm text-slate-800">{t.tekst}</div>
-                          <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
+                          <div className="text-sm text-slate-800">{ev.tekst}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">{ev.tid}</div>
                         </li>
                       ))}
                     </ol>
@@ -814,7 +898,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                         className="mt-2 ml-2 text-[12px] text-sky-700 hover:text-sky-900 underline"
                         data-testid="button-carrier-toggle"
                       >
-                        {carrierUtvidet ? "Skjul eldre hendelser" : `Vis ${skjulteCarrier} til`}
+                        {carrierUtvidet ? t("orders.detail.timeline.hideOlder") : t("orders.detail.timeline.showMore", { count: skjulteCarrier })}
                       </button>
                     )}
                   </div>
@@ -825,16 +909,16 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
           <section>
             <div className="flex items-center justify-between mb-2">
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase">Interne notater</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("orders.detail.sections.notes")}</div>
               {sistLagret && (
                 <div className="text-[11px] text-emerald-700 flex items-center gap-1" data-testid="text-notat-lagret">
-                  <span>✓</span> Lagret {sistLagret}
+                  <span>✓</span> {t("orders.detail.notes.savedAt", { time: sistLagret })}
                 </div>
               )}
             </div>
             {notater.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-notat-tom">
-                Ingen interne notater på denne ordren ennå.
+                {t("orders.detail.notes.none")}
               </div>
             ) : (
               <div className="space-y-2">
@@ -861,7 +945,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                               className="text-[12px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
                               data-testid={`btn-avbryt-rediger-notat-${i}`}
                             >
-                              Avbryt
+                              {t("orders.detail.notes.cancel")}
                             </button>
                             <button
                               type="button"
@@ -870,7 +954,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                               className="text-[12px] bg-slate-900 text-white rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
                               data-testid={`btn-lagre-rediger-notat-${i}`}
                             >
-                              Lagre endring
+                              {t("orders.detail.notes.saveEdit")}
                             </button>
                           </div>
                         </>
@@ -882,7 +966,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                               {n.av} — {n.tid}
                               {n.endret && (
                                 <span className="ml-1 text-slate-400" data-testid={`text-notat-redigert-${i}`}>
-                                  · Redigert {n.endret}
+                                  · {t("orders.detail.timeline.edited", { time: n.endret })}
                                 </span>
                               )}
                             </div>
@@ -894,7 +978,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline"
                                   data-testid={`btn-rediger-notat-${i}`}
                                 >
-                                  Rediger
+                                  {t("orders.detail.notes.edit")}
                                 </button>
                                 <span className="text-slate-300">·</span>
                                 <button
@@ -903,7 +987,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   className="text-[11px] text-rose-600 hover:text-rose-800 hover:underline"
                                   data-testid={`btn-slett-notat-${i}`}
                                 >
-                                  Slett
+                                  {t("orders.detail.notes.delete")}
                                 </button>
                               </div>
                             )}
@@ -913,7 +997,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                           </div>
                           {erBekreft && (
                             <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={`bekreft-slett-notat-${i}`}>
-                              <span>Slett dette notatet permanent?</span>
+                              <span>{t("orders.detail.notes.confirmDelete")}</span>
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
@@ -921,7 +1005,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   className="text-[12px] border border-rose-200 rounded px-2 py-1 hover:bg-rose-100"
                                   data-testid={`btn-avbryt-slett-notat-${i}`}
                                 >
-                                  Avbryt
+                                  {t("orders.detail.notes.cancel")}
                                 </button>
                                 <button
                                   type="button"
@@ -929,7 +1013,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   className="text-[12px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700"
                                   data-testid={`btn-bekreft-slett-notat-${i}`}
                                 >
-                                  Slett
+                                  {t("orders.detail.notes.delete")}
                                 </button>
                               </div>
                             </div>
@@ -956,7 +1040,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                   lagreNotat();
                 }
               }}
-              placeholder="Skriv et internt notat — ⌘+Enter for å lagre"
+              placeholder={t("orders.detail.notes.placeholder")}
               className="mt-2 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               data-testid="textarea-notat"
             />
@@ -973,7 +1057,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
                 data-testid="btn-lagre-notat"
               >
-                Lagre notat
+                {t("orders.detail.notes.save")}
               </button>
             </div>
           </section>
@@ -984,21 +1068,21 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             type="button"
             onClick={() => setRefusjonAapen(true)}
             disabled={!erEkteData || detalj.linjer.every((l) => !l.id)}
-            title={!erEkteData ? "Refusjon krever ekte ordre fra databasen" : "Velg linjer og opprett refusjon"}
+            title={!erEkteData ? t("orders.detail.footer.refundDisabledNoData") : t("orders.detail.footer.refundEnabledTooltip")}
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="btn-refunder"
           >
-            Refunder ↶
+            {t("orders.detail.footer.refund")}
           </button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-paa-nytt">Send på nytt</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-paa-nytt">{t("orders.detail.footer.resend")}</button>
           <Link
             href={`/admin/p/KvitteringMal?ordre=${encodeURIComponent(r.id.replace(/^#/, ""))}`}
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-vis-kvittering"
           >
-            ▤ Vis kvittering
+            {t("orders.detail.footer.viewReceipt")}
           </Link>
-          <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
+          <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">{t("orders.detail.footer.close")}</button>
         </div>
         {refusjonAapen && r.dbId && (
           <RefusjonModal
@@ -1018,15 +1102,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 // Task #1092 — Refusjons-modal: linje-velger som POST-er til
 // /api/admin/refunds (type: 'partial' eller 'full' med lines).
 // =====================================================================
-const REFUSJON_AARSAKER: { value: RefundReason; label: string }[] = [
-  { value: "damaged", label: "Skadet ved levering" },
-  { value: "wrong_item", label: "Feil produkt sendt" },
-  { value: "not_as_described", label: "Ikke som beskrevet" },
-  { value: "late_delivery", label: "Forsinket levering" },
-  { value: "duplicate", label: "Duplikat-ordre" },
-  { value: "fraudulent", label: "Mistanke om svindel" },
-  { value: "requested_by_customer", label: "Kunden ønsket retur" },
-  { value: "other", label: "Annet" },
+const REFUSJON_AARSAKER: { value: RefundReason; key: string }[] = [
+  { value: "damaged", key: "damaged" },
+  { value: "wrong_item", key: "wrong_item" },
+  { value: "not_as_described", key: "not_as_described" },
+  { value: "late_delivery", key: "late_delivery" },
+  { value: "duplicate", key: "duplicate" },
+  { value: "fraudulent", key: "fraudulent" },
+  { value: "requested_by_customer", key: "requested_by_customer" },
+  { value: "other", key: "other" },
 ];
 
 function RefusjonModal({
@@ -1047,6 +1131,7 @@ function RefusjonModal({
   onClose: () => void;
 }) {
   useEscClose(onClose);
+  const { t } = useTranslation();
   const createRefund = useCreateRefund();
   const [valgt, setValgt] = useState<Record<string, number>>(() =>
     Object.fromEntries(linjer.map((l) => [l.id, 0])),
@@ -1078,7 +1163,7 @@ function RefusjonModal({
   const lagre = async () => {
     setFeil(null);
     if (oppsummering.valgteLinjer.length === 0) {
-      setFeil("Velg minst én linje å refundere.");
+      setFeil(t("orders.refundModal.errors.selectAtLeastOne"));
       return;
     }
     try {
@@ -1092,7 +1177,7 @@ function RefusjonModal({
       });
       onClose();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Kunne ikke opprette refusjon.";
+      const msg = e instanceof Error ? e.message : t("orders.refundModal.errors.generic");
       setFeil(msg);
     }
   };
@@ -1125,8 +1210,8 @@ function RefusjonModal({
       <div className="bg-white rounded-lg shadow-xl border border-slate-200 w-[560px] max-h-[88%] flex flex-col" data-testid="dialog-refusjons-modal">
         <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
           <div>
-            <div className="text-base font-semibold text-slate-900" data-testid="text-modal-tittel">Refunder linjer</div>
-            <div className="text-[12px] text-slate-500 font-mono">Ordre {ordreVisningsId}</div>
+            <div className="text-base font-semibold text-slate-900" data-testid="text-modal-tittel">{t("orders.refundModal.title")}</div>
+            <div className="text-[12px] text-slate-500 font-mono">{t("orders.refundModal.orderLabel", { id: ordreVisningsId })}</div>
           </div>
           <button
             type="button"
@@ -1134,16 +1219,16 @@ function RefusjonModal({
             className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100"
             data-testid="btn-lukk-refusjon"
           >
-            Lukk
+            {t("orders.refundModal.close")}
           </button>
         </div>
 
         <div className="flex-1 overflow-auto px-5 py-4 space-y-4">
           <div>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Linjer å refundere</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("orders.refundModal.linesHeader")}</div>
             {linjer.length === 0 ? (
               <div className="text-[12px] text-slate-500" data-testid="text-ingen-linjer">
-                Ingen linjer kan refunderes på denne ordren.
+                {t("orders.refundModal.noLines")}
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
@@ -1159,10 +1244,10 @@ function RefusjonModal({
                       <div className="flex-1 min-w-0">
                         <div className="text-sm text-slate-800 truncate">{l.navn}</div>
                         <div className="text-[11px] text-slate-500">
-                          Kjøpt {l.antall} stk{l.unitPriceOre != null ? ` — ${formaterKr(l.unitPriceOre)} pr stk` : ""}
+                          {t("orders.refundModal.boughtPieces", { count: l.antall })}{l.unitPriceOre != null ? ` — ${formaterKr(l.unitPriceOre)} ${t("orders.refundModal.perPiece")}` : ""}
                           {enhetKonvertert && (
                             <span className="ml-1 text-slate-400" data-testid={`text-enhet-konvertert-${l.id}`}>
-                              ≈ {enhetKonvertert} pr stk
+                              ≈ {enhetKonvertert} {t("orders.refundModal.perPiece")}
                             </span>
                           )}
                         </div>
@@ -1201,7 +1286,7 @@ function RefusjonModal({
                           className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline ml-1"
                           data-testid={`btn-alle-${l.id}`}
                         >
-                          alle
+                          {t("orders.refundModal.all")}
                         </button>
                       </div>
                       <div className="w-24 text-right tabular-nums">
@@ -1223,7 +1308,7 @@ function RefusjonModal({
 
           <div>
             <label className="text-[11px] tracking-wider text-slate-500 uppercase mb-1 block" htmlFor="refusjon-aarsak">
-              Årsak
+              {t("orders.refundModal.reasonLabel")}
             </label>
             <select
               id="refusjon-aarsak"
@@ -1233,21 +1318,21 @@ function RefusjonModal({
               data-testid="select-refusjon-aarsak"
             >
               {REFUSJON_AARSAKER.map((a) => (
-                <option key={a.value} value={a.value}>{a.label}</option>
+                <option key={a.value} value={a.value}>{t(`orders.refundModal.reasons.${a.key}`)}</option>
               ))}
             </select>
           </div>
 
           <div>
             <label className="text-[11px] tracking-wider text-slate-500 uppercase mb-1 block" htmlFor="refusjon-notat">
-              Internt notat (valgfritt)
+              {t("orders.refundModal.noteLabel")}
             </label>
             <textarea
               id="refusjon-notat"
               rows={2}
               value={notat}
               onChange={(e) => setNotat(e.target.value)}
-              placeholder="F.eks. «Kunden meldte om brudd ved levering»"
+              placeholder={t("orders.refundModal.notePlaceholder")}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               data-testid="textarea-refusjon-notat"
             />
@@ -1262,9 +1347,9 @@ function RefusjonModal({
 
         <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/60 flex items-center justify-between">
           <div className="text-[12px] text-slate-600" data-testid="text-refusjon-oppsummering">
-            <span className="font-semibold text-slate-800 tabular-nums">{oppsummering.antallStk}</span> stk
+            <span className="font-semibold text-slate-800 tabular-nums">{oppsummering.antallStk}</span> {t("orders.refundModal.summary.piecesUnit")}
             <span className="mx-2 text-slate-300">·</span>
-            Totalt <span className="font-semibold text-slate-800 tabular-nums" data-testid="text-refusjon-total">{formaterKr(oppsummering.totalOre)}</span>
+            {t("orders.refundModal.summary.totalLabel")} <span className="font-semibold text-slate-800 tabular-nums" data-testid="text-refusjon-total">{formaterKr(oppsummering.totalOre)}</span>
             {totalKonvertertFormatert && oppsummering.totalOre > 0 && (
               <span className="ml-1 text-slate-500 tabular-nums" data-testid="text-refusjon-total-konvertert">
                 ≈ {totalKonvertertFormatert}
@@ -1278,7 +1363,7 @@ function RefusjonModal({
               className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-100"
               data-testid="btn-avbryt-refusjon"
             >
-              Avbryt
+              {t("orders.refundModal.cancel")}
             </button>
             <button
               type="button"
@@ -1287,7 +1372,7 @@ function RefusjonModal({
               className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
               data-testid="btn-opprett-refusjon"
             >
-              {createRefund.isPending ? "Oppretter…" : "Opprett refusjon"}
+              {createRefund.isPending ? t("orders.refundModal.submitting") : t("orders.refundModal.submit")}
             </button>
           </div>
         </div>

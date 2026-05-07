@@ -49,6 +49,21 @@ export interface InvoicePdfInput {
   // hensyn til norsk regnskaps­lovgivning.
   displayCurrency?: string | null;
   rates?: RatesTable;
+  // Task #1601 — eksakt valutakurs som var aktiv da ordren ble bokført
+  // (orderCurrency → displayCurrency på orders.created_at). Lagres i
+  // arkiv-PDF-en sammen med kilde + effective_date så finansteamet kan
+  // peke fra fakturaen tilbake til den konkrete kursrad-en uten å
+  // gjette. Når feltet ikke er satt, fall PDF-en tilbake til kun «ca.»-
+  // konverteringene som før.
+  displayRate?: {
+    base: string;
+    quote: string;
+    rate: string;
+    effectiveDate: string;
+    source: string;
+    isExactDate: boolean;
+    orderDate: string;
+  } | null;
 }
 
 function fmtNok(ore: number): string {
@@ -289,6 +304,19 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Buffer
       );
       payLines.push(`Beløp: kr ${fmtNok(input.totalIncVat)}${payAmtParens}`);
       payLines.push(`Forfall: ${fmtDate(input.dueAt)}`);
+      // Task #1601 — kurs-arkivlinje: én linje med eksakt rate, kilde
+      // og effective_date som ble brukt for konverteringen. Lar revisor
+      // krysspeile fakturaen tilbake til kursraden i Valuta og språk →
+      // Kurser uten å gjette.
+      if (input.displayRate) {
+        const r = input.displayRate;
+        const rateNum = Number(r.rate);
+        const rateFmt = Number.isFinite(rateNum) ? rateNum.toFixed(4) : r.rate;
+        const note = r.isExactDate
+          ? `${r.effectiveDate} · ${r.source}`
+          : `nærmeste tidligere ${r.effectiveDate} · ${r.source} (ingen kurs registrert ${r.orderDate})`;
+        payLines.push(`Kurs: 1 ${r.base} = ${rateFmt} ${r.quote} — ${note}`);
+      }
       doc.text(payLines.join("\n"), 50, payTop + 16);
 
       if (input.freeTextNote && input.freeTextNote.trim().length > 0) {

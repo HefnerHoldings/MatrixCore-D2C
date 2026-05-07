@@ -1,6 +1,8 @@
 import { Link } from "wouter";
+import { useTranslation } from "react-i18next";
 import { useEscClose } from "./_shell";
 import { formatHendelseTid, useFakturaHendelser } from "./fakturaHendelser";
+import { useTranslation } from "react-i18next";
 
 function FadedParent() {
   return (
@@ -154,8 +156,10 @@ const statusTone: Record<FakturaRecord["status"], string> = {
 
 export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: FakturaRecord }) {
   useEscClose(onClose);
+  const { t } = useTranslation();
   const r = record ?? standardRecord;
   const hendelser = useFakturaHendelser(r.nr);
+  const translatedStatus = t(`invoices.dataLabel.${r.statusLabel}`, r.statusLabel);
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-faktura-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-faktura-detalj" />
@@ -163,30 +167,30 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
         <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between">
           <div>
             <div className="font-mono text-base font-semibold text-slate-900" data-testid="text-faktura-nr">{r.nr}</div>
-            <div className={`text-[12px] mt-1 ${statusTone[r.status]}`}>{r.statusLabel} · forfall {r.forfall}</div>
+            <div className={`text-[12px] mt-1 ${statusTone[r.status]}`}>{t("invoices.drawer.statusDueLine", { status: translatedStatus, due: r.forfall })}</div>
           </div>
-          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
+          <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">{t("common.close")}</button>
         </div>
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Beløp</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("adminPages.fakturaDetalj.sectionAmount")}</div>
             <div className="text-[28px] font-semibold text-slate-900 tabular-nums" data-testid="text-faktura-belop">{r.belop}</div>
           </section>
 
           <section className="grid grid-cols-2 gap-4">
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Periode</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("adminPages.fakturaDetalj.sectionPeriod")}</div>
               <div className="text-[13px] text-slate-700">{r.periode}</div>
             </div>
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Forfall</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("adminPages.fakturaDetalj.sectionDueDate")}</div>
               <div className="text-[13px] text-slate-700 font-mono">{r.forfall}</div>
             </div>
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Linjer</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.fakturaDetalj.sectionLines")}</div>
             <ul className="text-[12px] divide-y divide-slate-100 border border-slate-100 rounded-md">
               {fakturaLinjerFor(r).map((l, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2" data-testid={`row-fakturalinje-${i}`}>
@@ -199,12 +203,12 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
 
           <section data-testid="section-hendelser">
             <div className="flex items-center justify-between mb-2">
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase">Hendelser</div>
-              <div className="text-[10px] text-slate-400 tabular-nums">{hendelser.length} oppføring{hendelser.length === 1 ? "" : "er"}</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("adminPages.fakturaDetalj.sectionEvents")}</div>
+              <div className="text-[10px] text-slate-400 tabular-nums">{hendelser.length} {hendelser.length === 1 ? t("adminPages.fakturaDetalj.entries") : t("adminPages.fakturaDetalj.entriesPlural")}</div>
             </div>
             {hendelser.length === 0 ? (
               <div className="text-[12px] text-slate-500 border border-dashed border-slate-200 rounded-md px-3 py-3 bg-slate-50/60" data-testid="text-hendelser-tom">
-                Ingen hendelser registrert ennå.
+                {t("adminPages.fakturaDetalj.noEvents")}
               </div>
             ) : (
               <ul className="text-[12px] divide-y divide-slate-100 border border-slate-100 rounded-md">
@@ -228,9 +232,9 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700"
             data-testid="btn-last-pdf-drawer"
           >
-            ↧ PDF
+            {t("invoices.drawer.pdfButton")}
           </Link>
-          <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-betal-faktura">Betal nå</button>
+          <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-betal-faktura">{t("adminPages.fakturaDetalj.payNow")}</button>
         </div>
       </div>
     </div>

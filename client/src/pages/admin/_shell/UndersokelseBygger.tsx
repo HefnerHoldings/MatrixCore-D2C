@@ -26,6 +26,7 @@ import {
   type NodeChange,
   type EdgeChange,
 } from "@xyflow/react";
+import { useTranslation } from "react-i18next";
 import "@xyflow/react/dist/style.css";
 
 import { NerveShell, ACCENTS, markedNav, StatusPill } from "./_shell";
@@ -120,6 +121,7 @@ function toRfNode(n: { id: string; kind: NodeKind; position: { x: number; y: num
 // ---- Liste-modus ----------------------------------------------------------
 
 function SurveysList(): JSX.Element {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
   const list = useQuery<{ surveys: SurveyRow[] }>({
@@ -142,14 +144,14 @@ function SurveysList(): JSX.Element {
     <NerveShell hub="marked" title="Undersøkelser — Bygger" subtitle="Visuell node-graf-bygger med signerte engangs-lenker." accent={accent} navSections={markedNav("undersokelser")} activePageId="undersokelser">
       <HubTabs activeId="undersokelser" tabs={UNDERSOKELSER_HUB_TABS} />
       <div className="border border-stone-200 bg-white p-4 mb-4">
-        <div className="text-[13px] font-medium mb-2">Ny undersøkelse</div>
+        <div className="text-[13px] font-medium mb-2">{t("adminPages.undersokelseBygger.newSurveyTitle")}</div>
         <div className="flex items-end gap-2">
           <label className="text-[12px] flex-1">
-            <div className="text-stone-600 mb-1">Slug (a-z, 0-9, -)</div>
+            <div className="text-stone-600 mb-1">{t("adminPages.undersokelseBygger.slugLabel")}</div>
             <input value={slug} onChange={(e) => setSlug(e.target.value)} className="border border-stone-300 px-2 py-1 w-full" placeholder="csat-juni" data-testid="input-survey-slug" />
           </label>
           <label className="text-[12px] flex-1">
-            <div className="text-stone-600 mb-1">Tittel</div>
+            <div className="text-stone-600 mb-1">{t("adminPages.undersokelseBygger.titleLabel")}</div>
             <input value={title} onChange={(e) => setTitle(e.target.value)} className="border border-stone-300 px-2 py-1 w-full" placeholder="CSAT juni" data-testid="input-survey-title" />
           </label>
           <button
@@ -159,28 +161,28 @@ function SurveysList(): JSX.Element {
             className="text-[12px] bg-stone-900 text-white px-3 py-2 hover:bg-stone-800 disabled:opacity-50"
             data-testid="btn-create-survey"
           >
-            Opprett
+            {t("adminPages.undersokelseBygger.createBtn")}
           </button>
         </div>
         {create.error ? <div className="text-[12px] text-red-700 mt-2">{describeError(create.error)}</div> : null}
       </div>
 
-      {list.isLoading ? <LoadingPanel label="Laster undersøkelser…" /> : null}
+      {list.isLoading ? <LoadingPanel label={t("adminPages.undersokelseBygger.loadingSurveys")} /> : null}
       {list.error ? <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} /> : null}
       {list.data ? (
         <div className="border border-stone-200 bg-white">
           <table className="w-full text-[12px]">
             <thead className="bg-stone-50 text-stone-600">
               <tr>
-                <th className="px-3 py-2 text-left">Tittel</th>
-                <th className="px-3 py-2 text-left">Slug</th>
-                <th className="px-3 py-2 text-left">Status</th>
-                <th className="px-3 py-2 text-right">Oppdatert</th>
+                <th className="px-3 py-2 text-left">{t("adminPages.undersokelseBygger.colTitle")}</th>
+                <th className="px-3 py-2 text-left">{t("adminPages.undersokelseBygger.colSlug")}</th>
+                <th className="px-3 py-2 text-left">{t("adminPages.undersokelseBygger.colStatus")}</th>
+                <th className="px-3 py-2 text-right">{t("adminPages.undersokelseBygger.colUpdated")}</th>
               </tr>
             </thead>
             <tbody>
               {list.data.surveys.length === 0 ? (
-                <tr><td colSpan={4} className="px-3 py-4 text-stone-500 italic" data-testid="text-empty-surveys">Ingen undersøkelser ennå</td></tr>
+                <tr><td colSpan={4} className="px-3 py-4 text-stone-500 italic" data-testid="text-empty-surveys">{t("adminPages.undersokelseBygger.noSurveys")}</td></tr>
               ) : list.data.surveys.map((s) => (
                 <tr
                   key={s.id}
@@ -207,6 +209,7 @@ function SurveysList(): JSX.Element {
 // ---- Editor-modus ---------------------------------------------------------
 
 function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const detail = useQuery<SurveyDetailResponse>({
     queryKey: [`/api/admin/surveys/${surveyId}`],
@@ -366,20 +369,20 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
               `survey_ai_assistant`-feature; vi laster knappene alltid og
               lar serveren returnere 403 hvis featuren er av. */}
           <button type="button" onClick={() => setAiModal("questions")} className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5 hover:bg-violet-50" data-testid="btn-ai-suggest-questions">
-            ✨ Foreslå spørsmål
+            {t("adminPages.undersokelseBygger.aiSuggestQuestions")}
           </button>
           <button type="button" onClick={() => setAiModal("flow")} className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5 hover:bg-violet-50" data-testid="btn-ai-suggest-flow">
-            ✨ Foreslå flyt
+            {t("adminPages.undersokelseBygger.aiSuggestFlow")}
           </button>
           <button type="button" onClick={() => setAiModal("improve")} className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5 hover:bg-violet-50" data-testid="btn-ai-improve-flow">
-            ✨ Forbedre flyt
+            {t("adminPages.undersokelseBygger.aiImproveFlow")}
           </button>
           <span className="w-px h-4 bg-stone-200" />
           <button type="button" onClick={() => saveDraft.mutate()} disabled={saveDraft.isPending} className="text-[12px] border border-stone-300 px-3 py-1.5 hover:bg-stone-50" data-testid="btn-save-draft">
-            {saveDraft.isPending ? "Lagrer…" : "Lagre kladd"}
+            {saveDraft.isPending ? t("adminPages.undersokelseBygger.savingDraft") : t("adminPages.undersokelseBygger.saveDraft")}
           </button>
           <button type="button" onClick={() => publish.mutate()} disabled={!checklistComplete || publish.isPending} className="text-[12px] bg-stone-900 text-white px-3 py-1.5 hover:bg-stone-800 disabled:opacity-50" data-testid="btn-publish">
-            {publish.isPending ? "Publiserer…" : "Publiser ny versjon"}
+            {publish.isPending ? t("adminPages.undersokelseBygger.publishing") : t("adminPages.undersokelseBygger.publishNew")}
           </button>
         </div>
       </div>
@@ -447,7 +450,7 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
 
       <div className="grid grid-cols-[220px_1fr_320px] gap-3" style={{ height: "calc(100vh - 280px)" }}>
         <div className="border border-stone-200 bg-white overflow-y-auto">
-          <div className="px-3 py-2 text-[11px] font-medium text-stone-600 uppercase tracking-wide">Node-bibliotek</div>
+          <div className="px-3 py-2 text-[11px] font-medium text-stone-600 uppercase tracking-wide">{t("adminPages.undersokelseBygger.nodeLibrary")}</div>
           <div className="px-3 pb-3 space-y-1">
             {NODE_LIBRARY.map((entry, i) => (
               <button
@@ -492,16 +495,16 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
               }}
             />
           ) : (
-            <div className="text-[12px] text-stone-500 italic">Velg en node for å redigere</div>
+            <div className="text-[12px] text-stone-500 italic">{t("adminPages.undersokelseBygger.selectNodeHint")}</div>
           )}
 
           <div>
-            <div className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Pre-publish-sjekkliste</div>
+            <div className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adminPages.undersokelseBygger.checklistTitle")}</div>
             {[
-              ["consentText",     "Samtykke-tekst er på plass"],
-              ["rewardUnder1000", "Eventuell premie ≤ 1000 kr"],
-              ["ageGate18",       "18+-filter aktivert"],
-              ["termsPage",       "Vilkår-side lenket"],
+              ["consentText",     t("adminPages.undersokelseBygger.checkConsent")],
+              ["rewardUnder1000", t("adminPages.undersokelseBygger.checkRewardLimit")],
+              ["ageGate18",       t("adminPages.undersokelseBygger.checkAgeGate")],
+              ["termsPage",       t("adminPages.undersokelseBygger.checkTerms")],
             ].map(([k, label]) => (
               <label key={k as string} className="flex items-center gap-2 text-[12px] py-0.5">
                 <input type="checkbox" checked={!!checklist[k as string]} onChange={(e) => setChecklist((c) => ({ ...c, [k as string]: e.target.checked }))} data-testid={`check-${k}`} />
@@ -511,12 +514,12 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
           </div>
 
           <div>
-            <div className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Send invitasjoner</div>
+            <div className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">{t("adminPages.undersokelseBygger.sendInvitations")}</div>
             <textarea
               value={recipients}
               onChange={(e) => setRecipients(e.target.value)}
               className="w-full border border-stone-300 px-2 py-1 text-[12px] h-24"
-              placeholder="En per linje. E-post eller telefonnr."
+              placeholder={t("adminPages.undersokelseBygger.recipientsPlaceholder")}
               data-testid="input-recipients"
             />
             <button
@@ -526,9 +529,9 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
               className="text-[12px] mt-2 bg-stone-900 text-white px-3 py-1.5 hover:bg-stone-800 disabled:opacity-50"
               data-testid="btn-send-invitations"
             >
-              {sendInvitations.isPending ? "Sender…" : "Opprett invitasjoner"}
+              {sendInvitations.isPending ? t("adminPages.undersokelseBygger.sending") : t("adminPages.undersokelseBygger.createInvitations")}
             </button>
-            {!survey.currentVersionId ? <div className="text-[11px] text-stone-500 mt-1">Publiser først.</div> : null}
+            {!survey.currentVersionId ? <div className="text-[11px] text-stone-500 mt-1">{t("adminPages.undersokelseBygger.publishFirst")}</div> : null}
             {sendInvitations.error ? <div className="text-[11px] text-red-700 mt-1">{describeError(sendInvitations.error)}</div> : null}
           </div>
         </div>
@@ -644,6 +647,7 @@ function UndersokelseByggerInner(): JSX.Element {
 }
 
 export default function UndersokelseBygger(): JSX.Element {
+  const { t } = useTranslation();
   return (
     <ReactFlowProvider>
       <UndersokelseByggerInner />

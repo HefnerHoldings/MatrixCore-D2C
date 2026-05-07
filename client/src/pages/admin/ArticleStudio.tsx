@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { Wand2, BarChart3, Tag, Settings, Target } from "lucide-react";
@@ -15,6 +16,7 @@ import { ImageModal, VideoModal, ScheduleDialog, KeyboardHelpDialog, DeleteDialo
 import { LeftPanel, CenterEditor } from "./ArticleStudio-editor";
 
 export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
@@ -265,11 +267,11 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             >
               <div className="flex border-b border-stone-200 shrink-0">
                 {([
-                  { id: "seo" as RightTab, label: "SEO", icon: BarChart3 },
-                  { id: "ai" as RightTab, label: "AI", icon: Wand2 },
-                  { id: "scores" as RightTab, label: "Score", icon: Target },
-                  { id: "metadata" as RightTab, label: "Meta", icon: Tag },
-                  { id: "settings" as RightTab, label: "Mer", icon: Settings },
+                  { id: "seo" as RightTab, label: t("articleStudio.main.tabs.seo", "SEO"), icon: BarChart3 },
+                  { id: "ai" as RightTab, label: t("articleStudio.main.tabs.ai", "AI"), icon: Wand2 },
+                  { id: "scores" as RightTab, label: t("articleStudio.main.tabs.scores", "Score"), icon: Target },
+                  { id: "metadata" as RightTab, label: t("articleStudio.main.tabs.metadata", "Meta"), icon: Tag },
+                  { id: "settings" as RightTab, label: t("articleStudio.main.tabs.settings", "Mer"), icon: Settings },
                 ]).map((tab) => {
                   const Icon = tab.icon;
                   return (

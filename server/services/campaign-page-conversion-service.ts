@@ -211,6 +211,13 @@ export async function recordCampaignPageConversion(args: {
     // segment-rapporten kan vise begge tallene side om side. Vi bruker
     // CASE i samme UPDATE for å holde det atomisk og unngå race-conditions.
     const isDirect = source === "direct";
+    // Task #1585 — Bump i tillegg `conversions_by_segment_attribution`
+    // på riktig (segment × kilde)-bøtte i samme UPDATE. Vi sikrer først
+    // at segment-objektet finnes (`|| jsonb_build_object(...)`) før vi
+    // kjører `jsonb_set` på leaf-pathen, fordi `jsonb_set` med
+    // create_missing=true bare oppretter sluttnoden hvis foreldre-
+    // objektet allerede er et objekt.
+    const attrField = isDirect ? "direct" : "indirect";
     await db.execute(sql`
       UPDATE campaign_pages
          SET conversions = COALESCE(conversions, 0) + 1,
@@ -220,6 +227,21 @@ export async function recordCampaignPageConversion(args: {
                COALESCE(conversions_by_segment, '{}'::jsonb),
                ARRAY[${segment}],
                to_jsonb(COALESCE((conversions_by_segment->>${segment})::int, 0) + 1),
+               true
+             ),
+             conversions_by_segment_attribution = jsonb_set(
+               COALESCE(conversions_by_segment_attribution, '{}'::jsonb)
+                 || jsonb_build_object(
+                      ${segment}::text,
+                      COALESCE(conversions_by_segment_attribution->${segment}, '{}'::jsonb)
+                    ),
+               ARRAY[${segment}, ${attrField}],
+               to_jsonb(
+                 COALESCE(
+                   (conversions_by_segment_attribution->${segment}->>${attrField})::int,
+                   0
+                 ) + 1
+               ),
                true
              )
        WHERE id = ${found.id}

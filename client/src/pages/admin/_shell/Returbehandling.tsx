@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ type ResendEntry = {
 // fetch returnerer også audit-historikk for re-sendinger så vi
 // viser «Sendt på nytt N ganger — sist av X kl. tidspunkt».
 function WithdrawalDetailPanel({ withdrawalId, hasTracking }: { withdrawalId: string; hasTracking: boolean }) {
+  const { t } = useTranslation();
   const q = useQuery<{ events: TrackingTimelineEvent[]; resendHistory: ResendEntry[] }>({
     queryKey: ["/api/admin/withdrawals", withdrawalId, "detail"],
     queryFn: async () => {
@@ -34,17 +36,17 @@ function WithdrawalDetailPanel({ withdrawalId, hasTracking }: { withdrawalId: st
     staleTime: 60_000,
   });
   if (q.isLoading) {
-    return <div className="text-[11px] text-slate-500" data-testid={`tracking-loading-${withdrawalId}`}>Henter sporings­logg…</div>;
+    return <div className="text-[11px] text-slate-500" data-testid={`tracking-loading-${withdrawalId}`}>{t("returns.tracking.loading")}</div>;
   }
   if (q.isError) {
-    return <div className="text-[11px] text-rose-600" data-testid={`tracking-error-${withdrawalId}`}>Klarte ikke å hente sporing.</div>;
+    return <div className="text-[11px] text-rose-600" data-testid={`tracking-error-${withdrawalId}`}>{t("returns.tracking.error")}</div>;
   }
   const resends = q.data?.resendHistory ?? [];
   return (
     <div className="mt-2 space-y-3">
       {hasTracking && (
         <div>
-          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2">Sporings­logg fra fraktselskap</div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2">{t("returns.tracking.headerCarrier")}</div>
           <TrackingTimeline
             events={q.data?.events ?? []}
             testIdPrefix={`withdrawal-tracking-${withdrawalId}`}
@@ -53,7 +55,7 @@ function WithdrawalDetailPanel({ withdrawalId, hasTracking }: { withdrawalId: st
       )}
       {resends.length > 0 && (
         <div data-testid={`panel-resend-history-${withdrawalId}`}>
-          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Returlapp re-sendt</div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">{t("returns.resend.title")}</div>
           {(() => {
             const last = resends[0];
             const lastAt = new Date(last.at).toLocaleString("nb-NO", {
@@ -62,9 +64,9 @@ function WithdrawalDetailPanel({ withdrawalId, hasTracking }: { withdrawalId: st
             });
             return (
               <div className="text-[11px] text-slate-600" data-testid={`text-resend-summary-${withdrawalId}`}>
-                Sendt på nytt {resends.length} gang{resends.length === 1 ? "" : "er"} — sist av{" "}
-                <span className="font-medium text-slate-800">{last.adminLabel || "ukjent"}</span> {lastAt}
-                {last.recipient ? ` til ${last.recipient}` : ""}
+                {t("returns.resend.summary", { count: resends.length })}
+                <span className="font-medium text-slate-800">{last.adminLabel || t("returns.unknown")}</span> {lastAt}
+                {last.recipient ? t("returns.resend.toRecipient", { recipient: last.recipient }) : ""}
               </div>
             );
           })()}
@@ -81,7 +83,7 @@ function WithdrawalDetailPanel({ withdrawalId, hasTracking }: { withdrawalId: st
                     className="text-[11px] text-slate-500"
                     data-testid={`text-resend-entry-${r.id}`}
                   >
-                    {at} · {r.adminLabel || "ukjent"}
+                    {at} · {r.adminLabel || t("returns.unknown")}
                     {r.recipient ? ` → ${r.recipient}` : ""}
                     {r.dispatchStatus && r.dispatchStatus !== "sent" ? ` (${r.dispatchStatus})` : ""}
                   </li>
@@ -112,14 +114,7 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
 }
 
-const policyToggles = [
-  { label: "Auto-godkjenn under kr 500",          paa: true,  desc: "Lave-risiko refusjoner ferdigbehandles uten manuell sjekk." },
-  { label: "Krev bilde-bevis for defekt",         paa: true,  desc: "Kunde må laste opp minst ett bilde før RMA-saken kan opprettes." },
-  { label: "Auto-send retur-etikett (PostNord)",  paa: true,  desc: "PostNord-etikett genereres og sendes på e-post når RMA godkjennes." },
-  { label: "Refunder ved mottak",                 paa: false, desc: "Pengene returneres så snart pakken er skannet inn på lager." },
-  { label: "Bytte-kupong i stedet for refusjon",  paa: false, desc: "Tilby kupong med +10% bonus før refusjon utbetales." },
-  { label: "Begrens til 30 dager fra kjøp",       paa: true,  desc: "Hindrer at gamle ordre åpner nye RMA-saker." },
-];
+const policyTogglesState: boolean[] = [true, true, true, false, false, true];
 
 function ordreLabel(o: OrderRow): string {
   const fn = (o.firstName || "").trim();
@@ -136,16 +131,16 @@ const withdrawalStatusTone: Record<string, "info" | "warn" | "ok" | "neutral" | 
   refunded:   "ok",
 };
 
-const withdrawalStatusLabel: Record<string, string> = {
-  pending:    "Mottatt",
-  approved:   "Godkjent",
-  in_transit: "På vei",
-  received:   "Mottatt på lager",
-  rejected:   "Avvist",
-  refunded:   "Refundert",
-};
-
 export default function Returbehandling() {
+  const { t } = useTranslation();
+  const withdrawalStatusLabel: Record<string, string> = {
+    pending:    t("returns.statusLabel.pending"),
+    approved:   t("returns.statusLabel.approved"),
+    in_transit: t("returns.statusLabel.in_transit"),
+    received:   t("returns.statusLabel.received"),
+    rejected:   t("returns.statusLabel.rejected"),
+    refunded:   t("returns.statusLabel.refunded"),
+  };
   const ordersQ = useOrders({ limit: 100 });
   const statsQ = useOrderStats(30);
   const withdrawalsQ = useWithdrawals({ limit: 50 });
@@ -169,11 +164,11 @@ export default function Returbehandling() {
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
-      toast({ title: vars.action === "approve" ? "Sak godkjent" : vars.action === "reject" ? "Sak avvist" : "Markert som refundert" });
+      toast({ title: vars.action === "approve" ? t("returns.toast.approved") : vars.action === "reject" ? t("returns.toast.rejected") : t("returns.toast.markedRefunded") });
       setActingId(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Kunne ikke utføre handling", description: err.message, variant: "destructive" });
+      toast({ title: t("returns.toast.actionFailed"), description: err.message, variant: "destructive" });
       setActingId(null);
     },
   });
@@ -204,13 +199,13 @@ export default function Returbehandling() {
       qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
       const parts: string[] = [];
-      if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
-      if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg");
-      toast({ title: "Returlapp-e-post sendt på nytt", description: parts.join(" · ") || undefined });
+      if (data.recipient) parts.push(t("returns.toast.resendSentTo", { recipient: data.recipient }));
+      if (data.attachmentIncluded === false) parts.push(t("returns.toast.resendNoPdf"));
+      toast({ title: t("returns.toast.resendSuccess"), description: parts.join(" · ") || undefined });
       setResendDialog(null);
     },
     onError: (err: Error) => {
-      toast({ title: "Kunne ikke sende på nytt", description: err.message, variant: "destructive" });
+      toast({ title: t("returns.toast.resendFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -229,7 +224,7 @@ export default function Returbehandling() {
     if (!resendDialog) return;
     const trimmed = resendRecipient.trim();
     if (!trimmed || !emailRegex.test(trimmed)) {
-      setResendError("Skriv inn en gyldig e-postadresse.");
+      setResendError(t("returns.dialog.invalidEmail"));
       return;
     }
     setResendError(null);
@@ -257,12 +252,12 @@ export default function Returbehandling() {
       qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
       toast({
-        title: data.retried ? "Fraktlapp bestilt" : "Fraktlapp finnes allerede",
-        description: data.isStub ? "Stub-modus aktiv (ingen carrier-nøkler satt)." : undefined,
+        title: data.retried ? t("returns.toast.labelOrdered") : t("returns.toast.labelExists"),
+        description: data.isStub ? t("returns.toast.labelStub") : undefined,
       });
     },
     onError: (err: Error) => {
-      toast({ title: "Kunne ikke bestille fraktlapp", description: err.message, variant: "destructive" });
+      toast({ title: t("returns.toast.labelOrderFailed"), description: err.message, variant: "destructive" });
     },
   });
 
@@ -306,54 +301,54 @@ export default function Returbehandling() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Returbehandling"]}
-      pageTitle="Returbehandling"
-      pageSubtitle="RMA-flow fra forespørsel til refusjon — Vipps og Klarna"
+      pageCrumbs={[t("returns.crumbStore"), t("returns.crumbReturns")]}
+      pageTitle={t("returns.pageTitle")}
+      pageSubtitle={t("returns.pageSubtitle")}
       nav={nav}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-rma">↗ Eksporter</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-rma">+ Ny RMA-sak</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-rma">{t("returns.export")}</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-rma">{t("returns.newRma")}</button>
         </>
       }
     >
       <StateNote tone="warn" testId="state-disclaimer-rma">
-        Angrerett-saker (under) kommer fra withdrawal_requests-tabellen og er koblet til kunde-portalen. Avbrutte ordre (lenger ned) er proxy for retur-volum inntil RMA-tabellen finnes.
+        {t("returns.disclaimer")}
       </StateNote>
 
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-section-title-angrerett">Angrerett-saker</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-section-title-angrerett">{t("returns.withdrawal.sectionTitle")}</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {withdrawalsQ.isSuccess
-            ? `${pendingWithdrawals.length} ubehandlede · ${refundedWithdrawals.length} refundert · totalt ${formatNok(totalRefundedBelop)} kr utbetalt.`
-            : "Henter angrerett-saker…"}
+            ? t("returns.withdrawal.summary", { pending: pendingWithdrawals.length, refunded: refundedWithdrawals.length, amount: formatNok(totalRefundedBelop) })
+            : t("returns.withdrawal.summaryLoading")}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pendingWithdrawals.length)} sub="status: pending" delta={`${withdrawals.length} totalt`} deltaTone="neutral" icon="⏳" />
-        <KpiCard accent={accent} label="ÅPNE SAKER" value={String(withdrawals.filter((w) => ["approved", "in_transit", "received"].includes(w.withdrawal.status)).length)} sub="under behandling" delta={`${formatNok(totalProposedBelop)} kr foreslått`} deltaTone="neutral" icon="◑" />
-        <KpiCard accent={accent} label="REFUNDERT" value={String(refundedWithdrawals.length)} sub="ferdig utbetalt" delta={`${formatNok(totalRefundedBelop)} kr`} deltaTone="up" icon="$" />
-        <KpiCard accent={accent} label="AVVIST" value={String(withdrawals.filter((w) => w.withdrawal.status === "rejected").length)} sub="status: rejected" delta="—" deltaTone="neutral" icon="×" />
+        <KpiCard accent={accent} label={t("returns.kpi.unprocessed")} value={String(pendingWithdrawals.length)} sub={t("returns.kpi.unprocessedSub")} delta={t("returns.kpi.unprocessedDelta", { count: withdrawals.length })} deltaTone="neutral" icon="⏳" />
+        <KpiCard accent={accent} label={t("returns.kpi.openCases")} value={String(withdrawals.filter((w) => ["approved", "in_transit", "received"].includes(w.withdrawal.status)).length)} sub={t("returns.kpi.openCasesSub")} delta={t("returns.kpi.openCasesDelta", { amount: formatNok(totalProposedBelop) })} deltaTone="neutral" icon="◑" />
+        <KpiCard accent={accent} label={t("returns.kpi.refunded")} value={String(refundedWithdrawals.length)} sub={t("returns.kpi.refundedSub")} delta={t("returns.kpi.refundedDelta", { amount: formatNok(totalRefundedBelop) })} deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label={t("returns.kpi.rejected")} value={String(withdrawals.filter((w) => w.withdrawal.status === "rejected").length)} sub={t("returns.kpi.rejectedSub")} delta={t("returns.kpi.dash")} deltaTone="neutral" icon="×" />
       </div>
 
-      <Card title="Angrerett-saker — kunde-initiert" subtitle={`Forbrukertilsynet 14-dagers skjema · ${withdrawals.length} saker hentet`}>
-        {withdrawalsQ.isLoading && <StateNote testId="state-withdrawal-loading">Henter angrerett-saker…</StateNote>}
-        {withdrawalsQ.isError && <StateNote testId="state-withdrawal-error" tone="warn">Feil: {(withdrawalsQ.error as Error).message}</StateNote>}
-        {withdrawalsQ.isSuccess && withdrawals.length === 0 && <StateNote testId="state-withdrawal-empty">Ingen angrerett-saker registrert ennå.</StateNote>}
+      <Card title={t("returns.list.title")} subtitle={t("returns.list.subtitle", { count: withdrawals.length })}>
+        {withdrawalsQ.isLoading && <StateNote testId="state-withdrawal-loading">{t("returns.list.loading")}</StateNote>}
+        {withdrawalsQ.isError && <StateNote testId="state-withdrawal-error" tone="warn">{t("returns.list.error", { message: (withdrawalsQ.error as Error).message })}</StateNote>}
+        {withdrawalsQ.isSuccess && withdrawals.length === 0 && <StateNote testId="state-withdrawal-empty">{t("returns.list.empty")}</StateNote>}
         {withdrawals.length > 0 && (
           <table className="w-full text-sm">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
               <tr>
-                <th className="text-left py-2">Mottatt</th>
-                <th className="text-left">Kunde</th>
-                <th className="text-left">Ordre</th>
-                <th className="text-right">Foreslått</th>
-                <th className="text-left pl-4">Status</th>
-                <th className="text-left">Sporing</th>
-                <th className="text-left">Begrunnelse</th>
-                <th className="text-right">Handlinger</th>
+                <th className="text-left py-2">{t("returns.list.col.received")}</th>
+                <th className="text-left">{t("returns.list.col.customer")}</th>
+                <th className="text-left">{t("returns.list.col.order")}</th>
+                <th className="text-right">{t("returns.list.col.proposed")}</th>
+                <th className="text-left pl-4">{t("returns.list.col.status")}</th>
+                <th className="text-left">{t("returns.list.col.tracking")}</th>
+                <th className="text-left">{t("returns.list.col.reason")}</th>
+                <th className="text-right">{t("returns.list.col.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -387,7 +382,7 @@ export default function Returbehandling() {
                                 className={`${accent.text} text-[10px] hover:underline`}
                                 data-testid={`link-label-${w.id}`}
                               >
-                                Last ned fraktlapp
+                                {t("returns.list.downloadLabel")}
                               </a>
                             )}
                             {/* Task #630 — varslingsstatus for returlapp-e-posten. */}
@@ -399,7 +394,7 @@ export default function Returbehandling() {
                             )}
                           </div>
                         ) : w.carrierState === "label_failed" ? (
-                          <span className="text-rose-600 text-[10px]" data-testid={`text-label-failed-${w.id}`}>Bestilling feilet</span>
+                          <span className="text-rose-600 text-[10px]" data-testid={`text-label-failed-${w.id}`}>{t("returns.list.labelFailed")}</span>
                         ) : "—"}
                       </td>
                       <td className="text-slate-600 text-[12px] max-w-[200px] truncate" title={w.reason || ""}>{w.reason || "—"}</td>
@@ -409,7 +404,7 @@ export default function Returbehandling() {
                           className={`text-[11px] ${accent.text} font-medium hover:underline`}
                           data-testid={`btn-behandle-withdrawal-${w.id}`}
                         >
-                          {isExpanded ? "Lukk" : "Behandle"} →
+                          {isExpanded ? t("returns.list.close") : t("returns.list.process")} →
                         </button>
                       </td>
                     </tr>
@@ -418,21 +413,21 @@ export default function Returbehandling() {
                         <td colSpan={8} className="px-3 py-3">
                           <div className="flex flex-col gap-2 text-[12px]">
                             <div className="flex flex-wrap gap-x-6 gap-y-1 text-slate-600">
-                              <div><span className="text-slate-400">Foreslått refusjon:</span> <span className="font-semibold tabular-nums">{formatNok(proposed)}</span></div>
+                              <div><span className="text-slate-400">{t("returns.expand.proposedRefund")}</span> <span className="font-semibold tabular-nums">{formatNok(proposed)}</span></div>
                               {w.lineSelections && (
-                                <div><span className="text-slate-400">Linjer:</span> {w.lineSelections.reduce((s, l) => s + l.quantity, 0)} stk valgt</div>
+                                <div><span className="text-slate-400">{t("returns.expand.lines")}</span> {t("returns.expand.linesValue", { count: w.lineSelections.reduce((s, l) => s + l.quantity, 0) })}</div>
                               )}
                               {w.customerPhotoPath && (
                                 <div>
-                                  <span className="text-slate-400">Bilde-bevis:</span>{" "}
-                                  <a href={w.customerPhotoPath} target="_blank" rel="noreferrer" className={`${accent.text} hover:underline`} data-testid={`link-photo-${w.id}`}>åpne</a>
+                                  <span className="text-slate-400">{t("returns.expand.photoEvidence")}</span>{" "}
+                                  <a href={w.customerPhotoPath} target="_blank" rel="noreferrer" className={`${accent.text} hover:underline`} data-testid={`link-photo-${w.id}`}>{t("returns.expand.openPhoto")}</a>
                                 </div>
                               )}
                               {w.receivedAt && (
-                                <div><span className="text-slate-400">Mottatt på lager:</span> {formatRelative(w.receivedAt)}</div>
+                                <div><span className="text-slate-400">{t("returns.expand.receivedAt")}</span> {formatRelative(w.receivedAt)}</div>
                               )}
                               {w.carrierState && (
-                                <div><span className="text-slate-400">Frakt-status:</span> {w.carrierState}{w.carrierUpdatedAt ? ` (${formatRelative(w.carrierUpdatedAt)})` : ""}</div>
+                                <div><span className="text-slate-400">{t("returns.expand.shippingStatus")}</span> {w.carrierState}{w.carrierUpdatedAt ? ` (${formatRelative(w.carrierUpdatedAt)})` : ""}</div>
                               )}
                             </div>
                             {/* Task #615 + #1044 — visuell sporings-tidslinje
@@ -449,18 +444,18 @@ export default function Returbehandling() {
                                     className="text-[11px] bg-emerald-600 text-white rounded px-3 py-1.5 hover:bg-emerald-700 disabled:opacity-50"
                                     data-testid={`btn-approve-${w.id}`}
                                   >
-                                    {busy ? "…" : "✓ Godkjenn"}
+                                    {busy ? "…" : t("returns.expand.approve")}
                                   </button>
                                   <button
                                     disabled={busy}
                                     onClick={() => {
-                                      const reason = window.prompt("Begrunnelse for avslag (sendes til kunde):");
+                                      const reason = window.prompt(t("returns.expand.rejectPrompt"));
                                       if (reason) actionMut.mutate({ id: w.id, action: "reject", rejectionReason: reason });
                                     }}
                                     className="text-[11px] border border-slate-300 text-slate-700 rounded px-3 py-1.5 hover:bg-slate-100 disabled:opacity-50"
                                     data-testid={`btn-reject-${w.id}`}
                                   >
-                                    × Avvis
+                                    {t("returns.expand.reject")}
                                   </button>
                                 </>
                               )}
@@ -471,11 +466,11 @@ export default function Returbehandling() {
                                   className="text-[11px] bg-amber-500 text-white rounded px-3 py-1.5 hover:bg-amber-600 disabled:opacity-50"
                                   data-testid={`btn-mark-refunded-${w.id}`}
                                 >
-                                  {busy ? "…" : "$ Marker som refundert"}
+                                  {busy ? "…" : t("returns.expand.markRefunded")}
                                 </button>
                               )}
                               {(w.status === "refunded" || w.status === "rejected") && (
-                                <span className="text-[11px] text-slate-500 italic">Saken er ferdigbehandlet.</span>
+                                <span className="text-[11px] text-slate-500 italic">{t("returns.expand.completed")}</span>
                               )}
                               {(w.carrierState === "label_failed" || (!w.trackingNumber && w.status !== "rejected")) && (
                                 <button
@@ -484,7 +479,7 @@ export default function Returbehandling() {
                                   className="text-[11px] border border-blue-300 text-blue-700 rounded px-3 py-1.5 hover:bg-blue-50 disabled:opacity-50"
                                   data-testid={`btn-retry-label-${w.id}`}
                                 >
-                                  {retryLabelMut.isPending && retryLabelMut.variables?.id === w.id ? "Bestiller…" : "Hent ny fraktlapp"}
+                                  {retryLabelMut.isPending && retryLabelMut.variables?.id === w.id ? t("returns.expand.fetchingLabel") : t("returns.expand.getNewLabel")}
                                 </button>
                               )}
                               {/* Task #628 — «Send på nytt» av returlapp-e-posten når kunden har mistet bekreftelsen. */}
@@ -498,7 +493,7 @@ export default function Returbehandling() {
                                   className="text-[11px] border border-slate-300 text-slate-700 rounded px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
                                   data-testid={`btn-resend-return-label-${w.id}`}
                                 >
-                                  {resendLabelMut.isPending && resendLabelMut.variables?.id === w.id ? "Sender…" : "✉ Send returlapp på nytt"}
+                                  {resendLabelMut.isPending && resendLabelMut.variables?.id === w.id ? t("returns.expand.sending") : t("returns.expand.resendLabel")}
                                 </button>
                               )}
                             </div>
@@ -515,50 +510,50 @@ export default function Returbehandling() {
       </Card>
 
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Avbrutte ordre-saker</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("returns.cancelled.sectionTitle")}</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {ordersQ.isSuccess
-            ? `${cancelled.length} avbrutte ordre i nyeste ${all.length} · totalt ${formatNok(totalAvbruttBelop)} kr.`
-            : "Henter ordre…"}
+            ? t("returns.cancelled.summary", { count: cancelled.length, total: all.length, amount: formatNok(totalAvbruttBelop) })
+            : t("returns.cancelled.summaryLoading")}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AVBRUTTE ORDRE"  value={String(cancelled.length)} sub={`av ${all.length} hentet`} delta={stats ? `${stats.cancelledOrders} totalt 30d` : "—"} deltaTone="down" icon="↶" />
-        <KpiCard accent={accent} label="AVBRUTT-BELØP"   value={`${Math.round(totalAvbruttBelop / 1000)}k`} sub="NOK · sum"             delta="utvalg-data" deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="FEILEDE ORDRE"   value={stats ? String(stats.failedOrders) : "—"} sub="status: failed"          delta={stats && stats.totalOrders > 0 ? `${Math.round((stats.failedOrders / stats.totalOrders) * 100)}%` : "—"} deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="GJ.SNITT-ORDREVERDI" value={stats ? formatNok(stats.averageOrderValue) : "—"} sub="snitt 30 d" delta="ref" deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label={t("returns.cancelled.kpi.cancelled")}  value={String(cancelled.length)} sub={t("returns.cancelled.kpi.cancelledSub", { total: all.length })} delta={stats ? t("returns.cancelled.kpi.cancelledDelta", { count: stats.cancelledOrders }) : "—"} deltaTone="down" icon="↶" />
+        <KpiCard accent={accent} label={t("returns.cancelled.kpi.amount")}   value={`${Math.round(totalAvbruttBelop / 1000)}k`} sub={t("returns.cancelled.kpi.amountSub")}             delta={t("returns.cancelled.kpi.amountDelta")} deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label={t("returns.cancelled.kpi.failed")}   value={stats ? String(stats.failedOrders) : "—"} sub={t("returns.cancelled.kpi.failedSub")}          delta={stats && stats.totalOrders > 0 ? `${Math.round((stats.failedOrders / stats.totalOrders) * 100)}%` : "—"} deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label={t("returns.cancelled.kpi.aov")} value={stats ? formatNok(stats.averageOrderValue) : "—"} sub={t("returns.cancelled.kpi.aovSub")} delta={t("returns.cancelled.kpi.aovDelta")} deltaTone="neutral" icon="◔" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: cancelled.length > 0 ? "advarsel" : "advarsel", label: "AVBRUDD",
-            text: `${cancelled.length} avbrutte ordre i utvalget`,
-            sub: ordersQ.isError ? `Feil: ${(ordersQ.error as Error).message}` : "Bygg returer-tabell for å skille mellom kunde-angre og leverings-feil.",
+          { tone: cancelled.length > 0 ? "advarsel" : "advarsel", label: t("returns.insight.cancelLabel"),
+            text: t("returns.insight.cancelText", { count: cancelled.length }),
+            sub: ordersQ.isError ? t("returns.insight.cancelErrorPrefix", { message: (ordersQ.error as Error).message }) : t("returns.insight.cancelSub"),
             onClick: goto("ordre"), testId: "ai-rma-0" },
-          { tone: stats && stats.failedOrders > 0 ? "kritisk" : "advarsel", label: "FEILEDE",
-            text: stats ? `${stats.failedOrders} feilede ordre siste 30d` : "Henter…",
-            sub: "Sjekk Vipps/Klarna-webhooks om feilraten øker.",
+          { tone: stats && stats.failedOrders > 0 ? "kritisk" : "advarsel", label: t("returns.insight.failedLabel"),
+            text: stats ? t("returns.insight.failedText", { count: stats.failedOrders }) : t("returns.insight.failedFetching"),
+            sub: t("returns.insight.failedSub"),
             onClick: goto("svindel"), testId: "ai-rma-1" },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Avbrutte ordre" subtitle={`${cancelled.length} saker — sortert nyeste først`} className="col-span-7">
-          {ordersQ.isLoading && <StateNote testId="state-rma-loading">Henter ordre…</StateNote>}
-          {ordersQ.isError && <StateNote testId="state-rma-error" tone="warn">Feil: {(ordersQ.error as Error).message}</StateNote>}
-          {ordersQ.isSuccess && cancelled.length === 0 && <StateNote testId="state-rma-empty">Ingen avbrutte ordre i utvalget.</StateNote>}
+        <Card title={t("returns.cancelled.list.title")} subtitle={t("returns.cancelled.list.subtitle", { count: cancelled.length })} className="col-span-7">
+          {ordersQ.isLoading && <StateNote testId="state-rma-loading">{t("returns.cancelled.list.loading")}</StateNote>}
+          {ordersQ.isError && <StateNote testId="state-rma-error" tone="warn">{t("returns.cancelled.list.error", { message: (ordersQ.error as Error).message })}</StateNote>}
+          {ordersQ.isSuccess && cancelled.length === 0 && <StateNote testId="state-rma-empty">{t("returns.cancelled.list.empty")}</StateNote>}
           {cancelled.length > 0 && (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
-                  <th className="text-left py-2">Ordre</th>
-                  <th className="text-left">Kunde</th>
-                  <th className="text-left">Kanal</th>
-                  <th className="text-right">Beløp</th>
-                  <th className="text-left pl-4">Status</th>
-                  <th className="text-right">Tid</th>
-                  <th className="text-right">Handling</th>
+                  <th className="text-left py-2">{t("returns.cancelled.col.order")}</th>
+                  <th className="text-left">{t("returns.cancelled.col.customer")}</th>
+                  <th className="text-left">{t("returns.cancelled.col.channel")}</th>
+                  <th className="text-right">{t("returns.cancelled.col.amount")}</th>
+                  <th className="text-left pl-4">{t("returns.cancelled.col.status")}</th>
+                  <th className="text-right">{t("returns.cancelled.col.time")}</th>
+                  <th className="text-right">{t("returns.cancelled.col.action")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -571,7 +566,7 @@ export default function Returbehandling() {
                     <td className="pl-4"><StatusPill tone={cancelStatusTone[o.status] || "neutral"}>{o.status}</StatusPill></td>
                     <td className="text-right text-[11px] text-slate-500">{formatRelative(o.createdAt)}</td>
                     <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-behandle-${o.id}`}>Behandle →</button>
+                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-behandle-${o.id}`}>{t("returns.cancelled.process")}</button>
                     </td>
                   </tr>
                 ))}
@@ -580,12 +575,12 @@ export default function Returbehandling() {
           )}
         </Card>
 
-        <Card title="Status-fordeling" subtitle={`${cancelled.length} avbrutte i utvalget`} className="col-span-5">
+        <Card title={t("returns.statusBreakdown.title")} subtitle={t("returns.statusBreakdown.subtitle", { count: cancelled.length })} className="col-span-5">
           {cancelByStatus.length === 0 ? (
-            <StateNote testId="state-status-empty">Ingen data.</StateNote>
+            <StateNote testId="state-status-empty">{t("returns.empty")}</StateNote>
           ) : (
             <div className="flex items-center gap-6">
-              <Donut value={cancelled.length > 0 ? Math.round(((cancelByStatus.find((x) => x[0] === "cancelled")?.[1] || 0) / cancelled.length) * 100) : 0} label={String(cancelled.length)} sub="AVBRUTT" color={accent.hex} />
+              <Donut value={cancelled.length > 0 ? Math.round(((cancelByStatus.find((x) => x[0] === "cancelled")?.[1] || 0) / cancelled.length) * 100) : 0} label={String(cancelled.length)} sub={t("returns.statusBreakdown.donutSub")} color={accent.hex} />
               <ul className="flex-1 text-[12px] space-y-2">
                 {cancelByStatus.map(([s, n], i) => (
                   <li key={s} className="flex items-center justify-between" data-testid={`legend-status-${i}`}>
@@ -600,17 +595,17 @@ export default function Returbehandling() {
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Topp-kunder etter avbrudd" subtitle="I utvalget" className="col-span-7">
+        <Card title={t("returns.topCustomers.title")} subtitle={t("returns.topCustomers.subtitle")} className="col-span-7">
           {cancelByCustomer.length === 0 ? (
-            <StateNote testId="state-cust-empty">Ingen avbrudd å fordele.</StateNote>
+            <StateNote testId="state-cust-empty">{t("returns.topCustomers.empty")}</StateNote>
           ) : (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
-                  <th className="text-left py-2">Kunde</th>
-                  <th className="text-right">Avbrudd</th>
-                  <th className="text-right">Andel</th>
-                  <th className="text-right">Trend (visualisering)</th>
+                  <th className="text-left py-2">{t("returns.topCustomers.col.customer")}</th>
+                  <th className="text-right">{t("returns.topCustomers.col.cancellations")}</th>
+                  <th className="text-right">{t("returns.topCustomers.col.share")}</th>
+                  <th className="text-right">{t("returns.topCustomers.col.trend")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -627,23 +622,26 @@ export default function Returbehandling() {
           )}
         </Card>
 
-        <Card title="RMA-policy (ikke koblet)" subtitle="Visuell — backend mangler" className="col-span-5">
+        <Card title={t("returns.policy.title")} subtitle={t("returns.policy.subtitle")} className="col-span-5">
           <ul className="divide-y divide-slate-100">
-            {policyToggles.map((p, i) => (
-              <li key={i} className="py-3 flex items-start gap-3 first:pt-0 last:pb-0">
-                <button
-                  className={`relative w-9 h-5 rounded-full shrink-0 transition ${p.paa ? accent.bg : "bg-slate-200"}`}
-                  data-testid={`toggle-policy-${i}`}
-                  aria-pressed={p.paa}
-                >
-                  <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition ${p.paa ? "left-[18px]" : "left-0.5"}`} />
-                </button>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13px] font-medium text-slate-800">{p.label}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{p.desc}</div>
-                </div>
-              </li>
-            ))}
+            {(t("returns.policy.items", { returnObjects: true }) as Array<{ label: string; desc: string }>).map((p, i) => {
+              const paa = policyTogglesState[i] ?? false;
+              return (
+                <li key={i} className="py-3 flex items-start gap-3 first:pt-0 last:pb-0">
+                  <button
+                    className={`relative w-9 h-5 rounded-full shrink-0 transition ${paa ? accent.bg : "bg-slate-200"}`}
+                    data-testid={`toggle-policy-${i}`}
+                    aria-pressed={paa}
+                  >
+                    <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition ${paa ? "left-[18px]" : "left-0.5"}`} />
+                  </button>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-medium text-slate-800">{p.label}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{p.desc}</div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </Card>
       </div>
@@ -653,14 +651,14 @@ export default function Returbehandling() {
       >
         <DialogContent className="max-w-md" data-testid="dialog-resend-return-label">
           <DialogHeader>
-            <DialogTitle>Send returlapp på nytt</DialogTitle>
+            <DialogTitle>{t("returns.dialog.title")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <p className="text-sm text-slate-600">
-              Bekreft mottaker. Endrer du adressen sendes returlappen til den nye adressen i stedet, men kundens lagrede e-post oppdateres ikke.
+              {t("returns.dialog.body")}
             </p>
             <label className="block text-xs font-medium text-slate-700">
-              Mottaker-e-post
+              {t("returns.dialog.recipientLabel")}
               <input
                 type="email"
                 value={resendRecipient}
@@ -675,7 +673,7 @@ export default function Returbehandling() {
               <p className="text-xs text-red-600" data-testid="text-resend-return-error">{resendError}</p>
             )}
             <div className="text-[11px] text-slate-500">
-              Audit-loggføres. Standard er kundens e-post ({resendDialog?.defaultEmail || "ingen"}).
+              {t("returns.dialog.audit", { email: resendDialog?.defaultEmail || t("returns.dialog.noEmail") })}
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -686,7 +684,7 @@ export default function Returbehandling() {
               className="px-3 py-1.5 text-sm border border-slate-300 rounded text-slate-700 hover:bg-slate-100 disabled:opacity-50"
               data-testid="button-resend-return-cancel"
             >
-              Avbryt
+              {t("returns.dialog.cancel")}
             </button>
             <button
               type="button"
@@ -695,7 +693,7 @@ export default function Returbehandling() {
               className={`px-3 py-1.5 text-sm rounded text-white disabled:opacity-50 ${accent.bg} hover:brightness-95`}
               data-testid="button-resend-return-confirm"
             >
-              {resendLabelMut.isPending ? "Sender…" : "Send på nytt"}
+              {resendLabelMut.isPending ? t("returns.dialog.sending") : t("returns.dialog.send")}
             </button>
           </div>
         </DialogContent>

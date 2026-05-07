@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { HubTabs, AVSTEMMING_HUB_TABS, OKONOMI_HUB_TABS } from "./HubTabs";
 import { formatNok, useGiftCardLiability } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 // Task #1661 — Avstemming er nå en fane under "Økonomi-detaljer" i sidebar.
@@ -94,6 +95,7 @@ function statusBadge(status: string): ReactElement {
 }
 
 export default function Avstemming() {
+  const { t } = useTranslation();
   const today = new Date().toISOString().slice(0, 10);
   const initialFrom = (() => {
     const d = new Date();
@@ -221,8 +223,8 @@ export default function Avstemming() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Økonomi-detaljer", "Avstemming", "PSP-avstemming"]}
-      pageTitle="PSP-avstemming"
-      pageSubtitle="Daglig avstemming av Stripe/Klarna/Vipps utbetalinger mot bank-konto, med drill-down til ordre/refusjon."
+      pageTitle={t("accounting.reconciliation.title")}
+      pageSubtitle={t("accounting.reconciliation.subtitle")}
       nav={nav}
       accent={accent}
     >

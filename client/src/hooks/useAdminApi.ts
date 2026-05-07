@@ -4261,6 +4261,43 @@ async function fetchOrderDetail(id: string): Promise<OrderDetail> {
   return res.json() as Promise<OrderDetail>;
 }
 
+// Task #1568 — manuell carrier-poll fra OrdreDetalj-drawer-en. Backend
+// rate-limit-er pr. shipment (60 sek) og returnerer 429 med
+// retryAfterSec hvis polleren akkurat ble kjørt. Ved suksess
+// invaliderer vi ordre-detalj-queryen så drawer-en henter de nye
+// tracking-eventene umiddelbart.
+export interface RefreshTrackingResponse {
+  ok: boolean;
+  shipmentId: string;
+  carrier: string;
+  trackingNumber: string | null;
+  newEvents: number;
+  eventCount: number;
+  polledAt: string;
+  error: string | null;
+}
+
+export function useRefreshOrderTracking(orderId?: string | null) {
+  const qc = useQueryClient();
+  return useMutation<RefreshTrackingResponse, Error, void>({
+    mutationFn: async () => {
+      if (!orderId) throw new Error("Mangler ordre-id");
+      const res = await apiRequest("POST", `/api/admin/orders/${orderId}/refresh-tracking`);
+      return res.json() as Promise<RefreshTrackingResponse>;
+    },
+    onSuccess: () => {
+      if (!orderId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/orders", orderId, "detail"] });
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey[0];
+          return typeof k === "string" && k === `/api/admin/orders/${orderId}/shipment`;
+        },
+      });
+    },
+  });
+}
+
 export function useOrderDetail(id?: string | null) {
   const enabled = !!id && id.length > 0;
   return useQuery<OrderDetail, Error>({

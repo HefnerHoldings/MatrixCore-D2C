@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -21,6 +22,7 @@ export { SearchTermsSection, AdPerformanceSection } from "./AdPlatformSection-pe
 export { TrackingHealthSection } from "./AdPlatformSection-tracking";
 
 export function ConversionTrackingSection() {
+  const { t } = useTranslation();
   const { data, isLoading } = useQuery<ConversionStats>({
     queryKey: ["/api/marketing/conversion-stats"],
     refetchInterval: 60000,
@@ -40,73 +42,73 @@ export function ConversionTrackingSection() {
 
   return (
     <div className="space-y-4" data-testid="conversion-tracking-section">
-      <h3 className="text-sm font-semibold text-stone-900">Konverteringssporing</h3>
+      <h3 className="text-sm font-semibold text-stone-900">{t("adsManager.platform.conversion.title", "Konverteringssporing")}</h3>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
         <div className="bg-white p-3">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Tag</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.conversion.googleTag", "Google Tag")}</p>
           <div className="flex items-center gap-1 mt-1">
             {config?.googleTagId ? (
               <CheckCircle className="w-3 h-3 text-[#D4AF37]" />
             ) : (
               <AlertCircle className="w-3 h-3 text-stone-400" />
             )}
-            <span className="text-xs font-medium text-stone-900">{config?.googleTagId || "Ikke satt"}</span>
+            <span className="text-xs font-medium text-stone-900">{config?.googleTagId || t("adsManager.platform.conversion.notSet", "Ikke satt")}</span>
           </div>
         </div>
         <div className="bg-white p-3">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Ads</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.conversion.googleAds", "Google Ads")}</p>
           <div className="flex items-center gap-1 mt-1">
             {config?.googleAdsConnected ? (
               <CheckCircle className="w-3 h-3 text-[#D4AF37]" />
             ) : (
               <AlertCircle className="w-3 h-3 text-stone-400" />
             )}
-            <span className="text-xs font-medium text-stone-900">{config?.googleAdsId || "Ikke konfigurert"}</span>
+            <span className="text-xs font-medium text-stone-900">{config?.googleAdsId || t("adsManager.platform.conversion.notConfigured", "Ikke konfigurert")}</span>
           </div>
         </div>
         <div className="bg-white p-3">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Enhanced Conv.</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.conversion.enhancedConv", "Enhanced Conv.")}</p>
           <div className="flex items-center gap-1 mt-1">
             <CheckCircle className="w-3 h-3 text-[#D4AF37]" />
-            <span className="text-xs font-medium text-stone-900">Aktiv (server-side)</span>
+            <span className="text-xs font-medium text-stone-900">{t("adsManager.platform.conversion.active", "Aktiv (server-side)")}</span>
           </div>
         </div>
         <div className="bg-white p-3">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Conv. Label</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.conversion.convLabel", "Conv. Label")}</p>
           <div className="flex items-center gap-1 mt-1">
             {config?.conversionLabel === '(konfigurert)' ? (
               <CheckCircle className="w-3 h-3 text-[#D4AF37]" />
             ) : (
               <AlertTriangle className="w-3 h-3 text-stone-400" />
             )}
-            <span className="text-xs font-medium text-stone-900">{config?.conversionLabel || "Ikke satt"}</span>
+            <span className="text-xs font-medium text-stone-900">{config?.conversionLabel || t("adsManager.platform.conversion.notSet", "Ikke satt")}</span>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div className="border border-stone-200 p-4 bg-white">
-          <p className="text-xs font-semibold text-stone-700 mb-3">Siste 7 dager</p>
+          <p className="text-xs font-semibold text-stone-700 mb-3">{t("adsManager.platform.conversion.last7d", "Siste 7 dager")}</p>
           <div className="space-y-2">
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Sendt til Google/Meta</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.sent", "Sendt til Google/Meta")}</span>
               <span className="text-sm font-semibold text-stone-700" data-testid="text-conversions-fired-7d">{stats?.last7d.fired || 0}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Blokkert (svindel)</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.blocked", "Blokkert (svindel)")}</span>
               <span className="text-sm font-semibold text-stone-500" data-testid="text-conversions-blocked-7d">{stats?.last7d.fraudBlocked || 0}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Venter</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.pending", "Venter")}</span>
               <span className="text-sm font-medium text-stone-500" data-testid="text-conversions-pending-7d">{stats?.last7d.pending || 0}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Kansellert</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.cancelled", "Kansellert")}</span>
               <span className="text-sm font-medium text-stone-400" data-testid="text-conversions-cancelled-7d">{stats?.last7d.cancelled || 0}</span>
             </div>
             <div className="pt-2 border-t border-stone-100 flex justify-between items-center">
-              <span className="text-xs font-medium text-stone-700">Kvalitet</span>
+              <span className="text-xs font-medium text-stone-700">{t("adsManager.platform.conversion.quality", "Kvalitet")}</span>
               <span className={`text-sm font-bold ${(quality?.last7d ?? 100) >= 80 ? 'text-stone-700' : (quality?.last7d ?? 100) >= 50 ? 'text-stone-500' : 'text-stone-500'}`} data-testid="text-quality-7d">
                 {quality?.last7d ?? 100}%
               </span>
@@ -115,26 +117,26 @@ export function ConversionTrackingSection() {
         </div>
 
         <div className="border border-stone-200 p-4 bg-white">
-          <p className="text-xs font-semibold text-stone-700 mb-3">Siste 30 dager</p>
+          <p className="text-xs font-semibold text-stone-700 mb-3">{t("adsManager.platform.conversion.last30d", "Siste 30 dager")}</p>
           <div className="space-y-2">
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Sendt til Google/Meta</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.sent", "Sendt til Google/Meta")}</span>
               <span className="text-sm font-semibold text-stone-700" data-testid="text-conversions-fired-30d">{stats?.last30d.fired || 0}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Blokkert (svindel)</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.blocked", "Blokkert (svindel)")}</span>
               <span className="text-sm font-semibold text-stone-500" data-testid="text-conversions-blocked-30d">{stats?.last30d.fraudBlocked || 0}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Venter</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.pending", "Venter")}</span>
               <span className="text-sm font-medium text-stone-500" data-testid="text-conversions-pending-30d">{stats?.last30d.pending || 0}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-xs text-stone-500">Kansellert</span>
+              <span className="text-xs text-stone-500">{t("adsManager.platform.conversion.cancelled", "Kansellert")}</span>
               <span className="text-sm font-medium text-stone-400" data-testid="text-conversions-cancelled-30d">{stats?.last30d.cancelled || 0}</span>
             </div>
             <div className="pt-2 border-t border-stone-100 flex justify-between items-center">
-              <span className="text-xs font-medium text-stone-700">Kvalitet</span>
+              <span className="text-xs font-medium text-stone-700">{t("adsManager.platform.conversion.quality", "Kvalitet")}</span>
               <span className={`text-sm font-bold ${(quality?.last30d ?? 100) >= 80 ? 'text-stone-700' : (quality?.last30d ?? 100) >= 50 ? 'text-stone-500' : 'text-stone-500'}`} data-testid="text-quality-30d">
                 {quality?.last30d ?? 100}%
               </span>
@@ -145,9 +147,7 @@ export function ConversionTrackingSection() {
 
       <div className="p-3 bg-stone-50 border border-stone-200">
         <p className="text-xs text-stone-600">
-          <strong>Slik fungerer det:</strong> Konverteringer sendes til Google Ads og Meta først etter at ordren er bekreftet i WooCommerce (processing/completed). 
-          Ordrer som flagges av svindelsystemet blokkeres automatisk fra å sende konverteringssignaler, 
-          slik at annonseplattformene kun optimerer mot ekte kunder.
+          {t("adsManager.platform.conversion.explanation", "Slik fungerer det: Konverteringer sendes til Google Ads og Meta først etter at ordren er bekreftet i WooCommerce (processing/completed). Ordrer som flagges av svindelsystemet blokkeres automatisk fra å sende konverteringssignaler, slik at annonseplattformene kun optimerer mot ekte kunder.")}
         </p>
       </div>
     </div>
@@ -258,10 +258,10 @@ export function PlatformConnectionsSection() {
   return (
     <div className="space-y-4" data-testid="platform-connections-section">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-stone-900">Plattformtilkoblinger</h3>
+        <h3 className="text-sm font-semibold text-stone-900">{t("adsManager.platform.title", "Plattformtilkoblinger")}</h3>
         <div className="flex items-center gap-2 text-xs text-stone-500">
           <Clock className="w-3 h-3" />
-          <span>Neste sync: {syncStatus?.nextSync || "---"}</span>
+          <span>{t("adsManager.platform.nextSync", "Neste sync")}: {syncStatus?.nextSync || "---"}</span>
         </div>
       </div>
 
@@ -270,15 +270,15 @@ export function PlatformConnectionsSection() {
           <div className="flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-stone-500 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-xs font-semibold text-stone-700">Developer Token mangler</p>
+              <p className="text-xs font-semibold text-stone-700">{t("adsManager.platform.developerTokenMissing", "Developer Token mangler")}</p>
               <p className="text-xs text-stone-600 mt-1">
-                Google Ads API krever en Developer Token fra din MCC-konto. Slik henter du den:
+                {t("adsManager.platform.developerTokenHelp", "Google Ads API krever en Developer Token fra din MCC-konto. Slik henter du den:")}
               </p>
               <ol className="text-xs text-stone-600 mt-1 list-decimal list-inside space-y-0.5">
-                <li>Logg inn på <a href="https://ads.google.com" target="_blank" rel="noopener noreferrer" className="underline">Google Ads</a> med MCC-kontoen</li>
-                <li>Klikk Verktoy og innstillinger &gt; API-senter</li>
-                <li>Kopier Developer Token (Test eller Production)</li>
-                <li>Legg den til som hemmelighet: <code className="bg-stone-100 px-1 rounded">GOOGLE_ADS_DEVELOPER_TOKEN</code></li>
+                <li>{t("adsManager.platform.step1", "Logg inn på Google Ads med MCC-kontoen")}</li>
+                <li>{t("adsManager.platform.step2", "Klikk Verktøy og innstillinger > API-senter")}</li>
+                <li>{t("adsManager.platform.step3", "Kopier Developer Token (Test eller Production)")}</li>
+                <li>{t("adsManager.platform.step4", "Legg den til som hemmelighet: GOOGLE_ADS_DEVELOPER_TOKEN")}</li>
               </ol>
             </div>
           </div>
@@ -289,21 +289,21 @@ export function PlatformConnectionsSection() {
         <div className="p-4 rounded-none border border-stone-200 bg-stone-50" data-testid="account-selector">
           <div className="flex items-center gap-2 mb-3">
             <Target className="w-4 h-4 text-stone-600" />
-            <p className="text-sm font-semibold text-stone-900">Velg Google Ads-konto</p>
+            <p className="text-sm font-semibold text-stone-900">{t("adsManager.platform.selectGoogleAccount", "Velg Google Ads-konto")}</p>
           </div>
           <p className="text-xs text-stone-700 mb-3">
-            OAuth er fullfort. Velg hvilken Google Ads-konto du vil synkronisere data fra:
+            {t("adsManager.platform.oauthDone", "OAuth er fullført. Velg hvilken Google Ads-konto du vil synkronisere data fra:")}
           </p>
 
           {accountsLoading ? (
             <div className="flex items-center gap-2 py-4 justify-center">
               <Loader2 className="w-4 h-4 animate-spin text-stone-500" />
-              <span className="text-xs text-stone-600">Henter kontoer...</span>
+              <span className="text-xs text-stone-600">{t("adsManager.platform.fetchingAccounts", "Henter kontoer...")}</span>
             </div>
           ) : accountsError ? (
             <div className="p-3 rounded bg-stone-50 border border-stone-200">
-              <p className="text-xs text-stone-600 font-medium">Kunne ikke hente kontoer</p>
-              <p className="text-xs text-stone-500 mt-1">{accountsError instanceof Error ? accountsError.message : "Ukjent feil. Sjekk at Developer Token er satt korrekt."}</p>
+              <p className="text-xs text-stone-600 font-medium">{t("adsManager.platform.fetchAccountsFailed", "Kunne ikke hente kontoer")}</p>
+              <p className="text-xs text-stone-500 mt-1">{accountsError instanceof Error ? accountsError.message : t("adsManager.platform.unknownError", "Ukjent feil. Sjekk at Developer Token er satt korrekt.")}</p>
               <Button
                 size="sm"
                 variant="outline"
@@ -311,7 +311,7 @@ export function PlatformConnectionsSection() {
                 className="text-xs mt-2"
                 data-testid="button-retry-accounts"
               >
-                <RefreshCw className="w-3 h-3 mr-1" /> Prov igjen
+                <RefreshCw className="w-3 h-3 mr-1" /> {t("adsManager.platform.tryAgain", "Prøv igjen")}
               </Button>
             </div>
           ) : accountsData?.accounts && accountsData.accounts.length > 0 ? (
@@ -364,7 +364,7 @@ export function PlatformConnectionsSection() {
                   data-testid="button-select-account"
                 >
                   {selectAccount.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <CheckCircle className="w-3 h-3 mr-1" />}
-                  Velg konto
+                  {t("adsManager.platform.selectAccountBtn", "Velg konto")}
                 </Button>
                 <Button
                   size="sm"
@@ -373,13 +373,13 @@ export function PlatformConnectionsSection() {
                   className="text-xs"
                   data-testid="button-cancel-account-select"
                 >
-                  Avbryt
+                  {t("adsManager.platform.cancel", "Avbryt")}
                 </Button>
               </div>
             </div>
           ) : (
             <div className="text-center py-4">
-              <p className="text-xs text-stone-700">Ingen kontoer funnet. Sjekk at Developer Token er satt og at kontoen har API-tilgang.</p>
+              <p className="text-xs text-stone-700">{t("adsManager.platform.noAccounts", "Ingen kontoer funnet. Sjekk at Developer Token er satt og at kontoen har API-tilgang.")}</p>
               <Button
                 size="sm"
                 variant="outline"
@@ -387,7 +387,7 @@ export function PlatformConnectionsSection() {
                 className="text-xs mt-2"
                 data-testid="button-retry-accounts"
               >
-                <RefreshCw className="w-3 h-3 mr-1" /> Prov igjen
+                <RefreshCw className="w-3 h-3 mr-1" /> {t("adsManager.platform.tryAgain", "Prøv igjen")}
               </Button>
             </div>
           )}
@@ -402,27 +402,27 @@ export function PlatformConnectionsSection() {
                 <span className="text-sm font-bold text-stone-600">G</span>
               </div>
               <div>
-                <p className="font-medium text-sm text-stone-900">Google Ads</p>
+                <p className="font-medium text-sm text-stone-900">{t("adsManager.platform.google", "Google Ads")}</p>
                 <p className="text-xs text-stone-500">
                   {isGoogleConnected && googleConn?.accountId
                     ? (googleConn.accountName || googleConn.accountId)
                     : isGooglePendingAccount
-                    ? "Velg konto..."
-                    : "Ikke tilkoblet"}
+                    ? t("adsManager.platform.selectAccount", "Velg konto…")
+                    : t("adsManager.platform.notConnected", "Ikke tilkoblet")}
                 </p>
               </div>
             </div>
             {isGoogleConnected ? (
               <span className="flex items-center gap-1 text-xs font-medium text-[#D4AF37]">
-                <CheckCircle className="w-3 h-3" /> Tilkoblet
+                <CheckCircle className="w-3 h-3" /> {t("adsManager.platform.connected", "Tilkoblet")}
               </span>
             ) : isGooglePendingAccount ? (
               <span className="flex items-center gap-1 text-xs font-medium text-stone-500">
-                <Clock className="w-3 h-3" /> Venter på konto
+                <Clock className="w-3 h-3" /> {t("adsManager.platform.waitingAccount", "Venter på konto")}
               </span>
             ) : (
               <span className="flex items-center gap-1 text-xs font-medium text-stone-400">
-                <AlertCircle className="w-3 h-3" /> Frakoblet
+                <AlertCircle className="w-3 h-3" /> {t("adsManager.platform.disconnected", "Frakoblet")}
               </span>
             )}
           </div>
@@ -430,13 +430,13 @@ export function PlatformConnectionsSection() {
           {googleConn?.syncError && (
             <div className="mb-3 p-2 rounded bg-stone-50 border border-stone-100">
               <p className="text-xs text-stone-500">{googleConn.syncError}</p>
-              <p className="text-xs text-stone-400 mt-1">Feil #{googleConn.consecutiveErrors}</p>
+              <p className="text-xs text-stone-400 mt-1">{t("adsManager.platform.errorCount", "Feil #{{n}}", { n: googleConn.consecutiveErrors })}</p>
             </div>
           )}
 
           {googleConn?.lastSuccessfulSync && (
             <p className="text-xs text-stone-500 mb-3">
-              Siste sync: {format(new Date(googleConn.lastSuccessfulSync), "d. MMM HH:mm", { locale: nb })}
+              {t("adsManager.platform.lastSync", "Siste sync")}: {format(new Date(googleConn.lastSuccessfulSync), "d. MMM HH:mm", { locale: nb })}
             </p>
           )}
 
@@ -444,20 +444,20 @@ export function PlatformConnectionsSection() {
             {isGoogleConnected ? (
               <>
                 <Button size="sm" variant="outline" onClick={() => disconnect.mutate("google")} className="text-xs" data-testid="button-disconnect-google">
-                  <Unlink className="w-3 h-3 mr-1" /> Koble fra
+                  <Unlink className="w-3 h-3 mr-1" /> {t("adsManager.platform.disconnect", "Koble fra")}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setShowAccountSelector(true)} className="text-xs" data-testid="button-change-account">
-                  <Target className="w-3 h-3 mr-1" /> Bytt konto
+                  <Target className="w-3 h-3 mr-1" /> {t("adsManager.platform.changeAccount", "Bytt konto")}
                 </Button>
               </>
             ) : isGooglePendingAccount ? (
               <Button size="sm" onClick={() => setShowAccountSelector(true)} className="text-xs bg-stone-700 hover:bg-stone-800 text-white" data-testid="button-select-google-account">
-                <Target className="w-3 h-3 mr-1" /> Velg konto
+                <Target className="w-3 h-3 mr-1" /> {t("adsManager.platform.selectAccountBtn", "Velg konto")}
               </Button>
             ) : (
               <Button size="sm" onClick={() => connectGoogle.mutate()} disabled={connectGoogle.isPending} className="text-xs bg-stone-700 hover:bg-stone-800 text-white" data-testid="button-connect-google">
                 {connectGoogle.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Link2 className="w-3 h-3 mr-1" />}
-                Koble Google Ads
+                {t("adsManager.platform.connectGoogle", "Koble Google Ads")}
               </Button>
             )}
           </div>
@@ -470,17 +470,17 @@ export function PlatformConnectionsSection() {
                 <span className="text-sm font-bold text-stone-600">M</span>
               </div>
               <div>
-                <p className="font-medium text-sm text-stone-900">Meta Ads</p>
-                <p className="text-xs text-stone-500">{metaConn?.accountId || "Ikke tilkoblet"}</p>
+                <p className="font-medium text-sm text-stone-900">{t("adsManager.platform.meta", "Meta Ads")}</p>
+                <p className="text-xs text-stone-500">{metaConn?.accountId || t("adsManager.platform.notConnected", "Ikke tilkoblet")}</p>
               </div>
             </div>
             {metaConn?.status === "connected" ? (
               <span className="flex items-center gap-1 text-xs font-medium text-[#D4AF37]">
-                <CheckCircle className="w-3 h-3" /> Tilkoblet
+                <CheckCircle className="w-3 h-3" /> {t("adsManager.platform.connected", "Tilkoblet")}
               </span>
             ) : (
               <span className="flex items-center gap-1 text-xs font-medium text-stone-400">
-                <AlertCircle className="w-3 h-3" /> Frakoblet
+                <AlertCircle className="w-3 h-3" /> {t("adsManager.platform.disconnected", "Frakoblet")}
               </span>
             )}
           </div>
@@ -488,25 +488,25 @@ export function PlatformConnectionsSection() {
           {metaConn?.syncError && (
             <div className="mb-3 p-2 rounded bg-stone-50 border border-stone-100">
               <p className="text-xs text-stone-500">{metaConn.syncError}</p>
-              <p className="text-xs text-stone-400 mt-1">Feil #{metaConn.consecutiveErrors}</p>
+              <p className="text-xs text-stone-400 mt-1">{t("adsManager.platform.errorCount", "Feil #{{n}}", { n: metaConn.consecutiveErrors })}</p>
             </div>
           )}
 
           {metaConn?.lastSuccessfulSync && (
             <p className="text-xs text-stone-500 mb-3">
-              Siste sync: {format(new Date(metaConn.lastSuccessfulSync), "d. MMM HH:mm", { locale: nb })}
+              {t("adsManager.platform.lastSync", "Siste sync")}: {format(new Date(metaConn.lastSuccessfulSync), "d. MMM HH:mm", { locale: nb })}
             </p>
           )}
 
           {metaConn?.status === "connected" ? (
             <Button size="sm" variant="outline" onClick={() => disconnect.mutate("meta")} className="text-xs" data-testid="button-disconnect-meta">
-              <Unlink className="w-3 h-3 mr-1" /> Koble fra
+              <Unlink className="w-3 h-3 mr-1" /> {t("adsManager.platform.disconnect", "Koble fra")}
             </Button>
           ) : (
             <div className="space-y-2">
               <input
                 type="text"
-                placeholder="Access Token"
+                placeholder={t("adsManager.platform.metaAccessToken", "Access Token")}
                 value={metaToken}
                 onChange={e => setMetaToken(e.target.value)}
                 className="w-full px-3 py-1.5 text-xs border border-stone-200 rounded-sm bg-white"
@@ -514,7 +514,7 @@ export function PlatformConnectionsSection() {
               />
               <input
                 type="text"
-                placeholder="Account ID (act_XXXXXXXX)"
+                placeholder={t("adsManager.platform.metaAccountId", "Account ID (act_XXXXXXXX)")}
                 value={metaAccountId}
                 onChange={e => setMetaAccountId(e.target.value)}
                 className="w-full px-3 py-1.5 text-xs border border-stone-200 rounded-sm bg-white"
@@ -528,7 +528,7 @@ export function PlatformConnectionsSection() {
                 data-testid="button-connect-meta"
               >
                 {connectMeta.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Link2 className="w-3 h-3 mr-1" />}
-                Koble til
+                {t("adsManager.platform.connectMeta", "Koble til")}
               </Button>
             </div>
           )}
@@ -537,7 +537,7 @@ export function PlatformConnectionsSection() {
 
       <div className="flex items-center justify-between pt-2 border-t border-stone-100">
         <p className="text-xs text-stone-500">
-          Synkroniseringsplan: {syncStatus?.syncSchedule || "07:00, 12:00, 19:00 norsk tid"}
+          {t("adsManager.platform.syncSchedule", "Synkroniseringsplan")}: {syncStatus?.syncSchedule || "07:00, 12:00, 19:00"}
         </p>
         <Button
           size="sm"
@@ -548,7 +548,7 @@ export function PlatformConnectionsSection() {
           data-testid="button-sync-now"
         >
           {syncNow.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
-          Synkroniser nå
+          {t("adsManager.actions.syncNow", "Synkroniser nå")}
         </Button>
       </div>
     </div>

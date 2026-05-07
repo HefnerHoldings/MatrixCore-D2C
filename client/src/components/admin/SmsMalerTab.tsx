@@ -4,6 +4,7 @@
 // `/api/admin/sms-templates/:type` og brukes via `getResolvedSmsTemplate`
 // av SMS-dispatcheren.
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MessageSquare, Save, RotateCcw, Eye, Check, AlertCircle, Power, PowerOff } from "lucide-react";
 
@@ -39,6 +40,7 @@ const TYPE_ICONS: Record<string, string> = {
 };
 
 export function SmsMalerTab() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
@@ -139,33 +141,33 @@ export function SmsMalerTab() {
         <div className="border border-stone-200 rounded-lg bg-white">
           <div className="px-4 py-3 border-b border-stone-100 flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-stone-500" />
-            <h3 className="text-sm font-semibold text-stone-700">SMS-maler</h3>
+            <h3 className="text-sm font-semibold text-stone-700">{t("smsFlow.title", "SMS-maler")}</h3>
           </div>
-          {listQ.isLoading && <div className="p-4 text-sm text-stone-400">Laster…</div>}
+          {listQ.isLoading && <div className="p-4 text-sm text-stone-400">{t("smsFlow.loading", "Laster…")}</div>}
           {!listQ.isLoading && templates.length === 0 && (
-            <div className="p-4 text-sm text-stone-400">Ingen maler funnet.</div>
+            <div className="p-4 text-sm text-stone-400">{t("smsFlow.empty.templates", "Ingen maler funnet.")}</div>
           )}
           <ul className="divide-y divide-stone-100">
-            {templates.map((t) => {
-              const active = selectedType === t.type;
+            {templates.map((tpl) => {
+              const active = selectedType === tpl.type;
               return (
-                <li key={t.type}>
+                <li key={tpl.type}>
                   <button
-                    onClick={() => setSelectedType(t.type)}
+                    onClick={() => setSelectedType(tpl.type)}
                     className={`w-full text-left px-4 py-3 hover:bg-stone-50 ${active ? "bg-stone-50" : ""}`}
-                    data-testid={`btn-select-sms-template-${t.type}`}
+                    data-testid={`btn-select-sms-template-${tpl.type}`}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="text-base">{TYPE_ICONS[t.type] ?? "💬"}</span>
-                      <span className="text-sm font-medium text-stone-800 truncate">{t.name}</span>
+                      <span className="text-base">{TYPE_ICONS[tpl.type] ?? "💬"}</span>
+                      <span className="text-sm font-medium text-stone-800 truncate">{tpl.name}</span>
                     </div>
                     <div className="mt-1 flex items-center gap-2 text-[11px] text-stone-500">
-                      <code className="font-mono">{t.type}</code>
-                      {t.isCustomized && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">tilpasset</span>
+                      <code className="font-mono">{tpl.type}</code>
+                      {tpl.isCustomized && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">{t("smsFlow.customizedBadge", "tilpasset")}</span>
                       )}
-                      {!t.isActive && (
-                        <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200">av</span>
+                      {!tpl.isActive && (
+                        <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200">{t("smsFlow.offBadge", "av")}</span>
                       )}
                     </div>
                   </button>
@@ -180,12 +182,12 @@ export function SmsMalerTab() {
       <section className="col-span-12 lg:col-span-8 xl:col-span-9">
         {!selectedType && (
           <div className="border border-dashed border-stone-200 rounded-lg p-12 text-center text-stone-400" data-testid="state-no-sms-template-selected">
-            Velg en SMS-mal til venstre for å redigere teksten.
+            {t("smsFlow.empty.selectHint", "Velg en SMS-mal til venstre for å redigere teksten.")}
           </div>
         )}
 
         {selectedType && detailQ.isLoading && (
-          <div className="p-8 text-stone-400">Laster mal…</div>
+          <div className="p-8 text-stone-400">{t("smsFlow.loadingTemplate", "Laster mal…")}</div>
         )}
 
         {selectedType && detail && (
@@ -195,7 +197,7 @@ export function SmsMalerTab() {
                 <h2 className="text-base font-semibold text-stone-800" data-testid="text-sms-template-name">{detail.name}</h2>
                 <p className="text-xs text-stone-500 mt-0.5">
                   <code className="font-mono">{detail.type}</code>
-                  {detail.updatedAt && <span className="ml-2">· Sist endret {new Date(detail.updatedAt).toLocaleString("nb-NO")}</span>}
+                  {detail.updatedAt && <span className="ml-2">· {t("smsFlow.lastModified", "Sist endret {{date}}", { date: new Date(detail.updatedAt).toLocaleString("nb-NO") })}</span>}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -205,18 +207,18 @@ export function SmsMalerTab() {
                   data-testid="btn-toggle-sms-active"
                 >
                   {detail.isActive ? <PowerOff className="w-3.5 h-3.5" /> : <Power className="w-3.5 h-3.5" />}
-                  {detail.isActive ? "Deaktivér" : "Aktivér"}
+                  {detail.isActive ? t("smsFlow.actions.deactivate", "Deaktivér") : t("smsFlow.actions.activate", "Aktivér")}
                 </button>
                 {detail.isCustomized && (
                   <button
                     onClick={() => {
-                      if (confirm(`Tilbakestille «${detail.name}» til standard-tekst?`)) resetMut.mutate();
+                      if (confirm(t("smsFlow.confirmReset", "Tilbakestille «{{name}}» til standard-tekst?", { name: detail.name }))) resetMut.mutate();
                     }}
                     className="text-xs flex items-center gap-1 px-2.5 py-1.5 border border-stone-200 rounded hover:bg-stone-50"
                     data-testid="btn-reset-sms-template"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Tilbakestill
+                    {t("smsFlow.actions.reset", "Tilbakestill")}
                   </button>
                 )}
               </div>
@@ -225,22 +227,22 @@ export function SmsMalerTab() {
             <div className="p-5 grid grid-cols-12 gap-5">
               <div className="col-span-12 lg:col-span-8 space-y-4">
                 <div>
-                  <label className="text-[11px] tracking-wider uppercase text-stone-500">SMS-tekst</label>
+                  <label className="text-[11px] tracking-wider uppercase text-stone-500">{t("smsFlow.fields.smsText", "SMS-tekst")}</label>
                   <textarea
                     value={editBody}
                     onChange={(e) => setEditBody(e.target.value)}
                     rows={6}
                     className="mt-1 w-full text-sm border border-stone-200 rounded-md px-3 py-2 font-mono"
-                    placeholder="Skriv SMS-teksten her. Bruk {{variabel}} for å sette inn dynamiske verdier."
+                    placeholder={t("smsFlow.placeholders.body", "Skriv SMS-teksten her. Bruk {{variabel}} for å sette inn dynamiske verdier.")}
                     data-testid="textarea-sms-body"
                   />
                   <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
                     <span data-testid="text-sms-default-hint">
-                      Standard: «{detail.defaultBody.slice(0, 80)}{detail.defaultBody.length > 80 ? "…" : ""}»
+                      {t("smsFlow.defaultHint", "Standard: «{{text}}»", { text: `${detail.defaultBody.slice(0, 80)}${detail.defaultBody.length > 80 ? "…" : ""}` })}
                     </span>
                     {previewQ.data && (
                       <span data-testid="text-sms-segment-info">
-                        {previewQ.data.length} tegn · {previewQ.data.segments} segment{previewQ.data.segments === 1 ? "" : "er"} · {previewQ.data.encoding}
+                        {previewQ.data.length} {t("smsFlow.unit.chars", "tegn")} · {previewQ.data.segments} {previewQ.data.segments === 1 ? t("smsFlow.unit.segment", "segment") : t("smsFlow.unit.segments", "segmenter")} · {previewQ.data.encoding}
                       </span>
                     )}
                   </div>
@@ -249,7 +251,7 @@ export function SmsMalerTab() {
                 {previewQ.data && (
                   <div>
                     <label className="text-[11px] tracking-wider uppercase text-stone-500 flex items-center gap-1">
-                      <Eye className="w-3 h-3" /> Forhåndsvisning (med eksempeldata)
+                      <Eye className="w-3 h-3" /> {t("smsFlow.previewLabel", "Forhåndsvisning (med eksempeldata)")}
                     </label>
                     <div className="mt-1 p-3 border border-stone-200 rounded-md bg-stone-50 text-sm text-stone-800 whitespace-pre-wrap" data-testid="text-sms-preview">
                       {previewQ.data.body}
@@ -265,16 +267,16 @@ export function SmsMalerTab() {
                     data-testid="btn-save-sms-template"
                   >
                     <Save className="w-4 h-4" />
-                    {saveStatus === "saving" ? "Lagrer…" : "Lagre endringer"}
+                    {saveStatus === "saving" ? t("smsFlow.actions.saving", "Lagrer…") : t("smsFlow.actions.saveChanges", "Lagre endringer")}
                   </button>
                   {saveStatus === "saved" && (
                     <span className="text-xs flex items-center gap-1 text-emerald-700" data-testid="status-sms-saved">
-                      <Check className="w-3.5 h-3.5" /> Lagret
+                      <Check className="w-3.5 h-3.5" /> {t("smsFlow.status.saved", "Lagret")}
                     </span>
                   )}
                   {saveStatus === "error" && (
                     <span className="text-xs flex items-center gap-1 text-rose-700" data-testid="status-sms-save-error">
-                      <AlertCircle className="w-3.5 h-3.5" /> Kunne ikke lagre
+                      <AlertCircle className="w-3.5 h-3.5" /> {t("smsFlow.toasts.saveFailed", "Kunne ikke lagre")}
                     </span>
                   )}
                 </div>
@@ -282,9 +284,9 @@ export function SmsMalerTab() {
 
               <aside className="col-span-12 lg:col-span-4">
                 <div className="border border-stone-200 rounded-md p-3 bg-stone-50">
-                  <h4 className="text-[11px] tracking-wider uppercase text-stone-500 mb-2">Tilgjengelige variabler</h4>
+                  <h4 className="text-[11px] tracking-wider uppercase text-stone-500 mb-2">{t("smsFlow.availableVariables", "Tilgjengelige variabler")}</h4>
                   {detail.variables.length === 0 && (
-                    <p className="text-xs text-stone-400">Ingen variabler for denne malen.</p>
+                    <p className="text-xs text-stone-400">{t("smsFlow.noVariables", "Ingen variabler for denne malen.")}</p>
                   )}
                   <ul className="space-y-1.5">
                     {detail.variables.map((v) => (
@@ -293,7 +295,7 @@ export function SmsMalerTab() {
                           onClick={() => setEditBody((b) => b + `{{${v}}}`)}
                           className="w-full text-left text-xs font-mono px-2 py-1 rounded border border-stone-200 bg-white hover:bg-stone-100"
                           data-testid={`btn-insert-sms-variable-${v}`}
-                          title="Klikk for å sette inn"
+                          title={t("smsFlow.clickToInsert", "Klikk for å sette inn")}
                         >
                           {`{{${v}}}`}
                         </button>
@@ -301,7 +303,7 @@ export function SmsMalerTab() {
                     ))}
                   </ul>
                   <p className="mt-3 text-[11px] text-stone-500">
-                    Variabler erstattes automatisk når SMS-en sendes. Ukjente variabler vises som-er.
+                    {t("smsFlow.variablesNote", "Variabler erstattes automatisk når SMS-en sendes. Ukjente variabler vises som-er.")}
                   </p>
                 </div>
               </aside>

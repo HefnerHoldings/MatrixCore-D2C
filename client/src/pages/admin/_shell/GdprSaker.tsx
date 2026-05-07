@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.violet;
 const nav = matrixcoreNav("gdpr");
@@ -67,6 +68,7 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
 }
 
 export default function GdprSaker() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const onNavSelect = useNerveNavSelect();
   void onNavSelect;
@@ -119,8 +121,8 @@ export default function GdprSaker() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["MatrixCore", "GDPR-saker"]}
-      pageTitle="GDPR-saker"
-      pageSubtitle="Data Subject Access Requests — eksport og sletting med 30-dagers SLA"
+      pageTitle={t("gdpr.cases.title")}
+      pageSubtitle={t("gdpr.cases.subtitle")}
       nav={nav}
       accent={accent}
     >

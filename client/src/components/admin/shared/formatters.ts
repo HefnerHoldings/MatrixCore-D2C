@@ -9,10 +9,24 @@ export function fmtPercent(n: number | null | undefined): string {
   return `${n.toFixed(1)}%`;
 }
 
+// Task #1672 — Tidsstempler i admin-UIet respekterer brukerens valgte
+// tidssone og datoformat (Mine preferanser-kortet i Innstillinger).
+// Default forblir `dd.MM.yyyy` i `Europe/Oslo` så eksisterende oppsett
+// fungerer uendret for brukere uten lagrede valg.
+import { formatAdminDate } from "@/lib/admin-display-preferences";
+
 export function fmtDate(d: string | Date | null | undefined): string {
   if (!d) return "—";
   const date = typeof d === "string" ? new Date(d) : d;
-  return date.toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
+  if (Number.isNaN(date.getTime())) return "—";
+  return formatAdminDate(date);
+}
+
+export function fmtDateTime(d: string | Date | null | undefined): string {
+  if (!d) return "—";
+  const date = typeof d === "string" ? new Date(d) : d;
+  if (Number.isNaN(date.getTime())) return "—";
+  return formatAdminDate(date, { withTime: true });
 }
 
 export function fmtTime(seconds: number | null | undefined): string {

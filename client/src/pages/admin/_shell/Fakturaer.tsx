@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("fakturaer");
@@ -40,8 +42,8 @@ function statusTone(s: string): "ok" | "warn" | "crit" | "info" | "neutral" {
   return "neutral";
 }
 
-function statusLabel(s: string): string {
-  return ({ paid: "Betalt", overdue: "Forfalt", issued: "Utstedt", reminder_sent: "Purring", inkasso: "Inkasso", credited: "Kreditert", cancelled: "Voided", draft: "Utkast" } as Record<string, string>)[s] ?? s;
+function statusLabelKey(s: string): string {
+  return ({ paid: "statusPaid", overdue: "statusOverdue", issued: "statusIssued", reminder_sent: "statusReminder", inkasso: "statusInkasso", credited: "statusCredited", cancelled: "statusCancelled", draft: "statusDraft" } as Record<string, string>)[s] ?? "";
 }
 
 function fmtDate(d: string | null): string {
@@ -51,6 +53,7 @@ function fmtDate(d: string | null): string {
 }
 
 export default function Fakturaer() {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<InvoiceRow[]>([]);
   const [restkontroll, setRestkontroll] = useState<RestkontrollRow[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
@@ -113,11 +116,12 @@ export default function Fakturaer() {
       });
       const j = await r.json();
       if (r.ok) {
-        setFeedback({ kind: "ok", msg: `Faktura ${j.invoiceNumber} utstedt${j.voided ? " (void — PDF feilet)" : ""}` });
+        const suffix = j.voided ? t("invoices.list.voidedSuffix") : "";
+        setFeedback({ kind: "ok", msg: `${t("invoices.list.issuedToast", { number: j.invoiceNumber })}${suffix}` });
         setIssueOrderId("");
         await load();
       } else {
-        setFeedback({ kind: "err", msg: j.error ?? "Feil" });
+        setFeedback({ kind: "err", msg: j.error ?? t("invoices.list.errorGeneric") });
       }
     } finally { setIssuing(false); }
   };
@@ -138,28 +142,28 @@ export default function Fakturaer() {
     });
     const j = await r.json();
     if (r.ok) {
-      setFeedback({ kind: "ok", msg: `${action} ok` });
+      setFeedback({ kind: "ok", msg: t("invoices.list.actionToast", { action }) });
       await load();
       if (selected === id) await openDetail(id);
     } else {
-      setFeedback({ kind: "err", msg: j.error ?? "Feil" });
+      setFeedback({ kind: "err", msg: j.error ?? t("invoices.list.errorGeneric") });
     }
   };
 
   return (
-    <NerveShell activeHub="nettbutikk" sidebar={nav} title="Fakturaer" subtitle="Salgsfakturaer · KID · arkiv">
+    <NerveShell activeHub="nettbutikk" sidebar={nav} title={t("invoices.list.title")} subtitle={t("invoices.list.subtitle")}>
       <div className="grid grid-cols-4 gap-3 mb-4">
-        <KpiCard label="Utstedte (synlig)" value={String(stats.totalIssued)} accent={accent} testId="kpi-issued" />
-        <KpiCard label="Åpent fordring" value={`kr ${formatNok(stats.totalOpen)}`} accent={accent} testId="kpi-open" />
-        <KpiCard label="Forfalte" value={String(stats.overdue)} accent={ACCENTS.red ?? accent} testId="kpi-overdue" />
-        <KpiCard label="Innbetalt (synlig)" value={`kr ${formatNok(stats.collected)}`} accent={ACCENTS.green ?? accent} testId="kpi-collected" />
+        <KpiCard label={t("adminPages.fakturaer.kpiIssued")} value={String(stats.totalIssued)} accent={accent} testId="kpi-issued" />
+        <KpiCard label={t("adminPages.fakturaer.kpiOpen")} value={`kr ${formatNok(stats.totalOpen)}`} accent={accent} testId="kpi-open" />
+        <KpiCard label={t("adminPages.fakturaer.kpiOverdue")} value={String(stats.overdue)} accent={ACCENTS.red ?? accent} testId="kpi-overdue" />
+        <KpiCard label={t("adminPages.fakturaer.kpiCollected")} value={`kr ${formatNok(stats.collected)}`} accent={ACCENTS.green ?? accent} testId="kpi-collected" />
       </div>
 
-      <Card title="Utsted manuelt for ordre" className="mb-4">
+      <Card title={t("adminPages.fakturaer.issueManualTitle")} className="mb-4">
         <div className="flex gap-2 items-center">
           <input
             data-testid="input-issue-order"
-            placeholder="Ordre-ID"
+            placeholder={t("adminPages.fakturaer.orderIdPlaceholder")}
             value={issueOrderId}
             onChange={(e) => setIssueOrderId(e.target.value)}
             className="px-3 py-2 border border-slate-200 rounded text-sm flex-1"
@@ -169,7 +173,7 @@ export default function Fakturaer() {
             disabled={issuing}
             onClick={onIssue}
             className="px-4 py-2 bg-blue-600 text-white rounded text-sm disabled:opacity-50"
-          >{issuing ? "Utsteder…" : "Utsted faktura"}</button>
+          >{issuing ? t("adminPages.fakturaer.issuing") : t("adminPages.fakturaer.issueBtn")}</button>
         </div>
         {feedback && (
           <div data-testid={`status-feedback-${feedback.kind}`} className={`mt-2 text-xs ${feedback.kind === "ok" ? "text-green-700" : "text-red-700"}`}>
@@ -178,7 +182,7 @@ export default function Fakturaer() {
         )}
       </Card>
 
-      <Card title="Fakturaer" subtitle={loading ? "Laster…" : `${rows.length} rader`} className="mb-4">
+      <Card title={t("adminPages.fakturaer.listTitle")} subtitle={loading ? t("common.loading") : t("adminPages.fakturaer.rowsCount", { count: rows.length })} className="mb-4">
         <div className="flex flex-wrap gap-2 mb-3 items-center">
           <select
             data-testid="select-status-filter"
@@ -186,12 +190,12 @@ export default function Fakturaer() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-2 py-1 border border-slate-200 rounded text-sm"
           >
-            <option value="">Alle statuser</option>
-            <option value="issued">Utstedt</option>
-            <option value="overdue">Forfalt</option>
-            <option value="paid">Betalt</option>
-            <option value="credited">Kreditert</option>
-            <option value="cancelled">Void</option>
+            <option value="">{t("adminPages.fakturaer.allStatuses")}</option>
+            <option value="issued">{t("adminPages.fakturaer.statusIssued")}</option>
+            <option value="overdue">{t("adminPages.fakturaer.statusOverdue")}</option>
+            <option value="paid">{t("adminPages.fakturaer.statusPaid")}</option>
+            <option value="credited">{t("adminPages.fakturaer.statusCredited")}</option>
+            <option value="cancelled">{t("adminPages.fakturaer.statusCancelled")}</option>
           </select>
           <select
             data-testid="select-kind-filter"
@@ -199,10 +203,10 @@ export default function Fakturaer() {
             onChange={(e) => setKindFilter(e.target.value)}
             className="px-2 py-1 border border-slate-200 rounded text-sm"
           >
-            <option value="">Alle typer</option>
-            <option value="standard">Standard (online)</option>
-            <option value="manual">Manuell</option>
-            <option value="renewal">Fornyelse</option>
+            <option value="">{t("adminPages.fakturaer.allTypes")}</option>
+            <option value="standard">{t("adminPages.fakturaer.typeStandard")}</option>
+            <option value="manual">{t("adminPages.fakturaer.typeManual")}</option>
+            <option value="renewal">{t("adminPages.fakturaer.typeRenewal")}</option>
           </select>
           <button
             data-testid="chip-filter-b2b"
@@ -216,30 +220,32 @@ export default function Fakturaer() {
           >EU-OSS</button>
           <input
             data-testid="input-search"
-            placeholder="Søk i fakturanummer"
+            placeholder={t("adminPages.fakturaer.searchPlaceholder")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") void load(); }}
             className="px-3 py-1 border border-slate-200 rounded text-sm flex-1"
           />
-          <button onClick={() => void load()} data-testid="button-search" className="px-3 py-1 bg-slate-100 rounded text-sm">Søk</button>
+          <button onClick={() => void load()} data-testid="button-search" className="px-3 py-1 bg-slate-100 rounded text-sm">{t("adminPages.fakturaer.searchBtn")}</button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs text-slate-500 border-b border-slate-100">
               <tr>
-                <th className="text-left py-2 px-2">Nr</th>
-                <th className="text-left px-2">KID</th>
-                <th className="text-left px-2">Lev.</th>
-                <th className="text-left px-2">Utstedt</th>
-                <th className="text-left px-2">Forfall</th>
-                <th className="text-right px-2">Beløp</th>
-                <th className="text-left px-2">Status</th>
+                <th className="text-left py-2 px-2">{t("adminPages.fakturaer.colNr")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.colKid")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.colDelivery")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.colIssued")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.colDue")}</th>
+                <th className="text-right px-2">{t("adminPages.fakturaer.colAmount")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.colStatus")}</th>
                 <th className="text-left px-2"></th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {rows.map((r) => {
+                const labelKey = statusLabelKey(r.invoice.status);
+                return (
                 <tr key={r.invoice.id} className="border-b border-slate-50 hover:bg-slate-50" data-testid={`row-invoice-${r.invoice.id}`}>
                   <td className="py-2 px-2 font-mono text-xs">{r.invoice.invoiceNumber ?? "—"}</td>
                   <td className="px-2 font-mono text-xs" data-testid={`text-kid-${r.invoice.id}`}>{r.extra?.kid ?? "—"}</td>
@@ -247,30 +253,30 @@ export default function Fakturaer() {
                   <td className="px-2 text-xs">{fmtDate(r.invoice.issuedAt)}</td>
                   <td className="px-2 text-xs">{fmtDate(r.invoice.dueAt)}</td>
                   <td className="px-2 text-right font-mono text-xs">kr {formatNok(r.invoice.amount)}</td>
-                  <td className="px-2"><StatusPill tone={statusTone(r.invoice.status)}>{statusLabel(r.invoice.status)}</StatusPill></td>
+                  <td className="px-2"><StatusPill tone={statusTone(r.invoice.status)}>{labelKey ? t(`adminPages.fakturaer.${labelKey}`) : r.invoice.status}</StatusPill></td>
                   <td className="px-2">
-                    <button data-testid={`button-detail-${r.invoice.id}`} onClick={() => void openDetail(r.invoice.id)} className="text-xs text-blue-600 hover:underline">Detaljer</button>
+                    <button data-testid={`button-detail-${r.invoice.id}`} onClick={() => void openDetail(r.invoice.id)} className="text-xs text-blue-600 hover:underline">{t("adminPages.fakturaer.detailsBtn")}</button>
                   </td>
                 </tr>
-              ))}
+              );})}
               {rows.length === 0 && !loading && (
-                <tr><td colSpan={8} className="text-center py-6 text-slate-400 text-xs">Ingen fakturaer</td></tr>
+                <tr><td colSpan={8} className="text-center py-6 text-slate-400 text-xs">{t("adminPages.fakturaer.noInvoices")}</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </Card>
 
-      <Card title="Restkontroll (åpne fordringer)" subtitle={`${restkontroll.length} åpne`}>
+      <Card title={t("adminPages.fakturaer.restTitle")} subtitle={t("adminPages.fakturaer.restOpenSubtitle", { count: restkontroll.length })}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs text-slate-500 border-b border-slate-100">
               <tr>
-                <th className="text-left py-2 px-2">Nr</th>
-                <th className="text-left px-2">Forfall</th>
-                <th className="text-right px-2">Åpent</th>
-                <th className="text-left px-2">Aldring</th>
-                <th className="text-left px-2">Bucket</th>
+                <th className="text-left py-2 px-2">{t("adminPages.fakturaer.colNr")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.colDue")}</th>
+                <th className="text-right px-2">{t("adminPages.fakturaer.restColOpen")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.restColAge")}</th>
+                <th className="text-left px-2">{t("adminPages.fakturaer.restColBucket")}</th>
               </tr>
             </thead>
             <tbody>
@@ -279,12 +285,12 @@ export default function Fakturaer() {
                   <td className="py-2 px-2 font-mono text-xs">{r.invoiceNumber ?? "—"}</td>
                   <td className="px-2 text-xs">{fmtDate(r.dueAt)}</td>
                   <td className="px-2 text-right font-mono text-xs">kr {formatNok(r.outstanding)}</td>
-                  <td className="px-2 text-xs">{r.ageDays} d</td>
+                  <td className="px-2 text-xs">{t("invoices.rest.ageDays", { days: r.ageDays })}</td>
                   <td className="px-2"><StatusPill tone={r.bucket === ">90" ? "crit" : r.bucket.startsWith("60") ? "warn" : "info"}>{r.bucket}</StatusPill></td>
                 </tr>
               ))}
               {restkontroll.length === 0 && (
-                <tr><td colSpan={5} className="text-center py-6 text-slate-400 text-xs">Ingen åpne fordringer</td></tr>
+                <tr><td colSpan={5} className="text-center py-6 text-slate-400 text-xs">{t("adminPages.fakturaer.noRest")}</td></tr>
               )}
             </tbody>
           </table>
@@ -311,6 +317,7 @@ function FakturaDetalj({
   onClose: () => void;
   onAction: (a: "pay" | "credit" | "writeoff", id: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const d = data as null | {
     invoice: { id: string; invoiceNumber: string | null; status: string; amount: number; vatAmount: number; issuedAt: string | null; dueAt: string | null };
     extra: { kid: string | null; deliveryMethod: string | null; freeTextNote: string | null; vatBreakdown: Array<{ rate: number; base: number; vat: number }> | null } | null;
@@ -323,28 +330,28 @@ function FakturaDetalj({
       <div className="flex-1 bg-black/30" onClick={onClose} />
       <div className="w-[520px] bg-white shadow-xl overflow-y-auto p-5">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Faktura {d?.invoice?.invoiceNumber ?? "…"}</h2>
-          <button data-testid="button-close-drawer" onClick={onClose} className="text-slate-500">✕</button>
+          <h2 className="text-lg font-semibold">{t("invoices.detail.title", { number: d?.invoice?.invoiceNumber ?? "…" })}</h2>
+          <button data-testid="button-close-drawer" onClick={onClose} className="text-slate-500" aria-label={t("invoices.drawer.close")}>✕</button>
         </div>
         {!d ? (
-          <div className="text-sm text-slate-500">Laster…</div>
+          <div className="text-sm text-slate-500">{t("invoices.detail.loading")}</div>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 text-xs mb-4">
-              <div><div className="text-slate-500">Status</div><div className="font-semibold" data-testid="text-detail-status">{d.invoice.status}</div></div>
-              <div><div className="text-slate-500">KID</div><div className="font-mono">{d.extra?.kid ?? "—"}</div></div>
-              <div><div className="text-slate-500">Beløp inkl. mva</div><div className="font-mono">kr {formatNok(d.invoice.amount)}</div></div>
-              <div><div className="text-slate-500">MVA</div><div className="font-mono">kr {formatNok(d.invoice.vatAmount)}</div></div>
-              <div><div className="text-slate-500">Utstedt</div><div>{fmtDate(d.invoice.issuedAt)}</div></div>
-              <div><div className="text-slate-500">Forfall</div><div>{fmtDate(d.invoice.dueAt)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.status")}</div><div className="font-semibold" data-testid="text-detail-status">{d.invoice.status}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.kid")}</div><div className="font-mono">{d.extra?.kid ?? "—"}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.amountIncVat")}</div><div className="font-mono">kr {formatNok(d.invoice.amount)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.vat")}</div><div className="font-mono">kr {formatNok(d.invoice.vatAmount)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.issued")}</div><div>{fmtDate(d.invoice.issuedAt)}</div></div>
+              <div><div className="text-slate-500">{t("invoices.detail.due")}</div><div>{fmtDate(d.invoice.dueAt)}</div></div>
             </div>
 
             <div className="mb-4">
-              <div className="text-xs text-slate-500 mb-1">MVA-spesifikasjon</div>
+              <div className="text-xs text-slate-500 mb-1">{t("invoices.detail.vatBreakdown")}</div>
               <table className="w-full text-xs">
                 <tbody>
                   {(d.extra?.vatBreakdown ?? []).map((v, i) => (
-                    <tr key={i}><td>{v.rate}%</td><td className="text-right">grunnlag {formatNok(v.base)}</td><td className="text-right">mva {formatNok(v.vat)}</td></tr>
+                    <tr key={i}><td>{v.rate}%</td><td className="text-right">{t("invoices.detail.vatBase", { value: formatNok(v.base) })}</td><td className="text-right">{t("invoices.detail.vatTax", { value: formatNok(v.vat) })}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -352,17 +359,17 @@ function FakturaDetalj({
 
             {d.archive && (
               <div className="mb-4 p-3 bg-slate-50 rounded text-xs">
-                <div className="text-slate-500 mb-1">Arkiv</div>
+                <div className="text-slate-500 mb-1">{t("invoices.detail.archive")}</div>
                 <div className="font-mono break-all">{d.archive.pdfPath}</div>
                 <div className="font-mono break-all text-slate-400 mt-1">SHA-256: {d.archive.pdfHash.slice(0, 32)}…</div>
                 {d.pdfDownloadUrl && (
-                  <a data-testid="link-pdf" href={d.pdfDownloadUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline mt-2 inline-block">Åpne PDF</a>
+                  <a data-testid="link-pdf" href={d.pdfDownloadUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline mt-2 inline-block">{t("invoices.detail.openPdf")}</a>
                 )}
               </div>
             )}
 
             <div className="mb-4">
-              <div className="text-xs text-slate-500 mb-1">Hendelseslogg (ledger)</div>
+              <div className="text-xs text-slate-500 mb-1">{t("invoices.detail.ledger")}</div>
               <table className="w-full text-xs">
                 <tbody>
                   {d.ledger.map((l) => (
@@ -378,9 +385,9 @@ function FakturaDetalj({
             </div>
 
             <div className="flex gap-2">
-              <button data-testid="button-mark-paid" onClick={() => void onAction("pay", invoiceId)} className="px-3 py-2 bg-green-600 text-white rounded text-xs">Marker betalt</button>
-              <button data-testid="button-credit" onClick={() => void onAction("credit", invoiceId)} className="px-3 py-2 bg-amber-600 text-white rounded text-xs">Kreditnota</button>
-              <button data-testid="button-writeoff" onClick={() => void onAction("writeoff", invoiceId)} className="px-3 py-2 bg-red-600 text-white rounded text-xs">Avskriv</button>
+              <button data-testid="button-mark-paid" onClick={() => void onAction("pay", invoiceId)} className="px-3 py-2 bg-green-600 text-white rounded text-xs">{t("invoices.detail.markPaid")}</button>
+              <button data-testid="button-credit" onClick={() => void onAction("credit", invoiceId)} className="px-3 py-2 bg-amber-600 text-white rounded text-xs">{t("invoices.detail.creditNote")}</button>
+              <button data-testid="button-writeoff" onClick={() => void onAction("writeoff", invoiceId)} className="px-3 py-2 bg-red-600 text-white rounded text-xs">{t("invoices.detail.writeOff")}</button>
             </div>
           </>
         )}

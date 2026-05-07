@@ -1,6 +1,8 @@
+import { useTranslation } from "react-i18next";
 const codeDigits = ["7", "2", "9", "4", "", ""];
 
 export default function ToFaktor() {
+  const { t } = useTranslation();
   return (
     <div
       className="min-h-screen grid place-items-center px-4"
@@ -13,9 +15,9 @@ export default function ToFaktor() {
         <div className="bg-white rounded-lg border border-slate-200 shadow-sm px-8 py-9">
           <div className="flex flex-col items-center text-center">
             <span className="w-10 h-10 rounded-md bg-slate-900 text-white grid place-items-center text-base" aria-hidden>◧</span>
-            <h1 className="mt-3 text-[17px] font-semibold text-slate-900">Bekreft din identitet</h1>
+            <h1 className="mt-3 text-[17px] font-semibold text-slate-900">{t("security.twoFactor.title")}</h1>
             <p className="text-[12px] text-slate-500 mt-1.5 leading-relaxed">
-              Vi har sendt en 6-sifret kode til <span className="font-mono">●●●●●●47 89</span>
+              {t("security.twoFactor.codeSent")} <span className="font-mono">●●●●●●47 89</span>
             </p>
           </div>
 
@@ -37,18 +39,18 @@ export default function ToFaktor() {
           </div>
 
           <div className="mt-4 text-center text-[12px] text-slate-500">
-            Sender på nytt om <span className="font-mono tabular-nums text-slate-700">45</span> sek
+            {t("adminPages.toFaktor.resendIn")} <span className="font-mono tabular-nums text-slate-700">45</span> {t("adminPages.toFaktor.secondsAbbr")}
           </div>
 
           <div className="flex items-center gap-3 my-5 text-[11px] text-slate-400 uppercase tracking-wider">
             <div className="flex-1 h-px bg-slate-200" />
-            <span>eller</span>
+            <span>{t("adminPages.toFaktor.or")}</span>
             <div className="flex-1 h-px bg-slate-200" />
           </div>
 
           <div className="text-center">
             <button className="text-[12px] text-slate-600 hover:text-slate-900 hover:underline" data-testid="link-backup-kode">
-              Bruk backup-kode i stedet
+              {t("adminPages.toFaktor.useBackupCode")}
             </button>
           </div>
 
@@ -57,14 +59,14 @@ export default function ToFaktor() {
             className="mt-6 w-full bg-slate-900 hover:bg-black text-white text-sm font-medium rounded-md py-2.5"
             data-testid="btn-bekreft-logg-inn"
           >
-            Bekreft og logg inn
+            {t("adminPages.toFaktor.confirmAndLogin")}
           </button>
         </div>
 
         <div className="mt-5 flex items-center justify-between text-[11px] text-slate-500">
-          <button className="hover:text-slate-800 hover:underline" data-testid="btn-logg-ut">Logg ut</button>
+          <button className="hover:text-slate-800 hover:underline" data-testid="btn-logg-ut">{t("adminPages.toFaktor.logOut")}</button>
           <button className="hover:text-slate-800 hover:underline flex items-center gap-1" data-testid="btn-hjelp">
-            <span>Hjelp</span>
+            <span>{t("adminPages.toFaktor.help")}</span>
             <span aria-hidden>!</span>
           </button>
         </div>

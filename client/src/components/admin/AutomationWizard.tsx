@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -123,9 +124,16 @@ interface WizardSnapshot {
 }
 
 export function AutomationWizard({ open, onOpenChange, initial }: AutomationWizardProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [, navigate] = useLocation();
+  const STEP_TITLES_LOCAL = [
+    t("workflow.wizard.stepTitles.mode", "Velg modus"),
+    t("workflow.wizard.stepTitles.brief", "Brief og innstillinger"),
+    t("workflow.wizard.stepTitles.suggestions", "Forslag fra forrige kjøring"),
+    t("workflow.wizard.stepTitles.confirm", "Bekreft og start"),
+  ];
 
   const [step, setStep] = useState<number>(initial?.step ?? 0);
   const [mode, setMode] = useState<WizardMode>(initial?.mode ?? "weekly");
@@ -416,13 +424,13 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
       queryClient.invalidateQueries({ queryKey: ["admin-content-plans"] });
 
       const toastMsg = scheduledFor
-        ? `Automatisering planlagt til ${new Date(scheduledFor).toLocaleString("nb-NO")}`
-        : "Automatisering startet — sjekk pipelinen for fremdrift";
+        ? t("workflow.wizard.toasts.scheduled", "Automatisering planlagt til {{when}}", { when: new Date(scheduledFor).toLocaleString("nb-NO") })
+        : t("workflow.wizard.toasts.started", "Automatisering startet — sjekk pipelinen for fremdrift");
       toast({ title: toastMsg });
       onOpenChange(false);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Kunne ikke starte automatisering";
-      toast({ title: "Kunne ikke starte automatisering", description: msg, variant: "destructive" });
+      const msg = e instanceof Error ? e.message : t("workflow.wizard.toasts.startFailed", "Kunne ikke starte automatisering");
+      toast({ title: t("workflow.wizard.toasts.startFailed", "Kunne ikke starte automatisering"), description: msg, variant: "destructive" });
     } finally {
       setSubmitting(false);
     }
@@ -430,7 +438,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
 
   const goToBlueprint = useCallback(() => {
     if (!planItemId) {
-      toast({ title: "Velg et planpunkt først", variant: "destructive" });
+      toast({ title: t("workflow.wizard.toasts.missingPlanItem", "Velg et planpunkt først"), variant: "destructive" });
       return;
     }
     // Ensure snapshot is saved before navigating
@@ -466,7 +474,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
         data-testid="dialog-automation-wizard"
         aria-describedby={undefined}
       >
-        <VisuallyHidden><DialogTitle>Automatiseringswizard</DialogTitle></VisuallyHidden>
+        <VisuallyHidden><DialogTitle>{t("workflow.wizard.dialogTitle", "Automatiseringswizard")}</DialogTitle></VisuallyHidden>
 
         {/* Header */}
         <div className="px-6 py-4 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
@@ -475,19 +483,19 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
               <Sparkles size={16} className="text-white" />
             </div>
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-stone-500">Automatisering</div>
-              <div className="text-sm font-medium text-stone-900">{STEP_TITLES[step]}</div>
+              <div className="text-[11px] uppercase tracking-wide text-stone-500">{t("workflow.wizard.headerLabel", "Automatisering")}</div>
+              <div className="text-sm font-medium text-stone-900">{STEP_TITLES_LOCAL[step]}</div>
             </div>
           </div>
           <div className="flex items-center gap-2 text-xs text-stone-500" data-testid="text-wizard-step">
-            Steg {step + 1} av 4
+            {t("workflow.wizard.stepCount", "Steg {{current}} av {{total}}", { current: step + 1, total: 4 })}
           </div>
         </div>
 
         {/* Progress */}
         <div className="px-6 py-2 border-b border-stone-200 bg-white">
           <div className="flex gap-1">
-            {STEP_TITLES.map((label, idx) => (
+            {STEP_TITLES_LOCAL.map((label, idx) => (
               <div
                 key={label}
                 className={`flex-1 h-1 ${idx <= step ? "bg-[#D4AF37]" : "bg-stone-200"}`}
@@ -579,7 +587,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
             className="flex items-center gap-1 px-3 py-1.5 text-xs text-stone-700 border border-stone-300 hover:bg-white disabled:opacity-40"
             data-testid="button-wizard-prev"
           >
-            <ChevronLeft size={13} /> Tilbake
+            <ChevronLeft size={13} /> {t("workflow.wizard.footer.back", "Tilbake")}
           </button>
           <div className="flex items-center gap-2">
             <button
@@ -588,7 +596,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
               className="px-3 py-1.5 text-xs text-stone-600 hover:text-stone-900 disabled:opacity-40"
               data-testid="button-wizard-cancel"
             >
-              Avbryt
+              {t("workflow.wizard.footer.cancel", "Avbryt")}
             </button>
             {step < 3 ? (
               <button
@@ -597,7 +605,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
                 className="flex items-center gap-1 px-4 py-1.5 text-xs font-medium text-white bg-stone-900 hover:bg-stone-800 disabled:opacity-40"
                 data-testid="button-wizard-next"
               >
-                Neste <ChevronRight size={13} />
+                {t("workflow.wizard.footer.next", "Neste")} <ChevronRight size={13} />
               </button>
             ) : (
               <button
@@ -607,7 +615,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
                 data-testid="button-wizard-confirm"
               >
                 {submitting ? <Loader2 size={13} className="animate-spin" /> : <Rocket size={13} />}
-                {scheduledFor ? "Planlegg" : "Start nå"}
+                {scheduledFor ? t("workflow.wizard.footer.schedule", "Planlegg") : t("workflow.wizard.footer.startNow", "Start nå")}
               </button>
             )}
           </div>
@@ -642,32 +650,46 @@ function Step1Mode({
   mode, onChange, planItemId, setPlanItemId, keyword, setKeyword,
   clusterId, setClusterId, month, setMonth, year, setYear, planItems, clusters,
 }: Step1Props) {
-  const monthNames = ["Januar","Februar","Mars","April","Mai","Juni","Juli","August","September","Oktober","November","Desember"];
+  const { t } = useTranslation();
+  const monthNames = [
+    t("workflow.wizard.step1.monthNames.1", "Januar"),
+    t("workflow.wizard.step1.monthNames.2", "Februar"),
+    t("workflow.wizard.step1.monthNames.3", "Mars"),
+    t("workflow.wizard.step1.monthNames.4", "April"),
+    t("workflow.wizard.step1.monthNames.5", "Mai"),
+    t("workflow.wizard.step1.monthNames.6", "Juni"),
+    t("workflow.wizard.step1.monthNames.7", "Juli"),
+    t("workflow.wizard.step1.monthNames.8", "August"),
+    t("workflow.wizard.step1.monthNames.9", "September"),
+    t("workflow.wizard.step1.monthNames.10", "Oktober"),
+    t("workflow.wizard.step1.monthNames.11", "November"),
+    t("workflow.wizard.step1.monthNames.12", "Desember"),
+  ];
   return (
     <div className="space-y-5" data-testid="step-1-mode">
-      <p className="text-sm text-stone-600">Velg hvor stort omfang av automatisering du vil starte.</p>
+      <p className="text-sm text-stone-600">{t("workflow.wizard.step1.intro", "Velg hvor stort omfang av automatisering du vil starte.")}</p>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <ModeCard
           icon={<Calendar size={18} />}
-          label="Ukentlig batch"
-          description="Generer alle planlagte artikler for denne uken etter pipeline-innstillinger."
+          label={t("workflow.wizard.step1.modes.weeklyLabel", "Ukentlig batch")}
+          description={t("workflow.wizard.step1.modes.weeklyDesc", "Generer alle planlagte artikler for denne uken etter pipeline-innstillinger.")}
           active={mode === "weekly"}
           onClick={() => onChange("weekly")}
           testId="card-mode-weekly"
         />
         <ModeCard
           icon={<Layers size={18} />}
-          label="Kampanje-serie"
-          description="Generer en topic-cluster (pillar + spokes) i serie."
+          label={t("workflow.wizard.step1.modes.campaignLabel", "Kampanje-serie")}
+          description={t("workflow.wizard.step1.modes.campaignDesc", "Generer en topic-cluster (pillar + spokes) i serie.")}
           active={mode === "campaign"}
           onClick={() => onChange("campaign")}
           testId="card-mode-campaign"
         />
         <ModeCard
           icon={<Zap size={18} />}
-          label="Én artikkel"
-          description="Generer en enkelt artikkel fra et planpunkt eller fritekst-keyword."
+          label={t("workflow.wizard.step1.modes.singleLabel", "Én artikkel")}
+          description={t("workflow.wizard.step1.modes.singleDesc", "Generer en enkelt artikkel fra et planpunkt eller fritekst-keyword.")}
           active={mode === "single"}
           onClick={() => onChange("single")}
           testId="card-mode-single"
@@ -676,7 +698,7 @@ function Step1Mode({
 
       {mode === "weekly" && (
         <div className="border border-stone-200 p-4 bg-stone-50">
-          <div className="text-xs font-medium text-stone-700 mb-2">Måned (for plan-generering, valgfritt)</div>
+          <div className="text-xs font-medium text-stone-700 mb-2">{t("workflow.wizard.step1.weekly.monthLabel", "Måned (for plan-generering, valgfritt)")}</div>
           <div className="flex gap-2">
             <select
               value={month}
@@ -700,28 +722,28 @@ function Step1Mode({
       {mode === "single" && (
         <div className="border border-stone-200 p-4 bg-stone-50 space-y-3">
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">Velg planpunkt</label>
+            <label className="block text-xs font-medium text-stone-700 mb-1">{t("workflow.wizard.step1.single.planItemLabel", "Velg planpunkt")}</label>
             <select
               value={planItemId ?? ""}
               onChange={e => setPlanItemId(e.target.value || null)}
               className="w-full px-3 py-1.5 border border-stone-300 text-sm bg-white"
               data-testid="select-wizard-plan-item"
             >
-              <option value="">— Velg fra plan —</option>
+              <option value="">{t("workflow.wizard.step1.single.planItemPlaceholder", "— Velg fra plan —")}</option>
               {planItems
                 .filter(p => p.status === "approved" || p.status === "planned")
                 .slice(0, 50)
                 .map(p => <option key={p.id} value={p.id}>{p.searchPhrase}</option>)}
             </select>
           </div>
-          <div className="text-[11px] text-stone-500">— eller —</div>
+          <div className="text-[11px] text-stone-500">{t("workflow.wizard.step1.single.or", "— eller —")}</div>
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">Fritekst-keyword</label>
+            <label className="block text-xs font-medium text-stone-700 mb-1">{t("workflow.wizard.step1.single.keywordLabel", "Fritekst-keyword")}</label>
             <input
               type="text"
               value={keyword}
               onChange={e => setKeyword(e.target.value)}
-              placeholder="f.eks. solbrun uten sol naturlig"
+              placeholder={t("workflow.wizard.step1.single.keywordPlaceholder", "f.eks. solbrun uten sol naturlig")}
               className="w-full px-3 py-1.5 border border-stone-300 text-sm bg-white"
               data-testid="input-wizard-keyword"
             />
@@ -731,17 +753,17 @@ function Step1Mode({
 
       {mode === "campaign" && (
         <div className="border border-stone-200 p-4 bg-stone-50">
-          <label className="block text-xs font-medium text-stone-700 mb-1">Velg topic-cluster</label>
+          <label className="block text-xs font-medium text-stone-700 mb-1">{t("workflow.wizard.step1.campaign.clusterLabel", "Velg topic-cluster")}</label>
           <select
             value={clusterId ?? ""}
             onChange={e => setClusterId(e.target.value || null)}
             className="w-full px-3 py-1.5 border border-stone-300 text-sm bg-white"
             data-testid="select-wizard-cluster"
           >
-            <option value="">— Velg cluster —</option>
+            <option value="">{t("workflow.wizard.step1.campaign.clusterPlaceholder", "— Velg cluster —")}</option>
             {clusters.map(c => <option key={c.id} value={c.id}>{c.name} ({c.primaryKeyword})</option>)}
           </select>
-          <div className="text-[11px] text-stone-500 mt-2">Vi løper gjennom cluster-medlemmene og genererer hver artikkel via eksisterende generer-endepunkt.</div>
+          <div className="text-[11px] text-stone-500 mt-2">{t("workflow.wizard.step1.campaign.note", "Vi løper gjennom cluster-medlemmene og genererer hver artikkel via eksisterende generer-endepunkt.")}</div>
         </div>
       )}
     </div>
@@ -801,6 +823,7 @@ function Step2Brief({
   lengthOverride, setLengthOverride, audienceOverride, setAudienceOverride,
   costEstimate, planItemId, keyword, clusterId, aggregateData, onOpenBlueprint,
 }: Step2Props) {
+  const { t } = useTranslation();
   // Task #637 — hent blueprint og novelty-rapport hvis vi har planItemId
   const [showNeighbors, setShowNeighbors] = useState(false);
   const { data: blueprint } = useQuery<{ id: string }>({
@@ -837,13 +860,13 @@ function Step2Brief({
   return (
     <div className="space-y-5" data-testid="step-2-brief">
       <div>
-        <h3 className="text-sm font-semibold text-stone-900 mb-1">Brief auto-utfylt fra pipeline</h3>
-        <p className="text-xs text-stone-500">Endringer her gjelder kun denne kjøringen — globale standarder ligger i Innstillinger.</p>
+        <h3 className="text-sm font-semibold text-stone-900 mb-1">{t("workflow.wizard.step2.title", "Brief auto-utfylt fra pipeline")}</h3>
+        <p className="text-xs text-stone-500">{t("workflow.wizard.step2.description", "Endringer her gjelder kun denne kjøringen — globale standarder ligger i Innstillinger.")}</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div>
-          <label className="block text-[11px] text-stone-600 mb-1">Tone</label>
+          <label className="block text-[11px] text-stone-600 mb-1">{t("workflow.wizard.step2.tone", "Tone")}</label>
           <input
             value={toneOverride || pipelineSettings?.defaultTone || ""}
             onChange={e => setToneOverride(e.target.value)}
@@ -852,20 +875,20 @@ function Step2Brief({
           />
         </div>
         <div>
-          <label className="block text-[11px] text-stone-600 mb-1">Lengde</label>
+          <label className="block text-[11px] text-stone-600 mb-1">{t("workflow.wizard.step2.length", "Lengde")}</label>
           <select
             value={lengthOverride || pipelineSettings?.defaultLength || "medium"}
             onChange={e => setLengthOverride(e.target.value)}
             className="w-full px-2 py-1.5 text-sm border border-stone-300 bg-white"
             data-testid="select-wizard-length"
           >
-            <option value="short">Kort (~600 ord)</option>
-            <option value="medium">Medium (~1200 ord)</option>
-            <option value="long">Lang (~2000 ord)</option>
+            <option value="short">{t("workflow.wizard.step2.lengthShort", "Kort (~600 ord)")}</option>
+            <option value="medium">{t("workflow.wizard.step2.lengthMedium", "Medium (~1200 ord)")}</option>
+            <option value="long">{t("workflow.wizard.step2.lengthLong", "Lang (~2000 ord)")}</option>
           </select>
         </div>
         <div className="md:col-span-2">
-          <label className="block text-[11px] text-stone-600 mb-1">Målgruppe</label>
+          <label className="block text-[11px] text-stone-600 mb-1">{t("workflow.wizard.step2.audience", "Målgruppe")}</label>
           <textarea
             value={audienceOverride || pipelineSettings?.defaultAudience || ""}
             onChange={e => setAudienceOverride(e.target.value)}
@@ -877,9 +900,9 @@ function Step2Brief({
       </div>
 
       <div className="border border-stone-200 bg-stone-50 p-3">
-        <div className="text-[11px] uppercase tracking-wide text-stone-500 mb-2">Disse reglene følges ({activeRules.length})</div>
+        <div className="text-[11px] uppercase tracking-wide text-stone-500 mb-2">{t("workflow.wizard.step2.rulesLabel", "Disse reglene følges ({{count}})", { count: activeRules.length })}</div>
         {activeRules.length === 0 ? (
-          <div className="text-xs text-stone-400 italic">Ingen aktive AI-regler.</div>
+          <div className="text-xs text-stone-400 italic">{t("workflow.wizard.step2.noRules", "Ingen aktive AI-regler.")}</div>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {activeRules.slice(0, 12).map(r => (
@@ -893,7 +916,7 @@ function Step2Brief({
               </span>
             ))}
             {activeRules.length > 12 && (
-              <span className="px-2 py-0.5 text-[11px] text-stone-500">+{activeRules.length - 12} flere</span>
+              <span className="px-2 py-0.5 text-[11px] text-stone-500">{t("workflow.wizard.step2.moreRules", "+{{count}} flere", { count: activeRules.length - 12 })}</span>
             )}
           </div>
         )}
@@ -918,18 +941,18 @@ function Step2Brief({
             aria-expanded={showNeighbors}
           >
             <div className="text-xs font-medium text-stone-900">
-              Tekstnovelty:{" "}
+              {t("workflow.wizard.step2.novelty.label", "Tekstnovelty:")}{" "}
               {noveltyReport.status === "green"
-                ? "Unik vinkel"
+                ? t("workflow.wizard.step2.novelty.green", "Unik vinkel")
                 : noveltyReport.status === "yellow"
-                ? "Noe overlapp med tidligere artikler"
-                : "Høy likhet — vurder ny vinkel"}
+                ? t("workflow.wizard.step2.novelty.yellow", "Noe overlapp med tidligere artikler")
+                : t("workflow.wizard.step2.novelty.red", "Høy likhet — vurder ny vinkel")}
               <span className="ml-2 text-[11px] text-stone-500 font-normal">
-                {showNeighbors ? "(skjul detaljer)" : "(vis lignende artikler)"}
+                {showNeighbors ? t("workflow.wizard.step2.novelty.hide", "(skjul detaljer)") : t("workflow.wizard.step2.novelty.show", "(vis lignende artikler)")}
               </span>
             </div>
             <div className="text-xs tabular-nums text-stone-600">
-              {(noveltyReport.score * 100).toFixed(0)}% likhet
+              {t("workflow.wizard.step2.novelty.similarity", "{{pct}}% likhet", { pct: (noveltyReport.score * 100).toFixed(0) })}
             </div>
           </button>
           {showNeighbors && (
@@ -961,7 +984,7 @@ function Step2Brief({
                   ))}
                 </ul>
               ) : (
-                <div className="text-[11px] text-stone-500">Ingen nære naboer funnet.</div>
+                <div className="text-[11px] text-stone-500">{t("workflow.wizard.step2.novelty.noNeighbors", "Ingen nære naboer funnet.")}</div>
               )}
             </div>
           )}
@@ -976,10 +999,10 @@ function Step2Brief({
         >
           <div className="flex items-center justify-between">
             <div className="text-xs font-medium text-stone-900">
-              Novelty for serien
+              {t("workflow.wizard.step2.aggregate.title", "Novelty for serien")}
             </div>
             <div className="text-xs tabular-nums text-stone-700">
-              {aggregateNovelty.green} av {aggregateNovelty.total} unike vinkler
+              {t("workflow.wizard.step2.aggregate.unique", "{{green}} av {{total}} unike vinkler", { green: aggregateNovelty.green, total: aggregateNovelty.total })}
             </div>
           </div>
           <div className="flex h-1.5 mt-2 overflow-hidden bg-stone-100">
@@ -994,9 +1017,9 @@ function Step2Brief({
             )}
           </div>
           <div className="text-[11px] text-stone-500 mt-1.5">
-            {aggregateNovelty.green} grønn · {aggregateNovelty.yellow} gul · {aggregateNovelty.red} rød
+            {t("workflow.wizard.step2.aggregate.breakdown", "{{green}} grønn · {{yellow}} gul · {{red}} rød", { green: aggregateNovelty.green, yellow: aggregateNovelty.yellow, red: aggregateNovelty.red })}
             {aggregateNovelty.total > aggregateNovelty.green + aggregateNovelty.yellow + aggregateNovelty.red && (
-              <> · {aggregateNovelty.total - aggregateNovelty.green - aggregateNovelty.yellow - aggregateNovelty.red} mangler rapport</>
+              <> · {t("workflow.wizard.step2.aggregate.missing", "{{count}} mangler rapport", { count: aggregateNovelty.total - aggregateNovelty.green - aggregateNovelty.yellow - aggregateNovelty.red })}</>
             )}
           </div>
         </div>
@@ -1004,12 +1027,12 @@ function Step2Brief({
 
       <div className="flex items-center justify-between border border-stone-200 p-3 bg-white">
         <div>
-          <div className="text-xs font-medium text-stone-700">Estimert kostnad</div>
-          <div className="text-lg font-semibold text-stone-900" data-testid="text-wizard-cost">~{costEstimate} kr</div>
+          <div className="text-xs font-medium text-stone-700">{t("workflow.wizard.step2.cost.label", "Estimert kostnad")}</div>
+          <div className="text-lg font-semibold text-stone-900" data-testid="text-wizard-cost">{t("workflow.wizard.step2.cost.value", "~{{amount}} kr", { amount: costEstimate })}</div>
           <div className="text-[11px] text-stone-500">
-            {mode === "weekly" && `${pipelineSettings?.articlesPerWeek ?? 3} artikler × ~12 kr`}
-            {mode === "single" && (planItemId || keyword ? "Én artikkel" : "Velg planpunkt eller keyword")}
-            {mode === "campaign" && "Ca. 5 artikler i serie"}
+            {mode === "weekly" && t("workflow.wizard.step2.cost.weekly", "{{count}} artikler × ~12 kr", { count: pipelineSettings?.articlesPerWeek ?? 3 })}
+            {mode === "single" && (planItemId || keyword ? t("workflow.wizard.step2.cost.singleArticle", "Én artikkel") : t("workflow.wizard.step2.cost.singleNeed", "Velg planpunkt eller keyword"))}
+            {mode === "campaign" && t("workflow.wizard.step2.cost.campaign", "Ca. 5 artikler i serie")}
           </div>
         </div>
         {mode === "single" && planItemId && (
@@ -1018,7 +1041,7 @@ function Step2Brief({
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-stone-700 border border-stone-300 hover:bg-stone-50"
             data-testid="button-open-blueprint"
           >
-            Tilpass detaljert <ExternalLink size={12} />
+            {t("workflow.wizard.step2.openBlueprint", "Tilpass detaljert")} <ExternalLink size={12} />
           </button>
         )}
       </div>
@@ -1036,10 +1059,11 @@ function Step3Suggestions({ data, isLoading, accepted, setAccepted }: {
   accepted: Record<number, boolean>;
   setAccepted: React.Dispatch<React.SetStateAction<Record<number, boolean>>>;
 }) {
+  const { t } = useTranslation();
   if (isLoading) {
     return (
       <div className="flex items-center gap-2 text-sm text-stone-500" data-testid="step-3-loading">
-        <RefreshCw size={14} className="animate-spin" /> Henter forslag fra forrige kjøring...
+        <RefreshCw size={14} className="animate-spin" /> {t("workflow.wizard.step3.loading", "Henter forslag fra forrige kjøring...")}
       </div>
     );
   }
@@ -1047,12 +1071,12 @@ function Step3Suggestions({ data, isLoading, accepted, setAccepted }: {
   return (
     <div className="space-y-4" data-testid="step-3-suggestions">
       <div>
-        <h3 className="text-sm font-semibold text-stone-900 mb-1">Forslag fra forrige kjøring</h3>
-        <p className="text-xs text-stone-500">Forslag merket på forhånd er det vi anbefaler basert på siste kjøringer. Du kan velge bort.</p>
+        <h3 className="text-sm font-semibold text-stone-900 mb-1">{t("workflow.wizard.step3.title", "Forslag fra forrige kjøring")}</h3>
+        <p className="text-xs text-stone-500">{t("workflow.wizard.step3.description", "Forslag merket på forhånd er det vi anbefaler basert på siste kjøringer. Du kan velge bort.")}</p>
       </div>
       {list.length === 0 ? (
         <div className="border border-stone-200 bg-stone-50 p-4 text-center text-sm text-stone-500" data-testid="text-no-suggestions">
-          Ingen forslag denne gangen — pipelinen ser bra ut.
+          {t("workflow.wizard.step3.empty", "Ingen forslag denne gangen — pipelinen ser bra ut.")}
         </div>
       ) : (
         <div className="space-y-2">
@@ -1112,40 +1136,54 @@ function Step4Confirm({
   toneOverride, lengthOverride, audienceOverride, pipelineSettings,
   activeRules, acceptedSuggestions, costEstimate, scheduledFor, setScheduledFor,
 }: Step4Props) {
-  const monthNames = ["Januar","Februar","Mars","April","Mai","Juni","Juli","August","September","Oktober","November","Desember"];
+  const { t } = useTranslation();
+  const monthNames = [
+    t("workflow.wizard.step1.monthNames.1", "Januar"),
+    t("workflow.wizard.step1.monthNames.2", "Februar"),
+    t("workflow.wizard.step1.monthNames.3", "Mars"),
+    t("workflow.wizard.step1.monthNames.4", "April"),
+    t("workflow.wizard.step1.monthNames.5", "Mai"),
+    t("workflow.wizard.step1.monthNames.6", "Juni"),
+    t("workflow.wizard.step1.monthNames.7", "Juli"),
+    t("workflow.wizard.step1.monthNames.8", "August"),
+    t("workflow.wizard.step1.monthNames.9", "September"),
+    t("workflow.wizard.step1.monthNames.10", "Oktober"),
+    t("workflow.wizard.step1.monthNames.11", "November"),
+    t("workflow.wizard.step1.monthNames.12", "Desember"),
+  ];
   const planItem = planItems.find(p => p.id === planItemId);
   const cluster = clusters.find(c => c.id === clusterId);
   return (
     <div className="space-y-4" data-testid="step-4-confirm">
       <div>
-        <h3 className="text-sm font-semibold text-stone-900 mb-1">Sammendrag</h3>
-        <p className="text-xs text-stone-500">Sjekk at alt stemmer før du starter.</p>
+        <h3 className="text-sm font-semibold text-stone-900 mb-1">{t("workflow.wizard.step4.title", "Sammendrag")}</h3>
+        <p className="text-xs text-stone-500">{t("workflow.wizard.step4.description", "Sjekk at alt stemmer før du starter.")}</p>
       </div>
 
       <div className="border border-stone-200 divide-y divide-stone-200">
-        <SummaryRow label="Modus" value={
-          mode === "weekly" ? "Ukentlig batch" :
-          mode === "campaign" ? "Kampanje-serie" : "Én artikkel"
+        <SummaryRow label={t("workflow.wizard.step4.fields.mode", "Modus")} value={
+          mode === "weekly" ? t("workflow.wizard.step4.modeWeekly", "Ukentlig batch") :
+          mode === "campaign" ? t("workflow.wizard.step4.modeCampaign", "Kampanje-serie") : t("workflow.wizard.step4.modeSingle", "Én artikkel")
         } />
         {mode === "weekly" && (
-          <SummaryRow label="Periode" value={`${monthNames[month - 1]} ${year}`} />
+          <SummaryRow label={t("workflow.wizard.step4.fields.period", "Periode")} value={`${monthNames[month - 1]} ${year}`} />
         )}
         {mode === "single" && (
-          <SummaryRow label="Keyword" value={planItem?.searchPhrase || keyword || "—"} />
+          <SummaryRow label={t("workflow.wizard.step4.fields.keyword", "Keyword")} value={planItem?.searchPhrase || keyword || "—"} />
         )}
         {mode === "campaign" && (
-          <SummaryRow label="Cluster" value={cluster ? `${cluster.name} (${cluster.primaryKeyword})` : "—"} />
+          <SummaryRow label={t("workflow.wizard.step4.fields.cluster", "Cluster")} value={cluster ? `${cluster.name} (${cluster.primaryKeyword})` : "—"} />
         )}
-        <SummaryRow label="Tone" value={toneOverride || pipelineSettings?.defaultTone || "—"} />
-        <SummaryRow label="Lengde" value={lengthOverride || pipelineSettings?.defaultLength || "—"} />
-        <SummaryRow label="Aktive regler" value={`${activeRules.length}`} />
-        <SummaryRow label="Aksepterte forslag" value={`${acceptedSuggestions.length}`} />
-        <SummaryRow label="Estimert kostnad" value={`~${costEstimate} kr`} highlight />
+        <SummaryRow label={t("workflow.wizard.step4.fields.tone", "Tone")} value={toneOverride || pipelineSettings?.defaultTone || "—"} />
+        <SummaryRow label={t("workflow.wizard.step4.fields.length", "Lengde")} value={lengthOverride || pipelineSettings?.defaultLength || "—"} />
+        <SummaryRow label={t("workflow.wizard.step4.fields.activeRules", "Aktive regler")} value={`${activeRules.length}`} />
+        <SummaryRow label={t("workflow.wizard.step4.fields.acceptedSuggestions", "Aksepterte forslag")} value={`${acceptedSuggestions.length}`} />
+        <SummaryRow label={t("workflow.wizard.step4.fields.cost", "Estimert kostnad")} value={t("workflow.wizard.step2.cost.value", "~{{amount}} kr", { amount: costEstimate })} highlight />
       </div>
 
       {acceptedSuggestions.length > 0 && (
         <div className="border border-stone-200 p-3 bg-stone-50">
-          <div className="text-[11px] uppercase tracking-wide text-stone-500 mb-2">Aksepterte forslag</div>
+          <div className="text-[11px] uppercase tracking-wide text-stone-500 mb-2">{t("workflow.wizard.step4.acceptedTitle", "Aksepterte forslag")}</div>
           <ul className="space-y-1">
             {acceptedSuggestions.map((s, i) => (
               <li key={i} className="text-xs text-stone-700 flex items-start gap-1.5">
@@ -1158,7 +1196,7 @@ function Step4Confirm({
       )}
 
       <div className="border border-stone-200 p-3 bg-white">
-        <div className="text-[11px] text-stone-500 mb-1">Planlegg til (valgfritt)</div>
+        <div className="text-[11px] text-stone-500 mb-1">{t("workflow.wizard.step4.scheduleLabel", "Planlegg til (valgfritt)")}</div>
         <input
           type="datetime-local"
           value={scheduledFor}
@@ -1166,7 +1204,7 @@ function Step4Confirm({
           className="px-2 py-1.5 text-sm border border-stone-300"
           data-testid="input-wizard-scheduled-for"
         />
-        <div className="text-[11px] text-stone-500 mt-1">La feltet stå tomt for å starte umiddelbart.</div>
+        <div className="text-[11px] text-stone-500 mt-1">{t("workflow.wizard.step4.scheduleHint", "La feltet stå tomt for å starte umiddelbart.")}</div>
       </div>
     </div>
   );

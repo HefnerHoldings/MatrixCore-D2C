@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
@@ -30,6 +31,7 @@ function formatSlaMinutes(min: number): string {
 }
 
 function SlaPill({ sla }: { sla: NonNullable<InboxSlaItem["sla"]> }) {
+  const { t } = useTranslation();
   // Vi viser den SLAen som er nærmest brudd / mest kritisk. Løsnings-SLA
   // brutt = rød. Første-svar brutt = oransje. Mindre enn 25 % igjen = gul.
   let tone: "crit" | "warn" | "info" | "neutral" = "neutral";
@@ -37,11 +39,11 @@ function SlaPill({ sla }: { sla: NonNullable<InboxSlaItem["sla"]> }) {
   let testIdSuffix = "ok";
   if (sla.resolutionBreached) {
     tone = "crit";
-    label = `Løsning-brudd ${formatSlaMinutes(-sla.resolutionRemainingMinutes)}`;
+    label = t("customers.serviceInbox.slaResolutionBreach", { time: formatSlaMinutes(-sla.resolutionRemainingMinutes) });
     testIdSuffix = "resolution-breach";
   } else if (sla.firstResponseBreached) {
     tone = "crit";
-    label = `Første-svar brutt ${formatSlaMinutes(-sla.firstResponseRemainingMinutes)}`;
+    label = t("customers.serviceInbox.slaFirstResponseBreach", { time: formatSlaMinutes(-sla.firstResponseRemainingMinutes) });
     testIdSuffix = "first-breach";
   } else {
     const remaining = Math.min(sla.firstResponseRemainingMinutes, sla.resolutionRemainingMinutes);
@@ -49,7 +51,7 @@ function SlaPill({ sla }: { sla: NonNullable<InboxSlaItem["sla"]> }) {
     const ratio = remaining / total;
     if (ratio < 0.25) tone = "warn";
     else tone = "info";
-    label = `SLA ${formatSlaMinutes(remaining)} igjen`;
+    label = t("customers.serviceInbox.slaRemaining", { time: formatSlaMinutes(remaining) });
     testIdSuffix = "ok";
   }
   return (
@@ -142,14 +144,19 @@ function logToSak(log: CommunicationLogRow): SakRecord {
   };
 }
 
-const STATUS_FILTERS: { label: string; value: string | undefined }[] = [
-  { label: "Alle", value: undefined },
-  { label: "Sendt", value: "sent" },
-  { label: "Feilet", value: "failed" },
-  { label: "Levert", value: "delivered" },
+const STATUS_FILTER_VALUES: { key: string; value: string | undefined }[] = [
+  { key: "statusAll", value: undefined },
+  { key: "statusSent", value: "sent" },
+  { key: "statusFailed", value: "failed" },
+  { key: "statusDelivered", value: "delivered" },
 ];
 
 export default function KundeserviceInnboks() {
+  const { t } = useTranslation();
+  const priorityLabel = (p: Priority): string =>
+    p === "Høy" ? t("customers.serviceInbox.priorityHigh") :
+    p === "Middels" ? t("customers.serviceInbox.priorityMedium") :
+    t("customers.serviceInbox.priorityLow");
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [channelFilter, setChannelFilter] = useState<string | undefined>(undefined);
 
@@ -201,58 +208,58 @@ export default function KundeserviceInnboks() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Kundeservice-innboks"]}
-      pageTitle="Kundeservice-innboks"
-      pageSubtitle="Henvendelser fra alle kanaler — chat, e-post, sosiale, telefon"
+      pageCrumbs={[t("customers.serviceInbox.crumbHub"), t("customers.serviceInbox.crumbInbox")]}
+      pageTitle={t("customers.serviceInbox.pageTitle")}
+      pageSubtitle={t("customers.serviceInbox.pageSubtitle")}
       nav={nav}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter">↗ Eksporter</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-sak">+ Ny manuell sak</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter">{t("customers.serviceInbox.btnExport")}</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-sak">{t("customers.serviceInbox.btnNewCase")}</button>
         </>
       }
     >
       <StateNote tone="warn" testId="state-disclaimer-innboks">
-        Backend har ikke en chat-/sak-modul ennå — siden viser utgående kommunikasjon fra communication-log som proxy for kundekontakt.
+        {t("customers.serviceInbox.disclaimer")}
       </StateNote>
 
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Kommunikasjons-logg</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("customers.serviceInbox.logTitle")}</div>
         <div className="text-sm text-slate-500 mt-0.5">
-          {stats ? `${stats.totalSent} sendt totalt · ${stats.totalFailed} feilet (${stats.failureRate.toFixed(1)} %) · ${stats.last24h} siste 24t.` : "Henter statistikk…"}
+          {stats ? t("customers.serviceInbox.statsLine", { sent: stats.totalSent, failed: stats.totalFailed, rate: stats.failureRate.toFixed(1), last24: stats.last24h }) : t("customers.serviceInbox.statsLoading")}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SENDT TOTALT"   value={stats ? String(stats.totalSent) : "—"} sub="alle kanaler"      delta={stats ? `${stats.last7d} siste 7d` : "—"} deltaTone="up"   icon="✉" />
-        <KpiCard accent={accent} label="FEILET"         value={stats ? String(stats.totalFailed) : "—"} sub={stats ? `${stats.failureRate.toFixed(1)} % rate` : "—"} delta={failedLogs.length > 0 ? "krever sjekk" : "OK"} deltaTone={stats && stats.failureRate > 5 ? "down" : "up"} icon="!" />
-        <KpiCard accent={accent} label="SISTE 24t"      value={stats ? String(stats.last24h) : "—"} sub="aktiv volum"        delta={stats && stats.last24h > 0 ? "siste døgn" : "ingen"} deltaTone="neutral" icon="◔" />
-        <KpiCard accent={accent} label="SISTE 7d"       value={stats ? String(stats.last7d) : "—"} sub="snitt per dag"      delta={stats ? `${Math.round(stats.last7d / 7)}/d` : "—"} deltaTone="up" icon="✓" />
+        <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.sentTotal")}   value={stats ? String(stats.totalSent) : "—"} sub={t("customers.serviceInbox.kpi.sentSub")}      delta={stats ? t("customers.serviceInbox.kpi.sentDelta", { count: stats.last7d }) : "—"} deltaTone="up"   icon="✉" />
+        <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.failed")}         value={stats ? String(stats.totalFailed) : "—"} sub={stats ? t("customers.serviceInbox.kpi.failedSub", { rate: stats.failureRate.toFixed(1) }) : "—"} delta={failedLogs.length > 0 ? t("customers.serviceInbox.kpi.failedDeltaCheck") : t("customers.serviceInbox.kpi.failedDeltaOk")} deltaTone={stats && stats.failureRate > 5 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.last24")}      value={stats ? String(stats.last24h) : "—"} sub={t("customers.serviceInbox.kpi.last24Sub")}        delta={stats && stats.last24h > 0 ? t("customers.serviceInbox.kpi.last24DeltaActive") : t("customers.serviceInbox.kpi.last24DeltaNone")} deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.last7d")}       value={stats ? String(stats.last7d) : "—"} sub={t("customers.serviceInbox.kpi.last7dSub")}      delta={stats ? t("customers.serviceInbox.kpi.last7dDelta", { count: Math.round(stats.last7d / 7) }) : "—"} deltaTone="up" icon="✓" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: stats && stats.failureRate > 5 ? "kritisk" : "advarsel", label: "LEVERANSE",
-            text: stats ? `${stats.totalFailed} feilede meldinger · ${stats.failureRate.toFixed(1)} % feilrate` : "Henter…",
-            sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Sjekk Resend/Twilio-feilmeldinger og oppdater bounce-håndtering.",
+          { tone: stats && stats.failureRate > 5 ? "kritisk" : "advarsel", label: t("customers.serviceInbox.ai.deliveryLabel"),
+            text: stats ? t("customers.serviceInbox.ai.deliveryText", { failed: stats.totalFailed, rate: stats.failureRate.toFixed(1) }) : t("customers.serviceInbox.ai.deliveryFetching"),
+            sub: statsQ.isError ? t("customers.serviceInbox.ai.deliveryError", { message: (statsQ.error as Error).message }) : t("customers.serviceInbox.ai.deliverySub"),
             onClick: goto("rapport"), testId: "ai-innboks-0" },
-          { tone: "mulighet", label: "VOLUM",
-            text: stats ? `${stats.last7d} meldinger sendt siste uke` : "Henter…",
-            sub: "Sett opp svarmaler i Klaviyo for å effektivisere.",
+          { tone: "mulighet", label: t("customers.serviceInbox.ai.volumeLabel"),
+            text: stats ? t("customers.serviceInbox.ai.volumeText", { count: stats.last7d }) : t("customers.serviceInbox.ai.volumeFetching"),
+            sub: t("customers.serviceInbox.ai.volumeSub"),
             onClick: goto("rapport"), testId: "ai-innboks-1" },
-          { tone: failedLogs.length > 0 ? "advarsel" : "advarsel", label: "SAKER I VINDU",
-            text: `${logs.length} nyeste meldinger lastet inn`,
-            sub: "Filtrer på kanal eller status for å zoome inn.",
+          { tone: failedLogs.length > 0 ? "advarsel" : "advarsel", label: t("customers.serviceInbox.ai.casesLabel"),
+            text: t("customers.serviceInbox.ai.casesText", { count: logs.length }),
+            sub: t("customers.serviceInbox.ai.casesSub"),
             onClick: goto("kunder"), testId: "ai-innboks-2" },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Filter" subtitle="Begrens listen" className="col-span-3">
+        <Card title={t("customers.serviceInbox.filterTitle")} subtitle={t("customers.serviceInbox.filterSubtitle")} className="col-span-3">
           <div className="space-y-5 text-sm">
             <div>
-              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Kanal (fra log-data)</div>
+              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">{t("customers.serviceInbox.channelLabel")}</div>
               <ul className="space-y-1">
                 <li>
                   <button
@@ -260,7 +267,7 @@ export default function KundeserviceInnboks() {
                     className={`w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12px] ${!channelFilter ? `${accent.soft} ${accent.text}` : "text-slate-600 hover:bg-slate-50"}`}
                     data-testid="filter-kanal-alle"
                   >
-                    <span>Alle</span>
+                    <span>{t("customers.serviceInbox.channelAll")}</span>
                     <span className="tabular-nums text-slate-400">{logs.length}</span>
                   </button>
                 </li>
@@ -279,16 +286,16 @@ export default function KundeserviceInnboks() {
               </ul>
             </div>
             <div>
-              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Status</div>
+              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">{t("customers.serviceInbox.statusLabel")}</div>
               <div className="flex flex-wrap gap-1.5">
-                {STATUS_FILTERS.map((s) => (
+                {STATUS_FILTER_VALUES.map((s) => (
                   <button
-                    key={s.label}
+                    key={s.key}
                     onClick={() => setStatusFilter(s.value)}
                     className={`text-[11px] px-2 py-1 rounded-full border ${statusFilter === s.value ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                    data-testid={`filter-status-${s.label}`}
+                    data-testid={`filter-status-${s.key}`}
                   >
-                    {s.label}
+                    {t(`customers.serviceInbox.${s.key}`)}
                   </button>
                 ))}
               </div>
@@ -296,10 +303,10 @@ export default function KundeserviceInnboks() {
           </div>
         </Card>
 
-        <Card title="Logg-liste" subtitle={`${logs.length} meldinger — sortert nyeste først`} className="col-span-9">
-          {logsQ.isLoading && <StateNote testId="state-logs-loading">Henter kommunikasjons-logg…</StateNote>}
-          {logsQ.isError && <StateNote testId="state-logs-error" tone="warn">Feil: {(logsQ.error as Error).message}</StateNote>}
-          {logsQ.isSuccess && logs.length === 0 && <StateNote testId="state-logs-empty">Ingen meldinger matcher filteret.</StateNote>}
+        <Card title={t("customers.serviceInbox.logListTitle")} subtitle={t("customers.serviceInbox.logListSubtitle", { count: logs.length })} className="col-span-9">
+          {logsQ.isLoading && <StateNote testId="state-logs-loading">{t("customers.serviceInbox.logsLoading")}</StateNote>}
+          {logsQ.isError && <StateNote testId="state-logs-error" tone="warn">{t("customers.serviceInbox.logsErrorPrefix")} {(logsQ.error as Error).message}</StateNote>}
+          {logsQ.isSuccess && logs.length === 0 && <StateNote testId="state-logs-empty">{t("customers.serviceInbox.logsEmpty")}</StateNote>}
           {logs.length > 0 && (
             <ul className="divide-y divide-slate-100 -mx-1">
               {logs.slice(0, 30).map((log) => {
@@ -313,7 +320,7 @@ export default function KundeserviceInnboks() {
                       onClick={activate}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
                       className="w-full text-left px-3 py-3 rounded-md flex items-start gap-3 hover:bg-slate-50 focus:outline-none focus:bg-slate-100"
-                      aria-label={`Åpne melding til ${sak.navn}`}
+                      aria-label={t("customers.serviceInbox.openMessageAria", { name: sak.navn })}
                       data-testid={`sak-${log.id}`}
                     >
                       <div className={`w-8 h-8 rounded-full ${accent.bg} text-white text-[11px] grid place-items-center font-semibold shrink-0`}>{sak.initialer}</div>
@@ -327,7 +334,7 @@ export default function KundeserviceInnboks() {
                         <div className="text-[11px] text-slate-500 mt-0.5 truncate">{sak.preview}</div>
                         {log.errorMessage && <div className="text-[11px] text-rose-600 mt-0.5 truncate">! {log.errorMessage}</div>}
                         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                          <StatusPill tone={prioTone[sak.prioritet]}>{sak.prioritet}</StatusPill>
+                          <StatusPill tone={prioTone[sak.prioritet]}>{priorityLabel(sak.prioritet)}</StatusPill>
                           {(() => {
                             const slaItem = slaByLogId.get(log.id);
                             if (slaItem?.sla) return <SlaPill sla={slaItem.sla} />;
@@ -345,11 +352,11 @@ export default function KundeserviceInnboks() {
         </Card>
       </div>
 
-      <Card title="Backend-status" subtitle="Modul-tilgjengelighet" className="col-span-12">
+      <Card title={t("customers.serviceInbox.backendStatusTitle")} subtitle={t("customers.serviceInbox.backendStatusSubtitle")} className="col-span-12">
         <ul className="grid grid-cols-3 gap-4 text-[12px] text-slate-600">
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>Communication-log</span><span className="text-emerald-600 font-semibold">OK</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>Sak-modul (chat)</span><span className="text-rose-600 font-semibold">Mangler</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>AI-svar-utkast</span><span className="text-rose-600 font-semibold">Mangler</span></li>
+          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>{t("customers.serviceInbox.backendCommLog")}</span><span className="text-emerald-600 font-semibold">{t("customers.serviceInbox.statusOk")}</span></li>
+          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>{t("customers.serviceInbox.backendCaseModule")}</span><span className="text-rose-600 font-semibold">{t("customers.serviceInbox.statusMissing")}</span></li>
+          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>{t("customers.serviceInbox.backendAiDraft")}</span><span className="text-rose-600 font-semibold">{t("customers.serviceInbox.statusMissing")}</span></li>
         </ul>
       </Card>
     </NerveShell>

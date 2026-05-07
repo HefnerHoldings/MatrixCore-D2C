@@ -119,6 +119,75 @@ const setPreferredLocaleSchema = z.object({
   preferredLocale: z.enum(["nb", "en"]),
 });
 
+// ---------------------------------------------------------------------------
+// Task #1672 — PATCH /api/admin/me/display-preferences
+//
+// Lagrer brukerens foretrukne tidssone og datoformat på admin-profilen,
+// slik at tidsstempler i admin-UIet vises lokalt for brukeren uavhengig
+// av hvilken enhet de logger inn fra. Begge feltene er valgfrie og kan
+// settes uavhengig (eller settes til null for å fjerne valget).
+// ---------------------------------------------------------------------------
+const ALLOWED_DATE_FORMATS = ["dd.MM.yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "dd/MM/yyyy"] as const;
+
+function isValidIanaTimezone(tz: string): boolean {
+  // Validerer mot Intl runtime — fanger ukjente IANA-navn uten å vedlikeholde
+  // en hardkodet allow-list. Tom streng eller åpenbart ugyldig kaster.
+  if (!tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const setDisplayPreferencesSchema = z
+  .object({
+    preferredTimezone: z
+      .string()
+      .max(64)
+      .nullable()
+      .optional()
+      .refine((v) => v == null || v === "" || isValidIanaTimezone(v), {
+        message: "Ugyldig tidssone",
+      }),
+    preferredDateFormat: z
+      .enum(ALLOWED_DATE_FORMATS)
+      .nullable()
+      .optional(),
+  })
+  .refine(
+    (v) => v.preferredTimezone !== undefined || v.preferredDateFormat !== undefined,
+    { message: "Minst ett felt må oppgis" },
+  );
+
+async function setDisplayPreferences(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const parsed = setDisplayPreferencesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const patch: { preferredTimezone?: string | null; preferredDateFormat?: string | null } = {};
+    if (parsed.data.preferredTimezone !== undefined) {
+      patch.preferredTimezone = parsed.data.preferredTimezone === "" ? null : parsed.data.preferredTimezone;
+    }
+    if (parsed.data.preferredDateFormat !== undefined) {
+      patch.preferredDateFormat = parsed.data.preferredDateFormat;
+    }
+    await db.update(users).set(patch).where(eq(users.id, req.session.userId));
+    logAudit(req, "update", "user_display_preferences", req.session.userId, patch);
+    res.json({
+      ok: true,
+      preferredTimezone: patch.preferredTimezone ?? null,
+      preferredDateFormat: patch.preferredDateFormat ?? null,
+    });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke lagre visnings-preferanser", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke lagre preferanser" });
+  }
+}
+
 async function setPreferredLocale(req: Request, res: Response) {
   try {
     if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
@@ -448,6 +517,8 @@ export function registerAdminMeRoutes(app: Express) {
   app.post("/api/admin/me/active-front", requireAdmin, setActiveFront);
   // Task #1668 — Lagre/oppdater UI-språk-preferanse for innlogget admin.
   app.patch("/api/admin/me/preferred-locale", requireAdmin, setPreferredLocale);
+  // Task #1672 — Lagre/oppdater tidssone og datoformat for innlogget admin.
+  app.patch("/api/admin/me/display-preferences", requireAdmin, setDisplayPreferences);
   app.get("/api/admin/network/fronts", requireSuperAdmin, networkFrontsOverview);
   app.get("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, listFrontUsersForFront);
   app.post("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, grantAccess);

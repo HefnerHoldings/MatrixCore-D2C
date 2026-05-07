@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ChevronLeft, Check, Download, Loader2, Plus, Film,
 } from "lucide-react";
@@ -14,6 +15,7 @@ const PREVIEW_PLATFORMS: { value: PreviewPlatform; label: string }[] = [
 ];
 
 function CopyTextButton({ text, label }: { text: string; label: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -22,7 +24,7 @@ function CopyTextButton({ text, label }: { text: string; label: string }) {
       data-testid={`button-copy-${label}`}
     >
       {copied ? <Check size={12} className="text-[#D4AF37]" /> : <Download size={12} />}
-      {copied ? "Kopiert!" : `Kopier for ${label}`}
+      {copied ? t("adCreative.preview.copied", "Kopiert!") : t("adCreative.preview.copyFor", "Kopier for {{label}}", { label })}
     </button>
   );
 }
@@ -123,15 +125,16 @@ export function Step4Preview({
   onSave: () => void; saveStatus: "idle" | "saving" | "saved" | "error"; onBack: () => void;
   mediaMode: MediaMode; generatedVideo: GeneratedVideo | null;
 }) {
+  const { t } = useTranslation();
   const showVideo = mediaMode === "video" && generatedVideo;
 
   const buildCopyText = (platformLabel: string) => {
     const parts: string[] = [];
     parts.push(`--- ${platformLabel} ---`);
-    if (previewData.primaryText) parts.push(`\nTekst:\n${previewData.primaryText}`);
-    if (previewData.headline) parts.push(`\nOverskrift:\n${previewData.headline}`);
-    if (previewData.description) parts.push(`\nBeskrivelse:\n${previewData.description}`);
-    if (previewData.callToAction) parts.push(`\nCTA: ${previewData.callToAction}`);
+    if (previewData.primaryText) parts.push(`\n${t("adCreative.preview.copyText.text", "Tekst")}:\n${previewData.primaryText}`);
+    if (previewData.headline) parts.push(`\n${t("adCreative.preview.copyText.headline", "Overskrift")}:\n${previewData.headline}`);
+    if (previewData.description) parts.push(`\n${t("adCreative.preview.copyText.description", "Beskrivelse")}:\n${previewData.description}`);
+    if (previewData.callToAction) parts.push(`\n${t("adCreative.preview.copyText.cta", "CTA")}: ${previewData.callToAction}`);
     return parts.join("\n");
   };
 
@@ -139,7 +142,7 @@ export function Step4Preview({
     <div data-testid="step-preview">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Velg platform-preview</label>
+          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">{t("adCreative.preview.selectPlatformPreview", "Velg platform-preview")}</label>
           <div className="flex flex-wrap gap-1.5 mb-4">
             {PREVIEW_PLATFORMS.map((p) => (
               <button
@@ -171,11 +174,11 @@ export function Step4Preview({
 
         <div>
           <div className="border border-stone-200 p-4 mb-4">
-            <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Legg til i kampanje</h3>
+            <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{t("adCreative.preview.addToCampaign", "Legg til i kampanje")}</h3>
             <div className="mb-3">
-              <label className="block text-[11px] text-stone-500 mb-1">Velg kampanje</label>
+              <label className="block text-[11px] text-stone-500 mb-1">{t("adCreative.preview.selectCampaign", "Velg kampanje")}</label>
               {campaigns.length === 0 ? (
-                <p className="text-xs text-stone-400">Ingen kampanjer opprettet</p>
+                <p className="text-xs text-stone-400">{t("adCreative.preview.noCampaigns", "Ingen kampanjer opprettet")}</p>
               ) : (
                 <select
                   value={selectedCampaignId}
@@ -183,7 +186,7 @@ export function Step4Preview({
                   className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
                   data-testid="select-campaign"
                 >
-                  <option value="">Velg kampanje…</option>
+                  <option value="">{t("adCreative.preview.selectCampaignPlaceholder", "Velg kampanje…")}</option>
                   {campaigns.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
@@ -197,18 +200,18 @@ export function Step4Preview({
               data-testid="button-save-to-campaign"
             >
               {saveStatus === "saving" ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-              {saveStatus === "saving" ? "Lagrer…" : "Legg til i kampanje"}
+              {saveStatus === "saving" ? t("adCreative.preview.saving", "Lagrer…") : t("adCreative.preview.addToCampaign", "Legg til i kampanje")}
             </button>
             {saveStatus === "saved" && (
-              <p className="text-xs text-[#D4AF37] mt-2 text-center">Lagret med UTM-tracking og sporingslenke!</p>
+              <p className="text-xs text-[#D4AF37] mt-2 text-center">{t("adCreative.preview.savedWithUtm", "Lagret med UTM-tracking og sporingslenke!")}</p>
             )}
             {saveStatus === "error" && (
-              <p className="text-xs text-stone-500 mt-2 text-center">Lagring feilet. Prøv igjen.</p>
+              <p className="text-xs text-stone-500 mt-2 text-center">{t("adCreative.preview.saveFailed", "Lagring feilet. Prøv igjen.")}</p>
             )}
           </div>
 
           <div className="border border-stone-200 p-4 mb-4">
-            <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Kopier annonsetekst</h3>
+            <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{t("adCreative.preview.copyAdText", "Kopier annonsetekst")}</h3>
             <div className="flex flex-wrap gap-2">
               <CopyTextButton text={buildCopyText("Facebook")} label="Facebook" />
               <CopyTextButton text={buildCopyText("VG")} label="VG" />
@@ -218,47 +221,47 @@ export function Step4Preview({
           </div>
 
           <div className="border border-stone-200 p-4">
-            <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Annonsesummary</h3>
+            <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">{t("adCreative.preview.adSummary", "Annonsesummary")}</h3>
             <div className="space-y-2 text-xs">
               {showVideo && (
                 <div>
-                  <span className="text-stone-500">Mediatype:</span>
+                  <span className="text-stone-500">{t("adCreative.preview.mediaType", "Mediatype")}:</span>
                   <div className="flex items-center gap-2 mt-1">
                     <Film size={12} className="text-[#D4AF37]" />
-                    <span className="text-stone-800 font-medium">Video</span>
+                    <span className="text-stone-800 font-medium">{t("adCreative.preview.video", "Video")}</span>
                     <span className="text-stone-500">({generatedVideo.format}, {generatedVideo.duration}s, {generatedVideo.template})</span>
                   </div>
                 </div>
               )}
               {previewData.headline && (
                 <div>
-                  <span className="text-stone-500">Overskrift:</span>
+                  <span className="text-stone-500">{t("adCreative.preview.headline", "Overskrift")}:</span>
                   <p className="text-stone-800 font-medium">{previewData.headline}</p>
                 </div>
               )}
               {previewData.primaryText && (
                 <div>
-                  <span className="text-stone-500">Tekst:</span>
+                  <span className="text-stone-500">{t("adCreative.preview.text", "Tekst")}:</span>
                   <p className="text-stone-800">{previewData.primaryText}</p>
                 </div>
               )}
               {previewData.imageUrl && (
                 <div>
-                  <span className="text-stone-500">Bilde:</span>
+                  <span className="text-stone-500">{t("adCreative.preview.image", "Bilde")}:</span>
                   <div className="flex items-center gap-2 mt-1">
-                    <img src={previewData.imageUrl} alt="Valgt bilde" className="w-12 h-8 object-cover border border-stone-200" />
+                    <img src={previewData.imageUrl} alt={t("adCreative.preview.altSelected", "Valgt bilde")} className="w-12 h-8 object-cover border border-stone-200" />
                     <a href={previewData.imageUrl} download className="text-[10px] text-stone-500 hover:text-stone-700 flex items-center gap-1">
-                      <Download size={10} /> Last ned
+                      <Download size={10} /> {t("adCreative.preview.download", "Last ned")}
                     </a>
                   </div>
                 </div>
               )}
               {showVideo && (
                 <div>
-                  <span className="text-stone-500">Video:</span>
+                  <span className="text-stone-500">{t("adCreative.preview.video", "Video")}:</span>
                   <div className="flex items-center gap-2 mt-1">
                     <a href={generatedVideo.videoUrl} download className="text-[10px] text-stone-500 hover:text-stone-700 flex items-center gap-1">
-                      <Download size={10} /> Last ned video
+                      <Download size={10} /> {t("adCreative.preview.downloadVideo", "Last ned video")}
                     </a>
                   </div>
                 </div>
@@ -268,7 +271,7 @@ export function Step4Preview({
 
           <div className="flex items-center justify-start mt-6">
             <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 transition-colors" data-testid="button-back-step3">
-              <ChevronLeft size={14} /> Tilbake
+              <ChevronLeft size={14} /> {t("adCreative.preview.back", "Tilbake")}
             </button>
           </div>
         </div>

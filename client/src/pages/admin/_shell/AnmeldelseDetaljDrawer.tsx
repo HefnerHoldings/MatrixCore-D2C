@@ -1,5 +1,6 @@
 import { useEscClose, StatusPill } from "./_shell";
 import { getAnmeldelseDrawerData } from "./drawerData";
+import { useTranslation } from "react-i18next";
 
 function FadedParent() {
   return (
@@ -54,6 +55,7 @@ function fullSideUrl(r: AnmeldelseRecord) {
 
 export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: AnmeldelseRecord }) {
   useEscClose(onClose);
+  const { t } = useTranslation();
   const r: AnmeldelseRecord = record ?? standardRecord;
   const ai = aiCheckTone[r.ai];
   const data = getAnmeldelseDrawerData(r);
@@ -69,7 +71,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
               </span>
               <span className="text-base font-semibold text-slate-900" data-testid="text-anmelder-navn">{r.navn}</span>
               {r.verifisert && (
-                <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">✓ VERIFISERT</span>
+                <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">{t("adminPages.anmeldelseDetalj.verified")}</span>
               )}
             </div>
             <div className="text-[12px] text-slate-500 mt-1">{r.produkt} · <span className="font-mono">{r.dato}</span></div>
@@ -82,9 +84,9 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"
               data-testid="link-apne-full-side"
             >
-              Åpne full side ↗
+              {t("adminPages.anmeldelseDetalj.openFullPage")}
             </a>
-            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">{t("common.close")}</button>
           </div>
         </div>
 
@@ -94,36 +96,36 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
               <span className={`text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-white ${ai.fg}`} data-testid="badge-ai-check">
                 AI: {r.ai}
               </span>
-              <span className="text-[10px] text-slate-500">analysert med Sonnet</span>
+              <span className="text-[10px] text-slate-500">{t("adminPages.anmeldelseDetalj.analyzedWith")}</span>
             </div>
             <p className={`text-[12px] mt-1.5 ${ai.fg}`} data-testid="text-ai-reason">{ai.reason}</p>
           </div>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Anmeldelse</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.anmeldelseDetalj.sectionReview")}</div>
             <p className="text-[13px] text-slate-700 leading-relaxed bg-slate-50 border border-slate-100 rounded-md p-3" data-testid="text-anmeldelse">{r.tekst}</p>
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kunde</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.anmeldelseDetalj.sectionCustomer")}</div>
             <div className="rounded-md border border-slate-200 p-3 grid grid-cols-3 gap-2 text-center">
               <div>
-                <div className="text-[9px] tracking-wider text-slate-500 uppercase">Status</div>
+                <div className="text-[9px] tracking-wider text-slate-500 uppercase">{t("adminPages.anmeldelseDetalj.colStatus")}</div>
                 <div className="text-sm font-semibold text-slate-800 mt-0.5" data-testid="text-kunde-status">{data.kunde.status}</div>
               </div>
               <div>
-                <div className="text-[9px] tracking-wider text-slate-500 uppercase">Ordre</div>
+                <div className="text-[9px] tracking-wider text-slate-500 uppercase">{t("adminPages.anmeldelseDetalj.colOrders")}</div>
                 <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-kunde-ordre">{data.kunde.ordre}</div>
               </div>
               <div>
-                <div className="text-[9px] tracking-wider text-slate-500 uppercase">Snitt rating</div>
+                <div className="text-[9px] tracking-wider text-slate-500 uppercase">{t("adminPages.anmeldelseDetalj.colAvgRating")}</div>
                 <div className="text-sm font-semibold text-amber-500 mt-0.5" data-testid="text-kunde-rating">{data.kunde.snittRating}</div>
               </div>
             </div>
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Siste ordre</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.anmeldelseDetalj.sectionLastOrders")}</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
               {data.ordre.map((o, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2 text-[12px]" data-testid={`row-ordre-${o.id}`}>
@@ -136,7 +138,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidligere anmeldelser</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.anmeldelseDetalj.sectionPreviousReviews")}</div>
             <ul className="space-y-1.5">
               {data.tidligere.map((a, i) => (
                 <li key={i} className="flex items-center justify-between text-[12px] px-3 py-2 border border-slate-100 rounded-md" data-testid={`row-tidligere-${i}`}>
@@ -150,8 +152,8 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
 
           <section>
             <div className="flex items-center justify-between mb-2">
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase">AI-utkast svar</div>
-              <span className="text-[10px] text-slate-400">Sonnet · varm tone</span>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("adminPages.anmeldelseDetalj.aiDraft")}</div>
+              <span className="text-[10px] text-slate-400">{t("adminPages.anmeldelseDetalj.aiTone")}</span>
             </div>
             <textarea
               rows={4}
@@ -162,18 +164,18 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
             />
             <div className="flex items-center justify-between mt-2">
               <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                <span>SLA-svar</span>
-                <StatusPill tone="ok">Innen 18 t</StatusPill>
+                <span>{t("adminPages.anmeldelseDetalj.slaResponse")}</span>
+                <StatusPill tone="ok">{t("adminPages.anmeldelseDetalj.slaWithin")}</StatusPill>
               </div>
-              <button className="text-[11px] text-slate-500 hover:text-slate-800" data-testid="btn-regenerer-svar">↻ Regenerer</button>
+              <button className="text-[11px] text-slate-500 hover:text-slate-800" data-testid="btn-regenerer-svar">{t("adminPages.anmeldelseDetalj.regenerate")}</button>
             </div>
           </section>
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-avvis-drawer">! Avvis</button>
-          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-godkjenn-drawer">✓ Godkjenn</button>
-          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-send-svar-drawer">Send svar</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-avvis-drawer">{t("adminPages.anmeldelseDetalj.reject")}</button>
+          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-godkjenn-drawer">{t("adminPages.anmeldelseDetalj.approve")}</button>
+          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-send-svar-drawer">{t("adminPages.anmeldelseDetalj.sendAnswer")}</button>
         </div>
       </div>
     </div>

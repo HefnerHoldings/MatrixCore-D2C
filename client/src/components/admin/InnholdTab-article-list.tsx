@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   ImageIcon,
   AlertTriangle,
@@ -130,6 +131,7 @@ export function ArticleListSection({
   isBulkImagePending,
   isScoreAllPending,
 }: ArticleListSectionProps) {
+  const { t } = useTranslation();
   return (
     <div data-testid="panel-artikler-subtab">
       {(summaryStats.missingImages > 0 || summaryStats.lowSeo > 0) && (
@@ -139,7 +141,7 @@ export function ArticleListSection({
               <div className="flex items-center gap-3">
                 <ImageIcon size={15} className="text-stone-500" />
                 <span className="text-sm text-stone-700" data-testid="text-missing-images-count">
-                  <span className="font-medium">{summaryStats.missingImages}</span> artikkel{summaryStats.missingImages > 1 ? "er" : ""} mangler bilde
+                  <span className="font-medium">{summaryStats.missingImages}</span> {t("content.articleList.summary.missingImages", { count: summaryStats.missingImages, defaultValue: summaryStats.missingImages > 1 ? "artikler mangler bilde" : "artikkel mangler bilde" })}
                 </span>
               </div>
               <button
@@ -151,12 +153,12 @@ export function ArticleListSection({
                 {isBulkImagePending ? (
                   <>
                     <span className="inline-block w-3 h-3 border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin rounded-full" />
-                    Genererer...
+                    {t("content.articleList.generating", "Genererer...")}
                   </>
                 ) : (
                   <>
                     <ImageIcon size={12} />
-                    Generer alle bilder
+                    {t("content.articleList.generateAllImages", "Generer alle bilder")}
                   </>
                 )}
               </button>
@@ -167,7 +169,7 @@ export function ArticleListSection({
               <div className="flex items-center gap-3">
                 <AlertTriangle size={15} className="text-stone-500" />
                 <span className="text-sm text-stone-700" data-testid="text-low-seo-count">
-                  <span className="font-medium">{summaryStats.lowSeo}</span> publiserte artikkel{summaryStats.lowSeo > 1 ? "er" : ""} mangler eller har lav SEO-score
+                  <span className="font-medium">{summaryStats.lowSeo}</span> {t("content.articleList.summary.lowSeo", { count: summaryStats.lowSeo, defaultValue: summaryStats.lowSeo > 1 ? "publiserte artikler mangler eller har lav SEO-score" : "publisert artikkel mangler eller har lav SEO-score" })}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -180,12 +182,12 @@ export function ArticleListSection({
                   {isScoreAllPending ? (
                     <>
                       <span className="inline-block w-3 h-3 border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin rounded-full" />
-                      Scorer...
+                      {t("content.articleList.scoring", "Scorer...")}
                     </>
                   ) : (
                     <>
                       <Wand2 size={12} />
-                      Score alle artikler
+                      {t("content.articleList.scoreAll", "Score alle artikler")}
                     </>
                   )}
                 </button>
@@ -199,7 +201,7 @@ export function ArticleListSection({
                   data-testid="button-show-low-seo"
                 >
                   <Filter size={12} />
-                  Vis artikler
+                  {t("content.articleList.showArticles", "Vis artikler")}
                 </button>
               </div>
             </div>
@@ -212,7 +214,7 @@ export function ArticleListSection({
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
           <input
             type="text"
-            placeholder="Søk etter artikler..."
+            placeholder={t("content.articleList.searchPlaceholder", "Søk etter artikler...")}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-4 py-2 text-sm border border-stone-200 bg-white focus:outline-none focus:border-[#D4AF37]"
@@ -227,7 +229,7 @@ export function ArticleListSection({
           data-testid="button-toggle-filters"
         >
           <Filter size={14} />
-          Filter
+          {t("content.articleList.filter", "Filter")}
           {activeFilterCount > 0 && (
             <span className="ml-0.5 w-4 h-4 flex items-center justify-center text-[10px] font-bold bg-[#D4AF37] text-white">{activeFilterCount}</span>
           )}
@@ -243,10 +245,10 @@ export function ArticleListSection({
             className="text-xs border border-stone-200 px-3 py-1.5 bg-white focus:outline-none focus:border-[#D4AF37]"
             data-testid="select-filter-status"
           >
-            <option value="alle">Alle statuser</option>
-            <option value="published">Publisert</option>
-            <option value="scheduled">Planlagt</option>
-            <option value="deleted">Slettet</option>
+            <option value="alle">{t("content.filters.allStatuses", "Alle statuser")}</option>
+            <option value="published">{t("content.filters.published", "Publisert")}</option>
+            <option value="scheduled">{t("content.filters.scheduled", "Planlagt")}</option>
+            <option value="deleted">{t("content.filters.deleted", "Slettet")}</option>
           </select>
           <select
             value={filterCategory}
@@ -254,7 +256,7 @@ export function ArticleListSection({
             className="text-xs border border-stone-200 px-3 py-1.5 bg-white focus:outline-none focus:border-[#D4AF37]"
             data-testid="select-filter-category"
           >
-            <option value="alle">Alle kategorier</option>
+            <option value="alle">{t("content.filters.allCategories", "Alle kategorier")}</option>
             {categories?.map(c => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
@@ -265,10 +267,10 @@ export function ArticleListSection({
             className="text-xs border border-stone-200 px-3 py-1.5 bg-white focus:outline-none focus:border-[#D4AF37]"
             data-testid="select-filter-seo"
           >
-            <option value="alle">Alle SEO-nivåer</option>
-            <option value="god">God SEO (70+)</option>
-            <option value="forbedring">Trenger forbedring (40-69)</option>
-            <option value="kritisk">Kritisk (&lt;40)</option>
+            <option value="alle">{t("content.filters.allSeoLevels", "Alle SEO-nivåer")}</option>
+            <option value="god">{t("content.filters.goodSeo", "God SEO (70+)")}</option>
+            <option value="forbedring">{t("content.filters.needsImprovement", "Trenger forbedring (40-69)")}</option>
+            <option value="kritisk">{t("content.filters.criticalSeo", "Kritisk (<40)")}</option>
           </select>
           <select
             value={filterImage}
@@ -276,9 +278,9 @@ export function ArticleListSection({
             className="text-xs border border-stone-200 px-3 py-1.5 bg-white focus:outline-none focus:border-[#D4AF37]"
             data-testid="select-filter-image"
           >
-            <option value="alle">Alle bilder</option>
-            <option value="har">Har bilde</option>
-            <option value="mangler">Mangler bilde</option>
+            <option value="alle">{t("content.filters.allImages", "Alle bilder")}</option>
+            <option value="har">{t("content.filters.hasImage", "Har bilde")}</option>
+            <option value="mangler">{t("content.filters.missingImage", "Mangler bilde")}</option>
           </select>
           {activeFilterCount > 0 && (
             <button
@@ -287,7 +289,7 @@ export function ArticleListSection({
               data-testid="button-clear-filters"
             >
               <X size={12} />
-              Nullstill
+              {t("content.articleList.reset", "Nullstill")}
             </button>
           )}
         </div>
@@ -296,7 +298,7 @@ export function ArticleListSection({
       {selectedArticleIds.size > 0 && (canEdit || canDelete) && (
         <div className="bg-stone-100 border border-stone-200 px-4 py-3 flex items-center gap-4 mb-4">
           <span className="text-sm text-stone-600 font-medium">
-            {selectedArticleIds.size} valgt
+            {t("content.articleList.selected", { count: selectedArticleIds.size, defaultValue: "{{count}} valgt" })}
           </span>
           <div className="flex gap-2 flex-1">
             {canEdit && (
@@ -308,7 +310,7 @@ export function ArticleListSection({
                 data-testid="button-bulk-publish"
               >
                 <Send className="h-3.5 w-3.5" />
-                Publiser
+                {t("content.actions.publish", "Publiser")}
               </Button>
             )}
             {canEdit && (
@@ -321,7 +323,7 @@ export function ArticleListSection({
                 data-testid="button-bulk-archive"
               >
                 <Clock className="h-3.5 w-3.5" />
-                Arkiver
+                {t("content.actions.archive", "Arkiver")}
               </Button>
             )}
             {canEdit && (
@@ -334,7 +336,7 @@ export function ArticleListSection({
                 data-testid="button-bulk-generate-images"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
-                {isBulkImagePending ? "Genererer..." : "Generer bilder"}
+                {isBulkImagePending ? t("content.articleList.generating", "Genererer...") : t("content.actions.generateImages", "Generer bilder")}
               </Button>
             )}
             {canDelete && (
@@ -343,7 +345,7 @@ export function ArticleListSection({
                 variant="outline"
                 className="flex items-center gap-1.5 border-stone-300 text-stone-500 hover:text-stone-600 hover:bg-stone-50 font-medium text-xs"
                 onClick={() => {
-                  if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
+                  if (confirm(t("content.articleList.confirmBulkDelete", { count: selectedArticleIds.size, defaultValue: "Er du sikker på at du vil slette {{count}} artikkel(er)?" }))) {
                     onBulkDelete(Array.from(selectedArticleIds));
                   }
                 }}
@@ -351,7 +353,7 @@ export function ArticleListSection({
                 data-testid="button-bulk-delete"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Slett
+                {t("content.actions.delete", "Slett")}
               </Button>
             )}
           </div>
@@ -359,7 +361,7 @@ export function ArticleListSection({
             className="text-xs text-stone-500 hover:text-stone-700 transition-colors"
             onClick={() => setSelectedArticleIds(new Set())}
           >
-            Avbryt
+            {t("common.cancel", "Avbryt")}
           </button>
         </div>
       )}
@@ -383,35 +385,35 @@ export function ArticleListSection({
                   data-testid="checkbox-select-all"
                 />
               </th>
-              <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide" style={{ minWidth: 280 }}>Artikkel</th>
+              <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide" style={{ minWidth: 280 }}>{t("content.articleList.columns.article", "Artikkel")}</th>
               <th
                 className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                 onClick={() => toggleSort("seo")}
                 data-testid="header-seo"
               >
-                <span className="flex items-center gap-1">SEO <ArrowUpDown size={10} /></span>
+                <span className="flex items-center gap-1">{t("content.articleList.columns.seo", "SEO")} <ArrowUpDown size={10} /></span>
               </th>
-              <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide whitespace-nowrap">Status</th>
+              <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide whitespace-nowrap">{t("content.articleList.columns.status", "Status")}</th>
               <th
                 className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                 onClick={() => toggleSort("views")}
                 data-testid="header-views"
               >
-                <span className="flex items-center justify-end gap-1">Visninger <ArrowUpDown size={10} /></span>
+                <span className="flex items-center justify-end gap-1">{t("content.articleList.columns.views", "Visninger")} <ArrowUpDown size={10} /></span>
               </th>
               <th
                 className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                 onClick={() => toggleSort("revenue")}
                 data-testid="header-revenue"
               >
-                <span className="flex items-center justify-end gap-1">Inntekt <ArrowUpDown size={10} /></span>
+                <span className="flex items-center justify-end gap-1">{t("content.articleList.columns.revenue", "Inntekt")} <ArrowUpDown size={10} /></span>
               </th>
               <th
                 className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                 onClick={() => toggleSort("date")}
                 data-testid="header-date"
               >
-                <span className="flex items-center justify-end gap-1">Dato <ArrowUpDown size={10} /></span>
+                <span className="flex items-center justify-end gap-1">{t("content.articleList.columns.date", "Dato")} <ArrowUpDown size={10} /></span>
               </th>
               <th className="w-12 px-3 py-3"></th>
             </tr>
@@ -483,7 +485,7 @@ export function ArticleListSection({
                                 }
                               }}
                               className="px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-500 border border-stone-200 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors cursor-pointer"
-                              title={w.type === "image" ? "Klikk for å generere bilde" : "Klikk for å redigere"}
+                              title={w.type === "image" ? t("content.articleList.tooltip.generateImage", "Klikk for å generere bilde") : t("content.articleList.tooltip.edit", "Klikk for å redigere")}
                               data-testid={`badge-warning-${article.id}-${i}`}
                             >
                               {w.label}
@@ -514,7 +516,7 @@ export function ArticleListSection({
                         <span className="text-sm font-medium text-[#D4AF37]">{formatKr(stats.revenue)}</span>
                         <div className="flex items-center justify-end gap-1 mt-0.5">
                           <ShoppingCart size={10} className="text-stone-400" />
-                          <span className="text-[10px] text-stone-500">{stats.conversions} salg</span>
+                          <span className="text-[10px] text-stone-500">{t("content.articleList.sales", { count: stats.conversions, defaultValue: "{{count}} salg" })}</span>
                         </div>
                       </div>
                     ) : (
@@ -536,7 +538,7 @@ export function ArticleListSection({
                           data-testid={`button-restore-article-${article.id}`}
                         >
                           <RotateCcw size={12} className="mr-1" />
-                          Gjenopprett
+                          {t("content.articleList.restore", "Gjenopprett")}
                         </Button>
                         <Button
                           size="sm"
@@ -572,19 +574,19 @@ export function ArticleListSection({
               <tr>
                 <td colSpan={8} className="px-6 py-12 text-center text-sm">
                   {filterStatus === "deleted"
-                    ? <span className="text-stone-400" data-testid="text-no-deleted-articles">Ingen slettede artikler</span>
+                    ? <span className="text-stone-400" data-testid="text-no-deleted-articles">{t("content.articleList.empty.noDeleted", "Ingen slettede artikler")}</span>
                     : searchQuery || filterStatus !== "alle" || filterCategory !== "alle" || filterSeo !== "alle" || filterImage !== "alle"
-                    ? <span className="text-stone-400">Ingen artikler matcher filtrene</span>
+                    ? <span className="text-stone-400">{t("content.articleList.empty.noMatch", "Ingen artikler matcher filtrene")}</span>
                     : (
                       <div className="space-y-2">
-                        <p className="text-stone-400">Ingen publiserte artikler ennå</p>
+                        <p className="text-stone-400">{t("content.articleList.empty.noPublished", "Ingen publiserte artikler ennå")}</p>
                         <button
                           onClick={onNavigateToPipeline}
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D4AF37] hover:text-[#b8942e] transition-colors"
                           data-testid="button-empty-goto-produksjon"
                         >
                           <Zap size={12} />
-                          Gå til Produksjon for å lage innhold
+                          {t("content.articleList.empty.goToProduction", "Gå til Produksjon for å lage innhold")}
                         </button>
                       </div>
                     )}

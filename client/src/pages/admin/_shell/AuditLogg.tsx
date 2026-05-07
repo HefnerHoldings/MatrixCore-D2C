@@ -8,6 +8,7 @@ import {
   useAuditLogs,
   type AuditLogEntry,
 } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -84,6 +85,7 @@ function colorFor(s: string): string {
 }
 
 export default function AuditLogg() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [revertedIds, setRevertedIds] = useState<Set<string>>(new Set());
@@ -221,8 +223,8 @@ export default function AuditLogg() {
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Audit-logg"]}
-      pageTitle="Audit-logg"
-      pageSubtitle="Komplett spor av hendelser — bruker- og system-handlinger"
+      pageTitle={t("security.auditLog.title")}
+      pageSubtitle={t("security.auditLog.subtitle")}
       nav={matrixcoreNav("audit")}
       accent={accent}
       headerActions={

@@ -281,7 +281,9 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
     // ved feil renderes PDF-en kun med NOK (regnskapsvaluta).
     let displayRates: import("@shared/lib/money").RatesTable | undefined;
     const orderDisplayCurrency = ctx.order.displayCurrency ?? null;
-    if (orderDisplayCurrency && orderDisplayCurrency !== (invoiceRow.currency || "NOK")) {
+    let displayRateRow: Awaited<ReturnType<typeof import("../../storage/i18n").getRateAtDate>> | null = null;
+    const baseCurrencyForInvoice = (invoiceRow.currency || "NOK").toUpperCase();
+    if (orderDisplayCurrency && orderDisplayCurrency.toUpperCase() !== baseCurrencyForInvoice) {
       try {
         // Task #936 — cachet kursoppslag (TTL ~10 min) i stedet for
         // direkte `listLatestRates()` per faktura.
@@ -289,6 +291,21 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
         displayRates = await getCachedRatesTable();
       } catch (rateErr) {
         logger.warn(TAG, "Failed to load currency rates for invoice PDF — falling back to NOK only", { error: String(rateErr) });
+      }
+      // Task #1601 — slå opp den eksakte kursraden som var aktiv på
+      // ordrens createdAt (samme oppslag som /api/admin/orders/:id) så
+      // arkiv-PDF-en bærer effective_date + kilde + faktor for revisjon.
+      try {
+        const { getRateAtDate } = await import("../../storage/i18n");
+        const orderDateForRate = (ctx.order.createdAt ?? issuedAt)
+          .toISOString().slice(0, 10);
+        displayRateRow = await getRateAtDate(
+          baseCurrencyForInvoice,
+          orderDisplayCurrency.toUpperCase(),
+          orderDateForRate,
+        );
+      } catch (rateErr) {
+        logger.warn(TAG, "Failed to look up exact rate row for invoice PDF", { error: String(rateErr) });
       }
     }
 
@@ -325,6 +342,16 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
       dueDays,
       displayCurrency: orderDisplayCurrency,
       rates: displayRates,
+      displayRate: displayRateRow ? {
+        base: displayRateRow.baseCurrency,
+        quote: displayRateRow.quoteCurrency,
+        rate: displayRateRow.rate,
+        effectiveDate: displayRateRow.effectiveDate,
+        source: displayRateRow.source,
+        orderDate: (ctx.order.createdAt ?? issuedAt).toISOString().slice(0, 10),
+        isExactDate: displayRateRow.effectiveDate
+          === (ctx.order.createdAt ?? issuedAt).toISOString().slice(0, 10),
+      } : null,
     });
     const archived = await archiveInvoicePdf({
       invoiceId: invoiceRow.id,
@@ -615,12 +642,28 @@ export async function regenerateInvoicePdfForAmendment(args: {
 
   let displayRates: import("@shared/lib/money").RatesTable | undefined;
   const orderDisplayCurrency = ctx.order.displayCurrency ?? null;
-  if (orderDisplayCurrency && orderDisplayCurrency !== (invoice.currency || "NOK")) {
+  let amendDisplayRateRow: Awaited<ReturnType<typeof import("../../storage/i18n").getRateAtDate>> | null = null;
+  const amendBaseCurrency = (invoice.currency || "NOK").toUpperCase();
+  if (orderDisplayCurrency && orderDisplayCurrency.toUpperCase() !== amendBaseCurrency) {
     try {
       const { getCachedRatesTable } = await import("../currency/rates-cache");
       displayRates = await getCachedRatesTable();
     } catch (rateErr) {
       logger.warn(TAG, "Failed to load currency rates for amended invoice PDF — falling back to NOK only", { error: String(rateErr) });
+    }
+    // Task #1601 — bevar opprinnelig kurs (på ordrens createdAt) i
+    // amendment-PDF-en så reviser ser samme kursrad som original-fakturaen.
+    try {
+      const { getRateAtDate } = await import("../../storage/i18n");
+      const orderDateForRate = (ctx.order.createdAt ?? issuedAt)
+        .toISOString().slice(0, 10);
+      amendDisplayRateRow = await getRateAtDate(
+        amendBaseCurrency,
+        orderDisplayCurrency.toUpperCase(),
+        orderDateForRate,
+      );
+    } catch (rateErr) {
+      logger.warn(TAG, "Failed to look up exact rate row for amended invoice PDF", { error: String(rateErr) });
     }
   }
 
@@ -658,6 +701,16 @@ export async function regenerateInvoicePdfForAmendment(args: {
     dueDays: invoice.dueDays ?? null,
     displayCurrency: orderDisplayCurrency,
     rates: displayRates,
+    displayRate: amendDisplayRateRow ? {
+      base: amendDisplayRateRow.baseCurrency,
+      quote: amendDisplayRateRow.quoteCurrency,
+      rate: amendDisplayRateRow.rate,
+      effectiveDate: amendDisplayRateRow.effectiveDate,
+      source: amendDisplayRateRow.source,
+      orderDate: (ctx.order.createdAt ?? issuedAt).toISOString().slice(0, 10),
+      isExactDate: amendDisplayRateRow.effectiveDate
+        === (ctx.order.createdAt ?? issuedAt).toISOString().slice(0, 10),
+    } : null,
   });
 
   const privateDir = (process.env.PRIVATE_OBJECT_DIR ?? "").replace(/\/+$/, "");

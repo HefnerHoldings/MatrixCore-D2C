@@ -517,6 +517,16 @@ export default function Checkout() {
                       (bundle {l.fromBundleSku})
                     </em>
                   )}
+                  {l.isSubscription && (
+                    <em
+                      data-testid={`text-cart-subscription-interval-${l.id}`}
+                      style={{ marginLeft: 8, color: "#475569", fontSize: "0.85em" }}
+                    >
+                      {typeof l.subscriptionIntervalWeeks === "number"
+                        ? `(abonnement · fornyes hver ${l.subscriptionIntervalWeeks}. uke)`
+                        : "(abonnement)"}
+                    </em>
+                  )}
                 </span>
                 <span>
                   <span data-testid={`text-cart-line-price-${l.id}`} style={{ marginRight: 12 }}>

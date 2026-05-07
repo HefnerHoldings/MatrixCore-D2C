@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { HubTabs, RAPPORTER_HUB_TABS } from "./HubTabs";
 import { NerveShell, matrixcoreNav, Card, StatusPill, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
@@ -67,6 +68,7 @@ function formatDate(iso: string | null): string {
 }
 
 export default function RegnskapsRapport() {
+  const { t } = useTranslation();
   const [selected, setSelected] = useState<ReportSlug>("restkontroll");
   const [period, setPeriod] = useState<string>(defaultPeriod());
   const [asOf, setAsOf] = useState<string>(todayStr());
@@ -164,8 +166,8 @@ export default function RegnskapsRapport() {
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Verktøy", "Regnskaps-rapporter"]}
-      pageTitle="Regnskaps-rapporter"
-      pageSubtitle="Standard rapporter for regnskapsfører/revisor — restkontroll, aldersfordeling, MVA-grunnlag, SAF-T."
+      pageTitle={t("accounting.reports.title")}
+      pageSubtitle={t("accounting.reports.subtitle")}
       nav={matrixcoreNav("regnskap-rapport")}
       accent={accent}
     >

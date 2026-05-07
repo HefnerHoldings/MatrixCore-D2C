@@ -104,6 +104,18 @@ export const product = z.object({
     average: z.number().min(0).max(5),
     count: z.number().int().nonnegative(),
   }).nullable(),
+  // Task #1622 — Verdiproposisjon for abonnement-valget på produktsiden.
+  // `discountPercent` er hvor mye kunden sparer ved å velge abonnement
+  // i stedet for engangskjøp (heltall, 0–100). Når `null` (eller hele
+  // objektet er `null`) faller fronten tilbake til ren "Abonnement"-tekst
+  // — samme oppførsel som før dette feltet ble innført.
+  // `cadenceLabel` er en kort fri-tekst om hvor ofte ordren gjentas
+  // (f.eks. "hver måned"). Server kan returnere `null` hvis fronten ikke
+  // har konfigurert noen cadence-tekst; UI skal da utelate under-teksten.
+  subscription: z.object({
+    discountPercent: z.number().int().min(0).max(100).nullable(),
+    cadenceLabel: z.string().nullable(),
+  }).nullable().default(null),
 });
 export type Product = z.infer<typeof product>;
 

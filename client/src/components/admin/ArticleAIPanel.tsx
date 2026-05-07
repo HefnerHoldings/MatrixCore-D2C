@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Sparkles, RefreshCw, Check, ChevronDown, ChevronRight,
@@ -75,15 +76,25 @@ function getPriorityBadge(priority: "high" | "medium" | "low") {
     medium: "bg-stone-100 text-stone-600 border-stone-200",
     low: "bg-stone-100 text-stone-700 border-stone-200",
   };
-  const labels = { high: "Høy", medium: "Middels", low: "Lav" };
   return (
     <Badge variant="outline" className={`text-[9px] h-4 px-1 ${styles[priority]}`}>
-      {labels[priority]}
+      <PriorityLabel priority={priority} />
     </Badge>
   );
 }
 
+function PriorityLabel({ priority }: { priority: "high" | "medium" | "low" }) {
+  const { t } = useTranslation();
+  const labels: Record<string, string> = {
+    high: t("articleHub.aiPanel.priority.high", "Høy"),
+    medium: t("articleHub.aiPanel.priority.medium", "Middels"),
+    low: t("articleHub.aiPanel.priority.low", "Lav"),
+  };
+  return <>{labels[priority]}</>;
+}
+
 function OverallScoreCircle({ score }: { score: number }) {
+  const { t } = useTranslation();
   const color = getScoreColor(score);
   const size = 80;
   const radius = (size - 8) / 2;
@@ -106,7 +117,7 @@ function OverallScoreCircle({ score }: { score: number }) {
           <span className="text-lg font-bold" style={{ color }}>{score}</span>
         </div>
       </div>
-      <span className="text-[10px] font-medium text-stone-500 uppercase tracking-wide">Total score</span>
+      <span className="text-[10px] font-medium text-stone-500 uppercase tracking-wide">{t("articleHub.aiPanel.totalScore", "Total score")}</span>
     </div>
   );
 }
@@ -126,6 +137,7 @@ export function ArticleAIPanel({
   onMetaDescriptionUpdate,
   onRestoreVersion,
 }: ArticleAIPanelProps) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -150,7 +162,7 @@ export function ArticleAIPanel({
 
   const handleAnalyze = useCallback(async () => {
     if (!content || !title) {
-      toast({ title: "Mangler innhold", description: "Artikkelen trenger tittel og innhold for analyse.", variant: "destructive" });
+      toast({ title: t("articleHub.aiPanel.missingContent", "Mangler innhold"), description: t("articleHub.aiPanel.missingContentDesc", "Artikkelen trenger tittel og innhold for analyse."), variant: "destructive" });
       return;
     }
 
@@ -169,11 +181,11 @@ export function ArticleAIPanel({
       });
       setExpandedCategories(allExpanded);
     } catch {
-      toast({ title: "Analysefeil", description: "Kunne ikke analysere artikkelen.", variant: "destructive" });
+      toast({ title: t("articleHub.aiPanel.analysisError", "Analysefeil"), description: t("articleHub.aiPanel.analysisErrorDesc", "Kunne ikke analysere artikkelen."), variant: "destructive" });
     } finally {
       setIsAnalyzing(false);
     }
-  }, [content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, excerpt, toast]);
+  }, [content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, excerpt, toast, t]);
 
   useEffect(() => {
     if (!hasAutoAnalyzed.current && content && title && !auditResult && !isAnalyzing) {
@@ -184,7 +196,7 @@ export function ArticleAIPanel({
 
   const handleApplySuggestion = async (suggestion: AuditSuggestion) => {
     if (!articleId) {
-      toast({ title: "Lagre først", description: "Artikkelen må lagres før AI kan gjøre endringer.", variant: "destructive" });
+      toast({ title: t("articleHub.aiPanel.saveFirst", "Lagre først"), description: t("articleHub.aiPanel.saveFirstDesc", "Artikkelen må lagres før AI kan gjøre endringer."), variant: "destructive" });
       return;
     }
 
@@ -205,9 +217,9 @@ export function ArticleAIPanel({
       queryClient.invalidateQueries({ queryKey: [`/api/articles/${articleId}/versions`] });
       queryClient.invalidateQueries({ queryKey: [`/api/ai/article-changes/${articleId}`] });
 
-      toast({ title: "Forslag utført", description: suggestion.description });
+      toast({ title: t("articleHub.aiPanel.suggestionApplied", "Forslag utført"), description: suggestion.description });
     } catch {
-      toast({ title: "Feil", description: "Kunne ikke utføre forslaget.", variant: "destructive" });
+      toast({ title: t("articleHub.aiPanel.applyError", "Feil"), description: t("articleHub.aiPanel.applyErrorDesc", "Kunne ikke utføre forslaget."), variant: "destructive" });
     } finally {
       setApplyingId(null);
     }
@@ -221,7 +233,7 @@ export function ArticleAIPanel({
       .filter(s => !appliedSuggestions.has(s.id));
 
     if (pendingSuggestions.length === 0) {
-      toast({ title: "Ingen forslag", description: "Alle forslag er allerede utført." });
+      toast({ title: t("articleHub.aiPanel.noSuggestions", "Ingen forslag"), description: t("articleHub.aiPanel.noSuggestionsDesc", "Alle forslag er allerede utført.") });
       return;
     }
 
@@ -248,11 +260,11 @@ export function ArticleAIPanel({
       queryClient.invalidateQueries({ queryKey: [`/api/ai/article-changes/${articleId}`] });
 
       toast({
-        title: "Batch-optimalisering ferdig",
-        description: `${result.applied || 0} forbedringer utført, ${result.failed || 0} feilet.`,
+        title: t("articleHub.aiPanel.batchDone", "Batch-optimalisering ferdig"),
+        description: t("articleHub.aiPanel.batchDoneDesc", "{{applied}} forbedringer utført, {{failed}} feilet.", { applied: result.applied || 0, failed: result.failed || 0 }),
       });
     } catch {
-      toast({ title: "Feil", description: "Batch-optimalisering feilet.", variant: "destructive" });
+      toast({ title: t("articleHub.aiPanel.applyError", "Feil"), description: t("articleHub.aiPanel.batchError", "Batch-optimalisering feilet."), variant: "destructive" });
     } finally {
       setIsBatchOptimizing(false);
     }
@@ -271,7 +283,7 @@ export function ArticleAIPanel({
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-xs font-semibold text-stone-800 uppercase tracking-wide flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
-          AI Optimalisering
+          {t("articleHub.aiPanel.heading", "AI Optimalisering")}
         </h3>
       </div>
 
@@ -284,9 +296,9 @@ export function ArticleAIPanel({
           data-testid="button-ai-analyze"
         >
           {isAnalyzing ? (
-            <><Loader2 size={12} className="mr-1.5 animate-spin" /> Analyserer...</>
+            <><Loader2 size={12} className="mr-1.5 animate-spin" /> {t("articleHub.aiPanel.analyzing", "Analyserer...")}</>
           ) : (
-            <><Sparkles size={12} className="mr-1.5" /> Analyser artikkel</>
+            <><Sparkles size={12} className="mr-1.5" /> {t("articleHub.aiPanel.analyze", "Analyser artikkel")}</>
           )}
         </Button>
 
@@ -300,9 +312,9 @@ export function ArticleAIPanel({
             data-testid="button-ai-batch-optimize"
           >
             {isBatchOptimizing ? (
-              <><Loader2 size={11} className="mr-1.5 animate-spin" /> Optimaliserer...</>
+              <><Loader2 size={11} className="mr-1.5 animate-spin" /> {t("articleHub.aiPanel.optimizing", "Optimaliserer...")}</>
             ) : (
-              <><Zap size={11} className="mr-1.5" /> Optimaliser alt ({pendingCount})</>
+              <><Zap size={11} className="mr-1.5" /> {t("articleHub.aiPanel.optimizeAll", "Optimaliser alt ({{count}})", { count: pendingCount })}</>
             )}
           </Button>
         )}
@@ -311,13 +323,13 @@ export function ArticleAIPanel({
       {isAnalyzing && !auditResult && (
         <div className="flex items-center justify-center py-8 gap-2 text-stone-500">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span className="text-xs">AI analyserer artikkelen...</span>
+          <span className="text-xs">{t("articleHub.aiPanel.analyzingArticle", "AI analyserer artikkelen...")}</span>
         </div>
       )}
 
       {!auditResult && !isAnalyzing && (
         <p className="text-xs text-stone-500 text-center py-6">
-          Klikk "Analyser artikkel" for å få AI-drevne forbedringsforslag.
+          {t("articleHub.aiPanel.noResultHint", "Klikk \"Analyser artikkel\" for å få AI-drevne forbedringsforslag.")}
         </p>
       )}
 
@@ -381,16 +393,16 @@ export function ArticleAIPanel({
                                 data-testid={`button-accept-suggestion-${suggestion.id}`}
                               >
                                 {isApplying ? (
-                                  <><Loader2 size={10} className="mr-1 animate-spin" /> Utfører...</>
+                                  <><Loader2 size={10} className="mr-1 animate-spin" /> {t("articleHub.aiPanel.applying", "Utfører...")}</>
                                 ) : (
-                                  <><Check size={10} className="mr-1" /> Aksepter</>
+                                  <><Check size={10} className="mr-1" /> {t("articleHub.aiPanel.accept", "Aksepter")}</>
                                 )}
                               </Button>
                             )}
                             {isApplied && (
                               <div className="flex items-center gap-1 text-[10px] text-[#D4AF37] mt-1">
                                 <Check size={10} />
-                                Utført
+                                {t("articleHub.aiPanel.done", "Utført")}
                               </div>
                             )}
                           </div>
@@ -400,7 +412,7 @@ export function ArticleAIPanel({
                   )}
 
                   {isExpanded && cat.suggestions.length === 0 && (
-                    <p className="px-2.5 pb-2 text-[10px] text-stone-500">Ingen forbedringsforslag.</p>
+                    <p className="px-2.5 pb-2 text-[10px] text-stone-500">{t("articleHub.aiPanel.noSuggestionsCat", "Ingen forbedringsforslag.")}</p>
                   )}
                 </div>
               );
@@ -413,7 +425,7 @@ export function ArticleAIPanel({
         <div className="border-t border-stone-200 pt-3">
           <h4 className="text-xs font-semibold text-stone-700 flex items-center gap-1.5 mb-2">
             <Clock className="w-3 h-3" />
-            AI-endringslogg
+            {t("articleHub.aiPanel.changeLog", "AI-endringslogg")}
           </h4>
 
           {aiChanges.length > 0 && (
@@ -451,7 +463,7 @@ export function ArticleAIPanel({
 
           {versions.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[10px] text-stone-500 mb-1">Versjonshistorikk (klikk for å gjenopprette)</p>
+              <p className="text-[10px] text-stone-500 mb-1">{t("articleHub.aiPanel.versionHistory", "Versjonshistorikk (klikk for å gjenopprette)")}</p>
               {versions.slice(0, 10).map(version => (
                 <div
                   key={version.id}

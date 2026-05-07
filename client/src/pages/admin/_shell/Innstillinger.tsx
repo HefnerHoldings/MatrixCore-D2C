@@ -26,7 +26,6 @@ import {
 } from "@/hooks/useAdminApi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SiteSettings } from "@/hooks/useAdminApi";
-import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import {
@@ -35,6 +34,20 @@ import {
   SUPPORTED_ADMIN_LOCALES,
   type AdminLocale,
 } from "@/i18n";
+// Task #1672 — Tidssone og datoformat på Mine preferanser-kortet.
+import {
+  ADMIN_DATE_FORMATS,
+  ADMIN_TIMEZONE_OPTIONS,
+  DEFAULT_ADMIN_DATE_FORMAT,
+  DEFAULT_ADMIN_TIMEZONE,
+  formatAdminDate,
+  getAdminDateFormat,
+  getAdminTimezone,
+  setAdminDisplayPreferences,
+  subscribeAdminDisplayPreferences,
+  type AdminDateFormat,
+} from "@/lib/admin-display-preferences";
+import { useSyncExternalStore } from "react";
 
 const accent = ACCENTS.cyan;
 
@@ -77,9 +90,91 @@ function MinePreferanserCard() {
   void i18n.language;
   const current = getCurrentAdminLocale();
   const [savingLocale, setSavingLocale] = useState<AdminLocale | null>(null);
+  // Task #1672 — Abonner på display-preferanser så forhåndsvisningen
+  // og kontrollene gjenspeiler aktiv tidssone/format umiddelbart.
+  useSyncExternalStore(
+    subscribeAdminDisplayPreferences,
+    () => `${getAdminTimezone()}|${getAdminDateFormat()}`,
+    () => `${DEFAULT_ADMIN_TIMEZONE}|${DEFAULT_ADMIN_DATE_FORMAT}`,
+  );
+  const currentTimezone = getAdminTimezone();
+  const currentDateFormat = getAdminDateFormat();
+  const [savingPrefs, setSavingPrefs] = useState(false);
 
   const profileLocale = (user?.preferredLocale ?? null) as AdminLocale | null;
   const inSync = profileLocale === current;
+
+  const persistDisplayPreferences = async (patch: {
+    timezone?: string;
+    dateFormat?: AdminDateFormat;
+  }) => {
+    // Optimistisk: oppdater module-state først så UI-et reagerer umiddelbart.
+    // Vi tar vare på forrige verdier slik at vi kan rulle tilbake hvis
+    // PATCH feiler — ellers ville klient-state divergere fra profilen
+    // helt til neste /api/admin/me-refresh.
+    const prev = {
+      timezone: patch.timezone !== undefined ? currentTimezone : undefined,
+      dateFormat: patch.dateFormat !== undefined ? currentDateFormat : undefined,
+    };
+    setAdminDisplayPreferences({
+      timezone: patch.timezone,
+      dateFormat: patch.dateFormat,
+    });
+    if (!user?.id) {
+      toast({ title: t("settings.myPreferences.localOnly"), duration: 1800 });
+      return;
+    }
+    setSavingPrefs(true);
+    try {
+      const body: Record<string, string> = {};
+      if (patch.timezone !== undefined) body.preferredTimezone = patch.timezone;
+      if (patch.dateFormat !== undefined) body.preferredDateFormat = patch.dateFormat;
+      const res = await apiRequest("PATCH", "/api/admin/me/display-preferences", body);
+      await res.json().catch(() => null);
+      void qc.invalidateQueries({ queryKey: ["/api/admin/me"] });
+      toast({ title: t("settings.myPreferences.savedToProfile"), duration: 1800 });
+    } catch {
+      // Rull tilbake module-state og hent friske data fra serveren.
+      setAdminDisplayPreferences(prev);
+      void qc.invalidateQueries({ queryKey: ["/api/admin/me"] });
+      toast({
+        title: t("settings.myPreferences.saveError"),
+        variant: "destructive",
+        duration: 2400,
+      });
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
+
+  const onTimezoneChange = (tz: string) => {
+    if (tz === currentTimezone) return;
+    void persistDisplayPreferences({ timezone: tz });
+  };
+  const onDateFormatChange = (fmt: AdminDateFormat) => {
+    if (fmt === currentDateFormat) return;
+    void persistDisplayPreferences({ dateFormat: fmt });
+  };
+
+  // Forhåndsvisning av et fast tidsstempel (lunsj-tid i Oslo, så
+  // tidssone-bytte er synlig).
+  const previewSample = formatAdminDate(new Date(), { withTime: true });
+
+  // Sørg for at lagrede tidssoner som ikke er i den kuraterte listen
+  // også vises som valg (ellers ville selecten "miste" valget).
+  const timezoneOptions = ADMIN_TIMEZONE_OPTIONS.includes(currentTimezone)
+    ? ADMIN_TIMEZONE_OPTIONS
+    : [currentTimezone, ...ADMIN_TIMEZONE_OPTIONS];
+
+  const dateFormatLabel = (f: AdminDateFormat) => {
+    // Render hver kandidats faktiske mønster (ikke det aktivt valgte),
+    // ellers viser alle knappene samme dato-formatering.
+    const sample = formatAdminDate(new Date(2026, 2, 7), {
+      format: f,
+      timezone: currentTimezone,
+    });
+    return `${f}  ·  ${sample}`;
+  };
 
   const labelFor = (l: AdminLocale) =>
     l === "nb" ? t("topbar.languageMenu.norwegian") : t("topbar.languageMenu.english");
@@ -160,6 +255,87 @@ function MinePreferanserCard() {
           </div>
           {savingLocale && (
             <div className="text-[11px] text-slate-500 mt-2">{t("common.saving")}</div>
+          )}
+        </div>
+
+        {/* Task #1672 — Tidssone */}
+        <div className="col-span-4 mt-3 pt-3 border-t border-slate-100">
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+            {t("settings.myPreferences.timezoneLabel")}
+          </div>
+          <div className="text-sm text-slate-800 mt-1" data-testid="text-current-timezone">
+            {currentTimezone}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {t("settings.myPreferences.timezoneHint")}
+          </div>
+        </div>
+        <div className="col-span-8 mt-3 pt-3 border-t border-slate-100">
+          <select
+            value={currentTimezone}
+            onChange={(e) => onTimezoneChange(e.target.value)}
+            disabled={savingPrefs}
+            data-testid="select-pref-timezone"
+            className="w-full max-w-xs rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-cyan-500 disabled:opacity-60"
+          >
+            {timezoneOptions.map((tz) => (
+              <option key={tz} value={tz}>
+                {tz}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Task #1672 — Datoformat */}
+        <div className="col-span-4 mt-3 pt-3 border-t border-slate-100">
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+            {t("settings.myPreferences.dateFormatLabel")}
+          </div>
+          <div className="text-sm text-slate-800 mt-1" data-testid="text-current-date-format">
+            {currentDateFormat}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {t("settings.myPreferences.dateFormatHint")}
+          </div>
+        </div>
+        <div className="col-span-8 mt-3 pt-3 border-t border-slate-100">
+          <div
+            className="inline-flex flex-wrap items-center rounded-md border border-slate-200 overflow-hidden bg-white"
+            role="group"
+            aria-label={t("settings.myPreferences.dateFormatLabel")}
+            data-testid="group-date-format-preference"
+          >
+            {ADMIN_DATE_FORMATS.map((fmt, idx) => {
+              const active = currentDateFormat === fmt;
+              return (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => onDateFormatChange(fmt)}
+                  aria-pressed={active}
+                  disabled={savingPrefs}
+                  data-testid={`btn-pref-date-format-${fmt}`}
+                  className={`px-3 py-1.5 text-xs font-mono transition disabled:opacity-60 ${
+                    idx > 0 ? "border-l border-slate-200" : ""
+                  } ${
+                    active
+                      ? "bg-slate-800 text-white"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
+                >
+                  {dateFormatLabel(fmt)}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            className="text-[11px] text-slate-500 mt-2"
+            data-testid="text-display-preferences-preview"
+          >
+            {t("settings.myPreferences.preview")}: <span className="font-mono text-slate-700">{previewSample}</span>
+          </div>
+          {savingPrefs && (
+            <div className="text-[11px] text-slate-500 mt-1">{t("common.saving")}</div>
           )}
         </div>
       </div>

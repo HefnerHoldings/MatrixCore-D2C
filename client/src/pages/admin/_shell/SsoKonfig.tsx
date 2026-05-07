@@ -1,6 +1,7 @@
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { MockDataDisclaimer } from "./_states";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
@@ -19,14 +20,15 @@ const mappings = [
 ];
 
 export default function SsoKonfig() {
+  const { t } = useTranslation();
   return (
     <NerveShell
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "SSO og pålogging"]}
-      pageTitle="SSO og pålogging"
-      pageSubtitle="Konfigurer Single Sign-On for ditt team"
+      pageTitle={t("security.sso.title")}
+      pageSubtitle={t("security.sso.subtitle")}
       nav={matrixcoreNav("sso")}
       accent={accent}
       headerActions={

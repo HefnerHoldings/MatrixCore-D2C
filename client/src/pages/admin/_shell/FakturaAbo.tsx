@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } from "./FakturaDetaljDrawer";
@@ -8,18 +9,19 @@ import { useOrgSettings, useUpdateInvoiceRecipientsMutation, type InvoiceRecipie
 import { MockDataDisclaimer } from "./_states";
 import { usePlatformBilling, usePlatformUsage, useUpdatePlatformUsageLimitsMutation, type PlatformUsageLimits } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
 
-const tabs = ["Oversikt", "Org-profil", "Faktura & abo", "Domener & lokaler", "Audit-logg", "AI-policies", "Team & roller"];
-const activeTab = "Faktura & abo";
+const TAB_KEYS = ["overview", "orgProfile", "billing", "domains", "audit", "aiPolicies", "team"] as const;
+const ACTIVE_TAB_KEY: (typeof TAB_KEYS)[number] = "billing";
 
 const betalingsmetoder = [
-  { type: "Visa **** 4242",   sub: "Utløper 12/27 · primær",       primary: true  },
-  { type: "Apple Pay",        sub: "Backup · primær admin-konto",  primary: false },
-  { type: "Faktura-EHF",      sub: "Bedrifts-faktura · 14 dgr",    primary: false },
-];
+  { type: "Visa **** 4242",   subKey: "expiresPrimary",   primary: true  },
+  { type: "Apple Pay",        subKey: "backupAdmin",      primary: false },
+  { type: "Faktura-EHF",      subKey: "businessInvoice",  primary: false },
+] as const;
 
 function ProgressBar({ brukt, tak }: { brukt: number; tak: number | null }) {
   if (tak == null || tak <= 0) {
@@ -113,6 +115,7 @@ function ForbrukstakModal({
   onSubmit: (limits: PlatformUsageLimits) => void;
   saving: boolean;
 }) {
+  const { t } = useTranslation();
   const [form, setForm] = useState<LimitsFormState>(() => limitsToForm(initial));
   const [error, setError] = useState<string | null>(null);
 
@@ -130,20 +133,20 @@ function ForbrukstakModal({
     if (trimmed === "") return { value: null };
     const num = Number(trimmed);
     if (!Number.isFinite(num) || num < 0) {
-      return { value: null, error: `${label} må være et positivt tall (eller tomt for «ingen tak»)` };
+      return { value: null, error: t("invoices.limitsModal.errorPositive", { label }) };
     }
     if (integer && !Number.isInteger(num)) {
-      return { value: null, error: `${label} må være et heltall` };
+      return { value: null, error: t("invoices.limitsModal.errorInteger", { label }) };
     }
     return { value: num };
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const ai = parseField(form.aiGenerations, "AI-genereringer", true);
-    const api = parseField(form.apiCalls, "API-kall", true);
-    const storage = parseField(form.storageGb, "Lagring (GB)", false);
-    const users = parseField(form.users, "Brukere", true);
+    const ai = parseField(form.aiGenerations, t("invoices.limitsModal.labelAi"), true);
+    const api = parseField(form.apiCalls, t("invoices.limitsModal.labelApi"), true);
+    const storage = parseField(form.storageGb, t("invoices.limitsModal.labelStorage"), false);
+    const users = parseField(form.users, t("invoices.limitsModal.labelUsers"), true);
     const firstError = ai.error ?? api.error ?? storage.error ?? users.error;
     if (firstError) {
       setError(firstError);
@@ -159,10 +162,10 @@ function ForbrukstakModal({
   };
 
   const fields: Array<{ key: keyof LimitsFormState; label: string; placeholder: string; suffix?: string }> = [
-    { key: "aiGenerations", label: "AI-genereringer / mnd", placeholder: "f.eks. 50000" },
-    { key: "apiCalls", label: "API-kall / mnd", placeholder: "f.eks. 1000000" },
-    { key: "storageGb", label: "Lagring", placeholder: "f.eks. 250", suffix: "GB" },
-    { key: "users", label: "Aktive brukere", placeholder: "f.eks. 25" },
+    { key: "aiGenerations", label: t("invoices.limitsModal.fieldAi"), placeholder: t("invoices.limitsModal.placeholderAi") },
+    { key: "apiCalls", label: t("invoices.limitsModal.fieldApi"), placeholder: t("invoices.limitsModal.placeholderApi") },
+    { key: "storageGb", label: t("invoices.limitsModal.fieldStorage"), placeholder: t("invoices.limitsModal.placeholderStorage"), suffix: "GB" },
+    { key: "users", label: t("invoices.limitsModal.fieldUsers"), placeholder: t("invoices.limitsModal.placeholderUsers") },
   ];
 
   return (
@@ -172,9 +175,9 @@ function ForbrukstakModal({
         className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-4"
       >
         <div>
-          <div className="text-[16px] font-semibold text-slate-900">Rediger forbruks-tak</div>
+          <div className="text-[16px] font-semibold text-slate-900">{t("invoices.limitsModal.title")}</div>
           <div className="text-[12px] text-slate-500 mt-0.5">
-            Lagres i <span className="font-mono">system_settings.platform_billing.usageLimits</span> og brukes av Faktura &amp; abo for å vise prosent-fyllgrad. La feltet stå tomt for «ingen tak».
+            {t("invoices.limitsModal.description1")}<span className="font-mono">{t("invoices.limitsModal.descriptionCode")}</span>{t("invoices.limitsModal.description2")}
           </div>
         </div>
 
@@ -219,7 +222,7 @@ function ForbrukstakModal({
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
             data-testid="btn-cancel-forbrukstak"
           >
-            Avbryt
+            {t("invoices.limitsModal.cancel")}
           </button>
           <button
             type="submit"
@@ -227,7 +230,7 @@ function ForbrukstakModal({
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
             data-testid="btn-save-forbrukstak"
           >
-            {saving ? "Lagrer …" : "Lagre tak"}
+            {saving ? t("invoices.limitsModal.saving") : t("invoices.limitsModal.save")}
           </button>
         </div>
       </form>
@@ -248,6 +251,7 @@ function MottakerModal({
   onSubmit: (r: RecipientFormState) => void;
   saving: boolean;
 }) {
+  const { t } = useTranslation();
   const [form, setForm] = useState<RecipientFormState>(initial);
   const [error, setError] = useState<string | null>(null);
 
@@ -260,12 +264,12 @@ function MottakerModal({
     e.preventDefault();
     const trimmedEmail = form.email.trim();
     if (!trimmedEmail) {
-      setError("E-post er påkrevd");
+      setError(t("invoices.recipientModal.errorEmailRequired"));
       return;
     }
     // simple email check; backend validates with zod email()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError("Ugyldig e-postadresse");
+      setError(t("invoices.recipientModal.errorEmailInvalid"));
       return;
     }
     setError(null);
@@ -280,41 +284,41 @@ function MottakerModal({
       >
         <div>
           <div className="text-[16px] font-semibold text-slate-900">
-            {isEdit ? "Rediger mottaker" : "Ny faktura-mottaker"}
+            {isEdit ? t("invoices.recipientModal.titleEdit") : t("invoices.recipientModal.titleCreate")}
           </div>
           <div className="text-[12px] text-slate-500 mt-0.5">
-            Lagres på org-innstillingene og brukes ved utsending av faktura/kvittering.
+            {t("invoices.recipientModal.description")}
           </div>
         </div>
 
         <div className="space-y-3">
           <div>
-            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="input-mottaker-navn">Navn</label>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="input-mottaker-navn">{t("invoices.recipientModal.name")}</label>
             <input
               id="input-mottaker-navn"
               type="text"
               value={form.name}
               onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-              placeholder="Kari Nordmann"
+              placeholder={t("invoices.recipientModal.namePlaceholder")}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
               data-testid="input-mottaker-navn"
             />
           </div>
           <div>
-            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="input-mottaker-epost">E-post *</label>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="input-mottaker-epost">{t("invoices.recipientModal.email")}</label>
             <input
               id="input-mottaker-epost"
               type="email"
               required
               value={form.email}
               onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-              placeholder="faktura@firma.no"
+              placeholder={t("invoices.recipientModal.emailPlaceholder")}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
               data-testid="input-mottaker-epost"
             />
           </div>
           <div>
-            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="select-mottaker-type">Type</label>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="select-mottaker-type">{t("invoices.recipientModal.type")}</label>
             <select
               id="select-mottaker-type"
               value={form.type}
@@ -322,8 +326,8 @@ function MottakerModal({
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
               data-testid="select-mottaker-type"
             >
-              <option value="Faktura">Faktura</option>
-              <option value="Kvittering">Kvittering</option>
+              <option value="Faktura">{t("invoices.recipientModal.typeFaktura")}</option>
+              <option value="Kvittering">{t("invoices.recipientModal.typeKvittering")}</option>
             </select>
           </div>
           <label className="flex items-center gap-2 text-sm text-slate-700">
@@ -333,7 +337,7 @@ function MottakerModal({
               onChange={(e) => setForm((p) => ({ ...p, enabled: e.target.checked }))}
               data-testid="checkbox-mottaker-aktiv"
             />
-            Aktiv (skal motta utsendelser)
+            {t("invoices.recipientModal.activeLabel")}
           </label>
         </div>
 
@@ -351,7 +355,7 @@ function MottakerModal({
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
             data-testid="btn-cancel-mottaker"
           >
-            Avbryt
+            {t("invoices.recipientModal.cancel")}
           </button>
           <button
             type="submit"
@@ -359,7 +363,7 @@ function MottakerModal({
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
             data-testid="btn-save-mottaker"
           >
-            {saving ? "Lagrer …" : isEdit ? "Lagre endringer" : "Legg til"}
+            {saving ? t("invoices.recipientModal.saving") : isEdit ? t("invoices.recipientModal.saveEdit") : t("invoices.recipientModal.saveCreate")}
           </button>
         </div>
       </form>
@@ -368,6 +372,7 @@ function MottakerModal({
 }
 
 export default function FakturaAbo() {
+  const { t } = useTranslation();
   const resolveFaktura = useCallback((id: string): FakturaRecord | null => {
     return fakturaerByNr[id] ?? null;
   }, []);
@@ -383,12 +388,23 @@ export default function FakturaAbo() {
   const usageData = usageQuery.data;
   const usageLoading = usageQuery.isLoading;
   const usageError = usageQuery.isError;
+  const daysUntilLabel = (iso: string | null): string => {
+    if (!iso) return "—";
+    const target = new Date(iso).getTime();
+    if (Number.isNaN(target)) return "—";
+    const days = Math.ceil((target - Date.now()) / (24 * 60 * 60 * 1000));
+    if (days < 0) return t("invoices.subscription.days.past", { days: Math.abs(days) });
+    if (days === 0) return t("invoices.subscription.days.today");
+    if (days === 1) return t("invoices.subscription.days.tomorrow");
+    return t("invoices.subscription.days.future", { days });
+  };
   const usagePeriodLabel = usageData
-    ? `Periode ${formatNorskDato(usageData.periodStart)} — ${formatNorskDato(
-        new Date(new Date(usageData.periodEnd).getTime() - 24 * 60 * 60 * 1000).toISOString(),
-      )}`
-    : "Henter periode…";
-  const planValue = billingLoading ? "—" : billing?.plan ?? "Ikke konfigurert";
+    ? t("invoices.subscription.periodRange", {
+        start: formatNorskDato(usageData.periodStart),
+        end: formatNorskDato(new Date(new Date(usageData.periodEnd).getTime() - 24 * 60 * 60 * 1000).toISOString()),
+      })
+    : t("invoices.subscription.fetchingPeriod");
+  const planValue = billingLoading ? "—" : billing?.plan ?? t("invoices.subscription.notConfigured");
   const priceValue = billingLoading
     ? "—"
     : formatPrisOre(billing?.monthlyAmountOre ?? null, billing?.currency ?? "NOK");
@@ -396,19 +412,19 @@ export default function FakturaAbo() {
     ? "—"
     : billing?.nextInvoiceAt
     ? formatNorskDato(billing.nextInvoiceAt)
-    : "Ikke konfigurert";
+    : t("invoices.subscription.notConfigured");
   const nextInvoiceSub = billingLoading
     ? ""
     : billing?.nextInvoiceAt
-    ? daysUntil(billing.nextInvoiceAt)
-    : "ingen plan registrert";
+    ? daysUntilLabel(billing.nextInvoiceAt)
+    : t("invoices.subscription.noPlanRegistered");
   const cardValue = billingLoading
     ? "—"
     : billing?.cardExpiry ?? (billing?.cardLast4 ? `**** ${billing.cardLast4}` : "—");
   const cardSub =
     billing?.cardBrand && billing?.cardLast4
       ? `${billing.cardBrand} **** ${billing.cardLast4}`
-      : "ingen kort registrert";
+      : t("invoices.subscription.noCardRegistered");
 
   const updateRecipientsMut = useUpdateInvoiceRecipientsMutation();
   const updateLimitsMut = useUpdatePlatformUsageLimitsMutation();
@@ -423,12 +439,12 @@ export default function FakturaAbo() {
   const handleSaveLimits = (limits: PlatformUsageLimits) => {
     updateLimitsMut.mutate(limits, {
       onSuccess: () => {
-        toast({ title: "Forbruks-tak lagret" });
+        toast({ title: t("invoices.subscription.limits.toastSaved") });
         setLimitsModalOpen(false);
       },
       onError: (err) => {
         toast({
-          title: "Kunne ikke lagre forbruks-tak",
+          title: t("invoices.subscription.limits.toastError"),
           description: err instanceof Error ? err.message : String(err),
           variant: "destructive",
         });
@@ -445,14 +461,14 @@ export default function FakturaAbo() {
         },
         onError: (err) => {
           toast({
-            title: "Kunne ikke lagre faktura-mottakere",
+            title: t("invoices.subscription.recipients.toastError"),
             description: err instanceof Error ? err.message : String(err),
             variant: "destructive",
           });
         },
       });
     },
-    [updateRecipientsMut, toast],
+    [updateRecipientsMut, toast, t],
   );
 
   const handleAddOrEdit = (form: RecipientFormState) => {
@@ -464,25 +480,25 @@ export default function FakturaAbo() {
     };
     if (modalState.mode === "edit") {
       const next = fakturaMottakere.map((m, i) => (i === modalState.index ? recipient : m));
-      persist(next, "Mottaker oppdatert");
+      persist(next, t("invoices.subscription.recipients.toastUpdated"));
     } else {
       const next = [...fakturaMottakere, recipient];
-      persist(next, "Mottaker lagt til");
+      persist(next, t("invoices.subscription.recipients.toastAdded"));
     }
   };
 
   const handleToggle = (idx: number) => {
     const next = fakturaMottakere.map((m, i) => (i === idx ? { ...m, enabled: !m.enabled } : m));
-    persist(next, "Mottaker oppdatert");
+    persist(next, t("invoices.subscription.recipients.toastUpdated"));
   };
 
   const handleRemove = (idx: number) => {
     const target = fakturaMottakere[idx];
     if (!target) return;
     const label = target.name || target.email;
-    if (typeof window !== "undefined" && !window.confirm(`Fjerne mottaker "${label}"?`)) return;
+    if (typeof window !== "undefined" && !window.confirm(t("invoices.subscription.recipients.confirmDelete", { label }))) return;
     const next = fakturaMottakere.filter((_, i) => i !== idx);
-    persist(next, "Mottaker fjernet");
+    persist(next, t("invoices.subscription.recipients.toastRemoved"));
   };
 
   const modalInitial: RecipientFormState =
@@ -502,41 +518,42 @@ export default function FakturaAbo() {
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Faktura & abo"]}
-      pageTitle="Faktura & abo"
-      pageSubtitle="Plan, forbruk, fakturahistorikk og betalingsmetoder"
+      pageTitle={t("accounting.subscription.title")}
+      pageSubtitle={t("accounting.subscription.subtitle")}
       nav={matrixcoreNav("fakt-abo")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-download-all">↧ Last ned alle PDF</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-change-plan">Endre plan</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-download-all">{t("invoices.subscription.downloadAllPdf")}</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-change-plan">{t("invoices.subscription.changePlan")}</button>
         </>
       }
     >
       <HubTabs activeId="fakt-abo" tabs={ORG_HUB_TABS} />
       <MockDataDisclaimer accent={accent}>
-        Plan, faktura-historikk og betalingsmetoder er eksempel-data — det finnes ikke et fakturerings-modul i denne backenden ennå.
+        {t("invoices.subscription.disclaimer")}
       </MockDataDisclaimer>
 
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Faktura & abo</div>
+        <div className="text-[22px] font-semibold text-slate-900">{t("invoices.subscription.title")}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-billing-summary">
-          {planValue} · neste faktura {nextInvoiceValue.toLowerCase()}
+          {t("invoices.subscription.headerSummary", { plan: planValue, nextInvoice: nextInvoiceValue.toLowerCase() })}
           {billing?.cardBrand && billing?.cardLast4 ? ` · ${billing.cardBrand} **** ${billing.cardLast4}` : ""}
         </div>
       </div>
 
       <div className="border-b border-slate-200">
         <div className="flex gap-6 -mb-px">
-          {tabs.map((t) => {
-            const active = t === activeTab;
+          {TAB_KEYS.map((tabKey) => {
+            const active = tabKey === ACTIVE_TAB_KEY;
+            const label = t(`invoices.subscription.tabs.${tabKey}`);
             return (
               <button
-                key={t}
+                key={tabKey}
                 className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                data-testid={`tab-${tabKey}`}
               >
-                {t}
+                {label}
               </button>
             );
           })}
@@ -544,38 +561,39 @@ export default function FakturaAbo() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIV PLAN"    value={planValue}        sub={billing?.configured ? "fra system_settings" : "system_settings.platform_billing mangler"} delta=""               deltaTone="neutral" icon="◈" />
-        <KpiCard accent={accent} label="MND.PRIS"      value={priceValue}       sub="ekskl. AI-bruk og MVA"                                                                  delta=""               deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="NESTE FAKTURA" value={nextInvoiceValue} sub={nextInvoiceSub}                                                                          delta=""               deltaTone="neutral" icon="≡" />
-        <KpiCard accent={accent} label="KORT-UTLØP"    value={cardValue}        sub={cardSub}                                                                                 delta=""               deltaTone="neutral" icon="◎" />
+        <KpiCard accent={accent} label={t("invoices.subscription.kpi.activePlan")}    value={planValue}        sub={billing?.configured ? t("invoices.subscription.kpi.activePlanSubConfigured") : t("invoices.subscription.kpi.activePlanSubMissing")} delta=""               deltaTone="neutral" icon="◈" />
+        <KpiCard accent={accent} label={t("invoices.subscription.kpi.monthlyPrice")}  value={priceValue}       sub={t("invoices.subscription.kpi.priceSub")}                                                                  delta=""               deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label={t("invoices.subscription.kpi.nextInvoice")}   value={nextInvoiceValue} sub={nextInvoiceSub}                                                                          delta=""               deltaTone="neutral" icon="≡" />
+        <KpiCard accent={accent} label={t("invoices.subscription.kpi.cardExpiry")}    value={cardValue}        sub={cardSub}                                                                                 delta=""               deltaTone="neutral" icon="◎" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · ÅRLIG BETALING", text: "Bytt til årlig betaling og spar 12% — kr 26 496 i året",                       sub: "Anbefales for alle planer over kr 10 000/mnd. Krever bekreftelse fra fakturaansvarlig." },
-          { tone: "advarsel", label: "ADVARSEL · AI-FORBRUK",     text: "AI-genereringer 84% av plan-tak — overskridelse koster kr 0,18 per ekstra kall", sub: "Vurder å oppgradere til Enterprise+ eller justere policies for auto-godkjenning." },
+          { tone: "mulighet", label: t("invoices.subscription.insight.opportunityLabel"), text: t("invoices.subscription.insight.opportunityText"), sub: t("invoices.subscription.insight.opportunitySub") },
+          { tone: "advarsel", label: t("invoices.subscription.insight.warningLabel"),     text: t("invoices.subscription.insight.warningText"),     sub: t("invoices.subscription.insight.warningSub") },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Faktura-historikk" subtitle="Siste 8 perioder · 6 betalt · 1 skyldig · 1 forfalt" className="col-span-7"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-invoices">Se alle 24 fakturaer →</button>}
+        <Card title={t("invoices.subscription.history.title")} subtitle={t("invoices.subscription.history.subtitle")} className="col-span-7"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-invoices">{t("invoices.subscription.history.seeAll")}</button>}
         >
           <table className="w-full text-sm">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
               <tr>
-                <th className="text-left py-2">Faktura-nr</th>
-                <th className="text-left">Periode</th>
-                <th className="text-right">Beløp</th>
-                <th className="text-left pl-3">Status</th>
-                <th className="text-left">Forfall</th>
-                <th className="text-right">PDF</th>
+                <th className="text-left py-2">{t("invoices.subscription.history.colInvoice")}</th>
+                <th className="text-left">{t("invoices.subscription.history.colPeriod")}</th>
+                <th className="text-right">{t("invoices.subscription.history.colAmount")}</th>
+                <th className="text-left pl-3">{t("invoices.subscription.history.colStatus")}</th>
+                <th className="text-left">{t("invoices.subscription.history.colDue")}</th>
+                <th className="text-right">{t("invoices.subscription.history.colPdf")}</th>
               </tr>
             </thead>
             <tbody>
               {fakturaer.map((f, i) => {
                 const radHendelser = alleHendelser[f.nr] ?? [];
                 const senesteHendelse = radHendelser[0];
+                const translatedStatusLabel = t(`invoices.dataLabel.${f.statusLabel}`, f.statusLabel);
                 return (
                 <tr
                   key={i}
@@ -588,17 +606,17 @@ export default function FakturaAbo() {
                   <td className="text-right tabular-nums font-semibold text-slate-800">{f.belop}</td>
                   <td className="pl-3">
                     <div className="flex items-center gap-1.5">
-                      <StatusPill tone={f.status}>{f.statusLabel}</StatusPill>
+                      <StatusPill tone={f.status}>{translatedStatusLabel}</StatusPill>
                       {senesteHendelse && (
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); setValgtFaktura(f, f.nr); }}
-                          title={`${radHendelser.length} hendelse${radHendelser.length === 1 ? "" : "r"} · siste ${senesteHendelse.tekst}`}
+                          title={t("invoices.subscription.history.eventTooltip", { count: radHendelser.length, text: senesteHendelse.tekst })}
                           className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 hover:bg-emerald-100 transition"
                           data-testid={`badge-hendelse-${i}`}
                         >
                           <span aria-hidden>✓</span>
-                          <span>Sendt {formatHendelseTidKort(senesteHendelse.tidspunkt)}</span>
+                          <span>{t("invoices.subscription.history.sentAt", { time: formatHendelseTidKort(senesteHendelse.tidspunkt) })}</span>
                           {radHendelser.length > 1 && (
                             <span className="text-emerald-600/80 tabular-nums">·{radHendelser.length}</span>
                           )}
@@ -608,7 +626,7 @@ export default function FakturaAbo() {
                   </td>
                   <td className="text-[11px] text-slate-500 font-mono">{f.forfall}</td>
                   <td className="text-right">
-                    <button className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-download-pdf-${i}`}>Last ned PDF →</button>
+                    <button className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-download-pdf-${i}`}>{t("invoices.subscription.history.downloadPdf")}</button>
                   </td>
                 </tr>
                 );
@@ -617,7 +635,7 @@ export default function FakturaAbo() {
           </table>
         </Card>
 
-        <Card title="Plan & forbruk" subtitle={usagePeriodLabel} className="col-span-5"
+        <Card title={t("invoices.subscription.plan.title")} subtitle={usagePeriodLabel} className="col-span-5"
           action={
             <button
               type="button"
@@ -626,42 +644,44 @@ export default function FakturaAbo() {
               className={`text-[11px] ${accent.text} disabled:opacity-50`}
               data-testid="btn-edit-forbrukstak"
             >
-              Rediger tak
+              {t("invoices.subscription.plan.editLimits")}
             </button>
           }
         >
           <div className="border border-slate-200 rounded-md p-4 mb-4 bg-slate-50">
             <div className="flex items-start justify-between mb-2">
               <div>
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Aktiv plan</div>
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("invoices.subscription.plan.activePlan")}</div>
                 <div className="text-lg font-semibold text-slate-900 mt-1" data-testid="text-aktiv-plan">{planValue}</div>
               </div>
               <div className="text-right">
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Mnd.pris</div>
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("invoices.subscription.plan.monthlyPrice")}</div>
                 <div className="text-lg font-semibold text-slate-900 mt-1" data-testid="text-mnd-pris">{priceValue}</div>
               </div>
             </div>
             <div className="text-[11px] text-slate-500">
               {billingLoading
-                ? "Henter plan-detaljer…"
+                ? t("invoices.subscription.plan.fetching")
                 : billing?.configured
-                ? `Neste faktura ${nextInvoiceValue.toLowerCase()}${nextInvoiceSub ? ` · ${nextInvoiceSub}` : ""}`
-                : "system_settings.platform_billing er ikke konfigurert ennå."}
+                ? (nextInvoiceSub
+                    ? t("invoices.subscription.plan.nextInvoiceWithSub", { date: nextInvoiceValue.toLowerCase(), sub: nextInvoiceSub })
+                    : t("invoices.subscription.plan.nextInvoice", { date: nextInvoiceValue.toLowerCase() }))
+                : t("invoices.subscription.plan.notConfigured")}
             </div>
           </div>
 
           <div className="space-y-3.5">
             {usageLoading ? (
               <div className="text-[12px] text-slate-500 py-4" data-testid="forbruk-loading">
-                Henter forbruks-tall…
+                {t("invoices.subscription.plan.usageLoading")}
               </div>
             ) : usageError ? (
               <div className="text-[12px] text-rose-600 py-4" data-testid="forbruk-error">
-                Klarte ikke hente forbruks-tall.
+                {t("invoices.subscription.plan.usageError")}
               </div>
             ) : !usageData || usageData.items.length === 0 ? (
               <div className="text-[12px] text-slate-500 py-4" data-testid="forbruk-empty">
-                Ingen forbruks-data tilgjengelig for denne perioden.
+                {t("invoices.subscription.plan.usageEmpty")}
               </div>
             ) : (
               usageData.items.map((f, i) => {
@@ -670,7 +690,7 @@ export default function FakturaAbo() {
                 const usedLabel = `${f.used.toLocaleString("nb-NO")}${f.unit}`;
                 const quotaLabel = hasQuota
                   ? `${(f.quota as number).toLocaleString("nb-NO")}${f.unit}`
-                  : "ingen tak";
+                  : t("invoices.subscription.plan.noQuota");
                 return (
                   <div key={f.key} data-testid={`forbruk-row-${i}`}>
                     <div className="flex items-center justify-between text-[12px] mb-1">
@@ -688,33 +708,40 @@ export default function FakturaAbo() {
           </div>
 
           <div className="flex gap-2 mt-5">
-            <button className="flex-1 text-[12px] border border-slate-200 rounded-md py-2 hover:bg-slate-50" data-testid="btn-compare-plans">Sammenlign planer</button>
-            <button className={`flex-1 text-[12px] ${accent.bg} text-white rounded-md py-2`} data-testid="btn-upgrade-plan">Endre plan</button>
+            <button className="flex-1 text-[12px] border border-slate-200 rounded-md py-2 hover:bg-slate-50" data-testid="btn-compare-plans">{t("invoices.subscription.plan.comparePlans")}</button>
+            <button className={`flex-1 text-[12px] ${accent.bg} text-white rounded-md py-2`} data-testid="btn-upgrade-plan">{t("invoices.subscription.plan.changePlan")}</button>
           </div>
         </Card>
 
-        <Card title="Betalingsmetoder" subtitle="3 registrerte metoder" className="col-span-7"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-payment">+ Legg til metode</button>}
+        <Card title={t("invoices.subscription.payments.title")} subtitle={t("invoices.subscription.payments.subtitle")} className="col-span-7"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-payment">{t("invoices.subscription.payments.add")}</button>}
         >
           <ul className="divide-y divide-slate-100">
-            {betalingsmetoder.map((m, i) => (
+            {betalingsmetoder.map((m, i) => {
+              const subKeyMap = {
+                expiresPrimary: "subExpiresPrimary",
+                backupAdmin: "subBackupAdmin",
+                businessInvoice: "subBusinessInvoice",
+              } as const;
+              return (
               <li key={i} className="py-3 flex items-center gap-3" data-testid={`payment-row-${i}`}>
                 <div className="w-10 h-7 rounded bg-slate-100 grid place-items-center text-[10px] font-bold text-slate-600">{m.type.split(" ")[0].slice(0, 4).toUpperCase()}</div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-slate-800">{m.type}</div>
-                  <div className="text-[11px] text-slate-500">{m.sub}</div>
+                  <div className="text-[11px] text-slate-500">{t(`invoices.subscription.payments.${subKeyMap[m.subKey]}`)}</div>
                 </div>
                 {m.primary
-                  ? <StatusPill tone="ok">Primær</StatusPill>
-                  : <button className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-set-primary-${i}`}>Sett som primær</button>
+                  ? <StatusPill tone="ok">{t("invoices.subscription.payments.primary")}</StatusPill>
+                  : <button className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-set-primary-${i}`}>{t("invoices.subscription.payments.setPrimary")}</button>
                 }
-                <button className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-payment-${i}`}>Slett</button>
+                <button className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-payment-${i}`}>{t("invoices.subscription.payments.delete")}</button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </Card>
 
-        <Card title="Faktura-mottakere" subtitle={`${fakturaMottakere.length} mottakere · ${aktiveAntall} aktive`} className="col-span-5"
+        <Card title={t("invoices.subscription.recipients.title")} subtitle={t("invoices.subscription.recipients.subtitle", { count: fakturaMottakere.length, active: aktiveAntall })} className="col-span-5"
           action={
             <button
               type="button"
@@ -723,13 +750,13 @@ export default function FakturaAbo() {
               className={`text-[11px] ${accent.text} disabled:opacity-50`}
               data-testid="btn-add-recipient"
             >
-              + Legg til
+              {t("invoices.subscription.recipients.add")}
             </button>
           }
         >
           {fakturaMottakere.length === 0 ? (
             <div className="text-[12px] text-slate-500 py-4" data-testid="empty-faktura-mottakere">
-              Ingen faktura-mottakere registrert ennå. Trykk «+ Legg til» for å opprette.
+              {t("invoices.subscription.recipients.empty")}
             </div>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -739,7 +766,7 @@ export default function FakturaAbo() {
                     <div className="text-sm font-medium text-slate-800 truncate" data-testid={`text-mottaker-navn-${i}`}>{m.name || m.email}</div>
                     <div className="text-[11px] text-slate-500 truncate" data-testid={`text-mottaker-epost-${i}`}>{m.email}</div>
                   </div>
-                  <StatusPill tone={m.type === "Faktura" ? "info" : "neutral"}>{m.type}</StatusPill>
+                  <StatusPill tone={m.type === "Faktura" ? "info" : "neutral"}>{m.type === "Faktura" ? t("invoices.subscription.recipients.typeFaktura") : t("invoices.subscription.recipients.typeKvittering")}</StatusPill>
                   <Switch on={m.enabled} idx={i} onToggle={() => handleToggle(i)} disabled={updateRecipientsMut.isPending} />
                   <button
                     type="button"
@@ -748,7 +775,7 @@ export default function FakturaAbo() {
                     className={`text-[11px] ${accent.text} hover:underline disabled:opacity-50`}
                     data-testid={`btn-edit-mottaker-${i}`}
                   >
-                    Rediger
+                    {t("invoices.subscription.recipients.edit")}
                   </button>
                   <button
                     type="button"
@@ -757,7 +784,7 @@ export default function FakturaAbo() {
                     className="text-[11px] text-rose-600 hover:underline disabled:opacity-50"
                     data-testid={`btn-delete-mottaker-${i}`}
                   >
-                    Slett
+                    {t("invoices.subscription.recipients.delete")}
                   </button>
                 </li>
               ))}

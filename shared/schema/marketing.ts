@@ -1056,6 +1056,19 @@ export const campaignPages = pgTable("campaign_pages", {
   // `{ anonymous?: number; returning?: number; subscriber?: number }`.
   viewsBySegment: jsonb("views_by_segment").$type<{ anonymous?: number; returning?: number; subscriber?: number }>().default(sql`'{}'::jsonb`),
   conversionsBySegment: jsonb("conversions_by_segment").$type<{ anonymous?: number; returning?: number; subscriber?: number }>().default(sql`'{}'::jsonb`),
+  // Task #1585 — Splitt direkte vs indirekte konverteringer pr (side ×
+  // segment). `conversionsBySegment` holder totalen pr segment (uendret),
+  // men marketing trenger å se hvor mye av segment-CVR-en som faktisk
+  // kommer fra ren landings-side-trafikk vs "lekkasje-stien" (LP →
+  // produkt → kjøp). Strukturen pr segment speiler `direct_conversions`
+  // / `indirect_conversions`-totalene: `{ direct?: number; indirect?: number }`.
+  conversionsBySegmentAttribution: jsonb("conversions_by_segment_attribution")
+    .$type<{
+      anonymous?: { direct?: number; indirect?: number };
+      returning?: { direct?: number; indirect?: number };
+      subscriber?: { direct?: number; indirect?: number };
+    }>()
+    .default(sql`'{}'::jsonb`),
   generationInput: jsonb("generation_input"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

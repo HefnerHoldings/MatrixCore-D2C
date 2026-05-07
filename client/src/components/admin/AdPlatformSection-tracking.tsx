@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { nb } from "date-fns/locale";
+import { useTranslation } from "react-i18next";
 import type { TrackingEvent, TrackingHealthData } from "./AdPlatformSection-types";
 
 function StatusDot({ status }: { status: TrackingEvent["status"] }) {
@@ -23,13 +24,16 @@ function StatusDot({ status }: { status: TrackingEvent["status"] }) {
   );
 }
 
-function statusLabel(status: TrackingEvent["status"]) {
-  switch (status) {
-    case "active": return "Aktiv";
-    case "idle": return "Inaktiv 24t";
-    case "inactive": return "Ikke fyrt";
-    case "configured": return "Klient";
-  }
+function useStatusLabel() {
+  const { t } = useTranslation();
+  return (status: TrackingEvent["status"]) => {
+    switch (status) {
+      case "active": return t("adsManager.platform.tracking.statusActive", "Aktiv");
+      case "idle": return t("adsManager.platform.tracking.statusIdle", "Inaktiv 24t");
+      case "inactive": return t("adsManager.platform.tracking.statusInactive", "Ikke fyrt");
+      case "configured": return t("adsManager.platform.tracking.statusConfigured", "Klient");
+    }
+  };
 }
 
 function formatEventTime(ts: string | null) {
@@ -66,18 +70,20 @@ const eventTooltips: Record<string, Record<string, string>> = {
 };
 
 function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "facebook" | "google" }) {
+  const { t } = useTranslation();
+  const statusLabel = useStatusLabel();
   const tooltips = eventTooltips[platform] || {};
   return (
     <div className="border border-stone-200 bg-white overflow-hidden" data-testid={`tracking-table-${platform}`}>
       <table className="w-full text-xs">
         <thead>
           <tr className="bg-stone-50 border-b border-stone-200">
-            <th className="text-left px-3 py-2 font-semibold text-stone-600 cursor-help" title="Navnet på tracking-eventet som sendes til plattformen">Event</th>
-            <th className="text-center px-2 py-2 font-semibold text-stone-600 w-14 cursor-help" title="Grønn = fyrt siste 24 timer. Gul = fyrt siste 7 dager men ikke siste 24t. Rød = aldri fyrt. Blå = klient-side event (logges ikke server-side)">Status</th>
-            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall vellykkede events sendt de siste 24 timene">24t</th>
-            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall vellykkede events sendt de siste 7 dagene">7d</th>
-            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall feilede eller blokkerte events siste 24 timer (inkl. svindelblokkering)">Feil</th>
-            <th className="text-right px-3 py-2 font-semibold text-stone-600 w-24 cursor-help" title="Tidspunkt for sist vellykkede sending av dette eventet">Sist</th>
+            <th className="text-left px-3 py-2 font-semibold text-stone-600 cursor-help" title="Navnet på tracking-eventet som sendes til plattformen">{t("adsManager.platform.tracking.columns.event", "Event")}</th>
+            <th className="text-center px-2 py-2 font-semibold text-stone-600 w-14 cursor-help" title="Grønn = fyrt siste 24 timer. Gul = fyrt siste 7 dager men ikke siste 24t. Rød = aldri fyrt. Blå = klient-side event (logges ikke server-side)">{t("adsManager.platform.tracking.columns.status", "Status")}</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall vellykkede events sendt de siste 24 timene">{t("adsManager.platform.tracking.columns.h24", "24t")}</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall vellykkede events sendt de siste 7 dagene">{t("adsManager.platform.tracking.columns.d7", "7d")}</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall feilede eller blokkerte events siste 24 timer (inkl. svindelblokkering)">{t("adsManager.platform.tracking.columns.errors", "Feil")}</th>
+            <th className="text-right px-3 py-2 font-semibold text-stone-600 w-24 cursor-help" title="Tidspunkt for sist vellykkede sending av dette eventet">{t("adsManager.platform.tracking.columns.last", "Sist")}</th>
           </tr>
         </thead>
         <tbody>
@@ -101,7 +107,7 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
                 )}
               </td>
               <td className="text-center px-2 py-2">
-                <div className="flex items-center justify-center gap-1" title={`${statusLabel(ev.status)}: ${ev.status === "active" ? "Fyrt minst én gang siste 24 timer" : ev.status === "idle" ? "Fyrt siste 7 dager, men ikke siste 24 timer" : ev.status === "inactive" ? "Aldri fyrt eller kun feilet" : "Klient-side event — logges ikke server-side"}`}>
+                <div className="flex items-center justify-center gap-1" title={`${statusLabel(ev.status)}`}>
                   <StatusDot status={ev.status} />
                   <span className="text-[10px] text-stone-500 hidden md:inline">{statusLabel(ev.status)}</span>
                 </div>
@@ -119,7 +125,7 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
               </td>
               <td className="text-right px-3 py-2 text-stone-500">
                 {ev.status === "configured" ? (
-                  <span className="text-[10px] bg-stone-50 text-stone-700 px-1.5 py-0.5 border border-stone-200" title="Fyres fra brukerens nettleser — ingen server-side logging tilgjengelig">Klient-side</span>
+                  <span className="text-[10px] bg-stone-50 text-stone-700 px-1.5 py-0.5 border border-stone-200" title="Fyres fra brukerens nettleser — ingen server-side logging tilgjengelig">{t("adsManager.platform.tracking.clientSide", "Klient-side")}</span>
                 ) : (
                   <span title={ev.lastFired ? `Sist vellykket: ${ev.lastFired}` : "Ingen vellykkede events registrert"}>{formatEventTime(ev.lastFired)}</span>
                 )}
@@ -149,6 +155,7 @@ function HealthScore({ score, label }: { score: number; label: string }) {
 }
 
 export function TrackingHealthSection() {
+  const { t } = useTranslation();
   const { data, isLoading } = useQuery<TrackingHealthData>({
     queryKey: ["/api/marketing/tracking-health"],
     refetchInterval: 60000,
@@ -172,43 +179,43 @@ export function TrackingHealthSection() {
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
           <Activity className="w-4 h-4 text-[#D4AF37]" />
-          Tracking Health
+          {t("adsManager.platform.tracking.title", "Tracking Health")}
         </h3>
         <div className="flex items-center gap-3 text-[10px] text-stone-500">
-          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt minst én gang de siste 24 timene"><span className="w-2 h-2 rounded-full bg-[#D4AF37] inline-block" /> Aktiv (24t)</span>
-          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt siste 7 dager, men ikke siste 24 timer"><span className="w-2 h-2 rounded-full bg-stone-400 inline-block" /> Inaktiv 24t</span>
-          <span className="flex items-center gap-1 cursor-help" title="Eventet har aldri fyrt, eller har kun feilet"><span className="w-2 h-2 rounded-full bg-stone-500 inline-block" /> Ikke fyrt</span>
-          <span className="flex items-center gap-1 cursor-help" title="Eventet fyres fra brukerens nettleser via JavaScript — logges ikke server-side"><span className="w-2 h-2 rounded-full bg-stone-600 inline-block" /> Klient-side</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt minst én gang de siste 24 timene"><span className="w-2 h-2 rounded-full bg-[#D4AF37] inline-block" /> {t("adsManager.platform.tracking.active24h", "Aktiv (24t)")}</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt siste 7 dager, men ikke siste 24 timer"><span className="w-2 h-2 rounded-full bg-stone-400 inline-block" /> {t("adsManager.platform.tracking.inactive24h", "Inaktiv 24t")}</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har aldri fyrt, eller har kun feilet"><span className="w-2 h-2 rounded-full bg-stone-500 inline-block" /> {t("adsManager.platform.tracking.notFired", "Ikke fyrt")}</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet fyres fra brukerens nettleser via JavaScript — logges ikke server-side"><span className="w-2 h-2 rounded-full bg-stone-600 inline-block" /> {t("adsManager.platform.tracking.clientSide", "Klient-side")}</span>
         </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
         <div className="bg-white p-3 cursor-help" title="Google Analytics 4 måle-ID. Brukes for GA4 page_view, scroll og engagement-events fra nettleseren">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Tag</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.tracking.googleTag", "Google Tag")}</p>
           <div className="flex items-center gap-1 mt-1">
             {config.googleTagId ? <CheckCircle className="w-3 h-3 text-[#D4AF37]" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
-            <span className="text-xs font-medium text-stone-900">{config.googleTagId || "Ikke satt"}</span>
+            <span className="text-xs font-medium text-stone-900">{config.googleTagId || t("adsManager.platform.tracking.notSet", "Ikke satt")}</span>
           </div>
         </div>
         <div className="bg-white p-3 cursor-help" title="Google Ads konto-ID. Brukes for Enhanced Conversions og konverteringssporing med server-side brukerdata">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Ads</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.tracking.googleAds", "Google Ads")}</p>
           <div className="flex items-center gap-1 mt-1">
             {config.googleAdsConnected ? <CheckCircle className="w-3 h-3 text-[#D4AF37]" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
-            <span className="text-xs font-medium text-stone-900">{config.googleAdsId || "Ikke konfigurert"}</span>
+            <span className="text-xs font-medium text-stone-900">{config.googleAdsId || t("adsManager.platform.tracking.notConfigured", "Ikke konfigurert")}</span>
           </div>
         </div>
         <div className="bg-white p-3 cursor-help" title="Facebook Pixel ID. Brukes for server-side Conversions API (CAPI) events som PageView, Purchase, Lead m.fl.">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">FB Pixel</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.tracking.fbPixel", "FB Pixel")}</p>
           <div className="flex items-center gap-1 mt-1">
             {config.fbPixelId ? <CheckCircle className="w-3 h-3 text-[#D4AF37]" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
-            <span className="text-xs font-medium text-stone-900">{config.fbPixelId || "Ikke satt"}</span>
+            <span className="text-xs font-medium text-stone-900">{config.fbPixelId || t("adsManager.platform.tracking.notSet", "Ikke satt")}</span>
           </div>
         </div>
         <div className="bg-white p-3 cursor-help" title="Server-side Enhanced Conversions sender hashed brukerdata (e-post, telefon, navn) direkte til Google for bedre matching av konverteringer">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Enhanced Conv.</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.tracking.enhancedConv", "Enhanced Conv.")}</p>
           <div className="flex items-center gap-1 mt-1">
             <CheckCircle className="w-3 h-3 text-[#D4AF37]" />
-            <span className="text-xs font-medium text-stone-900">Aktiv (server)</span>
+            <span className="text-xs font-medium text-stone-900">{t("adsManager.platform.tracking.activeServer", "Aktiv (server)")}</span>
           </div>
         </div>
       </div>
@@ -218,9 +225,9 @@ export function TrackingHealthSection() {
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-stone-700 inline-block" />
-              Meta / Facebook CAPI
+              {t("adsManager.platform.tracking.metaCapi", "Meta / Facebook CAPI")}
             </h4>
-            <span className="text-[10px] text-stone-400">{summary.fbTotalSent7d} events (7d)</span>
+            <span className="text-[10px] text-stone-400">{summary.fbTotalSent7d} {t("adsManager.platform.tracking.events7d", "events (7d)")}</span>
           </div>
           <EventTable events={data.facebook} platform="facebook" />
         </div>
@@ -229,32 +236,30 @@ export function TrackingHealthSection() {
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-stone-600 inline-block" />
-              Google Ads / GA4
+              {t("adsManager.platform.tracking.googleGa4", "Google Ads / GA4")}
             </h4>
-            <span className="text-[10px] text-stone-400">{summary.gTotalFired7d} konverteringer (7d)</span>
+            <span className="text-[10px] text-stone-400">{summary.gTotalFired7d} {t("adsManager.platform.tracking.conversions7d", "konverteringer (7d)")}</span>
           </div>
           <EventTable events={data.google} platform="google" />
         </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <HealthScore score={summary.fbHealthScore} label="Meta Helse" />
-        <HealthScore score={summary.gHealthScore} label="Google Helse" />
+        <HealthScore score={summary.fbHealthScore} label={t("adsManager.platform.tracking.metaHealth", "Meta Helse")} />
+        <HealthScore score={summary.gHealthScore} label={t("adsManager.platform.tracking.googleHealth", "Google Helse")} />
         <div className="border border-stone-200 bg-white px-3 py-2 cursor-help" title="Totalt antall vellykkede Facebook CAPI-events de siste 7 dagene (alle event-typer sammenlagt)">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">FB sendt 7d</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.tracking.fbSent7d", "FB sendt 7d")}</p>
           <p className="text-lg font-bold text-stone-900">{summary.fbTotalSent7d}</p>
         </div>
         <div className="border border-stone-200 bg-white px-3 py-2 cursor-help" title="Totalt antall godkjente Google-konverteringer (Purchase) de siste 7 dagene — ekskluderer svindelblokkerte">
-          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google fyrt 7d</p>
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">{t("adsManager.platform.tracking.googleFired7d", "Google fyrt 7d")}</p>
           <p className="text-lg font-bold text-stone-900">{summary.gTotalFired7d}</p>
         </div>
       </div>
 
       <div className="p-3 bg-stone-50 border border-stone-200">
         <p className="text-xs text-stone-600">
-          <strong>Server-side events</strong> (ikon: <Server className="w-3 h-3 inline text-stone-500" />) sendes via CAPI og Enhanced Conversions med brukerdata. 
-          <strong> Klient-side events</strong> (ikon: <Monitor className="w-3 h-3 inline text-stone-500" />) fyres fra brukerens nettleser via gtag.js — disse logges ikke server-side og vises som "Konfigurert".
-          Konverteringer blokkert av svindelfilter telles som feil.
+          {t("adsManager.platform.tracking.footer", "Server-side events sendes via CAPI og Enhanced Conversions med brukerdata. Klient-side events fyres fra brukerens nettleser via gtag.js — disse logges ikke server-side og vises som \"Konfigurert\". Konverteringer blokkert av svindelfilter telles som feil.")}
         </p>
       </div>
     </div>

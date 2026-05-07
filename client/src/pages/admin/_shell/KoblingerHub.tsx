@@ -26,6 +26,7 @@ import {
   useSidebarCounts,
   useSourceHealthSummary,
 } from "@/hooks/useAdminApi";
+import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.emerald;
 const markedAccent = ACCENTS.pink;
@@ -212,6 +213,7 @@ export default function KoblingerHub() {
 }
 
 function MarkedPlatformView({ source }: { source: string }) {
+  const { t } = useTranslation();
   const titles = PLATFORM_TITLE[source];
   return (
     <NerveShell
@@ -226,8 +228,8 @@ function MarkedPlatformView({ source }: { source: string }) {
       liveLabel="LIVE"
       headerActions={
         <>
-          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid={`btn-test-${source}`}>⟳ TEST KOBLING</button>
-          <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: markedAccent.hex }} data-testid={`btn-konfig-${source}`}>⚙ KONFIGURER</button>
+          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid={`btn-test-${source}`}>{t("adminPages.koblingerHub.testConnection")}</button>
+          <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: markedAccent.hex }} data-testid={`btn-konfig-${source}`}>{t("adminPages.koblingerHub.configure")}</button>
         </>
       }
     >
@@ -252,6 +254,7 @@ function slugUrl(slug: KoblingerSlug): string {
 }
 
 function KoblingerHubInner() {
+  const { t } = useTranslation();
   const [location, setLocation] = useLocation();
   const [activeSlug, setActiveSlug] = useState<KoblingerSlug>(() => slugFromPath(location));
   const parentNavSelect = useNerveNavSelect();
@@ -352,7 +355,7 @@ function KoblingerHubInner() {
               className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
               data-testid="btn-test-syncer"
             >
-              ⟳ TEST ALLE SYNCER
+              {t("adminPages.koblingerHub.testAllBtn")}
             </button>
             <button
               type="button"
@@ -361,7 +364,7 @@ function KoblingerHubInner() {
               style={{ background: accent.hex }}
               data-testid="btn-ny-kobling"
             >
-              + NY KOBLING
+              {t("adminPages.koblingerHub.newConnBtn")}
             </button>
           </>
         }

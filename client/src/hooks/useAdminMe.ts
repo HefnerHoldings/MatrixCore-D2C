@@ -12,6 +12,11 @@ export interface AdminMe {
   // null/undefined = ikke satt; klienten faller tilbake til localStorage
   // og deretter til default ("nb").
   preferredLocale?: string | null;
+  // Task #1672 — Brukerens foretrukne tidssone (IANA-navn) og datoformat.
+  // null/undefined = ikke satt; admin-formatters bruker default
+  // (Europe/Oslo, dd.MM.yyyy).
+  preferredTimezone?: string | null;
+  preferredDateFormat?: string | null;
 }
 
 const STALE_MS = 30 * 1000;

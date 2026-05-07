@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -17,14 +18,15 @@ import { Step1Vinklinger, Step2Kopi, Step3Grafikk, Step4Preview } from "./AdCrea
 import { ProjectOverview } from "./AdCreativeStudioTab-projects";
 import { StudioOverview } from "./AdCreativeStudioTab-overview";
 
-const STEPS: { label: string; icon: React.ReactNode }[] = [
-  { label: "Vinklinger", icon: <Sparkles size={14} /> },
-  { label: "Kopi", icon: <FileText size={14} /> },
-  { label: "Grafikk", icon: <ImageIcon size={14} /> },
-  { label: "Preview", icon: <Eye size={14} /> },
+const STEPS: { label: string; key: string; icon: React.ReactNode }[] = [
+  { label: "Vinklinger", key: "step1", icon: <Sparkles size={14} /> },
+  { label: "Kopi", key: "step2", icon: <FileText size={14} /> },
+  { label: "Grafikk", key: "step3", icon: <ImageIcon size={14} /> },
+  { label: "Preview", key: "step4", icon: <Eye size={14} /> },
 ];
 
 export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"oversikt" | "studio" | "prosjekter">("oversikt");
   const [step, setStep] = useState<Step>(1);
 
@@ -312,7 +314,7 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
   return (
     <div data-testid="panel-ad-creative-studio">
       <FullScreenHeader
-        title="Annonsestudio"
+        title={t("adCreative.title", "Annonsestudio")}
         icon={<Wand2 size={16} />}
         onBack={onBack}
       />
@@ -323,21 +325,21 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors ${mode === "oversikt" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
           data-testid="button-mode-oversikt"
         >
-          <BarChart3 size={12} /> Oversikt
+          <BarChart3 size={12} /> {t("adCreative.modes.overview", "Oversikt")}
         </button>
         <button
           onClick={() => setMode("prosjekter")}
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors ${mode === "prosjekter" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
           data-testid="button-mode-prosjekter"
         >
-          <FileText size={12} /> Prosjekter
+          <FileText size={12} /> {t("adCreative.modes.projects", "Prosjekter")}
         </button>
         <button
           onClick={() => setMode("studio")}
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors ${mode === "studio" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
           data-testid="button-mode-studio"
         >
-          <Wand2 size={12} /> Studio
+          <Wand2 size={12} /> {t("adCreative.modes.studio", "Studio")}
         </button>
       </div>
 
@@ -365,7 +367,7 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
                   data-testid={`step-${stepNum}`}
                 >
                   {isDone ? <Check size={12} className="text-[#D4AF37]" /> : s.icon}
-                  <span className="hidden sm:inline">{s.label}</span>
+                  <span className="hidden sm:inline">{t(`adCreative.steps.${s.key}.label`, s.label)}</span>
                   <span className="sm:hidden">{stepNum}</span>
                 </button>
               );

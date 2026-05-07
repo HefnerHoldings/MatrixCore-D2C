@@ -8,8 +8,9 @@
     "dev": "NODE_ENV=development tsx server/index.ts",
     "build": "tsx script/build.ts",
     "start": "NODE_ENV=production node dist/index.cjs",
-    "check": "tsc && npm run check:null-safe-mockups",
+    "check": "tsc && npm run check:null-safe-mockups && npm run check:admin-i18n",
     "check:null-safe-mockups": "node scripts/null-safe-mockup-codemod.mjs --check",
+    "check:admin-i18n": "node scripts/check-admin-i18n.mjs",
     "test:null-safe-mockups": "npx tsx --test scripts/null-safe-mockup.test.ts",
     "db:push": "bash scripts/db-push-noninteractive.sh",
     "db:push:raw": "drizzle-kit push"
