@@ -78,6 +78,12 @@ const originalEnv: Record<string, string | undefined> = {};
 function installFetchMock(): void {
   originalEnv.REPLIT_CONNECTORS_HOSTNAME = process.env.REPLIT_CONNECTORS_HOSTNAME;
   originalEnv.REPL_IDENTITY = process.env.REPL_IDENTITY;
+  // Task #994 — nullstill BLOCK_OUTBOUND_COMMS i testen. Når flagget er
+  // `true` (default i dev) hopper logAndSend over Resend-kallet og
+  // skriver bare `blocked_dev`-rad i communication_logs — vi rekker
+  // aldri å fange e-posten i fetch-mocken og `sentEmails` blir tom.
+  originalEnv.BLOCK_OUTBOUND_COMMS = process.env.BLOCK_OUTBOUND_COMMS;
+  delete process.env.BLOCK_OUTBOUND_COMMS;
   process.env.REPLIT_CONNECTORS_HOSTNAME = "connectors.test.invalid";
   process.env.REPL_IDENTITY = "test-token";
   originalFetch = globalThis.fetch;
@@ -108,7 +114,7 @@ function installFetchMock(): void {
 
 function restoreFetchMock(): void {
   if (originalFetch) globalThis.fetch = originalFetch;
-  for (const k of ["REPLIT_CONNECTORS_HOSTNAME", "REPL_IDENTITY"] as const) {
+  for (const k of ["REPLIT_CONNECTORS_HOSTNAME", "REPL_IDENTITY", "BLOCK_OUTBOUND_COMMS"] as const) {
     if (originalEnv[k] === undefined) delete process.env[k];
     else process.env[k] = originalEnv[k];
   }

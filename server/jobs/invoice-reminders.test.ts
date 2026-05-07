@@ -90,13 +90,27 @@ const RUN_ID = `t1143_inkasso_${Date.now().toString(36)}_${Math.random().toStrin
 let counter = 0;
 const nextMarker = () => `${RUN_ID}_${(++counter).toString(36)}`;
 
-async function cleanupAll(): Promise<void> {
+async function cleanupAll(opts: { widePrefixSweep?: boolean } = {}): Promise<void> {
+  // widePrefixSweep: rydd alle leftovers fra denne testfilen OG fra
+  // søsken-test-filer som ofte krasjer/lekker (`retry-policy.integration.
+  // test.ts` med t1147_-prefiks). Uten dette plukker
+  // `processInvoiceRemindersFlush` opp seedede rader fra parallelle test-
+  // filer og happy-path-en feiler med `processed != 1`.
+  if (opts.widePrefixSweep) {
+    for (const prefix of ["t1143_inkasso_", "t1147_"]) {
+      const pat = `%${prefix}%`;
+      await db.execute(sql`DELETE FROM invoice_reminders WHERE snapshot::text LIKE ${pat}`);
+      await db.execute(sql`DELETE FROM invoices WHERE notes LIKE ${pat}`);
+      await db.execute(sql`DELETE FROM customers WHERE fraud_flags LIKE ${pat} OR email LIKE ${pat}`);
+    }
+    return;
+  }
   await db.execute(sql`DELETE FROM invoice_reminders WHERE snapshot::text LIKE ${`%${RUN_ID}%`}`);
   await db.execute(sql`DELETE FROM invoices WHERE notes LIKE ${`%${RUN_ID}%`}`);
   await db.execute(sql`DELETE FROM customers WHERE fraud_flags LIKE ${`%${RUN_ID}%`} OR email LIKE ${`%${RUN_ID}%`}`);
 }
 
-dbBefore(async () => { await cleanupAll(); });
+dbBefore(async () => { await cleanupAll({ widePrefixSweep: true }); });
 dbAfterEach(async () => { await cleanupAll(); });
 dbAfter(async () => {
   await cleanupAll();
