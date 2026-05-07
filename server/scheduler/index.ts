@@ -457,6 +457,11 @@ async function runDailyTasks(): Promise<void> {
     // er konfigurerbar via system_settings (`LP_DAILY_RETENTION`,
     // default 365 dager) og hver kjøring loggføres i `automation_runs`.
     const { processLpDailyPrune } = await import("./lp-daily-prune");
+    // Task #1422 — nattlig prune av `storefront_product_events` så
+    // tabellen ikke vokser ubegrenset. Retention er konfigurerbar via
+    // system_settings (`STOREFRONT_PRODUCT_EVENTS_RETENTION`,
+    // default 365 dager) og hver kjøring loggføres i `automation_runs`.
+    const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -496,6 +501,7 @@ async function runDailyTasks(): Promise<void> {
       processFlushFailureAlerts(),
       reconcileVippsSenerePayments(),
       processLpDailyPrune(),
+      processStorefrontProductEventsPrune(),
     ]);
 
     const tasks = [
@@ -527,6 +533,7 @@ async function runDailyTasks(): Promise<void> {
       "FlushFailureAlerts",
       "VippsSenereReconcile",
       "LpDailyPrune",
+      "StorefrontProductEventsPrune",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

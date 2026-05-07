@@ -112,6 +112,15 @@ export const SYSTEM_SETTING_KEYS = {
   // ubegrenset vekst når mange varianter får trafikk fra alle segmenter.
   // Skjema: lpDailyRetentionSchema (`server/scheduler/lp-daily-prune.ts`).
   LP_DAILY_RETENTION: "lp_daily_retention",
+  // Task #1422 — Retention-konfig for `storefront_product_events`. En lett
+  // scheduler-jobb (`processStorefrontProductEventsPrune` under
+  // `server/scheduler/storefront-product-events-prune.ts`) sletter rader
+  // eldre enn `retentionDays` (default 365) hver natt. Tabellen får én rad
+  // pr visning/handlekurv-event fra storefronten, og uten prune vil den
+  // vokse ubegrenset og sakte ned trakt-spørringer.
+  // Skjema: storefrontProductEventsRetentionSchema
+  // (`server/scheduler/storefront-product-events-prune.ts`).
+  STOREFRONT_PRODUCT_EVENTS_RETENTION: "storefront_product_events_retention",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.
