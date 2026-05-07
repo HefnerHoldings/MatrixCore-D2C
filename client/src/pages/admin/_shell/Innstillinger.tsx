@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import { apiRequest } from "@/lib/queryClient";
@@ -41,13 +42,7 @@ const ROLE_TONE: Record<string, "info" | "warn" | "ok" | "neutral"> = {
   viewer: "neutral",
 };
 
-const ROLE_LABEL: Record<string, string> = {
-  superadmin: "Superadmin",
-  admin: "Admin",
-  editor: "Redaktør",
-  analyst: "Analytiker",
-  viewer: "Lese",
-};
+const ROLE_KEYS = ["superadmin", "admin", "editor", "analyst", "viewer"] as const;
 
 const PALETTE = ["#0891B2", "#7C3AED", "#DB2777", "#059669", "#F59E0B", "#3B82F6"];
 const colorFor = (s: string) => {
@@ -56,13 +51,15 @@ const colorFor = (s: string) => {
   return PALETTE[h % PALETTE.length];
 };
 
-const PLATFORM_MODE_OPTIONS: Array<{ value: "woo_only" | "hybrid" | "standalone"; label: string; desc: string }> = [
-  { value: "woo_only",   label: "WooCommerce-only", desc: "Legacy. Woo er sannhets-kilden." },
-  { value: "hybrid",     label: "Hybrid",           desc: "Woo + Matrixcore side om side." },
-  { value: "standalone", label: "Standalone",       desc: "Full Matrixcore. Woo er av." },
-];
+const PLATFORM_MODE_VALUES: Array<"woo_only" | "hybrid" | "standalone"> = ["woo_only", "hybrid", "standalone"];
 
 function PlatformModeBryter() {
+  const { t } = useTranslation();
+  const platformLabel = (v: "woo_only" | "hybrid" | "standalone"): { label: string; desc: string } => {
+    if (v === "woo_only") return { label: t("settings.platformMode.wooLabel"), desc: t("settings.platformMode.wooDesc") };
+    if (v === "hybrid") return { label: t("settings.platformMode.hybridLabel"), desc: t("settings.platformMode.hybridDesc") };
+    return { label: t("settings.platformMode.standaloneLabel"), desc: t("settings.platformMode.standaloneDesc") };
+  };
   const [mode, setMode] = useState<"woo_only" | "hybrid" | "standalone" | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,39 +95,43 @@ function PlatformModeBryter() {
   };
 
   return (
-    <Card title="Plattform-modus" subtitle="Styrer hvordan baksiden snakker med WooCommerce" className="col-span-12"
-      action={savedAt && <span className="text-[11px] text-emerald-600">Lagret</span>}
+    <Card title={t("settings.platformMode.title")} subtitle={t("settings.platformMode.subtitle")} className="col-span-12"
+      action={savedAt && <span className="text-[11px] text-emerald-600">{t("settings.saved")}</span>}
     >
       <div className="grid grid-cols-3 gap-3">
-        {PLATFORM_MODE_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            disabled={saving}
-            onClick={() => save(opt.value)}
-            className={`text-left rounded-lg border p-4 transition disabled:opacity-50 ${
-              mode === opt.value
-                ? "border-cyan-400 bg-cyan-50"
-                : "border-slate-200 hover:border-cyan-300 bg-white"
-            }`}
-            data-testid={`btn-platform-mode-${opt.value}`}
-          >
-            <div className="flex items-center gap-2">
-              <div className="text-sm font-semibold text-slate-800">{opt.label}</div>
-              {mode === opt.value && <StatusPill tone="ok">Aktiv</StatusPill>}
-            </div>
-            <div className="text-[12px] text-slate-500 mt-1">{opt.desc}</div>
-            <div className="text-[11px] text-slate-400 mt-2 font-mono">{opt.value}</div>
-          </button>
-        ))}
+        {PLATFORM_MODE_VALUES.map((value) => {
+          const opt = platformLabel(value);
+          return (
+            <button
+              key={value}
+              type="button"
+              disabled={saving}
+              onClick={() => save(value)}
+              className={`text-left rounded-lg border p-4 transition disabled:opacity-50 ${
+                mode === value
+                  ? "border-cyan-400 bg-cyan-50"
+                  : "border-slate-200 hover:border-cyan-300 bg-white"
+              }`}
+              data-testid={`btn-platform-mode-${value}`}
+            >
+              <div className="flex items-center gap-2">
+                <div className="text-sm font-semibold text-slate-800">{opt.label}</div>
+                {mode === value && <StatusPill tone="ok">{t("settings.platformMode.active")}</StatusPill>}
+              </div>
+              <div className="text-[12px] text-slate-500 mt-1">{opt.desc}</div>
+              <div className="text-[11px] text-slate-400 mt-2 font-mono">{value}</div>
+            </button>
+          );
+        })}
       </div>
       {error && <div className="text-[12px] text-red-600 mt-2" data-testid="text-platform-error">{error}</div>}
-      {mode === null && <div className="text-[12px] text-slate-500 mt-2">Laster …</div>}
+      {mode === null && <div className="text-[12px] text-slate-500 mt-2">{t("settings.loading")}</div>}
     </Card>
   );
 }
 
 function AutoFyllAiKoCard() {
+  const { t } = useTranslation();
   const settingsQ = useContentAutoFillSettings();
   const todayQ = useContentAutoFillToday();
   const qc = useQueryClient();
@@ -160,34 +161,39 @@ function AutoFyllAiKoCard() {
 
   if (settingsQ.isLoading || !draft) {
     return (
-      <Card title="Auto-fyll AI-kø" subtitle="SEO-radar + cluster-gap → AI-genereringskø" className="col-span-12">
-        <div className="text-[12px] text-slate-500">Laster …</div>
+      <Card title={t("settings.autofill.title")} subtitle={t("settings.autofill.subtitleShort")} className="col-span-12">
+        <div className="text-[12px] text-slate-500">{t("settings.loading")}</div>
       </Card>
     );
   }
   if (settingsQ.error) {
     return (
-      <Card title="Auto-fyll AI-kø" subtitle="SEO-radar + cluster-gap → AI-genereringskø" className="col-span-12">
-        <div className="text-[12px] text-red-600">Kunne ikke laste innstillinger</div>
+      <Card title={t("settings.autofill.title")} subtitle={t("settings.autofill.subtitleShort")} className="col-span-12">
+        <div className="text-[12px] text-red-600">{t("settings.autofill.loadError")}</div>
       </Card>
     );
   }
 
   const sources = draft.sourcesEnabled || {};
+  const sourceLabels: Array<{ key: "seoGap" | "clusterGap" | "seasonal"; label: string; desc: string }> = [
+    { key: "seoGap", label: t("settings.autofill.sourceSeoLabel"), desc: t("settings.autofill.sourceSeoDesc") },
+    { key: "clusterGap", label: t("settings.autofill.sourceClusterLabel"), desc: t("settings.autofill.sourceClusterDesc") },
+    { key: "seasonal", label: t("settings.autofill.sourceSeasonalLabel"), desc: t("settings.autofill.sourceSeasonalDesc") },
+  ];
 
   return (
     <Card
-      title="Auto-fyll AI-kø"
-      subtitle="Holder AI-genereringskøen full ved å trekke neste emner fra SEO-radar, cluster-gap og sesong-radar"
+      title={t("settings.autofill.title")}
+      subtitle={t("settings.autofill.subtitle")}
       className="col-span-12"
       action={
         <div className="flex items-center gap-2">
           {todayQ.data && (
             <span className="text-[11px] text-slate-500" data-testid="text-autofill-today-count">
-              Auto-fylt i dag: <span className="font-semibold text-slate-700">{todayQ.data.count}</span>
+              {t("settings.autofill.today")} <span className="font-semibold text-slate-700">{todayQ.data.count}</span>
             </span>
           )}
-          {savedAt && <span className="text-[11px] text-emerald-600">Lagret</span>}
+          {savedAt && <span className="text-[11px] text-emerald-600">{t("settings.saved")}</span>}
         </div>
       }
     >
@@ -197,8 +203,7 @@ function AutoFyllAiKoCard() {
             className="col-span-12 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-800"
             data-testid="warn-autofill-budget-exhausted"
           >
-            <strong>Auto-fyll deaktivert:</strong> Månedsbudsjett brukt opp ({draft.budget.spentNok.toLocaleString("nb-NO")} / {draft.budget.capNok.toLocaleString("nb-NO")} NOK).
-            Auto-fyll-jobben pauses inntil neste måned eller budsjettet økes. Eksisterende kø fortsetter å bli generert.
+            <strong>{t("settings.autofill.budgetExhaustedTitle")}</strong> {t("settings.autofill.budgetExhaustedBody", { spent: draft.budget.spentNok.toLocaleString("nb-NO"), cap: draft.budget.capNok.toLocaleString("nb-NO") })}
           </div>
         )}
         {draft.budget && draft.budget.ok && draft.budget.remainingNok < draft.budget.capNok * 0.1 && (
@@ -206,14 +211,14 @@ function AutoFyllAiKoCard() {
             className="col-span-12 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-[12px] text-amber-700"
             data-testid="warn-autofill-budget-low"
           >
-            Budsjett snart oppbrukt: kun {draft.budget.remainingNok.toLocaleString("nb-NO")} NOK igjen av {draft.budget.capNok.toLocaleString("nb-NO")} NOK.
+            {t("settings.autofill.budgetLow", { remaining: draft.budget.remainingNok.toLocaleString("nb-NO"), cap: draft.budget.capNok.toLocaleString("nb-NO") })}
           </div>
         )}
         {/* Master-bryter */}
         <div className="col-span-12 flex items-center justify-between rounded-lg border border-slate-200 p-3">
           <div>
-            <div className="text-sm font-semibold text-slate-800">Master-bryter</div>
-            <div className="text-[12px] text-slate-500">Skru av for å pause all auto-fyll. Eksisterende kø fortsetter å bli generert.</div>
+            <div className="text-sm font-semibold text-slate-800">{t("settings.autofill.masterTitle")}</div>
+            <div className="text-[12px] text-slate-500">{t("settings.autofill.masterDesc")}</div>
           </div>
           <button
             type="button"
@@ -222,13 +227,13 @@ function AutoFyllAiKoCard() {
             className={`text-[11px] px-3 py-1.5 rounded-md border ${draft.enabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"}`}
             data-testid="btn-autofill-toggle"
           >
-            {draft.enabled ? "● PÅ" : "○ AV"}
+            {draft.enabled ? t("settings.autofill.on") : t("settings.autofill.off")}
           </button>
         </div>
 
         {/* Tall-konfig */}
         <div className="col-span-4">
-          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-threshold">Terskel (kø + utkast)</label>
+          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-threshold">{t("settings.autofill.thresholdLabel")}</label>
           <input
             id="autofill-threshold"
             type="number" min={1} max={50}
@@ -238,10 +243,10 @@ function AutoFyllAiKoCard() {
             className="mt-1 w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
             data-testid="input-autofill-threshold"
           />
-          <div className="text-[11px] text-slate-400 mt-1">Kjør auto-fyll når kø + utkast &lt; terskel.</div>
+          <div className="text-[11px] text-slate-400 mt-1">{t("settings.autofill.thresholdHelp")}</div>
         </div>
         <div className="col-span-4">
-          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-daily-cap">Daglig cap</label>
+          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-daily-cap">{t("settings.autofill.dailyCapLabel")}</label>
           <input
             id="autofill-daily-cap"
             type="number" min={1} max={50}
@@ -251,10 +256,10 @@ function AutoFyllAiKoCard() {
             className="mt-1 w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
             data-testid="input-autofill-daily-cap"
           />
-          <div className="text-[11px] text-slate-400 mt-1">Maks antall auto-fylte emner per dag.</div>
+          <div className="text-[11px] text-slate-400 mt-1">{t("settings.autofill.dailyCapHelp")}</div>
         </div>
         <div className="col-span-4">
-          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-budget">Månedsbudsjett (NOK)</label>
+          <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor="autofill-budget">{t("settings.autofill.budgetLabel")}</label>
           <input
             id="autofill-budget"
             type="number" min={0} max={1_000_000} step={100}
@@ -264,18 +269,14 @@ function AutoFyllAiKoCard() {
             className="mt-1 w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
             data-testid="input-autofill-budget"
           />
-          <div className="text-[11px] text-slate-400 mt-1">Auto-fyll stopper når månedsforbruk når denne grensen.</div>
+          <div className="text-[11px] text-slate-400 mt-1">{t("settings.autofill.budgetHelp")}</div>
         </div>
 
         {/* Kilder */}
         <div className="col-span-12">
-          <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Aktive kilder</div>
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("settings.autofill.sourcesTitle")}</div>
           <div className="grid grid-cols-3 gap-2">
-            {([
-              { key: "seoGap", label: "SEO-radar (tema-hull)", desc: "Kategorier med svak dekning eller lav trafikk" },
-              { key: "clusterGap", label: "Cluster-gap", desc: "Pillar-klynger som mangler spokes (<3)" },
-              { key: "seasonal", label: "Sesong-radar", desc: "Friske ubrukte godkjente nøkkelord" },
-            ] as const).map((opt) => {
+            {sourceLabels.map((opt) => {
               const on = (sources as Record<string, boolean | undefined>)[opt.key] !== false;
               return (
                 <button
@@ -288,7 +289,7 @@ function AutoFyllAiKoCard() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="text-sm font-semibold text-slate-800">{opt.label}</div>
-                    <StatusPill tone={on ? "ok" : "neutral"}>{on ? "Aktiv" : "Av"}</StatusPill>
+                    <StatusPill tone={on ? "ok" : "neutral"}>{on ? t("settings.autofill.sourceOn") : t("settings.autofill.sourceOff")}</StatusPill>
                   </div>
                   <div className="text-[12px] text-slate-500 mt-1">{opt.desc}</div>
                 </button>
@@ -306,6 +307,7 @@ function AutoFyllAiKoCard() {
 type EnvironmentsResponse = { environments: { key: "prod" | "staging" | "dev"; host: string | null }[] };
 
 function MiljoerCard() {
+  const { t } = useTranslation();
   const settingsQ = useSiteSettings();
   const envQ = useQuery<EnvironmentsResponse>({
     queryKey: ["/api/admin/environments"],
@@ -337,9 +339,9 @@ function MiljoerCard() {
   }, [envQ.data]);
 
   const fields: Array<{ key: "envProdHost" | "envStagingHost" | "envDevHost"; envKey: "prod" | "staging" | "dev"; label: string; placeholder: string; tone: string }> = [
-    { key: "envProdHost",    envKey: "prod",    label: "Produksjon (PROD)", placeholder: "f.eks. royaltan.no",        tone: "emerald" },
-    { key: "envStagingHost", envKey: "staging", label: "Staging",            placeholder: "f.eks. staging.royaltan.no", tone: "amber" },
-    { key: "envDevHost",     envKey: "dev",     label: "Utvikling (DEV)",    placeholder: "f.eks. dev.royaltan.no",     tone: "cyan" },
+    { key: "envProdHost",    envKey: "prod",    label: t("settings.envs.prodLabel"),    placeholder: t("settings.envs.prodPlaceholder"),    tone: "emerald" },
+    { key: "envStagingHost", envKey: "staging", label: t("settings.envs.stagingLabel"), placeholder: t("settings.envs.stagingPlaceholder"), tone: "amber" },
+    { key: "envDevHost",     envKey: "dev",     label: t("settings.envs.devLabel"),     placeholder: t("settings.envs.devPlaceholder"),     tone: "cyan" },
   ];
 
   const dirty = !!(settingsQ.data && draft && (
@@ -365,12 +367,12 @@ function MiljoerCard() {
 
   return (
     <Card
-      title="Miljøer"
-      subtitle="Verts-navn for PROD / STAGING / DEV som brukes i miljø-velgeren i topbaren"
+      title={t("settings.envs.title")}
+      subtitle={t("settings.envs.subtitle")}
       className="col-span-12"
       action={
         <div className="flex items-center gap-2">
-          {savedAt && !dirty && <span className="text-[11px] text-emerald-600" data-testid="text-envs-saved">Lagret</span>}
+          {savedAt && !dirty && <span className="text-[11px] text-emerald-600" data-testid="text-envs-saved">{t("settings.saved")}</span>}
           <button
             type="button"
             disabled={!dirty || updateMut.isPending}
@@ -378,13 +380,13 @@ function MiljoerCard() {
             className={`text-[11px] px-3 py-1.5 rounded-md border ${dirty ? "bg-cyan-600 text-white border-cyan-600 hover:bg-cyan-700" : "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"}`}
             data-testid="btn-save-environments"
           >
-            {updateMut.isPending ? "Lagrer …" : "Lagre miljøer"}
+            {updateMut.isPending ? t("settings.saving") : t("settings.envs.save")}
           </button>
         </div>
       }
     >
       {settingsQ.isLoading || !draft ? (
-        <div className="text-[12px] text-slate-500">Laster …</div>
+        <div className="text-[12px] text-slate-500">{t("settings.loading")}</div>
       ) : (
         <div className="grid grid-cols-3 gap-3">
           {fields.map((f) => {
@@ -395,7 +397,7 @@ function MiljoerCard() {
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-[11px] tracking-wider text-slate-500 uppercase" htmlFor={`input-${f.key}`}>{f.label}</label>
                   <StatusPill tone={overrideSet ? "info" : "neutral"}>
-                    {overrideSet ? "Overstyrt" : "Runtime"}
+                    {overrideSet ? t("settings.envs.overridden") : t("settings.envs.runtime")}
                   </StatusPill>
                 </div>
                 <input
@@ -408,7 +410,7 @@ function MiljoerCard() {
                   data-testid={`input-${f.key}`}
                 />
                 <div className="text-[11px] text-slate-500 mt-1.5" data-testid={`text-effective-${f.envKey}`}>
-                  Aktivt: <span className="font-mono text-slate-700">{effective ?? "ikke konfigurert"}</span>
+                  {t("settings.envs.active")} <span className="font-mono text-slate-700">{effective ?? t("settings.envs.notConfigured")}</span>
                 </div>
               </div>
             );
@@ -416,7 +418,7 @@ function MiljoerCard() {
         </div>
       )}
       <div className="text-[11px] text-slate-500 mt-3">
-        Tom verdi nullstiller overstyringen og lar runtime-fallback (REPLIT_DOMAINS / REPLIT_DEV_DOMAIN) ta over.
+        {t("settings.envs.footer")}
       </div>
       {error && <div className="text-[12px] text-red-600 mt-2" data-testid="text-envs-error">{error}</div>}
     </Card>
@@ -429,6 +431,7 @@ function MiljoerCard() {
 // Lagres i `site_settings.supportRecipients` og leses av
 // support-followup-SLA-varsleren med env som fallback.
 function SupportMottakereCard() {
+  const { t } = useTranslation();
   const orgQ = useOrgSettings();
   const updateMut = useUpdateSupportRecipientsMutation();
   const [draft, setDraft] = useState<SupportRecipient[] | null>(null);
@@ -450,17 +453,17 @@ function SupportMottakereCard() {
 
   const validationError = useMemo(() => {
     if (!draft) return null;
-    if (draft.length > 20) return "Maks 20 mottakere";
+    if (draft.length > 20) return t("settings.support.errMaxRecipients");
     for (const r of draft) {
       if (!r.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) {
-        return `Ugyldig e-postadresse: ${r.email || "(tom)"}`;
+        return t("settings.support.errInvalidEmail", { email: r.email || t("settings.support.errEmptyEmail") });
       }
     }
     const lower = draft.map((r) => r.email.trim().toLowerCase());
     const dupe = lower.find((e, i) => lower.indexOf(e) !== i);
-    if (dupe) return `Duplikat e-post: ${dupe}`;
+    if (dupe) return t("settings.support.errDuplicate", { email: dupe });
     return null;
-  }, [draft]);
+  }, [draft, t]);
 
   const save = async () => {
     if (!draft || validationError) return;
@@ -491,12 +494,12 @@ function SupportMottakereCard() {
 
   return (
     <Card
-      title="Support-mottakere"
-      subtitle="E-postadresser som får varsel om SLA-brudd på support-svar (negative tilbakemeldinger). Tom liste = bruk SUPPORT_EMAIL/ADMIN_EMAIL."
+      title={t("settings.support.title")}
+      subtitle={t("settings.support.subtitle")}
       className="col-span-12"
       action={
         <div className="flex items-center gap-2">
-          {savedAt && !dirty && <span className="text-[11px] text-emerald-600" data-testid="text-support-recipients-saved">Lagret</span>}
+          {savedAt && !dirty && <span className="text-[11px] text-emerald-600" data-testid="text-support-recipients-saved">{t("settings.saved")}</span>}
           <button
             type="button"
             onClick={addRow}
@@ -504,7 +507,7 @@ function SupportMottakereCard() {
             data-testid="btn-add-support-recipient"
             disabled={(draft?.length ?? 0) >= 20}
           >
-            + Legg til mottaker
+            {t("settings.support.addRecipient")}
           </button>
           <button
             type="button"
@@ -513,16 +516,16 @@ function SupportMottakereCard() {
             className={`text-[11px] px-3 py-1.5 rounded-md border ${dirty && !validationError ? "bg-cyan-600 text-white border-cyan-600 hover:bg-cyan-700" : "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"}`}
             data-testid="btn-save-support-recipients"
           >
-            {updateMut.isPending ? "Lagrer …" : "Lagre"}
+            {updateMut.isPending ? t("settings.saving") : t("settings.support.save")}
           </button>
         </div>
       }
     >
       {orgQ.isLoading || !draft ? (
-        <div className="text-[12px] text-slate-500">Laster …</div>
+        <div className="text-[12px] text-slate-500">{t("settings.loading")}</div>
       ) : draft.length === 0 ? (
         <div className="text-[12px] text-slate-500" data-testid="text-no-support-recipients">
-          Ingen mottakere lagt til. Varslene faller tilbake på <span className="font-mono">SUPPORT_EMAIL</span> / <span className="font-mono">ADMIN_EMAIL</span>.
+          {t("settings.support.empty")}
         </div>
       ) : (
         <div className="divide-y divide-slate-100">
@@ -533,7 +536,7 @@ function SupportMottakereCard() {
                   type="text"
                   value={r.name}
                   onChange={(e) => updateRow(i, { name: e.target.value })}
-                  placeholder="Navn"
+                  placeholder={t("settings.support.namePlaceholder")}
                   className="w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
                   data-testid={`input-support-recipient-name-${i}`}
                 />
@@ -543,7 +546,7 @@ function SupportMottakereCard() {
                   type="email"
                   value={r.email}
                   onChange={(e) => updateRow(i, { email: e.target.value })}
-                  placeholder="navn@royaltan.no"
+                  placeholder={t("settings.support.emailPlaceholder")}
                   className="w-full text-sm border border-slate-200 rounded-md px-2 py-1.5 font-mono"
                   data-testid={`input-support-recipient-email-${i}`}
                 />
@@ -555,7 +558,7 @@ function SupportMottakereCard() {
                   className={`text-[11px] px-2.5 py-1 rounded-md border ${r.enabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200"}`}
                   data-testid={`btn-toggle-support-recipient-${i}`}
                 >
-                  {r.enabled ? "● Aktiv" : "○ Av"}
+                  {r.enabled ? t("settings.support.active") : t("settings.support.off")}
                 </button>
               </div>
               <div className="col-span-1 flex justify-end">
@@ -565,7 +568,7 @@ function SupportMottakereCard() {
                   className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
                   data-testid={`btn-remove-support-recipient-${i}`}
                 >
-                  Slett
+                  {t("settings.support.delete")}
                 </button>
               </div>
             </div>
@@ -579,6 +582,7 @@ function SupportMottakereCard() {
 }
 
 export default function Innstillinger() {
+  const { t } = useTranslation();
   const settings = useSiteSettings();
   const sites = useAdminSites();
   const users = useAdminUsers();
@@ -615,60 +619,60 @@ export default function Innstillinger() {
     {
       slug: "org-profil",
       icon: "⌂",
-      label: "Org-profil",
+      label: t("settings.quicknav.orgProfile"),
       status: settings.data
         ? `${settings.data.companyName ?? settings.data.siteName ?? "—"}`
-        : settings.isLoading ? "Laster …" : "—",
+        : settings.isLoading ? t("settings.loading") : "—",
     },
     {
       slug: "domener",
       icon: "◎",
-      label: "Domener & lokaler",
+      label: t("settings.quicknav.domains"),
       status: sites.data
-        ? `${sites.data.length} sider · ${sites.data.filter((s) => s.isActive).length} aktive`
-        : sites.isLoading ? "Laster …" : "—",
+        ? t("settings.quicknav.domainsStatus", { total: sites.data.length, active: sites.data.filter((s) => s.isActive).length })
+        : sites.isLoading ? t("settings.loading") : "—",
     },
     {
       slug: "audit-logg",
       icon: "≡",
-      label: "Audit-logg",
+      label: t("settings.quicknav.audit"),
       status: audit.data
-        ? `${audit.data.total} hendelser totalt`
-        : audit.isLoading ? "Laster …" : "—",
+        ? t("settings.quicknav.auditStatus", { count: audit.data.total })
+        : audit.isLoading ? t("settings.loading") : "—",
     },
     {
       slug: "ai-policies",
       icon: "◔",
-      label: "AI-policies",
+      label: t("settings.quicknav.aiPolicies"),
       status: autopilot.data
-        ? `Autopilot ${autopilot.data.config.enabled ? "på" : "av"} · ${autopilot.data.totalRunsCount} kjøringer`
-        : autopilot.isLoading ? "Laster …" : "—",
+        ? t("settings.quicknav.aiPoliciesStatus", { state: autopilot.data.config.enabled ? t("settings.quicknav.stateOn") : t("settings.quicknav.stateOff"), count: autopilot.data.totalRunsCount })
+        : autopilot.isLoading ? t("settings.loading") : "—",
     },
     {
       slug: "team-roller",
       icon: "◉",
-      label: "Team & roller",
+      label: t("settings.quicknav.team"),
       status: users.data
-        ? `${users.data.length} brukere · ${adminCount} admin`
-        : users.isLoading ? "Laster …" : "—",
+        ? t("settings.quicknav.teamStatus", { users: users.data.length, admins: adminCount })
+        : users.isLoading ? t("settings.loading") : "—",
     },
     {
       slug: "sikkerhet",
       icon: "⚙",
-      label: "Sikkerhet",
+      label: t("settings.quicknav.security"),
       status: apiKeys.data
-        ? `${apiKeys.data.filter((k) => k.isActive).length} aktive nøkler`
-        : apiKeys.isLoading ? "Laster …" : "—",
+        ? t("settings.quicknav.securityStatus", { count: apiKeys.data.filter((k) => k.isActive).length })
+        : apiKeys.isLoading ? t("settings.loading") : "—",
     },
-  ], [settings.data, settings.isLoading, sites.data, sites.isLoading, audit.data, audit.isLoading, autopilot.data, autopilot.isLoading, users.data, users.isLoading, adminCount, apiKeys.data, apiKeys.isLoading]);
+  ], [t, settings.data, settings.isLoading, sites.data, sites.isLoading, audit.data, audit.isLoading, autopilot.data, autopilot.isLoading, users.data, users.isLoading, adminCount, apiKeys.data, apiKeys.isLoading]);
 
   const orgFields = settings.data ? [
-    { label: "Navn", value: settings.data.companyName ?? settings.data.siteName ?? "—" },
-    { label: "Visnings-navn (site)", value: settings.data.siteName ?? "—" },
-    { label: "Tagline", value: settings.data.tagline ?? "—" },
-    { label: "Hovedkontakt", value: settings.data.contactEmail ?? "—" },
-    { label: "Telefon", value: settings.data.contactPhone ?? "—" },
-    { label: "Adresse", value: [settings.data.contactAddress, settings.data.contactZipCode, settings.data.contactCity].filter(Boolean).join(", ") || "—" },
+    { label: t("settings.org.fields.name"), value: settings.data.companyName ?? settings.data.siteName ?? "—" },
+    { label: t("settings.org.fields.siteName"), value: settings.data.siteName ?? "—" },
+    { label: t("settings.org.fields.tagline"), value: settings.data.tagline ?? "—" },
+    { label: t("settings.org.fields.contact"), value: settings.data.contactEmail ?? "—" },
+    { label: t("settings.org.fields.phone"), value: settings.data.contactPhone ?? "—" },
+    { label: t("settings.org.fields.address"), value: [settings.data.contactAddress, settings.data.contactZipCode, settings.data.contactCity].filter(Boolean).join(", ") || "—" },
   ] : [];
 
   const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
@@ -676,9 +680,9 @@ export default function Innstillinger() {
   if (inactiveUsers.length > 0) {
     aiInsights.push({
       tone: "advarsel",
-      label: "INAKTIVE BRUKERE",
-      text: `${inactiveUsers.length} bruker(e) er deaktivert`,
-      sub: "Vurder å rydde i kontoer som ikke lenger er i bruk.",
+      label: t("settings.insights.inactiveLabel"),
+      text: t("settings.insights.inactiveText", { count: inactiveUsers.length }),
+      sub: t("settings.insights.inactiveSub"),
     });
   }
   const oldKeys = (apiKeys.data ?? []).filter((k) => {
@@ -689,17 +693,17 @@ export default function Innstillinger() {
   if (oldKeys.length > 0) {
     aiInsights.push({
       tone: "advarsel",
-      label: "NØKKEL-ROTASJON",
-      text: `${oldKeys.length} API-nøkkel/-ler er eldre enn 180 dager`,
-      sub: "Anbefalt rotasjon for å redusere risiko ved kompromittering.",
+      label: t("settings.insights.rotationLabel"),
+      text: t("settings.insights.rotationText", { count: oldKeys.length }),
+      sub: t("settings.insights.rotationSub"),
     });
   }
   if (sysStats.data && sysStats.data.unreadNotifications > 0) {
     aiInsights.push({
       tone: "mulighet",
-      label: "ULESTE VARSLER",
-      text: `${sysStats.data.unreadNotifications} uleste varsler i systemet`,
-      sub: "Gjennomgå i Varsler-innboksen.",
+      label: t("settings.insights.unreadLabel"),
+      text: t("settings.insights.unreadText", { count: sysStats.data.unreadNotifications }),
+      sub: t("settings.insights.unreadSub"),
     });
   }
 
@@ -708,29 +712,29 @@ export default function Innstillinger() {
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIXCORE"
-      pageCrumbs={["MatrixCore", "Innstillinger"]}
-      pageTitle="Innstillinger"
-      pageSubtitle="Konfigurer organisasjon, team, modeller og sikkerhet"
+      pageCrumbs={[t("settings.crumbCore"), t("settings.crumbSettings")]}
+      pageTitle={t("settings.pageTitle")}
+      pageSubtitle={t("settings.pageSubtitle")}
       nav={matrixcoreNav("innst")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-cancel">Avbryt</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-save-settings">Lagre endringer</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-cancel">{t("settings.cancel")}</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-save-settings">{t("settings.saveChanges")}</button>
         </>
       }
     >
       {errorList.length > 0 && (
         <ErrorBanner
-          title="Kunne ikke laste alle innstillinger"
+          title={t("settings.errorBannerTitle")}
           detail={errorList.map((e) => describeError(e)).join(" · ")}
           onRetry={refetchAll}
         />
       )}
 
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Organisasjons-innstillinger</div>
-        <div className="text-sm text-slate-500 mt-0.5">Sentrale verdier som gjelder for hele organisasjonen</div>
+        <div className="text-[22px] font-semibold text-slate-900">{t("settings.orgTitle")}</div>
+        <div className="text-sm text-slate-500 mt-0.5">{t("settings.orgSubtitle")}</div>
       </div>
 
       <div className="grid grid-cols-3 gap-3">
@@ -767,12 +771,12 @@ export default function Innstillinger() {
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Organisasjon" subtitle="Grunnleggende informasjon" className="col-span-6"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-edit-org">Rediger →</button>}
+        <Card title={t("settings.org.title")} subtitle={t("settings.org.subtitle")} className="col-span-6"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-edit-org">{t("settings.org.edit")}</button>}
         >
-          {settings.isLoading && <LoadingPanel label="Laster organisasjon …" />}
+          {settings.isLoading && <LoadingPanel label={t("settings.org.loading")} />}
           {settings.error && (
-            <ErrorBanner title="Kunne ikke hente org-innstillinger" detail={describeError(settings.error)} onRetry={() => settings.refetch()} />
+            <ErrorBanner title={t("settings.org.error")} detail={describeError(settings.error)} onRetry={() => settings.refetch()} />
           )}
           {settings.data && (
             <div className="divide-y divide-slate-100">
@@ -786,12 +790,12 @@ export default function Innstillinger() {
           )}
         </Card>
 
-        <Card title="Team-medlemmer" subtitle={users.data ? `${users.data.length} brukere · ${visibleUsers.length} vist` : "—"} className="col-span-6"
-          action={<button onClick={() => setVisInviter(true)} className={`text-[11px] ${accent.text}`} data-testid="btn-invite-member">+ Inviter →</button>}
+        <Card title={t("settings.team.title")} subtitle={users.data ? t("settings.team.subtitle", { users: users.data.length, visible: visibleUsers.length }) : "—"} className="col-span-6"
+          action={<button onClick={() => setVisInviter(true)} className={`text-[11px] ${accent.text}`} data-testid="btn-invite-member">{t("settings.team.invite")}</button>}
         >
-          {users.isLoading && <LoadingPanel label="Laster brukere …" />}
+          {users.isLoading && <LoadingPanel label={t("settings.team.loading")} />}
           {users.error && (
-            <ErrorBanner title="Kunne ikke hente brukere" detail={describeError(users.error)} onRetry={() => users.refetch()} />
+            <ErrorBanner title={t("settings.team.error")} detail={describeError(users.error)} onRetry={() => users.refetch()} />
           )}
           {users.data && visibleUsers.length === 0 && (
             <AdminEmptyState />
@@ -813,9 +817,9 @@ export default function Innstillinger() {
                       <div className="text-sm font-medium text-slate-800 truncate">{display}</div>
                       <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
                     </div>
-                    <StatusPill tone={ROLE_TONE[m.role] ?? "neutral"}>{ROLE_LABEL[m.role] ?? m.role}</StatusPill>
+                    <StatusPill tone={ROLE_TONE[m.role] ?? "neutral"}>{(ROLE_KEYS as readonly string[]).includes(m.role) ? t(`settings.roles.${m.role}`) : m.role}</StatusPill>
                     <div className="text-[11px] text-slate-400 font-mono whitespace-nowrap w-24 text-right">
-                      {m.lastLoginAt ? formatRelative(m.lastLoginAt) : "aldri"}
+                      {m.lastLoginAt ? formatRelative(m.lastLoginAt) : t("settings.team.never")}
                     </div>
                   </li>
                 );
@@ -824,12 +828,12 @@ export default function Innstillinger() {
           )}
         </Card>
 
-        <Card title="API-nøkler" subtitle="Aktive integrasjons-nøkler i systemet" className="col-span-12"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-ai-key">+ Legg til nøkkel →</button>}
+        <Card title={t("settings.apiKeys.title")} subtitle={t("settings.apiKeys.subtitle")} className="col-span-12"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-ai-key">{t("settings.apiKeys.add")}</button>}
         >
-          {apiKeys.isLoading && <LoadingPanel label="Laster API-nøkler …" />}
+          {apiKeys.isLoading && <LoadingPanel label={t("settings.apiKeys.loading")} />}
           {apiKeys.error && (
-            <ErrorBanner title="Kunne ikke hente API-nøkler" detail={describeError(apiKeys.error)} onRetry={() => apiKeys.refetch()} />
+            <ErrorBanner title={t("settings.apiKeys.error")} detail={describeError(apiKeys.error)} onRetry={() => apiKeys.refetch()} />
           )}
           {apiKeys.data && apiKeys.data.length === 0 && (
             <AdminEmptyState />
@@ -838,13 +842,13 @@ export default function Innstillinger() {
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
-                  <th className="text-left py-2">Navn</th>
-                  <th className="text-left">Nøkkel</th>
-                  <th className="text-left">Scope</th>
-                  <th className="text-left">Lagt til</th>
-                  <th className="text-left">Sist brukt</th>
-                  <th className="text-left">Status</th>
-                  <th className="text-right">Handling</th>
+                  <th className="text-left py-2">{t("settings.apiKeys.col.name")}</th>
+                  <th className="text-left">{t("settings.apiKeys.col.key")}</th>
+                  <th className="text-left">{t("settings.apiKeys.col.scope")}</th>
+                  <th className="text-left">{t("settings.apiKeys.col.added")}</th>
+                  <th className="text-left">{t("settings.apiKeys.col.lastUsed")}</th>
+                  <th className="text-left">{t("settings.apiKeys.col.status")}</th>
+                  <th className="text-right">{t("settings.apiKeys.col.actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -854,14 +858,14 @@ export default function Innstillinger() {
                     <td className="font-mono text-[11px] text-slate-500">{k.keyPrefix} ••••</td>
                     <td className="text-[12px] text-slate-600">{(k.permissions ?? []).join(", ") || "—"}</td>
                     <td className="text-[11px] text-slate-500">{formatDateNb(k.createdAt)}</td>
-                    <td className="text-[11px] text-slate-500">{k.lastUsedAt ? formatRelative(k.lastUsedAt) : "aldri"}</td>
+                    <td className="text-[11px] text-slate-500">{k.lastUsedAt ? formatRelative(k.lastUsedAt) : t("settings.apiKeys.never")}</td>
                     <td>
                       {k.isActive
-                        ? <StatusPill tone="ok">Aktiv</StatusPill>
-                        : <StatusPill tone="neutral">Inaktiv</StatusPill>}
+                        ? <StatusPill tone="ok">{t("settings.apiKeys.active")}</StatusPill>
+                        : <StatusPill tone="neutral">{t("settings.apiKeys.inactive")}</StatusPill>}
                     </td>
                     <td className="text-right">
-                      <button className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-rotate-key-${k.id}`}>↻ Roter nøkkel</button>
+                      <button className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-rotate-key-${k.id}`}>{t("settings.apiKeys.rotate")}</button>
                     </td>
                   </tr>
                 ))}

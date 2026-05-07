@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
@@ -44,14 +45,16 @@ const nav = nettbutikkNav("ordre");
 const PENDING_STATUSES = new Set(["pending", "woo_created", "processing"]);
 const CANCELLED_STATUSES = new Set(["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"]);
 
-function statusLabel(s: string): "Ny" | "Behandles" | "Sendt" | "Levert" | "Returnert" | "Avbrutt" {
-  if (s === "pending") return "Ny";
-  if (s === "woo_created" || s === "processing") return "Behandles";
-  if (s === "shipped") return "Sendt";
-  if (s === "completed" || s === "delivered") return "Levert";
-  if (s === "refunded") return "Returnert";
-  if (CANCELLED_STATUSES.has(s)) return "Avbrutt";
-  return "Behandles";
+type StatusLabelKey = "new" | "processing" | "shipped" | "delivered" | "returned" | "cancelled";
+
+function statusLabelKey(s: string): StatusLabelKey {
+  if (s === "pending") return "new";
+  if (s === "woo_created" || s === "processing") return "processing";
+  if (s === "shipped") return "shipped";
+  if (s === "completed" || s === "delivered") return "delivered";
+  if (s === "refunded") return "returned";
+  if (CANCELLED_STATUSES.has(s)) return "cancelled";
+  return "processing";
 }
 
 function statusTone(s: string): "info" | "warn" | "ok" | "neutral" | "crit" {
@@ -63,20 +66,22 @@ function statusTone(s: string): "info" | "warn" | "ok" | "neutral" | "crit" {
   return "neutral";
 }
 
-function customerNameOf(o: AdminOrderRow): string {
+function customerNameOf(o: AdminOrderRow, unknownLabel = "Ukjent"): string {
   const full = [o.firstName, o.lastName].filter(Boolean).join(" ").trim();
-  return full || o.email || o.phone || "Ukjent";
+  return full || o.email || o.phone || unknownLabel;
 }
 
 function platformOf(o: AdminOrderRow): "S" | "W" {
   return (o.sourceKind && o.sourceKind.toLowerCase().includes("woo")) ? "W" : "S";
 }
 
-function customerTypeLabel(t: AdminOrderRow["customerType"]): string {
-  if (t === "subscriber") return "Abo";
-  if (t === "returning") return "Retur";
-  if (t === "new") return "Ny";
-  return "—";
+type CustomerTypeKey = "subscriber" | "returning" | "new" | "unknown";
+
+function customerTypeLabelKey(t: AdminOrderRow["customerType"]): CustomerTypeKey {
+  if (t === "subscriber") return "subscriber";
+  if (t === "returning") return "returning";
+  if (t === "new") return "new";
+  return "unknown";
 }
 
 function customerTypeTone(t: AdminOrderRow["customerType"]): "info" | "warn" | "ok" | "neutral" {
@@ -104,22 +109,27 @@ type ColumnId =
   | "plattform"
   | "handling";
 
-const ALL_COLUMNS: { id: ColumnId; label: string; defaultOn: boolean; alwaysOn?: boolean }[] = [
-  { id: "ordre",     label: "#",               defaultOn: true,  alwaysOn: true },
-  { id: "tid",       label: "Tid",             defaultOn: true },
-  { id: "kunde",     label: "Kunde",           defaultOn: true,  alwaysOn: true },
-  { id: "kundetype", label: "Kundetype",       defaultOn: true },
-  { id: "produkt",   label: "Produkt",         defaultOn: true },
-  { id: "linjer",    label: "Linjer",          defaultOn: false },
-  { id: "belop",     label: "Beløp",           defaultOn: true },
-  { id: "valuta",    label: "Visningsvaluta",  defaultOn: false },
-  { id: "status",    label: "Status",          defaultOn: true },
-  { id: "kilde",     label: "Kilde",           defaultOn: true },
-  { id: "kampanje",  label: "Kampanje",        defaultOn: false },
-  { id: "fraud",     label: "Fraud",           defaultOn: false },
-  { id: "plattform", label: "Plattform",       defaultOn: false },
-  { id: "handling",  label: "Handling",        defaultOn: true,  alwaysOn: true },
+const ALL_COLUMNS: { id: ColumnId; defaultOn: boolean; alwaysOn?: boolean }[] = [
+  { id: "ordre",     defaultOn: true,  alwaysOn: true },
+  { id: "tid",       defaultOn: true },
+  { id: "kunde",     defaultOn: true,  alwaysOn: true },
+  { id: "kundetype", defaultOn: true },
+  { id: "produkt",   defaultOn: true },
+  { id: "linjer",    defaultOn: false },
+  { id: "belop",     defaultOn: true },
+  { id: "valuta",    defaultOn: false },
+  { id: "status",    defaultOn: true },
+  { id: "kilde",     defaultOn: true },
+  { id: "kampanje",  defaultOn: false },
+  { id: "fraud",     defaultOn: false },
+  { id: "plattform", defaultOn: false },
+  { id: "handling",  defaultOn: true,  alwaysOn: true },
 ];
+
+function columnLabel(t: (key: string) => string, id: ColumnId): string {
+  if (id === "ordre") return "#";
+  return t(`orders.columns.${id}`);
+}
 
 const COLUMN_LS_KEY = "admin:ordre:columns:v1";
 
@@ -141,17 +151,17 @@ function saveColumns(set: Set<ColumnId>) {
   try { localStorage.setItem(COLUMN_LS_KEY, JSON.stringify(Array.from(set))); } catch { /* ignore */ }
 }
 
-const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: "pending", label: "Ny" },
-  { value: "processing", label: "Behandles" },
-  { value: "woo_created", label: "Behandles (Woo)" },
-  { value: "shipped", label: "Sendt" },
-  { value: "completed", label: "Levert" },
-  { value: "delivered", label: "Levert" },
-  { value: "refunded", label: "Returnert" },
-  { value: "cancelled", label: "Avbrutt" },
-  { value: "failed", label: "Mislyktes" },
-  { value: "fraud_held", label: "Holdt (fraud)" },
+const STATUS_OPTIONS: { value: string; key: string }[] = [
+  { value: "pending", key: "pending" },
+  { value: "processing", key: "processing" },
+  { value: "woo_created", key: "woo_created" },
+  { value: "shipped", key: "shipped" },
+  { value: "completed", key: "completed" },
+  { value: "delivered", key: "delivered" },
+  { value: "refunded", key: "refunded" },
+  { value: "cancelled", key: "cancelled" },
+  { value: "failed", key: "failed" },
+  { value: "fraud_held", key: "fraud_held" },
 ];
 
 // Task #896 — visningsvalutaer som backend-en støtter (SUPPORTED_DISPLAY_CCY
@@ -164,15 +174,15 @@ const DISPLAY_CURRENCY_OPTIONS: { value: string; label: string }[] = [
   { value: "USD", label: "USD" },
 ];
 
-const SOURCE_OPTIONS: { value: string; label: string }[] = [
-  { value: "direct", label: "Direkte" },
-  { value: "google", label: "Google" },
-  { value: "facebook", label: "Facebook" },
-  { value: "instagram", label: "Instagram" },
-  { value: "tiktok", label: "TikTok" },
-  { value: "email", label: "E-post" },
-  { value: "youtube", label: "YouTube" },
-  { value: "snapchat", label: "Snapchat" },
+const SOURCE_OPTIONS: { value: string; key: string }[] = [
+  { value: "direct", key: "direct" },
+  { value: "google", key: "google" },
+  { value: "facebook", key: "facebook" },
+  { value: "instagram", key: "instagram" },
+  { value: "tiktok", key: "tiktok" },
+  { value: "email", key: "email" },
+  { value: "youtube", key: "youtube" },
+  { value: "snapchat", key: "snapchat" },
 ];
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
@@ -254,7 +264,10 @@ function csvEscape(v: unknown): string {
 // klamper limit til 500 per side, så vi pager til vi har dekket `total`
 // (med en hard sikkerhetsgrense på 50 000 rader for å unngå utilsiktet
 // gigantisk eksport).
-async function exportCsv(filters: UseOrdersListParams) {
+async function exportCsv(
+  filters: UseOrdersListParams,
+  msgs: { exportFailed: string; truncated: (rows: string, total: string) => string },
+) {
   const PAGE = 500;
   const HARD_CAP = 50_000;
   const allRows: AdminOrderRow[] = [];
@@ -266,7 +279,7 @@ async function exportCsv(filters: UseOrdersListParams) {
     const want = Math.min(PAGE, remaining);
     const qs = buildOrdersListQuery({ ...filters, limit: want, offset });
     const res = await fetch(`/api/admin/orders${qs ? `?${qs}` : ""}`, { credentials: "include" });
-    if (!res.ok) throw new Error(`Eksport feilet: ${res.status}`);
+    if (!res.ok) throw new Error(`${msgs.exportFailed}: ${res.status}`);
     const data = await res.json() as { rows: AdminOrderRow[]; total: number };
     total = data.total;
     if (!data.rows || data.rows.length === 0) break;
@@ -321,11 +334,12 @@ async function exportCsv(filters: UseOrdersListParams) {
   URL.revokeObjectURL(url);
   if (truncated) {
     // Synlig melding når eksporten ble klippet av sikkerhetsgrunner.
-    alert(`Eksport begrenset til ${allRows.length.toLocaleString("nb-NO")} rader (totalt ${total.toLocaleString("nb-NO")}). Bruk strammere filter for å få med alt.`);
+    alert(msgs.truncated(allRows.length.toLocaleString("nb-NO"), total.toLocaleString("nb-NO")));
   }
 }
 
 export default function Ordre() {
+  const { t } = useTranslation();
   const [showNyOrdre, setShowNyOrdre] = useState(false);
   const platformMode = usePlatformMode();
   const showManualOrderButton = platformMode === null || platformMode !== "woo_only";
@@ -439,15 +453,16 @@ export default function Ordre() {
     return rows.filter((o) => PENDING_STATUSES.has(o.status) && new Date(o.createdAt).getTime() < cutoff).length;
   }, [rows]);
 
+  const unknownCustomer = t("orders.customerLabels.unknown");
   const resolveOrdre = useCallback((id: string): OrdreRecord | null => {
     const o = rows.find((x) => x.id === id);
     if (!o) return null;
-    const navn = customerNameOf(o);
+    const navn = customerNameOf(o, unknownCustomer);
     // dbId = orders.id (UUID) — drawer-en bruker dette for å hente ekte
     // detaljer (linjer, tidslinje, betaling, adresse, kontakt) fra
     // /api/admin/orders/:id i stedet for mock-tabellen. Task #804.
-    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: statusLabel(o.status), valuta: o.currency, visningsValuta: o.displayCurrency };
-  }, [rows]);
+    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: t(`orders.statusLabel.${statusLabelKey(o.status)}`), valuta: o.currency, visningsValuta: o.displayCurrency };
+  }, [rows, t, unknownCustomer]);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
@@ -516,16 +531,16 @@ export default function Ordre() {
         activeHub="nettbutikk"
         brand="Royal Tan"
         productName="MATRIX"
-        pageCrumbs={["Nettbutikk", "Ordre"]}
-        pageTitle="Ordre"
-        pageSubtitle={stats ? `${stats.totalOrders} ordre siste 30 dager — kr ${formatNok(stats.totalRevenue)} omsetning` : "Henter ordre…"}
+        pageCrumbs={[t("orders.crumbStore"), t("orders.crumbOrders")]}
+        pageTitle={t("orders.pageTitle")}
+        pageSubtitle={stats ? t("orders.subtitleStats", { total: stats.totalOrders, revenue: formatNok(stats.totalRevenue) }) : t("orders.subtitleLoading")}
         nav={nav}
         accent={accent}
         headerActions={
           <>
-            <button onClick={() => exportCsv(filters)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">↧ Eksporter CSV</button>
+            <button onClick={() => exportCsv(filters, { exportFailed: t("orders.exportFailed"), truncated: (rows, total) => t("orders.exportTruncated", { rows, total }) })} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">{t("orders.exportCsv")}</button>
             {showManualOrderButton && (
-              <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">+ Ny manuell ordre</button>
+              <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">{t("orders.newManualOrder")}</button>
             )}
             {platformMode && platformMode !== "hybrid" && (
               <span className="text-[11px] text-slate-500 self-center font-mono" data-testid="text-platform-mode-badge">{platformMode}</span>
@@ -535,37 +550,37 @@ export default function Ordre() {
       >
         <HubTabs activeId="ordre" tabs={ORDRE_HUB_TABS} />
         <div>
-          <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Ordre</div>
+          <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("orders.pageTitle")}</div>
           <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-            {stats ? `${stats.pendingOrders} åpne, ${stats.completedOrders} fullført, ${stats.cancelledOrders} avbrutt` : "Henter statistikk…"}.
+            {stats ? t("orders.summary", { pending: stats.pendingOrders, completed: stats.completedOrders, cancelled: stats.cancelledOrders }) : t("orders.summaryLoading")}.
           </div>
         </div>
 
         <div className="grid grid-cols-4 gap-4">
-          <KpiCard accent={accent} label="ÅPNE" value={stats ? String(stats.pendingOrders) : "—"} sub="ikke ferdig pakket" delta={stats ? `kr ${formatNok(stats.pendingRevenue)} pendende` : "henter…"} deltaTone={stats && stats.pendingOrders > 0 ? "up" : "neutral"} icon="$" />
-          <KpiCard accent={accent} label="FULLFØRT 30 D" value={stats ? String(stats.completedOrders) : "—"} sub="leverte ordre" delta={stats ? `snitt kr ${formatNok(stats.averageOrderValue)}` : "henter…"} deltaTone="up" icon="↻" />
-          <KpiCard accent={accent} label="OMSETNING 30 D" value={stats ? `kr ${formatNok(stats.totalRevenue)}` : "—"} sub="kun fullførte" delta={stats ? `${stats.totalOrders} ordre i alt` : ""} deltaTone="up" icon="▦" />
-          <KpiCard accent={accent} label="SENT-LEVERANSE" value={data ? String(lateRisk) : "—"} sub="over 48 t i pendende (denne siden)" delta={lateRisk > 0 ? "krever handling" : "ingen forsinkelser"} deltaTone={lateRisk > 0 ? "down" : "up"} icon="!" />
+          <KpiCard accent={accent} label={t("orders.kpi.open")} value={stats ? String(stats.pendingOrders) : "—"} sub={t("orders.kpi.openSub")} delta={stats ? t("orders.kpi.openDelta", { amount: formatNok(stats.pendingRevenue) }) : t("orders.kpi.fetching")} deltaTone={stats && stats.pendingOrders > 0 ? "up" : "neutral"} icon="$" />
+          <KpiCard accent={accent} label={t("orders.kpi.completed")} value={stats ? String(stats.completedOrders) : "—"} sub={t("orders.kpi.completedSub")} delta={stats ? t("orders.kpi.completedDelta", { amount: formatNok(stats.averageOrderValue) }) : t("orders.kpi.fetching")} deltaTone="up" icon="↻" />
+          <KpiCard accent={accent} label={t("orders.kpi.revenue")} value={stats ? `kr ${formatNok(stats.totalRevenue)}` : "—"} sub={t("orders.kpi.revenueSub")} delta={stats ? t("orders.kpi.revenueDelta", { count: stats.totalOrders }) : ""} deltaTone="up" icon="▦" />
+          <KpiCard accent={accent} label={t("orders.kpi.lateRisk")} value={data ? String(lateRisk) : "—"} sub={t("orders.kpi.lateRiskSub")} delta={lateRisk > 0 ? t("orders.kpi.lateRiskAction") : t("orders.kpi.lateRiskOk")} deltaTone={lateRisk > 0 ? "down" : "up"} icon="!" />
         </div>
 
         <AiInsightRow
           items={[
-            { tone: "advarsel", label: "ADVARSEL",
-              text: ordersQ.isError ? "Ordredata utilgjengelig" : (lateRisk > 0 ? `${lateRisk} ordre over 48 timer i pending (denne siden)` : "Ingen forsinkelser i pending"),
-              sub: ordersQ.isError ? `Feil: ${(ordersQ.error as Error).message}` : "Sjekk lager-bekreftelse og fraktstatus.", onClick: goto("lager"), testId: "ai-ordre-0" },
-            { tone: "mulighet", label: "MULIGHET",
-              text: total > 0 ? `${total} ordre matcher gjeldende filter` : "Ingen ordre matcher filter",
-              sub: "Juster filtere for å snevre eller utvide søket.", onClick: () => undefined, testId: "ai-ordre-1" },
+            { tone: "advarsel", label: t("orders.insight.warningLabel"),
+              text: ordersQ.isError ? t("orders.insight.warningUnavailable") : (lateRisk > 0 ? t("orders.insight.warningLate", { count: lateRisk }) : t("orders.insight.warningOk")),
+              sub: ordersQ.isError ? `${t("orders.insight.errorPrefix")}: ${(ordersQ.error as Error).message}` : t("orders.insight.warningSub"), onClick: goto("lager"), testId: "ai-ordre-0" },
+            { tone: "mulighet", label: t("orders.insight.opportunityLabel"),
+              text: total > 0 ? t("orders.insight.opportunityMatch", { count: total }) : t("orders.insight.opportunityNoMatch"),
+              sub: t("orders.insight.opportunitySub"), onClick: () => undefined, testId: "ai-ordre-1" },
           ]}
         />
 
-        <Card title="Ordre" subtitle={`Side ${page} av ${totalPages} — viser ${visibleFrom}–${visibleTo} av ${total}`} className="col-span-12"
+        <Card title={t("orders.tableTitle")} subtitle={t("orders.tableSubtitle", { page, total: totalPages, from: visibleFrom, to: visibleTo, count: total })} className="col-span-12"
           action={
             <div className="flex items-center gap-2">
               <input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Søk navn, e-post, telefon, ordrenr, produkt…"
+                placeholder={t("orders.searchPlaceholder")}
                 className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-72 focus:outline-none focus:border-slate-400"
                 data-testid="input-search"
               />
@@ -574,17 +589,17 @@ export default function Ordre() {
                 className={`text-[11px] px-2.5 py-1 rounded-md border ${showAdvanced || activeFilterCount > 0 ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid="btn-toggle-advanced"
               >
-                Filtere{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                {t("orders.filtersBtn")}{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
               </button>
               <div className="relative">
-                <button onClick={() => setShowColumnPicker((v) => !v)} className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50" data-testid="btn-columns">Kolonner</button>
+                <button onClick={() => setShowColumnPicker((v) => !v)} className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50" data-testid="btn-columns">{t("orders.columnsBtn")}</button>
                 {showColumnPicker && (
                   <div className="absolute right-0 top-full mt-1 z-10 w-56 bg-white border border-slate-200 rounded-md shadow-lg p-2" data-testid="popover-columns">
-                    <div className="text-[10px] tracking-wider text-slate-500 uppercase px-1 pb-1">Vis kolonner</div>
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase px-1 pb-1">{t("orders.showColumns")}</div>
                     {ALL_COLUMNS.map((c) => (
                       <label key={c.id} className={`flex items-center gap-2 px-2 py-1 text-xs rounded hover:bg-slate-50 ${c.alwaysOn ? "opacity-50" : "cursor-pointer"}`}>
                         <input type="checkbox" checked={columns.has(c.id)} disabled={c.alwaysOn} onChange={() => toggleColumn(c.id)} data-testid={`checkbox-col-${c.id}`} />
-                        <span>{c.label}</span>
+                        <span>{columnLabel(t, c.id)}</span>
                       </label>
                     ))}
                   </div>
@@ -594,42 +609,37 @@ export default function Ordre() {
           }
         >
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Status:</div>
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.filterStatus")}</div>
             {STATUS_OPTIONS.map((s) => (
               <button
                 key={s.value}
                 onClick={() => { setStatusFilter((c) => toggleArr(c, s.value)); setPage(1); }}
                 className={`text-[11px] px-2 py-0.5 rounded-full border ${statusFilter.includes(s.value) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid={`chip-status-${s.value}`}
-              >{s.label}</button>
+              >{t(`orders.statusOptions.${s.key}`)}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kilde:</div>
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.filterSource")}</div>
             {SOURCE_OPTIONS.map((s) => (
               <button
                 key={s.value}
                 onClick={() => { setSourceFilter((c) => toggleArr(c, s.value)); setPage(1); }}
                 className={`text-[11px] px-2 py-0.5 rounded-full border ${sourceFilter.includes(s.value) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid={`chip-source-${s.value}`}
-              >{s.label}</button>
+              >{t(`orders.sourceOptions.${s.key}`)}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Type:</div>
-            {([
-              { v: "online", l: "Online" },
-              { v: "manual", l: "Manuell" },
-              { v: "draft", l: "Draft" },
-              { v: "b2b", l: "B2B" },
-            ] as const).map((k) => (
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.filterType")}</div>
+            {(["online", "manual", "draft", "b2b"] as const).map((k) => (
               <button
-                key={k.v}
-                onClick={() => { setKindFilter((c) => toggleArr(c, k.v)); setPage(1); }}
-                className={`text-[11px] px-2 py-0.5 rounded-full border ${kindFilter.includes(k.v) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                data-testid={`chip-kind-${k.v}`}
-              >{k.l}</button>
+                key={k}
+                onClick={() => { setKindFilter((c) => toggleArr(c, k)); setPage(1); }}
+                className={`text-[11px] px-2 py-0.5 rounded-full border ${kindFilter.includes(k) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid={`chip-kind-${k}`}
+              >{t(`orders.kindOptions.${k}`)}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Valuta:</div>
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.filterCurrency")}</div>
             {DISPLAY_CURRENCY_OPTIONS.map((c) => {
               const count = currencyCounts.get(c.value) ?? 0;
               const isSelected = displayCurrencyFilter.includes(c.value);
@@ -653,21 +663,17 @@ export default function Ordre() {
               );
             })}
             <span className="mx-2 h-3 w-px bg-slate-200" />
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kunde:</div>
-            {([
-              { v: "new", l: "Nye" },
-              { v: "returning", l: "Retur" },
-              { v: "subscriber", l: "Abo" },
-            ] as const).map((c) => (
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.filterCustomer")}</div>
+            {(["new", "returning", "subscriber"] as const).map((c) => (
               <button
-                key={c.v}
-                onClick={() => { setCustomerType(customerType === c.v ? "" : c.v); setPage(1); }}
-                className={`text-[11px] px-2 py-0.5 rounded-full border ${customerType === c.v ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                data-testid={`chip-customertype-${c.v}`}
-              >{c.l}</button>
+                key={c}
+                onClick={() => { setCustomerType(customerType === c ? "" : c); setPage(1); }}
+                className={`text-[11px] px-2 py-0.5 rounded-full border ${customerType === c ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid={`chip-customertype-${c}`}
+              >{t(`orders.customerTypeOptions.${c}`)}</button>
             ))}
             {activeFilterCount > 0 && (
-              <button onClick={resetFilters} className="ml-auto text-[11px] text-slate-500 hover:text-slate-700 underline" data-testid="btn-reset-filters">Nullstill</button>
+              <button onClick={resetFilters} className="ml-auto text-[11px] text-slate-500 hover:text-slate-700 underline" data-testid="btn-reset-filters">{t("orders.resetFilters")}</button>
             )}
           </div>
 
@@ -679,7 +685,7 @@ export default function Ordre() {
               className="mb-3 px-3 py-2 rounded-md border border-slate-100 bg-slate-50/60 flex flex-wrap items-center gap-x-4 gap-y-1"
               data-testid="panel-currency-revenue"
             >
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Omsetning per valuta:</div>
+              <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.currencyRevenue")}</div>
               {currencyRevenue.map((r) => (
                 <div
                   key={r.currency}
@@ -700,54 +706,54 @@ export default function Ordre() {
           {showAdvanced && (
             <div className="grid grid-cols-6 gap-2 mb-3 p-3 bg-slate-50 rounded-md border border-slate-100">
               <label className="text-[11px] text-slate-600 col-span-2">
-                Kampanje
-                <input value={campaign} onChange={(e) => { setCampaign(e.target.value); setPage(1); }} placeholder="utm_campaign inneholder…" className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1" data-testid="input-campaign" />
+                {t("orders.advanced.campaign")}
+                <input value={campaign} onChange={(e) => { setCampaign(e.target.value); setPage(1); }} placeholder={t("orders.advanced.campaignPlaceholder")} className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1" data-testid="input-campaign" />
               </label>
               <label className="text-[11px] text-slate-600">
-                Dato fra
+                {t("orders.advanced.dateFrom")}
                 <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1" data-testid="input-date-from" />
               </label>
               <label className="text-[11px] text-slate-600">
-                Dato til
+                {t("orders.advanced.dateTo")}
                 <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1" data-testid="input-date-to" />
               </label>
               <label className="text-[11px] text-slate-600">
-                SKU
-                <input value={sku} onChange={(e) => { setSku(e.target.value); setPage(1); }} placeholder="produkt-SKU" className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1" data-testid="input-sku" />
+                {t("orders.advanced.sku")}
+                <input value={sku} onChange={(e) => { setSku(e.target.value); setPage(1); }} placeholder={t("orders.advanced.skuPlaceholder")} className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1" data-testid="input-sku" />
               </label>
               <label className="text-[11px] text-slate-600">
-                Fornyelse
+                {t("orders.advanced.renewal")}
                 <select
                   value={isRenewal === undefined ? "" : isRenewal ? "true" : "false"}
                   onChange={(e) => { const v = e.target.value; setIsRenewal(v === "" ? undefined : v === "true"); setPage(1); }}
                   className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1"
                   data-testid="select-renewal"
                 >
-                  <option value="">Begge</option>
-                  <option value="true">Ja</option>
-                  <option value="false">Nei</option>
+                  <option value="">{t("orders.advanced.both")}</option>
+                  <option value="true">{t("orders.advanced.yes")}</option>
+                  <option value="false">{t("orders.advanced.no")}</option>
                 </select>
               </label>
               <label className="text-[11px] text-slate-600">
-                Har abo
+                {t("orders.advanced.hasSubscription")}
                 <select
                   value={hasSubscription === undefined ? "" : hasSubscription ? "true" : "false"}
                   onChange={(e) => { const v = e.target.value; setHasSubscription(v === "" ? undefined : v === "true"); setPage(1); }}
                   className="mt-0.5 w-full text-sm border border-slate-200 rounded px-2 py-1"
                   data-testid="select-has-subscription"
                 >
-                  <option value="">Begge</option>
-                  <option value="true">Ja</option>
-                  <option value="false">Nei</option>
+                  <option value="">{t("orders.advanced.both")}</option>
+                  <option value="true">{t("orders.advanced.yes")}</option>
+                  <option value="false">{t("orders.advanced.no")}</option>
                 </select>
               </label>
             </div>
           )}
 
-          {ordersQ.isLoading && !data && <StateNote testId="state-ordre-loading">Henter ordre fra databasen…</StateNote>}
-          {ordersQ.isError && <StateNote testId="state-ordre-error">Kunne ikke hente ordre: {String((ordersQ.error as Error).message)}</StateNote>}
+          {ordersQ.isLoading && !data && <StateNote testId="state-ordre-loading">{t("orders.state.loading")}</StateNote>}
+          {ordersQ.isError && <StateNote testId="state-ordre-error">{t("orders.state.errorPrefix")} {String((ordersQ.error as Error).message)}</StateNote>}
           {data && rows.length === 0 && (
-            <StateNote testId="state-ordre-empty">Ingen ordre matcher gjeldende filter.</StateNote>
+            <StateNote testId="state-ordre-empty">{t("orders.state.empty")}</StateNote>
           )}
 
           {rows.length > 0 && (
@@ -757,37 +763,37 @@ export default function Ordre() {
                   <tr>
                     {columns.has("ordre") && <th className="text-left py-2">#</th>}
                     {columns.has("tid") && <th className="text-left">
-                      <button onClick={() => sortClick("createdAt")} className="hover:text-slate-700" data-testid="btn-sort-tid">Tid{sortIndicator("createdAt")}</button>
+                      <button onClick={() => sortClick("createdAt")} className="hover:text-slate-700" data-testid="btn-sort-tid">{t("orders.columns.tid")}{sortIndicator("createdAt")}</button>
                     </th>}
                     {columns.has("kunde") && <th className="text-left">
-                      <button onClick={() => sortClick("customer")} className="hover:text-slate-700" data-testid="btn-sort-kunde">Kunde{sortIndicator("customer")}</button>
+                      <button onClick={() => sortClick("customer")} className="hover:text-slate-700" data-testid="btn-sort-kunde">{t("orders.columns.kunde")}{sortIndicator("customer")}</button>
                     </th>}
-                    {columns.has("kundetype") && <th className="text-left">Type</th>}
-                    {columns.has("produkt") && <th className="text-left">Produkt</th>}
-                    {columns.has("linjer") && <th className="text-left">Linjer</th>}
+                    {columns.has("kundetype") && <th className="text-left">{t("orders.columns.type")}</th>}
+                    {columns.has("produkt") && <th className="text-left">{t("orders.columns.produkt")}</th>}
+                    {columns.has("linjer") && <th className="text-left">{t("orders.columns.linjer")}</th>}
                     {columns.has("belop") && <th className="text-right">
-                      <button onClick={() => sortClick("orderValue")} className="hover:text-slate-700" data-testid="btn-sort-belop">Beløp{sortIndicator("orderValue")}</button>
+                      <button onClick={() => sortClick("orderValue")} className="hover:text-slate-700" data-testid="btn-sort-belop">{t("orders.columns.belop")}{sortIndicator("orderValue")}</button>
                     </th>}
                     {columns.has("valuta") && <th className="text-left pl-4">
-                      <button onClick={() => sortClick("displayCurrency")} className="hover:text-slate-700" data-testid="btn-sort-display-currency">Visningsvaluta{sortIndicator("displayCurrency")}</button>
+                      <button onClick={() => sortClick("displayCurrency")} className="hover:text-slate-700" data-testid="btn-sort-display-currency">{t("orders.columns.valuta")}{sortIndicator("displayCurrency")}</button>
                     </th>}
                     {columns.has("status") && <th className="text-left pl-4">
-                      <button onClick={() => sortClick("status")} className="hover:text-slate-700" data-testid="btn-sort-status">Status{sortIndicator("status")}</button>
+                      <button onClick={() => sortClick("status")} className="hover:text-slate-700" data-testid="btn-sort-status">{t("orders.columns.status")}{sortIndicator("status")}</button>
                     </th>}
-                    {columns.has("kilde") && <th className="text-left">Kilde</th>}
-                    {columns.has("kampanje") && <th className="text-left">Kampanje</th>}
+                    {columns.has("kilde") && <th className="text-left">{t("orders.columns.kilde")}</th>}
+                    {columns.has("kampanje") && <th className="text-left">{t("orders.columns.kampanje")}</th>}
                     {columns.has("fraud") && <th className="text-right">
-                      <button onClick={() => sortClick("fraudScore")} className="hover:text-slate-700" data-testid="btn-sort-fraud">Fraud{sortIndicator("fraudScore")}</button>
+                      <button onClick={() => sortClick("fraudScore")} className="hover:text-slate-700" data-testid="btn-sort-fraud">{t("orders.columns.fraud")}{sortIndicator("fraudScore")}</button>
                     </th>}
-                    {columns.has("plattform") && <th className="text-center">Plattform</th>}
-                    {columns.has("handling") && <th className="text-right">Handling</th>}
+                    {columns.has("plattform") && <th className="text-center">{t("orders.columns.plattform")}</th>}
+                    {columns.has("handling") && <th className="text-right">{t("orders.columns.handling")}</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((o) => {
                     const display = `#${o.orderNumber || o.id.slice(0, 6).toUpperCase()}`;
-                    const lab = statusLabel(o.status);
-                    const navn = customerNameOf(o);
+                    const lab = t(`orders.statusLabel.${statusLabelKey(o.status)}`);
+                    const navn = customerNameOf(o, unknownCustomer);
                     const linjer = o.itemCount ? `${o.itemCount}` : "—";
                     const plat = platformOf(o);
                     const productLabel = o.primaryProductName
@@ -798,11 +804,11 @@ export default function Ordre() {
                     const fraudTone = fraud >= 70 ? "text-red-600" : fraud >= 40 ? "text-amber-600" : "text-slate-500";
                     const activate = () => setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
                     return (
-                      <tr key={o.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100" onClick={activate} {...rowKeyboardProps(activate)} aria-label={`Åpne ordre ${display}`} data-testid={`row-ordre-${o.id.slice(0, 8)}`}>
+                      <tr key={o.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100" onClick={activate} {...rowKeyboardProps(activate)} aria-label={t("orders.openOrderAria", { id: display })} data-testid={`row-ordre-${o.id.slice(0, 8)}`}>
                         {columns.has("ordre") && <td className="py-2.5 font-medium text-slate-800 tabular-nums">{display}</td>}
                         {columns.has("tid") && <td className="text-slate-500 text-xs whitespace-nowrap">{formatRelative(o.createdAt)}</td>}
                         {columns.has("kunde") && <td className="text-slate-800">{navn}{o.isRenewal && <span className="ml-1 text-[10px] text-slate-400">↻</span>}</td>}
-                        {columns.has("kundetype") && <td><StatusPill tone={customerTypeTone(o.customerType)}>{customerTypeLabel(o.customerType)}</StatusPill></td>}
+                        {columns.has("kundetype") && <td><StatusPill tone={customerTypeTone(o.customerType)}>{t(`orders.customerLabels.${customerTypeLabelKey(o.customerType)}`)}</StatusPill></td>}
                         {columns.has("produkt") && (
                           <td className="text-slate-700 text-xs max-w-[260px]" title={o.items.map((i) => `${i.productName} ×${i.quantity}`).join(", ")}>
                             <div className="flex items-center gap-2">
@@ -827,7 +833,7 @@ export default function Ordre() {
                         )}
                         {columns.has("handling") && (
                           <td className="text-right">
-                            <button onClick={(e) => { e.stopPropagation(); activate(); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.slice(0, 8)}`}>Vis →</button>
+                            <button onClick={(e) => { e.stopPropagation(); activate(); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.slice(0, 8)}`}>{t("orders.show")}</button>
                           </td>
                         )}
                       </tr>
@@ -840,7 +846,7 @@ export default function Ordre() {
 
           <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
             <div className="flex items-center gap-2">
-              <span>Side per side:</span>
+              <span>{t("orders.pageSizeLabel")}</span>
               <select
                 value={pageSize}
                 onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
