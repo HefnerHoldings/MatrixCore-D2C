@@ -95,14 +95,24 @@ function SortableTile({
   disabled,
   onSetPrimary,
   onDelete,
+  onSaveAlt,
   busy,
 }: {
   image: ProductImageRecord;
   disabled: boolean;
   onSetPrimary: (id: string) => void;
   onDelete: (id: string) => void;
+  onSaveAlt: (id: string, alt: string) => Promise<void> | void;
   busy: boolean;
 }) {
+  // Task #1448 — alt-tekst kan redigeres direkte fra tile-en. Editor-
+  // panelet ligger som overlay slik at det ikke flytter på grid-layout.
+  const [editingAlt, setEditingAlt] = useState(false);
+  const [draftAlt, setDraftAlt] = useState(image.alt ?? "");
+  const [savingAlt, setSavingAlt] = useState(false);
+  useEffect(() => {
+    if (!editingAlt) setDraftAlt(image.alt ?? "");
+  }, [image.alt, editingAlt]);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: image.id,
     disabled: disabled || busy,
@@ -163,6 +173,20 @@ function SortableTile({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
+            setDraftAlt(image.alt ?? "");
+            setEditingAlt(true);
+          }}
+          disabled={busy}
+          className="text-[10px] bg-white/95 hover:bg-sky-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
+          data-testid={`button-edit-alt-${image.id}`}
+        >
+          Rediger alt
+        </button>
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
             onDelete(image.id);
           }}
           disabled={busy}
@@ -172,6 +196,63 @@ function SortableTile({
           Slett
         </button>
       </div>
+      {editingAlt && (
+        <div
+          className="absolute inset-0 bg-white/95 p-2 flex flex-col gap-1.5 z-10"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          data-testid={`editor-alt-${image.id}`}
+        >
+          <label className="text-[10px] uppercase tracking-wider text-slate-500">
+            Alt-tekst
+          </label>
+          <textarea
+            value={draftAlt}
+            onChange={(e) => setDraftAlt(e.target.value)}
+            maxLength={500}
+            placeholder="Beskriv bildet for skjermlesere og søkemotorer …"
+            disabled={savingAlt}
+            className="flex-1 text-[11px] border border-slate-300 rounded p-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-60"
+            data-testid={`input-alt-${image.id}`}
+          />
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[9px] text-slate-400" data-testid={`text-alt-counter-${image.id}`}>
+              {draftAlt.length}/500
+            </span>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAlt(false);
+                  setDraftAlt(image.alt ?? "");
+                }}
+                disabled={savingAlt}
+                className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+                data-testid={`button-cancel-alt-${image.id}`}
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setSavingAlt(true);
+                  try {
+                    await onSaveAlt(image.id, draftAlt);
+                    setEditingAlt(false);
+                  } finally {
+                    setSavingAlt(false);
+                  }
+                }}
+                disabled={savingAlt}
+                className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+                data-testid={`button-save-alt-${image.id}`}
+              >
+                {savingAlt ? "Lagrer …" : "Lagre"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -294,6 +375,49 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     },
   });
 
+  // Task #1448 — alt-tekst kan oppdateres optimistisk på samme måte som
+  // primær- og slett-mutasjonene over.
+  const updateAltMutation = useMutation<
+    ProductImageRecord,
+    Error,
+    { imageId: string; alt: string | null },
+    { previous?: ListResponse }
+  >({
+    mutationFn: async ({ imageId, alt }) => {
+      const res = await apiRequest(
+        "PATCH",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+        { alt },
+      );
+      return res.json() as Promise<ProductImageRecord>;
+    },
+    onMutate: async ({ imageId, alt }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<ListResponse>(queryKey);
+      const optimistic = (previous?.images ?? localOrder).map((img) =>
+        img.id === imageId ? { ...img, alt } : img,
+      );
+      queryClient.setQueryData<ListResponse>(queryKey, { images: optimistic });
+      setLocalOrder(optimistic);
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData<ListResponse>(queryKey, ctx.previous);
+        setLocalOrder(ctx.previous.images);
+      }
+      toast({
+        title: "Kunne ikke lagre alt-tekst",
+        description: err.message || "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Alt-tekst oppdatert" });
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
   const addImageMutation = useMutation<
     ProductImageRecord,
     Error,
@@ -380,6 +504,14 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     setUsageDialog(null);
   }
 
+  async function handleSaveAlt(imageId: string, alt: string) {
+    const trimmed = alt.trim();
+    await updateAltMutation.mutateAsync({
+      imageId,
+      alt: trimmed.length === 0 ? null : trimmed,
+    });
+  }
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -398,7 +530,10 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
 
   const isSavingReorder = reorderMutation.isPending;
   const tileBusy =
-    setPrimaryMutation.isPending || deleteMutation.isPending || addImageMutation.isPending;
+    setPrimaryMutation.isPending ||
+    deleteMutation.isPending ||
+    addImageMutation.isPending ||
+    updateAltMutation.isPending;
   const isAddingImage = isUploading || addImageMutation.isPending;
 
   const uploadButton = (
@@ -470,6 +605,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                   busy={tileBusy}
                   onSetPrimary={handleSetPrimary}
                   onDelete={handleDelete}
+                  onSaveAlt={handleSaveAlt}
                 />
               ))}
             </div>

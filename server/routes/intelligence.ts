@@ -783,6 +783,51 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // PATCH /api/admin/products/:id/images/:imageId — Task #1448.
+  // Body: { alt?: string | null } — oppdaterer alt-tekst for SEO og
+  // tilgjengelighet. Andre felter (primær, sortOrder, url) har egne
+  // dedikerte endepunkter og røres ikke her.
+  app.patch("/api/admin/products/:id/images/:imageId", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+
+      const patch: { alt?: string | null } = {};
+      if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "alt")) {
+        const raw = (req.body as { alt?: unknown }).alt;
+        if (raw === null || raw === undefined) {
+          patch.alt = null;
+        } else if (typeof raw === "string") {
+          const trimmed = raw.trim();
+          // Tom streng tolkes som "fjern alt-tekst" → null. Lengden
+          // begrenses til 500 tegn (alt-tekster bør være korte og
+          // beskrivende; lange tekster er en code smell).
+          if (trimmed.length > 500) {
+            return res.status(400).json({ error: "alt-tekst kan være maks 500 tegn" });
+          }
+          patch.alt = trimmed.length === 0 ? null : trimmed;
+        } else {
+          return res.status(400).json({ error: "alt må være streng eller null" });
+        }
+      }
+
+      const updated = await storage.updateProductImage(productId, imageId, patch);
+      if (!updated) return res.status(404).json({ error: "Bilde ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Update product image error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere bilde" });
+    }
+  });
+
   // DELETE /api/admin/products/:id/images/:imageId — slett et bilde.
   // Task #1447 — Returnerer 409 med usage-listen hvis bildet er i bruk
   // og kalleren ikke har sendt `?force=true`. Klienten må da vise en

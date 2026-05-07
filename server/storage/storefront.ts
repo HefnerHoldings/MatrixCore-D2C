@@ -646,6 +646,38 @@ export async function reorderProductImages(
   return result;
 }
 
+// Task #1448 — admin kan redigere alt-tekst på produktbilder for SEO og
+// tilgjengelighet. Eneste felt vi tillater å endre via PATCH er `alt`;
+// primær-flagg, sortOrder og url har egne dedikerte endepunkter.
+export async function updateProductImage(
+  productId: string,
+  imageId: string,
+  patch: { alt?: string | null },
+): Promise<ProductImageRecord | null> {
+  const updates: { alt?: string | null } = {};
+  if (Object.prototype.hasOwnProperty.call(patch, "alt")) {
+    updates.alt = patch.alt ?? null;
+  }
+  if (Object.keys(updates).length === 0) {
+    const [row] = await db
+      .select()
+      .from(productImages)
+      .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+      .limit(1);
+    return row ? mapImageRecord(row) : null;
+  }
+  const [row] = await db
+    .update(productImages)
+    .set(updates)
+    .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+    .returning();
+  if (!row) return null;
+  // Task #1061 — alt-tekst er en del av storefront-listens bilde-meta og
+  // brukes som `alt` på produkt-tiles; cachen må re-fetche.
+  invalidateStorefrontProductsCache();
+  return mapImageRecord(row);
+}
+
 export async function deleteProductImage(productId: string, imageId: string): Promise<boolean> {
   const result = await db
     .delete(productImages)
