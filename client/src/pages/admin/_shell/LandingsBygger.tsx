@@ -579,6 +579,18 @@ export default function LandingsBygger() {
                 <option value="cvr-subscriber">Beste CVR · Abonnenter</option>
               </select>
             </label>
+            {/* Task #1546 — CSV-eksport av CVR pr segment for ALLE
+                landingssider (ikke bare topp-12 som vises i tabellen).
+                Bruker en ren <a download> mot bulk-endepunktet slik at
+                browseren håndterer nedlasting/filnavn — ingen fetch +
+                blob-juggling nødvendig her. */}
+            <a
+              href="/api/campaign-pages/segment-report.csv"
+              className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 text-slate-700 font-mono tracking-wider"
+              data-testid="link-export-drafts-csv"
+            >
+              ↓ CSV
+            </a>
             <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
           </div>
         }

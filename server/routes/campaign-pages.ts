@@ -142,6 +142,107 @@ export function registerCampaignPageRoutes(app: Express) {
     }
   });
 
+  // Task #1546 — Bulk CSV-eksport av CVR pr segment for alle landingssider.
+  // Marketing/analyse trenger å kunne dumpe hele tabellen til Excel/Sheets
+  // for ad-hoc-analyse uten å være begrenset til topp-12 i UI-en. Vi
+  // bygger CSV-en server-side direkte fra `viewsBySegment` /
+  // `conversionsBySegment` på `campaign_pages` (én SELECT, ingen N+1 mot
+  // segment-report-endepunktet). Norsk Excel forventer `;` som
+  // kolonneskille og UTF-8 BOM for å tolke æøå riktig — derfor bruker vi
+  // begge deler her. Tomme segmenter (0 visn.) rendres som tom celle for
+  // å speile "—"-konvensjonen i UI-tabellen, ikke som "0".
+  // Registreres FØR `/api/campaign-pages/:id` slik at ".csv"-stien ikke
+  // matcher som side-id.
+  app.get("/api/campaign-pages/segment-report.csv", requireAdmin, async (_req, res) => {
+    try {
+      const rows = await db
+        .select({
+          id: campaignPages.id,
+          slug: campaignPages.slug,
+          title: campaignPages.title,
+          status: campaignPages.status,
+          views: campaignPages.views,
+          conversions: campaignPages.conversions,
+          viewsBySegment: campaignPages.viewsBySegment,
+          conversionsBySegment: campaignPages.conversionsBySegment,
+          updatedAt: campaignPages.updatedAt,
+        })
+        .from(campaignPages)
+        .orderBy(desc(campaignPages.updatedAt));
+
+      const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
+      const segLabel: Record<SegmentKey, string> = {
+        anonymous: "Anonyme",
+        returning: "Returnerende",
+        subscriber: "Abonnenter",
+      };
+
+      const headers = [
+        "Tittel",
+        "Slug",
+        "Status",
+        "Visninger totalt",
+        "Konverteringer totalt",
+        "Sist endret",
+      ];
+      for (const s of segments) {
+        headers.push(`Visn ${segLabel[s]}`);
+        headers.push(`Konv ${segLabel[s]}`);
+        headers.push(`CVR ${segLabel[s]} (%)`);
+      }
+
+      // CSV-escaping: dobbel-kvote felter som inneholder skilletegn,
+      // anførselstegn eller linjeskift; doble anførselstegn dobles opp.
+      function csvCell(v: unknown): string {
+        if (v === null || v === undefined) return "";
+        const s = String(v);
+        if (s === "") return "";
+        if (/[";\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+        return s;
+      }
+
+      const lines: string[] = [];
+      lines.push(headers.map(csvCell).join(";"));
+
+      for (const r of rows) {
+        const v = (r.viewsBySegment ?? {}) as Record<string, number | null | undefined>;
+        const c = (r.conversionsBySegment ?? {}) as Record<string, number | null | undefined>;
+        const cells: (string | number)[] = [
+          r.title ?? "",
+          r.slug ?? "",
+          r.status ?? "",
+          r.views ?? 0,
+          r.conversions ?? 0,
+          r.updatedAt instanceof Date ? r.updatedAt.toISOString() : String(r.updatedAt ?? ""),
+        ];
+        for (const s of segments) {
+          const sv = Number(v[s]) || 0;
+          const sc = Number(c[s]) || 0;
+          if (sv === 0) {
+            // Tomme segmenter -> tomme celler (speiler "—" i UI).
+            cells.push("", "", "");
+          } else {
+            const cvrPct = (sc / sv) * 100;
+            cells.push(sv, sc, cvrPct.toFixed(1).replace(".", ","));
+          }
+        }
+        lines.push(cells.map(csvCell).join(";"));
+      }
+
+      const csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="landingssider-cvr-pr-segment-${stamp}.csv"`,
+      );
+      res.send(csv);
+    } catch (e) {
+      logger.error("CampaignPages", "Failed to build segment-report CSV", { err: String(e) });
+      res.status(500).json({ error: "Failed to build segment-report CSV" });
+    }
+  });
+
   app.get("/api/campaign-pages/templates", requireAdmin, async (_req, res) => {
     try {
       res.json(getTemplateSpecs());
