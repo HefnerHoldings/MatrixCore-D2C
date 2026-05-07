@@ -1,21 +1,25 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { LayoutDashboard, ShoppingCart, FileText, Target, TrendingUp, Cpu } from "lucide-react";
 
 const WELCOME_KEY = "matrixcore-welcome-seen";
 
-const features = [
-  { icon: LayoutDashboard, title: "Dashboard", desc: "Oversikt over KPIer, trafikk og konverteringer i sanntid." },
-  { icon: ShoppingCart, title: "Salg", desc: "Ordrebehandling, kundeoversikt, UTM-attribusjon og svindelsjekk." },
-  { icon: FileText, title: "Innhold", desc: "AI-drevet innholdsproduksjon, SEO-analyse og publiseringskalender." },
-  { icon: Target, title: "Markedsføring", desc: "Kampanjebygging, annonsestudio, A/B-testing og nyhetsbrev." },
-  { icon: TrendingUp, title: "Innsikt", desc: "Trafikk, SEO/AI-synlighet, innholdsytelse og rapporter." },
-  { icon: Cpu, title: "System", desc: "Driftsstatus, innstillinger og brukeradministrasjon." },
-];
+const featureIcons = [LayoutDashboard, ShoppingCart, FileText, Target, TrendingUp, Cpu];
 
 export function WelcomeModal() {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+
+  const features = [
+    { icon: featureIcons[0], title: t("shared.welcomeModal.features.dashboard.title", "Dashboard"), desc: t("shared.welcomeModal.features.dashboard.desc", "Oversikt over KPIer, trafikk og konverteringer i sanntid.") },
+    { icon: featureIcons[1], title: t("shared.welcomeModal.features.sales.title", "Salg"), desc: t("shared.welcomeModal.features.sales.desc", "Ordrebehandling, kundeoversikt, UTM-attribusjon og svindelsjekk.") },
+    { icon: featureIcons[2], title: t("shared.welcomeModal.features.content.title", "Innhold"), desc: t("shared.welcomeModal.features.content.desc", "AI-drevet innholdsproduksjon, SEO-analyse og publiseringskalender.") },
+    { icon: featureIcons[3], title: t("shared.welcomeModal.features.marketing.title", "Markedsføring"), desc: t("shared.welcomeModal.features.marketing.desc", "Kampanjebygging, annonsestudio, A/B-testing og nyhetsbrev.") },
+    { icon: featureIcons[4], title: t("shared.welcomeModal.features.insights.title", "Innsikt"), desc: t("shared.welcomeModal.features.insights.desc", "Trafikk, SEO/AI-synlighet, innholdsytelse og rapporter.") },
+    { icon: featureIcons[5], title: t("shared.welcomeModal.features.system.title", "System"), desc: t("shared.welcomeModal.features.system.desc", "Driftsstatus, innstillinger og brukeradministrasjon.") },
+  ];
 
   useEffect(() => {
     const skip = new URLSearchParams(window.location.search).get("skipWelcome");
@@ -39,10 +43,10 @@ export function WelcomeModal() {
       <DialogContent className="max-w-lg" data-testid="modal-welcome">
         <DialogHeader>
           <DialogTitle className="text-xl font-bold flex items-center gap-2">
-            <span className="text-[#D4AF37]">Velkommen til</span> MatrixCORE
+            <span className="text-[#D4AF37]">{t("shared.welcomeModal.title", "Velkommen til")}</span> MatrixCORE
           </DialogTitle>
           <DialogDescription className="text-stone-500 text-sm">
-            Her er en rask oversikt over hovedfunksjonene i admin-panelet.
+            {t("shared.welcomeModal.subtitle", "Her er en rask oversikt over hovedfunksjonene i admin-panelet.")}
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3 py-4">
@@ -60,7 +64,7 @@ export function WelcomeModal() {
         </div>
         <DialogFooter>
           <Button onClick={handleClose} className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-white" data-testid="button-welcome-close">
-            Kom i gang
+            {t("shared.welcomeModal.getStarted", "Kom i gang")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -6708,5 +6708,90 @@
       "sending": "Sending…",
       "send": "Re-send"
     }
+  },
+  "shared": {
+    "dashboardSection": {
+      "expandLabel": "Open →"
+    },
+    "errorBoundary": {
+      "defaultTitle": "Something went wrong",
+      "unexpectedError": "An unexpected error occurred in this section. The rest of the application is still working."
+    },
+    "periodSelector": {
+      "thisWeek": "This week",
+      "last7": "7 days",
+      "last14": "14 days",
+      "last30": "30 days",
+      "thisMonth": "This month",
+      "thisQuarter": "This quarter",
+      "thisYear": "This year",
+      "previousPeriod": "Previous period",
+      "samePeriodLastYear": "Same period last year"
+    },
+    "statusBadge": {
+      "completed": "Completed",
+      "pending": "Pending",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "critical": "Critical"
+    },
+    "trackingTimeline": {
+      "emptyMessage": "No tracking events yet. We fetch status from the carrier every half hour.",
+      "phase": {
+        "pickup": "Picked up",
+        "labelIssued": "Label created",
+        "inTransit": "In transit",
+        "outForDelivery": "Out for delivery",
+        "delivered": "Delivered",
+        "returned": "Returned",
+        "failed": "Failed",
+        "fallback": "Event"
+      }
+    },
+    "coreWebVitals": {
+      "refresh": "Refresh",
+      "loading": "Fetching CrUX data...",
+      "errorTitle": "Could not fetch Core Web Vitals",
+      "noData": "No data",
+      "unavailable": "Core Web Vitals data is not available yet.",
+      "good": "Good",
+      "needsImprovement": "Needs improvement",
+      "poor": "Poor",
+      "unknown": "Unknown",
+      "percentGood": "{{percent}}% good",
+      "percentOk": "{{percent}}% ok",
+      "percentPoor": "{{percent}}% poor"
+    },
+    "welcomeModal": {
+      "title": "Welcome to",
+      "subtitle": "Here is a quick overview of the main features in the admin panel.",
+      "getStarted": "Get started",
+      "features": {
+        "dashboard": {
+          "title": "Dashboard",
+          "desc": "Overview of KPIs, traffic and conversions in real time."
+        },
+        "sales": {
+          "title": "Sales",
+          "desc": "Order management, customer overview, UTM attribution and fraud check."
+        },
+        "content": {
+          "title": "Content",
+          "desc": "AI-driven content production, SEO analysis and publishing calendar."
+        },
+        "marketing": {
+          "title": "Marketing",
+          "desc": "Campaign building, ad studio, A/B testing and newsletters."
+        },
+        "insights": {
+          "title": "Insights",
+          "desc": "Traffic, SEO/AI visibility, content performance and reports."
+        },
+        "system": {
+          "title": "System",
+          "desc": "Operations status, settings and user administration."
+        }
+      }
+    }
   }
 }

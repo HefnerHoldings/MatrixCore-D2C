@@ -33,53 +33,53 @@ type TFn = (key: string, fallback?: string | Record<string, unknown>, opts?: Rec
 
 export function buildEmailNotificationPill(
   notif: EmailNotificationStatus | null | undefined,
-  t?: TFn,
+  tFn?: TFn,
 ): PillSpec | null {
-  const tr: TFn = t ?? ((_k, fallback) => (typeof fallback === "string" ? fallback : _k));
+  const t: TFn = tFn ?? ((_k, fallback) => (typeof fallback === "string" ? fallback : _k));
   if (!notif) return null;
   if (notif.bouncedAt) {
     return {
-      label: tr("emailFlow.pill.bounceCheckAddress", "Bounce — sjekk adresse"),
+      label: t("emailFlow.pill.bounceCheckAddress", "Bounce — sjekk adresse"),
       tone: "error",
       title: notif.toEmail
-        ? tr("emailFlow.pill.bouncedFrom", "Returnert fra {{email}}", { email: notif.toEmail })
+        ? t("emailFlow.pill.bouncedFrom", "Returnert fra {{email}}", { email: notif.toEmail })
         : undefined,
     };
   }
   if (notif.complainedAt) {
-    return { label: tr("emailFlow.pill.complaintRegistered", "Klage registrert"), tone: "warn" };
+    return { label: t("emailFlow.pill.complaintRegistered", "Klage registrert"), tone: "warn" };
   }
   if (notif.deliveredAt) {
     return {
-      label: tr("emailFlow.pill.deliveredAt", "Levert {{time}}", { time: formatTimeShort(notif.deliveredAt) }),
+      label: t("emailFlow.pill.deliveredAt", "Levert {{time}}", { time: formatTimeShort(notif.deliveredAt) }),
       tone: "ok",
       title: notif.toEmail
-        ? tr("emailFlow.pill.deliveredTo", "Levert til {{email}}", { email: notif.toEmail })
+        ? t("emailFlow.pill.deliveredTo", "Levert til {{email}}", { email: notif.toEmail })
         : undefined,
     };
   }
   if (notif.status === "sent") {
     return {
       label: notif.sentAt
-        ? tr("emailFlow.pill.emailSentAt", "E-post sendt {{time}}", { time: formatTimeShort(notif.sentAt) })
-        : tr("emailFlow.pill.emailSent", "E-post sendt"),
+        ? t("emailFlow.pill.emailSentAt", "E-post sendt {{time}}", { time: formatTimeShort(notif.sentAt) })
+        : t("emailFlow.pill.emailSent", "E-post sendt"),
       tone: "info",
       title: notif.toEmail
-        ? tr("emailFlow.pill.sentTo", "Sendt til {{email}}", { email: notif.toEmail })
+        ? t("emailFlow.pill.sentTo", "Sendt til {{email}}", { email: notif.toEmail })
         : undefined,
     };
   }
   if (notif.status === "failed") {
     return {
-      label: tr("emailFlow.pill.sendingFailed", "Sending feilet"),
+      label: t("emailFlow.pill.sendingFailed", "Sending feilet"),
       tone: "error",
       title: notif.lastError ?? undefined,
     };
   }
   if (notif.status === "queued" || notif.status === "sending") {
-    return { label: tr("emailFlow.pill.queued", "I kø"), tone: "neutral" };
+    return { label: t("emailFlow.pill.queued", "I kø"), tone: "neutral" };
   }
-  return { label: notif.status ?? tr("emailFlow.pill.unknown", "Ukjent"), tone: "neutral" };
+  return { label: notif.status ?? t("emailFlow.pill.unknown", "Ukjent"), tone: "neutral" };
 }
 
 const TONE_CLASS: Record<PillSpec["tone"], string> = {

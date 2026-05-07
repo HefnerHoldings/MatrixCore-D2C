@@ -6707,5 +6707,90 @@
       "sending": "Sender…",
       "send": "Send på nytt"
     }
+  },
+  "shared": {
+    "dashboardSection": {
+      "expandLabel": "Åpne →"
+    },
+    "errorBoundary": {
+      "defaultTitle": "Noe gikk galt",
+      "unexpectedError": "En uventet feil oppstod i denne seksjonen. Resten av applikasjonen fungerer fortsatt."
+    },
+    "periodSelector": {
+      "thisWeek": "Denne uken",
+      "last7": "7 dager",
+      "last14": "14 dager",
+      "last30": "30 dager",
+      "thisMonth": "Denne mnd",
+      "thisQuarter": "Kvartalet",
+      "thisYear": "I år",
+      "previousPeriod": "Forrige periode",
+      "samePeriodLastYear": "Samme i fjor"
+    },
+    "statusBadge": {
+      "completed": "Fullført",
+      "pending": "Venter",
+      "failed": "Mislykket",
+      "cancelled": "Kansellert",
+      "critical": "Kritisk"
+    },
+    "trackingTimeline": {
+      "emptyMessage": "Ingen sporings­hendelser ennå. Vi henter status fra fraktselskapet hver halvtime.",
+      "phase": {
+        "pickup": "Innlevert",
+        "labelIssued": "Fraktlapp laget",
+        "inTransit": "Underveis",
+        "outForDelivery": "Ut til levering",
+        "delivered": "Levert",
+        "returned": "Returnert",
+        "failed": "Mislyktes",
+        "fallback": "Hendelse"
+      }
+    },
+    "coreWebVitals": {
+      "refresh": "Oppdater",
+      "loading": "Henter CrUX-data...",
+      "errorTitle": "Kunne ikke hente Core Web Vitals",
+      "noData": "Ingen data",
+      "unavailable": "Core Web Vitals-data er ikke tilgjengelig ennå.",
+      "good": "Bra",
+      "needsImprovement": "Trenger forbedring",
+      "poor": "Dårlig",
+      "unknown": "Ukjent",
+      "percentGood": "{{percent}}% bra",
+      "percentOk": "{{percent}}% ok",
+      "percentPoor": "{{percent}}% dårlig"
+    },
+    "welcomeModal": {
+      "title": "Velkommen til",
+      "subtitle": "Her er en rask oversikt over hovedfunksjonene i admin-panelet.",
+      "getStarted": "Kom i gang",
+      "features": {
+        "dashboard": {
+          "title": "Dashboard",
+          "desc": "Oversikt over KPIer, trafikk og konverteringer i sanntid."
+        },
+        "sales": {
+          "title": "Salg",
+          "desc": "Ordrebehandling, kundeoversikt, UTM-attribusjon og svindelsjekk."
+        },
+        "content": {
+          "title": "Innhold",
+          "desc": "AI-drevet innholdsproduksjon, SEO-analyse og publiseringskalender."
+        },
+        "marketing": {
+          "title": "Markedsføring",
+          "desc": "Kampanjebygging, annonsestudio, A/B-testing og nyhetsbrev."
+        },
+        "insights": {
+          "title": "Innsikt",
+          "desc": "Trafikk, SEO/AI-synlighet, innholdsytelse og rapporter."
+        },
+        "system": {
+          "title": "System",
+          "desc": "Driftsstatus, innstillinger og brukeradministrasjon."
+        }
+      }
+    }
   }
 }

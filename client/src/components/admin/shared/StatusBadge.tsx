@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+
 interface StatusBadgeProps {
   status: string;
   size?: "sm" | "md";
@@ -26,23 +28,25 @@ const defaultColors: Record<string, string> = {
   ny: "bg-stone-50 text-stone-700 border-stone-200",
 };
 
-const statusLabels: Record<string, string> = {
-  ok: "OK",
-  active: "Aktiv",
-  completed: "Fullført",
-  published: "Publisert",
-  warning: "Advarsel",
-  pending: "Venter",
-  draft: "Utkast",
-  inactive: "Inaktiv",
-  error: "Feil",
-  failed: "Mislykket",
-  cancelled: "Kansellert",
-  critical: "Kritisk",
-  info: "Info",
-};
-
 export function StatusBadge({ status, size = "sm", customColors }: StatusBadgeProps) {
+  const { t } = useTranslation();
+
+  const statusLabels: Record<string, string> = {
+    ok: "OK",
+    active: t("common.active", "Aktiv"),
+    completed: t("shared.statusBadge.completed", "Fullført"),
+    published: t("common.published", "Publisert"),
+    warning: t("common.warning", "Advarsel"),
+    pending: t("shared.statusBadge.pending", "Venter"),
+    draft: t("common.draft", "Utkast"),
+    inactive: t("common.inactive", "Inaktiv"),
+    error: t("common.error", "Feil"),
+    failed: t("shared.statusBadge.failed", "Mislykket"),
+    cancelled: t("shared.statusBadge.cancelled", "Kansellert"),
+    critical: t("shared.statusBadge.critical", "Kritisk"),
+    info: "Info",
+  };
+
   const colors = customColors || defaultColors;
   const colorClass = colors[status.toLowerCase()] || "bg-stone-50 text-stone-600 border-stone-200";
   const label = statusLabels[status.toLowerCase()] || status;
