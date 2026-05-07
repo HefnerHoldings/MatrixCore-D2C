@@ -36,6 +36,11 @@ interface QueueRow {
   firstClickedBy?: string | null;
   assignee?: string | null;
   escalatedAt?: string | null;
+  // Task #1603 — manuell "Tildel meg"-ack fra Kunde-Hub speiles hit slik
+  // at support-køen kan vise hvem som tok saken og når.
+  acknowledgedAt?: string | null;
+  acknowledgedBy?: string | null;
+  acknowledgedByName?: string | null;
 }
 
 interface CommunicationLogRow {
@@ -132,6 +137,8 @@ export default function GodkjenningsKo(): JSX.Element {
   }, []);
 
   const [statusFilter, setStatusFilter] = useState<"pending" | "approved" | "rejected">("pending");
+  // Task #1603 — assignee-filter for support-fanen.
+  const [assigneeFilter, setAssigneeFilter] = useState<"all" | "unassigned" | "me">("all");
   const [tab, setTab] = useState<Tab>(initialQuery.tab);
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [overSla, setOverSla] = useState(0);
@@ -168,6 +175,9 @@ export default function GodkjenningsKo(): JSX.Element {
     let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({ status: statusFilter, tab });
+    if (tab === "support" && assigneeFilter !== "all") {
+      params.set("assignee", assigneeFilter);
+    }
     api<{
       rows: QueueRow[];
       overSla: number;
@@ -185,7 +195,7 @@ export default function GodkjenningsKo(): JSX.Element {
       .catch((e) => !cancelled && setError(String(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
-  }, [statusFilter, tab, version]);
+  }, [statusFilter, tab, version, assigneeFilter]);
 
   useEffect(() => {
     if (!selectedId) { setDetail(null); return; }
@@ -371,6 +381,25 @@ export default function GodkjenningsKo(): JSX.Element {
             {s === "pending" ? "Venter" : s === "approved" ? (tab === "support" ? "Løst" : "Godkjent") : "Avvist"}
           </button>
         ))}
+        {/* Task #1603 — assignee-filter, kun for support-fanen. */}
+        {tab === "support" && (
+          <>
+            <span style={{ width: 1, background: "#e5e7eb", margin: "0 4px" }} />
+            {([
+              { id: "all", label: "Alle" },
+              { id: "unassigned", label: "Ikke tatt" },
+              { id: "me", label: "Tatt av meg" },
+            ] as const).map((f) => (
+              <button key={f.id}
+                type="button"
+                data-testid={`button-filter-assignee-${f.id}`}
+                onClick={() => setAssigneeFilter(f.id)}
+                style={{ padding: "6px 12px", border: assigneeFilter === f.id ? "2px solid #111" : "1px solid #ccc", background: assigneeFilter === f.id ? "#dbeafe" : "white", borderRadius: 4 }}>
+                {f.label}
+              </button>
+            ))}
+          </>
+        )}
       </div>
 
       {error && <div style={{ color: "crimson", marginBottom: 12 }} data-testid="text-error">{error}</div>}
@@ -411,15 +440,23 @@ export default function GodkjenningsKo(): JSX.Element {
                   {ageDays(r.createdAt)} d gammel · SLA {formatDate(r.slaDueAt)}
                 </div>
                 {/* Task #1388 — vis hvem som tok saken (klikket SLA-mailen)
-                    eller om eskalering er sendt. Kun for support-fanen. */}
-                {r.kind === "support_followup" && (r.assignee || r.escalatedAt || r.firstOpenedAt) && (
+                    eller om eskalering er sendt. Kun for support-fanen.
+                    Task #1603 — i tillegg: manuell "Tildel meg"-ack fra
+                    Kunde-Hub speiles til acknowledged*-feltene og vises
+                    her som primær "Tatt av"-badge med tidspunkt. */}
+                {r.kind === "support_followup" && (r.acknowledgedAt || r.assignee || r.escalatedAt || r.firstOpenedAt) && (
                   <div style={{ fontSize: "0.74rem", color: "#444", marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }} data-testid={`row-engagement-${r.id}`}>
-                    {r.assignee && (
+                    {r.acknowledgedAt && (
+                      <span style={{ background: "#dcfce7", color: "#166534", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-ack-${r.id}`}>
+                        Tatt av {r.acknowledgedByName ?? r.acknowledgedBy ?? "agent"} · {formatDate(r.acknowledgedAt)}
+                      </span>
+                    )}
+                    {!r.acknowledgedAt && r.assignee && (
                       <span style={{ background: "#dbeafe", color: "#1e40af", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-assignee-${r.id}`}>
                         Tatt av {r.assignee}
                       </span>
                     )}
-                    {!r.assignee && r.firstOpenedAt && (
+                    {!r.acknowledgedAt && !r.assignee && r.firstOpenedAt && (
                       <span style={{ background: "#fef3c7", color: "#92400e", padding: "1px 6px", borderRadius: 3 }} data-testid={`badge-opened-${r.id}`}>
                         Åpnet, ikke klikket
                       </span>
@@ -507,14 +544,20 @@ export default function GodkjenningsKo(): JSX.Element {
               )}
 
               {/* Task #1388 — SLA-mail-engagement-panel. Viser hvem som
-                  åpnet/klikket varselmailen og om saken er eskalert. */}
-              {detail.row.kind === "support_followup" && (detail.row.firstOpenedAt || detail.row.firstClickedAt || detail.row.assignee || detail.row.escalatedAt) && (
+                  åpnet/klikket varselmailen og om saken er eskalert.
+                  Task #1603 — viser også manuell "Tildel meg"-ack hvis satt. */}
+              {detail.row.kind === "support_followup" && (detail.row.acknowledgedAt || detail.row.firstOpenedAt || detail.row.firstClickedAt || detail.row.assignee || detail.row.escalatedAt) && (
                 <div
                   style={{ marginBottom: 12, padding: 10, background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 6 }}
                   data-testid="panel-sla-engagement"
                 >
                   <div style={{ fontWeight: 600, marginBottom: 6 }}>SLA-mail-status</div>
                   <div style={{ fontSize: "0.85rem", display: "grid", gap: 4 }}>
+                    {detail.row.acknowledgedAt && (
+                      <div data-testid="text-sla-acknowledged" style={{ color: "#166534" }}>
+                        Tatt manuelt: <strong>{detail.row.acknowledgedByName ?? detail.row.acknowledgedBy ?? "agent"}</strong> · {formatDate(detail.row.acknowledgedAt)}
+                      </div>
+                    )}
                     <div data-testid="text-sla-opened">
                       Åpnet: {detail.row.firstOpenedAt
                         ? <><strong>{detail.row.firstOpenedBy ?? "ukjent mottaker"}</strong> · {formatDate(detail.row.firstOpenedAt)}</>

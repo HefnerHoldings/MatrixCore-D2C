@@ -140,6 +140,14 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
       // `subjectId` mot survey_ugc_submissions, så vi etterfilterer i JS
       // for å holde SQL enkelt.
       const tabFilter = typeof req.query.tab === "string" ? req.query.tab : null;
+      // Task #1603 — assignee-filter for support-køen: `unassigned` viser
+      // rader uten ack ennå; `me` viser rader tatt av innlogget admin.
+      // Filteret brukes kun for support_followup-fanen (UGC/intervju har
+      // ikke ack-felter i samme forstand).
+      const assigneeFilter =
+        typeof req.query.assignee === "string" && (req.query.assignee === "unassigned" || req.query.assignee === "me")
+          ? (req.query.assignee as "unassigned" | "me")
+          : null;
       if (session.role !== "superadmin") {
         if (!session.frontId) {
           // Default-deny: en admin uten knyttet front får ikke se noen rader.
@@ -165,6 +173,12 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
       } else if (tabFilter === "support") {
         // Task #858 — egen fane for negativ-svar-køen (support_followup).
         rows = rows.filter((r) => r.kind === "support_followup");
+        if (assigneeFilter === "unassigned") {
+          rows = rows.filter((r) => !r.acknowledgedBy);
+        } else if (assigneeFilter === "me") {
+          const me = session.userId ?? null;
+          rows = rows.filter((r) => me && r.acknowledgedBy === me);
+        }
       } else if (tabFilter === "image" || tabFilter === "video") {
         const ugcRows = rows.filter((r) => r.kind === "ugc");
         if (ugcRows.length > 0) {
