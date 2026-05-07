@@ -11,6 +11,7 @@ import {
   useOrderMargin,
   useCreateRefund,
   type RefundReason,
+  type OrderDetailRateAtDate,
 } from "@/hooks/useAdminApi";
 
 function FadedParent() {
@@ -1004,6 +1005,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             ordreId={r.dbId}
             ordreVisningsId={r.id}
             linjer={detalj.linjer.filter((l): l is Linje & { id: string } => !!l.id)}
+            kursPaaOrdreDato={erEkteData ? detailQ.data?.kursPaaOrdreDato ?? null : null}
             onClose={() => setRefusjonAapen(false)}
           />
         )}
@@ -1031,11 +1033,17 @@ function RefusjonModal({
   ordreId,
   ordreVisningsId,
   linjer,
+  kursPaaOrdreDato,
   onClose,
 }: {
   ordreId: string;
   ordreVisningsId: string;
   linjer: Array<Linje & { id: string }>;
+  /** Task #1612 — samme `kursPaaOrdreDato` (samme rateId) som detalj-drawer-en
+   *  bruker, slik at refusjons-modalen viser hver linjes pris og total i begge
+   *  valutaer ("kr 698 ≈ €60,72"). Null når orderCurrency = displayCurrency
+   *  eller når vi ikke har ekte ordre-data. */
+  kursPaaOrdreDato: OrderDetailRateAtDate | null;
   onClose: () => void;
 }) {
   useEscClose(onClose);
@@ -1092,6 +1100,26 @@ function RefusjonModal({
   const formaterKr = (ore: number) =>
     `kr ${(ore / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}`;
 
+  // Task #1612 — formaterer beløp i quote-valutaen ved å gange ore-beløpet
+  // (i orderCurrency) med samme `kursPaaOrdreDato.rate` som detalj-drawer-en
+  // bruker. Returnerer null når kursen mangler eller orderCurrency =
+  // displayCurrency, slik at vi ikke viser «≈ …» når det ikke er noe å vise.
+  const rateNumber = kursPaaOrdreDato ? Number(kursPaaOrdreDato.rate) : NaN;
+  const visTilleggsValuta = !!kursPaaOrdreDato && Number.isFinite(rateNumber);
+  const formaterKonvertert = (ore: number): string | null => {
+    if (!visTilleggsValuta || !kursPaaOrdreDato) return null;
+    try {
+      return new Intl.NumberFormat("nb-NO", {
+        style: "currency",
+        currency: kursPaaOrdreDato.quote,
+        maximumFractionDigits: 2,
+      }).format((ore / 100) * rateNumber);
+    } catch {
+      return null;
+    }
+  };
+  const totalKonvertertFormatert = formaterKonvertert(oppsummering.totalOre);
+
   return (
     <div className="absolute inset-0 z-10 grid place-items-center bg-black/40" data-testid="overlay-refusjons-modal">
       <div className="bg-white rounded-lg shadow-xl border border-slate-200 w-[560px] max-h-[88%] flex flex-col" data-testid="dialog-refusjons-modal">
@@ -1122,12 +1150,21 @@ function RefusjonModal({
                 {linjer.map((l) => {
                   const q = valgt[l.id] ?? 0;
                   const linjeSum = (l.unitPriceOre ?? 0) * q;
+                  const enhetKonvertert = l.unitPriceOre != null
+                    ? formaterKonvertert(l.unitPriceOre)
+                    : null;
+                  const linjeSumKonvertert = formaterKonvertert(linjeSum);
                   return (
                     <li key={l.id} className="px-3 py-2.5 flex items-center gap-3" data-testid={`row-refusjon-linje-${l.id}`}>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm text-slate-800 truncate">{l.navn}</div>
                         <div className="text-[11px] text-slate-500">
                           Kjøpt {l.antall} stk{l.unitPriceOre != null ? ` — ${formaterKr(l.unitPriceOre)} pr stk` : ""}
+                          {enhetKonvertert && (
+                            <span className="ml-1 text-slate-400" data-testid={`text-enhet-konvertert-${l.id}`}>
+                              ≈ {enhetKonvertert} pr stk
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1167,8 +1204,15 @@ function RefusjonModal({
                           alle
                         </button>
                       </div>
-                      <div className="w-20 text-right text-sm font-semibold tabular-nums" data-testid={`text-linjesum-${l.id}`}>
-                        {l.unitPriceOre != null ? formaterKr(linjeSum) : "—"}
+                      <div className="w-24 text-right tabular-nums">
+                        <div className="text-sm font-semibold" data-testid={`text-linjesum-${l.id}`}>
+                          {l.unitPriceOre != null ? formaterKr(linjeSum) : "—"}
+                        </div>
+                        {linjeSumKonvertert && q > 0 && (
+                          <div className="text-[11px] text-slate-400" data-testid={`text-linjesum-konvertert-${l.id}`}>
+                            ≈ {linjeSumKonvertert}
+                          </div>
+                        )}
                       </div>
                     </li>
                   );
@@ -1221,6 +1265,11 @@ function RefusjonModal({
             <span className="font-semibold text-slate-800 tabular-nums">{oppsummering.antallStk}</span> stk
             <span className="mx-2 text-slate-300">·</span>
             Totalt <span className="font-semibold text-slate-800 tabular-nums" data-testid="text-refusjon-total">{formaterKr(oppsummering.totalOre)}</span>
+            {totalKonvertertFormatert && oppsummering.totalOre > 0 && (
+              <span className="ml-1 text-slate-500 tabular-nums" data-testid="text-refusjon-total-konvertert">
+                ≈ {totalKonvertertFormatert}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button
