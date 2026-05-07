@@ -162,6 +162,24 @@ export async function regenerateAndArchiveInvoicePdf(
       || customer?.companyName
       || "Kunde";
 
+  // Task #1601 — slå opp valutakursen som var aktiv på ordrens
+  // createdAt så re-renderet PDF bærer effective_date + kilde + faktor
+  // (samme oppslag som issueInvoice). Best-effort.
+  let regenDisplayRateRow: Awaited<ReturnType<typeof import("../../storage/i18n").getRateAtDate>> | null = null;
+  const regenBaseCurrency = (invoice.currency || "NOK").toUpperCase();
+  const regenDisplayCurrency = order?.displayCurrency ?? null;
+  const regenOrderDate = (order?.createdAt ?? issuedAt).toISOString().slice(0, 10);
+  if (regenDisplayCurrency && regenDisplayCurrency.toUpperCase() !== regenBaseCurrency) {
+    try {
+      const { getRateAtDate } = await import("../../storage/i18n");
+      regenDisplayRateRow = await getRateAtDate(
+        regenBaseCurrency,
+        regenDisplayCurrency.toUpperCase(),
+        regenOrderDate,
+      );
+    } catch { /* best-effort */ }
+  }
+
   const pdf = await generateInvoicePdf({
     invoice,
     invoiceNumber: invoice.invoiceNumber,
@@ -187,6 +205,16 @@ export async function regenerateAndArchiveInvoicePdf(
     ossScheme: invoice.ossScheme ?? null,
     vatTreatment: invoice.vatTreatment ?? null,
     dueDays: invoice.dueDays ?? null,
+    displayCurrency: regenDisplayCurrency,
+    displayRate: regenDisplayRateRow ? {
+      base: regenDisplayRateRow.baseCurrency,
+      quote: regenDisplayRateRow.quoteCurrency,
+      rate: regenDisplayRateRow.rate,
+      effectiveDate: regenDisplayRateRow.effectiveDate,
+      source: regenDisplayRateRow.source,
+      orderDate: regenOrderDate,
+      isExactDate: regenDisplayRateRow.effectiveDate === regenOrderDate,
+    } : null,
   });
 
   const archived = await archiveInvoicePdf({
