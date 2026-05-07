@@ -1,4 +1,4 @@
-import type { Express, Request } from "express";
+import type { Express, Request, Response } from "express";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { db } from "../db";
 import { eq, desc, and, inArray } from "drizzle-orm";
@@ -90,6 +90,26 @@ async function resolveRequestSegment(req: Request): Promise<SegmentKey> {
   return "anonymous";
 }
 
+// Task #1519 — Sett `mc_segment`-cookien fra `/api/lp/:slug` slik at
+// fronten husker hvilken variant en besøkende fikk. Cookien leses av
+// både storefront-fronten (`useSegment`/`useSegmentHero` via
+// document.cookie) og av server-resolvere som denne ruten — derfor
+// httpOnly=false. Attributtene speiler resten av storefront-flyten:
+// Path=/, SameSite=Lax, Secure i prod. 30 dagers TTL gir tilstrekkelig
+// minne på tvers av besøk uten å bli "klistret" for evig.
+const SEGMENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+function persistSegmentCookie(res: Response, segment: SegmentKey): void {
+  const isProduction = process.env.NODE_ENV === "production";
+  const parts = [
+    `mc_segment=${encodeURIComponent(segment)}`,
+    "Path=/",
+    `Max-Age=${SEGMENT_COOKIE_MAX_AGE_SECONDS}`,
+    "SameSite=Lax",
+  ];
+  if (isProduction) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
 // Anvend segment-variant per `sections[*]`. Variantene lagres som partielle
 // overstyringer (kun ikke-tomme felter), så vi merger over `content` og
 // faller tilbake til base for manglende felter — samme semantikk som
@@ -150,6 +170,17 @@ export function registerCampaignPageRoutes(app: Express) {
         .set({ views: (page.views || 0) + 1 })
         .where(eq(campaignPages.id, page.id));
       const segment = await resolveRequestSegment(req);
+      // Task #1519 — Vedlikehold `mc_segment`-cookien for besøkende som
+      // lander direkte på en kampanjeside. Uten dette ville en anonym
+      // bruker som blir oppgradert til "returning"/"subscriber" via
+      // sesjonen aldri få cookien satt før de besøkte storefronten,
+      // og påfølgende anonyme besøk ville falle tilbake til "anonymous".
+      // Cookien må være lesbar av storefront-fronten (useSegment leser
+      // den via document.cookie), derfor httpOnly=false. Path/SameSite/
+      // Secure speiler resten av storefront-flyten.
+      if (segment === "returning" || segment === "subscriber") {
+        persistSegmentCookie(res, segment);
+      }
       res.json(applySegmentToPage(page, segment));
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch landing page" });
