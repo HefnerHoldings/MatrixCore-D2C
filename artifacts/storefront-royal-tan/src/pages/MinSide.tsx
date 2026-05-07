@@ -343,6 +343,17 @@ function MineTilbud() {
 // flagger kort som utløper innen 30/7 dager — samme tersklene som
 // gift-card-expiry-reminders bruker for e-post — slik at varselet på
 // Min side er konsistent med det kunden får i innboksen.
+interface PortalGiftCardTransaction {
+  id: string;
+  kind: "issue" | "redeem" | "refund" | "adjust" | "void" | "expire";
+  amountOre: number;
+  balanceAfterOre: number;
+  orderId: string | null;
+  orderRef: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
 interface PortalGiftCard {
   id: string;
   code: string;
@@ -351,6 +362,26 @@ interface PortalGiftCard {
   status: "active" | "blocked" | "voided" | "exhausted" | "expired";
   expiresAt: string | null;
   issuedAt: string | null;
+  transactions?: PortalGiftCardTransaction[];
+}
+
+// Task #1443 — gruppering for «Vis bruk»-listen. Vi viser utstedelse
+// og refusjoner adskilt fra innløsninger slik at kunden lett ser hvor
+// saldoen tok veien. amountOre er signert i ledger-en (issue/refund/adjust+
+// = positive, redeem/expire/void/adjust- = negative), så grupperingen
+// utledes fra fortegnet — ikke fra kind alene — for å være korrekt for
+// `adjust` som kan gå begge veier.
+const GIFT_CARD_TX_LABEL: Record<PortalGiftCardTransaction["kind"], string> = {
+  issue: "Utstedt",
+  redeem: "Brukt",
+  refund: "Refundert",
+  adjust: "Justert",
+  void: "Annullert",
+  expire: "Utløpt",
+};
+
+function giftCardTxGroup(t: PortalGiftCardTransaction): "credit" | "debit" {
+  return t.amountOre >= 0 ? "credit" : "debit";
 }
 
 const GIFT_CARD_EXPIRY_THRESHOLDS_DAYS = [30, 7] as const;
@@ -516,6 +547,7 @@ function GiftCardRevealControl({ card }: { card: PortalGiftCard }) {
 function MineGavekort() {
   const [cards, setCards] = useState<PortalGiftCard[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -598,11 +630,149 @@ function MineGavekort() {
                 <div className="rt-muted" style={{ fontSize: "0.78rem", marginTop: 6 }}>
                   Oppgi koden i kassen for å bruke kortet. Trykk «Vis full kode» for å få en engangskode på SMS eller e-post.
                 </div>
+                <GiftCardUsage
+                  card={c}
+                  open={!!expanded[c.id]}
+                  onToggle={() => setExpanded((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}
+                />
               </div>
             </li>
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+// Task #1443 — «Vis bruk»-listen for et gavekort. Vi viser én rad pr.
+// transaksjon med dato, beløp og ordre-referanse, og deler tydelig
+// mellom utstedelse/refusjon (legges til saldo) og innløsning (trekkes
+// fra saldo) slik at kunden forstår hvor saldoen tok veien.
+function GiftCardUsage({ card, open, onToggle }: { card: PortalGiftCard; open: boolean; onToggle: () => void }) {
+  const txs = (card.transactions ?? [])
+    .slice()
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const credits = txs.filter((t) => giftCardTxGroup(t) === "credit");
+  const debits = txs.filter((t) => giftCardTxGroup(t) === "debit");
+  const usedOre = Math.max(0, card.initialBalanceOre - card.balanceOre);
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="rt-link"
+        data-testid={`button-toggle-gavekort-usage-${card.id}`}
+        aria-expanded={open}
+        style={{
+          background: "none",
+          border: 0,
+          padding: 0,
+          color: "inherit",
+          textDecoration: "underline",
+          cursor: "pointer",
+          fontSize: "0.85rem",
+        }}
+      >
+        {open ? "Skjul bruk" : `Vis bruk (${oreToKr(usedOre)} brukt)`}
+      </button>
+      {open && (
+        <div style={{ marginTop: 10 }} data-testid={`region-gavekort-usage-${card.id}`}>
+          {txs.length === 0 ? (
+            <div className="rt-muted" style={{ fontSize: "0.85rem" }} data-testid={`text-gavekort-usage-empty-${card.id}`}>
+              Ingen transaksjoner ennå.
+            </div>
+          ) : (
+            <>
+              <GiftCardUsageList
+                cardId={card.id}
+                title="Innløsninger"
+                items={debits}
+                emptyText="Ingen innløsninger ennå."
+                section="debits"
+              />
+              <GiftCardUsageList
+                cardId={card.id}
+                title="Utstedelse og refusjoner"
+                items={credits}
+                emptyText="Ingen utstedelse eller refusjoner registrert."
+                section="credits"
+              />
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GiftCardUsageList({
+  cardId,
+  title,
+  items,
+  emptyText,
+  section,
+}: {
+  cardId: string;
+  title: string;
+  items: PortalGiftCardTransaction[];
+  emptyText: string;
+  section: "debits" | "credits";
+}) {
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: 1, opacity: 0.7 }}>
+        {title}
+      </div>
+      {items.length === 0 ? (
+        <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 4 }} data-testid={`text-gavekort-usage-${section}-empty-${cardId}`}>
+          {emptyText}
+        </div>
+      ) : (
+        <ul style={{ listStyle: "none", padding: 0, margin: "4px 0 0 0" }}>
+          {items.map((t) => {
+            // amountOre er signert i ledger-en (negativ for innløsning/utløp,
+            // positiv for utstedelse/refusjon, og adjust kan gå begge veier).
+            // Vi tar absoluttverdien for visning og henter fortegnet direkte
+            // fra tallet — å prependere '−' over en allerede negativ verdi
+            // ville gitt «−-50 kr» for innløsninger.
+            const isMinus = t.amountOre < 0;
+            const color = isMinus ? "#b91c1c" : "#15803d";
+            const prefix = isMinus ? "−" : "+";
+            const absOre = Math.abs(t.amountOre);
+            return (
+              <li
+                key={t.id}
+                data-testid={`row-gavekort-tx-${t.id}`}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  gap: 8,
+                  padding: "4px 0",
+                  borderBottom: "1px solid rgba(0,0,0,0.06)",
+                  fontSize: "0.85rem",
+                }}
+              >
+                <span>
+                  <span data-testid={`text-gavekort-tx-date-${t.id}`}>{formatNoDate(t.createdAt)}</span>
+                  <span className="rt-muted" style={{ marginLeft: 6 }}>
+                    · {GIFT_CARD_TX_LABEL[t.kind] ?? t.kind}
+                  </span>
+                  {t.orderRef && (
+                    <span className="rt-muted" style={{ marginLeft: 6 }} data-testid={`text-gavekort-tx-order-${t.id}`}>
+                      · Ordre #{t.orderRef}
+                    </span>
+                  )}
+                </span>
+                <strong style={{ color }} data-testid={`text-gavekort-tx-amount-${t.id}`}>
+                  {prefix}{oreToKr(absOre)}
+                </strong>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

@@ -1662,26 +1662,44 @@ export function registerCustomerPortalRoutes(app: Express) {
         .where(eq(customers.id, customerId))
         .limit(1);
       const cards = await svc.listCardsForCustomerOrEmail(customerId, cust?.email ?? null);
-      const withTx = await Promise.all(cards.map(async (c) => ({
-        id: c.id,
-        code: c.code,
-        balanceOre: c.currentBalanceOre,
-        initialBalanceOre: c.initialBalanceOre,
-        status: c.status,
-        frontScope: c.frontScope,
-        frontIds: c.frontIds,
-        issuedAt: c.createdAt,
-        expiresAt: c.expiresAt,
-        transactions: (await svc.listTransactionsForCard(c.id)).map((t) => ({
-          id: t.id,
-          kind: t.kind,
-          amountOre: t.amountOre,
-          balanceAfterOre: t.balanceAfterOre,
-          orderId: t.orderId,
-          note: t.note,
-          createdAt: t.createdAt,
-        })),
-      })));
+      const withTx = await Promise.all(cards.map(async (c) => {
+        const txs = await svc.listTransactionsForCard(c.id);
+        // Task #1443 — slå opp ordre-referanse (wooOrderId ?? id-prefiks)
+        // for hver transaksjon slik at kunden kan koble en innløsning
+        // eller refusjon til ordren sin på Min side.
+        const orderIds = Array.from(new Set(txs.map((t) => t.orderId).filter((x): x is string => !!x)));
+        const orderRefs = new Map<string, string>();
+        if (orderIds.length > 0) {
+          const rows = await db
+            .select({ id: orders.id, wooOrderId: orders.wooOrderId })
+            .from(orders)
+            .where(inArray(orders.id, orderIds));
+          for (const r of rows) {
+            orderRefs.set(r.id, r.wooOrderId ?? r.id);
+          }
+        }
+        return {
+          id: c.id,
+          code: c.code,
+          balanceOre: c.currentBalanceOre,
+          initialBalanceOre: c.initialBalanceOre,
+          status: c.status,
+          frontScope: c.frontScope,
+          frontIds: c.frontIds,
+          issuedAt: c.createdAt,
+          expiresAt: c.expiresAt,
+          transactions: txs.map((t) => ({
+            id: t.id,
+            kind: t.kind,
+            amountOre: t.amountOre,
+            balanceAfterOre: t.balanceAfterOre,
+            orderId: t.orderId,
+            orderRef: t.orderId ? (orderRefs.get(t.orderId) ?? t.orderId) : null,
+            note: t.note,
+            createdAt: t.createdAt,
+          })),
+        };
+      }));
       res.json({ cards: withTx });
     } catch (err) {
       logger.error("CustomerPortal", `gift-cards fetch failed: ${(err as Error).message}`);
