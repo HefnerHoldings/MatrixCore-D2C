@@ -177,7 +177,7 @@ export default function HjelpTour({ onClose }: { onClose: () => void }) {
           <div className="flex items-center gap-2">
             <button
               onClick={tilbake}
-              disabled={erForste}
+              disabled={erFørste}
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
               data-testid="btn-tour-tilbake"
             >
