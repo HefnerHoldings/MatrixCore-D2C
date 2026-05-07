@@ -4,7 +4,7 @@ import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 import IdentitetsGraf from "./_IdentitetsGraf";
-import { formatNok, useCustomerJourney, type JourneySession, type JourneySignal } from "@/hooks/useAdminApi";
+import { formatNok, formatOreAsKr, useCustomerJourney, type JourneySession, type JourneySignal } from "@/hooks/useAdminApi";
 
 // Task #227 (T7) — utvidet Kunde-360: 5 nye faner + identitets-graf + saksmappe-eksport.
 // Reise-fanen ble lagt til etterpå (Task #1 sammendrag) for å vise ekte
@@ -317,7 +317,7 @@ function ReisePanel({ customerId }: { customerId: string }) {
           {/* KPI-strip — gir et raskt overblikk over kundens digitale fotavtrykk */}
           <section>
             <div className="grid grid-cols-4 gap-2">
-              <ReisePanelKpi label={tr("customers.drawer.journey.kpiOrders")} value={String(data.summary.totalOrders)} sub={`kr ${formatNok(data.summary.totalRevenue)}`} />
+              <ReisePanelKpi label={tr("customers.drawer.journey.kpiOrders")} value={String(data.summary.totalOrders)} sub={`kr ${formatOreAsKr(data.summary.totalRevenue)}`} />
               <ReisePanelKpi label={tr("customers.drawer.journey.kpiSessions")} value={String(data.sessions.length)} sub={tr("customers.drawer.journey.visitorIds", { count: data.summary.visitorIdCount })} />
               <ReisePanelKpi label={tr("customers.drawer.journey.kpiTouchpoints")} value={String(data.touchpoints.length)} sub={tr("customers.drawer.journey.last100")} />
               <ReisePanelKpi

@@ -10,6 +10,7 @@ import PulseToppen from "./_PulseToppen";
 import {
   fetchJson,
   formatNok,
+  formatOreAsKr,
   formatRelative,
   useActivityStream,
   useChannelSplit,
@@ -141,7 +142,7 @@ export default function MatrixCorePanel() {
       stats: [
         {
           label: "OMSETNING I DAG",
-          value: orderStats.data ? `kr ${formatNok(orderStats.data.totalRevenue)}` : "—",
+          value: orderStats.data ? `kr ${formatOreAsKr(orderStats.data.totalRevenue)}` : "—",
           sub: orderStats.data ? `${orderStats.data.completedOrders} fullførte` : "",
           trend: orderStats.data ? `${orderStats.data.totalOrders} ordre i dag` : "",
           tone: "neutral",
@@ -150,13 +151,13 @@ export default function MatrixCorePanel() {
           label: "ÅPNE ORDRE",
           value: orderStats.data ? String(orderStats.data.pendingOrders) : "—",
           sub: orderStats.data && orderStats.data.failedOrders > 0 ? `${orderStats.data.failedOrders} feilede` : "venter behandling",
-          trend: orderStats.data ? `kr ${formatNok(orderStats.data.pendingRevenue)} i pipeline` : "",
+          trend: orderStats.data ? `kr ${formatOreAsKr(orderStats.data.pendingRevenue)} i pipeline` : "",
           tone: orderStats.data && orderStats.data.failedOrders > 0 ? "down" : "neutral",
         },
       ],
       spark: orderTrendSpark.length > 0 ? orderTrendSpark : [0, 0, 0, 0],
       breadcrumb: orderStats30.data
-        ? `30 d: ${orderStats30.data.totalOrders} ordre · kr ${formatNok(orderTrend)}`
+        ? `30 d: ${orderStats30.data.totalOrders} ordre · kr ${formatOreAsKr(orderTrend)}`
         : "—",
     },
     {
@@ -198,7 +199,7 @@ export default function MatrixCorePanel() {
           label: "SPEND 30d",
           value: marketingStats.data ? `kr ${formatNok(marketingStats.data.totalSpend30d)}` : "—",
           sub: marketingStats.data ? `${marketingStats.data.totalConversions} konv.` : "",
-          trend: marketingStats.data ? `kr ${formatNok(marketingStats.data.cumulativeRevenue)} omsetn.` : "",
+          trend: marketingStats.data ? `kr ${formatOreAsKr(marketingStats.data.cumulativeRevenue)} omsetn.` : "",
           tone: "neutral",
         },
       ],

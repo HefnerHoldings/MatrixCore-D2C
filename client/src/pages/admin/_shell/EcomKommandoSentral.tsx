@@ -38,6 +38,7 @@ import {
   useAdminUserPrefs,
   saveNettbutikkLayout,
   formatNok,
+  formatOreAsKr,
   formatRelative,
   rowKeyboardProps,
   type ActivityEvent,
@@ -228,7 +229,7 @@ export default function EcomKommandoSentral() {
       items.push({
         tone: "mulighet", label: "KANAL",
         text: `${top.channel} står for ${top.share.toFixed(0)}% av omsetningen`,
-        sub: `${formatNok(top.revenue)} kr siste døgn — ${top.orders} ordre.`,
+        sub: `${formatOreAsKr(top.revenue)} kr siste døgn — ${top.orders} ordre.`,
         onClick: goto("rapport"), testId: "ai-insight-kanal",
       });
     }
@@ -342,8 +343,8 @@ export default function EcomKommandoSentral() {
   const fcOrders = fcRev !== null && last7Aov > 0 ? Math.round(fcRev / last7Aov) : null;
 
   const omsetningValue = isEmptyDay && fcRev !== null
-    ? `≈ ${formatNok(fcRev)}`
-    : (todayB ? formatNok(omsetningKr) : "—");
+    ? `≈ ${formatOreAsKr(fcRev)}`
+    : (todayB ? formatOreAsKr(omsetningKr) : "—");
   const omsetningSub = isEmptyDay && fcRev !== null
     ? `Forventet i dag (P50) — venter på første ordre`
     : "NOK";
@@ -493,7 +494,7 @@ export default function EcomKommandoSentral() {
                   <div className="text-lg">◎</div>
                 </div>
                 <div className="text-2xl font-semibold mt-2">{Math.round(c.share)}%</div>
-                <div className="text-[11px] text-slate-500">{formatNok(c.revenue)} kr — {c.orders} ordre</div>
+                <div className="text-[11px] text-slate-500">{formatOreAsKr(c.revenue)} kr — {c.orders} ordre</div>
                 <div className="mt-3 h-1.5 bg-slate-100 rounded">
                   <div className={`h-1.5 ${accent.bg} rounded`} style={{ width: `${Math.min(100, Math.max(0, c.share))}%` }} />
                 </div>
@@ -534,7 +535,7 @@ export default function EcomKommandoSentral() {
           {frontTitle}
         </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {todayB ? `${todayB.orders} ordre i dag — ${formatNok(todayB.revenue)} kr i omsetning. Snitt ${formatNok(aov)} kr/ordre.` : "Henter dagens tall…"}
+          {todayB ? `${todayB.orders} ordre i dag — ${formatOreAsKr(todayB.revenue)} kr i omsetning. Snitt ${formatOreAsKr(aov)} kr/ordre.` : "Henter dagens tall…"}
         </div>
       </div>
 
@@ -1212,7 +1213,7 @@ function SalgPerProduktWidget() {
           <div className="flex items-center justify-between text-[11px] text-slate-500 mb-2">
             <div data-testid="text-salg-prod-summary">
               {products.length} produkt{products.length === 1 ? "" : "er"} · {totalUnits} solgte enheter ·{" "}
-              <span className="text-slate-700 font-semibold">{formatNok(totalRevenue)} kr</span> totalt
+              <span className="text-slate-700 font-semibold">{formatOreAsKr(totalRevenue)} kr</span> totalt
             </div>
             <div className="text-slate-400">Klikk en rad for å åpne produkt-detaljside i Creative Intelligence</div>
           </div>
@@ -1275,7 +1276,7 @@ function SalgPerProduktWidget() {
                       <td className="text-right">
                         <div className="flex items-center justify-end gap-2">
                           <span className="text-[10px] text-slate-400 tabular-nums">{sharePct}%</span>
-                          <span className="font-semibold tabular-nums" data-testid={`text-revenue-${r.slug || r.id}`}>{formatNok(r.revenue)}</span>
+                          <span className="font-semibold tabular-nums" data-testid={`text-revenue-${r.slug || r.id}`}>{formatOreAsKr(r.revenue)}</span>
                         </div>
                       </td>
                       <td className="text-right">

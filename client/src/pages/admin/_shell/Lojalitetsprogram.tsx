@@ -7,7 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   useCustomerStats, useCustomers, useMonthlyRevenue,
   useLoyaltyPrograms, useLoyaltyRewards, adminModulesApi,
-  customerName, customerInitials, formatNok, formatRelative,
+  customerName, customerInitials, formatNok, formatOreAsKr, formatRelative,
   type CustomerRow, type LoyaltyProgramRow, type LoyaltyRewardRow,
   type LoyaltyTierConfigRow,
 } from "@/hooks/useAdminApi";
@@ -411,7 +411,7 @@ export default function Lojalitetsprogram() {
     return {
       id: c.id, navn: customerName(c), initialer: customerInitials(c),
       niva: niv.niva, poeng: niv.poeng,
-      livstid: `kr ${formatNok(Number(c.totalRevenue || 0))}`,
+      livstid: `kr ${formatOreAsKr(Number(c.totalRevenue || 0))}`,
       siste: formatRelative(c.lastOrderAt),
       progress: niv.progress, nesteNiva: niv.nesteNiva,
     };

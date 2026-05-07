@@ -4,6 +4,7 @@ import { Donut, useEscClose } from "./_shell";
 import {
   useCustomerStats,
   formatNok,
+  formatOreAsKr,
   useEvaluateSegment,
   useCreateSegment,
   type SegmentRuleCluster,
@@ -531,7 +532,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                     >
                       <div className="text-[9px] tracking-wider text-slate-500 uppercase">CLV-snitt</div>
                       <div className="text-sm font-semibold text-slate-800 mt-0.5 tabular-nums">
-                        kr {formatNok(aov)}
+                        kr {formatOreAsKr(aov)}
                       </div>
                     </div>
                     <div
@@ -590,7 +591,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                               <td className="px-2 py-1.5 text-slate-800">{navn}</td>
                               <td className="text-right tabular-nums text-slate-600">{k.orderCount}</td>
                               <td className="text-right pr-2 tabular-nums font-semibold text-slate-800">
-                                kr {formatNok(k.totalRevenue || k.clv)}
+                                kr {formatOreAsKr(k.totalRevenue || k.clv)}
                               </td>
                             </tr>
                           );

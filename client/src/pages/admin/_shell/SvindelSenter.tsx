@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
-import { useFraudHighRisk, useFraudProfiles, useOrders, useOrderStats, formatNok, formatRelative, type FraudOrder, type OrderRow } from "@/hooks/useAdminApi";
+import { useFraudHighRisk, useFraudProfiles, useOrders, useOrderStats, formatNok, formatOreAsKr, formatRelative, type FraudOrder, type OrderRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("svindel");
@@ -180,7 +180,7 @@ export default function SvindelSenter() {
         items={[
           { tone: ipCount.length > 0 ? "kritisk" : "advarsel", label: "IP-MØNSTER",
             text: ipCount.length > 0 ? `${ipCount[0][0]} har ${ipCount[0][1].ordre} høy-risiko-ordre` : "Ingen IP-mønstre detektert i utvalget",
-            sub: ipCount.length > 0 ? `Total: ${formatNok(ipCount[0][1].total)} kr — vurder auto-blokkering.` : "Mønstre vises når flere risiko-ordre deler IP.",
+            sub: ipCount.length > 0 ? `Total: ${formatOreAsKr(ipCount[0][1].total)} kr — vurder auto-blokkering.` : "Mønstre vises når flere risiko-ordre deler IP.",
             onClick: goto("ordre"), testId: "ai-svindel-0" },
           { tone: "advarsel", label: "PROFILER",
             text: profilesQ.isSuccess ? `${profiles.length} risiko-profiler i bruk` : "Henter…",
@@ -223,7 +223,7 @@ export default function SvindelSenter() {
                       <td className="py-2.5 font-mono text-[12px] text-slate-700">{r.id.slice(0, 8)}</td>
                       <td className="text-slate-500 text-xs">{formatRelative(r.createdAt)}</td>
                       <td className="text-slate-800">{ordreLabel(r)}</td>
-                      <td className="text-right font-semibold tabular-nums">{formatNok(Number(r.orderValue || 0))}</td>
+                      <td className="text-right font-semibold tabular-nums">{formatOreAsKr(Number(r.orderValue || 0))}</td>
                       <td className="pl-3 min-w-[110px]">
                         <div className="flex items-center gap-2">
                           <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -263,7 +263,7 @@ export default function SvindelSenter() {
                   <div className="text-[12px] text-slate-700">{city}</div>
                   <div className="flex items-center gap-3">
                     <span className="text-[11px] text-slate-500">{v.ordre} ordre</span>
-                    <span className="text-[11px] font-semibold text-slate-800 tabular-nums">{formatNok(v.total)}</span>
+                    <span className="text-[11px] font-semibold text-slate-800 tabular-nums">{formatOreAsKr(v.total)}</span>
                   </div>
                 </div>
               ))}
@@ -278,7 +278,7 @@ export default function SvindelSenter() {
                   <div className="text-[12px] font-mono text-slate-700">{ip}</div>
                   <div className="flex items-center gap-3">
                     <span className="text-[11px] text-slate-500">{v.ordre} ordre</span>
-                    <span className="text-[11px] font-semibold text-slate-800 tabular-nums">{formatNok(v.total)}</span>
+                    <span className="text-[11px] font-semibold text-slate-800 tabular-nums">{formatOreAsKr(v.total)}</span>
                   </div>
                 </div>
               ))}
@@ -328,7 +328,7 @@ export default function SvindelSenter() {
                   <tr key={o.id} className="border-b border-slate-50 last:border-0" data-testid={`row-held-${o.id}`}>
                     <td className="py-2 font-mono text-[12px] text-slate-700">{o.id.slice(0, 8)}</td>
                     <td className="text-slate-800 text-[13px]">{ordreLabel(o)}</td>
-                    <td className="text-right font-semibold tabular-nums">{formatNok(Number(o.orderValue || 0))}</td>
+                    <td className="text-right font-semibold tabular-nums">{formatOreAsKr(Number(o.orderValue || 0))}</td>
                     <td className="pl-3 text-[11px] tabular-nums" style={{ color: scoreColor(o.fraudScore || 0) }}>{o.fraudScore ?? "—"}</td>
                     <td className="pl-3 text-[12px] text-slate-500">{formatRelative(o.createdAt)}</td>
                     <td className="text-right">

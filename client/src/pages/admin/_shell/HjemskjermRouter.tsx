@@ -40,6 +40,7 @@ import type { ActivityEvent, ChannelSplitRow, InventoryAlert } from "@/hooks/use
 import {
   fetchJson,
   formatNok,
+  formatOreAsKr,
   formatRelative,
   useActivityStream,
   useChannelSplit,
@@ -143,9 +144,9 @@ function labelForRoute(path: string): string {
 function KpiOmsetningWidget() {
   const q = useOrderStats(1);
   const q30 = useOrderStats(30);
-  const value = q.data ? `kr ${formatNok(q.data.totalRevenue)}` : "—";
+  const value = q.data ? `kr ${formatOreAsKr(q.data.totalRevenue)}` : "—";
   const sub = q.data ? `${q.data.totalOrders} ordre i dag` : q.isLoading ? "Henter…" : "Ingen data";
-  const trend30 = q30.data ? `30 d: kr ${formatNok(q30.data.totalRevenue)}` : "";
+  const trend30 = q30.data ? `30 d: kr ${formatOreAsKr(q30.data.totalRevenue)}` : "";
   return (
     <Card title="Omsetning i dag" subtitle="Siste 24 timer">
       <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-omsetning">{value}</div>
