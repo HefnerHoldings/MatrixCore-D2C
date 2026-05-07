@@ -22,6 +22,8 @@ import { runFullCritic, type CriticInput, type CriticResult } from "../engines/c
 import { logger } from "../logger";
 import { sql } from "drizzle-orm";
 import { ensureOrbTables, acknowledgeOrbNotification, acknowledgeOrbNotificationsByEntity } from "../orb-memory";
+import { storage } from "../storage";
+import { z } from "zod";
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -861,6 +863,44 @@ export function registerArticleHubRoutes(app: Express): void {
     } catch (error) {
       logger.error("ArticleHub", "Quality alert acknowledge error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke kvittere ut varselet" });
+    }
+  });
+
+  // Task #984 — La redaksjonen justere de tre tersklene som styrer
+  // kvalitets-overvåkeren direkte fra QualityAlertsWidget. Skriver til
+  // pipelineSettings via samme upsert som wizard-en, slik at endringene
+  // også logges i `pipelineSettingsChanges` (markørlinje i kvalitets-
+  // dashbordet) og umiddelbart speiles av cooldown-blokken.
+  app.patch("/api/admin/article-hub/quality-alerts/thresholds", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        noveltyRedAlertPct: z.number().min(0).max(1).optional(),
+        autoRegenSuccessFloor: z.number().min(0).max(1).optional(),
+        noveltyAlertCooldownHours: z.number().int().min(1).max(720).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: "Ugyldige verdier",
+          details: parsed.error.flatten(),
+        });
+      }
+      const data = parsed.data;
+      if (Object.keys(data).length === 0) {
+        return res.status(400).json({ error: "Ingen felt å oppdatere" });
+      }
+      const updated = await storage.upsertPipelineSettings(data);
+      res.json({
+        success: true,
+        thresholds: {
+          redAlertPct: Number(updated.noveltyRedAlertPct ?? 0.30),
+          autoRegenFloor: Number(updated.autoRegenSuccessFloor ?? 0.50),
+          cooldownHours: Number(updated.noveltyAlertCooldownHours ?? 24),
+        },
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Quality alert thresholds update error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere terskler" });
     }
   });
 
