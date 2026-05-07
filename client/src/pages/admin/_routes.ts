@@ -307,11 +307,14 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kilde: "KildeDetalj",
       // Regnskaps-system-konnektorer (Task #228)
       regnskap: "RegnskapsKonnektor",
-      // Betalingsleverandører (Task #226 / #229)
-      betalinger: "StripeBetalinger",
-      stripe: "StripeBetalinger",
-      vipps: "VippsBetalinger",
-      klarna: "KlarnaBetalinger",
+      // Task #1664 — Betalingsleverandører er samlet til én Betalinger-side
+      // med 4 faner (Stripe / Vipps / Klarna / Webhook-replay). Slug-ene
+      // beholdes som dyp-lenker til respektiv fane; alle resolverer til
+      // Betalinger-wrapperen som velger fane fra URL-pathname.
+      betalinger: "Betalinger",
+      stripe: "Betalinger",
+      vipps: "Betalinger",
+      klarna: "Betalinger",
       // Samlet tjeneste-oversikt: SMS, e-post, AI, lagring, betalinger
       tjenester: "Tjenester",
       // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property, sync)
@@ -319,7 +322,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #260 — webhook-replay-side. Bruker en `:page/:step`-slug
       // (`betalinger/replay`) slik at URL-en ligger under
       // /admin/koblinger/betalinger/replay som spec'et i tasken.
-      "betalinger/replay": "WebhookReplay",
+      // Task #1664 — Replay er nå en fane under Betalinger-siden.
+      "betalinger/replay": "Betalinger",
       // Task #391 — admin-UI for engine-tenants (nøkkelrotasjon, rate-
       // limit, allowed-origins, scoring-vekter).
       "engine-tenants": "EngineTenants",

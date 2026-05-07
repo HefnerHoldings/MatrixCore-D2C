@@ -238,9 +238,14 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // /admin/koblinger/betalinger/replay rendrer WebhookReplay.
     "betalinger/replay": { kind: "hubPage", hub: "koblinger", page: "betalinger/replay" },
     // Task #730 — sidebar-lenker som tidligere ikke navigerte.
-    // Regnskaps-system-konnektor (Task #228) og betalingsleverandør-sider
-    // (Task #226/#229) er standalone-sider, ikke embedded tabs i KoblingerHub.
+    // Regnskaps-system-konnektor (Task #228) er standalone-side.
     regnskap: { kind: "hubPage", hub: "koblinger", page: "regnskap" },
+    // Task #1664 — Samlet Betalinger-side (4 faner). Sidebar-raden emitter
+    // id `betalinger` som lander på Stripe-fanen (default). De gamle id-ene
+    // stripe/vipps/klarna/betalinger/replay er beholdt nedenfor som dyp-
+    // lenkings-aliaser slik at notifikasjoner og eksterne lenker fortsatt
+    // åpner riktig fane direkte.
+    betalinger: { kind: "hubPage", hub: "koblinger", page: "betalinger" },
     stripe: { kind: "hubPage", hub: "koblinger", page: "stripe" },
     vipps: { kind: "hubPage", hub: "koblinger", page: "vipps" },
     klarna: { kind: "hubPage", hub: "koblinger", page: "klarna" },
@@ -319,7 +324,16 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     // til riktig kobling med kontekst-paramene `hub=marked&source=…`.
     "meta", "google", "tiktok",
   ],
-  koblinger: [],
+  koblinger: [
+    // Task #1664 — Etter samlingen av Stripe/Vipps/Klarna/Webhook-replay
+    // til én "Betalinger"-rad emittes ikke disse id-ene fra sidebaren
+    // lenger. Bridge-mappingen beholdes som dyp-lenkings-aliaser slik at
+    // varsel-/dashbord-snarveier som ber om en bestemt fane fortsatt
+    // navigerer riktig (URL-en `/admin/koblinger/{stripe|vipps|klarna|
+    // betalinger/replay}` resolverer til Betalinger-wrapperen som velger
+    // fane fra pathname).
+    "stripe", "vipps", "klarna", "betalinger/replay",
+  ],
 };
 
 function lookupNavTarget(id: string, currentNerveHub?: NerveHubKey): NavTarget | undefined {

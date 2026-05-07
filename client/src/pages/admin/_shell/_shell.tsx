@@ -444,8 +444,21 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
     },
     {
       label: "INFRASTRUKTUR",
+      // Task #1664 — IA-rydding av Koblinger-sidemenyen:
+      //  * "Stripe", "Vipps", "Klarna" og "Webhook-replay" er samlet til én
+      //    "Betalinger"-rad med faner inne på selve siden.
+      //  * "Tjenester" og "Integrasjoner" er bevisst beholdt som to ulike
+      //    flater — de har overlappende navn, men distinkt rolle:
+      //      - Tjenester = lese-oversikt over status på eksterne credentials
+      //        (Twilio, Resend, OpenAI, Anthropic, Stripe, Vipps, Klarna m.fl.)
+      //        med "Test tilkobling"-knapp pr. tjeneste.
+      //      - Integrasjoner = installer/konfigurer connectors fra connector-
+      //        fundamentet (Task #481) + webhook-mappinger + innboks.
+      //    For å gjøre forskjellen tydelig i menyen får hver et menytekst-
+      //    suffiks ("Status" vs "Connectors") slik at admin ikke trenger å
+      //    klikke seg inn for å skjønne hvilken side som gjør hva.
       items: [
-        { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
+        { id: "tjenester", label: "Tjenester · Status",  icon: <span>◉</span>,  active: isActive("tjenester") },
         // Task #704 — "Skru på tracking"-veiviser. Samler Meta CAPI, GA4,
         // VAPID og PostNord/Bring på én flate så admin slipper å gjette
         // hvilken miljøvariabel som mangler.
@@ -455,19 +468,16 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         { id: "ga4",       label: "GA4-kobling",        icon: <span>📈</span>, active: isActive("ga4") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
         { id: "regnskap",  label: "Regnskaps-system",   icon: <span>∑</span>,  active: isActive("regnskap") },
-        { id: "stripe",    label: "Betalinger · Stripe", icon: <span>$</span>, active: isActive("betalinger") || isActive("stripe") },
-        { id: "vipps",     label: "Betalinger · Vipps",  icon: <span>V</span>, active: isActive("vipps") },
-        { id: "klarna",    label: "Betalinger · Klarna", icon: <span>K</span>, active: isActive("klarna") },
-        // Task #260 — Webhook-replay-side. Slug-en `betalinger/replay`
-        // mappes til `WebhookReplay` i HUB_ROUTES og resolverer via
-        // 3-segments-ruten /admin/koblinger/betalinger/replay.
-        { id: "betalinger/replay", label: "Webhook-replay", icon: <span>↺</span>, active: isActive("betalinger/replay") },
+        // Task #1664 — Samlet Betalinger-rad (faner: Stripe/Vipps/Klarna/
+        // Webhook-replay). URL-ene `/admin/koblinger/{stripe|vipps|klarna|
+        // betalinger/replay}` virker fortsatt og åpner riktig fane.
+        { id: "betalinger", label: "Betalinger",         icon: <span>$</span>,  active: isActive("betalinger") || isActive("stripe") || isActive("vipps") || isActive("klarna") || isActive("betalinger/replay") },
         // Task #391 — admin-UI for behavioral-engine-tenants (Invoyo,
         // matrixCORE, kommende partnere). Nøkkelrotasjon + scoring-konfig.
         { id: "engine-tenants", label: "Engine-tenants", icon: <span>⚙</span>, active: isActive("engine-tenants") },
         // Task #481 — universelt connector-fundament: SecretStore + webhook-
         // ingestor + visuell mapping-editor + form-generert konfig pr. provider.
-        { id: "integrasjoner", label: "Integrasjoner", icon: <span>⚛</span>, active: isActive("integrasjoner") },
+        { id: "integrasjoner", label: "Integrasjoner · Connectors", icon: <span>⚛</span>, active: isActive("integrasjoner") },
       ],
     },
     {

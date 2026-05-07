@@ -123,7 +123,7 @@ function buildMockPayload(form: MockKlarnaForm): ReplayFixture["mockKlarnaOrder"
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-function WebhookReplayPanel() {
+export function WebhookReplayPanel() {
   const [provider, setProvider] = useState<Provider>("vipps");
   const [frontId, setFrontId] = useState<string>("");
   const [bodyText, setBodyText] = useState<string>("");

@@ -112,10 +112,10 @@ function useKoblingerConnectivity() {
 const NOT_CONFIGURED_HINT: Record<string, string> = {
   ga4: "GA4 er ikke koblet til Google Analytics ennå.",
   regnskap: "Ingen regnskapsleverandør er koblet til ennå.",
-  stripe: "Stripe-credentials er ikke lagt inn ennå.",
-  vipps: "Vipps-credentials er ikke lagt inn ennå.",
-  klarna: "Klarna-credentials er ikke lagt inn ennå.",
-  "betalinger/replay": "Webhook-replay aktiveres når en betalingsleverandør er koblet til.",
+  // Task #1664 — Stripe/Vipps/Klarna/Webhook-replay er nå faner under
+  // én "Betalinger"-rad. Vi flagger den samlede raden som "ikke
+  // konfigurert" når ingen av de tre leverandørene er koblet til.
+  betalinger: "Ingen betalingsleverandør (Stripe/Vipps/Klarna) er koblet til ennå.",
   "engine-tenants": "Ingen behavioral-engine-tenants er opprettet ennå.",
 };
 
@@ -131,10 +131,10 @@ export function useKoblingerNav(active?: ActiveMatch): NavSection[] {
     const flagged: Record<string, boolean> = {
       ga4: !conn.ga4,
       regnskap: !conn.regnskap,
-      stripe: !conn.stripe,
-      vipps: !conn.vipps,
-      klarna: !conn.klarna,
-      "betalinger/replay": !conn.payments,
+      // Task #1664 — Samlet Betalinger-rad er "ikke konfigurert" når ingen
+      // av Stripe/Vipps/Klarna er koblet til (= ingen betalingsleverandør
+      // i drift, og dermed heller ingenting å replay-e webhooks for).
+      betalinger: !conn.payments,
       "engine-tenants": !conn.engineTenants,
     };
     return base.map((section) => ({
