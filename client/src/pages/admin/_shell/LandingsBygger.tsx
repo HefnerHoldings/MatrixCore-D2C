@@ -30,6 +30,102 @@ const SEGMENT_REPORT_LABELS: Array<{ key: "anonymous" | "returning" | "subscribe
   { key: "subscriber", label: "Abonnenter" },
 ];
 
+// Task #1545 — Statistisk signifikans for CVR pr segment.
+// Vi bruker to-proporsjons z-test (chi-square ekvivalent) mot
+// Anonym-segmentet som baseline, og Wilson-score-intervall (95 %) for å
+// vise konfidens-bånd i tooltip. `MIN_VIEWS_FOR_SIGNIFICANCE` er minste
+// antall visninger som kreves før vi i det hele tatt uttaler oss om
+// signifikans — under dette får cellen "for lite data"-merket.
+const MIN_VIEWS_FOR_SIGNIFICANCE = 100;
+
+// Standard normalfordeling CDF (approksimasjon, Abramowitz & Stegun 7.1.26).
+function normalCdf(z: number): number {
+  const sign = z < 0 ? -1 : 1;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return 0.5 * (1 + sign * y);
+}
+
+// Wilson-score-intervall (95 %) for én proporsjon. Robust ved små N
+// og når p≈0/1, der normal-tilnærming feiler.
+function wilsonInterval(successes: number, trials: number, z = 1.96): { lo: number; hi: number } {
+  if (trials <= 0) return { lo: 0, hi: 0 };
+  const phat = successes / trials;
+  const denom = 1 + (z * z) / trials;
+  const center = phat + (z * z) / (2 * trials);
+  const margin = z * Math.sqrt((phat * (1 - phat) + (z * z) / (4 * trials)) / trials);
+  return { lo: Math.max(0, (center - margin) / denom), hi: Math.min(1, (center + margin) / denom) };
+}
+
+// To-proporsjons z-test med pooled varians. Returnerer to-sidig p-verdi.
+function twoProportionPValue(s1: number, n1: number, s2: number, n2: number): number | null {
+  if (n1 <= 0 || n2 <= 0) return null;
+  const p1 = s1 / n1;
+  const p2 = s2 / n2;
+  const pPool = (s1 + s2) / (n1 + n2);
+  const se = Math.sqrt(pPool * (1 - pPool) * (1 / n1 + 1 / n2));
+  if (se === 0) return null;
+  const z = (p1 - p2) / se;
+  return 2 * (1 - normalCdf(Math.abs(z)));
+}
+
+type SignificanceBadge =
+  | { kind: "baseline"; ciLo: number; ciHi: number }
+  | { kind: "low-data"; reason: "self" | "baseline" | "both"; ciLo: number; ciHi: number }
+  | { kind: "sig"; direction: "up" | "down"; pValue: number; deltaPp: number; ciLo: number; ciHi: number }
+  | { kind: "ns"; pValue: number; deltaPp: number; ciLo: number; ciHi: number };
+
+function computeSignificance(
+  segViews: number,
+  segConv: number,
+  baselineViews: number,
+  baselineConv: number,
+  isBaseline: boolean,
+  minN: number,
+): SignificanceBadge {
+  const ci = wilsonInterval(segConv, segViews);
+  if (isBaseline) {
+    return { kind: "baseline", ciLo: ci.lo, ciHi: ci.hi };
+  }
+  const selfLow = segViews < minN;
+  const baseLow = baselineViews < minN;
+  if (selfLow || baseLow) {
+    return {
+      kind: "low-data",
+      reason: selfLow && baseLow ? "both" : selfLow ? "self" : "baseline",
+      ciLo: ci.lo,
+      ciHi: ci.hi,
+    };
+  }
+  const p = twoProportionPValue(segConv, segViews, baselineConv, baselineViews);
+  const segCvr = segConv / segViews;
+  const baseCvr = baselineConv / baselineViews;
+  const deltaPp = (segCvr - baseCvr) * 100;
+  if (p == null) return { kind: "ns", pValue: 1, deltaPp, ciLo: ci.lo, ciHi: ci.hi };
+  if (p < 0.05) {
+    return {
+      kind: "sig",
+      direction: deltaPp >= 0 ? "up" : "down",
+      pValue: p,
+      deltaPp,
+      ciLo: ci.lo,
+      ciHi: ci.hi,
+    };
+  }
+  return { kind: "ns", pValue: p, deltaPp, ciLo: ci.lo, ciHi: ci.hi };
+}
+
+function formatPValue(p: number): string {
+  if (p < 0.001) return "p < 0,001";
+  if (p < 0.01) return `p = ${p.toFixed(3).replace(".", ",")}`;
+  return `p = ${p.toFixed(2).replace(".", ",")}`;
+}
+
+function formatPercent1(v: number): string {
+  return `${(v * 100).toFixed(1).replace(".", ",")} %`;
+}
+
 const accent = ACCENTS.violet;
 
 type CampaignPageDetail = CampaignPage & { sections?: CampaignPageSection[] };
@@ -520,7 +616,7 @@ export default function LandingsBygger() {
                   if (!report) {
                     return <span className="text-slate-300 italic text-[10px]">…</span>;
                   }
-                  const { views, cvr } = report.perSegment[seg];
+                  const { views, conversions, cvr } = report.perSegment[seg];
                   if (views === 0 || cvr == null) {
                     return (
                       <>
@@ -529,11 +625,76 @@ export default function LandingsBygger() {
                       </>
                     );
                   }
+                  // Task #1545 — Beregn signifikans mot Anonym-segmentet som
+                  // baseline. Anonym-cellen viser bare CI; Returnerende/
+                  // Abonnent-cellene får "sig +/-", "ns" eller "for lite data".
+                  const baseline = report.perSegment.anonymous;
+                  const sig = computeSignificance(
+                    views,
+                    conversions,
+                    baseline.views,
+                    baseline.conversions,
+                    seg === "anonymous",
+                    MIN_VIEWS_FOR_SIGNIFICANCE,
+                  );
+                  const ciText = `95 % KI: ${formatPercent1(sig.ciLo)} – ${formatPercent1(sig.ciHi)}`;
+                  let badge: React.ReactNode = null;
+                  let title = `${formatPercent1(cvr)} (${conversions.toLocaleString("nb-NO")} av ${views.toLocaleString("nb-NO")} visn.) · ${ciText}`;
+                  if (sig.kind === "low-data") {
+                    const reasonText = sig.reason === "self"
+                      ? `Trenger ≥ ${MIN_VIEWS_FOR_SIGNIFICANCE} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
+                      : sig.reason === "baseline"
+                        ? `Anonym-baseline har for få visn. (${baseline.views.toLocaleString("nb-NO")} < ${MIN_VIEWS_FOR_SIGNIFICANCE}).`
+                        : `Både segmentet og baseline har < ${MIN_VIEWS_FOR_SIGNIFICANCE} visn.`;
+                    title = `${title}\nFor lite data til å si om forskjellen er reell. ${reasonText}`;
+                    badge = (
+                      <span
+                        className="inline-block mt-0.5 px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200"
+                        data-testid={`badge-cvr-sig-${p.id}-${seg}`}
+                        data-sig-kind="low-data"
+                      >
+                        for lite data
+                      </span>
+                    );
+                  } else if (sig.kind === "sig") {
+                    const sign = sig.direction === "up" ? "+" : "−";
+                    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
+                    title = `${title}\nForskjell mot Anonym: ${pretty} · ${formatPValue(sig.pValue)} (signifikant, p < 0,05).`;
+                    badge = (
+                      <span
+                        className={`inline-block mt-0.5 px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider border ${
+                          sig.direction === "up"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        }`}
+                        data-testid={`badge-cvr-sig-${p.id}-${seg}`}
+                        data-sig-kind={sig.direction === "up" ? "sig-up" : "sig-down"}
+                      >
+                        sig {sign}
+                      </span>
+                    );
+                  } else if (sig.kind === "ns") {
+                    const sign = sig.deltaPp >= 0 ? "+" : "−";
+                    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
+                    title = `${title}\nForskjell mot Anonym: ${pretty} · ${formatPValue(sig.pValue)} (ikke signifikant).`;
+                    badge = (
+                      <span
+                        className="inline-block mt-0.5 px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-50 text-slate-500 border border-slate-200"
+                        data-testid={`badge-cvr-sig-${p.id}-${seg}`}
+                        data-sig-kind="ns"
+                      >
+                        ns
+                      </span>
+                    );
+                  } else {
+                    title = `${title}\nBaseline-segment (Anonym).`;
+                  }
                   return (
-                    <>
+                    <div title={title} data-testid={`cvr-cell-content-${p.id}-${seg}`}>
                       <div className="text-slate-700">{(cvr * 100).toFixed(1)} %</div>
                       <div className="text-[9px] text-slate-400 tabular-nums">{views.toLocaleString("nb-NO")}</div>
-                    </>
+                      {badge}
+                    </div>
                   );
                 };
                 return (
