@@ -61,6 +61,9 @@ type UsageDialogState = {
   imageId: string;
   status: "loading" | "ready";
   usages: ImageUsage[];
+  // Task #1597 — admin kan velge et erstatningsbilde fra samme produkt
+  // som vil overta alle aktive referanser før slettingen utføres.
+  replaceWithImageId: string;
 };
 
 function entityTypeLabel(t: ImageUsage["entityType"]): string {
@@ -536,14 +539,15 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const deleteMutation = useMutation<
     void,
     Error,
-    { imageId: string; force?: boolean },
+    { imageId: string; force?: boolean; replaceWithImageId?: string | null },
     { previous?: ListResponse }
   >({
-    mutationFn: async ({ imageId, force }) => {
+    mutationFn: async ({ imageId, force, replaceWithImageId }) => {
       const qs = force ? "?force=true" : "";
       await apiRequest(
         "DELETE",
         `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}${qs}`,
+        replaceWithImageId ? { replaceWithImageId } : undefined,
       );
     },
     onMutate: async ({ imageId }) => {
@@ -726,14 +730,23 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   }
 
   async function handleDelete(imageId: string) {
-    setUsageDialog({ imageId, status: "loading", usages: [] });
+    setUsageDialog({ imageId, status: "loading", usages: [], replaceWithImageId: "" });
     try {
       const res = await apiRequest(
         "GET",
         `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/usage`,
       );
       const data = (await res.json()) as { count: number; usages: ImageUsage[] };
-      setUsageDialog({ imageId, status: "ready", usages: data.usages ?? [] });
+      // Task #1597 — forhåndsvelg primær-bildet (eller første andre
+      // bildet) som default for «Erstatt med …»-dropdown.
+      const others = localOrder.filter((img) => img.id !== imageId);
+      const preferred = others.find((img) => img.isPrimary) ?? others[0] ?? null;
+      setUsageDialog({
+        imageId,
+        status: "ready",
+        usages: data.usages ?? [],
+        replaceWithImageId: (data.usages ?? []).length > 0 && preferred ? preferred.id : "",
+      });
     } catch (err) {
       setUsageDialog(null);
       toast({
@@ -746,8 +759,13 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
 
   function confirmDelete() {
     if (!usageDialog) return;
-    const { imageId, usages } = usageDialog;
-    deleteMutation.mutate({ imageId, force: usages.length > 0 });
+    const { imageId, usages, replaceWithImageId } = usageDialog;
+    const replace = usages.length > 0 && replaceWithImageId ? replaceWithImageId : null;
+    deleteMutation.mutate({
+      imageId,
+      force: usages.length > 0,
+      replaceWithImageId: replace,
+    });
     setUsageDialog(null);
   }
 
@@ -939,9 +957,53 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                 ) : usageDialog ? (
                   <div className="space-y-2">
                     <div>
-                      Disse artiklene/sidene bruker bildet og vil miste referansen
-                      hvis du sletter det:
+                      Disse artiklene/sidene bruker bildet. Velg et erstatningsbilde
+                      under for å bytte alle referansene automatisk, eller la feltet
+                      stå tomt for å slette uten erstatning (referansene blir da døde lenker).
                     </div>
+                    {(() => {
+                      const others = localOrder.filter((img) => img.id !== usageDialog.imageId);
+                      if (others.length === 0) {
+                        return (
+                          <div
+                            className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5"
+                            data-testid="text-no-replacement-options"
+                          >
+                            Det finnes ingen andre produktbilder å bytte referansene til.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="select-replace-image"
+                            className="text-[12px] text-slate-700 shrink-0"
+                          >
+                            Erstatt med:
+                          </label>
+                          <select
+                            id="select-replace-image"
+                            value={usageDialog.replaceWithImageId}
+                            onChange={(e) =>
+                              setUsageDialog((s) =>
+                                s ? { ...s, replaceWithImageId: e.target.value } : s,
+                              )
+                            }
+                            className="flex-1 text-[12px] border border-slate-300 rounded px-2 py-1 bg-white"
+                            data-testid="select-replace-image"
+                          >
+                            <option value="">— Ingen erstatning (la referansene bli døde) —</option>
+                            {others.map((img, idx) => (
+                              <option key={img.id} value={img.id}>
+                                Bilde #{idx + 1}
+                                {img.isPrimary ? " (primær)" : ""}
+                                {img.alt ? ` — ${img.alt}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })()}
                     <ul
                       className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded"
                       data-testid="list-image-usage"
@@ -994,7 +1056,9 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
               data-testid="button-confirm-delete-image"
             >
               {usageDialog && usageDialog.usages.length > 0
-                ? "Slett likevel"
+                ? usageDialog.replaceWithImageId
+                  ? "Bytt og slett"
+                  : "Slett likevel"
                 : "Slett bilde"}
             </AlertDialogAction>
           </AlertDialogFooter>
