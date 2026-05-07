@@ -219,4 +219,17 @@ fi
 cleanup_smoke_server
 SMOKE_SERVER_PID=""
 
+# Task #953 — Lint-guard mot nakne fetch()-kall i partner-portalen.
+# Hindrer at en ny section legger til fetch("/api/partner/...") uten
+# `credentials: "include"` og bryter cross-subdomene-innloggingen.
+echo
+echo "Sjekker at portalen ikke har nakne fetch()-kall..."
+node "$REPO_ROOT/scripts/check-portal-no-naked-fetch.mjs"
+PORTAL_FETCH_EXIT=$?
+if [ "$PORTAL_FETCH_EXIT" -ne 0 ]; then
+  OVERALL_EXIT=$PORTAL_FETCH_EXIT
+  echo
+  echo "::: Portal naken-fetch-sjekk FAILED (exit $PORTAL_FETCH_EXIT)."
+fi
+
 exit "$OVERALL_EXIT"

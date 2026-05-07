@@ -165,7 +165,7 @@ export interface OrbChatPanelProps {
   voiceMode: boolean;
   setVoiceMode: (v: boolean) => void;
   showNotifications: boolean;
-  notifications: Array<{ id: string; title: string; message: string; severity: string }>;
+  notifications: Array<{ id: string; title: string; message: string; severity: string; metadata?: Record<string, unknown> | null; acknowledged_at?: string | null; acknowledged_by?: string | null }>;
   showNotificationDot: boolean;
   isPending: boolean;
   panelStyle: React.CSSProperties;
@@ -431,12 +431,72 @@ export function OrbChatPanel({
       {showNotifications && notifications.length > 0 && (
         <div style={{ padding: "10px 14px", borderBottom: "1px solid rgba(255,255,255,0.08)", maxHeight: 140, overflowY: "auto" }}>
           <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 }}>Proaktive varsler</div>
-          {notifications.map((n, i) => (
-            <div key={i} style={{ marginBottom: 6, padding: "8px 10px", background: n.severity === "error" ? "rgba(239,68,68,0.1)" : n.severity === "warning" ? "rgba(245,158,11,0.1)" : "rgba(59,130,246,0.1)", border: `1px solid ${n.severity === "error" ? "rgba(239,68,68,0.3)" : n.severity === "warning" ? "rgba(245,158,11,0.3)" : "rgba(59,130,246,0.3)"}`, borderRadius: 8 }}>
-              <div style={{ color: "#f1f5f9", fontSize: 12, fontWeight: 600 }}>{n.title}</div>
-              <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 11 }}>{n.message}</div>
-            </div>
-          ))}
+          {notifications.map((n, i) => {
+            // Task #1538 — Hvis varselet har en lenke i metadata, gjør hele
+            // kortet klikkbart slik at redaktøren hopper rett til hub-en.
+            const link = n.metadata && typeof (n.metadata as Record<string, unknown>).link === "string"
+              ? String((n.metadata as Record<string, unknown>).link)
+              : null;
+            const cardStyle: React.CSSProperties = {
+              marginBottom: 6,
+              padding: "8px 10px",
+              background: n.severity === "error" ? "rgba(239,68,68,0.1)" : n.severity === "warning" ? "rgba(245,158,11,0.1)" : "rgba(59,130,246,0.1)",
+              border: `1px solid ${n.severity === "error" ? "rgba(239,68,68,0.3)" : n.severity === "warning" ? "rgba(245,158,11,0.3)" : "rgba(59,130,246,0.3)"}`,
+              borderRadius: 8,
+              cursor: link ? "pointer" : "default",
+              textAlign: "left" as const,
+              width: "100%",
+              display: "block",
+            };
+            // Task #1640 — Hvis varselet er kvittert ut av en annen admin,
+            // viser vi "Kvittert ut av X kl. Y" i raden i stedet for å bare
+            // skjule den, slik at hele teamet får samme situasjonsforståelse
+            // uansett hvor de står.
+            const ackBy = n.acknowledged_by ? String(n.acknowledged_by) : null;
+            const ackAtRaw = n.acknowledged_at ? String(n.acknowledged_at) : null;
+            let ackTimeLabel: string | null = null;
+            if (ackAtRaw) {
+              const d = new Date(ackAtRaw);
+              if (!isNaN(d.getTime())) {
+                ackTimeLabel = d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+              }
+            }
+            const isAcknowledged = Boolean(ackAtRaw);
+            const finalCardStyle: React.CSSProperties = isAcknowledged
+              ? { ...cardStyle, opacity: 0.6 }
+              : cardStyle;
+            const inner = (
+              <>
+                <div style={{ color: "#f1f5f9", fontSize: 12, fontWeight: 600 }}>{n.title}</div>
+                <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 11 }}>{n.message}</div>
+                {isAcknowledged && (
+                  <div
+                    style={{ color: "rgba(148,163,184,0.85)", fontSize: 10, marginTop: 4, fontStyle: "italic" }}
+                    data-testid={`orb-notification-ack-${n.id || i}`}
+                  >
+                    Kvittert ut{ackBy ? ` av ${ackBy}` : ""}{ackTimeLabel ? ` kl. ${ackTimeLabel}` : ""}
+                  </div>
+                )}
+              </>
+            );
+            if (link) {
+              return (
+                <a
+                  key={n.id || i}
+                  href={link}
+                  style={{ ...finalCardStyle, textDecoration: "none" }}
+                  data-testid={`orb-notification-link-${n.id || i}`}
+                >
+                  {inner}
+                </a>
+              );
+            }
+            return (
+              <div key={n.id || i} style={finalCardStyle} data-testid={`orb-notification-${n.id || i}`}>
+                {inner}
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -4,6 +4,7 @@ import {
   Users, BarChart3, ExternalLink, FileText, Loader2, AlertTriangle,
   TrendingUp, TrendingDown, Target, ChevronDown, Sparkles, ArrowRight,
 } from "lucide-react";
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 
 type Dimension = "age" | "gender" | "region" | "device" | "placement";
@@ -37,7 +38,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
   const demographics = useQuery({
     queryKey: ["partner-demographics", dimension],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/performance-analytics/demographics?dimension=${dimension}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/performance-analytics/demographics?dimension=${dimension}`);
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
@@ -46,7 +47,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
   const landingPages = useQuery({
     queryKey: ["partner-landing-pages"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/performance-analytics/landing-pages", { credentials: "include" });
+      const res = await portalFetch("/api/partner/performance-analytics/landing-pages");
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
@@ -55,7 +56,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
   const reports = useQuery({
     queryKey: ["partner-reports"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/performance-analytics/reports", { credentials: "include" });
+      const res = await portalFetch("/api/partner/performance-analytics/reports");
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },

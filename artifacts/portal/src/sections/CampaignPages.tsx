@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, FileText, Eye, Copy, Check } from "lucide-react";
 import { useState } from "react";
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 import type { CampaignPage } from "@shared/schema";
 
@@ -16,7 +17,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
   const { data: pages = [], isLoading } = useQuery<CampaignPage[]>({
     queryKey: ["partner-campaign-pages"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/campaign-pages", { credentials: "include" });
+      const res = await portalFetch("/api/partner/campaign-pages");
       if (!res.ok) return [];
       return res.json();
     },
@@ -62,7 +63,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
                 <div className="flex-1 min-w-0">
                   <h3 className="font-bold text-[var(--portal-text)] truncate mb-1">{page.title}</h3>
                   <div className="flex items-center gap-3 text-xs text-[var(--portal-text-muted)]">
-                    <span className="bg-stone-700/50 px-2 py-0.5 rounded text-[var(--portal-text-muted)]">
+                    <span className="bg-[var(--portal-border)]/50 px-2 py-0.5 rounded text-[var(--portal-text-muted)]">
                       {typeLabels[page.pageType] || page.pageType}
                     </span>
                     <span className="flex items-center gap-1">
@@ -85,7 +86,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => copyUrl(page.slug, page.id)}
-                    className="p-2 rounded-lg bg-stone-700/50 hover:bg-stone-700 text-[var(--portal-text-muted)] hover:text-[var(--portal-text)] transition-colors"
+                    className="p-2 rounded-lg bg-[var(--portal-border)]/50 hover:bg-[var(--portal-border)] text-[var(--portal-text-muted)] hover:text-[var(--portal-text)] transition-colors"
                     title="Kopier URL"
                     data-testid={`button-copy-url-${page.id}`}
                   >

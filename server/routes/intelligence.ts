@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
-import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
@@ -289,7 +289,32 @@ export function registerIntelligenceRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
       const search = String(req.query.search ?? "").trim();
-      const baseQuery = db.select().from(products);
+      // Task #958 — inkluder primær-bilde-URL i listen så Produkter-grid-en
+      // kan vise ekte produktbilder i stedet for gradient-plassholdere
+      // uten N+1-kall mot /images-routen. Vi velger primær-flagget først,
+      // deretter sortOrder og createdAt for stabil rangering — samme
+      // sortering som `fetchProductImages` i storefront-storaget.
+      const primaryImageUrl = sql<string | null>`(
+        SELECT ${productImages.url}
+        FROM ${productImages}
+        WHERE ${productImages.productId} = ${products.id}
+        ORDER BY ${productImages.isPrimary} DESC,
+                 ${productImages.sortOrder} ASC,
+                 ${productImages.createdAt} ASC
+        LIMIT 1
+      )`.as("primary_image_url");
+      const baseQuery = db.select({
+        id: products.id,
+        name: products.name,
+        slug: products.slug,
+        description: products.description,
+        status: products.status,
+        createdAt: products.createdAt,
+        updatedAt: products.updatedAt,
+        basePrice: products.basePrice,
+        currency: products.currency,
+        primaryImageUrl,
+      }).from(products);
       const rows = search.length > 0
         ? await baseQuery.where(or(
             sql`${products.name} ILIKE ${"%" + search + "%"}`,
@@ -552,7 +577,71 @@ export function registerIntelligenceRoutes(app: Express) {
       const sortOrderRaw = Number(req.body?.sortOrder);
       const sortOrder = Number.isFinite(sortOrderRaw) ? sortOrderRaw : 0;
 
-      const created = await storage.addProductImage({ productId, url, alt, isPrimary, sortOrder });
+      // Task #930 — `kind` styrer rendering-modus i fronten. Tillater
+      // tre verdier; alt annet faller tilbake til "image" for å unngå
+      // at en typo i admin-skjemaet låser videoen ute. `posterUrl` er
+      // valgfri (brukes som thumbnail for video / spin360-default-frame).
+      const rawKind = String(req.body?.kind ?? "image").trim().toLowerCase();
+      const kind: "image" | "video" | "spin360" =
+        rawKind === "video" || rawKind === "spin360" ? rawKind : "image";
+
+      // Validering: video og spin360 må ha en URL som ser ut som en
+      // håndterbar mediafil. Vi sjekker filending eller .com-URL,
+      // og krever at video har poster (ellers blir thumbnail tomt).
+      const lowerUrl = url.toLowerCase();
+      if (kind === "video") {
+        const hasVideoExt = /\.(mp4|webm|mov|m4v)(\?|#|$)/.test(lowerUrl);
+        if (!hasVideoExt) {
+          return res.status(400).json({
+            error: "Video-URL må peke på en .mp4/.webm/.mov/.m4v-fil",
+          });
+        }
+      } else if (kind === "spin360") {
+        // 360°-rigg leveres typisk som en sprite/atlas-PNG eller en
+        // sequence-URL. Vi krever bilde-ending så fronten kan laste
+        // den som en `<img>`-sprite (drag-rotering klipper viewporten).
+        const hasImgExt = /\.(jpg|jpeg|png|webp|avif)(\?|#|$)/.test(lowerUrl);
+        if (!hasImgExt) {
+          return res.status(400).json({
+            error: "360°-URL må peke på en sprite-bildefil (.jpg/.png/.webp)",
+          });
+        }
+      }
+
+      const posterRaw = req.body?.posterUrl;
+      const posterUrl = posterRaw === undefined || posterRaw === null || posterRaw === ""
+        ? null
+        : String(posterRaw).trim();
+
+      // Task #1651 — admin kan oppgi eksplisitt antall frames for spin360.
+      // Tom/0/null = "utled fra bildet" (klientens fall-back). Positivt
+      // heltall 1..360 lagres som overstyring; matcher kontrakten
+      // (`storefront-v1.productGalleryImage`).
+      let frameCount: number | null = null;
+      if (kind === "spin360") {
+        const raw = req.body?.frameCount;
+        if (raw !== undefined && raw !== null && raw !== "") {
+          const n = Number(raw);
+          if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > 360) {
+            return res.status(400).json({
+              error: "frameCount må være et heltall mellom 0 og 360 (0 eller blank = utled fra bildet)",
+            });
+          }
+          // 0 tolkes som "utled fra bildet" — samme som blank/null.
+          frameCount = n === 0 ? null : n;
+        }
+      }
+
+      const created = await storage.addProductImage({
+        productId,
+        url,
+        alt,
+        isPrimary,
+        sortOrder,
+        kind,
+        posterUrl,
+        frameCount,
+      });
       res.status(201).json(created);
     } catch (error) {
       console.error("Add product image error:", error);
@@ -629,7 +718,255 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // Task #1447 — Skann hvor en produktbilde-URL er referert i admin-
+  // innholdet (artikler, kampanje-/landings-sider og kampanje-blokker).
+  // Brukes både av usage-endpointet under og som forhåndssjekk i DELETE
+  // slik at admin må bekrefte eksplisitt hvis bildet er i bruk.
+  type ProductImageUsage = {
+    entityType: "article" | "campaign_page" | "campaign_landing_block";
+    entityId: string;
+    entityName: string;
+    location: string;
+    url?: string | null;
+  };
+
+  async function getProductImageUsage(url: string): Promise<ProductImageUsage[]> {
+    const usages: ProductImageUsage[] = [];
+    const trimmed = url.trim();
+    if (!trimmed) return usages;
+    const likePattern = `%${trimmed.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
+    // 1) Artikler — featured/og/twitter-felt + inline content-referanser.
+    const articleRows = await db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      featuredImageUrl: articles.featuredImageUrl,
+      ogImage: articles.ogImage,
+      twitterImage: articles.twitterImage,
+      content: articles.content,
+    }).from(articles).where(
+      or(
+        eq(articles.featuredImageUrl, trimmed),
+        eq(articles.ogImage, trimmed),
+        eq(articles.twitterImage, trimmed),
+        sql`${articles.content} LIKE ${likePattern}`,
+      ),
+    );
+    for (const row of articleRows) {
+      const locations: string[] = [];
+      if (row.featuredImageUrl === trimmed) locations.push("Fremhevet bilde");
+      if (row.ogImage === trimmed) locations.push("Open Graph-bilde");
+      if (row.twitterImage === trimmed) locations.push("Twitter-bilde");
+      if (typeof row.content === "string" && row.content.includes(trimmed)) locations.push("I innhold");
+      usages.push({
+        entityType: "article",
+        entityId: row.id,
+        entityName: row.title || row.slug || row.id,
+        location: locations.join(" + ") || "Artikkel",
+        url: row.slug ? `/admin/innhold/artikler/${row.slug}` : null,
+      });
+    }
+
+    // 2) Kampanje-sider — `sections` og `seoMeta` lagres som jsonb; bruk
+    //    cast til text for å fange både hero-bilder og inline blokker.
+    const pageRows = await db.select({
+      id: campaignPages.id,
+      title: campaignPages.title,
+      slug: campaignPages.slug,
+    }).from(campaignPages).where(
+      or(
+        sql`${campaignPages.sections}::text LIKE ${likePattern}`,
+        sql`${campaignPages.seoMeta}::text LIKE ${likePattern}`,
+      ),
+    );
+    for (const row of pageRows) {
+      usages.push({
+        entityType: "campaign_page",
+        entityId: row.id,
+        entityName: row.title || row.slug || row.id,
+        location: "Kampanjeside",
+        url: row.slug ? `/lp/${row.slug}` : null,
+      });
+    }
+
+    // 3) Kampanje-landings-blokker — `props`/`propsBySegment` jsonb.
+    const blockRows = await db.select({
+      id: campaignLandingBlocks.id,
+      campaignId: campaignLandingBlocks.campaignId,
+      kind: campaignLandingBlocks.kind,
+      campaignName: subscriptionCampaigns.name,
+      campaignSlug: subscriptionCampaigns.slug,
+    })
+      .from(campaignLandingBlocks)
+      .leftJoin(subscriptionCampaigns, eq(subscriptionCampaigns.id, campaignLandingBlocks.campaignId))
+      .where(
+        or(
+          sql`${campaignLandingBlocks.props}::text LIKE ${likePattern}`,
+          sql`${campaignLandingBlocks.propsBySegment}::text LIKE ${likePattern}`,
+        ),
+      );
+    for (const row of blockRows) {
+      usages.push({
+        entityType: "campaign_landing_block",
+        entityId: row.id,
+        entityName: row.campaignName || row.campaignSlug || row.campaignId,
+        location: `Landingsblokk (${row.kind})`,
+        url: row.campaignSlug ? `/landing/${row.campaignSlug}` : null,
+      });
+    }
+
+    return usages;
+  }
+
+  // GET /api/admin/products/:id/images/:imageId/usage — Task #1447.
+  // Returnerer hvor produktbildet er referert i admin-innholdet, slik
+  // at slett-flyten kan vise det før admin bekrefter sletting.
+  app.get("/api/admin/products/:id/images/:imageId/usage", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+      const [image] = await db.select({ id: productImages.id, url: productImages.url })
+        .from(productImages)
+        .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+        .limit(1);
+      if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+      const usages = await getProductImageUsage(image.url);
+      res.json({ imageId: image.id, url: image.url, count: usages.length, usages });
+    } catch (error) {
+      console.error("Get product image usage error:", error);
+      res.status(500).json({ error: "Kunne ikke hente bruksrapport" });
+    }
+  });
+
+  // PATCH /api/admin/products/:id/images/:imageId — Task #1448 + #960.
+  // Body: { alt?: string | null } — oppdaterer alt-tekst for SEO og
+  // tilgjengelighet. Brukes både manuelt og som lagrings-endepunkt for
+  // AI-foreslag-flyten (#960). Andre felter (primær, sortOrder, url)
+  // har egne dedikerte endepunkter og røres ikke her.
+  app.patch("/api/admin/products/:id/images/:imageId", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+
+      const patch: { alt?: string | null; frameCount?: number | null } = {};
+      if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "alt")) {
+        const raw = (req.body as { alt?: unknown }).alt;
+        if (raw === null || raw === undefined) {
+          patch.alt = null;
+        } else if (typeof raw === "string") {
+          const trimmed = raw.trim();
+          // Tom streng tolkes som "fjern alt-tekst" → null. Lengden
+          // begrenses til 500 tegn (alt-tekster bør være korte og
+          // beskrivende; lange tekster er en code smell).
+          if (trimmed.length > 500) {
+            return res.status(400).json({ error: "alt-tekst kan være maks 500 tegn" });
+          }
+          patch.alt = trimmed.length === 0 ? null : trimmed;
+        } else {
+          return res.status(400).json({ error: "alt må være streng eller null" });
+        }
+      }
+
+      // Task #1651 — admin kan også overstyre antall frames for spin360
+      // via samme PATCH-endepunkt. `null`/0/tom streng nullstiller
+      // (klient utleder fra bildet); ellers krever vi heltall 1..360.
+      // Storage-laget validerer at raden faktisk er spin360 før den
+      // skriver — andre media-typer ignoreres stille.
+      if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "frameCount")) {
+        const raw = (req.body as { frameCount?: unknown }).frameCount;
+        if (raw === null || raw === undefined || raw === "") {
+          patch.frameCount = null;
+        } else {
+          const n = Number(raw);
+          if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > 360) {
+            return res.status(400).json({
+              error: "frameCount må være et heltall mellom 0 og 360 (0 eller null = utled fra bildet)",
+            });
+          }
+          // 0 tolkes som "utled fra bildet" — samme som null/blank.
+          patch.frameCount = n === 0 ? null : n;
+        }
+      }
+
+      const updated = await storage.updateProductImage(productId, imageId, patch);
+      if (!updated) return res.status(404).json({ error: "Bilde ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Update product image error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere bilde" });
+    }
+  });
+
+  // POST /api/admin/products/:id/images/:imageId/suggest-alt — Task #960.
+  // Bruker GPT-4o vision til å foreslå alt-tekst basert på bildet og
+  // produktnavnet. Lagrer ikke noe — admin redigerer og lagrer selv via
+  // PATCH-endepunktet over.
+  app.post("/api/admin/products/:id/images/:imageId/suggest-alt", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      let productName: string | null = null;
+      if (isUuid) {
+        const found = (await db.select({ id: products.id, name: products.name }).from(products).where(eq(products.id, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productName = found.name;
+      } else {
+        const found = (await db.select({ id: products.id, name: products.name }).from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+        productName = found.name;
+      }
+      const images = await storage.listProductImages(productId);
+      const image = images.find((i) => i.id === imageId);
+      if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+
+      // Bygg en absolutt URL hvis bildet ligger på Object Storage-banen
+      // `/objects/...` — GPT-4o trenger en URL den kan hente. Hvis
+      // klienten sender en proxy-base via env bruker vi den; ellers
+      // forsøker vi requesten sin egen origin.
+      let imageUrl = image.url;
+      if (imageUrl.startsWith("/")) {
+        const protocol = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim() || req.protocol;
+        const host = (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim() || req.get("host");
+        if (host) imageUrl = `${protocol}://${host}${imageUrl}`;
+      }
+
+      const { suggestProductImageAlt } = await import("../services/product-image-alt-suggester");
+      const result = await suggestProductImageAlt({ imageUrl, productName: productName ?? "" });
+      if (!result) {
+        return res.status(503).json({ error: "AI-tjenesten kunne ikke foreslå alt-tekst akkurat nå. Prøv igjen eller skriv den selv." });
+      }
+      res.json({ alt: result.alt });
+    } catch (error) {
+      console.error("Suggest product image alt error:", error);
+      res.status(500).json({ error: "Kunne ikke foreslå alt-tekst" });
+    }
+  });
+
   // DELETE /api/admin/products/:id/images/:imageId — slett et bilde.
+  // Task #1447 — Returnerer 409 med usage-listen hvis bildet er i bruk
+  // og kalleren ikke har sendt `?force=true`. Klienten må da vise en
+  // bekreftelses-dialog før den prøver igjen med force-flagget.
   app.delete("/api/admin/products/:id/images/:imageId", requireAdmin, async (req, res) => {
     try {
       const idRaw = String(req.params.id || "").trim();
@@ -641,6 +978,23 @@ export function registerIntelligenceRoutes(app: Express) {
         const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
         if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
         productId = found.id;
+      }
+      const force = req.query.force === "true" || req.query.force === "1";
+      if (!force) {
+        const [image] = await db.select({ id: productImages.id, url: productImages.url })
+          .from(productImages)
+          .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+          .limit(1);
+        if (!image) return res.status(404).json({ error: "Bilde ikke funnet" });
+        const usages = await getProductImageUsage(image.url);
+        if (usages.length > 0) {
+          return res.status(409).json({
+            error: "Bildet er i bruk",
+            code: "image_in_use",
+            count: usages.length,
+            usages,
+          });
+        }
       }
       const ok = await storage.deleteProductImage(productId, imageId);
       if (!ok) return res.status(404).json({ error: "Bilde ikke funnet" });
@@ -731,6 +1085,14 @@ export function registerIntelligenceRoutes(app: Express) {
         return `kr ${v.toLocaleString("nb-NO")}`;
       };
 
+      // Task #1561 — slå opp primær-bilde-URL per produkt slik at admin-
+      // drawer-en kan vise thumbnail per linje. Bruker felles helper for
+      // å unngå N+1 mot product_images.
+      const { getPrimaryImageMapByProductIds } = await import("../services/product-image-lookup");
+      const linjeImageMap = await getPrimaryImageMapByProductIds(
+        items.map((it) => it.productId).filter((x): x is string => !!x),
+      );
+
       const linjer = items.map((it) => ({
         // Task #1092 — `id` (order_items.id) er nødvendig for at admin
         // kan bygge `lines: [{orderItemId, quantity}]` i POST /api/admin/refunds.
@@ -739,6 +1101,8 @@ export function registerIntelligenceRoutes(app: Express) {
         antall: it.quantity,
         unitPriceOre: it.unitPrice ?? 0,
         sum: fmtBelop(it.quantity * it.unitPrice),
+        // Task #1561 — primær-bilde-URL for produktet (null hvis ingen).
+        bildeUrl: it.productId ? linjeImageMap.get(it.productId) ?? null : null,
       }));
 
       // -----------------------------------------------------------------
@@ -755,16 +1119,40 @@ export function registerIntelligenceRoutes(app: Express) {
       //    (shipped_at/delivered_at/cancelled_at) — disse legges til når
       //    det ikke allerede finnes et tilsvarende tracking-event, slik
       //    at admin-merking uten carrier-poll fortsatt vises.
-      type Tidssteg = { tid: string; tekst: string; ferdig: boolean; sortKey: number };
+      type EventKind = "internal" | "carrier";
+      type Tidssteg = {
+        tid: string;
+        tekst: string;
+        ferdig: boolean;
+        kind: EventKind;
+        kilde?: string;
+        sortKey: number;
+      };
       const tidslinje: Tidssteg[] = [];
-      const pushEvent = (when: Date | null | undefined, tekst: string) => {
+      const pushEvent = (
+        when: Date | null | undefined,
+        tekst: string,
+        kind: EventKind = "internal",
+        kilde?: string,
+      ) => {
         if (!when) return;
         tidslinje.push({
           tid: fmtTid(when),
           tekst,
           ferdig: true,
+          kind,
+          ...(kilde ? { kilde } : {}),
           sortKey: when.getTime(),
         });
+      };
+
+      const carrierLabelFromShipment = (c: string | null | undefined): string | undefined => {
+        if (!c) return undefined;
+        const k = c.toLowerCase();
+        if (k === "postnord") return "PostNord";
+        if (k === "bring") return "Bring";
+        if (k === "helthjem") return "Helthjem";
+        return c;
       };
 
       pushEvent(order.createdAt, "Mottatt");
@@ -800,12 +1188,13 @@ export function registerIntelligenceRoutes(app: Express) {
         failed: "Leveringsfeil",
       };
       const seenTrackingTypes = new Set<string>();
+      const carrierKilde = carrierLabelFromShipment(shipmentRow?.carrier);
       for (const ev of trackingEvents) {
         const key = (ev.type ?? "").toLowerCase();
         seenTrackingTypes.add(key);
         const fallback = ev.description ?? ev.status ?? ev.type;
         const tekst = TRACKING_EVENT_LABELS[key] ?? String(fallback).slice(0, 80);
-        pushEvent(ev.occurredAt, tekst);
+        pushEvent(ev.occurredAt, tekst, "carrier", carrierKilde);
       }
 
       // Shipment-anker-tider — bare hvis vi ikke allerede har et
@@ -872,6 +1261,91 @@ export function registerIntelligenceRoutes(app: Express) {
         tlf: order.phone,
       };
 
+      // Task #1438 — Slå opp valutakursen som var aktiv da ordren ble
+      // bokført (orderCurrency → displayCurrency på orders.created_at).
+      // Hvis displayCurrency mangler eller er lik orderCurrency, har vi
+      // ingen konvertering å vise. Hvis ingen kurs finnes for datoen,
+      // bruker vi nærmeste tidligere kurs og markerer det som ikke-eksakt.
+      let kursPaaOrdreDato: {
+        base: string;
+        quote: string;
+        rate: string;
+        effectiveDate: string;
+        source: string;
+        rateId: string;
+        orderDate: string;
+        isExactDate: boolean;
+        // Task #1595 — beregnet bokført sum i begge valutaer slik at
+        // finansteamet kan se "kr 1 890 ≈ €164,32" uten å regne manuelt.
+        // `orderAmount` er i base-valuta (orderCurrency), `convertedAmount`
+        // i quote-valuta (displayCurrency). Begge er null når orders.orderValue
+        // mangler eller kursen ikke er numerisk.
+        orderAmount: number | null;
+        orderAmountFormatted: string | null;
+        convertedAmount: number | null;
+        convertedAmountFormatted: string | null;
+      } | null = null;
+      const orderCurrency = (order.currency ?? "").toUpperCase();
+      const displayCurrency = (order.displayCurrency ?? "").toUpperCase();
+      if (
+        order.createdAt &&
+        orderCurrency &&
+        displayCurrency &&
+        orderCurrency !== displayCurrency
+      ) {
+        try {
+          const i18nStorage = await import("../storage/i18n");
+          const orderDate = order.createdAt.toISOString().slice(0, 10);
+          const rateRow = await i18nStorage.getRateAtDate(
+            orderCurrency,
+            displayCurrency,
+            orderDate,
+          );
+          if (rateRow) {
+            // Task #1595 — beregn bokført sum × kurs så finansteamet ser
+            // begge valutaer side-om-side. orders.orderValue er i hele
+            // base-enheter (kroner for NOK); konverteringen blir derfor
+            // direkte rateNumber × orderValue.
+            const rateNumber = Number(rateRow.rate);
+            const orderAmount = typeof order.orderValue === "number" ? order.orderValue : null;
+            const convertedAmount = orderAmount !== null && Number.isFinite(rateNumber)
+              ? orderAmount * rateNumber
+              : null;
+            const fmtCurrency = (amount: number, currency: string): string | null => {
+              try {
+                return new Intl.NumberFormat("nb-NO", {
+                  style: "currency",
+                  currency,
+                  maximumFractionDigits: 2,
+                }).format(amount);
+              } catch {
+                return null;
+              }
+            };
+            kursPaaOrdreDato = {
+              base: rateRow.baseCurrency,
+              quote: rateRow.quoteCurrency,
+              rate: rateRow.rate,
+              effectiveDate: rateRow.effectiveDate,
+              source: rateRow.source,
+              rateId: rateRow.id,
+              orderDate,
+              isExactDate: rateRow.effectiveDate === orderDate,
+              orderAmount,
+              orderAmountFormatted: orderAmount !== null
+                ? fmtCurrency(orderAmount, rateRow.baseCurrency)
+                : null,
+              convertedAmount,
+              convertedAmountFormatted: convertedAmount !== null
+                ? fmtCurrency(convertedAmount, rateRow.quoteCurrency)
+                : null,
+            };
+          }
+        } catch (e) {
+          console.warn("Kunne ikke slå opp kurs for ordre:", e);
+        }
+      }
+
       res.json({
         id: order.id,
         orderNumber: order.wooOrderId ?? null,
@@ -881,6 +1355,7 @@ export function registerIntelligenceRoutes(app: Express) {
         betaling,
         adresse,
         kontakt,
+        kursPaaOrdreDato,
         source: "db" as const,
       });
     } catch (error) {

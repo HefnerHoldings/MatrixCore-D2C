@@ -4,6 +4,7 @@
 // dem per front, eksportere/importere, og se levende forhåndsvisning.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ACCENTS, Card, NerveShell, StatusPill, innholdNav } from "./_shell";
+import { AdminEmptyState } from "./_states";
 import {
   useThemes,
   useFronts,
@@ -326,7 +327,10 @@ export default function Tema() {
       <Card title="Tema-galleri" subtitle="Klikk en mal for å aktivere den på valgt front">
         {themesQ.isLoading && <div className="text-[12px] text-slate-500">Henter temaer…</div>}
         {themesQ.isError && <div className="text-[12px] text-rose-600">Klarte ikke hente temaer.</div>}
-        {themesQ.isSuccess && (
+        {themesQ.isSuccess && themes.length === 0 && (
+          <AdminEmptyState pageKey="Tema" testIdPrefix="empty-state-tema-galleri" />
+        )}
+        {themesQ.isSuccess && themes.length > 0 && (
           <div className="grid grid-cols-2 gap-3" data-testid="grid-themes">
             {themes.map((t) => {
               const isActive = activeThemeId === t.id;

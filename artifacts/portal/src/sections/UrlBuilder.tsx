@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Check, Link2, Filter, Code } from "lucide-react";
 
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 
 interface VariantData {
@@ -39,7 +40,7 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
   const { data, isLoading } = useQuery<{ variants: VariantData[]; campaigns: CampaignRef[]; adSets: AdSetRef[] }>({
     queryKey: ["partner-all-variants"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/all-variants", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/all-variants");
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -112,7 +113,7 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
                     <p className="text-[10px] text-[var(--portal-text-muted)]">{getCampaignName(v.campaignId)} / {getAdSetName(v.adSetId)}</p>
                   </div>
                 </div>
-                {v.adFormat && <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-[var(--portal-text-muted)] uppercase">{v.adFormat}</span>}
+                {v.adFormat && <span className="px-1.5 py-0.5 bg-[var(--portal-border)]/40 rounded text-[10px] text-[var(--portal-text-muted)] uppercase">{v.adFormat}</span>}
               </div>
 
               {v.trackingUrl && (

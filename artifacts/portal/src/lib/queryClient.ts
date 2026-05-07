@@ -18,18 +18,38 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
+// Task #953 — Sentralisert fetch-wrapper. Alle portal-kall til
+// `/api/partner/*` MÅ gå gjennom denne (eller `apiRequest`/`getQueryFn`
+// som bygger på den) slik at `credentials: "include"` og tenant-
+// headeren settes konsekvent. Cross-subdomene-cookien dropper ellers,
+// og en ny section som glemmer `credentials` bryter cross-front-login
+// uten at noen merker det før produksjon.
+export async function portalFetch(
+  input: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    ...tenantHeaders(),
+    ...((init.headers as Record<string, string> | undefined) ?? {}),
+  };
+  return fetch(input, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+}
+
 export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
-  const headers: Record<string, string> = { ...tenantHeaders() };
+  const headers: Record<string, string> = {};
   if (data) headers["Content-Type"] = "application/json";
-  const res = await fetch(url, {
+  const res = await portalFetch(url, {
     method,
     headers,
     body: data ? JSON.stringify(data) : undefined,
-    credentials: "include",
   });
 
   await throwIfResNotOk(res);
@@ -42,10 +62,7 @@ export const getQueryFn: <T>(options: {
 }) => QueryFunction<T> =
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
-    const res = await fetch(queryKey.join("/") as string, {
-      credentials: "include",
-      headers: tenantHeaders(),
-    });
+    const res = await portalFetch(queryKey.join("/") as string);
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {
       return null;

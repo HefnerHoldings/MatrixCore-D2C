@@ -5,6 +5,7 @@ import {
   MessageSquarePlus, Clock, CheckCircle2, XCircle, Wrench,
   Filter, Link2, Eye, Video, FileText, ChevronDown
 } from "lucide-react";
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 
 interface CreativeVariant {
@@ -65,7 +66,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   return (
     <button
       onClick={handleCopy}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] bg-stone-800 hover:bg-stone-700 text-[var(--portal-text)] rounded transition-colors"
+      className="flex items-center gap-1 px-2 py-1 text-[10px] bg-[var(--portal-card-deep)] hover:bg-[var(--portal-border)] text-[var(--portal-text)] rounded transition-colors"
       data-testid={`button-copy-${label}`}
     >
       {copied ? <Check size={10} className="text-green-400" /> : <Copy size={10} />}
@@ -112,10 +113,10 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-[var(--portal-accent)]">Variant {variant.variantLabel}</span>
             {variant.adFormat && (
-              <span className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-[var(--portal-text-muted)] uppercase">{variant.adFormat}</span>
+              <span className="text-[9px] px-1.5 py-0.5 bg-[var(--portal-card-deep)] text-[var(--portal-text-muted)] uppercase">{variant.adFormat}</span>
             )}
             {variant.bannerSize && (
-              <span className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-[var(--portal-text-muted)]">{variant.bannerSize}</span>
+              <span className="text-[9px] px-1.5 py-0.5 bg-[var(--portal-card-deep)] text-[var(--portal-text-muted)]">{variant.bannerSize}</span>
             )}
           </div>
           {campaign && (
@@ -179,9 +180,9 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
                   </div>
                 )}
                 <div className="flex flex-wrap gap-1.5 text-[9px]">
-                  {variant.utmSource && <span className="px-1 py-0.5 bg-stone-800 text-[var(--portal-text-muted)]">source: {variant.utmSource}</span>}
-                  {variant.utmMedium && <span className="px-1 py-0.5 bg-stone-800 text-[var(--portal-text-muted)]">medium: {variant.utmMedium}</span>}
-                  <span className="px-1 py-0.5 bg-stone-800 text-[var(--portal-text-muted)]">content: {variant.utmContent}</span>
+                  {variant.utmSource && <span className="px-1 py-0.5 bg-[var(--portal-card-deep)] text-[var(--portal-text-muted)]">source: {variant.utmSource}</span>}
+                  {variant.utmMedium && <span className="px-1 py-0.5 bg-[var(--portal-card-deep)] text-[var(--portal-text-muted)]">medium: {variant.utmMedium}</span>}
+                  <span className="px-1 py-0.5 bg-[var(--portal-card-deep)] text-[var(--portal-text-muted)]">content: {variant.utmContent}</span>
                 </div>
               </div>
             </div>
@@ -220,8 +221,7 @@ function RequestForm({
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/partner/portal/variant-requests", {
-        credentials: "include",
+      const res = await portalFetch("/api/partner/portal/variant-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ campaignId, description }),
@@ -296,7 +296,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
   }>({
     queryKey: ["partner-creative-assets"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/creative-assets", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/creative-assets");
       if (!res.ok) throw new Error("Feil ved henting av assets");
       return res.json();
     },
@@ -305,7 +305,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
   const { data: requests = [], isLoading: loadingRequests } = useQuery<VariantRequest[]>({
     queryKey: ["partner-variant-requests"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/variant-requests", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/variant-requests");
       if (!res.ok) throw new Error("Feil ved henting av forespørsler");
       return res.json();
     },
@@ -410,7 +410,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
             <div className="mb-4">
               <button
                 onClick={() => handleDownloadAll(campaignFilter)}
-                className="flex items-center gap-1.5 px-3 py-2 text-xs bg-stone-800 hover:bg-stone-700 text-[var(--portal-text)] rounded font-medium transition-colors"
+                className="flex items-center gap-1.5 px-3 py-2 text-xs bg-[var(--portal-card-deep)] hover:bg-[var(--portal-border)] text-[var(--portal-text)] rounded font-medium transition-colors"
                 data-testid="button-download-all"
               >
                 <Package size={14} /> Last ned alle ({filteredVariants.length} assets som zip)
@@ -469,7 +469,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
                       </div>
                       <p className="text-sm text-[var(--portal-text)]">{req.description}</p>
                       {req.adminNotes && (
-                        <div className="mt-2 bg-stone-800/50 rounded px-3 py-2">
+                        <div className="mt-2 bg-[var(--portal-card-deep)]/60 rounded px-3 py-2">
                           <span className="text-[9px] text-[var(--portal-text-muted)] uppercase">Admin-kommentar:</span>
                           <p className="text-xs text-[var(--portal-text)] mt-0.5">{req.adminNotes}</p>
                         </div>

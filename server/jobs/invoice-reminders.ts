@@ -20,7 +20,7 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { invoiceReminders, invoiceArchive } from "@shared/schema/billing";
 import { invoices } from "@shared/schema/fronts";
-import { customers } from "@shared/schema/orders";
+import { customers, orders } from "@shared/schema/orders";
 import {
   sendOrderEmail,
   sendCustomerEmail,
@@ -33,6 +33,7 @@ import { signedArchiveUrl } from "../services/billing/archive";
 import { logger } from "../logger";
 import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
 import { regenerateAndArchiveInvoicePdf } from "../services/billing/pdf-regen";
+import { buildSingleAmountVar } from "../email";
 
 // Task #1144 — TTL for signert nedlastingslenke i inkasso-varsel-mailen.
 // 7 dager dekker normal lese-/oppfølgingsfrist uten å gi evig tilgang.
@@ -156,7 +157,14 @@ export async function processInvoiceRemindersFlush(
     .from(invoiceReminders)
     .where(
       and(
-        eq(invoiceReminders.kind, "inkasso_notice"),
+        // Task #950 — flushen håndterer nå både vennlig påminnelse
+        // (`reminder_1`) og lov-pålagt §9-varsel (`inkasso_notice`) på
+        // e-post-stien. Begge bruker samme dispatcher + render-pipeline,
+        // og deler dermed valuta-formatering via `invoiceTotalFormatted`.
+        or(
+          eq(invoiceReminders.kind, "inkasso_notice"),
+          eq(invoiceReminders.kind, "reminder_1"),
+        ),
         eq(invoiceReminders.channel, "email"),
         isNull(invoiceReminders.emailMessageId),
         // Hopp over rader som har gitt opp (retryCount >= MAX) — de
@@ -212,10 +220,56 @@ export async function processInvoiceRemindersFlush(
       if (customer?.firstName) firstName = customer.firstName;
     }
 
+    // Task #992 — Hent ordrens displayCurrency/locale så inkasso-varselet
+    // viser beløpet i kundens visningsvaluta (med NOK i parens), samme
+    // mønster som order_confirmation/refund_receipt/invoice_issued.
+    // Beholder `invoiceTotal` (ren NOK-streng) som ufarlig back-compat-
+    // token for admin-redigerte maler som fortsatt bruker «kr {{invoiceTotal}}».
+    let baseCcy: string = invoice.currency ?? "NOK";
+    let displayCcy: string | null = null;
+    let displayLocale = "nb-NO";
+    if (invoice.orderId) {
+      const [order] = await db
+        .select({
+          currency: orders.currency,
+          displayCurrency: orders.displayCurrency,
+          displayLocale: orders.displayLocale,
+        })
+        .from(orders)
+        .where(eq(orders.id, invoice.orderId))
+        .limit(1);
+      if (order) {
+        baseCcy = order.currency ?? baseCcy;
+        displayCcy = order.displayCurrency ?? null;
+        displayLocale = order.displayLocale ?? displayLocale;
+      }
+    }
+
+    let invoiceTotalFormatted = formatNok(invoice.amount);
+    try {
+      invoiceTotalFormatted = await buildSingleAmountVar({
+        amountMinor: Number(invoice.amount ?? 0),
+        orderCurrency: baseCcy,
+        displayCurrency: displayCcy,
+        locale: displayLocale,
+      });
+    } catch (err) {
+      logger.warn(
+        "InvoiceReminderFlush",
+        `inkasso_notice ${reminder.id}: invoiceTotalFormatted build feilet — faller tilbake til NOK-format: ${String(err)}`,
+      );
+    }
+
+    const invoiceTotalPlain = ((Number(invoice.amount ?? 0)) / 100).toLocaleString("nb-NO", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
     const variables: Record<string, string> = {
       firstName,
       invoiceNumber: invoice.invoiceNumber ?? invoice.id,
-      invoiceTotalFormatted: formatNok(invoice.amount),
+      invoiceTotal: invoiceTotalPlain,
+      invoiceTotalFormatted,
       dueDate: formatDateNb(invoice.dueAt ?? null),
       noticeDeadline: formatDateNb(reminder.dueByLawAt ?? null),
       kid: typeof snapshot.kid === "string" ? (snapshot.kid as string) : "—",
@@ -266,12 +320,12 @@ export async function processInvoiceRemindersFlush(
           pdfHash = regen.pdfHash;
           logger.info(
             "InvoiceReminderFlush",
-            `inkasso_notice ${reminder.id}: PDF for faktura ${invoice.id} regenerert og arkivert (${regen.byteLength} bytes)`,
+            `${reminder.kind} ${reminder.id}: PDF for faktura ${invoice.id} regenerert og arkivert (${regen.byteLength} bytes)`,
           );
         } catch (regenErr) {
           logger.warn(
             "InvoiceReminderFlush",
-            `inkasso_notice ${reminder.id}: re-render av faktura-PDF for ${invoice.id} feilet — sender uten vedlegg: ${String(regenErr)}`,
+            `${reminder.kind} ${reminder.id}: re-render av faktura-PDF for ${invoice.id} feilet — sender uten vedlegg: ${String(regenErr)}`,
           );
         }
       }
@@ -284,13 +338,13 @@ export async function processInvoiceRemindersFlush(
           metadata: {
             invoiceId: invoice.id,
             invoiceNumber: invoice.invoiceNumber ?? null,
-            reminderKind: "inkasso_notice",
+            reminderKind: reminder.kind,
           },
         });
       } else {
         logger.warn(
           "InvoiceReminderFlush",
-          `inkasso_notice ${reminder.id}: ingen arkivert PDF for faktura ${invoice.id} — sender varsel uten vedlegg`,
+          `${reminder.kind} ${reminder.id}: ingen arkivert PDF for faktura ${invoice.id} — sender varsel uten vedlegg`,
         );
       }
 
@@ -303,7 +357,7 @@ export async function processInvoiceRemindersFlush(
         } catch (signErr) {
           logger.warn(
             "InvoiceReminderFlush",
-            `inkasso_notice ${reminder.id}: kunne ikke signere nedlastings-URL for ${archive.pdfPath} — sender uten lenke: ${String(signErr)}`,
+            `${reminder.kind} ${reminder.id}: kunne ikke signere nedlastings-URL for ${archive.pdfPath} — sender uten lenke: ${String(signErr)}`,
           );
         }
       } else if (invoice.pdfUrl) {
@@ -317,22 +371,25 @@ export async function processInvoiceRemindersFlush(
     } catch (err) {
       logger.warn(
         "InvoiceReminderFlush",
-        `inkasso_notice ${reminder.id}: feil ved oppslag av faktura-PDF — sender uten vedlegg: ${String(err)}`,
+        `${reminder.kind} ${reminder.id}: feil ved oppslag av faktura-PDF — sender uten vedlegg: ${String(err)}`,
       );
     }
 
     try {
       let result;
+      // Task #950 — `kind` videreføres fra raden (reminder_1 eller
+      // inkasso_notice) så dispatcher resolver riktig template-type.
+      const dispatchKind = reminder.kind;
       if (invoice.orderId) {
         result = await orderEmailSender({
-          kind: "inkasso_notice",
+          kind: dispatchKind,
           orderId: invoice.orderId,
           variables,
           attachments: attachments.length > 0 ? attachments : undefined,
         });
       } else if (invoice.customerId) {
         result = await customerEmailSender({
-          kind: "inkasso_notice",
+          kind: dispatchKind,
           customerId: invoice.customerId,
           frontId: invoice.frontId ?? null,
           variables,
@@ -408,7 +465,7 @@ export async function processInvoiceRemindersFlush(
   if (rows.length > 0) {
     logger.info(
       "InvoiceReminderFlush",
-      `inkasso_notice: ${rows.length} rader behandlet — ${sent} sendt, ${retried} schedulert for retry, ${failed} permanent feilet, ${skipped} skippet`,
+      `invoice_reminders flush: ${rows.length} rader behandlet — ${sent} sendt, ${retried} schedulert for retry, ${failed} permanent feilet, ${skipped} skippet`,
     );
   }
 

@@ -232,7 +232,8 @@ function applyPartnerCorsHeaders(req: Request, res: Response): void {
   res.setHeader("Access-Control-Max-Age", "600");
 }
 
-function partnerCors(req: Request, res: Response, next: NextFunction) {
+// Eksportert for tester (`server/routes/partner.subdomain-auth.test.ts`).
+export function partnerCors(req: Request, res: Response, next: NextFunction) {
   if (!isPartnerRequest(req)) return next();
   applyPartnerCorsHeaders(req, res);
   if (req.method === "OPTIONS") {
@@ -240,6 +241,15 @@ function partnerCors(req: Request, res: Response, next: NextFunction) {
     return;
   }
   next();
+}
+
+// Task #954 — Single-source-of-truth for partner-portalens middleware-
+// wiring. Brukes både av `registerRoutes` og av integrasjonstesten i
+// `server/routes/partner.subdomain-auth.test.ts`. Hvis noen fjerner
+// `partnerCors`-linjen her vil testen feile.
+export function registerPartnerMiddleware(app: Express): void {
+  setupPartnerPortalSession(app);
+  app.use(partnerCors);
 }
 
 function applyStorefrontCorsHeaders(req: Request, res: Response): void {
@@ -281,7 +291,8 @@ function storefrontCors(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-function csrfProtection(req: Request, res: Response, next: NextFunction) {
+// Eksportert for tester (`server/routes/partner.subdomain-auth.test.ts`).
+export function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next();
   }
@@ -398,19 +409,16 @@ export async function registerRoutes(
 ): Promise<Server> {
 
   setupAuth(app);
-  // Task #558 — Isolert partner-sesjon (egen cookie + Domain-attributt)
-  // må monteres FØR partner-rutene registreres. `setupAuth` har allerede
-  // hoppet over `/api/partner` i admin-sesjons-middlewaren, så
-  // `req.session` på partner-endepunktene er nå utelukkende denne.
-  setupPartnerPortalSession(app);
+  // Task #558 / #954 — Isolert partner-sesjon + CORS for partner-portalen
+  // monteres som én helper slik at testen i
+  // `server/routes/partner.subdomain-auth.test.ts` deler nøyaktig samme
+  // wiring; en regresjon der noen fjerner `partnerCors` her vil bryte
+  // testen.
+  registerPartnerMiddleware(app);
   // Task #539 — CORS for storefront-kontrakten må monteres FØR
   // csrfProtection slik at OPTIONS-preflighten avsluttes (204) før den
-  // når noen ruter, og slik at JSON-POST fra fronten ikke blokkeres på
-  // origin-mismatch.
+  // når noen ruter.
   app.use(storefrontCors);
-  // Task #558 — Tilsvarende: partner-portalen kjører cross-origin fra
-  // egen subdomene og trenger CORS-headere før csrfProtection.
-  app.use(partnerCors);
   app.use(csrfProtection);
 
   await ensureUsersFrontIdColumn();

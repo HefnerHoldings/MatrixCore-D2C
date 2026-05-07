@@ -32,45 +32,18 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
-import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 
 import { db } from "../../db";
+import { collectUniqueIndexesFromModule } from "../schema/schema-drift-utils";
 import * as connectorsSchema from "@shared/schema/connectors";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
 
-interface UniqueIndexSpec {
-  tableName: string;
-  indexName: string;
-}
-
-/**
- * Plukker ut alle `uniqueIndex(...)`-deklarasjoner fra et hvilket som
- * helst schema-modul-objekt (`import * as schema from "..."`). Generisk
- * slik at flere schema-moduler kan adopteres samme test senere.
- */
-export function collectUniqueIndexesFromModule(
-  module: Record<string, unknown>,
-): UniqueIndexSpec[] {
-  const specs: UniqueIndexSpec[] = [];
-  for (const value of Object.values(module)) {
-    if (!(value instanceof PgTable)) continue;
-    const config = getTableConfig(value as PgTable);
-    for (const idx of config.indexes) {
-      if (!idx.config.unique) continue;
-      const name = idx.config.name;
-      if (!name) {
-        // Anonyme indekser kan vi ikke matche mot pg_indexes på navn —
-        // hopp over med en notis. I praksis navngir vi alltid våre
-        // uniqueIndex-er i shared/schema/.
-        continue;
-      }
-      specs.push({ tableName: config.name, indexName: name });
-    }
-  }
-  return specs;
-}
+// Re-eksport for bakoverkompatibilitet med eldre importer (Task #1376
+// flyttet helperen til `services/schema/schema-drift-utils.ts` for å
+// unngå at importer av denne test-filen trigger duplikat-registrering).
+export { collectUniqueIndexesFromModule } from "../schema/schema-drift-utils";
 
 async function indexExists(name: string): Promise<boolean> {
   const result: unknown = await db.execute(sql`

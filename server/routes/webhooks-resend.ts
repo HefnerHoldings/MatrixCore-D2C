@@ -207,6 +207,94 @@ export function registerResendWebhookRoutes(app: Express): void {
           }
         }
 
+        // Task #1388 — Speil open/click-events til survey_approval_queue når
+        // SLA-brudd-mailen (relatedEntityType='survey_approval_queue') treffer
+        // mottakerens innboks. Vi finner mottaker via communication_logs-raden
+        // som logAndSend skrev (metadata.providerMessageId === messageId), og
+        // setter firstOpened*/firstClicked*/assignee. `assignee` settes på
+        // første klikk siden klikket sender brukeren rett inn i køen og er det
+        // sterkeste signalet på at vedkommende har tatt saken. Best-effort:
+        // feil her må aldri stoppe webhook-en.
+        if (eventKind === "opened" || eventKind === "clicked") {
+          try {
+            const { db } = await import("../db");
+            const { sql, and, eq, isNull } = await import("drizzle-orm");
+            const { communicationLogs } = await import("@shared/schema");
+            const { surveyApprovalQueue, surveyApprovalAudit } = await import("@shared/schema");
+            const [log] = await db
+              .select({
+                queueId: communicationLogs.relatedEntityId,
+                recipient: communicationLogs.recipientAddress,
+              })
+              .from(communicationLogs)
+              .where(
+                and(
+                  eq(communicationLogs.relatedEntityType, "survey_approval_queue"),
+                  sql`${communicationLogs.metadata} ->> 'providerMessageId' = ${messageId}`,
+                ),
+              )
+              .limit(1);
+            if (log?.queueId) {
+              const recipient = log.recipient ?? null;
+              if (eventKind === "opened") {
+                await db
+                  .update(surveyApprovalQueue)
+                  .set({
+                    firstOpenedAt: occurredAt,
+                    firstOpenedBy: recipient,
+                    updatedAt: new Date(),
+                  })
+                  .where(
+                    and(
+                      eq(surveyApprovalQueue.id, log.queueId),
+                      isNull(surveyApprovalQueue.firstOpenedAt),
+                    ),
+                  );
+              } else {
+                // clicked → også assignee hvis ingen er tildelt ennå.
+                await db
+                  .update(surveyApprovalQueue)
+                  .set({
+                    firstClickedAt: occurredAt,
+                    firstClickedBy: recipient,
+                    assignee: recipient,
+                    updatedAt: new Date(),
+                  })
+                  .where(
+                    and(
+                      eq(surveyApprovalQueue.id, log.queueId),
+                      isNull(surveyApprovalQueue.firstClickedAt),
+                    ),
+                  );
+                // Audit-spor slik at panelet i Godkjennings-køen viser hvem
+                // som åpnet/klikket SLA-mailen — ikke bare timestamp.
+                try {
+                  await db.insert(surveyApprovalAudit).values({
+                    queueId: log.queueId,
+                    actorId: null,
+                    actorName: recipient,
+                    action: "sla_mail_clicked",
+                    details: { recipient, messageId, occurredAt: occurredAt.toISOString() },
+                  });
+                } catch { /* audit best-effort */ }
+              }
+              if (eventKind === "opened") {
+                try {
+                  await db.insert(surveyApprovalAudit).values({
+                    queueId: log.queueId,
+                    actorId: null,
+                    actorName: recipient,
+                    action: "sla_mail_opened",
+                    details: { recipient, messageId, occurredAt: occurredAt.toISOString() },
+                  });
+                } catch { /* audit best-effort */ }
+              }
+            }
+          } catch (err: unknown) {
+            logger.warn(TAG, "survey_approval_queue sync failed", { messageId, error: String(err) });
+          }
+        }
+
         // Task #846 — Survey-invitasjoner: speil event til survey_invitations
         // (openedAt + status='opened') så Tilfredshets-rapporten kan vise
         // åpne-rate per A/B-emnefelt-variant.

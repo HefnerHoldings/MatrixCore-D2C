@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { queryClient } from "../lib/queryClient";
+import { portalFetch, queryClient } from "../lib/queryClient";
 import {
   Brain, RefreshCw, TrendingUp, TrendingDown, Minus,
   CheckCircle, AlertTriangle, XCircle, Lightbulb,
@@ -76,7 +76,7 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
   const { data, isLoading, isFetching } = useQuery<{ campaigns: CampaignAnalysis[] }>({
     queryKey: ["partner-ai-analysis"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/ai-analysis", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/ai-analysis");
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },

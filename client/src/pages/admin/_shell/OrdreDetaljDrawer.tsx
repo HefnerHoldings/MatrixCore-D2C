@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useEscClose } from "./_shell";
+import { ProductThumb } from "./_thumb";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 import { useAdminMe } from "@/hooks/useAdminMe";
@@ -10,6 +11,7 @@ import {
   useOrderMargin,
   useCreateRefund,
   type RefundReason,
+  type OrderDetailRateAtDate,
 } from "@/hooks/useAdminApi";
 
 function FadedParent() {
@@ -60,7 +62,7 @@ export type Linje = {
   unitPriceOre?: number;
   sum: string;
 };
-type Tidssteg = { tid: string; tekst: string; ferdig: boolean };
+type Tidssteg = { tid: string; tekst: string; ferdig: boolean; kind?: "internal" | "carrier"; kilde?: string };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
 export type Adresse = { gate: string; postnr: string; by: string; frakt: string };
 export type Kontakt = { epost: string; tlf: string };
@@ -455,7 +457,10 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     setRedigerer(null);
     setRedigerUtkast("");
     setBekreftSlett(null);
-    loadOrderNotes(r.id).then((lagret) => {
+    // Foretrekk DB-UUID når den finnes; behold display-id som legacy-nøkkel
+    // slik at notater skrevet før task #956 fortsatt vises (og migreres).
+    const notatNøkkel = r.dbId ?? r.id;
+    loadOrderNotes(notatNøkkel, r.id).then((lagret) => {
       if (avbrutt) return;
       if (lagret && lagret.length > 0) {
         setNotater(lagret as Notat[]);
@@ -466,12 +471,12 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     return () => {
       avbrutt = true;
     };
-    // detalj.notater er stabil per r.id
+    // detalj.notater er stabil per r.id/r.dbId
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [r.id]);
+  }, [r.id, r.dbId]);
 
   const persisterNotater = async (oppdatert: Notat[]): Promise<boolean> => {
-    const ok = await saveOrderNotes(r.id, oppdatert);
+    const ok = await saveOrderNotes(r.dbId ?? r.id, oppdatert);
     if (!ok) {
       setLagringsFeil("Kunne ikke lagre notat på server — prøv igjen.");
       return false;
@@ -525,6 +530,19 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
   const kanRedigere = (n: Notat) => ER_ADMIN || n.av === NAVAERENDE_BRUKER;
   const tidslinjeNotater = notater.filter((n) => n.av === NAVAERENDE_BRUKER);
+
+  // Task #955 — del opp tidslinjen i interne milepæler og carrier-sporing slik
+  // at lange tracking-lister ikke drukner Mottatt/Betalt/Sendt/Levert.
+  const interneSteg = detalj.tidslinje.filter((t) => (t.kind ?? "internal") === "internal");
+  const carrierSteg = detalj.tidslinje.filter((t) => t.kind === "carrier");
+  const carrierKilde = carrierSteg.find((t) => !!t.kilde)?.kilde ?? null;
+  const SYNLIGE_CARRIER = 3;
+  const [carrierUtvidet, setCarrierUtvidet] = useState(false);
+  useEffect(() => {
+    setCarrierUtvidet(false);
+  }, [r.id]);
+  const synligeCarrier = carrierUtvidet ? carrierSteg : carrierSteg.slice(0, SYNLIGE_CARRIER);
+  const skjulteCarrier = Math.max(0, carrierSteg.length - synligeCarrier.length);
 
   const orderIdForMargin = r.id.startsWith("#") ? r.id.slice(1) : r.id;
   const marginQ = useOrderMargin(orderIdForMargin);
@@ -622,12 +640,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 </li>
               ) : (
                 detalj.linjer.map((l, i) => (
-                  <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-linje-${i}`}>
-                    <div>
-                      <div className="text-sm text-slate-800">{l.navn}</div>
-                      <div className="text-[11px] text-slate-500">{l.antall} stk</div>
+                  <li key={i} className="flex items-center justify-between px-3 py-2.5 gap-3" data-testid={`row-linje-${i}`}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ProductThumb url={l.bildeUrl} name={l.navn} fallbackKey={l.navn} size="w-10 h-10" testIdPrefix="linje" testIdSuffix={String(i)} />
+                      <div className="min-w-0">
+                        <div className="text-sm text-slate-800 truncate">{l.navn}</div>
+                        <div className="text-[11px] text-slate-500">{l.antall} stk</div>
+                      </div>
                     </div>
-                    <div className="text-sm font-semibold tabular-nums">{l.sum}</div>
+                    <div className="text-sm font-semibold tabular-nums shrink-0">{l.sum}</div>
                   </li>
                 ))
               )}
@@ -656,6 +677,57 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                     </span>
                   </div>
                 )}
+                {/* Task #1438 — kurs aktiv på ordrens createdAt for orderCurrency → displayCurrency. */}
+                {erEkteData && detailQ.data?.kursPaaOrdreDato && (() => {
+                  const k = detailQ.data!.kursPaaOrdreDato!;
+                  const histParams = new URLSearchParams({
+                    base: k.base,
+                    quote: k.quote,
+                    from: k.effectiveDate,
+                    to: k.effectiveDate,
+                    highlight: k.rateId,
+                  }).toString();
+                  return (
+                    <div className="mt-1" data-testid="row-kurs-paa-ordre-dato">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Kurs på ordre-dato</span>
+                        <span className="text-[12px] text-slate-700 tabular-nums" data-testid="text-kurs-paa-ordre-dato">
+                          1 {k.base} = {Number(k.rate).toFixed(4)} {k.quote}
+                        </span>
+                      </div>
+                      {/* Task #1595 — bokført sum × kurs i begge valutaer. */}
+                      {k.orderAmountFormatted && k.convertedAmountFormatted && (
+                        <div className="flex justify-between mt-0.5" data-testid="row-bokfort-sum-konvertert">
+                          <span className="text-slate-500">Bokført sum</span>
+                          <span
+                            className="text-[12px] text-slate-700 tabular-nums"
+                            data-testid="text-bokfort-sum-konvertert"
+                          >
+                            {k.orderAmountFormatted} ≈ {k.convertedAmountFormatted}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-[11px] text-slate-500">
+                        <span>
+                          {k.isExactDate
+                            ? `${k.effectiveDate} · ${k.source}`
+                            : (
+                              <span data-testid="text-kurs-fallback-notis">
+                                Ingen kurs registrert {k.orderDate} — bruker nærmeste tidligere ({k.effectiveDate} · {k.source})
+                              </span>
+                            )}
+                        </span>
+                        <Link
+                          to={`/admin/matrixcore/valuta-sprak?${histParams}#rate-${k.rateId}`}
+                          className="text-[11px] text-cyan-700 hover:underline"
+                          data-testid="link-kurs-historikk"
+                        >
+                          Vis i historikk
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700" data-testid="text-betalingsref">{detalj.betaling.ref}</span></div>
                 <div className="flex justify-between mt-1 pt-1 border-t border-slate-100">
                   <span className="text-slate-500">Margin</span>
@@ -677,40 +749,78 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidslinje</div>
-            <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-              {detalj.tidslinje.length === 0 && tidslinjeNotater.length === 0 && (
-                <li className="text-[12px] text-slate-500" data-testid="step-tom">
-                  {erLasterEkte
-                    ? "Henter hendelses-historikk…"
-                    : erHentefeil
-                    ? "Tidslinje ikke tilgjengelig."
-                    : "Ingen hendelser registrert enda."}
-                </li>
-              )}
-              {detalj.tidslinje.map((t, i) => (
-                <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
-                  <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
-                    {t.ferdig ? "✓" : "◯"}
-                  </span>
-                  <div className="text-sm text-slate-800 flex items-center gap-2">
-                    {t.tekst}
-                    {!t.ferdig && <span className="text-[11px] text-slate-500">— venter</span>}
+            {detalj.tidslinje.length === 0 && tidslinjeNotater.length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid="step-tom">
+                {erLasterEkte
+                  ? "Henter hendelses-historikk…"
+                  : erHentefeil
+                  ? "Tidslinje ikke tilgjengelig."
+                  : "Ingen hendelser registrert enda."}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {(interneSteg.length > 0 || tidslinjeNotater.length > 0) && (
+                  <div data-testid="gruppe-interne">
+                    <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5">Interne milepæler</div>
+                    <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
+                      {interneSteg.map((t, i) => (
+                        <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
+                          <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
+                            {t.ferdig ? "✓" : "◯"}
+                          </span>
+                          <div className="text-sm text-slate-800 flex items-center gap-2">
+                            {t.tekst}
+                            {!t.ferdig && <span className="text-[11px] text-slate-500">— venter</span>}
+                          </div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
+                        </li>
+                      ))}
+                      {tidslinjeNotater.map((n, i) => (
+                        <li key={`tidslinje-notat-${n.id ?? i}`} className="relative" data-testid={`step-notat-${i}`}>
+                          <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
+                          <div className="text-sm text-slate-800">Internt notat lagt til</div>
+                          <div className="text-[11px] text-slate-500">
+                            {n.av} — {n.tid}
+                            {n.endret && <span className="ml-1 text-slate-400">· Redigert {n.endret}</span>}
+                          </div>
+                          <div className="text-[12px] text-slate-600 mt-0.5 italic">«{n.tekst}»</div>
+                        </li>
+                      ))}
+                    </ol>
                   </div>
-                  <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
-                </li>
-              ))}
-              {tidslinjeNotater.map((n, i) => (
-                <li key={`tidslinje-notat-${n.id ?? i}`} className="relative" data-testid={`step-notat-${i}`}>
-                  <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
-                  <div className="text-sm text-slate-800">Internt notat lagt til</div>
-                  <div className="text-[11px] text-slate-500">
-                    {n.av} — {n.tid}
-                    {n.endret && <span className="ml-1 text-slate-400">· Redigert {n.endret}</span>}
+                )}
+
+                {carrierSteg.length > 0 && (
+                  <div data-testid="gruppe-carrier">
+                    <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5 flex items-center gap-2">
+                      <span>Sporing fra {carrierKilde ?? "transportør"}</span>
+                      <span className="text-[10px] font-normal normal-case text-slate-400">
+                        {carrierSteg.length} {carrierSteg.length === 1 ? "hendelse" : "hendelser"}
+                      </span>
+                    </div>
+                    <ol className="relative border-l border-sky-200 ml-2 space-y-3 pl-4">
+                      {synligeCarrier.map((t, i) => (
+                        <li key={`carrier-step-${i}`} className="relative" data-testid={`step-carrier-${i}`}>
+                          <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-sky-500 text-white">●</span>
+                          <div className="text-sm text-slate-800">{t.tekst}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
+                        </li>
+                      ))}
+                    </ol>
+                    {carrierSteg.length > SYNLIGE_CARRIER && (
+                      <button
+                        type="button"
+                        onClick={() => setCarrierUtvidet((v) => !v)}
+                        className="mt-2 ml-2 text-[12px] text-sky-700 hover:text-sky-900 underline"
+                        data-testid="button-carrier-toggle"
+                      >
+                        {carrierUtvidet ? "Skjul eldre hendelser" : `Vis ${skjulteCarrier} til`}
+                      </button>
+                    )}
                   </div>
-                  <div className="text-[12px] text-slate-600 mt-0.5 italic">«{n.tekst}»</div>
-                </li>
-              ))}
-            </ol>
+                )}
+              </div>
+            )}
           </section>
 
           <section>
@@ -895,6 +1005,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             ordreId={r.dbId}
             ordreVisningsId={r.id}
             linjer={detalj.linjer.filter((l): l is Linje & { id: string } => !!l.id)}
+            kursPaaOrdreDato={erEkteData ? detailQ.data?.kursPaaOrdreDato ?? null : null}
             onClose={() => setRefusjonAapen(false)}
           />
         )}
@@ -922,11 +1033,17 @@ function RefusjonModal({
   ordreId,
   ordreVisningsId,
   linjer,
+  kursPaaOrdreDato,
   onClose,
 }: {
   ordreId: string;
   ordreVisningsId: string;
   linjer: Array<Linje & { id: string }>;
+  /** Task #1612 — samme `kursPaaOrdreDato` (samme rateId) som detalj-drawer-en
+   *  bruker, slik at refusjons-modalen viser hver linjes pris og total i begge
+   *  valutaer ("kr 698 ≈ €60,72"). Null når orderCurrency = displayCurrency
+   *  eller når vi ikke har ekte ordre-data. */
+  kursPaaOrdreDato: OrderDetailRateAtDate | null;
   onClose: () => void;
 }) {
   useEscClose(onClose);
@@ -983,6 +1100,26 @@ function RefusjonModal({
   const formaterKr = (ore: number) =>
     `kr ${(ore / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}`;
 
+  // Task #1612 — formaterer beløp i quote-valutaen ved å gange ore-beløpet
+  // (i orderCurrency) med samme `kursPaaOrdreDato.rate` som detalj-drawer-en
+  // bruker. Returnerer null når kursen mangler eller orderCurrency =
+  // displayCurrency, slik at vi ikke viser «≈ …» når det ikke er noe å vise.
+  const rateNumber = kursPaaOrdreDato ? Number(kursPaaOrdreDato.rate) : NaN;
+  const visTilleggsValuta = !!kursPaaOrdreDato && Number.isFinite(rateNumber);
+  const formaterKonvertert = (ore: number): string | null => {
+    if (!visTilleggsValuta || !kursPaaOrdreDato) return null;
+    try {
+      return new Intl.NumberFormat("nb-NO", {
+        style: "currency",
+        currency: kursPaaOrdreDato.quote,
+        maximumFractionDigits: 2,
+      }).format((ore / 100) * rateNumber);
+    } catch {
+      return null;
+    }
+  };
+  const totalKonvertertFormatert = formaterKonvertert(oppsummering.totalOre);
+
   return (
     <div className="absolute inset-0 z-10 grid place-items-center bg-black/40" data-testid="overlay-refusjons-modal">
       <div className="bg-white rounded-lg shadow-xl border border-slate-200 w-[560px] max-h-[88%] flex flex-col" data-testid="dialog-refusjons-modal">
@@ -1013,12 +1150,21 @@ function RefusjonModal({
                 {linjer.map((l) => {
                   const q = valgt[l.id] ?? 0;
                   const linjeSum = (l.unitPriceOre ?? 0) * q;
+                  const enhetKonvertert = l.unitPriceOre != null
+                    ? formaterKonvertert(l.unitPriceOre)
+                    : null;
+                  const linjeSumKonvertert = formaterKonvertert(linjeSum);
                   return (
                     <li key={l.id} className="px-3 py-2.5 flex items-center gap-3" data-testid={`row-refusjon-linje-${l.id}`}>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm text-slate-800 truncate">{l.navn}</div>
                         <div className="text-[11px] text-slate-500">
                           Kjøpt {l.antall} stk{l.unitPriceOre != null ? ` — ${formaterKr(l.unitPriceOre)} pr stk` : ""}
+                          {enhetKonvertert && (
+                            <span className="ml-1 text-slate-400" data-testid={`text-enhet-konvertert-${l.id}`}>
+                              ≈ {enhetKonvertert} pr stk
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1058,8 +1204,15 @@ function RefusjonModal({
                           alle
                         </button>
                       </div>
-                      <div className="w-20 text-right text-sm font-semibold tabular-nums" data-testid={`text-linjesum-${l.id}`}>
-                        {l.unitPriceOre != null ? formaterKr(linjeSum) : "—"}
+                      <div className="w-24 text-right tabular-nums">
+                        <div className="text-sm font-semibold" data-testid={`text-linjesum-${l.id}`}>
+                          {l.unitPriceOre != null ? formaterKr(linjeSum) : "—"}
+                        </div>
+                        {linjeSumKonvertert && q > 0 && (
+                          <div className="text-[11px] text-slate-400" data-testid={`text-linjesum-konvertert-${l.id}`}>
+                            ≈ {linjeSumKonvertert}
+                          </div>
+                        )}
                       </div>
                     </li>
                   );
@@ -1112,6 +1265,11 @@ function RefusjonModal({
             <span className="font-semibold text-slate-800 tabular-nums">{oppsummering.antallStk}</span> stk
             <span className="mx-2 text-slate-300">·</span>
             Totalt <span className="font-semibold text-slate-800 tabular-nums" data-testid="text-refusjon-total">{formaterKr(oppsummering.totalOre)}</span>
+            {totalKonvertertFormatert && oppsummering.totalOre > 0 && (
+              <span className="ml-1 text-slate-500 tabular-nums" data-testid="text-refusjon-total-konvertert">
+                ≈ {totalKonvertertFormatert}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button

@@ -10,15 +10,47 @@ import { ErrorBanner, LoadingPanel } from "../_states";
 import { api, AUDIT_ACTION_LABEL, type AuditLogEntry, type AuditLogPage } from "./types";
 import { formatJson } from "./formatters";
 
+// Task #962 — grupper audit-actions slik at sikkerhetsrevisor kan zoome inn
+// uten å bli oversvømt av f.eks. webhook_received-rader. Verdiene sendes som
+// pipe-separert ?action= til serveren.
+const AUDIT_FILTER_GROUPS: { value: string; label: string; actions: string[] }[] = [
+  { value: "all", label: "Alle hendelser", actions: [] },
+  {
+    value: "secrets",
+    label: "Hemmeligheter",
+    actions: ["secret_set", "secret_rotated", "secret_deleted", "secrets_migrated"],
+  },
+  {
+    value: "mappings",
+    label: "Mappinger",
+    actions: ["mapping_created", "mapping_updated", "mapping_deleted"],
+  },
+  {
+    value: "webhooks",
+    label: "Webhooks",
+    actions: ["webhook_received", "webhook_replayed", "webhook_dead_lettered"],
+  },
+  {
+    value: "test_install",
+    label: "Test/install",
+    actions: ["installed", "updated", "uninstalled", "tested"],
+  },
+];
+
 export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
   connectorId: string;
   connectorLabel: string;
   onClose: () => void;
 }) {
   const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState<string>("all");
+  const activeGroup = AUDIT_FILTER_GROUPS.find((g) => g.value === filter) ?? AUDIT_FILTER_GROUPS[0];
+  const actionParam = activeGroup.actions.length > 0
+    ? `&action=${encodeURIComponent(activeGroup.actions.join("|"))}`
+    : "";
   const auditQ = useQuery<AuditLogPage>({
-    queryKey: [`/api/admin/connectors/${connectorId}/audit-log`, page],
-    queryFn: () => api(`/api/admin/connectors/${connectorId}/audit-log?page=${page}`),
+    queryKey: [`/api/admin/connectors/${connectorId}/audit-log`, page, filter],
+    queryFn: () => api(`/api/admin/connectors/${connectorId}/audit-log?page=${page}${actionParam}`),
   });
 
   const items = auditQ.data?.items ?? [];
@@ -62,15 +94,30 @@ export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
                 : `Viser ${showFrom}–${showTo} av ${total}`}
             </div>
           </div>
-          <button
-            type="button"
-            data-testid={`button-close-audit-log-${connectorId}`}
-            onClick={onClose}
-            style={{
-              padding: "4px 10px", border: "1px solid #2d4a5e", background: "#0a1218",
-              color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
-            }}
-          >Lukk</button>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+            <button
+              type="button"
+              data-testid={`button-close-audit-log-${connectorId}`}
+              onClick={onClose}
+              style={{
+                padding: "4px 10px", border: "1px solid #2d4a5e", background: "#0a1218",
+                color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
+              }}
+            >Lukk</button>
+            <select
+              data-testid={`select-audit-filter-${connectorId}`}
+              value={filter}
+              onChange={(e) => { setFilter(e.target.value); setPage(1); }}
+              style={{
+                padding: "4px 8px", border: "1px solid #2d4a5e", background: "#0a1218",
+                color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
+              }}
+            >
+              {AUDIT_FILTER_GROUPS.map((g) => (
+                <option key={g.value} value={g.value}>{g.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div style={{ flex: 1, overflow: "auto", padding: "12px 18px" }}>
@@ -162,9 +209,7 @@ function AuditLogRow({ entry }: { entry: AuditLogEntry }) {
       </div>
       <div style={{ fontSize: 12, opacity: 0.85 }}>
         Av:{" "}
-        <code data-testid={`text-audit-actor-${entry.id}`}>
-          {entry.actorUserId ?? "system"}
-        </code>
+        <ActorLabel entry={entry} />
       </div>
       {hasDetails ? (
         <>
@@ -192,5 +237,35 @@ function AuditLogRow({ entry }: { entry: AuditLogEntry }) {
         </>
       ) : null}
     </div>
+  );
+}
+
+// Task #961 — viser navn/e-post fra users-JOIN-en i stedet for rå UUID.
+// Tre tilstander:
+//   - actorUserId == null  → system-event
+//   - actorUserId satt, men actorName/Email == null → bruker er slettet
+//   - ellers → vis navn (eller e-post hvis displayName mangler)
+// I alle "ekte bruker"-tilfeller henger vi rå id på som tooltip slik at
+// admins som faktisk vil se id-en kan hovre.
+function ActorLabel({ entry }: { entry: AuditLogEntry }) {
+  if (!entry.actorUserId) {
+    return <code data-testid={`text-audit-actor-${entry.id}`}>system</code>;
+  }
+  const label = entry.actorName ?? entry.actorEmail;
+  if (!label) {
+    return (
+      <span data-testid={`text-audit-actor-${entry.id}`} title={entry.actorUserId}>
+        Slettet bruker{" "}
+        <code style={{ fontSize: 11, opacity: 0.6 }}>{entry.actorUserId.slice(0, 8)}…</code>
+      </span>
+    );
+  }
+  return (
+    <span data-testid={`text-audit-actor-${entry.id}`} title={entry.actorUserId}>
+      {label}
+      {entry.actorEmail && entry.actorName && entry.actorEmail !== entry.actorName ? (
+        <span style={{ marginLeft: 6, fontSize: 11, opacity: 0.6 }}>{entry.actorEmail}</span>
+      ) : null}
+    </span>
   );
 }

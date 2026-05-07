@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import type { Product, CheckoutSubmitRequest } from "@matrixcore/storefront-sdk";
@@ -449,43 +456,74 @@ function ProductGallery({
     setLightboxOpen(false);
     requestAnimationFrame(() => mainBtnRef.current?.focus());
   };
+  const activeKind = active.kind ?? "image";
   return (
     <div
       style={{ marginTop: 12 }}
       data-testid="wrap-product-image"
     >
-      <button
-        ref={mainBtnRef}
-        type="button"
-        onClick={() => setLightboxOpen(true)}
-        data-testid={`button-open-lightbox-${product.slug}`}
-        aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
-        style={{
-          display: "block",
-          padding: 0,
-          margin: 0,
-          border: 0,
-          background: "transparent",
-          width: "100%",
-          maxWidth: 320,
-          cursor: "zoom-in",
-          borderRadius: 8,
-          overflow: "hidden",
-        }}
-      >
-        <img
+      {activeKind === "video" ? (
+        <video
+          key={active.url}
           src={active.url}
-          alt={active.alt ?? product.name}
-          data-testid={`img-product-${product.slug}`}
+          poster={active.posterUrl ?? undefined}
+          controls
+          playsInline
+          preload="metadata"
+          data-testid={`video-product-${product.slug}`}
+          aria-label={active.alt ?? `${product.name} – video`}
           style={{
             display: "block",
             width: "100%",
+            maxWidth: 320,
             height: "auto",
             borderRadius: 8,
             objectFit: "cover",
           }}
         />
-      </button>
+      ) : activeKind === "spin360" ? (
+        <Spin360
+          key={active.url}
+          src={active.url}
+          poster={active.posterUrl ?? null}
+          alt={active.alt ?? `${product.name} – 360°`}
+          productSlug={product.slug}
+          frameCount={active.frameCount ?? null}
+        />
+      ) : (
+        <button
+          ref={mainBtnRef}
+          type="button"
+          onClick={() => setLightboxOpen(true)}
+          data-testid={`button-open-lightbox-${product.slug}`}
+          aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
+          style={{
+            display: "block",
+            padding: 0,
+            margin: 0,
+            border: 0,
+            background: "transparent",
+            width: "100%",
+            maxWidth: 320,
+            cursor: "zoom-in",
+            borderRadius: 8,
+            overflow: "hidden",
+          }}
+        >
+          <img
+            src={active.url}
+            alt={active.alt ?? product.name}
+            data-testid={`img-product-${product.slug}`}
+            style={{
+              display: "block",
+              width: "100%",
+              height: "auto",
+              borderRadius: 8,
+              objectFit: "cover",
+            }}
+          />
+        </button>
+      )}
       {images.length > 1 && (
         <div
           data-testid={`thumbs-product-${product.slug}`}
@@ -498,18 +536,22 @@ function ProductGallery({
         >
           {images.map((img, idx) => {
             const isActive = idx === safeIdx;
+            const kind = img.kind ?? "image";
+            const thumbSrc = img.posterUrl ?? (kind === "image" ? img.url : "");
             return (
               <button
                 key={`${img.url}-${idx}`}
                 type="button"
                 onClick={() => onSelectIdx(idx)}
                 data-testid={`button-thumb-${product.slug}-${idx}`}
-                aria-label={`Vis bilde ${idx + 1} av ${images.length}`}
+                data-kind={kind}
+                aria-label={`Vis ${kind === "video" ? "video" : kind === "spin360" ? "360°-visning" : "bilde"} ${idx + 1} av ${images.length}`}
                 aria-pressed={isActive}
                 style={{
+                  position: "relative",
                   padding: 0,
                   border: isActive ? "2px solid #8a5a2a" : "2px solid transparent",
-                  background: "transparent",
+                  background: thumbSrc ? "transparent" : "#3f2a16",
                   borderRadius: 6,
                   cursor: "pointer",
                   width: 56,
@@ -517,16 +559,56 @@ function ProductGallery({
                   overflow: "hidden",
                 }}
               >
-                <img
-                  src={img.url}
-                  alt={img.alt ?? `${product.name} – bilde ${idx + 1}`}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                  }}
-                />
+                {thumbSrc ? (
+                  <img
+                    src={thumbSrc}
+                    alt={img.alt ?? `${product.name} – ${kind} ${idx + 1}`}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                    }}
+                  />
+                ) : null}
+                {kind === "video" && (
+                  <span
+                    aria-hidden="true"
+                    data-testid={`badge-video-${product.slug}-${idx}`}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "grid",
+                      placeItems: "center",
+                      background: "rgba(0,0,0,0.35)",
+                      color: "white",
+                      fontSize: 20,
+                      lineHeight: 1,
+                    }}
+                  >
+                    ▶
+                  </span>
+                )}
+                {kind === "spin360" && (
+                  <span
+                    aria-hidden="true"
+                    data-testid={`badge-spin360-${product.slug}-${idx}`}
+                    style={{
+                      position: "absolute",
+                      right: 3,
+                      bottom: 3,
+                      padding: "1px 5px",
+                      borderRadius: 999,
+                      background: "rgba(63,42,22,0.9)",
+                      color: "white",
+                      fontSize: 9,
+                      fontWeight: 700,
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    360°
+                  </span>
+                )}
               </button>
             );
           })}
@@ -836,6 +918,199 @@ function ProductLightbox({
           {activeIdx + 1} / {total}
         </div>
       )}
+    </div>
+  );
+}
+
+// Task #1432 — frame-basert 360°-spinn (samme implementasjon som i
+// `storefront-template/src/pages/Product.tsx`): kontrakten kan bære
+// `frameCount`, ellers utleder vi det fra `naturalWidth/naturalHeight`
+// (kvadratiske frames). Strip-en skaleres slik at én frame fyller
+// containeren, og translateX hopper til nærmeste frame — det fjerner
+// kant-hopp og gir jevn snap. Når komponenten kommer i view spilles
+// det av en kort auto-spin (én runde) inntil brukeren tar over.
+
+// Task #1652 — eksportert som ren funksjon slik at modulo-logikken kan
+// dekkes av enhetstester (negative og store positive verdier mappes
+// inn i [0, frameCount)).
+export function wrapFrame(n: number, frameCount: number): number {
+  if (!Number.isFinite(frameCount) || frameCount <= 1) return 0;
+  const c = Math.floor(frameCount);
+  return ((Math.round(n) % c) + c) % c;
+}
+
+export function Spin360({
+  src,
+  poster,
+  alt,
+  productSlug,
+  frameCount,
+}: {
+  src: string;
+  poster: string | null;
+  alt: string;
+  productSlug: string;
+  frameCount?: number | null;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [frameIndex, setFrameIndex] = useState<number>(0);
+  const [userInteracted, setUserInteracted] = useState<boolean>(false);
+  const [inView, setInView] = useState<boolean>(false);
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startFrame: number;
+    pointerId: number | null;
+  }>({ active: false, startX: 0, startFrame: 0, pointerId: null });
+
+  const effectiveFrameCount = (() => {
+    if (frameCount && frameCount > 0) return frameCount;
+    if (natural && natural.h > 0) {
+      return Math.max(1, Math.round(natural.w / natural.h));
+    }
+    return 1;
+  })();
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const update = () => {
+      if (containerRef.current) setContainerWidth(containerRef.current.clientWidth);
+    };
+    update();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    if (ro && containerRef.current) ro.observe(containerRef.current);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      if (ro) ro.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!containerRef.current || typeof IntersectionObserver === "undefined") return;
+    const el = containerRef.current;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) setInView(entry.isIntersecting);
+      },
+      { threshold: 0.4 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (userInteracted || !inView || effectiveFrameCount <= 1) return;
+    let framesLeft = effectiveFrameCount;
+    const id = window.setInterval(() => {
+      setFrameIndex((prev) => (prev + 1) % effectiveFrameCount);
+      framesLeft -= 1;
+      if (framesLeft <= 0) window.clearInterval(id);
+    }, 80);
+    return () => window.clearInterval(id);
+  }, [inView, userInteracted, effectiveFrameCount]);
+
+  const wrap = useCallback(
+    (n: number) => wrapFrame(n, effectiveFrameCount),
+    [effectiveFrameCount],
+  );
+
+  const pixelsPerFrame =
+    containerWidth > 0 && effectiveFrameCount > 1 ? containerWidth / effectiveFrameCount : 0;
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!containerRef.current) return;
+    setUserInteracted(true);
+    dragRef.current = {
+      active: true,
+      startX: event.clientX,
+      startFrame: frameIndex,
+      pointerId: event.pointerId,
+    };
+    containerRef.current.setPointerCapture(event.pointerId);
+  };
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active || pixelsPerFrame <= 0) return;
+    const dx = event.clientX - dragRef.current.startX;
+    const delta = dx / pixelsPerFrame;
+    setFrameIndex(wrap(dragRef.current.startFrame + delta));
+  };
+  const endDrag = () => {
+    if (!dragRef.current.active) return;
+    if (containerRef.current && dragRef.current.pointerId != null) {
+      try {
+        containerRef.current.releasePointerCapture(dragRef.current.pointerId);
+      } catch {
+        /* allerede sluppet */
+      }
+    }
+    dragRef.current.active = false;
+  };
+
+  const stripWidth = containerWidth * effectiveFrameCount;
+  const translateX = -wrap(frameIndex) * containerWidth;
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid={`spin360-product-${productSlug}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      style={{
+        position: "relative",
+        width: "100%",
+        maxWidth: 320,
+        aspectRatio: "1 / 1",
+        overflow: "hidden",
+        borderRadius: 8,
+        background: poster ? `center/cover no-repeat url(${JSON.stringify(poster)})` : "#f1efe8",
+        cursor: "grab",
+        touchAction: "none",
+        userSelect: "none",
+      }}
+      role="img"
+      aria-label={alt}
+      data-frame-count={effectiveFrameCount}
+      data-frame-index={wrap(frameIndex)}
+    >
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        onLoad={(e) =>
+          setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
+        }
+        style={{
+          display: "block",
+          height: "100%",
+          width: stripWidth > 0 ? `${stripWidth}px` : "auto",
+          maxWidth: "none",
+          transform: `translate3d(${translateX}px, 0, 0)`,
+          transition: dragRef.current.active ? "none" : "transform 90ms linear",
+          pointerEvents: "none",
+        }}
+      />
+      <span
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          left: 6,
+          bottom: 6,
+          padding: "2px 7px",
+          borderRadius: 999,
+          background: "rgba(63,42,22,0.9)",
+          color: "white",
+          fontSize: 10,
+          fontWeight: 700,
+          letterSpacing: "0.04em",
+        }}
+      >
+        Dra · 360°
+      </span>
     </div>
   );
 }

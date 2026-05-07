@@ -679,28 +679,65 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // for én connector. 50 rader pr. side; klient blar med ?page=N.
   // Returnerer kun sanitisert audit-detalj — recordAudit() har allerede
   // ansvar for at rå secret-verdier aldri havner i details.
+  // Task #962 — `?action=` filtrerer på handlingstype. Pipe-separert liste
+  // (f.eks. ?action=secret_set|secret_rotated|secrets_migrated) slik at
+  // sikkerhetsrevisor kan zoome rett inn på en gruppe hendelser uten at
+  // webhook_received-støy drukner alt. Tomme verdier ignoreres; ugyldige
+  // tegn blir filtrert bort så vi ikke åpner for SQL-injeksjon via IN().
+  const AUDIT_ACTION_RE = /^[a-z0-9_]+$/;
   const auditLogQuerySchema = z.object({
     page: z
       .string()
       .optional()
       .transform((v) => (v ? Math.max(1, parseInt(v, 10) || 1) : 1)),
+    action: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? "")
+          .split("|")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0 && AUDIT_ACTION_RE.test(s)),
+      ),
   });
   const AUDIT_LOG_PAGE_SIZE = 50;
   app.get("/api/admin/connectors/:id/audit-log", requireAdmin, async (req: Request, res: Response) => {
     const parsed = auditLogQuerySchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
     const page = parsed.data.page;
+    const actions = parsed.data.action;
     const offset = (page - 1) * AUDIT_LOG_PAGE_SIZE;
 
-    const where = eq(connectorAuditLog.connectorId, req.params.id);
+    const where = actions.length > 0
+      ? and(
+          eq(connectorAuditLog.connectorId, req.params.id),
+          inArray(connectorAuditLog.action, actions),
+        )
+      : eq(connectorAuditLog.connectorId, req.params.id);
 
     // Hent ett ekstra rad for å avgjøre `hasMore` uten en ekstra COUNT-spørring
     // i den vanlige tilfellet. Vi henter også totalt antall så UI-en kan vise
     // "side X av Y".
+    // Task #961 — beriker hver rad med actorEmail / actorName via LEFT JOIN
+    // mot users-tabellen, slik at AuditLogDrawer kan vise et lesbart navn
+    // i stedet for rå UUID. LEFT JOIN bevarer rader hvor brukeren er
+    // slettet (eller actorUserId == null for system-events) — frontenden
+    // skiller mellom "system" og "slettet bruker".
     const [rows, totalRow] = await Promise.all([
       db
-        .select()
+        .select({
+          id: connectorAuditLog.id,
+          connectorId: connectorAuditLog.connectorId,
+          action: connectorAuditLog.action,
+          actorUserId: connectorAuditLog.actorUserId,
+          details: connectorAuditLog.details,
+          createdAt: connectorAuditLog.createdAt,
+          actorEmail: users.email,
+          actorName: users.displayName,
+          actorUsername: users.username,
+        })
         .from(connectorAuditLog)
+        .leftJoin(users, eq(users.id, connectorAuditLog.actorUserId))
         .where(where)
         .orderBy(desc(connectorAuditLog.createdAt))
         .limit(AUDIT_LOG_PAGE_SIZE + 1)
@@ -712,7 +749,16 @@ export function registerAdminConnectorRoutes(app: Express): void {
     ]);
 
     const hasMore = rows.length > AUDIT_LOG_PAGE_SIZE;
-    const items = hasMore ? rows.slice(0, AUDIT_LOG_PAGE_SIZE) : rows;
+    const items = (hasMore ? rows.slice(0, AUDIT_LOG_PAGE_SIZE) : rows).map((r) => ({
+      id: r.id,
+      connectorId: r.connectorId,
+      action: r.action,
+      actorUserId: r.actorUserId,
+      details: r.details,
+      createdAt: r.createdAt,
+      actorEmail: r.actorEmail ?? null,
+      actorName: r.actorName ?? r.actorUsername ?? null,
+    }));
     const total = totalRow[0]?.n ?? 0;
     res.json({ items, page, pageSize: AUDIT_LOG_PAGE_SIZE, hasMore, total });
   });

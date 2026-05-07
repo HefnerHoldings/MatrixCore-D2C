@@ -848,6 +848,17 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 }
+// Task #570 / #986 — Eksportert ordre-opprettelses-handler. Eneste prod-
+// kaller er nå `/api/storefront/v1/checkout/submit` som påkaller den
+// direkte via `callExtractedHandler` (ingen URL-roundtrip). Den tidligere
+// legacy-URL-en `/api/order/create` returnerer 410 Gone (mountet i
+// `server/routes.ts`). Body-shape-en handler-en leser er bevart 1:1 fra
+// legacy-tiden, så v1-laget bygger en `legacyBody` med samme felt-navn;
+// dette er bevisst — gjenbruker hele fraud/poeng/gavekort/abo-pipelinen
+// uten duplikering. Felt som ikke lenger fylles ut av v1 (visitorId,
+// fbc/fbp, screenWidth, scrollDepth, sessionPages*) leses fortsatt med
+// `?? null` slik at en framtidig kontrakt-utvidelse kan re-aktivere dem
+// uten å måtte berøre denne handler-en.
 export async function handleStorefrontOrderCreate(req: Request, res: Response): Promise<void> {
     try {
       const parsed = orderDataSchema.safeParse(req.body);

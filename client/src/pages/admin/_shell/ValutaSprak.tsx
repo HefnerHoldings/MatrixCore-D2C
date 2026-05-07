@@ -7,7 +7,7 @@
 //      ECB-kurser nå".
 //   3. Tekster — admin-redigerbare i18n-strings per (front, locale, key).
 //      `frontId = global` lar admin endre felles fallback.
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, matrixcoreNav } from "./_shell";
 import { LoadingPanel, ErrorBanner, describeError } from "./_states";
@@ -42,6 +42,10 @@ interface RateRow {
   source: string;
   effectiveDate: string;
   fetchedAt: string;
+  // Task #1439 — fra `include_orders=true` på /rates/history.
+  validUntil?: string | null;
+  orderCount?: number;
+  orderNumbers?: string[];
 }
 interface I18nRow {
   id: string;
@@ -395,12 +399,34 @@ function KurserTab() {
 function KursHistorikk() {
   const today = new Date().toISOString().slice(0, 10);
   const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  // Task #1438 — Deep-link fra ordre-detaljen: ?base=&quote=&from=&to=&highlight=
+  // Pre-fyller filter slik at den aktuelle raden faktisk dukker opp i tabellen,
+  // og highlighter raden med en bakgrunns-pulse + scroll-into-view.
+  const initialParams = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const sp = new URLSearchParams(window.location.search);
+    const has = sp.has("base") || sp.has("quote") || sp.has("from") || sp.has("to") || sp.has("highlight");
+    if (!has) return null;
+    return {
+      base: sp.get("base") ?? "",
+      quote: sp.get("quote") ?? "",
+      from: sp.get("from") ?? "",
+      to: sp.get("to") ?? "",
+      highlight: sp.get("highlight") ?? "",
+    };
+  }, []);
   const [filter, setFilter] = useState<{ base: string; quote: string; from: string; to: string }>({
-    base: "",
-    quote: "",
-    from: monthAgo,
-    to: today,
+    base: initialParams?.base ?? "",
+    quote: initialParams?.quote ?? "",
+    from: initialParams?.from || monthAgo,
+    to: initialParams?.to || today,
   });
+  const highlightId = initialParams?.highlight ?? "";
+  const highlightRef = useRef<HTMLTableRowElement | null>(null);
+  // Task #1439 — la regnskap velge om CSV skal inkludere ordre-kolonne, og
+  // fyr alltid include_orders i JSON så "Vis ordre"-knappen kan vise antall
+  // berørte ordrer per rad.
+  const [includeOrdersInCsv, setIncludeOrdersInCsv] = useState(false);
 
   const params = useMemo(() => {
     const sp = new URLSearchParams();
@@ -413,11 +439,43 @@ function KursHistorikk() {
   }, [filter]);
 
   const historyQuery = useQuery({
-    queryKey: ["/api/admin/i18n/rates/history", params],
-    queryFn: () => fetchJson<RateRow[]>(`/api/admin/i18n/rates/history?${params}`),
+    queryKey: ["/api/admin/i18n/rates/history", params, "with_orders"],
+    queryFn: () => fetchJson<RateRow[]>(`/api/admin/i18n/rates/history?${params}&include_orders=true`),
   });
 
-  const csvHref = `/api/admin/i18n/rates/history?${params}&format=csv`;
+  const csvHref = `/api/admin/i18n/rates/history?${params}&format=csv${includeOrdersInCsv ? "&include_orders=true" : ""}`;
+
+  // Beregner sluttdato (inklusiv) for "Vis ordre"-lenken: dagen før neste
+  // kurs for samme par. Hvis ingen senere kurs, bruker vi dagens dato slik
+  // at filteret er endelig snarere enn åpent.
+  function endDateForRow(r: RateRow): string {
+    if (r.validUntil) {
+      const d = new Date(r.validUntil + "T00:00:00Z");
+      d.setUTCDate(d.getUTCDate() - 1);
+      return d.toISOString().slice(0, 10);
+    }
+    return today;
+  }
+  function ordersHref(r: RateRow): string {
+    const sp = new URLSearchParams();
+    sp.append("displayCurrency", r.quoteCurrency);
+    sp.set("dateFrom", r.effectiveDate);
+    sp.set("dateTo", endDateForRow(r));
+    return `/admin/nettbutikk/ordre?${sp.toString()}`;
+  }
+
+  // Scroll/highlight til riktig rad så snart historikken er lastet og
+  // raden er synlig i tabellen.
+  useEffect(() => {
+    if (!highlightId) return;
+    if (!historyQuery.data) return;
+    const found = historyQuery.data.some(r => r.id === highlightId);
+    if (!found) return;
+    const t = setTimeout(() => {
+      highlightRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [highlightId, historyQuery.data]);
 
   return (
     <Card title="Historikk (revisjon)">
@@ -474,6 +532,15 @@ function KursHistorikk() {
           Last ned CSV
         </a>
       </div>
+      <label className="flex items-center gap-2 text-xs text-zinc-400 mb-2">
+        <input
+          type="checkbox"
+          data-testid="checkbox-include-orders"
+          checked={includeOrdersInCsv}
+          onChange={e => setIncludeOrdersInCsv(e.target.checked)}
+        />
+        <span>Inkluder berørte ordrenummer i CSV (ekstra kolonner: <code>valid_until</code>, <code>order_count</code>, <code>order_numbers</code>)</span>
+      </label>
 
       {historyQuery.isLoading ? <LoadingPanel /> : historyQuery.error ? (
         <ErrorBanner detail={describeError(historyQuery.error)} />
@@ -487,20 +554,49 @@ function KursHistorikk() {
                 <th className="text-right p-1">Kurs</th>
                 <th className="text-left p-1">Kilde</th>
                 <th className="text-left p-1">Hentet</th>
+                <th className="text-right p-1">Berørte ordre</th>
               </tr>
             </thead>
             <tbody>
-              {(historyQuery.data ?? []).map(r => (
-                <tr key={r.id} className="border-t border-zinc-800" data-testid={`row-history-${r.id}`}>
+              {(historyQuery.data ?? []).map(r => {
+                const count = r.orderCount ?? 0;
+                const tooltip = count > 0 && r.validUntil
+                  ? `Aktiv ${r.effectiveDate} → ${r.validUntil} (eksklusiv)`
+                  : count > 0
+                    ? `Aktiv fra ${r.effectiveDate} (gjeldende kurs)`
+                    : "Ingen ordrer brukte denne kursen";
+                return (
+                <tr
+                  key={r.id}
+                  id={`rate-${r.id}`}
+                  ref={r.id === highlightId ? highlightRef : undefined}
+                  className={`border-t border-zinc-800 ${r.id === highlightId ? "bg-cyan-900/40 ring-1 ring-cyan-500" : ""}`}
+                  data-testid={`row-history-${r.id}`}
+                >
                   <td className="p-1 font-mono text-xs">{r.effectiveDate}</td>
                   <td className="p-1">{r.baseCurrency} → {r.quoteCurrency}</td>
                   <td className="p-1 text-right font-mono">{Number(r.rate).toFixed(6)}</td>
                   <td className="p-1">{r.source}</td>
                   <td className="p-1 text-xs text-zinc-400">{r.fetchedAt ? new Date(r.fetchedAt).toLocaleString("nb-NO") : "—"}</td>
+                  <td className="p-1 text-right">
+                    {count > 0 ? (
+                      <a
+                        href={ordersHref(r)}
+                        title={tooltip}
+                        data-testid={`link-show-orders-${r.id}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-cyan-900/40 hover:bg-cyan-800/60 text-cyan-100 rounded text-xs"
+                      >
+                        Vis ordre ({count})
+                      </a>
+                    ) : (
+                      <span className="text-xs text-zinc-600" data-testid={`text-no-orders-${r.id}`} title={tooltip}>—</span>
+                    )}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
               {(historyQuery.data ?? []).length === 0 && (
-                <tr><td colSpan={5} className="p-4 text-center text-zinc-500">Ingen rader for valgt filter.</td></tr>
+                <tr><td colSpan={6} className="p-4 text-center text-zinc-500">Ingen rader for valgt filter.</td></tr>
               )}
             </tbody>
           </table>

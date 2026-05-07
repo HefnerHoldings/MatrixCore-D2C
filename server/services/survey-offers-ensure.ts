@@ -97,6 +97,16 @@ export async function ensureSurveyOfferTables(): Promise<void> {
       // offer_id ble nullable i Task #845 for å støtte `support_followup`-kø-oppføringer
       // som lever utenfor UGC/intervju-tilbudene.
       await db.execute(sql`ALTER TABLE survey_approval_queue ALTER COLUMN offer_id DROP NOT NULL`);
+      // Task #1388: SLA-mail-engasjement og eskalering. Resend-webhooken
+      // skriver første åpning/klikk + auto-tildeler første klikker som
+      // assignee; eskaleringsjobben setter escalated_at når SMS-fallback
+      // er sendt. Idempotent ADD COLUMN IF NOT EXISTS for eksisterende DBer.
+      await db.execute(sql`ALTER TABLE survey_approval_queue ADD COLUMN IF NOT EXISTS first_opened_at TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE survey_approval_queue ADD COLUMN IF NOT EXISTS first_opened_by TEXT`);
+      await db.execute(sql`ALTER TABLE survey_approval_queue ADD COLUMN IF NOT EXISTS first_clicked_at TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE survey_approval_queue ADD COLUMN IF NOT EXISTS first_clicked_by TEXT`);
+      await db.execute(sql`ALTER TABLE survey_approval_queue ADD COLUMN IF NOT EXISTS assignee TEXT`);
+      await db.execute(sql`ALTER TABLE survey_approval_queue ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMP`);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS survey_approval_queue_subject_uq ON survey_approval_queue (kind, subject_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_approval_queue_status_idx ON survey_approval_queue (status, sla_due_at)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_approval_queue_front_idx ON survey_approval_queue (front_id)`);

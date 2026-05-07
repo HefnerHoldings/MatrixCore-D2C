@@ -27,6 +27,7 @@ import { bnplMetadataField } from "../bnpl-config";
 import {
   type PaymentProvider,
   type PaymentProviderMode,
+  type PaymentStatus,
   type CreatePaymentIntentArgs,
   type CreatePaymentIntentResult,
   type CreateCheckoutSessionArgs,
@@ -40,6 +41,7 @@ import {
   type CapturePaymentResult,
   PaymentProviderError,
 } from "./payment-provider";
+import { mapVippsState } from "./vipps-adapter";
 
 export interface VippsSenereAdapterDeps {
   frontId: string | null;
@@ -463,6 +465,42 @@ export class VippsSenereAdapter implements PaymentProvider {
       ?? `${reference}:${eventType}:${event.timestamp ?? "no-ts"}`;
     const occurredAt = event.timestamp ? new Date(event.timestamp) : new Date();
     return { eventId, eventType, occurredAt, data: event };
+  }
+
+  /**
+   * Task #1365 — henter live ePayment-status fra Vipps for en gitt
+   * `reference` (= `providerPaymentIntentId`). Brukes av nattlig
+   * Senere-reconcile (`vipps-senere-reconcile.ts`) for å speile statusen
+   * til Senere-rader hvis webhooks har gått tapt. Returnerer mappet
+   * `PaymentStatus` + rå Vipps-state slik at reconcileren kan logge
+   * avviket presist. Mirror av `VippsAdapter.getEpaymentStatus`.
+   *
+   * I stub-modus (manglende creds) kaster vi 501 så reconcileren kan
+   * telle raden som "skipped" og admin ser tydelig at adapteren ikke
+   * er fullt konfigurert.
+   */
+  async getEpaymentStatus(reference: string): Promise<{
+    state: string;
+    status: PaymentStatus;
+  }> {
+    if (this.stub) throw NOT_IMPLEMENTED("getEpaymentStatus");
+    try {
+      const data = await this.vippsFetch(
+        `/epayment/v1/payments/${encodeURIComponent(reference)}`,
+        { method: "GET" },
+      ) as { state?: string };
+      return {
+        state: (data.state ?? "").toUpperCase(),
+        status: mapVippsState(data.state),
+      };
+    } catch (err: unknown) {
+      const causeStatus = (err as { cause?: { status?: number }; code?: string })?.cause?.status;
+      const code = (err as { code?: string })?.code;
+      if (causeStatus === 404 || code === "vipps_senere_http_404") {
+        return { state: "NOT_FOUND", status: "failed" };
+      }
+      throw err;
+    }
   }
 
   describe(): { frontId: string | null; providerAccountId: string; stub: boolean } {

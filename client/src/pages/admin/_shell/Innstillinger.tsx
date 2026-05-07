@@ -13,12 +13,15 @@ import {
   useAutopilotDashboard,
   useContentAutoFillSettings,
   useContentAutoFillToday,
+  useOrgSettings,
   useSiteSettings,
   useSystemStats,
   useUpdateSiteSettingsMutation,
+  useUpdateSupportRecipientsMutation,
   type AdminApiKeyRow,
   type AdminUser,
   type ContentAutoFillSettingsDto,
+  type SupportRecipient,
 } from "@/hooks/useAdminApi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SiteSettings } from "@/hooks/useAdminApi";
@@ -420,6 +423,161 @@ function MiljoerCard() {
   );
 }
 
+// Task #1387 — Vedlikehold av support-mottakere fra Innstillinger.
+// Speilet av "Faktura-mottakere"-mønsteret i FakturaAbo, men forenklet:
+// support-listen har bare navn / e-post / på-bryter (ingen type-skille).
+// Lagres i `site_settings.supportRecipients` og leses av
+// support-followup-SLA-varsleren med env som fallback.
+function SupportMottakereCard() {
+  const orgQ = useOrgSettings();
+  const updateMut = useUpdateSupportRecipientsMutation();
+  const [draft, setDraft] = useState<SupportRecipient[] | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (orgQ.data && draft === null) {
+      setDraft(orgQ.data.supportRecipients ?? []);
+    }
+  }, [orgQ.data, draft]);
+
+  const dirty = useMemo(() => {
+    if (!orgQ.data || !draft) return false;
+    const a = JSON.stringify(orgQ.data.supportRecipients ?? []);
+    const b = JSON.stringify(draft);
+    return a !== b;
+  }, [orgQ.data, draft]);
+
+  const validationError = useMemo(() => {
+    if (!draft) return null;
+    if (draft.length > 20) return "Maks 20 mottakere";
+    for (const r of draft) {
+      if (!r.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) {
+        return `Ugyldig e-postadresse: ${r.email || "(tom)"}`;
+      }
+    }
+    const lower = draft.map((r) => r.email.trim().toLowerCase());
+    const dupe = lower.find((e, i) => lower.indexOf(e) !== i);
+    if (dupe) return `Duplikat e-post: ${dupe}`;
+    return null;
+  }, [draft]);
+
+  const save = async () => {
+    if (!draft || validationError) return;
+    setError(null);
+    try {
+      await updateMut.mutateAsync(
+        draft.map((r) => ({ name: r.name.trim(), email: r.email.trim(), enabled: r.enabled })),
+      );
+      setSavedAt(Date.now());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const updateRow = (idx: number, patch: Partial<SupportRecipient>) => {
+    if (!draft) return;
+    setDraft(draft.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  };
+
+  const removeRow = (idx: number) => {
+    if (!draft) return;
+    setDraft(draft.filter((_, i) => i !== idx));
+  };
+
+  const addRow = () => {
+    setDraft([...(draft ?? []), { name: "", email: "", enabled: true }]);
+  };
+
+  return (
+    <Card
+      title="Support-mottakere"
+      subtitle="E-postadresser som får varsel om SLA-brudd på support-svar (negative tilbakemeldinger). Tom liste = bruk SUPPORT_EMAIL/ADMIN_EMAIL."
+      className="col-span-12"
+      action={
+        <div className="flex items-center gap-2">
+          {savedAt && !dirty && <span className="text-[11px] text-emerald-600" data-testid="text-support-recipients-saved">Lagret</span>}
+          <button
+            type="button"
+            onClick={addRow}
+            className="text-[11px] px-3 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50"
+            data-testid="btn-add-support-recipient"
+            disabled={(draft?.length ?? 0) >= 20}
+          >
+            + Legg til mottaker
+          </button>
+          <button
+            type="button"
+            disabled={!dirty || !!validationError || updateMut.isPending}
+            onClick={save}
+            className={`text-[11px] px-3 py-1.5 rounded-md border ${dirty && !validationError ? "bg-cyan-600 text-white border-cyan-600 hover:bg-cyan-700" : "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"}`}
+            data-testid="btn-save-support-recipients"
+          >
+            {updateMut.isPending ? "Lagrer …" : "Lagre"}
+          </button>
+        </div>
+      }
+    >
+      {orgQ.isLoading || !draft ? (
+        <div className="text-[12px] text-slate-500">Laster …</div>
+      ) : draft.length === 0 ? (
+        <div className="text-[12px] text-slate-500" data-testid="text-no-support-recipients">
+          Ingen mottakere lagt til. Varslene faller tilbake på <span className="font-mono">SUPPORT_EMAIL</span> / <span className="font-mono">ADMIN_EMAIL</span>.
+        </div>
+      ) : (
+        <div className="divide-y divide-slate-100">
+          {draft.map((r, i) => (
+            <div key={i} className="py-2 grid grid-cols-12 gap-3 items-center" data-testid={`row-support-recipient-${i}`}>
+              <div className="col-span-3">
+                <input
+                  type="text"
+                  value={r.name}
+                  onChange={(e) => updateRow(i, { name: e.target.value })}
+                  placeholder="Navn"
+                  className="w-full text-sm border border-slate-200 rounded-md px-2 py-1.5"
+                  data-testid={`input-support-recipient-name-${i}`}
+                />
+              </div>
+              <div className="col-span-6">
+                <input
+                  type="email"
+                  value={r.email}
+                  onChange={(e) => updateRow(i, { email: e.target.value })}
+                  placeholder="navn@royaltan.no"
+                  className="w-full text-sm border border-slate-200 rounded-md px-2 py-1.5 font-mono"
+                  data-testid={`input-support-recipient-email-${i}`}
+                />
+              </div>
+              <div className="col-span-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateRow(i, { enabled: !r.enabled })}
+                  className={`text-[11px] px-2.5 py-1 rounded-md border ${r.enabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200"}`}
+                  data-testid={`btn-toggle-support-recipient-${i}`}
+                >
+                  {r.enabled ? "● Aktiv" : "○ Av"}
+                </button>
+              </div>
+              <div className="col-span-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => removeRow(i)}
+                  className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
+                  data-testid={`btn-remove-support-recipient-${i}`}
+                >
+                  Slett
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {validationError && <div className="text-[12px] text-amber-700 mt-2" data-testid="text-support-recipients-validation">{validationError}</div>}
+      {error && <div className="text-[12px] text-red-600 mt-2" data-testid="text-support-recipients-error">{error}</div>}
+    </Card>
+  );
+}
+
 export default function Innstillinger() {
   const settings = useSiteSettings();
   const sites = useAdminSites();
@@ -602,6 +760,10 @@ export default function Innstillinger() {
 
       <div className="grid grid-cols-12 gap-4">
         <MiljoerCard />
+      </div>
+
+      <div className="grid grid-cols-12 gap-4">
+        <SupportMottakereCard />
       </div>
 
       <div className="grid grid-cols-12 gap-4">

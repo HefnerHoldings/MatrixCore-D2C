@@ -143,23 +143,26 @@ function restoreCommLog(): void {
 }
 
 // ---------- admin-template snapshot/restore ---------------------------------
-// Hvis test-DB-en har en admin-overstyrt refund_receipt-mal, midlertidig
-// fjern den så defaulten brukes (defaulten rendrer
-// {{refundAmountFormatted}} — ikke nødvendigvis sant for vilkårlige
-// admin-edits).
-let savedAdminTemplate: EmailTemplate | null = null;
+// Hvis test-DB-en har en admin-overstyrt refund_receipt- eller
+// withdrawal_approved-mal, midlertidig fjern den så defaulten brukes
+// (defaulten rendrer {{refundAmountFormatted}} — ikke nødvendigvis sant
+// for vilkårlige admin-edits).
+const SNAPSHOT_TEMPLATE_TYPES = ["refund_receipt", "withdrawal_approved"] as const;
+const savedAdminTemplates: EmailTemplate[] = [];
 async function snapshotAdminTemplate(): Promise<void> {
-  const [row] = await db.select().from(emailTemplates).where(eq(emailTemplates.type, "refund_receipt")).limit(1);
-  savedAdminTemplate = row ?? null;
-  if (row) {
-    await db.delete(emailTemplates).where(eq(emailTemplates.type, "refund_receipt"));
+  for (const t of SNAPSHOT_TEMPLATE_TYPES) {
+    const [row] = await db.select().from(emailTemplates).where(eq(emailTemplates.type, t)).limit(1);
+    if (row) {
+      savedAdminTemplates.push(row);
+      await db.delete(emailTemplates).where(eq(emailTemplates.type, t));
+    }
   }
 }
 async function restoreAdminTemplate(): Promise<void> {
-  if (savedAdminTemplate) {
-    await db.insert(emailTemplates).values(savedAdminTemplate).onConflictDoNothing();
-    savedAdminTemplate = null;
+  for (const row of savedAdminTemplates) {
+    await db.insert(emailTemplates).values(row).onConflictDoNothing();
   }
+  savedAdminTemplates.length = 0;
 }
 
 // ---------- app-fabrikk + http-helper ---------------------------------------
@@ -306,6 +309,45 @@ test("PATCH /api/admin/withdrawals/:id mark_refunded med EUR-ordre rendrer € +
   assert.match(html, /\(.*kr.*\)/, `HTML skal vise NOK i parens, fikk: ${html.slice(0, 500)}`);
   // Sanity: ingen uinterpolerte placeholders i den rendrede HTML-en.
   assert.doesNotMatch(html, /\{\{refundAmountFormatted\}\}/, "alle pris-vars skal være interpolert");
+});
+
+// Task #1454 — samme route håndterer også action=approve via samme
+// `refundAmountFormatted`-bygging (linje ~203-223 i withdrawals-admin.ts).
+// En regresjon der approve-grenen slutter å lese order.displayCurrency
+// ville ikke fanges av mark_refunded-testene over — derfor disse to:
+test("PATCH /api/admin/withdrawals/:id approve med EUR-ordre rendrer € + (kr …) i 'Godkjent'-eposten", async () => {
+  sentEmails.length = 0;
+  const seed = await seedEurOrder({ displayCurrency: "EUR", displayLocale: "nb-NO" });
+
+  const app = makeApp();
+  const res = await call(app, "PATCH", `/api/admin/withdrawals/${seed.withdrawalId}`, {
+    action: "approve",
+    refundAmount: 39900,
+  });
+  assert.equal(res.status, 200, `forventet 200, fikk ${res.status}: ${JSON.stringify(res.body)}`);
+
+  assert.equal(sentEmails.length, 1, `forventet 1 sendt e-post, fikk ${sentEmails.length}`);
+  const { html } = sentEmails[0];
+
+  assert.match(html, /€/, `HTML skal vise EUR-symbol, fikk: ${html.slice(0, 500)}`);
+  assert.match(html, /\(.*kr.*\)/, `HTML skal vise NOK i parens, fikk: ${html.slice(0, 500)}`);
+  assert.doesNotMatch(html, /\{\{refundAmountFormatted\}\}/, "alle pris-vars skal være interpolert");
+});
+
+test("PATCH /api/admin/withdrawals/:id approve uten refundAmount sender e-post med tom refundAmountFormatted", async () => {
+  sentEmails.length = 0;
+  const seed = await seedEurOrder({ displayCurrency: "EUR", displayLocale: "nb-NO" });
+
+  const app = makeApp();
+  const res = await call(app, "PATCH", `/api/admin/withdrawals/${seed.withdrawalId}`, {
+    action: "approve",
+  });
+  assert.equal(res.status, 200, `forventet 200, fikk ${res.status}: ${JSON.stringify(res.body)}`);
+
+  assert.equal(sentEmails.length, 1);
+  const { html } = sentEmails[0];
+  assert.doesNotMatch(html, /\{\{refundAmountFormatted\}\}/, "tom refundAmountFormatted skal fortsatt være interpolert (tom streng)");
+  assert.doesNotMatch(html, /\{\{refundAmount\}\}/, "tom refundAmount skal også være interpolert");
 });
 
 test("PATCH /api/admin/withdrawals/:id mark_refunded uten displayCurrency rendrer kun NOK", async () => {

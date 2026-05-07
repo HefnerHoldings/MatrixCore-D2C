@@ -9,15 +9,17 @@
 // Metric-kodene er de samme som `TENANT_USAGE_METRICS` i shared/schema.
 
 import { db } from "../../db";
-import { sql, eq, and, gte, asc, desc } from "drizzle-orm";
+import { sql, eq, and, gte, asc, desc, inArray } from "drizzle-orm";
 import {
   usageMetrics,
+  tenantInvoices,
   TENANT_USAGE_METRICS,
   type TenantUsageMetric,
   type UsageMetric,
+  type TenantPlanLimits,
 } from "@shared/schema";
 import { logger } from "../../logger";
-import { currentPeriod } from "./plans";
+import { currentPeriod, getEffectiveLimits } from "./plans";
 
 const TAG = "TenantMeters";
 
@@ -98,18 +100,93 @@ export async function getUsageValue(frontId: string, metric: TenantUsageMetric, 
 
 /** Hent siste N måneders bruk per metric for en front (for graf). Returnerer
  * objekt der nøkkel = metric, verdi = ordnet liste fra eldst → nyest av
- * { period, value }. Manglende perioder fylles med 0 så grafen ikke får hull. */
-export async function getUsageHistory(frontId: string, months = 12): Promise<Record<TenantUsageMetric, Array<{ period: string; value: number }>>> {
+ * { period, value, quota }. Manglende perioder fylles med 0 så grafen ikke
+ * får hull.
+ *
+ * `quota` per periode hentes fra `tenant_invoices.planSnapshot` (Task #964)
+ * — slik at "over kvote"-markering i grafen reflekterer planen som faktisk
+ * gjaldt i hver måned, ikke nåværende plan etter en evt. oppgradering.
+ * For måneder uten faktura-snapshot (typisk inneværende måned eller eldre
+ * fakturaer fra før snapshot ble innført) faller vi tilbake til frontens
+ * gjeldende plan-grenser.
+ */
+export interface UsageHistoryPoint {
+  period: string;
+  value: number;
+  /** Kvote for denne metric-en i denne perioden (-1 = ubegrenset, 0 = ukjent). */
+  quota: number;
+  /** Plan-kode som gjaldt i denne perioden (fra plan-snapshot pr faktura,
+   * Task #964). Faller tilbake til frontens nåværende plan for måneder
+   * uten snapshot. `null` hvis verken snapshot eller fallback finnes. */
+  planCode: string | null;
+  /** Menneskelig navn på planen (samme kilde som `planCode`). */
+  planName: string | null;
+}
+
+export async function getUsageHistory(
+  frontId: string,
+  months = 12,
+): Promise<Record<TenantUsageMetric, UsageHistoryPoint[]>> {
   const periods = lastNPeriods(months);
   const earliest = periods[0];
-  const rows = await db.select().from(usageMetrics)
-    .where(and(eq(usageMetrics.frontId, frontId), gte(usageMetrics.period, earliest)))
-    .orderBy(asc(usageMetrics.period));
-  const result = {} as Record<TenantUsageMetric, Array<{ period: string; value: number }>>;
-  for (const m of TENANT_USAGE_METRICS) {
-    result[m] = periods.map((p) => ({ period: p, value: 0 }));
+  const [usageRows, invoiceRows, currentLimits] = await Promise.all([
+    db.select().from(usageMetrics)
+      .where(and(eq(usageMetrics.frontId, frontId), gte(usageMetrics.period, earliest)))
+      .orderBy(asc(usageMetrics.period)),
+    db.select({
+      period: tenantInvoices.period,
+      planSnapshot: tenantInvoices.planSnapshot,
+    }).from(tenantInvoices)
+      .where(and(
+        eq(tenantInvoices.frontId, frontId),
+        inArray(tenantInvoices.period, periods),
+      )),
+    getEffectiveLimits(frontId).catch(() => null),
+  ]);
+
+  // Bygg per-periode kvote-map per metric. Snapshot fra fakturaen vinner;
+  // ellers fall tilbake til frontens gjeldende plan-grenser. Vi tar også
+  // vare på plan-kode/-navn pr periode slik at grafen kan vise hvilken plan
+  // som gjaldt i hver måned (Task #1643).
+  const fallbackLimits: TenantPlanLimits | null = currentLimits?.limits ?? null;
+  const fallbackPlanCode: string | null = currentLimits?.plan?.code ?? null;
+  const fallbackPlanName: string | null = currentLimits?.plan?.name ?? null;
+  const periodLimits = new Map<string, TenantPlanLimits | null>();
+  const periodPlanCode = new Map<string, string | null>();
+  const periodPlanName = new Map<string, string | null>();
+  for (const inv of invoiceRows) {
+    const snap = inv.planSnapshot;
+    if (snap && snap.limits) {
+      periodLimits.set(inv.period, snap.limits);
+      periodPlanCode.set(inv.period, snap.planCode ?? null);
+      periodPlanName.set(inv.period, snap.planName ?? null);
+    }
   }
-  for (const r of rows) {
+
+  function quotaFor(period: string, metric: TenantUsageMetric): number {
+    const limits = periodLimits.get(period) ?? fallbackLimits;
+    if (!limits) return 0;
+    const q = limits[metric];
+    return typeof q === "number" ? q : 0;
+  }
+  function planCodeFor(period: string): string | null {
+    return periodPlanCode.get(period) ?? fallbackPlanCode;
+  }
+  function planNameFor(period: string): string | null {
+    return periodPlanName.get(period) ?? fallbackPlanName;
+  }
+
+  const result = {} as Record<TenantUsageMetric, UsageHistoryPoint[]>;
+  for (const m of TENANT_USAGE_METRICS) {
+    result[m] = periods.map((p) => ({
+      period: p,
+      value: 0,
+      quota: quotaFor(p, m),
+      planCode: planCodeFor(p),
+      planName: planNameFor(p),
+    }));
+  }
+  for (const r of usageRows) {
     if (!isMetric(r.metric)) continue;
     const idx = periods.indexOf(r.period);
     if (idx >= 0) {

@@ -321,6 +321,17 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "sprak",    label: "Språk-tekster",       icon: <span>⌨</span>, active: isActive("sprak") },
       ],
     },
+    {
+      label: "INNSTILLINGER",
+      items: [
+        // Task #1554 — Superadmin-flate for "for lite data"-terskelen i
+        // LandingsBygger-signifikansen (global + per-front).
+        { id: "signifikans-terskler", label: "Signifikans-terskler", icon: <span>Σ</span>, active: isActive("signifikans-terskler") },
+        // Task #1592 — Admin-flate for retention-konfig til den nattlige
+        // `lp_daily_prune`-jobben (hvor lenge LP-dag-data bevares).
+        { id: "lp-dag-retensjon", label: "LP-dag-retention", icon: <span>⏳</span>, active: isActive("lp-dag-retensjon") },
+      ],
+    },
   ];
 }
 
@@ -457,6 +468,10 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       label: "SYNK & FEIL",
       items: [
         { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
+        // Task #1536 — Innsiktsdashbord for auto-pause-prompten i
+        // CrossFrontSyncIndicator (frekvens, accept/dismiss-rate, snitt
+        // burst-størrelse) + tuning av terskler uten redeploy.
+        { id: "auto-pause-innsikt", label: "Cross-front auto-pause", icon: <span>⏸</span>, active: isActive("auto-pause-innsikt") },
       ],
     },
   ];

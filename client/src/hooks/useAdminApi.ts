@@ -91,9 +91,10 @@ export interface ProductRow {
   // som ennå ikke har blitt importert med pris.
   basePrice: number | null;
   currency: string | null;
-  // Task #949 — Primærbilde-URL beriket av admin-products-endepunktet
-  // slik at katalog-grid'et kan vise thumbnails uten å åpne drawer per
-  // rad. Null når produktet ikke har bilder ennå.
+  // Task #949 / #958 — Primærbilde-URL beriket av admin-products-
+  // endepunktet slik at katalog-grid'et og "Sist oppdatert"-listen kan
+  // vise thumbnails uten å åpne drawer per rad. Null når produktet ikke
+  // har bilder ennå (UI faller tilbake til gradient-plassholder).
   primaryImageUrl?: string | null;
 }
 
@@ -206,6 +207,28 @@ export function useSetPrimaryProductImage(productId: string) {
       return res.json();
     },
     onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+// Task #960 — oppdater alt-tekst på et produktbilde.
+export function useUpdateProductImageAlt(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProductImageRow, Error, { imageId: string; alt: string | null }>({
+    mutationFn: async ({ imageId, alt }) => {
+      const res = await apiRequest("PATCH", `/api/admin/products/${productId}/images/${imageId}`, { alt });
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+// Task #960 — be om AI-forslag til alt-tekst (lagrer ikke).
+export function useSuggestProductImageAlt(productId: string) {
+  return useMutation<{ alt: string }, Error, string>({
+    mutationFn: async (imageId) => {
+      const res = await apiRequest("POST", `/api/admin/products/${productId}/images/${imageId}/suggest-alt`);
+      return res.json();
+    },
   });
 }
 
@@ -1291,6 +1314,9 @@ export interface CampaignPage {
   status: string;
   views: number | null;
   conversions: number | null;
+  viewsBySegment?: { anonymous?: number; returning?: number; subscriber?: number } | null;
+  conversionsBySegment?: { anonymous?: number; returning?: number; subscriber?: number } | null;
+  sections?: import("@shared/schema").CampaignPageSection[] | null;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
@@ -2209,6 +2235,15 @@ export interface InvoiceRecipient {
   enabled: boolean;
 }
 
+// Task #1387 — Support-mottakere vedlikeholdes fra Innstillinger og brukes
+// av support-followup-SLA-varsleren. Lagres i samme org-settings-tabell
+// som invoiceRecipients for enkelt vedlikehold.
+export interface SupportRecipient {
+  name: string;
+  email: string;
+  enabled: boolean;
+}
+
 export interface OrgSettings {
   companyName: string | null;
   contactEmail: string | null;
@@ -2217,6 +2252,7 @@ export interface OrgSettings {
   contactCity: string | null;
   orgNumber: string | null;
   invoiceRecipients: InvoiceRecipient[];
+  supportRecipients: SupportRecipient[];
 }
 
 export function useOrgSettings() {
@@ -2232,6 +2268,20 @@ export function useUpdateInvoiceRecipientsMutation() {
   return useMutation<{ ok: boolean; invoiceRecipients: InvoiceRecipient[] }, Error, InvoiceRecipient[]>({
     mutationFn: async (recipients) => {
       const res = await apiRequest("PUT", "/api/admin/org-settings/invoice-recipients", { recipients });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
+    },
+  });
+}
+
+export function useUpdateSupportRecipientsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; supportRecipients: SupportRecipient[] }, Error, SupportRecipient[]>({
+    mutationFn: async (recipients) => {
+      const res = await apiRequest("PUT", "/api/admin/org-settings/support-recipients", { recipients });
       return res.json();
     },
     onSuccess: () => {
@@ -3822,6 +3872,8 @@ export interface RefundListItem {
   } | null;
   customer: { id: string; firstName: string | null; lastName: string | null; phone: string; email: string | null } | null;
   front: { id: string; name: string; slug: string } | null;
+  // Task #1366 — siste betalings-metode for refusjonens ordre.
+  payment: { provider: string; bnplMethod: string | null } | null;
 }
 
 export interface RefundStats {
@@ -3831,11 +3883,23 @@ export interface RefundStats {
   byReason: Record<string, { count: number; sumOre: number }>;
 }
 
-export function useRefunds(opts?: { status?: RefundStatus[]; reason?: RefundReason[]; frontId?: string; limit?: number }) {
+export function useRefunds(opts?: {
+  status?: RefundStatus[];
+  reason?: RefundReason[];
+  frontId?: string;
+  // Task #1576 — PSP-metode-filter. `provider` mappes mot
+  // payments.provider (vipps, klarna, stripe, …) og `bnplMethod` mot
+  // metadata.bnplMethod (vipps_senere, klarna_pay_later, …).
+  provider?: string[];
+  bnplMethod?: string[];
+  limit?: number;
+}) {
   const params = new URLSearchParams();
   if (opts?.status?.length) params.set("status", opts.status.join(","));
   if (opts?.reason?.length) params.set("reason", opts.reason.join(","));
   if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.provider?.length) params.set("provider", opts.provider.join(","));
+  if (opts?.bnplMethod?.length) params.set("bnplMethod", opts.bnplMethod.join(","));
   if (opts?.limit) params.set("limit", String(opts.limit));
   const qs = params.toString();
   const url = `/api/admin/refunds${qs ? `?${qs}` : ""}`;
@@ -4129,11 +4193,40 @@ export interface OrderDetailLine {
   /** Task #1092 — enhetspris i øre (brukes for å regne refusjonsbeløp). */
   unitPriceOre?: number;
   sum: string;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  bildeUrl?: string | null;
 }
-export interface OrderDetailTimeStep { tid: string; tekst: string; ferdig: boolean }
+export interface OrderDetailTimeStep {
+  tid: string;
+  tekst: string;
+  ferdig: boolean;
+  /** Task #955 — "internal" = Mottatt/betaling/manuelt fraktanker; "carrier" = polled tracking-events fra PostNord/Bring. */
+  kind?: "internal" | "carrier";
+  /** Task #955 — kilde-label for carrier-events (f.eks. "PostNord"). */
+  kilde?: string;
+}
 export interface OrderDetailPayment { metode: string; ref: string }
 export interface OrderDetailAddress { gate: string; postnr: string; by: string; frakt: string }
 export interface OrderDetailContact { epost: string; tlf: string }
+
+export interface OrderDetailRateAtDate {
+  base: string;
+  quote: string;
+  rate: string;
+  effectiveDate: string;
+  source: string;
+  rateId: string;
+  orderDate: string;
+  isExactDate: boolean;
+  /** Task #1595 — bokført sum i base-valuta (orders.orderValue) og samme sum
+   *  konvertert til quote-valuta via `rate`. Begge er null når ordre-summen
+   *  mangler eller kursen ikke er numerisk. Pre-formaterte strenger
+   *  (Intl.NumberFormat nb-NO, currency style) brukes direkte i UI. */
+  orderAmount: number | null;
+  orderAmountFormatted: string | null;
+  convertedAmount: number | null;
+  convertedAmountFormatted: string | null;
+}
 
 export interface OrderDetail {
   id: string;
@@ -4144,6 +4237,8 @@ export interface OrderDetail {
   betaling: OrderDetailPayment;
   adresse: OrderDetailAddress;
   kontakt: OrderDetailContact;
+  /** Task #1438 — kurs aktiv på ordrens createdAt (orderCurrency → displayCurrency). */
+  kursPaaOrdreDato?: OrderDetailRateAtDate | null;
   source: "db";
 }
 
@@ -5452,6 +5547,8 @@ export interface AdminOrderItemSummary {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  primaryImageUrl?: string | null;
 }
 
 export interface AdminOrderRow {
@@ -5482,6 +5579,8 @@ export interface AdminOrderRow {
   primaryProductName: string | null;
   primaryProductSlug: string | null;
   primarySku: string | null;
+  /** Task #1561 — primær-bilde-URL for ordrens første linje. */
+  primaryImageUrl?: string | null;
   items: AdminOrderItemSummary[];
   /** Task #451 — orders.kind (online/manual/draft/b2b). */
   kind: string;
@@ -5565,7 +5664,10 @@ export function useOrdersList(params: UseOrdersListParams) {
 // og selve `displayCurrency`-filteret slik at chips alltid viser totalen
 // for hver valuta innen øvrige aktive filtre.
 export interface OrdersCurrencyBreakdownResult {
-  rows: { currency: string | null; count: number }[];
+  // Task #1442 — `revenue` er sum av `orders.order_value` per visningsvaluta,
+  // uten konvertering. Brukes til lite omsetnings-panel under chipsene i
+  // admin-ordrelisten.
+  rows: { currency: string | null; count: number; revenue: number }[];
 }
 
 export function useOrdersCurrencyBreakdown(params: UseOrdersListParams) {
@@ -6172,7 +6274,18 @@ export function useGiftCardLiability() {
 // Task #947 — Påminnelses-rapport: per terskel og front, hvor mange
 // påminnelser ble sendt, åpnet og hvor mange førte til faktisk bruk
 // av kortet før utløp.
-export interface GiftCardReminderReportRow {
+// Task #1445 — Felles økonomi-felt som beriker hver rad i påminnelses-
+// rapporten med kostnad, inntekt-vunnet og ROI pr terskel.
+export interface GiftCardReminderEconomicsFields {
+  revenueOre: number;
+  costOre: number;
+  profitOre: number;
+  roi: number | null;
+  costPerConversionOre: number | null;
+  avgRevenuePerConversionOre: number | null;
+  breakEvenConversions: number | null;
+}
+export interface GiftCardReminderReportRow extends GiftCardReminderEconomicsFields {
   thresholdDays: number;
   frontId: string | null;
   sent: number;
@@ -6183,7 +6296,7 @@ export interface GiftCardReminderReportRow {
   openRate: number;
   conversionRate: number;
 }
-export interface GiftCardReminderAggregateRow {
+export interface GiftCardReminderAggregateRow extends GiftCardReminderEconomicsFields {
   thresholdDays: number;
   sent: number;
   delivered: number;
@@ -6195,6 +6308,7 @@ export interface GiftCardReminderAggregateRow {
 }
 export interface GiftCardReminderReport {
   frontFilter: string | null;
+  economics: { costPerEmailOre: number };
   byThreshold: GiftCardReminderAggregateRow[];
   byThresholdAndFront: GiftCardReminderReportRow[];
 }
@@ -6295,5 +6409,76 @@ export function useActAiPulse() {
       return res.json();
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/ai-pulse/today"] }),
+  });
+}
+
+// ---------------------------------------------------------------------
+// Task #946 — Gavekort utløps-påminnelser (eier-styrt tekst + terskler).
+// ---------------------------------------------------------------------
+export interface GiftCardReminderSettingsRow {
+  id: string;
+  frontId: string | null;
+  thresholdsDays: number[];
+  subjectTemplate: string;
+  bodyHtmlTemplate: string;
+  bodyTextTemplate: string;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+export interface GiftCardReminderSettingsResponse {
+  row: GiftCardReminderSettingsRow | null;
+  effective: {
+    frontId: string | null;
+    thresholdsDays: number[];
+    subjectTemplate: string;
+    bodyHtmlTemplate: string;
+    bodyTextTemplate: string;
+    isActive: boolean;
+  };
+  defaults: {
+    thresholdsDays: number[];
+    subjectTemplate: string;
+    bodyHtmlTemplate: string;
+    bodyTextTemplate: string;
+  };
+  variables: string[];
+}
+
+export function useGiftCardReminderSettings() {
+  return useQuery<GiftCardReminderSettingsResponse>({
+    queryKey: ["/api/admin/gift-cards/reminder-settings"],
+    queryFn: () => fetchJson("/api/admin/gift-cards/reminder-settings"),
+  });
+}
+
+export function useSaveGiftCardReminderSettings() {
+  const qc = useQueryClient();
+  return useMutation<GiftCardReminderSettingsRow, Error, {
+    thresholdsDays: number[];
+    subjectTemplate: string;
+    bodyHtmlTemplate: string;
+    bodyTextTemplate: string;
+    isActive?: boolean;
+  }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("PUT", "/api/admin/gift-cards/reminder-settings", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/reminder-settings"] });
+    },
+  });
+}
+
+export function useResetGiftCardReminderSettings() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, void>({
+    mutationFn: async () => {
+      await apiRequest("DELETE", "/api/admin/gift-cards/reminder-settings");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/reminder-settings"] });
+    },
   });
 }

@@ -458,6 +458,51 @@ export type InsertGiftCardReminderEvent = z.infer<typeof insertGiftCardReminderE
 export type GiftCardReminderEvent = typeof giftCardReminderEvents.$inferSelect;
 
 // ---------------------------------------------------------------------
+// 5c. Gift card reminder settings — Task #946.
+// Eier-styrt påminnelses-tekst og terskler per front. NULL frontId = global
+// default. Templates støtter variabler {kortKode}, {saldo}, {utløpsdato},
+// {dagerIgjen}. Hvis ingen rad finnes for en front (heller ikke global
+// default), brukes DEFAULT_GIFT_CARD_REMINDER_* konstantene under.
+// ---------------------------------------------------------------------
+export const DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS: number[] = [30, 7];
+export const DEFAULT_GIFT_CARD_REMINDER_SUBJECT =
+  "Påminnelse: Gavekortet ditt utløper om {dagerIgjen} dager";
+export const DEFAULT_GIFT_CARD_REMINDER_HTML = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#222;">
+  <h1 style="margin:0 0 16px;font-size:24px;">Gavekortet ditt utløper om {dagerIgjen} dager</h1>
+  <p>Vi vil minne deg om at gavekortet ditt snart utløper. Bruk gjenværende saldo før {utløpsdato}.</p>
+  <div style="background:#f7f7f9;border:1px solid #e5e5ea;border-radius:8px;padding:20px;margin:20px 0;text-align:center;">
+    <div style="font-size:13px;color:#666;letter-spacing:1px;text-transform:uppercase;">Gjenværende saldo</div>
+    <div style="font-size:22px;font-weight:bold;margin-top:8px;">kr {saldo}</div>
+    <div style="font-size:13px;color:#666;letter-spacing:1px;text-transform:uppercase;margin-top:16px;">Kode</div>
+    <div style="font-size:20px;font-family:'Courier New',monospace;font-weight:bold;letter-spacing:3px;margin-top:8px;">{kortKode}</div>
+  </div>
+  <p>Bruk koden i kassen for å trekke fra beløpet på din neste bestilling.</p>
+  <p style="color:#666;font-size:14px;">Gyldig til: <strong>{utløpsdato}</strong></p>
+</div>`;
+export const DEFAULT_GIFT_CARD_REMINDER_TEXT =
+  `Gavekortet ditt utløper om {dagerIgjen} dager.\n\nGjenværende saldo: kr {saldo}\nKode: {kortKode}\nGyldig til: {utløpsdato}\n\nBruk koden i kassen for å trekke fra beløpet på din neste bestilling.`;
+
+export const giftCardReminderSettings = pgTable("gift_card_reminder_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  thresholdsDays: integer("thresholds_days").array().notNull().default(sql`'{30,7}'::integer[]`),
+  subjectTemplate: text("subject_template").notNull().default(DEFAULT_GIFT_CARD_REMINDER_SUBJECT),
+  bodyHtmlTemplate: text("body_html_template").notNull().default(DEFAULT_GIFT_CARD_REMINDER_HTML),
+  bodyTextTemplate: text("body_text_template").notNull().default(DEFAULT_GIFT_CARD_REMINDER_TEXT),
+  isActive: boolean("is_active").notNull().default(true),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("gift_card_reminder_settings_front_uq").on(table.frontId),
+]);
+
+export const insertGiftCardReminderSettingsSchema = createInsertSchema(giftCardReminderSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertGiftCardReminderSettings = z.infer<typeof insertGiftCardReminderSettingsSchema>;
+export type GiftCardReminderSettings = typeof giftCardReminderSettings.$inferSelect;
+
+// ---------------------------------------------------------------------
 // 6. RabattSkaper — discount_definitions.
 // ---------------------------------------------------------------------
 export const discountDefinitions = pgTable("discount_definitions", {
@@ -1473,6 +1518,10 @@ export const adminUserPrefs = pgTable("admin_user_prefs", {
   // Form: { order: string[], hidden: string[] } — kjente section-keys defineres
   // i klienten (NETTBUTIKK_SECTION_KEYS).
   nettbutikkLayout: jsonb("nettbutikk_layout"),
+  // Task #1653 — per-bruker hjemskjerm-preferanser som skal følge brukeren
+  // på tvers av nettlesere/enheter (f.eks. «bekreft før fjerning via
+  // søppelkasse-dra»). Form: { confirmTrashRemoval?: boolean }.
+  homePrefs: jsonb("home_prefs"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

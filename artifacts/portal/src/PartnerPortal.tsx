@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { queryClient } from "./lib/queryClient";
+import { portalFetch, queryClient } from "./lib/queryClient";
 import { useTheme, type PortalTheme } from "./lib/theme";
 import {
   LogIn, LogOut, LayoutDashboard, Megaphone, PlusCircle,
@@ -208,14 +208,13 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
 
   const loginMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/partner/login", {
+      // Task #558 / #953 — `portalFetch` setter `credentials: "include"`
+      // og tenant-headeren konsekvent, slik at cookien faktisk følger
+      // med på cross-subdomene-deploys.
+      const res = await portalFetch("/api/partner/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
-        // Task #558 — Partner-portalen kan kjøre på egen subdomene; vi
-        // må eksplisitt sende cookien (cross-site fetch dropper den
-        // ellers, selv med Domain=).
-        credentials: "include",
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data?.wrongTenant) {
@@ -399,7 +398,7 @@ function PortalLayout({
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
-      await fetch("/api/partner/logout", { method: "POST", credentials: "include" });
+      await portalFetch("/api/partner/logout", { method: "POST" });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["partner-session"] });
@@ -481,7 +480,7 @@ export default function PartnerPortal() {
   const { data: session, isLoading } = useQuery<PartnerSession>({
     queryKey: ["partner-session"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/me", { credentials: "include" });
+      const res = await portalFetch("/api/partner/me");
       return res.json();
     },
     staleTime: 5 * 60 * 1000,
@@ -523,13 +522,11 @@ export default function PartnerPortal() {
         currentFrontName={theme.frontName}
         onLogout={async () => {
           try {
-            // `credentials: "include"` så cookien faktisk sendes — uten
-            // det vil cross-subdomain-deploys (typisk for portalen) ikke
-            // få servert sesjons-cookien og logout blir en no-op.
-            await fetch("/api/partner/logout", {
-              method: "POST",
-              credentials: "include",
-            });
+            // `portalFetch` setter `credentials: "include"` slik at
+            // cookien faktisk sendes — uten det vil cross-subdomain-
+            // deploys (typisk for portalen) ikke få servert sesjons-
+            // cookien og logout blir en no-op.
+            await portalFetch("/api/partner/logout", { method: "POST" });
           } finally {
             queryClient.invalidateQueries({ queryKey: ["partner-session"] });
           }

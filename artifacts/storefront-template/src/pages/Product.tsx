@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
 import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
@@ -197,6 +204,13 @@ export default function Product() {
     caps.features.express_checkout !== false &&
     caps.features.invoice_only !== true;
 
+  // Task #971 — Abonnement-vs-engangs-veksler. Default er "engangskjøp"
+  // slik at en ukjent capabilities-respons (f.eks. mens den henter)
+  // aldri ender opp med å sende en uønsket recurring-linje til kurven.
+  // Velgeren skjules helt når fronten har slått av "subscriptions",
+  // samme caps-mønster som `expressEnabled`/AI-recs lenger ned.
+  const subscriptionsEnabled = caps?.features.subscriptions !== false;
+
   return (
     <DesignSlotsProvider surface="page:product">
     <article>
@@ -261,6 +275,17 @@ export default function Product() {
             productId={product.id}
           />
         )}
+
+        {/* Task #971 — Veksler mellom engangskjøp og abonnement, og
+            "Legg i kurv"-CTA. Når fronten har slått av "subscriptions"
+            via capabilities, skjules abonnements-valget helt og kunden
+            ser kun engangs-CTA. Linjen får `isSubscription: true` slik
+            at kassen kan vise FeatureOffBanner / sende recurring-flagg
+            videre til ordre-pipelinen (Task #572-flyten). */}
+        <PurchaseTypeAndAddToCart
+          product={product}
+          subscriptionsEnabled={subscriptionsEnabled}
+        />
       </DesignSlot>
 
       {tryOnOpen && (
@@ -378,38 +403,31 @@ function ProductGallery({
 
   return (
     <div data-testid={`product-gallery-${product.slug}`}>
-      <button
-        ref={mainBtnRef}
-        type="button"
-        onClick={openLightbox}
-        data-testid={`button-open-lightbox-${product.slug}`}
-        aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
-        style={{
-          display: "block",
-          padding: 0,
-          margin: 0,
-          border: 0,
-          background: "transparent",
-          width: "100%",
-          maxWidth: 640,
-          cursor: "zoom-in",
-          borderRadius: 8,
-          overflow: "hidden",
-        }}
-      >
-        <img
-          src={active.url}
-          alt={active.alt ?? product.name}
-          data-testid={`img-product-${product.slug}`}
+      {(active.kind ?? "image") === "image" ? (
+        <button
+          ref={mainBtnRef}
+          type="button"
+          onClick={openLightbox}
+          data-testid={`button-open-lightbox-${product.slug}`}
+          aria-label={`Åpne større visning av ${active.alt ?? product.name}`}
           style={{
             display: "block",
+            padding: 0,
+            margin: 0,
+            border: 0,
+            background: "transparent",
             width: "100%",
-            height: "auto",
+            maxWidth: 640,
+            cursor: "zoom-in",
             borderRadius: 8,
-            objectFit: "cover",
+            overflow: "hidden",
           }}
-        />
-      </button>
+        >
+          <GalleryStage item={active} productSlug={product.slug} productName={product.name} />
+        </button>
+      ) : (
+        <GalleryStage item={active} productSlug={product.slug} productName={product.name} />
+      )}
       {fallbackImage.length > 1 && (
         <div
           data-testid={`thumbs-product-${product.slug}`}
@@ -422,18 +440,22 @@ function ProductGallery({
         >
           {fallbackImage.map((img, idx) => {
             const isActive = idx === safeIdx;
+            const kind = img.kind ?? "image";
+            const thumbSrc = img.posterUrl ?? (kind === "image" ? img.url : "");
             return (
               <button
                 key={`${img.url}-${idx}`}
                 type="button"
                 onClick={() => onSelectIdx(idx)}
                 data-testid={`button-thumb-${product.slug}-${idx}`}
-                aria-label={`Vis bilde ${idx + 1} av ${fallbackImage.length}`}
+                data-kind={kind}
+                aria-label={`Vis ${kind === "video" ? "video" : kind === "spin360" ? "360°-visning" : "bilde"} ${idx + 1} av ${fallbackImage.length}`}
                 aria-pressed={isActive}
                 style={{
+                  position: "relative",
                   padding: 0,
                   border: isActive ? "2px solid #0f172a" : "2px solid transparent",
-                  background: "transparent",
+                  background: thumbSrc ? "transparent" : "#0f172a",
                   borderRadius: 6,
                   cursor: "pointer",
                   width: 64,
@@ -442,16 +464,56 @@ function ProductGallery({
                   outline: "none",
                 }}
               >
-                <img
-                  src={img.url}
-                  alt={img.alt ?? `${product.name} – bilde ${idx + 1}`}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                  }}
-                />
+                {thumbSrc ? (
+                  <img
+                    src={thumbSrc}
+                    alt={img.alt ?? `${product.name} – ${kind} ${idx + 1}`}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                    }}
+                  />
+                ) : null}
+                {kind === "video" && (
+                  <span
+                    aria-hidden="true"
+                    data-testid={`badge-video-${product.slug}-${idx}`}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "grid",
+                      placeItems: "center",
+                      background: "rgba(0,0,0,0.35)",
+                      color: "white",
+                      fontSize: 22,
+                      lineHeight: 1,
+                    }}
+                  >
+                    ▶
+                  </span>
+                )}
+                {kind === "spin360" && (
+                  <span
+                    aria-hidden="true"
+                    data-testid={`badge-spin360-${product.slug}-${idx}`}
+                    style={{
+                      position: "absolute",
+                      right: 4,
+                      bottom: 4,
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      background: "rgba(15,23,42,0.85)",
+                      color: "white",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    360°
+                  </span>
+                )}
               </button>
             );
           })}
@@ -769,6 +831,405 @@ function ProductLightbox({
         </div>
       )}
     </div>
+  );
+}
+
+// Task #971 — Velger mellom engangskjøp og abonnement og legger linjen
+// i kurv. `subscriptionsEnabled=false` skjuler abonnementsvalget helt,
+// og default-valget er alltid "engangskjøp" slik at kunder som ikke tar
+// stilling ikke ender opp med en recurring-linje.
+function PurchaseTypeAndAddToCart({
+  product,
+  subscriptionsEnabled,
+}: {
+  product: ProductT;
+  subscriptionsEnabled: boolean;
+}) {
+  const [purchaseType, setPurchaseType] = useState<"one_time" | "subscription">(
+    "one_time",
+  );
+  const [, setLocation] = useLocation();
+  const { track } = useTracking();
+  const isSubscription = subscriptionsEnabled && purchaseType === "subscription";
+
+  function onAdd() {
+    addProductToCart({
+      productId: product.id,
+      name: product.name,
+      unitPriceMinor: product.priceMinor,
+      isSubscription,
+    });
+    void track({
+      eventName: "add_to_cart",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      valueMinor: product.priceMinor,
+      currency: product.currency,
+      payload: {
+        productId: product.id,
+        productSlug: product.slug,
+        qty: 1,
+        source: "product_page",
+        purchaseType: isSubscription ? "subscription" : "one_time",
+      },
+    });
+    setLocation("/kasse");
+  }
+
+  return (
+    <div
+      data-testid="purchase-type-block"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        padding: "12px 0",
+      }}
+    >
+      {subscriptionsEnabled && (
+        <div
+          role="radiogroup"
+          aria-label="Velg kjøpstype"
+          data-testid="radiogroup-purchase-type"
+          style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+        >
+          <PurchaseTypeOption
+            value="one_time"
+            label="Engangskjøp"
+            checked={purchaseType === "one_time"}
+            onSelect={() => setPurchaseType("one_time")}
+          />
+          <PurchaseTypeOption
+            value="subscription"
+            label="Abonnement"
+            checked={purchaseType === "subscription"}
+            onSelect={() => setPurchaseType("subscription")}
+          />
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={onAdd}
+        data-testid="button-add-to-cart"
+        data-purchase-type={isSubscription ? "subscription" : "one_time"}
+        style={{
+          background: "#0f172a",
+          color: "white",
+          border: 0,
+          padding: "12px 22px",
+          borderRadius: 6,
+          fontWeight: 600,
+          cursor: "pointer",
+          alignSelf: "flex-start",
+        }}
+      >
+        {isSubscription ? "Abonner og legg i kurv" : "Legg i kurv"}
+      </button>
+    </div>
+  );
+}
+
+// Task #930 — viser hovedmediet (bilde, video eller 360°-spinn).
+// Video spilles inline med browser-kontroller; 360° rendres som en
+// sprite-strip som drag-roteres horisontalt (peker- og touch-events).
+function GalleryStage({
+  item,
+  productSlug,
+  productName,
+}: {
+  item: {
+    url: string;
+    alt: string | null;
+    kind?: "image" | "video" | "spin360";
+    posterUrl?: string | null;
+    frameCount?: number | null;
+  };
+  productSlug: string;
+  productName: string;
+}) {
+  const kind = item.kind ?? "image";
+  const stageStyle: React.CSSProperties = {
+    display: "block",
+    width: "100%",
+    maxWidth: 640,
+    height: "auto",
+    borderRadius: 8,
+    objectFit: "cover",
+  };
+  if (kind === "video") {
+    return (
+      <video
+        key={item.url}
+        src={item.url}
+        poster={item.posterUrl ?? undefined}
+        controls
+        playsInline
+        preload="metadata"
+        data-testid={`video-product-${productSlug}`}
+        aria-label={item.alt ?? `${productName} – video`}
+        style={stageStyle}
+      />
+    );
+  }
+  if (kind === "spin360") {
+    return (
+      <Spin360
+        key={item.url}
+        src={item.url}
+        poster={item.posterUrl ?? null}
+        alt={item.alt ?? `${productName} – 360°`}
+        productSlug={productSlug}
+        frameCount={item.frameCount ?? null}
+      />
+    );
+  }
+  return (
+    <img
+      src={item.url}
+      alt={item.alt ?? productName}
+      data-testid={`img-product-${productSlug}`}
+      style={stageStyle}
+    />
+  );
+}
+
+// Task #1432 — 360°-spinn rendres som en frame-basert sprite-strip:
+// kontrakten kan bære `frameCount`, ellers utleder vi det fra
+// `naturalWidth/naturalHeight` (kvadratiske frames antas). Strip-en
+// skaleres slik at én frame fyller containeren, og translateX hopper
+// til nærmeste frame i pikslerom — det fjerner kant-hopp og gir
+// jevn snap. Når komponenten kommer i view spilles det av en kort
+// auto-spin (én runde) inntil brukeren tar over.
+
+// Task #1652 — eksportert som ren funksjon slik at modulo-logikken kan
+// dekkes av enhetstester (negative og store positive verdier mappes
+// inn i [0, frameCount)).
+export function wrapFrame(n: number, frameCount: number): number {
+  if (!Number.isFinite(frameCount) || frameCount <= 1) return 0;
+  const c = Math.floor(frameCount);
+  return ((Math.round(n) % c) + c) % c;
+}
+
+export function Spin360({
+  src,
+  poster,
+  alt,
+  productSlug,
+  frameCount,
+}: {
+  src: string;
+  poster: string | null;
+  alt: string;
+  productSlug: string;
+  frameCount?: number | null;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [frameIndex, setFrameIndex] = useState<number>(0);
+  const [userInteracted, setUserInteracted] = useState<boolean>(false);
+  const [inView, setInView] = useState<boolean>(false);
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startFrame: number;
+    pointerId: number | null;
+  }>({ active: false, startX: 0, startFrame: 0, pointerId: null });
+
+  // Antall frames: bruk kontraktens verdi når satt, ellers utled fra
+  // sprite-dimensjonene (kvadratiske frames antas — vanligste tilfelle
+  // for 24/36-frame produkt-spinn).
+  const effectiveFrameCount = (() => {
+    if (frameCount && frameCount > 0) return frameCount;
+    if (natural && natural.h > 0) {
+      return Math.max(1, Math.round(natural.w / natural.h));
+    }
+    return 1;
+  })();
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const update = () => {
+      if (containerRef.current) setContainerWidth(containerRef.current.clientWidth);
+    };
+    update();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    if (ro && containerRef.current) ro.observe(containerRef.current);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      if (ro) ro.disconnect();
+    };
+  }, []);
+
+  // IntersectionObserver for auto-spin når komponenten kommer i view.
+  useEffect(() => {
+    if (!containerRef.current || typeof IntersectionObserver === "undefined") return;
+    const el = containerRef.current;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) setInView(entry.isIntersecting);
+      },
+      { threshold: 0.4 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // Auto-spin: én runde med ~80 ms pr. frame så lenge komponenten er i
+  // view og brukeren ikke har tatt over interaksjonen.
+  useEffect(() => {
+    if (userInteracted || !inView || effectiveFrameCount <= 1) return;
+    let framesLeft = effectiveFrameCount;
+    const id = window.setInterval(() => {
+      setFrameIndex((prev) => (prev + 1) % effectiveFrameCount);
+      framesLeft -= 1;
+      if (framesLeft <= 0) window.clearInterval(id);
+    }, 80);
+    return () => window.clearInterval(id);
+  }, [inView, userInteracted, effectiveFrameCount]);
+
+  const wrap = useCallback(
+    (n: number) => wrapFrame(n, effectiveFrameCount),
+    [effectiveFrameCount],
+  );
+
+  // Pikselbredde pr. frame i pekerrom: én container-bredde = full rotasjon.
+  const pixelsPerFrame =
+    containerWidth > 0 && effectiveFrameCount > 1 ? containerWidth / effectiveFrameCount : 0;
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!containerRef.current) return;
+    setUserInteracted(true);
+    dragRef.current = {
+      active: true,
+      startX: event.clientX,
+      startFrame: frameIndex,
+      pointerId: event.pointerId,
+    };
+    containerRef.current.setPointerCapture(event.pointerId);
+  };
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active || pixelsPerFrame <= 0) return;
+    const dx = event.clientX - dragRef.current.startX;
+    const delta = dx / pixelsPerFrame;
+    setFrameIndex(wrap(dragRef.current.startFrame + delta));
+  };
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    if (containerRef.current && dragRef.current.pointerId != null) {
+      try {
+        containerRef.current.releasePointerCapture(dragRef.current.pointerId);
+      } catch {
+        /* allerede sluppet */
+      }
+    }
+    dragRef.current.active = false;
+  };
+
+  // Strip-en skaleres slik at én frame fyller containeren.
+  // Total bredde = containerWidth * effectiveFrameCount; translateX hopper
+  // til nærmeste frame uten kant-hopp (modulo frame-count).
+  const stripWidth = containerWidth * effectiveFrameCount;
+  const translateX = -wrap(frameIndex) * containerWidth;
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid={`spin360-product-${productSlug}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      style={{
+        position: "relative",
+        width: "100%",
+        maxWidth: 640,
+        aspectRatio: "1 / 1",
+        overflow: "hidden",
+        borderRadius: 8,
+        background: poster ? `center/cover no-repeat url(${JSON.stringify(poster)})` : "#f1f5f9",
+        cursor: "grab",
+        touchAction: "none",
+        userSelect: "none",
+      }}
+      role="img"
+      aria-label={alt}
+      data-frame-count={effectiveFrameCount}
+      data-frame-index={wrap(frameIndex)}
+    >
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        onLoad={(e) =>
+          setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
+        }
+        style={{
+          display: "block",
+          height: "100%",
+          width: stripWidth > 0 ? `${stripWidth}px` : "auto",
+          maxWidth: "none",
+          transform: `translate3d(${translateX}px, 0, 0)`,
+          transition: dragRef.current.active ? "none" : "transform 90ms linear",
+          pointerEvents: "none",
+        }}
+      />
+      <span
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          left: 8,
+          bottom: 8,
+          padding: "2px 8px",
+          borderRadius: 999,
+          background: "rgba(15,23,42,0.85)",
+          color: "white",
+          fontSize: 11,
+          fontWeight: 700,
+          letterSpacing: "0.04em",
+        }}
+      >
+        Dra for å rotere · 360°
+      </span>
+    </div>
+  );
+}
+
+function PurchaseTypeOption({
+  value,
+  label,
+  checked,
+  onSelect,
+}: {
+  value: "one_time" | "subscription";
+  label: string;
+  checked: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <label
+      data-testid={`option-purchase-${value}`}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: "10px 14px",
+        border: checked ? "2px solid #0f172a" : "1px solid #cbd5e1",
+        borderRadius: 6,
+        cursor: "pointer",
+        background: checked ? "#f1f5f9" : "white",
+      }}
+    >
+      <input
+        type="radio"
+        name="purchase-type"
+        value={value}
+        checked={checked}
+        onChange={onSelect}
+        data-testid={`radio-purchase-${value}`}
+      />
+      <span>{label}</span>
+    </label>
   );
 }
 

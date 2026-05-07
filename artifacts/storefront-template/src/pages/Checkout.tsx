@@ -766,10 +766,23 @@ export default function Checkout() {
 
       <DesignSlot id="checkout-submit" label="Send-knapp" hint="Hovedknapp som starter draft og fullføring.">
         <p style={{ marginTop: "1rem" }}>
-          <button type="button" onClick={startDraft} disabled={busy} data-testid="button-checkout-start">
+          <button
+            type="button"
+            onClick={startDraft}
+            disabled={busy || subscriptionsBlocked}
+            data-testid="button-checkout-start"
+          >
             Start checkout-draft
           </button>
         </p>
+        {subscriptionsBlocked && (
+          <p
+            data-testid="text-subscriptions-blocked-cta"
+            style={{ marginTop: "0.5rem", fontSize: "0.9em", color: "#475569" }}
+          >
+            Fjern abonnement-linjen fra kurven (eller bytt til engangs-kjøp) for å fortsette.
+          </p>
+        )}
         {error && <p style={{ color: "crimson" }} data-testid="text-checkout-error">{error}</p>}
         {draft && <pre data-testid="text-checkout-draft">{JSON.stringify(draft, null, 2)}</pre>}
       </DesignSlot>

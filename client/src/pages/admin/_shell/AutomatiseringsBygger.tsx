@@ -4053,6 +4053,13 @@ function FlowRunsPanel({
             failures?: number;
             trigger?: string;
             manual?: boolean;
+            // Task #981 — entiteter som ble hoppet over av idempotens-
+            // guarden (allerede prosessert i tidligere kjøring).
+            skippedEntities?: Array<{
+              entityId: string; entityKind?: "order" | "cart" | string; entityLabel?: string | null;
+            }>;
+            highSkippedAlertSent?: boolean;
+            skippedThreshold?: number;
           };
           const executed = det.executed ?? [];
           const visited = Array.isArray(det.visited) ? det.visited : [];
@@ -4204,6 +4211,77 @@ function FlowRunsPanel({
                   </div>
                 )}
               </div>
+
+              {(() => {
+                // Task #981 — Skipped-panel: viser entiteter som idempotens-
+                // guarden hoppet over (var i 60-min-vinduet, men allerede
+                // prosessert i tidligere tick). Med deep-link til ordre-
+                // dialog / Kunde-Hub, som matcher executed-gruppene.
+                const skipped = Array.isArray(det.skippedEntities) ? det.skippedEntities : [];
+                if (skipped.length === 0) return null;
+                const alertSent = det.highSkippedAlertSent === true;
+                const threshold = det.skippedThreshold;
+                return (
+                  <div
+                    className={`bg-white border rounded-lg ${alertSent ? "border-amber-300" : "border-slate-200"}`}
+                    data-testid="panel-flow-run-skipped"
+                  >
+                    <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
+                      <div className="text-[12px] font-semibold text-slate-700">
+                        Hoppet over (idempotens){" "}
+                        <span className="text-slate-500 font-normal">— allerede prosessert</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums" data-testid="text-flow-run-skipped-count">
+                        {skipped.length}
+                      </div>
+                    </div>
+                    {alertSent && (
+                      <div
+                        className="px-4 py-2 text-[11px] bg-amber-50 border-b border-amber-200 text-amber-800"
+                        data-testid="text-flow-run-skipped-alert"
+                      >
+                        Unormalt høyt antall hoppet over{typeof threshold === "number" ? ` (terskel ${threshold})` : ""}. Varsel sendt til admin.
+                      </div>
+                    )}
+                    <ul className="divide-y divide-slate-100">
+                      {skipped.map((sk, i) => {
+                        const kindLabel =
+                          sk.entityKind === "order" ? "Ordre" : sk.entityKind === "cart" ? "Kurv" : "Entitet";
+                        const display = sk.entityLabel || sk.entityId.slice(0, 8);
+                        const deepLink =
+                          sk.entityKind === "order"
+                            ? `/admin/salg/ordre?ordre=${encodeURIComponent(sk.entityId)}`
+                            : sk.entityKind === "cart"
+                              ? `/admin/salg/kunder${sk.entityLabel ? `?search=${encodeURIComponent(sk.entityLabel)}` : ""}`
+                              : null;
+                        return (
+                          <li
+                            key={`${sk.entityId}-${i}`}
+                            className="px-4 py-2 flex items-center gap-2 text-[11px]"
+                            data-testid={`row-flow-run-skipped-${i}`}
+                          >
+                            <span className="text-[10px] uppercase tracking-wider text-slate-500 w-12 shrink-0">{kindLabel}</span>
+                            <span
+                              className="font-mono text-slate-800 truncate flex-1"
+                              title={sk.entityId}
+                              data-testid={`text-flow-run-skipped-label-${i}`}
+                            >{display}</span>
+                            {deepLink && (
+                              <a
+                                href={deepLink}
+                                className="text-[11px] rounded px-2 py-0.5 border border-slate-200 text-slate-600 hover:bg-slate-50"
+                                data-testid={`link-flow-run-skipped-${i}`}
+                              >
+                                {sk.entityKind === "order" ? "Åpne ordre" : "Åpne i Kunde-Hub"}
+                              </a>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })()}
 
               {visited.length > 0 && (
                 <div className="bg-white border border-slate-200 rounded-lg">

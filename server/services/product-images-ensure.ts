@@ -25,6 +25,11 @@ export async function ensureProductImagesTable(): Promise<void> {
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS product_images_product_idx ON product_images (product_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS product_images_primary_idx ON product_images (product_id, is_primary)`);
+      // Task #930 — utvid med `media_kind` og `poster_url` for video/360°.
+      // ALTER ... ADD COLUMN IF NOT EXISTS er idempotent på Postgres 9.6+
+      // og lar gamle deployments oppgraderes uten manuell migrering.
+      await db.execute(sql`ALTER TABLE product_images ADD COLUMN IF NOT EXISTS media_kind TEXT NOT NULL DEFAULT 'image'`);
+      await db.execute(sql`ALTER TABLE product_images ADD COLUMN IF NOT EXISTS poster_url TEXT`);
       logger.info(TAG, "product_images ensured");
     } catch (err) {
       logger.error(TAG, "ensureProductImagesTable failed", { err: err instanceof Error ? err.message : String(err) });

@@ -16,14 +16,21 @@
 import { and, eq, gt, gte, isNotNull, lt, sql } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
-import { giftCards, customers, giftCardReminderEvents, type GiftCard } from "@shared/schema";
+import {
+  giftCards,
+  customers,
+  giftCardReminderEvents,
+  giftCardReminderSettings,
+  DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS,
+  type GiftCard,
+  type GiftCardReminderSettings,
+} from "@shared/schema";
 import { ensureGiftCardBalanceTables } from "../services/gift-card-balance-ensure";
 import { sendGiftCardExpiryReminderEmail } from "../services/gift-card-email";
 import { maskCode } from "../services/gift-card-balance-service";
 
 const TAG = "GiftCardExpiryReminders";
 const BATCH = 200;
-const THRESHOLDS: Array<7 | 30> = [30, 7];
 
 export interface ExpiryReminderResult {
   scanned: number;
@@ -35,17 +42,20 @@ export interface ExpiryReminderResult {
 // Sender-funksjon — injiserbar slik at tester kan stubbe ut Resend-kallet
 // uten å gjøre seg avhengige av en levende konnektor. Default-implementasjonen
 // (brukt av scheduleren i prod) delegerer til `sendGiftCardExpiryReminderEmail`.
+// Task #946: thresholdDays er nå generisk number (eier kan konfigurere f.eks.
+// 1, 14, 60 i tillegg til standard 30/7).
 export type ExpiryReminderSender = (args: {
   card: GiftCard;
   recipientEmail: string;
-  thresholdDays: 7 | 30;
+  thresholdDays: number;
+  settings?: GiftCardReminderSettings | null;
 }) => Promise<{ messageId: string | null }>;
 
 export interface ProcessOptions {
   sender?: ExpiryReminderSender;
 }
 
-function markerKey(threshold: 7 | 30): string {
+function markerKey(threshold: number): string {
   return `${threshold}d`;
 }
 
@@ -75,7 +85,7 @@ async function resolveRecipientEmail(card: GiftCard): Promise<string | null> {
 
 // Sjekker om kortet allerede har en markør for denne terskelen i
 // `metadata.expiryReminders`. Tåler at metadata er null/tomt/feil-formet.
-function hasMarker(card: GiftCard, threshold: 7 | 30): boolean {
+function hasMarker(card: GiftCard, threshold: number): boolean {
   const meta = (card.metadata as Record<string, unknown> | null) ?? {};
   const reminders = meta?.expiryReminders;
   if (!reminders || typeof reminders !== "object") return false;
@@ -85,7 +95,7 @@ function hasMarker(card: GiftCard, threshold: 7 | 30): boolean {
 // Skriver markøren atomisk via JSONB-merge slik at vi aldri overskriver
 // andre nøkler i `metadata`. Kjøres KUN etter vellykket sending — slik
 // at en feilet leveranse blir prøvd på nytt ved neste daglige pass.
-async function writeMarker(cardId: string, threshold: 7 | 30, now: Date): Promise<void> {
+async function writeMarker(cardId: string, threshold: number, now: Date): Promise<void> {
   const key = markerKey(threshold);
   const iso = now.toISOString();
   await db.execute(sql`
@@ -103,9 +113,11 @@ async function writeMarker(cardId: string, threshold: 7 | 30, now: Date): Promis
 }
 
 async function processThreshold(
-  threshold: 7 | 30,
+  threshold: number,
   now: Date,
   sender: ExpiryReminderSender,
+  settingsByFront: Map<string | null, GiftCardReminderSettings>,
+  globalThresholds: number[],
 ): Promise<{ scanned: number; sent: number; skipped: number; failed: number }> {
   // Vinduet er [now + threshold, now + threshold + 1 døgn). Et 24-timers
   // sveip-vindu sammen med daglig skedulering sikrer at hvert kort får
@@ -145,6 +157,20 @@ async function processThreshold(
   let failed = 0;
 
   for (const card of candidates) {
+    // Per-front-overstyringer: hvis denne fronten har en egen settings-rad,
+    // og terskelen ikke er listet der, hopp over uten å skrive markør (slik
+    // at endringer i settings tar effekt umiddelbart). Hvis fronten ikke har
+    // noen rad, faller vi tilbake til den globale konfigurasjonen.
+    const cardFrontId = card.issuedFrontId ?? null;
+    const cardSettings = settingsByFront.get(cardFrontId) ?? settingsByFront.get(null) ?? null;
+    const effectiveThresholds = cardSettings?.thresholdsDays?.length
+      ? cardSettings.thresholdsDays
+      : globalThresholds;
+    if (!effectiveThresholds.includes(threshold)) {
+      skipped++;
+      continue;
+    }
+
     if (hasMarker(card, threshold)) {
       skipped++;
       continue;
@@ -167,6 +193,7 @@ async function processThreshold(
         card,
         recipientEmail: email,
         thresholdDays: threshold,
+        settings: cardSettings,
       });
       // Task #947 — logg event-rad slik at Resend webhook (delivered/opened)
       // kan kobles til kortet via messageId, og admin-rapporten kan måle
@@ -233,9 +260,43 @@ export async function processGiftCardExpiryReminders(
   }
 
   const sender: ExpiryReminderSender = options.sender ?? sendGiftCardExpiryReminderEmail;
+
+  // Task #946 — last alle (aktive) settings-rader i ett kall, slik at vi
+  // kan slå opp per-front uten N+1. Globale defaulter (frontId IS NULL)
+  // ligger på `null`-nøkkelen i map-en og brukes for fronter uten
+  // egen rad. Unionen av alle terskler avgjør hvilke vinduer vi skanner.
+  let settingsRows: GiftCardReminderSettings[] = [];
+  try {
+    settingsRows = await db
+      .select()
+      .from(giftCardReminderSettings)
+      .where(eq(giftCardReminderSettings.isActive, true));
+  } catch (err) {
+    logger.warn(TAG, "kunne ikke laste reminder-settings, bruker built-in defaults", {
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
+  const settingsByFront = new Map<string | null, GiftCardReminderSettings>();
+  for (const row of settingsRows) settingsByFront.set(row.frontId ?? null, row);
+
+  const globalRow = settingsByFront.get(null);
+  const globalThresholds = globalRow?.thresholdsDays?.length
+    ? globalRow.thresholdsDays
+    : [...DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS];
+
+  const thresholdSet = new Set<number>(globalThresholds);
+  for (const row of settingsRows) {
+    for (const t of row.thresholdsDays ?? []) thresholdSet.add(t);
+  }
+  // Filter ut ugyldige verdier (negative/null/0) for å unngå menings-løse
+  // sveip-vinduer i fortiden eller akkurat-nå.
+  const allThresholds = Array.from(thresholdSet)
+    .filter((t) => Number.isInteger(t) && t > 0)
+    .sort((a, b) => b - a);
+
   const totals: ExpiryReminderResult = { scanned: 0, sent: 0, skipped: 0, failed: 0 };
-  for (const threshold of THRESHOLDS) {
-    const r = await processThreshold(threshold, now, sender);
+  for (const threshold of allThresholds) {
+    const r = await processThreshold(threshold, now, sender, settingsByFront, globalThresholds);
     totals.scanned += r.scanned;
     totals.sent += r.sent;
     totals.skipped += r.skipped;

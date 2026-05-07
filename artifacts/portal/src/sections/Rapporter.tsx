@@ -4,6 +4,7 @@ import {
   Filter, Users, Eye, ShoppingCart, DollarSign, MousePointerClick,
   TrendingUp, Target, BarChart3, Layers, ArrowRight
 } from "lucide-react";
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 import { AutopilotReport } from "../components/AutopilotReport";
 
@@ -41,7 +42,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: overview } = useQuery<OverviewData>({
     queryKey: ["partner-overview", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/overview?days=${period}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/overview?days=${period}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -50,7 +51,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: trends } = useQuery<DailyTrend[]>({
     queryKey: ["partner-trends", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/daily-trends?days=${period}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/daily-trends?days=${period}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -59,7 +60,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: funnel } = useQuery<FunnelData>({
     queryKey: ["partner-funnel", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/funnel?days=${period}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/funnel?days=${period}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -68,7 +69,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: variantsData } = useQuery<{ variants: VariantData[]; campaigns: CampaignRef[]; adSets: AdSetRef[] }>({
     queryKey: ["partner-all-variants"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/all-variants", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/all-variants");
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -307,7 +308,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                       <span className="text-xs text-[var(--portal-text)]">{step.label}</span>
                       <span className="text-xs font-bold text-[var(--portal-text)]">{fmt(step.value)}</span>
                     </div>
-                    <div className="h-5 bg-stone-800 rounded overflow-hidden">
+                    <div className="h-5 bg-[var(--portal-card-deep)] rounded overflow-hidden">
                       <div className={`h-full ${step.color} rounded`} style={{ width: `${w}%` }} />
                     </div>
                     {i < arr.length - 1 && <div className="flex justify-center py-0.5"><ArrowRight size={10} className="text-[var(--portal-text-muted)] rotate-90" /></div>}

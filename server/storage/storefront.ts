@@ -93,9 +93,19 @@ interface RawJoinRow {
   monthlyPrice: number | null;
 }
 
+// Task #930 — galleriet eksponerer media-typen og en valgfri poster-URL
+// (brukt for video-thumbnail / spin360-default-frame). `kind`-default er
+// "image" så eldre rader uten `media_kind` oppfører seg som før.
+export type ProductMediaKind = "image" | "video" | "spin360";
+
 interface ProductImageMeta {
   url: string;
   alt: string | null;
+  kind: ProductMediaKind;
+  posterUrl: string | null;
+  // Task #1651 — eksplisitt antall frames for spin360-sprite. `null`
+  // betyr "utled fra bildet" (klientens fall-back).
+  frameCount: number | null;
 }
 
 // Henter alle produkt-bilder gruppert per produkt-id, sortert med
@@ -120,6 +130,9 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
         alt: productImages.alt,
         isPrimary: productImages.isPrimary,
         sortOrder: productImages.sortOrder,
+        mediaKind: productImages.mediaKind,
+        posterUrl: productImages.posterUrl,
+        mediaFrameCount: productImages.mediaFrameCount,
         createdAt: productImages.createdAt,
       })
       .from(productImages)
@@ -132,7 +145,22 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
       );
     for (const row of rows) {
       const list = result.get(row.productId);
-      const meta: ProductImageMeta = { url: row.url, alt: row.alt };
+      // Task #930 — propager media-type og poster-URL til galleriet.
+      const kind: ProductMediaKind =
+        row.mediaKind === "video" || row.mediaKind === "spin360" ? row.mediaKind : "image";
+      // Task #1651 — eksponer frameCount når den finnes (kun spin360
+      // bruker dette i fronten; image/video ignorerer feltet).
+      const frameCount =
+        kind === "spin360" && typeof row.mediaFrameCount === "number" && row.mediaFrameCount > 0
+          ? row.mediaFrameCount
+          : null;
+      const meta: ProductImageMeta = {
+        url: row.url,
+        alt: row.alt,
+        kind,
+        posterUrl: row.posterUrl ?? null,
+        frameCount,
+      };
       if (list) {
         list.push(meta);
       } else {
@@ -373,6 +401,16 @@ function mapRow(
   }
 
   const primary = gallery[0] ?? null;
+  // Task #930 — `imageUrl` peker på et statisk bilde for legacy-klienter
+  // som ikke kjenner `gallery[].kind`. Hvis primær-mediumet er video
+  // eller 360°-rigg, foretrekker vi `posterUrl` slik at fall-back-vyer
+  // viser et meningsfullt thumbnail i stedet for å peke på en video-fil.
+  const primaryImageUrl =
+    primary == null
+      ? null
+      : primary.kind === "image"
+        ? primary.url
+        : (primary.posterUrl ?? null);
   return {
     id: row.id,
     slug: row.slug,
@@ -382,7 +420,7 @@ function mapRow(
     priceMinor,
     comparePriceMinor,
     inStock,
-    imageUrl: primary?.url ?? null,
+    imageUrl: primaryImageUrl,
     imageAlt: primary?.alt ?? null,
     gallery,
     rating,
@@ -492,10 +530,26 @@ export interface ProductImageRecord {
   alt: string | null;
   isPrimary: boolean;
   sortOrder: number;
+  // Task #930 — `kind` styrer rendering-modus i fronten (image/video/360°).
+  kind: ProductMediaKind;
+  posterUrl: string | null;
+  // Task #1651 — admin-overstyrt antall frames for spin360. `null`
+  // betyr "utled fra bildet" (klientens fall-back).
+  frameCount: number | null;
   createdAt: string;
 }
 
 function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRecord {
+  // Task #930 — eksponer media-type og poster-URL til admin-CRUD-svaret.
+  const kind: ProductMediaKind =
+    row.mediaKind === "video" || row.mediaKind === "spin360" ? row.mediaKind : "image";
+  // Task #1651 — eksponer admin-overstyrt frame-count (kun spin360
+  // bruker dette; for image/video returneres `null` for å unngå
+  // forvirring i admin-svaret).
+  const frameCount =
+    kind === "spin360" && typeof row.mediaFrameCount === "number" && row.mediaFrameCount > 0
+      ? row.mediaFrameCount
+      : null;
   return {
     id: row.id,
     productId: row.productId,
@@ -503,6 +557,9 @@ function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRec
     alt: row.alt,
     isPrimary: row.isPrimary,
     sortOrder: row.sortOrder,
+    kind,
+    posterUrl: row.posterUrl ?? null,
+    frameCount,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -528,8 +585,23 @@ export async function addProductImage(input: {
   alt?: string | null;
   isPrimary?: boolean;
   sortOrder?: number;
+  // Task #930 — media-type og valgfri poster-URL.
+  kind?: ProductMediaKind;
+  posterUrl?: string | null;
+  // Task #1651 — admin kan overstyre antall frames for spin360-sprite.
+  // `null`/`undefined`/0 betyr "utled fra bildet" (klientens fall-back).
+  frameCount?: number | null;
 }): Promise<ProductImageRecord> {
   const wantsPrimary = !!input.isPrimary;
+  const kind: ProductMediaKind =
+    input.kind === "video" || input.kind === "spin360" ? input.kind : "image";
+  // Task #1651 — frameCount lagres kun for spin360. Vi avviser ikke 0
+  // eller negative tall i storage-laget, men normaliserer dem til NULL
+  // (= klient-default). Routen Zod-validerer før vi når hit.
+  const frameCount =
+    kind === "spin360" && typeof input.frameCount === "number" && input.frameCount > 0
+      ? Math.trunc(input.frameCount)
+      : null;
   const record = await db.transaction(async (tx) => {
     // Eksplisitt primær-flagg degraderer alle eksisterende bilder først.
     if (wantsPrimary) {
@@ -545,6 +617,9 @@ export async function addProductImage(input: {
         alt: input.alt ?? null,
         isPrimary: wantsPrimary,
         sortOrder: input.sortOrder ?? 0,
+        mediaKind: kind,
+        posterUrl: input.posterUrl ?? null,
+        mediaFrameCount: frameCount,
       })
       .returning();
     // Hvis ingen primær finnes etter innsetting (typisk: første bildet,
@@ -644,6 +719,57 @@ export async function reorderProductImages(
   // primær når ingen er flagget; storefront-listen må re-fetche.
   if (result.ok) invalidateStorefrontProductsCache();
   return result;
+}
+
+// Task #1448 — admin kan redigere alt-tekst på produktbilder for SEO og
+// tilgjengelighet. Eneste felt vi tillater å endre via PATCH er `alt`;
+// primær-flagg, sortOrder og url har egne dedikerte endepunkter.
+// Task #960 — bruker også av AI-forslags-flyten: admin trykker
+// "Foreslå", får et utkast tilbake, og lagrer via dette endepunktet.
+export async function updateProductImage(
+  productId: string,
+  imageId: string,
+  // Task #1651 — `frameCount` lagt til. `null`/0 nullstiller (klient
+  // utleder fra bildet); positivt heltall lagres som overstyring. Vi
+  // ignorerer feltet for ikke-spin360-rader (settes alltid til NULL der).
+  patch: { alt?: string | null; frameCount?: number | null },
+): Promise<ProductImageRecord | null> {
+  const updates: { alt?: string | null; mediaFrameCount?: number | null } = {};
+  if (Object.prototype.hasOwnProperty.call(patch, "alt")) {
+    updates.alt = patch.alt ?? null;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, "frameCount")) {
+    // Slå opp eksisterende rad så vi vet om denne raden er spin360.
+    // Vi vil ikke skrive en frame-count på et statisk bilde.
+    const [existing] = await db
+      .select({ mediaKind: productImages.mediaKind })
+      .from(productImages)
+      .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+      .limit(1);
+    if (existing && existing.mediaKind === "spin360") {
+      const raw = patch.frameCount;
+      updates.mediaFrameCount =
+        typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : null;
+    }
+  }
+  if (Object.keys(updates).length === 0) {
+    const [row] = await db
+      .select()
+      .from(productImages)
+      .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+      .limit(1);
+    return row ? mapImageRecord(row) : null;
+  }
+  const [row] = await db
+    .update(productImages)
+    .set(updates)
+    .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+    .returning();
+  if (!row) return null;
+  // Task #1061 — alt-tekst er en del av storefront-listens bilde-meta og
+  // brukes som `alt` på produkt-tiles; cachen må re-fetche.
+  invalidateStorefrontProductsCache();
+  return mapImageRecord(row);
 }
 
 export async function deleteProductImage(productId: string, imageId: string): Promise<boolean> {

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real, foreignKey } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real, foreignKey, primaryKey, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { fronts } from "./fronts";
@@ -1041,6 +1041,21 @@ export const campaignPages = pgTable("campaign_pages", {
   conversionChecks: jsonb("conversion_checks").$type<{ hasHero: boolean; hasUsp: boolean; hasSocialProof: boolean; hasCta: boolean; isMobileOptimized: boolean }>(),
   views: integer("views").default(0),
   conversions: integer("conversions").default(0),
+  // Task #1544 — Splitt totalt antall konverteringer i direkte (utmContent
+  // eller `/lp/<slug>` på selve checkouten) vs indirekte (kunden gikk via
+  // produkt-siden, men `touchpoints` viser at hen så landings-siden i
+  // attribusjons-vinduet). Summen av direkte + indirekte = `conversions`,
+  // slik at marketing kan se hvor mye av CVR-løftet som faktisk kommer
+  // fra "lekkasje-stien" og ikke bare ren landings-side-trafikk.
+  directConversions: integer("direct_conversions").default(0),
+  indirectConversions: integer("indirect_conversions").default(0),
+  // Task #1520 — Per-segment trafikk-/konverteringstellere. Skrives av
+  // `/api/lp/:slug` (views) basert på segmentet som faktisk ble servert,
+  // slik at admin kan se hvor mye trafikk hvert kunde-segment får og
+  // vurdere om varianten er verdt å vedlikeholde. Strukturen er
+  // `{ anonymous?: number; returning?: number; subscriber?: number }`.
+  viewsBySegment: jsonb("views_by_segment").$type<{ anonymous?: number; returning?: number; subscriber?: number }>().default(sql`'{}'::jsonb`),
+  conversionsBySegment: jsonb("conversions_by_segment").$type<{ anonymous?: number; returning?: number; subscriber?: number }>().default(sql`'{}'::jsonb`),
   generationInput: jsonb("generation_input"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -1061,6 +1076,40 @@ export const insertCampaignPageSchema = createInsertSchema(campaignPages).omit({
 });
 export type InsertCampaignPage = z.infer<typeof insertCampaignPageSchema>;
 export type CampaignPage = typeof campaignPages.$inferSelect;
+
+// Task #1535 — Daglig tidsserie for views pr landings-side pr segment.
+// `campaign_pages.viewsBySegment` er en akkumulert teller; den viser
+// totalen, men ikke om en variant nettopp har stoppet å levere eller
+// trafikken bare er jevn. Vi skriver én rad pr (page_id, segment, day)
+// fra `/api/lp/:slug` slik at LandingsBygger kan tegne en sparkline pr
+// segment for siste 30 dager. `day` er kalenderdato i UTC (samme som
+// resten av rapport-jobbene); små skjevheter mellom UTC og Europe/Oslo
+// er akseptable for visning av trend.
+//
+// Task #1539 — Retention: rader for ARKIVERTE landingssider skal IKKE
+// pruned. "Arkiv-trend"-visningen i LandingsBygger trenger eldre rader
+// for å vise hva som faktisk skjedde før/etter en variant ble pauset.
+// Eventuell fremtidig prune-jobb må derfor JOIN-e mot
+// `campaign_pages.status` og hoppe over rader der status = 'archived'.
+//
+// Task #1540 — `conversions` legges til samme rad slik at vi også får en
+// daglig tidsserie for konverteringer pr (page, segment). Bumpes fra
+// `recordCampaignPageConversion` på samme måte som `views` bumpes fra
+// `/api/lp/:slug`. Det gir CVR-trend pr segment, ikke bare totaltrafikk,
+// så vi oppdager varianter som slutter å konvertere selv om trafikken
+// holder seg.
+export const campaignPageSegmentViewsDaily = pgTable("campaign_page_segment_views_daily", {
+  pageId: varchar("page_id").notNull(),
+  segment: text("segment").notNull(),
+  day: date("day").notNull(),
+  views: integer("views").notNull().default(0),
+  conversions: integer("conversions").notNull().default(0),
+}, (table) => [
+  primaryKey({ columns: [table.pageId, table.segment, table.day] }),
+  index("campaign_page_segment_views_daily_page_idx").on(table.pageId),
+  index("campaign_page_segment_views_daily_day_idx").on(table.day),
+]);
+export type CampaignPageSegmentViewDaily = typeof campaignPageSegmentViewsDaily.$inferSelect;
 
 export const analysisRuns = pgTable("analysis_runs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -1344,6 +1393,48 @@ export const insertMarketingPublishLogSchema = createInsertSchema(marketingPubli
 });
 export type InsertMarketingPublishLog = z.infer<typeof insertMarketingPublishLogSchema>;
 export type MarketingPublishLog = typeof marketingPublishLog.$inferSelect;
+
+// Task #1536 — Telemetri for auto-pause-prompten i CrossFrontSyncIndicator.
+// Hver gang prompten vises, aksepteres, avvises eller utløses automatisk
+// logger klienten en rad her. Aggregeres ukentlig i et lite admin-dashbord
+// (Innsikt → Cross-front auto-pause) slik at vi kan justere
+// `system_settings.cross_front_auto_pause_tuning` med faktiske tall i
+// stedet for magefølelse.
+//
+// `eventType`-verdier holdes i synk med EVENT_TYPES i
+// `server/routes/cross-front-publishing.ts`:
+//   - "auto_pause_prompt_shown"      (burst-prompt vist til editor)
+//   - "auto_pause_prompt_accepted"   (editor klikket «Pause auto-sync»)
+//   - "auto_pause_prompt_dismissed"  (editor klikket «Ikke nå»)
+//   - "auto_pause_auto_triggered"    (preferanse «alltid pause» trigget pause)
+//
+// `burstCount` = antall lagringer som ble talt i vinduet på trigger-
+// tidspunktet (kun satt for shown/auto_triggered). `burstSpanMs` =
+// tidsspenn fra første til siste lagring i bursten (samme tilfeller).
+// `entityType` er "article" eller "ad_campaign", `entityId` er kilde-
+// raden. `frontId` kopieres fra kilden så vi kan filtrere per front.
+export const crossFrontAutoPauseEvents = pgTable("cross_front_auto_pause_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  eventType: text("event_type").notNull(),
+  entityType: text("entity_type").notNull(),
+  entityId: varchar("entity_id").notNull(),
+  frontId: varchar("front_id"),
+  userId: varchar("user_id"),
+  burstCount: integer("burst_count"),
+  burstSpanMs: integer("burst_span_ms"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("cf_auto_pause_events_created_idx").on(table.createdAt),
+  index("cf_auto_pause_events_type_idx").on(table.eventType),
+  index("cf_auto_pause_events_front_idx").on(table.frontId),
+]);
+
+export const insertCrossFrontAutoPauseEventSchema = createInsertSchema(crossFrontAutoPauseEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCrossFrontAutoPauseEvent = z.infer<typeof insertCrossFrontAutoPauseEventSchema>;
+export type CrossFrontAutoPauseEvent = typeof crossFrontAutoPauseEvents.$inferSelect;
 
 // Cross-channel-send: én melding fanned ut på e-post + SMS + push
 // basert på prefererte kanal pr. mottaker.

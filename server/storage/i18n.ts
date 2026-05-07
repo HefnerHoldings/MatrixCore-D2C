@@ -98,6 +98,26 @@ export async function getNewestRateFetchedAt(): Promise<Date | null> {
   return row?.fetchedAt ?? null;
 }
 
+// Task #1438 — Slå opp kursen som var aktiv på en gitt dato for et
+// (base, quote)-par. Returnerer raden med eksakt match på effective_date,
+// eller — hvis ingen — den nyeste tidligere raden. `null` hvis paret aldri
+// har hatt en registrert kurs. `date` er på YYYY-MM-DD-format.
+export async function getRateAtDate(
+  base: string,
+  quote: string,
+  date: string,
+): Promise<CurrencyRate | null> {
+  const [row] = await db.select().from(currencyRates)
+    .where(and(
+      eq(currencyRates.baseCurrency, base),
+      eq(currencyRates.quoteCurrency, quote),
+      lte(currencyRates.effectiveDate, date),
+    ))
+    .orderBy(desc(currencyRates.effectiveDate), desc(currencyRates.fetchedAt))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function listLatestRates(base?: string): Promise<CurrencyRate[]> {
   // Henter siste rad per (base, quote). Bruker DISTINCT ON for ytelse.
   const where = base ? sql`WHERE base_currency = ${base}` : sql``;
@@ -135,6 +155,113 @@ export async function listRatesHistory(filter: RatesHistoryFilter = {}): Promise
     .where(where)
     .orderBy(desc(currencyRates.effectiveDate), desc(currencyRates.fetchedAt))
     .limit(limit);
+}
+
+// Task #1439 — Beriker hver historikk-rad med antall + (woo)ordrenummer for
+// ordrene som faktisk brukte denne kursen, slik at regnskapsteamet kan se
+// nøyaktig hvilke ordre som ble berørt da kursen endret seg. En kurs er
+// "aktiv" fra `effective_date` (inklusiv) fram til neste rad for samme
+// (base, quote) — beregnet via LEAD() over (base, quote, effective_date asc).
+// Match mot ordrer skjer på `display_currency = quote_currency` og
+// `created_at::date` i intervallet.
+export interface RateHistoryWithOrdersRow extends CurrencyRate {
+  validUntil: string | null;
+  orderCount: number;
+  orderNumbers: string[];
+}
+
+export async function listRatesHistoryWithOrders(
+  filter: RatesHistoryFilter = {},
+): Promise<RateHistoryWithOrdersRow[]> {
+  const conditions: SQL[] = [];
+  if (filter.base) conditions.push(eq(currencyRates.baseCurrency, filter.base));
+  if (filter.quote) conditions.push(eq(currencyRates.quoteCurrency, filter.quote));
+  if (filter.from) conditions.push(gte(currencyRates.effectiveDate, filter.from));
+  if (filter.to) conditions.push(lte(currencyRates.effectiveDate, filter.to));
+  const limit = Math.min(Math.max(filter.limit ?? 1000, 1), 10000);
+  const where = conditions.length ? and(...conditions) : sql`true`;
+
+  // Vi vil at LEAD() skal se hele tidsserien for paret, ikke bare det
+  // filtrerte vinduet — ellers ville siste rad i vinduet feilaktig se ut
+  // som "fortsatt aktiv". Derfor: finn pairs i filteret, hent hele
+  // historikken for de pairs, beregn valid_until, deretter filtrér til
+  // det opprinnelige vinduet og join mot orders.
+  const result = await db.execute<{
+    id: string;
+    base_currency: string;
+    quote_currency: string;
+    rate: string;
+    source: string;
+    fetched_at: Date | string;
+    effective_date: string;
+    created_at: Date | string;
+    valid_until: string | null;
+    order_count: number;
+    order_numbers: string[] | null;
+  }>(sql`
+    WITH filtered AS (
+      SELECT id FROM currency_rates WHERE ${where}
+    ),
+    pairs AS (
+      SELECT DISTINCT cr.base_currency, cr.quote_currency
+      FROM currency_rates cr
+      JOIN filtered f ON f.id = cr.id
+    ),
+    full_series AS (
+      SELECT cr.*,
+        LEAD(cr.effective_date) OVER (
+          PARTITION BY cr.base_currency, cr.quote_currency
+          ORDER BY cr.effective_date ASC, cr.fetched_at ASC
+        ) AS valid_until
+      FROM currency_rates cr
+      JOIN pairs p
+        ON p.base_currency = cr.base_currency
+       AND p.quote_currency = cr.quote_currency
+    )
+    SELECT fs.id, fs.base_currency, fs.quote_currency, fs.rate, fs.source,
+           fs.fetched_at, fs.effective_date, fs.created_at, fs.valid_until,
+           COALESCE(o.cnt, 0)::int AS order_count,
+           o.numbers AS order_numbers
+    FROM full_series fs
+    JOIN filtered f ON f.id = fs.id
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) AS cnt,
+             ARRAY_AGG(COALESCE(NULLIF(ord.woo_order_id, ''), ord.id)
+                       ORDER BY ord.created_at ASC) AS numbers
+      FROM orders ord
+      WHERE UPPER(ord.display_currency) = UPPER(fs.quote_currency)
+        AND ord.created_at::date >= fs.effective_date::date
+        AND (fs.valid_until IS NULL OR ord.created_at::date < fs.valid_until::date)
+    ) o ON true
+    ORDER BY fs.effective_date DESC, fs.fetched_at DESC
+    LIMIT ${limit}
+  `);
+  const rows = (result.rows ?? result) as unknown as Array<{
+    id: string;
+    base_currency: string;
+    quote_currency: string;
+    rate: string;
+    source: string;
+    fetched_at: Date | string;
+    effective_date: string;
+    created_at: Date | string;
+    valid_until: string | null;
+    order_count: number;
+    order_numbers: string[] | null;
+  }>;
+  return rows.map(r => ({
+    id: r.id,
+    baseCurrency: r.base_currency,
+    quoteCurrency: r.quote_currency,
+    rate: r.rate,
+    source: r.source,
+    fetchedAt: r.fetched_at instanceof Date ? r.fetched_at : new Date(r.fetched_at),
+    effectiveDate: r.effective_date,
+    createdAt: r.created_at instanceof Date ? r.created_at : new Date(r.created_at),
+    validUntil: r.valid_until,
+    orderCount: Number(r.order_count) || 0,
+    orderNumbers: r.order_numbers ?? [],
+  }));
 }
 
 export async function upsertRate(input: InsertCurrencyRate): Promise<CurrencyRate> {

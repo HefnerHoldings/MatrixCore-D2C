@@ -43,6 +43,12 @@ import {
   insertReportDefinitionSchema,
   giftCardDesigns,
   insertGiftCardDesignSchema,
+  giftCardReminderSettings,
+  insertGiftCardReminderSettingsSchema,
+  DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS,
+  DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+  DEFAULT_GIFT_CARD_REMINDER_HTML,
+  DEFAULT_GIFT_CARD_REMINDER_TEXT,
   discountDefinitions,
   insertDiscountDefinitionSchema,
   sourceHealthChecks,
@@ -53,6 +59,10 @@ import {
   automationFlows,
   automationRuns,
   insertAutomationFlowSchema,
+  systemSettings,
+  SYSTEM_SETTING_KEYS,
+  giftCardReminderEconomicsSchema,
+  DEFAULT_GIFT_CARD_REMINDER_ECONOMICS,
 } from "@shared/schema";
 
 // Cache for /api/snippets/active — 5 minutter pr. host (Task #394).
@@ -925,6 +935,114 @@ export function registerAdminModulesRoutes(app: Express): void {
   });
 
   // =================================================================
+  // 5b'. GIFT CARD REMINDER SETTINGS — Task #946
+  // Eier-styrt påminnelses-tekst og terskler. Én rad per (front_id NULL =
+  // global default). GET returnerer effektiv konfig (fronten sin egen rad
+  // hvis den finnes, ellers global default, ellers built-in defaults).
+  // =================================================================
+  const reminderSettingsBodySchema = z.object({
+    thresholdsDays: z.array(z.number().int().min(1).max(3650)).max(20),
+    subjectTemplate: z.string().min(1).max(500),
+    bodyHtmlTemplate: z.string().min(1).max(20000),
+    bodyTextTemplate: z.string().min(1).max(20000),
+    isActive: z.boolean().optional(),
+  });
+
+  app.get("/api/admin/gift-cards/reminder-settings", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const cond = frontId
+        ? or(eq(giftCardReminderSettings.frontId, frontId), isNull(giftCardReminderSettings.frontId))
+        : isNull(giftCardReminderSettings.frontId);
+      const rows = await db.select().from(giftCardReminderSettings).where(cond);
+      // Foretrekk eksakt-match over global default
+      rows.sort((a, b) => {
+        if (a.frontId === frontId && b.frontId !== frontId) return -1;
+        if (b.frontId === frontId && a.frontId !== frontId) return 1;
+        return 0;
+      });
+      const row = rows[0] ?? null;
+      const effective = {
+        frontId: row?.frontId ?? frontId ?? null,
+        thresholdsDays: row?.thresholdsDays?.length
+          ? row.thresholdsDays
+          : [...DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS],
+        subjectTemplate: row?.subjectTemplate ?? DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+        bodyHtmlTemplate: row?.bodyHtmlTemplate ?? DEFAULT_GIFT_CARD_REMINDER_HTML,
+        bodyTextTemplate: row?.bodyTextTemplate ?? DEFAULT_GIFT_CARD_REMINDER_TEXT,
+        isActive: row?.isActive ?? true,
+      };
+      res.json({
+        row,
+        effective,
+        defaults: {
+          thresholdsDays: [...DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS],
+          subjectTemplate: DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+          bodyHtmlTemplate: DEFAULT_GIFT_CARD_REMINDER_HTML,
+          bodyTextTemplate: DEFAULT_GIFT_CARD_REMINDER_TEXT,
+        },
+        // Variabler tilgjengelige for templates (vises i UI som hjelpe-tekst).
+        variables: ["kortKode", "saldo", "utløpsdato", "dagerIgjen", "mottakerNavn"],
+      });
+    } catch (err) { fail(res, "GET gift-cards/reminder-settings", err); }
+  });
+
+  // PUT upserter raden for nåværende front (eller global hvis super-admin
+  // uten front-binding). Vi unngår å bruke insertGiftCardReminderSettingsSchema
+  // direkte i body-validation siden vi setter frontId server-side.
+  app.put("/api/admin/gift-cards/reminder-settings", requireAdmin, async (req, res) => {
+    try {
+      const parsed = reminderSettingsBodySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const frontId = getFrontId(req);
+      const values = {
+        frontId,
+        thresholdsDays: parsed.data.thresholdsDays,
+        subjectTemplate: parsed.data.subjectTemplate,
+        bodyHtmlTemplate: parsed.data.bodyHtmlTemplate,
+        bodyTextTemplate: parsed.data.bodyTextTemplate,
+        isActive: parsed.data.isActive ?? true,
+      };
+      // Sjekk om vi allerede har en rad — manuelt upsert siden frontId
+      // kan være NULL og vi ikke vil stole utelukkende på unique-indexet.
+      const cond = frontId
+        ? eq(giftCardReminderSettings.frontId, frontId)
+        : isNull(giftCardReminderSettings.frontId);
+      const existing = await db.select().from(giftCardReminderSettings).where(cond).limit(1);
+      let row;
+      if (existing[0]) {
+        [row] = await db
+          .update(giftCardReminderSettings)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(giftCardReminderSettings.id, existing[0].id))
+          .returning();
+      } else {
+        [row] = await db.insert(giftCardReminderSettings).values(values).returning();
+      }
+      // Valider med insert-schema for å fange feil tidlig (logge-vennlig).
+      const validated = insertGiftCardReminderSettingsSchema.partial().safeParse(values);
+      if (!validated.success) {
+        logger.warn("AdminModules", "reminder-settings persistert med rar payload", {
+          err: validated.error.flatten(),
+        });
+      }
+      res.json(row);
+    } catch (err) { fail(res, "PUT gift-cards/reminder-settings", err); }
+  });
+
+  // DELETE fjerner front-overstyringen og lar global default ta over igjen.
+  app.delete("/api/admin/gift-cards/reminder-settings", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const cond = frontId
+        ? eq(giftCardReminderSettings.frontId, frontId)
+        : isNull(giftCardReminderSettings.frontId);
+      await db.delete(giftCardReminderSettings).where(cond);
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE gift-cards/reminder-settings", err); }
+  });
+
+  // =================================================================
   // 5b. GIFT CARD BALANCES
   // Multi-front: kortene scopes IKKE på frontId; alle admin-brukere kan se
   // hele kortporteføljen siden kort kan brukes på tvers av butikkene.
@@ -1166,6 +1284,18 @@ export function registerAdminModulesRoutes(app: Express): void {
       // å se aggregat på tvers.
       const filterFrontId = requesterFrontId ?? explicitFrontId;
 
+      // Task #1445 — Hent estimert kostnad pr e-post fra system_settings.
+      // Default = Resend Pro-rate (~0.44 øre / e-post). Eier kan overstyre
+      // ved å oppdatere `gift_card_reminder_economics`-nøkkelen.
+      const [econRow] = await db
+        .select()
+        .from(systemSettings)
+        .where(eq(systemSettings.key, SYSTEM_SETTING_KEYS.GIFT_CARD_REMINDER_ECONOMICS))
+        .limit(1);
+      const econParsed = giftCardReminderEconomicsSchema.safeParse(econRow?.value ?? {});
+      const economics = econParsed.success ? econParsed.data : DEFAULT_GIFT_CARD_REMINDER_ECONOMICS;
+      const costPerEmailOre = economics.costPerEmailOre;
+
       const perThresholdRows = await db.execute(sql`
         SELECT
           e.threshold_days AS threshold_days,
@@ -1174,16 +1304,17 @@ export function registerAdminModulesRoutes(app: Express): void {
           COUNT(e.delivered_at)::int AS delivered,
           COUNT(e.opened_at)::int    AS opened,
           COUNT(e.bounced_at)::int   AS bounced,
-          COUNT(*) FILTER (
-            WHERE EXISTS (
-              SELECT 1 FROM gift_card_transactions t
-              WHERE t.gift_card_id = e.gift_card_id
-                AND t.kind = 'redeem'
-                AND t.created_at >= e.sent_at
-                AND (e.expires_at IS NULL OR t.created_at <= e.expires_at)
-            )
-          )::int AS used_before_expiry
+          COUNT(*) FILTER (WHERE COALESCE(redeem_sum.total, 0) > 0)::int AS used_before_expiry,
+          COALESCE(SUM(redeem_sum.total), 0)::bigint AS revenue_ore
         FROM gift_card_reminder_events e
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(SUM(-t.amount_ore), 0)::bigint AS total
+          FROM gift_card_transactions t
+          WHERE t.gift_card_id = e.gift_card_id
+            AND t.kind = 'redeem'
+            AND t.created_at >= e.sent_at
+            AND (e.expires_at IS NULL OR t.created_at <= e.expires_at)
+        ) redeem_sum ON TRUE
         ${filterFrontId ? sql`WHERE e.front_id = ${filterFrontId}` : sql``}
         GROUP BY e.threshold_days, e.front_id
         ORDER BY e.threshold_days DESC, e.front_id NULLS LAST
@@ -1197,8 +1328,31 @@ export function registerAdminModulesRoutes(app: Express): void {
         opened: number;
         bounced: number;
         used_before_expiry: number;
+        revenue_ore: string | number;
       };
-      const rows = (perThresholdRows.rows as unknown as Row[]).map((r) => ({
+      // Beriker hver rad med kostnad / inntekt-vunnet / ROI / kostnad-pr-
+      // konvertering så klienten slipper å gjøre regnestykket selv.
+      const enrich = <T extends { sent: number; usedBeforeExpiry: number; revenueOre: number }>(t: T) => {
+        const costOre = t.sent * costPerEmailOre;
+        const profitOre = t.revenueOre - costOre;
+        const roi = costOre > 0 ? t.revenueOre / costOre - 1 : null;
+        const costPerConversionOre = t.usedBeforeExpiry > 0 ? costOre / t.usedBeforeExpiry : null;
+        const avgRevenuePerConversionOre = t.usedBeforeExpiry > 0 ? t.revenueOre / t.usedBeforeExpiry : null;
+        const breakEvenConversions = avgRevenuePerConversionOre && avgRevenuePerConversionOre > 0
+          ? costOre / avgRevenuePerConversionOre
+          : null;
+        return {
+          ...t,
+          costOre,
+          profitOre,
+          roi,
+          costPerConversionOre,
+          avgRevenuePerConversionOre,
+          breakEvenConversions,
+        };
+      };
+
+      const rows = (perThresholdRows.rows as unknown as Row[]).map((r) => enrich({
         thresholdDays: Number(r.threshold_days),
         frontId: r.front_id ?? null,
         sent: Number(r.sent ?? 0),
@@ -1206,6 +1360,7 @@ export function registerAdminModulesRoutes(app: Express): void {
         opened: Number(r.opened ?? 0),
         bounced: Number(r.bounced ?? 0),
         usedBeforeExpiry: Number(r.used_before_expiry ?? 0),
+        revenueOre: Number(r.revenue_ore ?? 0),
         openRate: Number(r.sent) > 0 ? Number(r.opened) / Number(r.sent) : 0,
         conversionRate: Number(r.sent) > 0 ? Number(r.used_before_expiry) / Number(r.sent) : 0,
       }));
@@ -1214,22 +1369,24 @@ export function registerAdminModulesRoutes(app: Express): void {
       // når super-admin ikke filtrerer.
       const byThresholdMap = new Map<number, {
         thresholdDays: number;
-        sent: number; delivered: number; opened: number; bounced: number; usedBeforeExpiry: number;
+        sent: number; delivered: number; opened: number; bounced: number;
+        usedBeforeExpiry: number; revenueOre: number;
       }>();
       for (const r of rows) {
         const cur = byThresholdMap.get(r.thresholdDays) ?? {
           thresholdDays: r.thresholdDays,
-          sent: 0, delivered: 0, opened: 0, bounced: 0, usedBeforeExpiry: 0,
+          sent: 0, delivered: 0, opened: 0, bounced: 0, usedBeforeExpiry: 0, revenueOre: 0,
         };
         cur.sent += r.sent;
         cur.delivered += r.delivered;
         cur.opened += r.opened;
         cur.bounced += r.bounced;
         cur.usedBeforeExpiry += r.usedBeforeExpiry;
+        cur.revenueOre += r.revenueOre;
         byThresholdMap.set(r.thresholdDays, cur);
       }
       const byThreshold = Array.from(byThresholdMap.values())
-        .map((t) => ({
+        .map((t) => enrich({
           ...t,
           openRate: t.sent > 0 ? t.opened / t.sent : 0,
           conversionRate: t.sent > 0 ? t.usedBeforeExpiry / t.sent : 0,
@@ -1238,6 +1395,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
       res.json({
         frontFilter: filterFrontId,
+        economics: { costPerEmailOre },
         byThreshold,
         byThresholdAndFront: rows,
       });

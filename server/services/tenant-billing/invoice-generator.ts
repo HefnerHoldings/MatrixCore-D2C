@@ -21,6 +21,7 @@ import {
   companyProfiles,
   type TenantInvoice,
   type TenantInvoiceLineItem,
+  type TenantPlanSnapshot,
   type TenantUsageMetric,
   type TenantPlan,
   TENANT_USAGE_METRICS,
@@ -173,6 +174,17 @@ export async function generateMonthlyInvoices(opts?: {
       // Tildel nummer fra felles invoice_sequence
       const seq = await assignNextInvoiceNumber();
 
+      // Snapshot plan-grenser for historisk korrekt kvote-vurdering
+      // (Task #964). Lagres på fakturaen så grafen i admin kan markere
+      // "over kvote" mot den planen som faktisk gjaldt i perioden.
+      const planSnapshot: TenantPlanSnapshot = {
+        planCode: plan.code,
+        planName: plan.name,
+        monthlyPriceOre: plan.monthlyPriceOre,
+        limits: plan.limits,
+        overageRates: plan.overageRates,
+      };
+
       if (existing) {
         const [updated] = await db.update(tenantInvoices).set({
           planCode: plan.code,
@@ -181,6 +193,7 @@ export async function generateMonthlyInvoices(opts?: {
           overageAmountOre,
           totalAmountOre,
           lineItems,
+          planSnapshot,
           status: "issued",
           issuedAt,
           updatedAt: new Date(),
@@ -197,6 +210,7 @@ export async function generateMonthlyInvoices(opts?: {
           totalAmountOre,
           status: "issued",
           lineItems,
+          planSnapshot,
           issuedAt,
         }).returning();
         invoiceRow = created;

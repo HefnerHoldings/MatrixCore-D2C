@@ -1,5 +1,7 @@
 // Task #898 — Admin-panel for produktbilder med dra-og-slipp.
 // Task #948 — Utvidet med upload, sett-primær og slett-knapper.
+// Task #960 — Alt-tekst-editoren har en "Foreslå"-knapp som henter et
+// AI-utkast (GPT-4o vision) admin kan redigere før lagring.
 //
 // Henter eksisterende bilder fra `GET /api/admin/products/:id/images`,
 // lar admin endre rekkefølgen via @dnd-kit/sortable og lagrer den nye
@@ -36,6 +38,39 @@ import { CSS } from "@dnd-kit/utilities";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useUpload } from "@/hooks/use-upload";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+export interface ImageUsage {
+  entityType: "article" | "campaign_page" | "campaign_landing_block";
+  entityId: string;
+  entityName: string;
+  location: string;
+  url?: string | null;
+}
+
+type UsageDialogState = {
+  imageId: string;
+  status: "loading" | "ready";
+  usages: ImageUsage[];
+};
+
+function entityTypeLabel(t: ImageUsage["entityType"]): string {
+  switch (t) {
+    case "article": return "Artikkel";
+    case "campaign_page": return "Kampanjeside";
+    case "campaign_landing_block": return "Landingsblokk";
+    default: return "Annet";
+  }
+}
 
 export interface ProductImageRecord {
   id: string;
@@ -44,6 +79,11 @@ export interface ProductImageRecord {
   alt: string | null;
   isPrimary: boolean;
   sortOrder: number;
+  // Task #930 / #1651 — `kind` styrer rendering-modus i fronten;
+  // `frameCount` er admin-overstyringen for spin360-sprite-frames.
+  // `null` på frameCount = "utled fra bildet" (klientens fall-back).
+  kind?: "image" | "video" | "spin360";
+  frameCount?: number | null;
   createdAt: string;
 }
 
@@ -60,16 +100,67 @@ interface ReorderResponse {
 function SortableTile({
   image,
   disabled,
+  productId,
   onSetPrimary,
   onDelete,
+  onSaveAlt,
+  onSaveFrameCount,
   busy,
 }: {
   image: ProductImageRecord;
   disabled: boolean;
+  productId: string;
   onSetPrimary: (id: string) => void;
   onDelete: (id: string) => void;
+  onSaveAlt: (id: string, alt: string) => Promise<void> | void;
+  // Task #1651 — lagre admin-overstyrt antall frames for spin360.
+  // `null` = "utled fra bildet" (klientens fall-back).
+  onSaveFrameCount: (id: string, frameCount: number | null) => Promise<void> | void;
   busy: boolean;
 }) {
+  const { toast } = useToast();
+  // Task #960 — AI-forslag for alt-tekst. Vi bruker en lokal mutation
+  // her slik at hver tile har sin egen "Foreslå"-knapp uten å lekke
+  // pending-state til søsken-tile-r.
+  const suggestMutation = useMutation<{ alt: string }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(image.id)}/suggest-alt`,
+      );
+      return res.json() as Promise<{ alt: string }>;
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke foreslå alt-tekst",
+        description: err.message || "Prøv igjen om litt eller skriv den selv.",
+        variant: "destructive",
+      });
+    },
+  });
+  // Task #1448 — alt-tekst kan redigeres direkte fra tile-en. Editor-
+  // panelet ligger som overlay slik at det ikke flytter på grid-layout.
+  const [editingAlt, setEditingAlt] = useState(false);
+  const [draftAlt, setDraftAlt] = useState(image.alt ?? "");
+  const [savingAlt, setSavingAlt] = useState(false);
+  useEffect(() => {
+    if (!editingAlt) setDraftAlt(image.alt ?? "");
+  }, [image.alt, editingAlt]);
+  // Task #1651 — antall frames for spin360 kan overstyres direkte fra
+  // tile-en. Tom verdi = "utled fra bildet" (klientens fall-back, der
+  // kvadratiske frames antas). Vi bruker streng-state slik at admin kan
+  // tømme inputen uten å tvinges gjennom 0/NaN-state.
+  const isSpin = image.kind === "spin360";
+  const [editingFrames, setEditingFrames] = useState(false);
+  const [draftFrames, setDraftFrames] = useState<string>(
+    image.frameCount != null ? String(image.frameCount) : "",
+  );
+  const [savingFrames, setSavingFrames] = useState(false);
+  useEffect(() => {
+    if (!editingFrames) {
+      setDraftFrames(image.frameCount != null ? String(image.frameCount) : "");
+    }
+  }, [image.frameCount, editingFrames]);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: image.id,
     disabled: disabled || busy,
@@ -109,6 +200,16 @@ function SortableTile({
           Primær
         </span>
       )}
+      {/* Task #1651 — vis tydelig at dette er en spin360-rigg, og hvor
+          mange frames admin har overstyrt til (eller "auto" om uoppgitt). */}
+      {isSpin && (
+        <span
+          className="absolute top-1 right-1 text-[9px] uppercase tracking-wider bg-slate-900/80 text-white rounded px-1.5 py-0.5 font-semibold pointer-events-none"
+          data-testid={`badge-spin360-${image.id}`}
+        >
+          360° · {image.frameCount != null ? `${image.frameCount}f` : "auto"}
+        </span>
+      )}
       <div className="absolute bottom-1 right-1 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
         {!image.isPrimary && (
           <button
@@ -130,6 +231,37 @@ function SortableTile({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
+            setDraftAlt(image.alt ?? "");
+            setEditingAlt(true);
+          }}
+          disabled={busy}
+          className="text-[10px] bg-white/95 hover:bg-sky-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
+          data-testid={`button-edit-alt-${image.id}`}
+        >
+          Rediger alt
+        </button>
+        {isSpin && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setDraftFrames(image.frameCount != null ? String(image.frameCount) : "");
+              setEditingFrames(true);
+            }}
+            disabled={busy}
+            className="text-[10px] bg-white/95 hover:bg-indigo-50 text-slate-800 border border-slate-200 rounded px-1.5 py-0.5 font-medium shadow-sm disabled:opacity-60"
+            data-testid={`button-edit-frame-count-${image.id}`}
+            title="Antall frames i 360°-sprite"
+          >
+            Frames
+          </button>
+        )}
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
             onDelete(image.id);
           }}
           disabled={busy}
@@ -139,6 +271,150 @@ function SortableTile({
           Slett
         </button>
       </div>
+      {editingAlt && (
+        <div
+          className="absolute inset-0 bg-white/95 p-2 flex flex-col gap-1.5 z-10"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          data-testid={`editor-alt-${image.id}`}
+        >
+          <label className="text-[10px] uppercase tracking-wider text-slate-500">
+            Alt-tekst
+          </label>
+          <textarea
+            value={draftAlt}
+            onChange={(e) => setDraftAlt(e.target.value)}
+            maxLength={500}
+            placeholder="Beskriv bildet for skjermlesere og søkemotorer …"
+            disabled={savingAlt}
+            className="flex-1 text-[11px] border border-slate-300 rounded p-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-60"
+            data-testid={`input-alt-${image.id}`}
+          />
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[9px] text-slate-400" data-testid={`text-alt-counter-${image.id}`}>
+              {draftAlt.length}/500
+            </span>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  const result = await suggestMutation.mutateAsync().catch(() => null);
+                  if (result) setDraftAlt(result.alt);
+                }}
+                disabled={savingAlt || suggestMutation.isPending}
+                className="text-[10px] bg-white hover:bg-violet-50 text-violet-700 border border-violet-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+                data-testid={`button-suggest-alt-${image.id}`}
+                title="Foreslå alt-tekst med AI"
+              >
+                {suggestMutation.isPending ? "Tenker …" : "Foreslå"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAlt(false);
+                  setDraftAlt(image.alt ?? "");
+                }}
+                disabled={savingAlt}
+                className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+                data-testid={`button-cancel-alt-${image.id}`}
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setSavingAlt(true);
+                  try {
+                    await onSaveAlt(image.id, draftAlt);
+                    setEditingAlt(false);
+                  } finally {
+                    setSavingAlt(false);
+                  }
+                }}
+                disabled={savingAlt}
+                className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+                data-testid={`button-save-alt-${image.id}`}
+              >
+                {savingAlt ? "Lagrer …" : "Lagre"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {editingFrames && isSpin && (
+        <div
+          className="absolute inset-0 bg-white/95 p-2 flex flex-col gap-1.5 z-10"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          data-testid={`editor-frame-count-${image.id}`}
+        >
+          <label className="text-[10px] uppercase tracking-wider text-slate-500">
+            Antall frames i 360°-sprite
+          </label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={360}
+            step={1}
+            value={draftFrames}
+            onChange={(e) => setDraftFrames(e.target.value)}
+            placeholder="auto (utled fra bildet)"
+            disabled={savingFrames}
+            className="text-[12px] border border-slate-300 rounded p-1.5 focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-60"
+            data-testid={`input-frame-count-${image.id}`}
+          />
+          <p className="text-[9px] text-slate-500 leading-snug">
+            Tom = utled fra sprite-størrelsen (kvadratiske frames antas).
+            Sett et heltall mellom 1 og 360 for ikke-kvadratiske rigger.
+          </p>
+          <div className="flex items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingFrames(false);
+                setDraftFrames(image.frameCount != null ? String(image.frameCount) : "");
+              }}
+              disabled={savingFrames}
+              className="text-[10px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+              data-testid={`button-cancel-frame-count-${image.id}`}
+            >
+              Avbryt
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const trimmed = draftFrames.trim();
+                let value: number | null = null;
+                if (trimmed.length > 0) {
+                  const n = Number(trimmed);
+                  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 360) {
+                    toast({
+                      title: "Ugyldig antall frames",
+                      description: "Skriv et heltall mellom 1 og 360, eller la feltet stå tomt for å utlede.",
+                      variant: "destructive",
+                    });
+                    return;
+                  }
+                  value = n;
+                }
+                setSavingFrames(true);
+                try {
+                  await onSaveFrameCount(image.id, value);
+                  setEditingFrames(false);
+                } finally {
+                  setSavingFrames(false);
+                }
+              }}
+              disabled={savingFrames}
+              className="text-[10px] bg-slate-900 hover:bg-slate-800 text-white border border-slate-900 rounded px-1.5 py-0.5 font-medium disabled:opacity-60"
+              data-testid={`button-save-frame-count-${image.id}`}
+            >
+              {savingFrames ? "Lagrer …" : "Lagre"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -148,6 +424,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
   const { toast } = useToast();
   const queryKey = useMemo(() => [`/api/admin/products/${productId}/images`], [productId]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [usageDialog, setUsageDialog] = useState<UsageDialogState | null>(null);
 
   const listQuery = useQuery<ListResponse>({
     queryKey,
@@ -222,14 +499,20 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     },
   });
 
-  const deleteMutation = useMutation<void, Error, string, { previous?: ListResponse }>({
-    mutationFn: async (imageId: string) => {
+  const deleteMutation = useMutation<
+    void,
+    Error,
+    { imageId: string; force?: boolean },
+    { previous?: ListResponse }
+  >({
+    mutationFn: async ({ imageId, force }) => {
+      const qs = force ? "?force=true" : "";
       await apiRequest(
         "DELETE",
-        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}${qs}`,
       );
     },
-    onMutate: async (imageId) => {
+    onMutate: async ({ imageId }) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ListResponse>(queryKey);
       const optimistic = (previous?.images ?? localOrder).filter((img) => img.id !== imageId);
@@ -237,7 +520,7 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
       setLocalOrder(optimistic);
       return { previous };
     },
-    onError: (err, _imageId, ctx) => {
+    onError: (err, _vars, ctx) => {
       if (ctx?.previous) {
         queryClient.setQueryData<ListResponse>(queryKey, ctx.previous);
         setLocalOrder(ctx.previous.images);
@@ -250,6 +533,49 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     },
     onSuccess: () => {
       toast({ title: "Bilde slettet" });
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  // Task #1448 — alt-tekst kan oppdateres optimistisk på samme måte som
+  // primær- og slett-mutasjonene over.
+  const updateAltMutation = useMutation<
+    ProductImageRecord,
+    Error,
+    { imageId: string; alt: string | null },
+    { previous?: ListResponse }
+  >({
+    mutationFn: async ({ imageId, alt }) => {
+      const res = await apiRequest(
+        "PATCH",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+        { alt },
+      );
+      return res.json() as Promise<ProductImageRecord>;
+    },
+    onMutate: async ({ imageId, alt }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<ListResponse>(queryKey);
+      const optimistic = (previous?.images ?? localOrder).map((img) =>
+        img.id === imageId ? { ...img, alt } : img,
+      );
+      queryClient.setQueryData<ListResponse>(queryKey, { images: optimistic });
+      setLocalOrder(optimistic);
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData<ListResponse>(queryKey, ctx.previous);
+        setLocalOrder(ctx.previous.images);
+      }
+      toast({
+        title: "Kunne ikke lagre alt-tekst",
+        description: err.message || "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Alt-tekst oppdatert" });
       queryClient.invalidateQueries({ queryKey });
     },
   });
@@ -314,9 +640,88 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
     setPrimaryMutation.mutate(imageId);
   }
 
-  function handleDelete(imageId: string) {
-    if (!window.confirm("Er du sikker på at du vil slette dette bildet?")) return;
-    deleteMutation.mutate(imageId);
+  async function handleDelete(imageId: string) {
+    setUsageDialog({ imageId, status: "loading", usages: [] });
+    try {
+      const res = await apiRequest(
+        "GET",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/usage`,
+      );
+      const data = (await res.json()) as { count: number; usages: ImageUsage[] };
+      setUsageDialog({ imageId, status: "ready", usages: data.usages ?? [] });
+    } catch (err) {
+      setUsageDialog(null);
+      toast({
+        title: "Kunne ikke sjekke bruk",
+        description: err instanceof Error ? err.message : "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    }
+  }
+
+  function confirmDelete() {
+    if (!usageDialog) return;
+    const { imageId, usages } = usageDialog;
+    deleteMutation.mutate({ imageId, force: usages.length > 0 });
+    setUsageDialog(null);
+  }
+
+  async function handleSaveAlt(imageId: string, alt: string) {
+    const trimmed = alt.trim();
+    await updateAltMutation.mutateAsync({
+      imageId,
+      alt: trimmed.length === 0 ? null : trimmed,
+    });
+  }
+
+  // Task #1651 — lagre admin-overstyrt antall frames for spin360.
+  // `null` (tom verdi) tilbakestiller til klient-default ("utled fra
+  // bildet"). Vi gjenbruker PATCH-endepunktet som alt-tekst bruker.
+  const updateFrameCountMutation = useMutation<
+    ProductImageRecord,
+    Error,
+    { imageId: string; frameCount: number | null },
+    { previous?: ListResponse }
+  >({
+    mutationFn: async ({ imageId, frameCount }) => {
+      const res = await apiRequest(
+        "PATCH",
+        `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
+        { frameCount },
+      );
+      return res.json() as Promise<ProductImageRecord>;
+    },
+    onMutate: async ({ imageId, frameCount }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<ListResponse>(queryKey);
+      const optimistic = (previous?.images ?? localOrder).map((img) =>
+        img.id === imageId ? { ...img, frameCount } : img,
+      );
+      queryClient.setQueryData<ListResponse>(queryKey, { images: optimistic });
+      setLocalOrder(optimistic);
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData<ListResponse>(queryKey, ctx.previous);
+        setLocalOrder(ctx.previous.images);
+      }
+      toast({
+        title: "Kunne ikke lagre antall frames",
+        description: err.message || "Ukjent feil — prøv igjen.",
+        variant: "destructive",
+      });
+    },
+    onSuccess: (_data, vars) => {
+      toast({
+        title: vars.frameCount == null ? "Frame-overstyring fjernet" : "Antall frames lagret",
+      });
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  async function handleSaveFrameCount(imageId: string, frameCount: number | null) {
+    await updateFrameCountMutation.mutateAsync({ imageId, frameCount });
   }
 
   const sensors = useSensors(
@@ -337,7 +742,11 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
 
   const isSavingReorder = reorderMutation.isPending;
   const tileBusy =
-    setPrimaryMutation.isPending || deleteMutation.isPending || addImageMutation.isPending;
+    setPrimaryMutation.isPending ||
+    deleteMutation.isPending ||
+    addImageMutation.isPending ||
+    updateAltMutation.isPending ||
+    updateFrameCountMutation.isPending;
   const isAddingImage = isUploading || addImageMutation.isPending;
 
   const uploadButton = (
@@ -407,14 +816,103 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                   image={img}
                   disabled={isSavingReorder}
                   busy={tileBusy}
+                  productId={productId}
                   onSetPrimary={handleSetPrimary}
                   onDelete={handleDelete}
+                  onSaveAlt={handleSaveAlt}
+                  onSaveFrameCount={handleSaveFrameCount}
                 />
               ))}
             </div>
           </SortableContext>
         </DndContext>
       )}
+
+      <AlertDialog
+        open={usageDialog !== null}
+        onOpenChange={(open) => { if (!open) setUsageDialog(null); }}
+      >
+        <AlertDialogContent data-testid="dialog-delete-product-image">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {usageDialog?.status === "loading"
+                ? "Sjekker hvor bildet brukes…"
+                : usageDialog && usageDialog.usages.length > 0
+                  ? `Bildet er i bruk ${usageDialog.usages.length} sted${usageDialog.usages.length === 1 ? "" : "er"}`
+                  : "Slett bilde?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="text-sm text-slate-600">
+                {usageDialog?.status === "loading" ? (
+                  <span data-testid="text-usage-loading">Henter bruksrapport …</span>
+                ) : usageDialog && usageDialog.usages.length === 0 ? (
+                  <span data-testid="text-usage-empty">
+                    Ingen artikler eller sider refererer til dette bildet. Du kan trygt slette det.
+                  </span>
+                ) : usageDialog ? (
+                  <div className="space-y-2">
+                    <div>
+                      Disse artiklene/sidene bruker bildet og vil miste referansen
+                      hvis du sletter det:
+                    </div>
+                    <ul
+                      className="max-h-56 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded"
+                      data-testid="list-image-usage"
+                    >
+                      {usageDialog.usages.map((u) => (
+                        <li
+                          key={`${u.entityType}:${u.entityId}`}
+                          className="px-3 py-2 flex items-center justify-between gap-3"
+                          data-testid={`usage-item-${u.entityType}-${u.entityId}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-slate-800 truncate">
+                              {u.entityName}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {entityTypeLabel(u.entityType)} · {u.location}
+                            </div>
+                          </div>
+                          {u.url && (
+                            <a
+                              href={u.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] text-amber-700 hover:underline shrink-0"
+                              data-testid={`link-usage-${u.entityType}-${u.entityId}`}
+                            >
+                              Åpne →
+                            </a>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete-image">
+              Avbryt
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              disabled={!usageDialog || usageDialog.status === "loading"}
+              className={
+                usageDialog && usageDialog.usages.length > 0
+                  ? "bg-rose-600 hover:bg-rose-700"
+                  : undefined
+              }
+              data-testid="button-confirm-delete-image"
+            >
+              {usageDialog && usageDialog.usages.length > 0
+                ? "Slett likevel"
+                : "Slett bilde"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

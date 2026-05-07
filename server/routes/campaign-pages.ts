@@ -1,8 +1,25 @@
-import type { Express, Request } from "express";
+import type { Express, Request, Response } from "express";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { db } from "../db";
-import { eq, desc, and, inArray } from "drizzle-orm";
-import { campaignPages, insertCampaignPageSchema, subscriptions as subscriptionsTable } from "@shared/schema";
+import { eq, desc, and, inArray, gte, sql, type SQL } from "drizzle-orm";
+import { campaignPages, campaignPageSegmentViewsDaily, insertCampaignPageSchema, subscriptions as subscriptionsTable, users } from "@shared/schema";
+import {
+  getLandingPageSignificance,
+  resolveMinViews,
+  updateLandingPageSignificance,
+  landingPageSignificanceInputSchema,
+  getFrontViewStats,
+} from "../services/landing-page-significance";
+import {
+  getLpDailyRetentionSettings,
+  updateLpDailyRetentionSettings,
+  getLpDailyPruneLastRun,
+  getLpDailyPruneLastSuccessAt,
+  LP_DAILY_PRUNE_STALE_THRESHOLD_MS,
+  processLpDailyPrune,
+  lpDailyRetentionInputSchema,
+} from "../scheduler/lp-daily-prune";
+import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
 import { z } from "zod";
@@ -90,6 +107,26 @@ async function resolveRequestSegment(req: Request): Promise<SegmentKey> {
   return "anonymous";
 }
 
+// Task #1519 — Sett `mc_segment`-cookien fra `/api/lp/:slug` slik at
+// fronten husker hvilken variant en besøkende fikk. Cookien leses av
+// både storefront-fronten (`useSegment`/`useSegmentHero` via
+// document.cookie) og av server-resolvere som denne ruten — derfor
+// httpOnly=false. Attributtene speiler resten av storefront-flyten:
+// Path=/, SameSite=Lax, Secure i prod. 30 dagers TTL gir tilstrekkelig
+// minne på tvers av besøk uten å bli "klistret" for evig.
+const SEGMENT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+function persistSegmentCookie(res: Response, segment: SegmentKey): void {
+  const isProduction = process.env.NODE_ENV === "production";
+  const parts = [
+    `mc_segment=${encodeURIComponent(segment)}`,
+    "Path=/",
+    `Max-Age=${SEGMENT_COOKIE_MAX_AGE_SECONDS}`,
+    "SameSite=Lax",
+  ];
+  if (isProduction) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
 // Anvend segment-variant per `sections[*]`. Variantene lagres som partielle
 // overstyringer (kun ikke-tomme felter), så vi merger over `content` og
 // faller tilbake til base for manglende felter — samme semantikk som
@@ -122,6 +159,290 @@ export function registerCampaignPageRoutes(app: Express) {
     }
   });
 
+  // Task #1546 — Bulk CSV-eksport av CVR pr segment for alle landingssider.
+  // Marketing/analyse trenger å kunne dumpe hele tabellen til Excel/Sheets
+  // for ad-hoc-analyse uten å være begrenset til topp-12 i UI-en. Vi
+  // bygger CSV-en server-side direkte fra `viewsBySegment` /
+  // `conversionsBySegment` på `campaign_pages` (én SELECT, ingen N+1 mot
+  // segment-report-endepunktet). Norsk Excel forventer `;` som
+  // kolonneskille og UTF-8 BOM for å tolke æøå riktig — derfor bruker vi
+  // begge deler her. Tomme segmenter (0 visn.) rendres som tom celle for
+  // å speile "—"-konvensjonen i UI-tabellen, ikke som "0".
+  // Registreres FØR `/api/campaign-pages/:id` slik at ".csv"-stien ikke
+  // matcher som side-id.
+  app.get("/api/campaign-pages/segment-report.csv", requireAdmin, async (req, res) => {
+    try {
+      // Task #1549 — Filtrér eksporten på status (kommaseparert) og
+      // `updatedSince=YYYY-MM-DD`. Marketing/analyse vil ofte ha "bare
+      // live + siste 90 dager" eller "bare arkiverte" uten å rense i
+      // Excel. Vi tolker ukjente statuser ved å bare bruke gjenkjente
+      // verdier; helt tom liste = ingen filter (eksporter alt).
+      const allowedStatuses = new Set(["draft", "published", "archived"]);
+      const rawStatus = typeof req.query.status === "string" ? req.query.status : "";
+      const statusFilter = rawStatus
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => allowedStatuses.has(s));
+
+      const rawUpdatedSince = typeof req.query.updatedSince === "string" ? req.query.updatedSince.trim() : "";
+      let updatedSinceDate: Date | null = null;
+      if (rawUpdatedSince) {
+        // Aksepter `YYYY-MM-DD` (tolkes som UTC midnatt) — alt annet
+        // ignoreres for å unngå overraskelser fra fritekst.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rawUpdatedSince)) {
+          const parsed = new Date(`${rawUpdatedSince}T00:00:00.000Z`);
+          if (!Number.isNaN(parsed.getTime())) {
+            updatedSinceDate = parsed;
+          }
+        }
+      }
+
+      const conditions: SQL[] = [];
+      if (statusFilter.length > 0) {
+        conditions.push(inArray(campaignPages.status, statusFilter));
+      }
+      if (updatedSinceDate) {
+        conditions.push(gte(campaignPages.updatedAt, updatedSinceDate));
+      }
+
+      const baseQuery = db
+        .select({
+          id: campaignPages.id,
+          slug: campaignPages.slug,
+          title: campaignPages.title,
+          status: campaignPages.status,
+          views: campaignPages.views,
+          conversions: campaignPages.conversions,
+          viewsBySegment: campaignPages.viewsBySegment,
+          conversionsBySegment: campaignPages.conversionsBySegment,
+          updatedAt: campaignPages.updatedAt,
+        })
+        .from(campaignPages);
+
+      const rows = await (conditions.length > 0
+        ? baseQuery.where(and(...conditions)).orderBy(desc(campaignPages.updatedAt))
+        : baseQuery.orderBy(desc(campaignPages.updatedAt)));
+
+      const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
+      const segLabel: Record<SegmentKey, string> = {
+        anonymous: "Anonyme",
+        returning: "Returnerende",
+        subscriber: "Abonnenter",
+      };
+
+      const headers = [
+        "Tittel",
+        "Slug",
+        "Status",
+        "Visninger totalt",
+        "Konverteringer totalt",
+        "Sist endret",
+      ];
+      for (const s of segments) {
+        headers.push(`Visn ${segLabel[s]}`);
+        headers.push(`Konv ${segLabel[s]}`);
+        headers.push(`CVR ${segLabel[s]} (%)`);
+      }
+
+      // CSV-escaping: dobbel-kvote felter som inneholder skilletegn,
+      // anførselstegn eller linjeskift; doble anførselstegn dobles opp.
+      function csvCell(v: unknown): string {
+        if (v === null || v === undefined) return "";
+        const s = String(v);
+        if (s === "") return "";
+        if (/[";\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+        return s;
+      }
+
+      const lines: string[] = [];
+      lines.push(headers.map(csvCell).join(";"));
+
+      for (const r of rows) {
+        const v = (r.viewsBySegment ?? {}) as Record<string, number | null | undefined>;
+        const c = (r.conversionsBySegment ?? {}) as Record<string, number | null | undefined>;
+        const cells: (string | number)[] = [
+          r.title ?? "",
+          r.slug ?? "",
+          r.status ?? "",
+          r.views ?? 0,
+          r.conversions ?? 0,
+          r.updatedAt instanceof Date ? r.updatedAt.toISOString() : String(r.updatedAt ?? ""),
+        ];
+        for (const s of segments) {
+          const sv = Number(v[s]) || 0;
+          const sc = Number(c[s]) || 0;
+          if (sv === 0) {
+            // Tomme segmenter -> tomme celler (speiler "—" i UI).
+            cells.push("", "", "");
+          } else {
+            const cvrPct = (sc / sv) * 100;
+            cells.push(sv, sc, cvrPct.toFixed(1).replace(".", ","));
+          }
+        }
+        lines.push(cells.map(csvCell).join(";"));
+      }
+
+      const csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
+      const stamp = new Date().toISOString().slice(0, 10);
+      // Task #1549 — Filnavnet reflekterer valgt omfang slik at admin
+      // ser hva som faktisk ble eksportert (f.eks. "live" vs "alle").
+      const scopeParts: string[] = [];
+      if (statusFilter.length > 0) {
+        scopeParts.push(statusFilter.slice().sort().join("-"));
+      } else {
+        scopeParts.push("alle");
+      }
+      if (updatedSinceDate) {
+        scopeParts.push(`fra-${rawUpdatedSince}`);
+      }
+      const scopeSuffix = scopeParts.join("_");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="landingssider-cvr-pr-segment-${scopeSuffix}-${stamp}.csv"`,
+      );
+      res.send(csv);
+    } catch (e) {
+      logger.error("CampaignPages", "Failed to build segment-report CSV", { err: String(e) });
+      res.status(500).json({ error: "Failed to build segment-report CSV" });
+    }
+  });
+
+  // Task #1550 — Daglig views-trend pr (side × segment) som egen CSV.
+  // Den eksisterende `segment-report.csv` aggregerer kun totaler pr
+  // segment, mens segment-rapport-endepunktet allerede leverer en
+  // 30-dagers tidsserie pr segment (`trend.bySegment`). Analyseteamet
+  // bygger sparkline / uke-aggregater i Sheets manuelt i dag — vi
+  // eksponerer derfor en egen CSV med én rad pr (side × segment × dag)
+  // siste 30 dager. Vi leser direkte fra `campaign_page_segment_views_daily`
+  // i én SELECT (ingen N+1) og JOIN-er mot `campaign_pages` for tittel/slug.
+  // Eksporten er DENSE: vi emitterer én rad pr (side × segment × dag) i
+  // hele 30-dagers vinduet, med `views=0` for dager uten trafikk. Dette
+  // matcher row-granularity-kontrakten i tasken og lar Sheets-formler
+  // (sparkline, ukessummer) jobbe direkte uten å fylle inn null-rader.
+  // ALLE sider fra `campaign_pages` inkluderes — også de uten registrert
+  // aktivitet i vinduet — slik at det er trygt å pivotere/joine mot
+  // master-listen i Sheets.
+  // Registreres FØR `/api/campaign-pages/:id` slik at ".csv"-stien ikke
+  // matcher som side-id.
+  app.get("/api/campaign-pages/segment-trend.csv", requireAdmin, async (_req, res) => {
+    try {
+      const TREND_DAYS = 30;
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const startDate = new Date(today);
+      startDate.setUTCDate(today.getUTCDate() - (TREND_DAYS - 1));
+      const startIso = startDate.toISOString().slice(0, 10);
+
+      // Hent ALLE landingssider — også de uten daglig aktivitet i
+      // vinduet — slik at eksporten gir én rad pr (side × segment × dag)
+      // for HELE master-listen (gjør det trygt å pivot/joine i Sheets).
+      const allPages = await db
+        .select({
+          id: campaignPages.id,
+          slug: campaignPages.slug,
+          title: campaignPages.title,
+          status: campaignPages.status,
+        })
+        .from(campaignPages)
+        .orderBy(campaignPages.title);
+
+      const dailyRows = await db
+        .select({
+          pageId: campaignPageSegmentViewsDaily.pageId,
+          segment: campaignPageSegmentViewsDaily.segment,
+          day: campaignPageSegmentViewsDaily.day,
+          views: campaignPageSegmentViewsDaily.views,
+          conversions: campaignPageSegmentViewsDaily.conversions,
+        })
+        .from(campaignPageSegmentViewsDaily)
+        .where(gte(campaignPageSegmentViewsDaily.day, startIso));
+
+      const segLabel: Record<string, string> = {
+        anonymous: "Anonyme",
+        returning: "Returnerende",
+        subscriber: "Abonnenter",
+      };
+
+      function csvCell(v: unknown): string {
+        if (v === null || v === undefined) return "";
+        const s = String(v);
+        if (s === "") return "";
+        if (/[";\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+        return s;
+      }
+
+      const headers = [
+        "Tittel",
+        "Slug",
+        "Status",
+        "Segment",
+        "Segment-etikett",
+        "Dag",
+        "Visninger",
+        // Task #1540 — Daglige konverteringer pr (side × segment) slik at
+        // analyseteamet kan bygge CVR-trend i Sheets uten å pivotere
+        // mot et separat endepunkt.
+        "Konverteringer",
+      ];
+      const lines: string[] = [];
+      lines.push(headers.map(csvCell).join(";"));
+
+      // Bygg dense dag-rekke for vinduet [startDate, today].
+      const days: string[] = [];
+      for (let i = 0; i < TREND_DAYS; i++) {
+        const d = new Date(startDate);
+        d.setUTCDate(startDate.getUTCDate() + i);
+        days.push(d.toISOString().slice(0, 10));
+      }
+      const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
+
+      // Indekser sparse DB-rader pr (pageId, segment, day) -> views/conv.
+      const viewsByKey = new Map<string, number>();
+      const convByKey = new Map<string, number>();
+      for (const r of dailyRows) {
+        const dayStr = typeof r.day === "string"
+          ? r.day
+          : new Date(r.day as unknown as string).toISOString().slice(0, 10);
+        const key = `${r.pageId}|${r.segment}|${dayStr}`;
+        viewsByKey.set(key, Number(r.views) || 0);
+        convByKey.set(key, Number(r.conversions) || 0);
+      }
+      // Emit én rad pr (side × segment × dag) for ALLE sider, også de
+      // uten registrert aktivitet i vinduet.
+      for (const page of allPages) {
+        for (const segment of segments) {
+          for (const day of days) {
+            const key = `${page.id}|${segment}|${day}`;
+            const cells: (string | number)[] = [
+              page.title ?? "",
+              page.slug ?? "",
+              page.status ?? "",
+              segment,
+              segLabel[segment] ?? segment,
+              day,
+              viewsByKey.get(key) ?? 0,
+              convByKey.get(key) ?? 0,
+            ];
+            lines.push(cells.map(csvCell).join(";"));
+          }
+        }
+      }
+
+      const csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="landingssider-segment-trend-${stamp}.csv"`,
+      );
+      res.send(csv);
+    } catch (e) {
+      logger.error("CampaignPages", "Failed to build segment-trend CSV", { err: String(e) });
+      res.status(500).json({ error: "Failed to build segment-trend CSV" });
+    }
+  });
+
   app.get("/api/campaign-pages/templates", requireAdmin, async (_req, res) => {
     try {
       res.json(getTemplateSpecs());
@@ -146,13 +467,181 @@ export function registerCampaignPageRoutes(app: Express) {
       if (!page || page.status !== "published") {
         return res.status(404).json({ error: "Page not found" });
       }
-      await db.update(campaignPages)
-        .set({ views: (page.views || 0) + 1 })
-        .where(eq(campaignPages.id, page.id));
       const segment = await resolveRequestSegment(req);
+      // Task #1519 — Vedlikehold `mc_segment`-cookien for besøkende som
+      // lander direkte på en kampanjeside. Uten dette ville en anonym
+      // bruker som blir oppgradert til "returning"/"subscriber" via
+      // sesjonen aldri få cookien satt før de besøkte storefronten,
+      // og påfølgende anonyme besøk ville falle tilbake til "anonymous".
+      // Cookien må være lesbar av storefront-fronten (useSegment leser
+      // den via document.cookie), derfor httpOnly=false. Path/SameSite/
+      // Secure speiler resten av storefront-flyten.
+      if (segment === "returning" || segment === "subscriber") {
+        persistSegmentCookie(res, segment);
+      }
+      // Task #1520 — Bump både totalt og per segment slik at admin kan se
+      // fordelingen av trafikk pr kunde-segment i LandingsBygger-rapporten.
+      const prevBySegment = (page.viewsBySegment ?? {}) as Record<string, number>;
+      const nextBySegment = {
+        ...prevBySegment,
+        [segment]: (Number(prevBySegment[segment]) || 0) + 1,
+      };
+      await db.update(campaignPages)
+        .set({
+          views: (page.views || 0) + 1,
+          viewsBySegment: nextBySegment as any,
+        })
+        .where(eq(campaignPages.id, page.id));
+      // Task #1535 — Bump også daglig tidsserie-rad pr (page, segment).
+      // `day` brukes som dato (UTC) slik at sparkline-visningen i
+      // LandingsBygger kan tegne 30 dager med views pr segment. Feil
+      // her må aldri velte LP-responsen — vi logger og fortsetter.
+      try {
+        const today = new Date().toISOString().slice(0, 10);
+        await db.insert(campaignPageSegmentViewsDaily)
+          .values({ pageId: page.id, segment, day: today, views: 1 })
+          .onConflictDoUpdate({
+            target: [
+              campaignPageSegmentViewsDaily.pageId,
+              campaignPageSegmentViewsDaily.segment,
+              campaignPageSegmentViewsDaily.day,
+            ],
+            set: { views: sql`${campaignPageSegmentViewsDaily.views} + 1` },
+          });
+      } catch (err) {
+        logger.warn("CampaignPages", "daglig segment-views logging feilet", { err: String(err), slug: req.params.slug });
+      }
       res.json(applySegmentToPage(page, segment));
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch landing page" });
+    }
+  });
+
+  // Task #1520 — Segment-rapport for én landings-side. Returnerer
+  // views/konverteringer pr segment + en oversikt over hvilke seksjoner
+  // som faktisk har `contentBySegment` definert vs ikke (slik at admin
+  // ser om en variant er konfigurert eller om besøket faller tilbake
+  // til Standard).
+  app.get("/api/campaign-pages/:id/segment-report", requireAdmin, async (req, res) => {
+    try {
+      const [page] = await db.select().from(campaignPages).where(eq(campaignPages.id, req.params.id));
+      if (!page) return res.status(404).json({ error: "Not found" });
+      // Task #1547 — Returner gjeldende min-N for signifikans-beregningen
+      // (resolved for sesjons-fronten) slik at klienten bruker samme
+      // verdi som server-konfigen uten å hardkode noe.
+      const sigCfg = await getLandingPageSignificance();
+      const sigFrontId = currentSessionFrontId(req);
+      const minViewsForSignificance = resolveMinViews(sigCfg, sigFrontId);
+      const v = (page.viewsBySegment ?? {}) as Record<string, number>;
+      const c = (page.conversionsBySegment ?? {}) as Record<string, number>;
+      const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
+      const perSegment = Object.fromEntries(segments.map((s) => {
+        const views = Number(v[s]) || 0;
+        const conversions = Number(c[s]) || 0;
+        const cvr = views > 0 ? conversions / views : null;
+        return [s, { views, conversions, cvr }];
+      })) as Record<SegmentKey, { views: number; conversions: number; cvr: number | null }>;
+      const sections = (page.sections ?? []).map((s) => ({
+        id: s.id,
+        type: s.type,
+        order: s.order,
+        hasReturning: !!s.contentBySegment?.returning && Object.keys(s.contentBySegment.returning).length > 0,
+        hasSubscriber: !!s.contentBySegment?.subscriber && Object.keys(s.contentBySegment.subscriber).length > 0,
+      }));
+      const sectionsConfigured = {
+        returning: sections.filter((s) => s.hasReturning).length,
+        subscriber: sections.filter((s) => s.hasSubscriber).length,
+      };
+
+      // Task #1535 — Tidsserie siste 30 dager pr segment. Vi bygger en
+      // dense rekke (en verdi pr dag, 0 for dager uten trafikk) slik at
+      // sparkline-visningen i LandingsBygger får jevn lengde og det er
+      // tydelig om en variant nylig har stoppet å levere.
+      // Task #1539 — `?days=` kan utvide trend-vinduet (f.eks. 90/180/365)
+      // slik at admin kan se trafikken før/etter en arkivert side ble
+      // pauset. Klampes mellom 7 og 365 for å unngå absurde vindu.
+      const rawDays = Number.parseInt(String(req.query.days ?? ""), 10);
+      const TREND_DAYS = Number.isFinite(rawDays) && rawDays > 0
+        ? Math.min(365, Math.max(7, rawDays))
+        : 30;
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const startDate = new Date(today);
+      startDate.setUTCDate(today.getUTCDate() - (TREND_DAYS - 1));
+      const startIso = startDate.toISOString().slice(0, 10);
+      const trendRows = await db
+        .select({
+          segment: campaignPageSegmentViewsDaily.segment,
+          day: campaignPageSegmentViewsDaily.day,
+          views: campaignPageSegmentViewsDaily.views,
+          conversions: campaignPageSegmentViewsDaily.conversions,
+        })
+        .from(campaignPageSegmentViewsDaily)
+        .where(and(
+          eq(campaignPageSegmentViewsDaily.pageId, page.id),
+          gte(campaignPageSegmentViewsDaily.day, startIso),
+        ));
+      // Bygg `day -> views/konverteringer` map pr segment, så fyll inn dense rekke.
+      const bySegmentDay: Record<string, Record<string, number>> = {
+        anonymous: {}, returning: {}, subscriber: {},
+      };
+      // Task #1540 — separat map for konverteringer slik at vi kan
+      // returnere CVR-trend pr segment, ikke bare visnings-trend.
+      const bySegmentDayConv: Record<string, Record<string, number>> = {
+        anonymous: {}, returning: {}, subscriber: {},
+      };
+      for (const r of trendRows) {
+        if (!bySegmentDay[r.segment]) continue;
+        // Drizzle returnerer `date` som ISO-string ("YYYY-MM-DD") i node-postgres.
+        const dayStr = typeof r.day === "string" ? r.day : new Date(r.day as unknown as string).toISOString().slice(0, 10);
+        bySegmentDay[r.segment][dayStr] = Number(r.views) || 0;
+        bySegmentDayConv[r.segment][dayStr] = Number(r.conversions) || 0;
+      }
+      const days: string[] = [];
+      for (let i = 0; i < TREND_DAYS; i++) {
+        const d = new Date(startDate);
+        d.setUTCDate(startDate.getUTCDate() + i);
+        days.push(d.toISOString().slice(0, 10));
+      }
+      const trend: Record<SegmentKey, number[]> = {
+        anonymous:  days.map((d) => bySegmentDay.anonymous[d]  ?? 0),
+        returning:  days.map((d) => bySegmentDay.returning[d]  ?? 0),
+        subscriber: days.map((d) => bySegmentDay.subscriber[d] ?? 0),
+      };
+      const trendConv: Record<SegmentKey, number[]> = {
+        anonymous:  days.map((d) => bySegmentDayConv.anonymous[d]  ?? 0),
+        returning:  days.map((d) => bySegmentDayConv.returning[d]  ?? 0),
+        subscriber: days.map((d) => bySegmentDayConv.subscriber[d] ?? 0),
+      };
+
+      res.json({
+        pageId: page.id,
+        slug: page.slug,
+        title: page.title,
+        totals: {
+          views: page.views ?? 0,
+          conversions: page.conversions ?? 0,
+          // Task #1544 — Splitt direkte vs indirekte attribusjon. Direkte
+          // = utmContent eller `/lp/<slug>` på selve checkouten. Indirekte
+          // = matchet via `touchpoints`-fallback (kunde gikk til
+          // produkt-side først). Summen = `conversions`.
+          directConversions: page.directConversions ?? 0,
+          indirectConversions: page.indirectConversions ?? 0,
+        },
+        perSegment,
+        sections,
+        sectionsConfigured,
+        sectionCount: sections.length,
+        trend: {
+          days,
+          bySegment: trend,
+          // Task #1540 — daglige konverteringer pr segment for CVR-sparkline.
+          bySegmentConversions: trendConv,
+        },
+        minViewsForSignificance,
+      });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to build segment report" });
     }
   });
 
@@ -386,6 +875,154 @@ export function registerCampaignPageRoutes(app: Express) {
       res.json(allPages);
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch partner campaign pages" });
+    }
+  });
+
+  // Task #1547 — Hent + oppdater terskel for "for lite data" pr front /
+  // globalt. Lese-endepunktet er åpent for alle admins (klienten bruker
+  // `resolved` for å rendre signifikans-badgene). Skriving er begrenset
+  // til superadmin (users.frontId IS NULL).
+  app.get("/api/admin/landing-page-significance", requireAdmin, async (req, res) => {
+    try {
+      const cfg = await getLandingPageSignificance();
+      const frontId = currentSessionFrontId(req);
+      const resolved = resolveMinViews(cfg, frontId);
+      // Task #1556 — Inkluder p50/p90 visninger pr (front, segment) siste
+      // 30 dager slik at superadmin kan sette terskelen faktabasert i
+      // stedet for med magefølelse. `?includeStats=0` slår av for
+      // klienter som ikke trenger det (kun signifikans-terskler-flaten
+      // bruker det i dag).
+      const includeStats = req.query.includeStats !== "0";
+      const stats = includeStats ? await getFrontViewStats(30) : null;
+      res.json({ ...cfg, resolved, sessionFrontId: frontId, frontStats: stats });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente landing-page-significance feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  // Task #1592 — Hent + oppdater retention-konfig for `lp_daily_prune`-
+  // jobben (hvor lenge `campaign_page_segment_views_daily` skal ta vare
+  // på dag-rader). Lese-endepunktet er åpent for alle admins (UI-en
+  // viser default uten edit-tilgang); skriving er begrenset til
+  // superadmin (users.frontId IS NULL) på samme måte som
+  // `landing-page-significance`. Last-run-card hentes fra
+  // `automation_runs` (kind='lp_daily_prune').
+  app.get("/api/admin/lp-daily-retention", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await getLpDailyRetentionSettings();
+      const lastRun = await getLpDailyPruneLastRun();
+      // Task #1616 — Egen "siste vellykkede kjøring" + stale-flagg slik at
+      // klienten kan rendre et advarselsbanner uten å duplisere
+      // 26-timers-grensen i UI-koden.
+      const lastSuccessAt = await getLpDailyPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > LP_DAILY_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(LP_DAILY_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente lp-daily-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  app.put("/api/admin/lp-daily-retention", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre retention" });
+      }
+      const parsed = lpDailyRetentionInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig konfig", issues: parsed.error.flatten() });
+      }
+      const next = await updateLpDailyRetentionSettings(parsed.data, u.email ?? userId);
+      await logAudit(req, "lp_daily_retention_update", "system_settings", "lp_daily_retention", { next });
+      const lastRun = await getLpDailyPruneLastRun();
+      const lastSuccessAt = await getLpDailyPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > LP_DAILY_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings: next,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(LP_DAILY_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Oppdatere lp-daily-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
+    }
+  });
+
+  // Manuell trigger — superadmin kan kjøre prune-jobben med en gang og
+  // se hvor mange rader som ble slettet uten å vente til natten. Lar
+  // også drift verifisere at en ny retention-verdi gir det forventede
+  // resultatet.
+  app.post("/api/admin/lp-daily-retention/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre prune manuelt" });
+      }
+      const result = await processLpDailyPrune();
+      await logAudit(req, "lp_daily_retention_run_now", "system_settings", "lp_daily_retention", { result });
+      const lastRun = await getLpDailyPruneLastRun();
+      // `processLpDailyPrune` fanger sine egne feil og returnerer
+      // `{ status: "failed", reason }` i stedet for å kaste. Vi må derfor
+      // ikke blindt rapportere `ok: true` her — ellers viser klient-toast
+      // "Prune kjørt" selv om sletting feilet. Vi svarer med HTTP 200 (selve
+      // request-en gikk gjennom) men setter `ok: false` + propagerer
+      // `result.reason` slik at klient-mutasjonen rendrer feil-toast med
+      // detaljer i stedet for et generisk nettverksavbrudd.
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Prune-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "lp-daily-retention run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.patch("/api/admin/landing-page-significance", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre signifikans-terskelen" });
+      }
+      const parsed = landingPageSignificanceInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig konfig", issues: parsed.error.flatten() });
+      }
+      const next = await updateLandingPageSignificance(parsed.data, u.email ?? userId);
+      await logAudit(req, "landing_page_significance_update", "system_settings", "landing_page_significance", { next });
+      const frontId = currentSessionFrontId(req);
+      const resolved = resolveMinViews(next, frontId);
+      // Task #1556 — Returner frontStats også fra PATCH slik at klienten
+      // ikke mister stats-kolonnene mens den venter på re-fetch.
+      const stats = await getFrontViewStats(30);
+      res.json({ ...next, resolved, sessionFrontId: frontId, frontStats: stats });
+    } catch (error) {
+      logger.error("CampaignPages", "Oppdatere landing-page-significance feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
     }
   });
 }

@@ -343,6 +343,17 @@ function MineTilbud() {
 // flagger kort som utløper innen 30/7 dager — samme tersklene som
 // gift-card-expiry-reminders bruker for e-post — slik at varselet på
 // Min side er konsistent med det kunden får i innboksen.
+interface PortalGiftCardTransaction {
+  id: string;
+  kind: "issue" | "redeem" | "refund" | "adjust" | "void" | "expire";
+  amountOre: number;
+  balanceAfterOre: number;
+  orderId: string | null;
+  orderRef: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
 interface PortalGiftCard {
   id: string;
   code: string;
@@ -351,6 +362,26 @@ interface PortalGiftCard {
   status: "active" | "blocked" | "voided" | "exhausted" | "expired";
   expiresAt: string | null;
   issuedAt: string | null;
+  transactions?: PortalGiftCardTransaction[];
+}
+
+// Task #1443 — gruppering for «Vis bruk»-listen. Vi viser utstedelse
+// og refusjoner adskilt fra innløsninger slik at kunden lett ser hvor
+// saldoen tok veien. amountOre er signert i ledger-en (issue/refund/adjust+
+// = positive, redeem/expire/void/adjust- = negative), så grupperingen
+// utledes fra fortegnet — ikke fra kind alene — for å være korrekt for
+// `adjust` som kan gå begge veier.
+const GIFT_CARD_TX_LABEL: Record<PortalGiftCardTransaction["kind"], string> = {
+  issue: "Utstedt",
+  redeem: "Brukt",
+  refund: "Refundert",
+  adjust: "Justert",
+  void: "Annullert",
+  expire: "Utløpt",
+};
+
+function giftCardTxGroup(t: PortalGiftCardTransaction): "credit" | "debit" {
+  return t.amountOre >= 0 ? "credit" : "debit";
 }
 
 const GIFT_CARD_EXPIRY_THRESHOLDS_DAYS = [30, 7] as const;
@@ -369,9 +400,154 @@ function daysUntil(iso: string | null): number | null {
   return Math.ceil(ms / DAY_MS);
 }
 
+// Task #1444 — Re-autentisert visning av full gavekort-kode.
+// Knappen «Vis full kode» ber backend sende en frisk engangskode på
+// SMS (eller e-post som fallback). Etter verifisering vises hele
+// koden i maks 60 sekunder før vi maskerer den igjen automatisk.
+type RevealState =
+  | { phase: "idle" }
+  | { phase: "requesting" }
+  | { phase: "awaiting-code"; channel: "sms" | "email"; maskedDestination: string; expiresAt: string; error?: string; busy?: boolean }
+  | { phase: "revealed"; code: string; revealExpiresAt: number };
+
+function GiftCardRevealControl({ card }: { card: PortalGiftCard }) {
+  const [state, setState] = useState<RevealState>({ phase: "idle" });
+  const [code, setCode] = useState("");
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+
+  useEffect(() => {
+    if (state.phase !== "revealed") return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((state.revealExpiresAt - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left <= 0) setState({ phase: "idle" });
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [state]);
+
+  async function requestCode() {
+    setState({ phase: "requesting" });
+    setCode("");
+    try {
+      const r = await portalFetch<{ ok: true; channel: "sms" | "email"; maskedDestination: string; expiresAt: string }>(
+        `/api/customer-portal/gift-cards/${card.id}/reveal/request`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      if (!r) throw new Error("Du må logge inn på nytt.");
+      setState({ phase: "awaiting-code", channel: r.channel, maskedDestination: r.maskedDestination, expiresAt: r.expiresAt });
+    } catch (e) {
+      setState({ phase: "awaiting-code", channel: "sms", maskedDestination: "", expiresAt: "", error: String((e as Error).message || e) });
+    }
+  }
+
+  async function verifyCode() {
+    if (state.phase !== "awaiting-code") return;
+    setState({ ...state, busy: true, error: undefined });
+    try {
+      const res = await fetch(`/api/customer-portal/gift-cards/${card.id}/reveal/verify`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setState({ ...state, busy: false, error: body?.error || `HTTP ${res.status}` });
+        return;
+      }
+      const revealExpiresAt = body?.revealExpiresAt ? new Date(body.revealExpiresAt).getTime() : Date.now() + 60_000;
+      setState({ phase: "revealed", code: body.code as string, revealExpiresAt });
+      setCode("");
+    } catch (e) {
+      setState({ ...state, busy: false, error: String((e as Error).message || e) });
+    }
+  }
+
+  if (state.phase === "revealed") {
+    return (
+      <div style={{ marginTop: 6 }} data-testid={`reveal-state-revealed-${card.id}`}>
+        <div style={{ fontFamily: "monospace", fontSize: "1rem", letterSpacing: 1 }} data-testid={`text-gavekort-fullcode-${card.id}`}>
+          {state.code}
+        </div>
+        <div className="rt-muted" style={{ fontSize: "0.78rem", marginTop: 4 }}>
+          Maskeres automatisk om {secondsLeft} sek. <button
+            type="button"
+            onClick={() => setState({ phase: "idle" })}
+            data-testid={`button-skjul-kode-${card.id}`}
+            style={{ background: "none", border: "none", color: "#0f4f88", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" }}
+          >Skjul nå</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.phase === "awaiting-code") {
+    return (
+      <div style={{ marginTop: 8 }} data-testid={`reveal-state-awaiting-${card.id}`}>
+        {state.maskedDestination && (
+          <div className="rt-muted" style={{ fontSize: "0.78rem", marginBottom: 4 }}>
+            Vi sendte en engangskode på {state.channel === "sms" ? "SMS" : "e-post"} til {state.maskedDestination}.
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <input
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            placeholder="6-sifret kode"
+            data-testid={`input-reveal-code-${card.id}`}
+            style={{ padding: "4px 8px", fontFamily: "monospace", width: 110 }}
+          />
+          <button
+            type="button"
+            disabled={code.length !== 6 || state.busy}
+            onClick={verifyCode}
+            data-testid={`button-bekreft-kode-${card.id}`}
+          >Bekreft</button>
+          <button
+            type="button"
+            onClick={requestCode}
+            disabled={state.busy}
+            data-testid={`button-send-ny-kode-${card.id}`}
+            style={{ background: "none", border: "none", color: "#0f4f88", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" }}
+          >Send ny kode</button>
+          <button
+            type="button"
+            onClick={() => { setState({ phase: "idle" }); setCode(""); }}
+            data-testid={`button-avbryt-reveal-${card.id}`}
+            style={{ background: "none", border: "none", color: "#666", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" }}
+          >Avbryt</button>
+        </div>
+        {state.error && (
+          <div className="rt-error" style={{ fontSize: "0.78rem", marginTop: 4 }} data-testid={`text-reveal-error-${card.id}`}>
+            {state.error}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={requestCode}
+      disabled={state.phase === "requesting"}
+      data-testid={`button-vis-full-kode-${card.id}`}
+      style={{ marginTop: 6, background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: "pointer", borderRadius: 4, fontSize: "0.82rem" }}
+    >
+      {state.phase === "requesting" ? "Sender kode…" : "Vis full kode"}
+    </button>
+  );
+}
+
 function MineGavekort() {
   const [cards, setCards] = useState<PortalGiftCard[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -445,19 +621,158 @@ function MineGavekort() {
                 <div style={{ marginTop: 6, fontFamily: "monospace", fontSize: "0.9rem" }} data-testid={`text-gavekort-code-${c.id}`}>
                   {maskGiftCardCode(c.code)}
                 </div>
+                <GiftCardRevealControl card={c} />
                 <div className="rt-muted" style={{ fontSize: "0.8rem", marginTop: 4 }} data-testid={`text-gavekort-expiry-${c.id}`}>
                   {c.expiresAt
                     ? `Gyldig til ${formatNoDate(c.expiresAt)}${expiresSoon && dLeft !== null && dLeft >= 0 ? ` (${dLeft} ${dLeft === 1 ? "dag" : "dager"} igjen)` : ""}`
                     : "Ingen utløpsdato"}
                 </div>
                 <div className="rt-muted" style={{ fontSize: "0.78rem", marginTop: 6 }}>
-                  Oppgi koden i kassen for å bruke kortet. Vi viser bare en del av koden her — sjekk e-posten din for hele koden.
+                  Oppgi koden i kassen for å bruke kortet. Trykk «Vis full kode» for å få en engangskode på SMS eller e-post.
                 </div>
+                <GiftCardUsage
+                  card={c}
+                  open={!!expanded[c.id]}
+                  onToggle={() => setExpanded((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}
+                />
               </div>
             </li>
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+// Task #1443 — «Vis bruk»-listen for et gavekort. Vi viser én rad pr.
+// transaksjon med dato, beløp og ordre-referanse, og deler tydelig
+// mellom utstedelse/refusjon (legges til saldo) og innløsning (trekkes
+// fra saldo) slik at kunden forstår hvor saldoen tok veien.
+function GiftCardUsage({ card, open, onToggle }: { card: PortalGiftCard; open: boolean; onToggle: () => void }) {
+  const txs = (card.transactions ?? [])
+    .slice()
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const credits = txs.filter((t) => giftCardTxGroup(t) === "credit");
+  const debits = txs.filter((t) => giftCardTxGroup(t) === "debit");
+  const usedOre = Math.max(0, card.initialBalanceOre - card.balanceOre);
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="rt-link"
+        data-testid={`button-toggle-gavekort-usage-${card.id}`}
+        aria-expanded={open}
+        style={{
+          background: "none",
+          border: 0,
+          padding: 0,
+          color: "inherit",
+          textDecoration: "underline",
+          cursor: "pointer",
+          fontSize: "0.85rem",
+        }}
+      >
+        {open ? "Skjul bruk" : `Vis bruk (${oreToKr(usedOre)} brukt)`}
+      </button>
+      {open && (
+        <div style={{ marginTop: 10 }} data-testid={`region-gavekort-usage-${card.id}`}>
+          {txs.length === 0 ? (
+            <div className="rt-muted" style={{ fontSize: "0.85rem" }} data-testid={`text-gavekort-usage-empty-${card.id}`}>
+              Ingen transaksjoner ennå.
+            </div>
+          ) : (
+            <>
+              <GiftCardUsageList
+                cardId={card.id}
+                title="Innløsninger"
+                items={debits}
+                emptyText="Ingen innløsninger ennå."
+                section="debits"
+              />
+              <GiftCardUsageList
+                cardId={card.id}
+                title="Utstedelse og refusjoner"
+                items={credits}
+                emptyText="Ingen utstedelse eller refusjoner registrert."
+                section="credits"
+              />
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GiftCardUsageList({
+  cardId,
+  title,
+  items,
+  emptyText,
+  section,
+}: {
+  cardId: string;
+  title: string;
+  items: PortalGiftCardTransaction[];
+  emptyText: string;
+  section: "debits" | "credits";
+}) {
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: 1, opacity: 0.7 }}>
+        {title}
+      </div>
+      {items.length === 0 ? (
+        <div className="rt-muted" style={{ fontSize: "0.82rem", marginTop: 4 }} data-testid={`text-gavekort-usage-${section}-empty-${cardId}`}>
+          {emptyText}
+        </div>
+      ) : (
+        <ul style={{ listStyle: "none", padding: 0, margin: "4px 0 0 0" }}>
+          {items.map((t) => {
+            // amountOre er signert i ledger-en (negativ for innløsning/utløp,
+            // positiv for utstedelse/refusjon, og adjust kan gå begge veier).
+            // Vi tar absoluttverdien for visning og henter fortegnet direkte
+            // fra tallet — å prependere '−' over en allerede negativ verdi
+            // ville gitt «−-50 kr» for innløsninger.
+            const isMinus = t.amountOre < 0;
+            const color = isMinus ? "#b91c1c" : "#15803d";
+            const prefix = isMinus ? "−" : "+";
+            const absOre = Math.abs(t.amountOre);
+            return (
+              <li
+                key={t.id}
+                data-testid={`row-gavekort-tx-${t.id}`}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  gap: 8,
+                  padding: "4px 0",
+                  borderBottom: "1px solid rgba(0,0,0,0.06)",
+                  fontSize: "0.85rem",
+                }}
+              >
+                <span>
+                  <span data-testid={`text-gavekort-tx-date-${t.id}`}>{formatNoDate(t.createdAt)}</span>
+                  <span className="rt-muted" style={{ marginLeft: 6 }}>
+                    · {GIFT_CARD_TX_LABEL[t.kind] ?? t.kind}
+                  </span>
+                  {t.orderRef && (
+                    <span className="rt-muted" style={{ marginLeft: 6 }} data-testid={`text-gavekort-tx-order-${t.id}`}>
+                      · Ordre #{t.orderRef}
+                    </span>
+                  )}
+                </span>
+                <strong style={{ color }} data-testid={`text-gavekort-tx-amount-${t.id}`}>
+                  {prefix}{oreToKr(absOre)}
+                </strong>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

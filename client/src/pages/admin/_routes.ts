@@ -136,6 +136,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       gavekort: "Gavekort",
       // Task #841 — Multi-front gavekort-saldo (separat fra design-katalogen).
       "gavekort-saldo": "GavekortAdministrasjon",
+      // Task #946 — Eier-styrt påminnelses-tekst og terskler for utløpende gavekort.
+      "gavekort-paminnelser": "GavekortPaminnelser",
       prod: "Produkter",
       lager: "Lager",
       // Task #450 — innkjøps-ordrer mot leverandør.
@@ -190,6 +192,15 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       art: "Artikler",
       sider: "Sider",
       lp: "LandingsBygger",
+      // Task #1554 — Samlet superadmin-flate for "for lite data"-terskelen
+      // i LandingsBygger-signifikansen. Viser global + alle per-front-
+      // overstyringer i én tabell, slik at superadmin kan endre/slette
+      // dem uten å bytte sesjons-front.
+      "signifikans-terskler": "SignifikansTerskler",
+      // Task #1592 — Admin-flate for retention-konfig til den nattlige
+      // `lp_daily_prune`-jobben. Drift kan justere hvor lenge dag-data i
+      // `campaign_page_segment_views_daily` tas vare på + se siste-kjøring.
+      "lp-dag-retensjon": "LpDagRetensjon",
       // Task #482 — Tema- og blokk-system per front
       tema: "Tema",
       blokker: "BlokkBibliotek",
@@ -318,6 +329,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #704 — "Skru på tracking"-veiviser (Meta CAPI, GA4, VAPID,
       // PostNord/Bring) med live-status og "Test nå"-handlere.
       "tracking-veiviser": "TrackingVeiviser",
+      // Task #1536 — Innsikt + tuning for auto-pause-prompten i
+      // CrossFrontSyncIndicator (telemetri-frekvens og terskler).
+      "auto-pause-innsikt": "CrossFrontAutoPauseInnsikt",
     },
   },
 };

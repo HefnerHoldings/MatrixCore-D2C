@@ -271,6 +271,13 @@ export class VippsAdapter implements PaymentProvider {
     // Vipps ePayment er én og samme "session" som intent — vi bruker
     // `WEB_REDIRECT` userFlow med returnUrl satt til kundens success-URL.
     const reference = `${args.orderId}-${Date.now().toString(36)}`.replace(/[^A-Za-z0-9-]/g, "").slice(0, 50);
+    // Task #1369 — Express-start (storefront-express-start) lager en
+    // placeholder-ordre med stub-navn/-e-post/-telefon. For at webhook-
+    // handleren skal kunne hente ekte kundedata fra Vipps userInfo må
+    // betalingen opprettes med `profile`-scope. For vanlige (ikke-express)
+    // betalinger ber vi ikke om profile, så Vipps-arket viser minst mulig
+    // ekstra steg for kunden som allerede har fylt inn data i kassen.
+    const isExpress = args.metadata?.express === "true" || args.metadata?.express === true;
     const created = await this.vippsFetch("/epayment/v1/payments", {
       method: "POST",
       idempotencyKey: reference,
@@ -282,6 +289,9 @@ export class VippsAdapter implements PaymentProvider {
         userFlow: "WEB_REDIRECT",
         returnUrl: args.successUrl,
         paymentDescription: args.description ?? `Ordre ${args.orderId}`,
+        ...(isExpress
+          ? { profile: { scope: "name address email phoneNumber" } }
+          : {}),
         metadata: {
           orderId: args.orderId,
           frontId: this.frontId ?? "",
@@ -522,6 +532,99 @@ export class VippsAdapter implements PaymentProvider {
       if (isVippsNotFound(err)) {
         return { state: "NOT_FOUND", status: "failed", aggregate: null, redirectUrl: null };
       }
+      throw err;
+    }
+  }
+
+  /**
+   * Task #1369 — Hent `profile.sub` for en gjennomført ePayment. Vipps
+   * returnerer `sub` på `GET /epayment/v1/payments/{ref}` når payment-en
+   * ble opprettet med `profile.scope`. Brukes av webhook-handleren for å
+   * deretter hente ekte navn/adresse via `/vipps-userinfo-api/userinfo`
+   * og overskrive express-stub-feltene på ordren.
+   */
+  async getEpaymentProfileSub(reference: string): Promise<string | null> {
+    try {
+      const data = await this.vippsFetch(
+        `/epayment/v1/payments/${encodeURIComponent(reference)}`,
+        { method: "GET" },
+      ) as { profile?: { sub?: string } } | null;
+      return data?.profile?.sub ?? null;
+    } catch (err: unknown) {
+      if (isVippsNotFound(err)) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Task #1369 — Henter Vipps userInfo for en gitt `sub` (OIDC-subject)
+   * via `/vipps-userinfo-api/userinfo/{sub}`. Returnerer rå claims
+   * (name/given_name/family_name/email/phone_number/address). Returnerer
+   * null hvis Vipps ikke kjenner sub-en eller scope-en var for snever.
+   */
+  async getUserInfo(sub: string): Promise<{
+    sub?: string;
+    name?: string;
+    given_name?: string;
+    family_name?: string;
+    email?: string;
+    phone_number?: string;
+    address?: {
+      street_address?: string;
+      postal_code?: string;
+      region?: string;
+      country?: string;
+      formatted?: string;
+    };
+    other_addresses?: Array<{
+      address_type?: string;
+      street_address?: string;
+      postal_code?: string;
+      region?: string;
+      country?: string;
+      formatted?: string;
+    }>;
+  } | null> {
+    try {
+      const data = await this.vippsFetch(
+        `/vipps-userinfo-api/userinfo/${encodeURIComponent(sub)}`,
+        { method: "GET" },
+      ) as Record<string, unknown> | null;
+      if (!data || typeof data !== "object") return null;
+      const pickStr = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+      const pickAddr = (raw: unknown) => {
+        if (!raw || typeof raw !== "object") return undefined;
+        const r = raw as Record<string, unknown>;
+        return {
+          street_address: pickStr(r.street_address),
+          postal_code: pickStr(r.postal_code),
+          region: pickStr(r.region),
+          country: pickStr(r.country),
+          formatted: pickStr(r.formatted),
+        };
+      };
+      const others = Array.isArray(data.other_addresses)
+        ? (data.other_addresses as unknown[])
+            .map((a) => {
+              const base = pickAddr(a);
+              if (!base) return undefined;
+              const r = a as Record<string, unknown>;
+              return { address_type: pickStr(r.address_type), ...base };
+            })
+            .filter((x): x is NonNullable<typeof x> => Boolean(x))
+        : undefined;
+      return {
+        sub: pickStr(data.sub),
+        name: pickStr(data.name),
+        given_name: pickStr(data.given_name),
+        family_name: pickStr(data.family_name),
+        email: pickStr(data.email),
+        phone_number: pickStr(data.phone_number),
+        address: pickAddr(data.address),
+        other_addresses: others,
+      };
+    } catch (err: unknown) {
+      if (isVippsNotFound(err)) return null;
       throw err;
     }
   }

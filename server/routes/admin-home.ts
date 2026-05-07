@@ -66,6 +66,13 @@ async function ensureHomeTables(): Promise<void> {
     ALTER TABLE admin_user_prefs
     ADD COLUMN IF NOT EXISTS nettbutikk_layout jsonb
   `);
+  // Task #1653 — per-bruker hjemskjerm-preferanser (f.eks. «bekreft før
+  // fjerning via søppelkasse-dra») som skal følge brukeren på tvers av
+  // nettlesere/enheter.
+  await db.execute(sql`
+    ALTER TABLE admin_user_prefs
+    ADD COLUMN IF NOT EXISTS home_prefs jsonb
+  `);
 }
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -307,6 +314,9 @@ export function registerAdminHomeRoutes(app: Express) {
         recentRoutes: row?.recentRoutes ?? [],
         favorites: row?.favorites ?? [],
         nettbutikkLayout: row?.nettbutikkLayout ?? null,
+        // Task #1653 — hjemskjerm-preferanser som skal synke på tvers av
+        // nettlesere/enheter (klient-koden er kilde til form-tolkning).
+        homePrefs: row?.homePrefs ?? null,
       });
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke hente preferanser", { error: String(error) });
@@ -415,6 +425,43 @@ export function registerAdminHomeRoutes(app: Express) {
     } catch (error) {
       logger.error("AdminHome", "Kunne ikke oppdatere rekkefølge på favoritter", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere rekkefølge" });
+    }
+  });
+
+  // Task #1653 — Hjemskjerm-preferanser persistert per bruker (følger
+  // brukeren på tvers av nettlesere/enheter). Body: { prefs: { confirmTrashRemoval?: boolean } }.
+  // Vi merger med eksisterende verdi slik at klienten kan oppdatere én
+  // nøkkel om gangen uten å miste andre preferanser.
+  app.post("/api/admin/user-prefs/home-prefs", requireAdmin, async (req, res) => {
+    try {
+      await ensureReady();
+      const userId = req.session.userId;
+      if (!userId) return res.status(401).json({ error: "Ikke autorisert" });
+      const raw = req.body?.prefs;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return res.status(400).json({ error: "Ugyldig prefs" });
+      }
+      const incoming: Record<string, unknown> = {};
+      if (typeof (raw as Record<string, unknown>).confirmTrashRemoval === "boolean") {
+        incoming.confirmTrashRemoval = (raw as Record<string, boolean>).confirmTrashRemoval;
+      }
+      const [row] = await db.select().from(adminUserPrefs).where(eq(adminUserPrefs.userId, userId)).limit(1);
+      const prevRaw = row?.homePrefs;
+      const prev: Record<string, unknown> = prevRaw && typeof prevRaw === "object" && !Array.isArray(prevRaw)
+        ? (prevRaw as Record<string, unknown>)
+        : {};
+      const next = { ...prev, ...incoming };
+      if (row) {
+        await db.update(adminUserPrefs)
+          .set({ homePrefs: next, updatedAt: new Date() })
+          .where(eq(adminUserPrefs.userId, userId));
+      } else {
+        await db.insert(adminUserPrefs).values({ userId, homePrefs: next, recentRoutes: [], favorites: [] });
+      }
+      res.json({ ok: true, homePrefs: next });
+    } catch (error) {
+      logger.error("AdminHome", "Kunne ikke lagre home-prefs", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre home-prefs" });
     }
   });
 

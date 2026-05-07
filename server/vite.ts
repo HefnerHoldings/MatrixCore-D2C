@@ -9,9 +9,20 @@ import { nanoid } from "nanoid";
 const viteLogger = createLogger();
 
 export async function setupVite(server: Server, app: Express) {
+  // HMR isoleres på egen sti slik at den deler HTTP-serveren med
+  // /ws (server/websocket.ts) og /ws/orb-realtime (server/orb-realtime.ts)
+  // uten path-kollisjon. clientPort: 443 + protocol: "wss" tvinger
+  // @vite/client til å koble seg via Replits HTTPS-proxy istedenfor en
+  // ikke-eksponert port. Tidligere `hmr: false` førte til at klienten
+  // poll-et og kjørte location.reload() i loop.
   const serverOptions = {
     middlewareMode: true,
-    hmr: false as const,
+    hmr: {
+      server,
+      path: "/__vite_hmr",
+      clientPort: 443,
+      protocol: "wss",
+    },
     allowedHosts: true as const,
   };
 

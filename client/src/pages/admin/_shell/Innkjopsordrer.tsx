@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { AdminEmptyState } from "./_states";
+import { ProductThumb } from "./_thumb";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("lager");
@@ -20,6 +21,8 @@ interface POLine {
   quantity: number;
   receivedQuantity: number;
   unitPriceOre: number;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  primaryImageUrl?: string | null;
 }
 
 interface POReceipt {
@@ -41,6 +44,8 @@ interface PurchaseOrder {
   currency: string;
   notes: string | null;
   warehouseId: string | null;
+  frontId: string | null;
+  frontName: string | null;
   createdAt: string;
   lines: POLine[];
   receipts: POReceipt[];
@@ -237,7 +242,12 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
             {po.lines.map((l) => (
               <tr key={l.id} className="border-b border-slate-50">
                 <td className="py-2 font-mono text-xs">{l.sku}</td>
-                <td>{l.productName}</td>
+                <td>
+                  <div className="flex items-center gap-2">
+                    <ProductThumb url={l.primaryImageUrl} name={l.productName} fallbackKey={l.sku} testIdPrefix="po-line" testIdSuffix={l.id} />
+                    <span>{l.productName}</span>
+                  </div>
+                </td>
                 <td className="text-right tabular-nums">{l.quantity}</td>
                 <td className="text-right tabular-nums">{l.receivedQuantity}</td>
                 <td className="text-right">
@@ -264,6 +274,9 @@ export default function Innkjopsordrer() {
   const qc = useQueryClient();
   const [showNew, setShowNew] = useState(false);
   const [receivePO, setReceivePO] = useState<PurchaseOrder | null>(null);
+  // Task #1558 — Filter PO-listen på partner-front, slik at super-admin
+  // kan zoome inn på en spesifikk front uten å lese warehouse-kodene.
+  const [frontFilter, setFrontFilter] = useState<string>("all");
 
   const poQ = useQuery<{ purchaseOrders: PurchaseOrder[] }>({
     queryKey: ["/api/admin/purchase-orders"],
@@ -308,8 +321,31 @@ export default function Innkjopsordrer() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/purchase-orders"] }),
   });
 
-  const orders = poQ.data?.purchaseOrders ?? [];
+  const allOrders = poQ.data?.purchaseOrders ?? [];
   const warehouses = whQ.data?.warehouses ?? [];
+
+  // Task #1558 — Bygg en unik front-liste fra PO-radene slik at filteret
+  // bare viser fronter som faktisk har innkjøp. "__none__" representerer PO
+  // uten lager (og dermed uten front).
+  const frontOptions = (() => {
+    const map = new Map<string, string>();
+    let hasNone = false;
+    for (const o of allOrders) {
+      if (o.frontId && o.frontName) map.set(o.frontId, o.frontName);
+      else hasNone = true;
+    }
+    const list = Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "nb"));
+    if (hasNone) list.push({ id: "__none__", name: "Uten front" });
+    return list;
+  })();
+
+  const orders = frontFilter === "all"
+    ? allOrders
+    : frontFilter === "__none__"
+      ? allOrders.filter((o) => !o.frontId)
+      : allOrders.filter((o) => o.frontId === frontFilter);
 
   const counts = {
     total: orders.length,
@@ -346,6 +382,22 @@ export default function Innkjopsordrer() {
         </div>
 
         <Card title="Alle innkjøpsordrer" subtitle={orders.length ? `${orders.length} ordrer` : "Ingen ordrer ennå"} className="col-span-12">
+          {frontOptions.length > 0 && (
+            <div className="flex items-center gap-2 px-3 pt-1 pb-3 text-xs text-slate-500">
+              <span>Front:</span>
+              <select
+                className="border border-slate-200 px-2 py-1 text-xs"
+                value={frontFilter}
+                onChange={(e) => setFrontFilter(e.target.value)}
+                data-testid="select-front-filter"
+              >
+                <option value="all">Alle fronter</option>
+                {frontOptions.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           {poQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-po-loading">Henter…</div>}
           {poQ.error && <div className="text-sm text-rose-700 px-3 py-2" data-testid="state-po-error">Kunne ikke hente: {(poQ.error as Error).message}</div>}
           {!poQ.isLoading && orders.length === 0 && (
@@ -357,6 +409,7 @@ export default function Innkjopsordrer() {
                 <tr>
                   <th className="text-left py-2">PO-nr</th>
                   <th className="text-left">Leverandør</th>
+                  <th className="text-left">Front</th>
                   <th className="text-left">Status</th>
                   <th className="text-right">Linjer</th>
                   <th className="text-right">Totalt</th>
@@ -369,6 +422,7 @@ export default function Innkjopsordrer() {
                   <tr key={o.id} className="border-b border-slate-50" data-testid={`row-po-${o.poNumber}`}>
                     <td className="py-2.5 font-mono text-xs">{o.poNumber}</td>
                     <td className="font-medium text-slate-800">{o.supplierName}</td>
+                    <td className="text-xs text-slate-600" data-testid={`text-front-${o.poNumber}`}>{o.frontName ?? "—"}</td>
                     <td><StatusPill tone={statusTone(o.status)}>{statusLabel(o.status)}</StatusPill></td>
                     <td className="text-right tabular-nums">{o.lines.length}</td>
                     <td className="text-right tabular-nums">{formatKr(o.totalOre)}</td>

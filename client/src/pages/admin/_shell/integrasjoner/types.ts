@@ -70,6 +70,10 @@ export interface AuditLogEntry {
   connectorId: string | null;
   action: string;
   actorUserId: string | null;
+  // Task #961 — beriket på serveren via JOIN mot users-tabellen.
+  // null = enten system-event (actorUserId == null) eller slettet bruker.
+  actorEmail: string | null;
+  actorName: string | null;
   details: Record<string, unknown>;
   createdAt: string;
 }

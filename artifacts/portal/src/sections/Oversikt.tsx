@@ -5,6 +5,7 @@ import {
   TrendingUp, Layers, ArrowRight, Target, BarChart3, Megaphone
 } from "lucide-react";
 
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 
 interface OverviewData {
@@ -49,7 +50,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: overview, isLoading } = useQuery<OverviewData>({
     queryKey: ["partner-overview", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/overview?days=${period === "custom" ? "30" : period}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/overview?days=${period === "custom" ? "30" : period}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -59,7 +60,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: trends } = useQuery<DailyTrend[]>({
     queryKey: ["partner-trends", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/daily-trends?days=${period === "custom" ? "30" : period}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/daily-trends?days=${period === "custom" ? "30" : period}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -69,7 +70,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: funnel } = useQuery<FunnelData>({
     queryKey: ["partner-funnel", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/funnel?days=${period === "custom" ? "30" : period}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/funnel?days=${period === "custom" ? "30" : period}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -79,7 +80,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: campaignsData } = useQuery<CampaignSummary[]>({
     queryKey: ["partner-portal-campaigns-overview"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/campaigns", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/campaigns");
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },

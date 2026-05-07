@@ -27,6 +27,7 @@ export default defineConfig({
     root: repoRoot,
     include: [
       "artifacts/storefront-template/src/**/*.test.{ts,tsx}",
+      "artifacts/storefront-royal-tan/src/**/*.test.{ts,tsx}",
       "packages/storefront-sdk/src/**/*.test.ts",
     ],
     setupFiles: [path.resolve(__dirname, "./src/test/setup.ts")],

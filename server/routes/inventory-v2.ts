@@ -223,12 +223,34 @@ export function registerInventoryV2Routes(app: Express) {
       // Task #736 — Partner-admins (frontId i session) ser kun sine egne
       // lagre. Super-admin (frontId=null) ser alle, slik admin-flaten alltid
       // har gjort.
+      // Task #979 — Joiner inn `frontName` (LEFT JOIN på fronts) slik at
+      // super-admin kan se på et øyekast hvilken partner-front hvert lager
+      // hører til. Partner-admins får også feltet, men det er alltid deres
+      // egen front (eller null).
       const sessionFrontId = currentSessionFrontId(req);
-      const baseQuery = db.select().from(warehouses);
+      const baseSelect = db.select({
+        id: warehouses.id,
+        code: warehouses.code,
+        name: warehouses.name,
+        type: warehouses.type,
+        address: warehouses.address,
+        city: warehouses.city,
+        zipCode: warehouses.zipCode,
+        country: warehouses.country,
+        isDefault: warehouses.isDefault,
+        isActive: warehouses.isActive,
+        notes: warehouses.notes,
+        frontId: warehouses.frontId,
+        createdAt: warehouses.createdAt,
+        updatedAt: warehouses.updatedAt,
+        frontName: fronts.name,
+      })
+        .from(warehouses)
+        .leftJoin(fronts, eq(fronts.id, warehouses.frontId));
       const rows = sessionFrontId
-        ? await baseQuery.where(eq(warehouses.frontId, sessionFrontId))
+        ? await baseSelect.where(eq(warehouses.frontId, sessionFrontId))
             .orderBy(desc(warehouses.isDefault), warehouses.name)
-        : await baseQuery.orderBy(desc(warehouses.isDefault), warehouses.name);
+        : await baseSelect.orderBy(desc(warehouses.isDefault), warehouses.name);
       res.json({ warehouses: rows });
     } catch (err) {
       logger.error(TAG, "list warehouses failed", { err: String(err) });
@@ -357,7 +379,27 @@ export function registerInventoryV2Routes(app: Express) {
       // lavt-lager-tabellen ikke avslører beholdning på andre partneres
       // lagre.
       const sessionFrontId = currentSessionFrontId(req);
-      const whBase = db.select().from(warehouses);
+      // Task #979 — Inkluder `frontName` (LEFT JOIN) så Lokasjoner-tabellen
+      // i admin kan vise partner-front pr. lager direkte.
+      const whBase = db.select({
+        id: warehouses.id,
+        code: warehouses.code,
+        name: warehouses.name,
+        type: warehouses.type,
+        address: warehouses.address,
+        city: warehouses.city,
+        zipCode: warehouses.zipCode,
+        country: warehouses.country,
+        isDefault: warehouses.isDefault,
+        isActive: warehouses.isActive,
+        notes: warehouses.notes,
+        frontId: warehouses.frontId,
+        createdAt: warehouses.createdAt,
+        updatedAt: warehouses.updatedAt,
+        frontName: fronts.name,
+      })
+        .from(warehouses)
+        .leftJoin(fronts, eq(fronts.id, warehouses.frontId));
       const wh = sessionFrontId
         ? await whBase.where(eq(warehouses.frontId, sessionFrontId))
             .orderBy(desc(warehouses.isDefault), warehouses.name)
@@ -383,6 +425,12 @@ export function registerInventoryV2Routes(app: Express) {
         allocBy[a.sku][a.warehouseId] = { quantity: a.quantity, reserved: a.reserved };
       }
 
+      // Task #1561 — beriker hver SKU-rad med primær-bilde-URL slik at
+      // lager-matrisen kan vise thumbnail. Bruker felles helper (SKU →
+      // product_inventory.product_id → product_images) for å unngå N+1.
+      const { getPrimaryImageMapBySkus } = await import("../services/product-image-lookup");
+      const skuImageMap = await getPrimaryImageMapBySkus(inv.map((r) => r.sku));
+
       res.json({
         warehouses: wh,
         rows: inv.map((r) => ({
@@ -391,6 +439,7 @@ export function registerInventoryV2Routes(app: Express) {
           totalStock: r.totalStock,
           priceOre: r.priceOre,
           threshold: r.threshold,
+          primaryImageUrl: skuImageMap.get(r.sku) ?? null,
           perWarehouse: wh.map((w) => ({
             warehouseId: w.id,
             warehouseCode: w.code,
@@ -837,10 +886,42 @@ export function registerInventoryV2Routes(app: Express) {
   // Purchase orders
   // -------------------------------------------------------------------------
 
-  app.get("/api/admin/purchase-orders", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/purchase-orders", requireAdmin, async (req, res) => {
     try {
       await ensureInventoryExtTables();
-      const orders = await db.select().from(purchaseOrders).orderBy(desc(purchaseOrders.createdAt)).limit(200);
+      // Task #1558 — Joiner inn front-info via warehouses → fronts slik at
+      // super-admin ser hvilken partner-front hver PO tilhører direkte i
+      // listen. Partner-admins (sessionFrontId satt) ser kun PO på sine egne
+      // lagre — i tråd med scope-logikken på øvrige inventory-endepunkter.
+      const sessionFrontId = currentSessionFrontId(req);
+      const baseSelect = db.select({
+        id: purchaseOrders.id,
+        poNumber: purchaseOrders.poNumber,
+        supplierName: purchaseOrders.supplierName,
+        supplierEmail: purchaseOrders.supplierEmail,
+        supplierContact: purchaseOrders.supplierContact,
+        warehouseId: purchaseOrders.warehouseId,
+        status: purchaseOrders.status,
+        expectedDelivery: purchaseOrders.expectedDelivery,
+        sentAt: purchaseOrders.sentAt,
+        closedAt: purchaseOrders.closedAt,
+        totalOre: purchaseOrders.totalOre,
+        currency: purchaseOrders.currency,
+        notes: purchaseOrders.notes,
+        createdBy: purchaseOrders.createdBy,
+        createdAt: purchaseOrders.createdAt,
+        updatedAt: purchaseOrders.updatedAt,
+        frontId: warehouses.frontId,
+        frontName: fronts.name,
+      })
+        .from(purchaseOrders)
+        .leftJoin(warehouses, eq(warehouses.id, purchaseOrders.warehouseId))
+        .leftJoin(fronts, eq(fronts.id, warehouses.frontId));
+      const orders = sessionFrontId
+        ? await baseSelect.where(eq(warehouses.frontId, sessionFrontId))
+            .orderBy(desc(purchaseOrders.createdAt))
+            .limit(200)
+        : await baseSelect.orderBy(desc(purchaseOrders.createdAt)).limit(200);
       const ids = orders.map((o) => o.id);
       const lines = ids.length
         ? await db.select().from(purchaseOrderLines).where(inArray(purchaseOrderLines.purchaseOrderId, ids))
@@ -848,8 +929,15 @@ export function registerInventoryV2Routes(app: Express) {
       const receipts = ids.length
         ? await db.select().from(poReceipts).where(inArray(poReceipts.purchaseOrderId, ids))
         : [];
-      const linesBy: Record<string, typeof lines> = {};
-      for (const l of lines) (linesBy[l.purchaseOrderId] ??= []).push(l);
+      // Task #1561 — beriker PO-linjer med primær-bilde-URL via SKU-oppslag
+      // slik at "motta innkjøpsordre"-skjemaet kan vise thumbnail per linje.
+      const { getPrimaryImageMapBySkus } = await import("../services/product-image-lookup");
+      const poImageMap = await getPrimaryImageMapBySkus(lines.map((l) => l.sku));
+
+      const linesBy: Record<string, Array<typeof lines[number] & { primaryImageUrl: string | null }>> = {};
+      for (const l of lines) {
+        (linesBy[l.purchaseOrderId] ??= []).push({ ...l, primaryImageUrl: poImageMap.get(l.sku) ?? null });
+      }
       const receiptsBy: Record<string, typeof receipts> = {};
       for (const r of receipts) (receiptsBy[r.purchaseOrderId] ??= []).push(r);
       res.json({

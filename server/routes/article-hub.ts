@@ -12,6 +12,8 @@ import {
   pipelineSettings,
   pipelineSettingsChanges,
   topicClusters,
+  auditLogs,
+  users,
 } from "@shared/schema";
 import { isValidId } from "./shared";
 import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/schema";
@@ -19,7 +21,10 @@ import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
 import { sql } from "drizzle-orm";
-import { ensureOrbTables, acknowledgeOrbNotification } from "../orb-memory";
+import { ensureOrbTables, acknowledgeOrbNotification, acknowledgeOrbNotificationsByEntity } from "../orb-memory";
+import { storage } from "../storage";
+import { z } from "zod";
+import { broadcast } from "../websocket";
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -743,7 +748,7 @@ export function registerArticleHubRoutes(app: Express): void {
 
       const alertRows = (await db.execute(sql`
         SELECT id, type, title, message, severity, read, metadata,
-               created_at, acknowledged_at
+               created_at, acknowledged_at, acknowledged_by
         FROM orb_notifications
         WHERE type IN ('novelty_red_high', 'auto_regen_low')
         ORDER BY created_at DESC
@@ -758,6 +763,7 @@ export function registerArticleHubRoutes(app: Express): void {
         metadata: unknown;
         created_at: Date | string;
         acknowledged_at: Date | string | null;
+        acknowledged_by: string | null;
       }>;
 
       const cooldownRows = (await db.execute(sql`
@@ -808,6 +814,8 @@ export function registerArticleHubRoutes(app: Express): void {
           threshold: thresholdRaw,
           createdAt: Number.isNaN(createdAt.getTime()) ? null : createdAt.toISOString(),
           acknowledgedAt: ackAt && !Number.isNaN(ackAt.getTime()) ? ackAt.toISOString() : null,
+          // Task #983 — vis hvilken admin som kvitterte ut varselet i UI-en.
+          acknowledgedBy: row.acknowledged_by ?? null,
         };
       });
 
@@ -854,11 +862,87 @@ export function registerArticleHubRoutes(app: Express): void {
         return res.status(400).json({ error: "Varsel-typen kan ikke kvitteres ut her" });
       }
 
-      const updated = await acknowledgeOrbNotification(id);
-      res.json({ success: true, alreadyAcknowledged: updated === 0, id });
+      // Task #983 — Slå opp display name / e-post på admin-en som
+      // kvitterer ut, slik at andre admins ser hvem som tok ansvar for
+      // varselet (ikke bare et tidsstempel).
+      let actorName: string | null = null;
+      const actorUserId = req.session.userId;
+      if (actorUserId) {
+        try {
+          const [actor] = await db
+            .select({ displayName: users.displayName, email: users.email })
+            .from(users)
+            .where(eq(users.id, actorUserId))
+            .limit(1);
+          actorName = actor?.displayName || actor?.email || null;
+        } catch (lookupError) {
+          logger.warn("ArticleHub", "Quality alert ack actor lookup failed", {
+            error: String(lookupError),
+          });
+        }
+      }
+
+      const ack = await acknowledgeOrbNotification(id, actorName ?? actorUserId ?? null);
+
+      // Task #983 — Broadcast til andre påloggede admins slik at deres
+      // QualityAlertsWidget kan re-fetche og vise "kvittert ut av X kl Y"
+      // i sanntid, i stedet for å vente på neste 60s polling.
+      broadcast("quality_alert:ack", {
+        id,
+        type: existing.type,
+        acknowledgedAt: ack.acknowledgedAt,
+        acknowledgedBy: ack.acknowledgedBy ?? actorName,
+        alreadyAcknowledged: ack.rowCount === 0,
+      });
+
+      res.json({
+        success: true,
+        alreadyAcknowledged: ack.rowCount === 0,
+        id,
+        acknowledgedAt: ack.acknowledgedAt,
+        acknowledgedBy: ack.acknowledgedBy ?? actorName,
+      });
     } catch (error) {
       logger.error("ArticleHub", "Quality alert acknowledge error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke kvittere ut varselet" });
+    }
+  });
+
+  // Task #984 — La redaksjonen justere de tre tersklene som styrer
+  // kvalitets-overvåkeren direkte fra QualityAlertsWidget. Skriver til
+  // pipelineSettings via samme upsert som wizard-en, slik at endringene
+  // også logges i `pipelineSettingsChanges` (markørlinje i kvalitets-
+  // dashbordet) og umiddelbart speiles av cooldown-blokken.
+  app.patch("/api/admin/article-hub/quality-alerts/thresholds", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        noveltyRedAlertPct: z.number().min(0).max(1).optional(),
+        autoRegenSuccessFloor: z.number().min(0).max(1).optional(),
+        noveltyAlertCooldownHours: z.number().int().min(1).max(720).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: "Ugyldige verdier",
+          details: parsed.error.flatten(),
+        });
+      }
+      const data = parsed.data;
+      if (Object.keys(data).length === 0) {
+        return res.status(400).json({ error: "Ingen felt å oppdatere" });
+      }
+      const updated = await storage.upsertPipelineSettings(data);
+      res.json({
+        success: true,
+        thresholds: {
+          redAlertPct: Number(updated.noveltyRedAlertPct ?? 0.30),
+          autoRegenFloor: Number(updated.autoRegenSuccessFloor ?? 0.50),
+          cooldownHours: Number(updated.noveltyAlertCooldownHours ?? 24),
+        },
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Quality alert thresholds update error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere terskler" });
     }
   });
 
@@ -899,8 +983,42 @@ export function registerArticleHubRoutes(app: Express): void {
       }
       const sections = parseSections(article.content || "");
       const comments = await db.select().from(reviewComments).where(eq(reviewComments.articleId, articleId)).orderBy(desc(reviewComments.createdAt));
-      const auditLogs = await db.select().from(aiAuditLogs).where(eq(aiAuditLogs.articleId, articleId)).orderBy(desc(aiAuditLogs.createdAt)).limit(50);
+      const aiAuditRows = await db.select().from(aiAuditLogs).where(eq(aiAuditLogs.articleId, articleId)).orderBy(desc(aiAuditLogs.createdAt)).limit(50);
       const versions = await db.select().from(articleVersions).where(eq(articleVersions.articleId, articleId)).orderBy(desc(articleVersions.createdAt)).limit(20);
+
+      // Task #1526 — Auto-repush pause-hendelser for denne artikkelen.
+      // Hentes fra `audit_logs` (skrives av cross-front-publishing-routene
+      // og auto-repush-tjenesten) slik at sporings-loggen i Article Hub
+      // kan vise når sync ble pauset/skrudd på igjen og når en planlagt
+      // re-push ble hoppet over.
+      const repushAuditRows = await db.select().from(auditLogs)
+        .where(and(
+          eq(auditLogs.entityType, "article"),
+          eq(auditLogs.entityId, articleId),
+          inArray(auditLogs.action, [
+            "cross_front_auto_repush_pause_toggle",
+            "cross_front_repush_auto_paused",
+          ]),
+        ))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(30);
+      const repushAdminIds = Array.from(new Set(repushAuditRows.map(r => r.adminUser).filter(u => u && u !== "unknown" && u !== "system")));
+      const repushAdminRows = repushAdminIds.length > 0
+        ? await db.select({ id: users.id, displayName: users.displayName, username: users.username })
+            .from(users).where(inArray(users.id, repushAdminIds))
+        : [];
+      const repushAdminById = new Map(repushAdminRows.map(a => [a.id, a]));
+      const repushAuditLog = repushAuditRows.map(row => {
+        const admin = repushAdminById.get(row.adminUser);
+        return {
+          id: row.id,
+          createdAt: row.createdAt,
+          action: row.action,
+          adminUser: row.adminUser,
+          adminUserName: admin?.displayName || admin?.username || null,
+          details: (row.details ?? null) as Record<string, unknown> | null,
+        };
+      });
 
       const viewCount = article.views ?? 0;
 
@@ -915,14 +1033,31 @@ export function registerArticleHubRoutes(app: Express): void {
         variantsCount: planItem?.variantsCount ?? 1,
       };
 
+      // Task #1538 — Når redaktør åpner Article Hub, kvitterer vi ut
+      // alle aktive «re-push hoppet over»-orb-varsler for denne
+      // artikkelen. Best-effort; hub-fetch skal aldri feile pga ack.
+      try {
+        await acknowledgeOrbNotificationsByEntity(
+          "article",
+          articleId,
+          "cross_front_repush_auto_paused",
+          req.session?.userId ?? null,
+        );
+      } catch (ackErr) {
+        logger.warn("ArticleHub", "Ack av repush-paused-varsler feilet", {
+          articleId, error: String(ackErr),
+        });
+      }
+
       res.json({
         article,
         planItem,
         sections,
         comments,
-        auditLogs,
+        auditLogs: aiAuditRows,
         versions,
         viewCount,
+        repushAuditLog,
         defaults: {
           tone: settings?.defaultTone || null,
           targetAudience: settings?.defaultAudience || null,

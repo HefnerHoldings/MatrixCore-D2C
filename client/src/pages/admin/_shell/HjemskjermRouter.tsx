@@ -3,15 +3,19 @@ import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
+  DragOverlay,
   closestCenter,
   KeyboardSensor,
   PointerSensor,
   TouchSensor,
+  defaultDropAnimationSideEffects,
+  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type DropAnimation,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -54,6 +58,7 @@ import {
   type AdminRole,
 } from "@shared/feature-catalogs/admin-home-widgets";
 import { SmartInboxSection } from "./EcomKommandoSentral";
+import { useHomeConfirmTrashRemoval } from "./homeRemovePref";
 
 const accent = ACCENTS.cyan;
 
@@ -593,6 +598,9 @@ function SortableWidgetTile({
   isOver,
   onRemove,
   children,
+  onNativeDragOver,
+  onNativeDrop,
+  isAddDropTarget,
 }: {
   widgetKey: AdminHomeWidgetKey;
   meta: AdminHomeWidgetMeta | undefined;
@@ -600,6 +608,11 @@ function SortableWidgetTile({
   isOver: boolean;
   onRemove: () => void;
   children: React.ReactNode;
+  // Task #916 — HTML5-native drop handlers for å motta widgets som dras
+  // inn fra «+ Legg til»-popoveren. Brukes kun når addDragKey er aktiv.
+  onNativeDragOver?: (e: React.DragEvent) => void;
+  onNativeDrop?: (e: React.DragEvent) => void;
+  isAddDropTarget?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: widgetKey,
@@ -609,8 +622,11 @@ function SortableWidgetTile({
     transition,
     touchAction: "none",
   };
+  // Task #1367 — når en tile dras, skjul originalen visuelt og la
+  // <DragOverlay> rendre miniatyren under fingeren/musen i stedet.
+  // Dette gir tydelig feedback på touch der fingeren ofte dekker tile-en.
   const editClass = `relative rounded outline-dashed outline-2 outline-offset-2 ${
-    isDragging ? "outline-cyan-500 opacity-60" : isOver ? "outline-cyan-400" : "outline-slate-300"
+    isDragging ? "outline-cyan-500 opacity-30" : (isOver || isAddDropTarget) ? "outline-cyan-400" : "outline-slate-300"
   }`;
   return (
     <div
@@ -620,6 +636,8 @@ function SortableWidgetTile({
       data-testid={`widget-${widgetKey}`}
       {...attributes}
       {...listeners}
+      onDragOver={onNativeDragOver}
+      onDrop={onNativeDrop}
     >
       <div className={editClass}>
         <div
@@ -648,6 +666,73 @@ function SortableWidgetTile({
     </div>
   );
 }
+
+// Task #1367 — Lett-vekts «ghost» av en widget-tile som rendres i
+// <DragOverlay> mens en widget dras. Viser bare label + ramme (ikke selve
+// data-vinduet) for å holde den rask og lesbar når den svever under
+// fingeren/musen. Lett rotasjon + skygge gjør det tydelig at den er
+// «løftet» fra grid-en.
+function DragOverlayPreview({
+  meta,
+  widgetKey,
+}: {
+  meta: AdminHomeWidgetMeta | undefined;
+  widgetKey: AdminHomeWidgetKey;
+}) {
+  return (
+    <div
+      className="rounded border-2 border-cyan-500 bg-white shadow-2xl px-4 py-3 min-w-[180px] max-w-[280px] rotate-1 pointer-events-none"
+      data-testid={`drag-overlay-${widgetKey}`}
+    >
+      <div className="flex items-center gap-2 text-[12px] font-mono text-slate-900">
+        <span className="text-cyan-600">⋮⋮</span>
+        <span className="truncate font-medium">{meta?.label ?? widgetKey}</span>
+      </div>
+      {meta?.description && (
+        <div className="mt-1 text-[10px] text-slate-500 truncate">{meta.description}</div>
+      )}
+    </div>
+  );
+}
+
+// Task #1404 — egen droppable «søppelkasse»-sone. Vises bare mens en widget
+// dras (`visible`) og fungerer som motstykke til drag-fra-popoveren i Task
+// #916: slipper du tile-en her, fjernes den fra draft. Bruker `useDroppable`
+// fra dnd-kit slik at samme sensor-stack (mus/touch/keyboard) som
+// omsorteringen får drop-deteksjon gratis. `isOver` styrer hover-state, og
+// fordi sonen kun er montert mens dragKey er satt, forsvinner den
+// automatisk når brukeren avbryter eller slipper.
+const TRASH_DROPPABLE_ID = "__trash__" as const;
+
+function TrashDropZone({ visible, label }: { visible: boolean; label: string }) {
+  const { setNodeRef, isOver } = useDroppable({ id: TRASH_DROPPABLE_ID });
+  if (!visible) return null;
+  return (
+    <div
+      ref={setNodeRef}
+      className={`fixed left-1/2 -translate-x-1/2 bottom-6 z-30 rounded-full border-2 border-dashed px-5 py-3 text-[12px] font-mono shadow-lg transition-colors ${
+        isOver
+          ? "border-rose-500 bg-rose-600 text-white"
+          : "border-rose-300 bg-white text-rose-700"
+      }`}
+      data-testid="dropzone-trash"
+      aria-label="Slipp her for å fjerne widget"
+    >
+      <span className="mr-2" aria-hidden>🗑</span>
+      {isOver ? `Slipp for å fjerne «${label}»` : "Dra hit for å fjerne"}
+    </div>
+  );
+}
+
+// Task #1367 — fade originalen tilbake på plass når brukeren slipper, slik
+// at det ikke flimrer fordi originalen var halvtransparent under draget.
+const DRAG_OVERLAY_DROP_ANIMATION: DropAnimation = {
+  sideEffects: defaultDropAnimationSideEffects({
+    styles: {
+      active: { opacity: "0.3" },
+    },
+  }),
+};
 
 function widgetSpan(meta: AdminHomeWidgetMeta | undefined): string {
   if (!meta) return "col-span-1";
@@ -705,6 +790,11 @@ export default function HjemskjermRouter() {
   // popoveren lukkes som følge av at edit-modus avsluttes eller en widget
   // legges til.
   const returnFocusRef = useRef(false);
+  // Task #916 — egen tilstand for widgets som dras inn fra «+ Legg til»-
+  // popoveren. Skiller mellom omsortering (dragKey) og innsetting (addDragKey)
+  // slik at vi kan bruke ulike drop-effekter og logikk.
+  const [addDragKey, setAddDragKey] = useState<AdminHomeWidgetKey | null>(null);
+  const [endDropOver, setEndDropOver] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -722,11 +812,35 @@ export default function HjemskjermRouter() {
     index: number;
   };
   const [removedToasts, setRemovedToasts] = useState<RemovedToast[]>([]);
+  // Task #1648 — Bekreftelse før widgets fjernes via søppelkasse-dra.
+  // Holder en pending fjerning til brukeren bekrefter eller avbryter.
+  // Innstillingen styres fra Hjemskjerm-oppsett (per nettleser, lagret
+  // i localStorage). Hvis bekreftelse er slått av går drag-til-trash
+  // direkte til `removeWidget` som før.
+  const [confirmTrashRemoval] = useHomeConfirmTrashRemoval();
+  const [pendingTrashKey, setPendingTrashKey] = useState<AdminHomeWidgetKey | null>(null);
+  const trashConfirmButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
   useEffect(() => {
     if (!editMode) setDraft(widgets);
   }, [widgets, editMode]);
+
+  // Task #1648 — Når bekreftelses-modalen åpnes, sett fokus på «Fjern»-
+  // knappen så Enter umiddelbart bekrefter, og lytt globalt etter Esc for
+  // å avbryte. Modalen er kontrollert av `pendingTrashKey`.
+  useEffect(() => {
+    if (!pendingTrashKey) return;
+    trashConfirmButtonRef.current?.focus();
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setPendingTrashKey(null);
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [pendingTrashKey]);
 
   // Task #917 — lukk popover ved klikk utenfor eller Esc, og returner fokus
   // til åpne-knappen. Bruker `mousedown` for å unngå å konkurrere med
@@ -889,8 +1003,13 @@ export default function HjemskjermRouter() {
   };
   const onDndDragOver = (e: DragOverEvent) => {
     const activeId = e.active.id as AdminHomeWidgetKey;
-    const overId = e.over?.id as AdminHomeWidgetKey | undefined;
-    if (!overId) return;
+    const rawOverId = e.over?.id;
+    if (rawOverId == null) return;
+    // Task #1404 — søppelkasse-sonen er ikke en widget, så unngå å markere
+    // den som overKey (brukes til outline-highlight) og hopp over live-
+    // reorder. Selve fjerningen håndteres i onDndDragEnd.
+    if (rawOverId === TRASH_DROPPABLE_ID) return;
+    const overId = rawOverId as AdminHomeWidgetKey;
     if (overKey !== overId) setOverKey(overId);
     if (activeId === overId) return;
     // Live preview: omrokker draft kontinuerlig mens brukeren drar over en
@@ -903,13 +1022,90 @@ export default function HjemskjermRouter() {
       return arrayMove(prev, fromIdx, toIdx);
     });
   };
-  const onDndDragEnd = (_e: DragEndEvent) => {
+  const onDndDragEnd = (e: DragEndEvent) => {
+    // Task #1404 — slipp på søppelkasse-sonen fjerner widgeten fra draft
+    // (samme effekt som ✕-knappen, inkl. undo-toast).
+    // Task #1648 — Hvis brukeren har bekreftelse slått på (default), åpne
+    // en bekreftelses-modal i stedet for å fjerne umiddelbart. Modalen
+    // håndterer Enter (bekreft) og Esc (avbryt). Innstillingen kan slås
+    // av/på fra Hjemskjerm-oppsett.
+    if (e.over?.id === TRASH_DROPPABLE_ID) {
+      const activeId = e.active.id as AdminHomeWidgetKey;
+      if (confirmTrashRemoval) {
+        setPendingTrashKey(activeId);
+      } else {
+        removeWidget(activeId);
+      }
+    }
     setDragKey(null);
     setOverKey(null);
+    setEndDropOver(false);
+  };
+  const confirmPendingTrashRemoval = () => {
+    if (!pendingTrashKey) return;
+    removeWidget(pendingTrashKey);
+    setPendingTrashKey(null);
+  };
+  const cancelPendingTrashRemoval = () => {
+    setPendingTrashKey(null);
   };
   const onDndDragCancel = () => {
     setDragKey(null);
     setOverKey(null);
+    setAddDragKey(null);
+    setEndDropOver(false);
+  };
+
+  // Task #916 — HTML5-native drag-and-drop layer for å la brukeren dra
+  // widgets fra «+ Legg til»-popoveren rett inn på en posisjon i grid-en.
+  // Dette lever side-om-side med @dnd-kit-baserts omsortering (Task #870):
+  // dnd-kit lytter på pointer/keyboard/touch via egne sensorer, mens denne
+  // layeren bruker HTML5 drag-events (`draggable`-attributtet på popover-
+  // radene + drop-targets på tilene og end-sonen). Aktiveres bare når
+  // `addDragKey` er satt — ellers ignorerer drop-targetsene events så
+  // dnd-kit's egen flyt forblir uberørt.
+  const onAddDragStart = (key: AdminHomeWidgetKey) => (e: React.DragEvent) => {
+    setAddDragKey(key);
+    e.dataTransfer.effectAllowed = "copy";
+    try { e.dataTransfer.setData("text/plain", key); } catch { /* noop */ }
+  };
+  const onAddDragEnd = () => {
+    setAddDragKey(null);
+    setEndDropOver(false);
+    setOverKey(null);
+  };
+  const onTileNativeDragOver = (overKeyArg: AdminHomeWidgetKey) => (e: React.DragEvent) => {
+    if (!addDragKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (overKey !== overKeyArg) setOverKey(overKeyArg);
+  };
+  const onTileNativeDrop = (overKeyArg: AdminHomeWidgetKey | null) => (e: React.DragEvent) => {
+    if (!addDragKey) return;
+    e.preventDefault();
+    const key = addDragKey;
+    setDraft((prev) => {
+      if (prev.includes(key)) return prev;
+      if (overKeyArg == null) return [...prev, key];
+      const idx = prev.indexOf(overKeyArg);
+      if (idx === -1) return [...prev, key];
+      const next = [...prev];
+      next.splice(idx, 0, key);
+      return next;
+    });
+    setAddDragKey(null);
+    setAddOpen(false);
+    setOverKey(null);
+    setEndDropOver(false);
+  };
+  const onEndDragOver = (e: React.DragEvent) => {
+    if (!addDragKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!endDropOver) setEndDropOver(true);
+  };
+  const onEndDragLeave = () => {
+    if (endDropOver) setEndDropOver(false);
   };
 
   const nav = useMemo(() => matrixcoreNav("start"), []);
@@ -1047,7 +1243,7 @@ export default function HjemskjermRouter() {
             <div className="flex items-center justify-between gap-3">
               <span>
                 <span className="font-mono mr-2">⋮⋮</span>
-                Dra widgets for å endre rekkefølgen, fjern med ✕, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres {scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm"} når du trykker «Lagre».
+                Dra widgets for å endre rekkefølgen, slipp på 🗑-sonen (eller trykk ✕) for å fjerne, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres {scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm"} når du trykker «Lagre».
               </span>
               <div className="flex items-center gap-2">
                 {dirty && (
@@ -1073,14 +1269,22 @@ export default function HjemskjermRouter() {
                     >
                       <ul className="divide-y divide-slate-100">
                         {availableToAdd.map((meta) => (
-                          <li key={meta.key} data-testid={`row-add-${meta.key}`}>
+                          <li
+                            key={meta.key}
+                            data-testid={`row-add-${meta.key}`}
+                            draggable
+                            onDragStart={onAddDragStart(meta.key)}
+                            onDragEnd={onAddDragEnd}
+                            className={addDragKey === meta.key ? "opacity-60" : ""}
+                          >
                             <button
                               type="button"
                               onClick={() => addWidget(meta.key)}
-                              className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-start gap-2"
+                              className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-start gap-2 cursor-grab active:cursor-grabbing"
                               data-testid={`btn-add-widget-${meta.key}`}
+                              title="Klikk for å legge til på slutten, eller dra inn på ønsket posisjon"
                             >
-                              <span className="text-[11px] font-mono text-cyan-700 mt-0.5">+</span>
+                              <span className="text-[11px] font-mono text-cyan-700 mt-0.5">⋮⋮</span>
                               <span className="flex-1 min-w-0">
                                 <span className="block text-[12px] font-medium text-slate-800 truncate">{meta.label}</span>
                                 <span className="block text-[10px] text-slate-500 truncate">{meta.description}</span>
@@ -1132,13 +1336,48 @@ export default function HjemskjermRouter() {
                       span={widgetSpan(meta)}
                       isOver={overKey === key && dragKey !== key}
                       onRemove={() => removeWidget(key)}
+                      onNativeDragOver={addDragKey ? onTileNativeDragOver(key) : undefined}
+                      onNativeDrop={addDragKey ? onTileNativeDrop(key) : undefined}
+                      isAddDropTarget={!!addDragKey && overKey === key}
                     >
                       <Renderer />
                     </SortableWidgetTile>
                   );
                 })}
+                {addDragKey && (
+                  <div
+                    className="col-span-1 md:col-span-2 xl:col-span-3"
+                    onDragOver={onEndDragOver}
+                    onDragLeave={onEndDragLeave}
+                    onDrop={onTileNativeDrop(null)}
+                    data-testid="dropzone-add-end"
+                  >
+                    <div
+                      className={`rounded border-2 border-dashed px-4 py-6 text-center text-[12px] font-mono ${endDropOver ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-300 text-slate-500"}`}
+                    >
+                      Slipp her for å legge til på slutten
+                    </div>
+                  </div>
+                )}
               </div>
             </SortableContext>
+            {/* Task #1367 — DragOverlay viser en lett miniatyr av widgeten
+                som flyttes (label + ramme) slik at brukeren ser hva som
+                dras, spesielt på touch der fingeren dekker selve tile-en.
+                Rendret i en portal av @dnd-kit, så den følger pekeren uten
+                å påvirke grid-layouten. */}
+            <DragOverlay dropAnimation={DRAG_OVERLAY_DROP_ANIMATION}>
+              {dragKey ? (
+                <DragOverlayPreview meta={metaByKey.get(dragKey)} widgetKey={dragKey} />
+              ) : null}
+            </DragOverlay>
+            {/* Task #1404 — søppelkasse-drop-sone vises kun mens en widget
+                dras i edit-modus. Kun for tile-omsortering (dragKey), ikke
+                for innsetting fra «+ Legg til»-popoveren (addDragKey). */}
+            <TrashDropZone
+              visible={!!dragKey && !addDragKey}
+              label={dragKey ? metaByKey.get(dragKey)?.label ?? dragKey : ""}
+            />
           </DndContext>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
@@ -1210,6 +1449,62 @@ export default function HjemskjermRouter() {
             ))}
           </div>
         )}
+        {pendingTrashKey && (() => {
+          const meta = metaByKey.get(pendingTrashKey);
+          const label = meta?.label ?? pendingTrashKey;
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="dialog-trash-title"
+              data-testid="dialog-confirm-trash-removal"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) cancelPendingTrashRemoval();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  confirmPendingTrashRemoval();
+                }
+              }}
+            >
+              <div className="rounded-lg bg-white shadow-xl border border-slate-200 max-w-sm w-full p-5">
+                <div
+                  id="dialog-trash-title"
+                  className="text-[14px] font-semibold text-slate-900 mb-1"
+                  data-testid="text-confirm-trash-title"
+                >
+                  Fjern «{label}»?
+                </div>
+                <div className="text-[12px] text-slate-600 mb-4">
+                  Widgeten tas ut av draften. Du kan angre i 5 sekunder etter
+                  at du har bekreftet, eller justere bekreftelsen i
+                  Hjemskjerm-oppsett.
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={cancelPendingTrashRemoval}
+                    className="text-[12px] font-mono px-3 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    data-testid="btn-cancel-trash-removal"
+                  >
+                    Avbryt
+                  </button>
+                  <button
+                    ref={trashConfirmButtonRef}
+                    type="button"
+                    onClick={confirmPendingTrashRemoval}
+                    className="text-[12px] font-mono px-3 py-1.5 rounded bg-rose-600 text-white hover:bg-rose-700"
+                    data-testid="btn-confirm-trash-removal"
+                  >
+                    Fjern widget
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </NerveShell>
   );

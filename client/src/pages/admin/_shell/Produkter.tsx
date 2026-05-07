@@ -265,8 +265,23 @@ export default function Produkter() {
         {recentlyUpdated.length > 0 && (
           <ul className="space-y-2.5">
             {recentlyUpdated.map((r, i) => (
-              <li key={r.id} className="flex items-start gap-2.5 pb-2.5 border-b border-slate-50 last:border-0 last:pb-0" data-testid={`row-oppdatering-${i}`}>
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
+              <li key={r.id} className="flex items-center gap-2.5 pb-2.5 border-b border-slate-50 last:border-0 last:pb-0" data-testid={`row-oppdatering-${i}`}>
+                {r.primaryImageUrl ? (
+                  <img
+                    src={r.primaryImageUrl}
+                    alt={r.name}
+                    loading="lazy"
+                    className="w-9 h-9 rounded object-cover border border-slate-100 shrink-0"
+                    data-testid={`img-oppdatering-${r.id}`}
+                  />
+                ) : (
+                  <div
+                    className={`w-9 h-9 rounded bg-gradient-to-br ${gradientFor(r.slug)} grid place-items-center shrink-0`}
+                    data-testid={`placeholder-oppdatering-${r.id}`}
+                  >
+                    <span className="text-white text-[10px] font-bold tracking-tight">{initialsFor(r.name)}</span>
+                  </div>
+                )}
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-slate-800 truncate">{r.name}</div>
                   <div className="text-[11px] text-slate-500 mt-0.5">slug: {r.slug} · {formatRelative(r.updatedAt)}</div>

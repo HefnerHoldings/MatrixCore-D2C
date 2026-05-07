@@ -35,10 +35,18 @@ import {
   SUPPORTED_CURRENCIES,
   SUPPORTED_LOCALES,
   type SupportedLocale,
+  brandbooks,
+  brandRules,
 } from "@shared/schema";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
 import type { FrontContext } from "../services/front-resolver";
+import { callAI } from "../ai-provider";
+import { db } from "../db";
+import { eq, and, gte, sql } from "drizzle-orm";
+import { extractToneRules } from "../engines/brandbook-engine";
+import { auditLogs } from "@shared/schema";
+import { getEffectiveLimits, currentPeriod } from "../services/tenant-billing/plans";
 
 const TAG = "I18n";
 
@@ -150,6 +158,175 @@ export function registerI18nRoutes(app: Express): void {
     res.json(result);
   }));
 
+  // ---- AI-oversettelse av tomme språk-felt -----------------------------
+  // Task #928 — admin kan be AI om en oversettelse fra default-katalogen
+  // (kilde-locale, typisk nb-NO eller en-GB) til valgt locale. Returnerer
+  // bare forslaget — admin må lagre via PUT-endepunktet over.
+  //
+  // To moduser:
+  //   * { items: [{ key, sourceText }], ... } — bulk
+  //   * { key, sourceText, ... }              — én rad
+  // Brand-tone hentes fra første brandbook med tone-regler (best-effort,
+  // skip ved feil). frontId scope-sjekkes for IDOR-vern. AI-token-bruken
+  // måles via callAI(frontId)-meteren slik at den vises i AI-rapporten.
+  const translateItemSchema = z.object({
+    key: z.string().min(1).max(200),
+    sourceText: z.string().min(1).max(2000),
+  });
+  const translateRequestSchema = z.object({
+    frontId: z.string().min(1),
+    sourceLocale: z.enum(SUPPORTED_LOCALES),
+    targetLocale: z.enum(SUPPORTED_LOCALES),
+    items: z.array(translateItemSchema).min(1).max(200).optional(),
+    key: z.string().min(1).max(200).optional(),
+    sourceText: z.string().min(1).max(2000).optional(),
+  }).refine(
+    (data) => Array.isArray(data.items) || (typeof data.key === "string" && typeof data.sourceText === "string"),
+    { message: "either items[] or {key,sourceText} required" },
+  );
+
+  app.post("/api/admin/i18n/translate", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = translateRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const { frontId, sourceLocale, targetLocale } = parsed.data;
+    if (!assertFrontAccess(req, res, frontId)) return;
+    if (sourceLocale === targetLocale) {
+      return res.status(400).json({ error: "validation_failed", details: { _errors: ["source_equals_target"] } });
+    }
+
+    const items = parsed.data.items ?? [{ key: parsed.data.key!, sourceText: parsed.data.sourceText! }];
+
+    // Best-effort brand-tone-kontekst. Hvis brandbook eller regler
+    // mangler, kjører vi uten — oversettelsen blir bare litt mer nøytral.
+    let toneContext = "";
+    try {
+      const [book] = await db.select().from(brandbooks).limit(1);
+      if (book) {
+        const rules = await db.select().from(brandRules).where(eq(brandRules.brandbookId, book.id));
+        const tones = extractToneRules(rules);
+        const useWords = tones.find((t) => t.type === "tone_words")?.words ?? [];
+        const avoidWords = tones.find((t) => t.type === "avoid_words")?.words ?? [];
+        const voice = tones.find((t) => t.type === "voice")?.words ?? [];
+        const parts: string[] = [];
+        if (useWords.length) parts.push(`Foretrukne ord: ${useWords.join(", ")}.`);
+        if (avoidWords.length) parts.push(`Unngå disse ordene: ${avoidWords.join(", ")}.`);
+        if (voice.length) parts.push(`Stemme/stil: ${voice.join(" ")}.`);
+        if (parts.length) toneContext = `\nMerkevare-tone (Brandbook):\n${parts.join("\n")}`;
+      }
+    } catch (err: unknown) {
+      logger.warn(TAG, "brandbook tone-load feilet", { error: err instanceof Error ? err.message : String(err) });
+    }
+
+    // Én AI-kall per request — vi ber om JSON med samme nøkler tilbake.
+    // Bevarer placeholders som {currency}, {price} osv. uoversatt.
+    const payload = items.map((it) => ({ key: it.key, source: it.sourceText }));
+    const systemPrompt =
+      `Du er en profesjonell oversetter for en e-handelsbutikk. Oversett UI-strenger fra ${sourceLocale} til ${targetLocale}. ` +
+      `Bevar alle placeholders i krøllparenteser uendret (f.eks. {currency}, {price}). Bevar tegnsetting og stor/liten bokstav. ` +
+      `Behold lengden så nær originalen som mulig — dette er knapper og labels.${toneContext}\n` +
+      `Svar KUN med gyldig JSON på formen {"translations":[{"key":"...","value":"..."}]}, ingen ekstra tekst.`;
+    const userPrompt = JSON.stringify({ items: payload });
+
+    let aiResult;
+    try {
+      aiResult = await callAI({
+        maxTokens: Math.min(4096, 256 + items.length * 120),
+        system: systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+        temperature: 0.2,
+        frontId: frontId === "global" ? null : frontId,
+      });
+    } catch (err: unknown) {
+      logger.warn(TAG, "AI-oversettelse feilet", { error: err instanceof Error ? err.message : String(err) });
+      return res.status(502).json({ error: "ai_unavailable", message: err instanceof Error ? err.message : "AI-tjenesten er ikke tilgjengelig." });
+    }
+
+    const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      logger.warn(TAG, "AI-oversettelse: kunne ikke parse svar", { sample: aiResult.text.slice(0, 200) });
+      return res.status(502).json({ error: "ai_parse_failed" });
+    }
+    let parsedJson: { translations?: Array<{ key: string; value: string }> };
+    try {
+      parsedJson = JSON.parse(jsonMatch[0]);
+    } catch {
+      return res.status(502).json({ error: "ai_parse_failed" });
+    }
+    const map = new Map<string, string>();
+    for (const t of parsedJson.translations ?? []) {
+      if (typeof t?.key === "string" && typeof t?.value === "string") {
+        map.set(t.key, t.value);
+      }
+    }
+    const translations = items.map((it) => ({
+      key: it.key,
+      value: map.get(it.key) ?? "",
+    }));
+
+    await logAudit(req, "ai_translate", "i18n_strings", frontId, {
+      sourceLocale, targetLocale, count: items.length, provider: aiResult.provider,
+      inputTokens: aiResult.inputTokens, outputTokens: aiResult.outputTokens,
+    }).catch(() => undefined);
+
+    res.json({
+      translations,
+      provider: aiResult.provider,
+      inputTokens: aiResult.inputTokens,
+      outputTokens: aiResult.outputTokens,
+    });
+  }));
+
+  // Task #1440 — månedstotal for AI-oversettelser. Aggregerer audit-rader
+  // (action='ai_translate', entity_id=frontId) for inneværende måned (UTC)
+  // og estimerer NOK-kostnad fra plan-overage-raten (per 1 000 tokens, øre).
+  // Brukes av Språk-fanen til å vise forbruket før admin kjører bulk-knappen.
+  app.get("/api/admin/i18n/translate-usage/:frontId", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const period = currentPeriod();
+    // Start of current UTC month
+    const now = new Date();
+    const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [agg] = await db
+      .select({
+        callCount: sql<number>`count(*)::int`,
+        inputTokens: sql<number>`coalesce(sum(((${auditLogs.details})->>'inputTokens')::int), 0)::int`,
+        outputTokens: sql<number>`coalesce(sum(((${auditLogs.details})->>'outputTokens')::int), 0)::int`,
+        rowCount: sql<number>`coalesce(sum(((${auditLogs.details})->>'count')::int), 0)::int`,
+      })
+      .from(auditLogs)
+      .where(and(
+        eq(auditLogs.action, "ai_translate"),
+        eq(auditLogs.entityType, "i18n_strings"),
+        eq(auditLogs.entityId, req.params.frontId),
+        gte(auditLogs.createdAt, startOfMonth),
+      ));
+    const inputTokens = Number(agg?.inputTokens ?? 0);
+    const outputTokens = Number(agg?.outputTokens ?? 0);
+    const totalTokens = inputTokens + outputTokens;
+    let unitOrePer1k = 0;
+    if (req.params.frontId !== "global") {
+      try {
+        const eff = await getEffectiveLimits(req.params.frontId);
+        unitOrePer1k = eff?.plan.overageRates.ai_tokens ?? 0;
+      } catch (err: unknown) {
+        logger.warn(TAG, "getEffectiveLimits feilet for translate-usage", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    const costOre = Math.ceil(totalTokens / 1000) * unitOrePer1k;
+    res.json({
+      period,
+      callCount: Number(agg?.callCount ?? 0),
+      rowCount: Number(agg?.rowCount ?? 0),
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      unitOrePer1000Tokens: unitOrePer1k,
+      estimatedCostNok: costOre / 100,
+    });
+  }));
+
   app.delete("/api/admin/i18n/strings/:id", requireAdmin, asyncHandler(async (req, res) => {
     // Sjekk eierskap først — IDOR-vern.
     const existing = await store.getI18nStringById(req.params.id);
@@ -183,6 +360,14 @@ export function registerI18nRoutes(app: Express): void {
   // Alle admins kan lese (kursene er globale og ikke sensitive); endringer
   // er fortsatt begrenset til superadmin via POST /rates.
   const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  // Task #1439 — `include_orders=true` beriker hver rad med valid_until
+  // (neste-kurs-dato for samme par), antall berørte ordrer og en liste av
+  // ordrenummer. Brukes både av JSON-responsen (for "Vis ordre"-aksjonen i
+  // admin-UI som filtrerer ordrelisten) og av CSV-eksporten (ekstra kolonner
+  // for revisjon).
+  const truthy = z.union([z.literal("true"), z.literal("1"), z.literal("yes")])
+    .transform(() => true)
+    .or(z.union([z.literal("false"), z.literal("0"), z.literal("no"), z.literal(""), z.undefined()]).transform(() => false));
   const ratesHistoryQuerySchema = z.object({
     base: z.enum(SUPPORTED_CURRENCIES).optional(),
     quote: z.enum(SUPPORTED_CURRENCIES).optional(),
@@ -190,6 +375,7 @@ export function registerI18nRoutes(app: Express): void {
     to: z.string().regex(ISO_DATE_RE).optional(),
     limit: z.coerce.number().int().positive().max(10000).optional(),
     format: z.enum(["json", "csv"]).optional(),
+    include_orders: truthy.optional(),
   });
 
   app.get("/api/admin/i18n/rates/history", requireAdmin, asyncHandler(async (req, res) => {
@@ -197,14 +383,39 @@ export function registerI18nRoutes(app: Express): void {
     if (!parsed.success) {
       return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     }
-    const { format, ...filter } = parsed.data;
+    const { format, include_orders, ...filter } = parsed.data;
     if (filter.from && filter.to && filter.from > filter.to) {
       return res.status(400).json({ error: "validation_failed", reason: "from_after_to" });
     }
+    const escape = (v: string): string => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+
+    if (include_orders) {
+      const rows = await store.listRatesHistoryWithOrders(filter);
+      if (format === "csv") {
+        const header = "id,base_currency,quote_currency,rate,source,effective_date,fetched_at,valid_until,order_count,order_numbers\n";
+        const body = rows.map(r => [
+          r.id,
+          r.baseCurrency,
+          r.quoteCurrency,
+          r.rate,
+          r.source,
+          r.effectiveDate,
+          r.fetchedAt instanceof Date ? r.fetchedAt.toISOString() : String(r.fetchedAt),
+          r.validUntil ?? "",
+          String(r.orderCount),
+          r.orderNumbers.join("|"),
+        ].map(escape).join(",")).join("\n");
+        const fname = `currency-rates-history-${new Date().toISOString().slice(0, 10)}.csv`;
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
+        return res.send(header + body + (body ? "\n" : ""));
+      }
+      return res.json(rows);
+    }
+
     const rows = await store.listRatesHistory(filter);
     if (format === "csv") {
       const header = "id,base_currency,quote_currency,rate,source,effective_date,fetched_at\n";
-      const escape = (v: string): string => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
       const body = rows.map(r => [
         r.id,
         r.baseCurrency,

@@ -87,7 +87,7 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 
 - **DB Schema Drift:** `npm run db:push -- --force` is the canonical way to apply schema changes. `scripts/db-push-noninteractive.sh` handles this for automation. Avoid manual `psql` unless absolutely necessary; ensure changes are reflected in Drizzle schema files.
 - **Drizzle DDL Limitations:** Column renames and complex schema changes can block `db:push`, sometimes requiring direct SQL `ALTER TABLE` statements. The `orders` table does not have an `updatedAt` column; do not include it in update operations.
-- **Vite HMR Conflicts:** Vite HMR is disabled (`hmr: false`) to prevent conflicts with WebSocket servers (`/ws`, `/ws/orb-realtime`); manual refresh may be needed for some client-side changes.
+- **Vite HMR isolation:** Vite HMR kjører på egen sti `/__vite_hmr` (med `clientPort: 443`, `protocol: "wss"`) i `server/vite.ts` for å dele HTTP-serveren med `/ws` og `/ws/orb-realtime` uten path-kollisjon. Tidligere `hmr: false` førte til at `@vite/client` poll-et og kjørte `location.reload()` i loop, som ga reload-crash i workspace-preview. Endring til full HMR-config med egen sti løser loopen og gjenoppretter HMR.
 - **SSRF Guards:** External URL lookups include robust SSRF protection; `WOO_ALLOW_INSECURE_URL=true` or `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` can bypass locally.
 - **Webhook Secrets:** `RESEND_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`, and `KLARNA_WEBHOOK_SECRET` are crucial for webhook verification in production.
 - **Klarna Webhooks:** Do not have signing; rely on a shared bearer token.
@@ -106,6 +106,7 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 - **Fraud Engine Column Update:** `composite_fraud_score` and `signature_match_ids` on `orders` are updated via raw SQL due to not being in Drizzle schema.
 - **React Deduplication:** When integrating sandbox components, ensure React and related libraries are deduplicated to avoid `useContext` errors due to multiple React instances.
 - **Connector Weekly Report:** Mandag 07:xx Europe/Oslo via `runHourlyTasks`; idempotent pr. ISO-uke i `automation_runs` (kind=`connector_weekly_report`). Konfig under `system_settings.CONNECTOR_WEEKLY_REPORT`. CSV-vedlegg sendes via `getResendClient()` (eksportert fra `server/email.ts`).
+- **Cross-front auto-pause-tuning:** Tersklene for burst-detekteringen i `CrossFrontSyncIndicator` (klient-komponent i `client/src/components/admin/CrossFrontPublishDialog.tsx`) er ikke hardkodet — de hentes fra `system_settings.cross_front_auto_pause_tuning` (skjema i `server/services/cross-front-auto-pause-tuning.ts`). Telemetri lagres i `cross_front_auto_pause_events` og vises på `/admin/koblinger/auto-pause-innsikt` der superadmin også justerer terskler.
 - **Scroll-engasjement:** Produkt-side scroll-dybde (`touchpoints.scroll_depth_max` der `page ~* '/produkt/<slug>'`) brukes som retargeting-signal (`reached_product_scroll_50/90` i `segment-service.ts`) og som re-rank-vekt i same-order-anbefalinger. Tjeneste: `server/services/scroll-engagement-service.ts`. Doks: `docs/architecture/scroll-engagement-signal.md`.
 
 ## Pointers

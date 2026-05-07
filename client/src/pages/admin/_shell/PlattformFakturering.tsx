@@ -5,11 +5,12 @@
 //
 // All trafikk går via /api/admin/tenant-billing/* (krever requireAdmin;
 // skrive-handlinger og oversikt over alle fronter krever requireSuperAdmin).
-import { useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, matrixcoreNav } from "./_shell";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { AdminEmptyState } from "./_states";
+import { FrontUsageHistoryChart } from "@/components/admin/FrontUsageHistoryChart";
 
 const accent = ACCENTS.cyan;
 
@@ -129,7 +130,7 @@ export default function PlattformFakturering() {
     staleTime: 30_000,
   });
 
-  const [selectedFrontId, setSelectedFrontId] = useState<string | null>(null);
+  const [expandedFrontId, setExpandedFrontId] = useState<string | null>(null);
   const [draftPlanByFront, setDraftPlanByFront] = useState<Record<string, string>>({});
   const [draftRateOverride, setDraftRateOverride] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
@@ -390,6 +391,7 @@ export default function PlattformFakturering() {
                       const draftPlan = draftPlanByFront[f.frontId] ?? f.planCode;
                       const draftRate = draftRateOverride[f.frontId] ?? (f.rateLimitOverride != null ? String(f.rateLimitOverride) : "");
                       const dirty = draftPlan !== f.planCode || draftRate !== (f.rateLimitOverride != null ? String(f.rateLimitOverride) : "");
+                      const expanded = expandedFrontId === f.frontId;
                       // Topp-3 metrics etter pct
                       const topMetrics = METRIC_KEYS
                         .map((m) => ({ m, ...f.usage[m] }))
@@ -397,8 +399,8 @@ export default function PlattformFakturering() {
                         .sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))
                         .slice(0, 3);
                       return (
+                        <React.Fragment key={f.frontId}>
                         <tr
-                          key={f.frontId}
                           className="border-b border-white/[0.04] hover:bg-white/[0.02] align-top"
                           data-testid={`row-billing-front-${f.slug}`}
                         >
@@ -455,13 +457,26 @@ export default function PlattformFakturering() {
                           <td className="px-3 py-3 text-right whitespace-nowrap space-y-1">
                             <button
                               type="button"
+                              onClick={() => setExpandedFrontId((cur) => cur === f.frontId ? null : f.frontId)}
+                              className={`px-2 py-1 rounded text-[10px] border ${
+                                expanded
+                                  ? "bg-cyan-500/25 text-cyan-100 border-cyan-500/50"
+                                  : "bg-white/[0.03] text-zinc-300 border-white/10 hover:bg-white/[0.06]"
+                              }`}
+                              data-testid={`btn-toggle-trend-${f.slug}`}
+                              aria-expanded={expanded}
+                            >
+                              {expanded ? "Skjul trend" : "Trend (12 md)"}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => subUpdateMutation.mutate({
                                 frontId: f.frontId,
                                 planCode: draftPlan,
                                 rateLimitOverride: draftRate.trim() === "" ? null : Number(draftRate),
                               })}
                               disabled={!dirty || subUpdateMutation.isPending}
-                              className="px-2 py-1 rounded text-[10px] bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 hover:bg-cyan-500/25 disabled:opacity-40"
+                              className="ml-1 px-2 py-1 rounded text-[10px] bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 hover:bg-cyan-500/25 disabled:opacity-40"
                               data-testid={`btn-save-sub-${f.slug}`}
                             >
                               Lagre
@@ -477,6 +492,21 @@ export default function PlattformFakturering() {
                             </button>
                           </td>
                         </tr>
+                        {expanded && (
+                          <tr
+                            className="border-b border-white/[0.04] bg-black/20"
+                            data-testid={`row-trend-${f.slug}`}
+                          >
+                            <td colSpan={6} className="px-4 py-4">
+                              <FrontUsageHistoryChart
+                                frontId={f.frontId}
+                                frontName={f.name}
+                                variant="dark"
+                              />
+                            </td>
+                          </tr>
+                        )}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>

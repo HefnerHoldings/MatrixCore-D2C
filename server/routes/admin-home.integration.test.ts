@@ -18,6 +18,7 @@ import type { NextFunction, Request, Response } from "express";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import { registerAdminHomeRoutes } from "./admin-home";
+import { adminUserPrefs } from "@shared/schema";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
@@ -339,6 +340,115 @@ describe("admin-home routes (integrasjon)", { skip: SKIP }, () => {
     activeFrontId = FRONT_A;
     const res = await call(app, "POST", "/api/admin/user-prefs/recent", { route: "/public/something" });
     assert.equal(res.status, 400);
+  });
+
+  // ---------- Task #1509 — POST /favorite-order (drag-and-drop persistens) ----
+  //
+  // Låser tre invarianter for sortering av favoritter:
+  //   1. Kun ruter som faktisk er favoritter aksepteres — ukjente ruter
+  //      og duplikater filtreres bort.
+  //   2. Favoritter som klienten ikke nevner i payloaden henger med på
+  //      slutten i opprinnelig rekkefølge, så en partial reorder ikke
+  //      taper data.
+  //   3. FAVORITES_LIMIT (24) håndheves selv om summen av reordered +
+  //      "missing"-favoritter overstiger taket.
+
+  it("favorite-order godtar kun ruter som er favoritter og bevarer manglende på slutten", async () => {
+    activeSession = { isAdmin: true, userId: USER_ALPHA, role: "admin", frontId: FRONT_A };
+    activeFrontId = FRONT_A;
+    // Frisk start: rens prefs for USER_ALPHA og bygg en kjent favoritt-liste.
+    await db.execute(sql`DELETE FROM admin_user_prefs WHERE user_id = ${USER_ALPHA}`);
+    for (const route of ["/admin/a", "/admin/b", "/admin/c", "/admin/d"]) {
+      const r = await call(app, "POST", "/api/admin/user-prefs/favorite", { route, action: "add" });
+      assert.equal(r.status, 200);
+    }
+    const seed = await call(app, "GET", "/api/admin/user-prefs");
+    assert.deepEqual(seed.body.favorites, ["/admin/a", "/admin/b", "/admin/c", "/admin/d"]);
+
+    // Klient sender en partial reorder: kun /admin/c og /admin/a, pluss en
+    // ukjent rute som ikke er favoritt og en duplikat av /admin/c.
+    const res = await call(app, "POST", "/api/admin/user-prefs/favorite-order", {
+      order: ["/admin/c", "/admin/ikke-favoritt", "/admin/a", "/admin/c"],
+    });
+    assert.equal(res.status, 200);
+    // Forventet: /admin/c, /admin/a (klient-rekkefølge); deretter /admin/b
+    // og /admin/d (ikke nevnt → bak, i opprinnelig rekkefølge). Ukjent
+    // rute og duplikat skal være fjernet.
+    assert.deepEqual(res.body.favorites, ["/admin/c", "/admin/a", "/admin/b", "/admin/d"]);
+
+    const persisted = await call(app, "GET", "/api/admin/user-prefs");
+    assert.deepEqual(persisted.body.favorites, ["/admin/c", "/admin/a", "/admin/b", "/admin/d"]);
+  });
+
+  it("favorite-order avviser payload som ikke er en array med 400", async () => {
+    activeSession = { isAdmin: true, userId: USER_ALPHA, role: "admin", frontId: FRONT_A };
+    activeFrontId = FRONT_A;
+    const res = await call(app, "POST", "/api/admin/user-prefs/favorite-order", { order: "ikke-array" });
+    assert.equal(res.status, 400);
+  });
+
+  it("favorite-order ignorerer ruter utenfor /admin", async () => {
+    activeSession = { isAdmin: true, userId: USER_ALPHA, role: "admin", frontId: FRONT_A };
+    activeFrontId = FRONT_A;
+    // Bygg en kjent favoritt-liste på nytt.
+    await db.execute(sql`DELETE FROM admin_user_prefs WHERE user_id = ${USER_ALPHA}`);
+    for (const route of ["/admin/a", "/admin/b"]) {
+      await call(app, "POST", "/api/admin/user-prefs/favorite", { route, action: "add" });
+    }
+    const res = await call(app, "POST", "/api/admin/user-prefs/favorite-order", {
+      // /public/x og bare-streng er ugyldige; kun /admin-prefiks tillates.
+      order: ["/public/x", "bare-streng", "/admin/b", "/admin/a"],
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.favorites, ["/admin/b", "/admin/a"]);
+  });
+
+  it("favorite-order håndhever FAVORITES_LIMIT (24) selv ved overflod", async () => {
+    activeSession = { isAdmin: true, userId: USER_ALPHA, role: "admin", frontId: FRONT_A };
+    activeFrontId = FRONT_A;
+    // Skriv 30 favoritter direkte i DB-en, som om de skulle ha vokst forbi
+    // grensa fra eldre data, så vi kan verifisere at reorder-endepunktet
+    // klipper resultatet ned til FAVORITES_LIMIT.
+    const all = Array.from({ length: 30 }, (_, i) => `/admin/x${i.toString().padStart(2, "0")}`);
+    await db.execute(sql`DELETE FROM admin_user_prefs WHERE user_id = ${USER_ALPHA}`);
+    await db.insert(adminUserPrefs).values({
+      userId: USER_ALPHA,
+      recentRoutes: [],
+      favorites: all,
+    });
+    // Be om motsatt rekkefølge — alle ruter er favoritter, ingen "missing".
+    const reversed = [...all].reverse();
+    const res = await call(app, "POST", "/api/admin/user-prefs/favorite-order", { order: reversed });
+    assert.equal(res.status, 200);
+    const got = res.body.favorites as string[];
+    assert.equal(got.length, 24, `forventet 24 favoritter etter clip, fikk ${got.length}`);
+    assert.deepEqual(got, reversed.slice(0, 24));
+  });
+
+  it("favorite-order er per-bruker — bruker B sin reorder påvirker ikke bruker A", async () => {
+    activeFrontId = FRONT_A;
+    // Frisk start for begge brukere.
+    await db.execute(sql`DELETE FROM admin_user_prefs WHERE user_id IN (${USER_ALPHA}, ${USER_BETA})`);
+
+    activeSession = { isAdmin: true, userId: USER_ALPHA, role: "admin", frontId: FRONT_A };
+    for (const route of ["/admin/alpha-1", "/admin/alpha-2"]) {
+      await call(app, "POST", "/api/admin/user-prefs/favorite", { route, action: "add" });
+    }
+
+    activeSession = { isAdmin: true, userId: USER_BETA, role: "admin", frontId: FRONT_A };
+    for (const route of ["/admin/beta-1", "/admin/beta-2"]) {
+      await call(app, "POST", "/api/admin/user-prefs/favorite", { route, action: "add" });
+    }
+    // Bruker B reordrer sine egne; A sin liste skal være urørt.
+    await call(app, "POST", "/api/admin/user-prefs/favorite-order", {
+      order: ["/admin/beta-2", "/admin/beta-1"],
+    });
+    const bPrefs = await call(app, "GET", "/api/admin/user-prefs");
+    assert.deepEqual(bPrefs.body.favorites, ["/admin/beta-2", "/admin/beta-1"]);
+
+    activeSession = { isAdmin: true, userId: USER_ALPHA, role: "admin", frontId: FRONT_A };
+    const aPrefs = await call(app, "GET", "/api/admin/user-prefs");
+    assert.deepEqual(aPrefs.body.favorites, ["/admin/alpha-1", "/admin/alpha-2"]);
   });
 
   // ---------------- Globalt søk ----------------

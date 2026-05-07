@@ -515,6 +515,23 @@ export const surveyApprovalQueue = pgTable(
     slaDueAt: timestamp("sla_due_at").notNull(),
     decidedAt: timestamp("decided_at"),
     decidedBy: varchar("decided_by"),
+    acknowledgedAt: timestamp("acknowledged_at"),
+    acknowledgedBy: varchar("acknowledged_by"),
+    acknowledgedByName: text("acknowledged_by_name"),
+    // Task #1388 — SLA-mail-engagement-spor. Når support-teamet får
+    // SLA-brudd-mailen (kind=support_followup) speiler Resend-webhooken
+    // (open/click) tilbake hit slik at admin-køen viser hvem som åpnet
+    // og hvem som faktisk trykket på CTA-en. `assignee` settes ved
+    // første klikk (deep-linken bringer mottakeren til Godkjennings-køen
+    // og betyr i praksis at vedkommende har tatt saken).
+    firstOpenedAt: timestamp("first_opened_at"),
+    firstOpenedBy: text("first_opened_by"),
+    firstClickedAt: timestamp("first_clicked_at"),
+    firstClickedBy: text("first_clicked_by"),
+    assignee: text("assignee"),
+    // Settes av eskalerings-jobben når ingen klikket innen X timer og
+    // re-send + SMS-fallback ble fyrt. NULL = ikke eskalert ennå.
+    escalatedAt: timestamp("escalated_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

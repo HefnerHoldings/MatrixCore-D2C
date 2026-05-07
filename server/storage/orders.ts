@@ -193,6 +193,8 @@ export interface AdminOrderItemSummary {
   sku: string | null;
   quantity: number;
   unitPrice: number;
+  /** Task #1561 — primær-bilde-URL slik at admin-lister kan vise thumbnail. */
+  primaryImageUrl: string | null;
 }
 
 export interface AdminOrderRow {
@@ -223,6 +225,8 @@ export interface AdminOrderRow {
   primaryProductName: string | null;
   primaryProductSlug: string | null;
   primarySku: string | null;
+  /** Task #1561 — primær-bilde-URL for ordrens første linje (matcher primaryProductName). */
+  primaryImageUrl: string | null;
   items: AdminOrderItemSummary[];
   /** Task #451 — orders.kind (online/manual/draft/b2b). */
   kind: string;
@@ -510,6 +514,20 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
     items_json: unknown;
   };
 
+  // Task #1561 — slå opp primær-bilde-URL for produktene som vises i
+  // ordre-listen, slik at admin-tabellen kan vise thumbnail i Produkt-
+  // kolonnen uten å åpne drawer per rad.
+  const allProductIds: string[] = [];
+  for (const r of rowsResult.rows as Raw[]) {
+    if (Array.isArray(r.items_json)) {
+      for (const it of r.items_json as Array<{ productId: string | null }>) {
+        if (it.productId) allProductIds.push(it.productId);
+      }
+    }
+  }
+  const { getPrimaryImageMapByProductIds } = await import("../services/product-image-lookup");
+  const imageMap = await getPrimaryImageMapByProductIds(allProductIds);
+
   const rows: AdminOrderRow[] = (rowsResult.rows as Raw[]).map((r) => {
     const items = Array.isArray(r.items_json)
       ? (r.items_json as Array<{ productId: string | null; productName: string | null; productSlug: string | null; sku: string | null; quantity: number | string | null; unitPrice: number | string | null }>)
@@ -520,8 +538,12 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
           sku: it.sku ?? null,
           quantity: Number(it.quantity ?? 0),
           unitPrice: Number(it.unitPrice ?? 0),
+          primaryImageUrl: it.productId ? imageMap.get(it.productId) ?? null : null,
         }))
       : [];
+    // Bruk første linje (samme kilde som primaryProductName) slik at
+    // bilde og navn alltid samsvarer i admin-listen.
+    const primaryImageUrl = items[0]?.primaryImageUrl ?? null;
     const totalOrders = Number(r.customer_total_orders ?? 0);
     const subStatus = r.customer_subscription_status;
     const customerType: AdminOrderRow["customerType"] = !r.customer_id
@@ -561,6 +583,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       primaryProductName: r.primary_product_name,
       primaryProductSlug: r.primary_product_slug,
       primarySku: r.primary_sku,
+      primaryImageUrl,
       items,
     };
   });
@@ -576,6 +599,9 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
 export interface OrderCurrencyBreakdownRow {
   currency: string | null;
   count: number;
+  // Task #1442 — sum av `orders.order_value` for valutaen, uten konvertering.
+  // 0 når alle rader har NULL i order_value.
+  revenue: number;
 }
 
 export async function getOrderCurrencyBreakdown(
@@ -592,16 +618,20 @@ export async function getOrderCurrencyBreakdown(
     : sql``;
 
   const result = await db.execute(sql`
-    SELECT UPPER(o.display_currency) AS currency, COUNT(*)::int AS count
+    SELECT
+      UPPER(o.display_currency) AS currency,
+      COUNT(*)::int AS count,
+      COALESCE(SUM(o.order_value), 0)::bigint AS revenue
     FROM ${orders} o
     ${join}
     ${whereClause}
     GROUP BY UPPER(o.display_currency)
   `);
 
-  return (result.rows as Array<{ currency: string | null; count: number | string | null }>).map((r) => ({
+  return (result.rows as Array<{ currency: string | null; count: number | string | null; revenue: number | string | null }>).map((r) => ({
     currency: r.currency ?? null,
     count: Number(r.count ?? 0),
+    revenue: Number(r.revenue ?? 0),
   }));
 }
 

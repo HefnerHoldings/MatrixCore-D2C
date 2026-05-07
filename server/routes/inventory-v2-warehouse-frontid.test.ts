@@ -312,6 +312,36 @@ describe("Task #737 — warehouse ↔ front-kobling kontrakt", { skip: SKIP }, (
     assert.equal(rows.length, 1, "duplikat-POST skal ikke ha skrevet en ny rad");
   });
 
+  // -------------------------------------------------------------------------
+  // Task #979 — GET /api/admin/warehouses returnerer `frontName` joinet fra
+  // fronts. Lar super-admin se på et øyekast hvilken partner-front et lager
+  // hører til, uten å måtte korreliere frontId mot fronts-listen i UI.
+  // -------------------------------------------------------------------------
+
+  it("GET /api/admin/warehouses inkluderer `frontName` (joinet) — null når frontId=null", async () => {
+    const linked = (await call(app, "POST", "/api/admin/warehouses", {
+      code: `${tag}-WH-NAMED`, name: "Named lager", frontId: frontA,
+    })).body as { id: string };
+    createdWarehouseIds.push(linked.id);
+    const orphan = (await call(app, "POST", "/api/admin/warehouses", {
+      code: `${tag}-WH-ORPHAN`, name: "Orphan lager",
+    })).body as { id: string };
+    createdWarehouseIds.push(orphan.id);
+
+    const r = await call(app, "GET", "/api/admin/warehouses");
+    assert.equal(r.status, 200);
+    const body = r.body as { warehouses: Array<{ id: string; frontId: string | null; frontName: string | null }> };
+    const got = new Map(body.warehouses.map((w) => [w.id, w]));
+    const ln = got.get(linked.id);
+    const op = got.get(orphan.id);
+    assert.ok(ln, "linked warehouse skal være med i listen");
+    assert.equal(ln!.frontId, frontA);
+    assert.equal(ln!.frontName, `Front A ${tag}`, "frontName skal være joinet inn");
+    assert.ok(op, "orphan warehouse skal være med i listen");
+    assert.equal(op!.frontId, null);
+    assert.equal(op!.frontName, null, "frontName skal være null når frontId er null");
+  });
+
   it("wizard-finalize: ugyldig frontId → 400, ingen warehouse skrevet", async () => {
     // Hvis admin på en eller annen måte sender en frontId som ikke finnes
     // (f.eks. en stale frontId i state), skal endepunktet returnere 400 og

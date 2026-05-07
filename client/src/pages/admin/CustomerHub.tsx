@@ -1087,6 +1087,51 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
     },
   });
 
+  // Task #1455 — kvitter ut den automatiske handoff-raden slik at det blir
+  // tydelig at en agent har overtatt saken. Endepunktet skriver ack-info
+  // inn i metadata på communication-log-raden og speiler det til
+  // survey_approval_queue.
+  const ackHandoffMutation = useMutation({
+    mutationFn: async (log: CommunicationLog) => {
+      return apiRequest<{
+        ok: boolean;
+        alreadyAcknowledged?: boolean;
+        acknowledgedAt?: string;
+        acknowledgedBy?: string;
+        acknowledgedByName?: string | null;
+        queueUpdated?: boolean;
+      }>(
+        `/api/admin/communication-log/${log.id}/acknowledge-handoff`,
+        { method: "POST" },
+      );
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
+      if (res?.alreadyAcknowledged) {
+        toast({
+          title: "Allerede tildelt",
+          description: res.acknowledgedByName
+            ? `${res.acknowledgedByName} har allerede tatt saken.`
+            : "Saken er allerede kvittert ut.",
+        });
+      } else {
+        toast({
+          title: "Du har tatt saken",
+          description: res?.queueUpdated
+            ? "Handoff-raden og support-køen er oppdatert."
+            : "Handoff-raden er oppdatert.",
+        });
+      }
+    },
+    onError: (e: unknown) => {
+      toast({
+        title: "Kunne ikke kvittere ut",
+        description: e instanceof Error ? e.message : String(e),
+        variant: "destructive",
+      });
+    },
+  });
+
   // Task #996 — generisk retry for feilede rader uten metadata.queueId
   // Note: /retry-ruten oppdaterer raden in-place (retryCount++, status,
   // errorMessage) selv når Resend/Twilio-utsendingen feiler igjen — derfor
@@ -1185,22 +1230,48 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
             const handoffGeneratedAt = typeof meta?.handoffGeneratedAt === "string"
               ? (meta.handoffGeneratedAt as string)
               : null;
+            // Task #1455 — leser ack-info fra metadata for å vise hvem som
+            // tok saken og dempe det automatiske merket.
+            const acknowledgedAt = typeof meta?.acknowledgedAt === "string"
+              ? (meta.acknowledgedAt as string)
+              : null;
+            const acknowledgedByName = typeof meta?.acknowledgedByName === "string"
+              ? (meta.acknowledgedByName as string)
+              : null;
+            const acknowledgedBy = typeof meta?.acknowledgedBy === "string"
+              ? (meta.acknowledgedBy as string)
+              : null;
+            const isAcknowledged = isAutoHandoff && Boolean(acknowledgedAt);
+            const isAckPending = ackHandoffMutation.isPending && ackHandoffMutation.variables?.id === log.id;
             const handoffTooltip = isAutoHandoff
-              ? `Automatisk generert av systemet${
-                  handoffTrigger === "negative_survey_submit"
-                    ? " da kunden sendte inn et negativt tilfredshets-svar"
-                    : ""
-                }. Ingen menneskelig agent har sett saken ennå.${
-                  handoffGeneratedAt ? ` Generert ${new Date(handoffGeneratedAt).toLocaleString("nb-NO")}.` : ""
-                }`
+              ? isAcknowledged
+                ? `Tatt av ${acknowledgedByName ?? acknowledgedBy ?? "agent"}${
+                    acknowledgedAt ? ` ${new Date(acknowledgedAt).toLocaleString("nb-NO")}` : ""
+                  }.`
+                : `Automatisk generert av systemet${
+                    handoffTrigger === "negative_survey_submit"
+                      ? " da kunden sendte inn et negativt tilfredshets-svar"
+                      : ""
+                  }. Ingen menneskelig agent har sett saken ennå.${
+                    handoffGeneratedAt ? ` Generert ${new Date(handoffGeneratedAt).toLocaleString("nb-NO")}.` : ""
+                  }`
               : "";
             return (
               <div
                 key={log.id}
-                className={`px-5 py-3 text-sm ${isFailed ? "bg-red-50/40 border-l-4 border-red-500" : isAutoHandoff ? "bg-indigo-50/30 border-l-4 border-indigo-400" : ""}`}
+                className={`px-5 py-3 text-sm ${
+                  isFailed
+                    ? "bg-red-50/40 border-l-4 border-red-500"
+                    : isAutoHandoff && !isAcknowledged
+                      ? "bg-indigo-50/30 border-l-4 border-indigo-400"
+                      : isAutoHandoff && isAcknowledged
+                        ? "border-l-4 border-stone-200"
+                        : ""
+                }`}
                 data-testid={`row-comm-${log.id}`}
                 data-status={log.status}
                 data-auto-handoff={isAutoHandoff ? "true" : undefined}
+                data-handoff-acknowledged={isAcknowledged ? "true" : undefined}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -1215,7 +1286,7 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                           <AlertTriangle size={14} />
                         </span>
                       )}
-                      {isAutoHandoff && (
+                      {isAutoHandoff && !isAcknowledged && (
                         <span
                           className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-help"
                           title={handoffTooltip}
@@ -1224,6 +1295,17 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                         >
                           <Bot size={11} />
                           Automatisk handoff
+                        </span>
+                      )}
+                      {isAutoHandoff && isAcknowledged && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200 cursor-help"
+                          title={handoffTooltip}
+                          aria-label={handoffTooltip}
+                          data-testid={`badge-handoff-acknowledged-${log.id}`}
+                        >
+                          <CheckCircle2 size={11} />
+                          Tatt av {acknowledgedByName ?? "agent"}
                         </span>
                       )}
                       <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 ${log.channel === "email" ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
@@ -1269,6 +1351,32 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
                   </div>
                   <div className="flex flex-col items-end gap-2 shrink-0">
                     <div className="text-[11px] text-stone-500">{formatDateTime(log.createdAt)}</div>
+                    {isAutoHandoff && !isAcknowledged && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs border-indigo-300 text-indigo-700 hover:bg-indigo-50 hover:text-indigo-800"
+                        disabled={ackHandoffMutation.isPending}
+                        onClick={() => ackHandoffMutation.mutate(log)}
+                        data-testid={`button-ack-handoff-${log.id}`}
+                        title="Marker som sett og tildel saken til deg"
+                      >
+                        {isAckPending ? (
+                          <><Loader2 size={12} className="mr-1 animate-spin" /> Tildeler…</>
+                        ) : (
+                          <><CheckCircle2 size={12} className="mr-1" /> Tildel meg</>
+                        )}
+                      </Button>
+                    )}
+                    {isAutoHandoff && isAcknowledged && acknowledgedAt && (
+                      <div
+                        className="text-[11px] text-stone-500 text-right"
+                        data-testid={`text-handoff-acknowledged-at-${log.id}`}
+                      >
+                        Tatt av {acknowledgedByName ?? acknowledgedBy ?? "agent"}<br />
+                        {formatDateTime(acknowledgedAt)}
+                      </div>
+                    )}
                     {isFailed && retryPayload && (
                       <Button
                         size="sm"

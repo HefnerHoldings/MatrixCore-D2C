@@ -3,8 +3,18 @@
 // via samme connector-API som communication-log/quiz-funnel.
 
 import { Resend } from "resend";
+import { and, eq, isNull, or } from "drizzle-orm";
+import { db } from "../db";
 import { logger } from "../logger";
-import type { GiftCard } from "@shared/schema";
+import {
+  giftCardReminderSettings,
+  type GiftCard,
+  type GiftCardReminderSettings,
+  DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS,
+  DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+  DEFAULT_GIFT_CARD_REMINDER_HTML,
+  DEFAULT_GIFT_CARD_REMINDER_TEXT,
+} from "@shared/schema";
 import { maskCode } from "./gift-card-balance-service";
 import { resolveFrontById } from "./front-resolver";
 
@@ -55,8 +65,15 @@ async function resolveFromAddress(frontId: string | null | undefined): Promise<s
   return creds.fromEmail;
 }
 
+const HTML_ESCAPE: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
 function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return s.replace(/[&<>"']/g, (ch) => HTML_ESCAPE[ch] ?? ch);
 }
 
 function formatKr(ore: number): string {
@@ -108,14 +125,86 @@ export async function sendGiftCardIssuedEmail(args: SendGiftCardIssuedEmailArgs)
   return { messageId };
 }
 
-// Task #848 — påminnelse 30 og 7 dager før gavekortet utløper. Innholdet
-// avhenger av hvor mange dager det er igjen (mer påtrengende språk for
-// 7-dagers-varselet). Avsender hentes per-front via `card.issuedFrontId`
-// slik at hver tenant får sin egen branding på utgående mail.
+// Task #848 + #946 — påminnelse N dager før gavekortet utløper. Eier kan
+// styre terskler (f.eks. 30/7 default eller egne, som "1") og redigere
+// emnefelt + brødtekst per front via `gift_card_reminder_settings`. Avsender
+// hentes per-front via `card.issuedFrontId` slik at hver tenant får sin
+// egen branding på utgående mail.
 export interface SendGiftCardExpiryReminderArgs {
   card: GiftCard;
   recipientEmail: string;
-  thresholdDays: 7 | 30;
+  thresholdDays: number;
+  /**
+   * Forhåndshentet settings-rad. Scheduler-en henter den én gang for å spare
+   * DB-kall i tette pass. Hvis udefinert, slår vi opp on-demand (fallback
+   * sti for ad-hoc/manuelle utsendinger).
+   */
+  settings?: GiftCardReminderSettings | null;
+}
+
+// Variabel-substitusjon: erstatter `{navn}` med vars[navn]. Ukjente plassholdere
+// beholdes som-er slik at en typo i admin-malen er synlig i utsendingen i
+// stedet for å bli stille slukt.
+export function renderTemplate(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{([\p{L}\p{N}_]+)\}/gu, (_match, key) => {
+    return Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : `{${key}}`;
+  });
+}
+
+// HTML-rendring: variabel-verdier (mottakerNavn, kortKode, …) escapes via
+// `escapeHtml` før substitusjon, slik at innholdet i en variabel ikke kan
+// injisere markup. Selve malen er admin-kontrollert og rendres uendret.
+export function renderTemplateHtml(template: string, vars: Record<string, string>): string {
+  const escapedVars: Record<string, string> = {};
+  for (const [k, v] of Object.entries(vars)) escapedVars[k] = escapeHtml(v);
+  return renderTemplate(template, escapedVars);
+}
+
+// Slår opp innstillinger for en front: prøver eksakt match, faller tilbake
+// til global default-rad (frontId IS NULL), og til-slutt til de innebygde
+// DEFAULT_*-konstantene slik at funksjonen aldri krasjer.
+export async function loadReminderSettingsForFront(
+  frontId: string | null,
+): Promise<GiftCardReminderSettings | null> {
+  try {
+    const cond = frontId
+      ? or(eq(giftCardReminderSettings.frontId, frontId), isNull(giftCardReminderSettings.frontId))
+      : isNull(giftCardReminderSettings.frontId);
+    const rows = await db
+      .select()
+      .from(giftCardReminderSettings)
+      .where(and(eq(giftCardReminderSettings.isActive, true), cond));
+    if (rows.length === 0) return null;
+    // Foretrekk rad som matcher frontId nøyaktig over global default.
+    rows.sort((a, b) => {
+      if (a.frontId === frontId && b.frontId !== frontId) return -1;
+      if (b.frontId === frontId && a.frontId !== frontId) return 1;
+      return 0;
+    });
+    return rows[0] ?? null;
+  } catch (err) {
+    logger.warn(TAG, "kunne ikke laste reminder-settings, bruker built-in defaults", {
+      err: err instanceof Error ? err.message : String(err),
+      frontId,
+    });
+    return null;
+  }
+}
+
+export function effectiveReminderConfig(settings: GiftCardReminderSettings | null): {
+  thresholdsDays: number[];
+  subjectTemplate: string;
+  bodyHtmlTemplate: string;
+  bodyTextTemplate: string;
+} {
+  return {
+    thresholdsDays: settings?.thresholdsDays?.length
+      ? settings.thresholdsDays
+      : [...DEFAULT_GIFT_CARD_REMINDER_THRESHOLDS],
+    subjectTemplate: settings?.subjectTemplate ?? DEFAULT_GIFT_CARD_REMINDER_SUBJECT,
+    bodyHtmlTemplate: settings?.bodyHtmlTemplate ?? DEFAULT_GIFT_CARD_REMINDER_HTML,
+    bodyTextTemplate: settings?.bodyTextTemplate ?? DEFAULT_GIFT_CARD_REMINDER_TEXT,
+  };
 }
 
 export async function sendGiftCardExpiryReminderEmail(
@@ -124,40 +213,29 @@ export async function sendGiftCardExpiryReminderEmail(
   const creds = await getResendCreds();
   const client = new Resend(creds.apiKey);
   const from = await resolveFromAddress(args.card.issuedFrontId ?? null);
-  const recipient = escapeHtml(args.card.recipientName ?? "");
-  const code = escapeHtml(args.card.code);
+  const settings = args.settings !== undefined
+    ? args.settings
+    : await loadReminderSettingsForFront(args.card.issuedFrontId ?? null);
+  const cfg = effectiveReminderConfig(settings);
+
   const balance = formatKr(args.card.currentBalanceOre);
   const expires = args.card.expiresAt
     ? args.card.expiresAt.toLocaleDateString("nb-NO", { day: "2-digit", month: "long", year: "numeric" })
     : "snart";
   const daysLeft = args.thresholdDays;
-  const urgencyHeadline = daysLeft === 7
-    ? `Bare 7 dager igjen før gavekortet utløper`
-    : `Gavekortet ditt utløper om 30 dager`;
-  const subject = daysLeft === 7
-    ? `Påminnelse: Gavekortet ditt utløper om 7 dager`
-    : `Påminnelse: Gavekortet ditt utløper om 30 dager`;
-  const tone = daysLeft === 7
-    ? `Vi vil minne deg om at gavekortet ditt utløper om bare en uke. Bruk gjenværende saldo før det er for sent.`
-    : `Dette er en vennlig påminnelse om at gavekortet ditt utløper om en måned. Du har fortsatt god tid til å bruke gjenværende saldo.`;
-  const html = `
-    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#222;">
-      <h1 style="margin:0 0 16px;font-size:24px;">${urgencyHeadline}</h1>
-      ${recipient ? `<p>Hei ${recipient},</p>` : ""}
-      <p>${tone}</p>
-      <div style="background:#f7f7f9;border:1px solid #e5e5ea;border-radius:8px;padding:20px;margin:20px 0;text-align:center;">
-        <div style="font-size:13px;color:#666;letter-spacing:1px;text-transform:uppercase;">Gjenværende saldo</div>
-        <div style="font-size:22px;font-weight:bold;margin-top:8px;">kr ${balance}</div>
-        <div style="font-size:13px;color:#666;letter-spacing:1px;text-transform:uppercase;margin-top:16px;">Kode</div>
-        <div style="font-size:20px;font-family:'Courier New',monospace;font-weight:bold;letter-spacing:3px;margin-top:8px;">${code}</div>
-      </div>
-      <p>Bruk koden i kassen for å trekke fra beløpet på din neste bestilling.</p>
-      <p style="color:#666;font-size:14px;">Gyldig til: <strong>${escapeHtml(expires)}</strong></p>
-      <hr style="border:none;border-top:1px solid #eee;margin:24px 0;" />
-      <p style="color:#888;font-size:12px;">Logg inn på Min side for å se saldo og transaksjons-historikk.</p>
-    </div>
-  `;
-  const text = `${urgencyHeadline}.\n\nGjenværende saldo: kr ${balance}\nKode: ${args.card.code}\nGyldig til: ${args.card.expiresAt ? args.card.expiresAt.toISOString().slice(0, 10) : "snart"}\n\nBruk koden i kassen for å trekke fra beløpet på din neste bestilling.`;
+  const vars: Record<string, string> = {
+    kortKode: args.card.code,
+    saldo: balance,
+    utløpsdato: expires,
+    utlopsdato: expires, // ASCII-alias for plassholdere uten norske tegn
+    dagerIgjen: String(daysLeft),
+    mottakerNavn: args.card.recipientName ?? "",
+  };
+
+  const subject = renderTemplate(cfg.subjectTemplate, vars);
+  const html = renderTemplateHtml(cfg.bodyHtmlTemplate, vars);
+  const text = renderTemplate(cfg.bodyTextTemplate, vars);
+
   const result = await client.emails.send({
     from,
     to: args.recipientEmail,
@@ -169,7 +247,7 @@ export async function sendGiftCardExpiryReminderEmail(
   logger.info(
     TAG,
     `Sendt utløp-påminnelse (${daysLeft}d) til ${args.recipientEmail} for kort ${maskCode(args.card.code)}`,
-    { messageId, from },
+    { messageId, from, hasOverride: !!settings },
   );
   return { messageId };
 }

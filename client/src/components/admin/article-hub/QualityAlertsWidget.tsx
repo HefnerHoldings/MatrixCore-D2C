@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BellOff, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { AlertTriangle, BellOff, CheckCircle2, Clock, Loader2, Settings2 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
 // Task #666 — Vis varsel-historikk og status for kvalitets-overvåkeren
@@ -22,6 +22,9 @@ interface AlertItem {
   threshold: number | null;
   createdAt: string | null;
   acknowledgedAt: string | null;
+  // Task #983 — display name / e-post på admin-en som kvitterte ut
+  // varselet, slik at hele teamet ser "kvittert ut av X kl Y".
+  acknowledgedBy: string | null;
 }
 
 interface CooldownInfo {
@@ -130,14 +133,66 @@ function CooldownBadge({ kind, info, now }: { kind: AlertKind; info: CooldownInf
   );
 }
 
+interface ThresholdFormState {
+  redAlertPctPct: string;
+  autoRegenFloorPct: string;
+  cooldownHours: string;
+}
+
+interface ThresholdFormErrors {
+  redAlertPctPct?: string;
+  autoRegenFloorPct?: string;
+  cooldownHours?: string;
+}
+
+function validateThresholdForm(form: ThresholdFormState): ThresholdFormErrors {
+  const errors: ThresholdFormErrors = {};
+  const red = Number(form.redAlertPctPct);
+  if (!Number.isFinite(red) || red < 0 || red > 100) {
+    errors.redAlertPctPct = "Må være 0–100 %";
+  }
+  const floor = Number(form.autoRegenFloorPct);
+  if (!Number.isFinite(floor) || floor < 0 || floor > 100) {
+    errors.autoRegenFloorPct = "Må være 0–100 %";
+  }
+  const hours = Number(form.cooldownHours);
+  if (!Number.isFinite(hours) || !Number.isInteger(hours) || hours < 1 || hours > 720) {
+    errors.cooldownHours = "Må være heltall 1–720";
+  }
+  return errors;
+}
+
 export function QualityAlertsWidget() {
   const queryClient = useQueryClient();
   const now = Date.now();
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<ThresholdFormState>({
+    redAlertPctPct: "",
+    autoRegenFloorPct: "",
+    cooldownHours: "",
+  });
+  const [formErrors, setFormErrors] = useState<ThresholdFormErrors>({});
 
   const alertsQ = useQuery<QualityAlertsResponse>({
     queryKey: ["article-hub-quality-alerts"],
     queryFn: () => apiRequest<QualityAlertsResponse>("/api/admin/article-hub/quality-alerts"),
     refetchInterval: 60_000,
+  });
+
+  const thresholdsMutation = useMutation({
+    mutationFn: (payload: {
+      noveltyRedAlertPct: number;
+      autoRegenSuccessFloor: number;
+      noveltyAlertCooldownHours: number;
+    }) =>
+      apiRequest<{ success: boolean }>(
+        "/api/admin/article-hub/quality-alerts/thresholds",
+        { method: "PATCH", body: JSON.stringify(payload) },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["article-hub-quality-alerts"] });
+      setEditing(false);
+    },
   });
 
   const ackMutation = useMutation({
@@ -187,21 +242,158 @@ export function QualityAlertsWidget() {
             <CooldownBadge kind="auto_regen_low" info={data.cooldown.auto_regen_low} now={now} />
           </div>
 
-          <div
-            className="text-[11px] text-stone-500 border-t border-stone-100 pt-3 flex flex-wrap gap-x-4 gap-y-1"
-            data-testid="hub-quality-alerts-thresholds"
-          >
-            <span>
-              Terskel røde: <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.redAlertPct)}</span>
-            </span>
-            <span>
-              Min auto-omskriving:{" "}
-              <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.autoRegenFloor)}</span>
-            </span>
-            <span>
-              Cooldown:{" "}
-              <span className="text-stone-700 font-medium">{data.thresholds.cooldownHours} t</span>
-            </span>
+          <div className="border-t border-stone-100 pt-3">
+            <div className="flex items-start justify-between gap-3">
+              <div
+                className="text-[11px] text-stone-500 flex flex-wrap gap-x-4 gap-y-1"
+                data-testid="hub-quality-alerts-thresholds"
+              >
+                <span>
+                  Terskel røde: <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.redAlertPct)}</span>
+                </span>
+                <span>
+                  Min auto-omskriving:{" "}
+                  <span className="text-stone-700 font-medium">{fmtPct(data.thresholds.autoRegenFloor)}</span>
+                </span>
+                <span>
+                  Cooldown:{" "}
+                  <span className="text-stone-700 font-medium">{data.thresholds.cooldownHours} t</span>
+                </span>
+              </div>
+              {!editing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm({
+                      redAlertPctPct: (data.thresholds.redAlertPct * 100).toFixed(1),
+                      autoRegenFloorPct: (data.thresholds.autoRegenFloor * 100).toFixed(1),
+                      cooldownHours: String(data.thresholds.cooldownHours),
+                    });
+                    setFormErrors({});
+                    thresholdsMutation.reset();
+                    setEditing(true);
+                  }}
+                  className="text-[11px] px-2.5 py-1 border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 flex items-center gap-1 shrink-0"
+                  data-testid="button-edit-thresholds"
+                >
+                  <Settings2 size={12} />
+                  Juster terskler
+                </button>
+              )}
+            </div>
+
+            {editing && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const errors = validateThresholdForm(form);
+                  setFormErrors(errors);
+                  if (Object.keys(errors).length > 0) return;
+                  thresholdsMutation.mutate({
+                    noveltyRedAlertPct: Number(form.redAlertPctPct) / 100,
+                    autoRegenSuccessFloor: Number(form.autoRegenFloorPct) / 100,
+                    noveltyAlertCooldownHours: Number(form.cooldownHours),
+                  });
+                }}
+                className="mt-3 border border-stone-200 bg-stone-50/50 p-3 space-y-3"
+                data-testid="form-edit-thresholds"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <label className="block text-[11px] text-stone-700">
+                    <span className="block mb-1 font-medium">Terskel røde (%)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={form.redAlertPctPct}
+                      onChange={(e) => setForm((f) => ({ ...f, redAlertPctPct: e.target.value }))}
+                      className="w-full border border-stone-300 px-2 py-1 text-[12px] tabular-nums"
+                      data-testid="input-threshold-red-pct"
+                    />
+                    {formErrors.redAlertPctPct && (
+                      <span className="block mt-1 text-rose-700" data-testid="error-threshold-red-pct">
+                        {formErrors.redAlertPctPct}
+                      </span>
+                    )}
+                  </label>
+                  <label className="block text-[11px] text-stone-700">
+                    <span className="block mb-1 font-medium">Min auto-omskriving (%)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={form.autoRegenFloorPct}
+                      onChange={(e) => setForm((f) => ({ ...f, autoRegenFloorPct: e.target.value }))}
+                      className="w-full border border-stone-300 px-2 py-1 text-[12px] tabular-nums"
+                      data-testid="input-threshold-auto-regen-pct"
+                    />
+                    {formErrors.autoRegenFloorPct && (
+                      <span className="block mt-1 text-rose-700" data-testid="error-threshold-auto-regen-pct">
+                        {formErrors.autoRegenFloorPct}
+                      </span>
+                    )}
+                  </label>
+                  <label className="block text-[11px] text-stone-700">
+                    <span className="block mb-1 font-medium">Cooldown (timer)</span>
+                    <input
+                      type="number"
+                      step="1"
+                      min={1}
+                      max={720}
+                      value={form.cooldownHours}
+                      onChange={(e) => setForm((f) => ({ ...f, cooldownHours: e.target.value }))}
+                      className="w-full border border-stone-300 px-2 py-1 text-[12px] tabular-nums"
+                      data-testid="input-threshold-cooldown-hours"
+                    />
+                    {formErrors.cooldownHours && (
+                      <span className="block mt-1 text-rose-700" data-testid="error-threshold-cooldown-hours">
+                        {formErrors.cooldownHours}
+                      </span>
+                    )}
+                  </label>
+                </div>
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <p className="text-[11px] text-stone-500">
+                    Lagres til pipeline-innstillingene og påvirker scheduleren umiddelbart.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditing(false);
+                        setFormErrors({});
+                        thresholdsMutation.reset();
+                      }}
+                      disabled={thresholdsMutation.isPending}
+                      className="text-[11px] px-3 py-1.5 border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+                      data-testid="button-cancel-thresholds"
+                    >
+                      Avbryt
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={thresholdsMutation.isPending}
+                      className="text-[11px] px-3 py-1.5 border border-stone-900 bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 flex items-center gap-1"
+                      data-testid="button-save-thresholds"
+                    >
+                      {thresholdsMutation.isPending && <Loader2 size={11} className="animate-spin" />}
+                      Lagre
+                    </button>
+                  </div>
+                </div>
+                {thresholdsMutation.isError && (
+                  <div
+                    className="border border-rose-200 bg-rose-50/60 p-2 text-[11px] text-rose-800 flex items-center gap-2"
+                    data-testid="error-thresholds-mutation"
+                  >
+                    <AlertTriangle size={12} />
+                    {(thresholdsMutation.error as Error).message}
+                  </div>
+                )}
+              </form>
+            )}
           </div>
 
           {sortedAlerts.length === 0 ? (
@@ -255,7 +447,9 @@ export function QualityAlertsWidget() {
                               className="text-[10px] tracking-[0.12em] uppercase font-semibold px-1.5 py-0.5 border border-emerald-200 text-emerald-700 bg-emerald-50"
                               data-testid={`hub-alert-ack-badge-${alert.id}`}
                             >
-                              Kvittert ut
+                              {alert.acknowledgedBy
+                                ? `Kvittert ut av ${alert.acknowledgedBy}`
+                                : "Kvittert ut"}
                             </span>
                           )}
                         </div>

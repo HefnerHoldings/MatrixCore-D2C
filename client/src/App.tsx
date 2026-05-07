@@ -31,6 +31,7 @@ import {
 } from "@/pages/admin/Page";
 const AdminLoginPage = lazy(() => import("@/pages/admin/login"));
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
+const KampanjeHubPage = lazy(() => import("@/pages/admin/KampanjeHubPage"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const FraudProfiles = lazy(() => import("@/pages/admin/_shell/FraudProfiles"));
 const FraudSignatures = lazy(() => import("@/pages/admin/_shell/FraudSignatures"));
@@ -169,6 +170,18 @@ function Router() {
             <AdminErrorBoundary>
               <Suspense fallback={<AdminLoader />}>
                 <ArticleHub />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        {/* Task #1606 — Kanonisk route for KampanjeHub. Brukes av
+            orb-varsler (cross_front_repush_auto_paused) slik at lenken
+            til sporings-panelet faktisk treffer en eksisterende route. */}
+        <Route path="/admin/marked/kampanje-hub/:campaignId">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <KampanjeHubPage />
               </Suspense>
             </AdminErrorBoundary>
           )}

@@ -81,7 +81,49 @@ export const SYSTEM_SETTING_KEYS = {
   // Skjema: connectorWeeklyReportSettingsSchema
   // (`server/scheduler/connector-weekly-report.ts`).
   CONNECTOR_WEEKLY_REPORT: "connector_weekly_report",
+  // Task #1536 — Tuning av auto-pause-prompten i CrossFrontSyncIndicator.
+  // Skjema: crossFrontAutoPauseTuningSchema
+  // (`server/services/cross-front-auto-pause-tuning.ts`). Lagres som
+  // JSONB med { saveBurstThreshold, saveBurstWindowMs, autoPauseExpiryMs,
+  // updatedAt, updatedBy }. Klienten henter konfigen ved behov og bruker
+  // verdiene i stedet for hardkodede konstanter slik at vi kan tune
+  // terskel og varighet uten ny deploy.
+  CROSS_FRONT_AUTO_PAUSE_TUNING: "cross_front_auto_pause_tuning",
+  // Task #1547 — Justerbar terskel for "for lite data" i signifikans-
+  // beregningen for landingssider. Skjema: landingPageSignificanceSchema
+  // (`server/services/landing-page-significance.ts`). Lagres som JSONB med
+  // { globalMinViews, perFront: { [frontId]: number }, updatedAt, updatedBy }.
+  // Klient (LandingsBygger) henter resolved verdi via
+  // `GET /api/admin/landing-page-significance` slik at terskelen kan tunes
+  // pr front (eller globalt) uten ny deploy.
+  LANDING_PAGE_SIGNIFICANCE: "landing_page_significance",
+  // Task #1445 — Estimert kostnad pr utsendt gavekort-påminnelse (Resend).
+  // Brukes av `/api/admin/gift-cards/reminders/report` til å beregne
+  // kostnad, inntekt-vunnet og ROI pr terskel slik at eier kan dropp
+  // en terskel som taper penger. Skjema:
+  //   { costPerEmailOre: number, updatedAt?: string, updatedBy?: string }
+  // Default = ~Resend Pro-pris ($0.0004 ≈ 0.44 øre pr e-post).
+  GIFT_CARD_REMINDER_ECONOMICS: "gift_card_reminder_economics",
+  // Task #1541 — Retention-konfig for `campaign_page_segment_views_daily`.
+  // En lett scheduler-jobb (`processLpDailyPrune` under
+  // `server/scheduler/lp-daily-prune.ts`) sletter dag-rader eldre enn
+  // `retentionDays` (default 365) hver natt. UI-en viser bare 30 dager,
+  // så eldre rader er bare arkiv-data og kan trygt prunes for å hindre
+  // ubegrenset vekst når mange varianter får trafikk fra alle segmenter.
+  // Skjema: lpDailyRetentionSchema (`server/scheduler/lp-daily-prune.ts`).
+  LP_DAILY_RETENTION: "lp_daily_retention",
 } as const;
+
+// Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.
+export const giftCardReminderEconomicsSchema = z.object({
+  costPerEmailOre: z.number().nonnegative().default(0.44),
+  updatedAt: z.string().optional(),
+  updatedBy: z.string().optional(),
+});
+export type GiftCardReminderEconomics = z.infer<typeof giftCardReminderEconomicsSchema>;
+export const DEFAULT_GIFT_CARD_REMINDER_ECONOMICS: GiftCardReminderEconomics = {
+  costPerEmailOre: 0.44,
+};
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både
 // av server (validering på PUT) og klient (typesikkert form-skjema).

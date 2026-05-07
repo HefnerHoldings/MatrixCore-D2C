@@ -12,6 +12,7 @@ import {
   type AdminRole,
 } from "@shared/feature-catalogs/admin-home-widgets";
 import { ROLE_LABELS, type UserRole } from "@shared/permissions";
+import { useHomeConfirmTrashRemoval } from "./homeRemovePref";
 
 const accent = ACCENTS.cyan;
 
@@ -63,6 +64,9 @@ export default function HjemskjermOppsett() {
   // alle med samme rolle (rolle-default). Ikke-admins kan kun lagre
   // personlig på sin egen rolle.
   const [scope, setScope] = useState<LayoutScope>("personal");
+  // Task #1648 — Bryter for «bekreft før fjerning via søppelkasse-dra».
+  // Lagres per nettleser i localStorage og leses av HjemskjermRouter.
+  const [confirmTrashRemoval, setConfirmTrashRemoval] = useHomeConfirmTrashRemoval();
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -130,6 +134,85 @@ export default function HjemskjermOppsett() {
   };
   const remove = (key: AdminHomeWidgetKey) => setDraft((prev) => prev.filter((k) => k !== key));
   const add = (key: AdminHomeWidgetKey) => setDraft((prev) => (prev.includes(key) ? prev : [...prev, key]));
+
+  // Task #1361 — Eksporter og importer personlig hjemskjerm-oppsett som JSON.
+  // Importen valideres mot `widgetsForRole(activeRole)` slik at ulovlige
+  // widgets fjernes før forhåndsvisning og lagring.
+  const exportLayout = () => {
+    const payload = {
+      kind: "royal-tan/admin-home-layout",
+      version: 1,
+      role: activeRole,
+      widgets: draft,
+      exportedAt: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `hjemskjerm-${activeRole}-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const [importPreview, setImportPreview] = useState<{
+    sourceRole: string | null;
+    accepted: AdminHomeWidgetKey[];
+    rejected: string[];
+    fileName: string;
+  } | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const handleImportFile = async (file: File) => {
+    setImportError(null);
+    setImportPreview(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      if (!parsed || typeof parsed !== "object") {
+        throw new Error("Filen er ikke et gyldig JSON-objekt.");
+      }
+      const obj = parsed as Record<string, unknown>;
+      const rawWidgets = obj.widgets;
+      if (!Array.isArray(rawWidgets)) {
+        throw new Error("JSON mangler `widgets`-array.");
+      }
+      const sourceRole = typeof obj.role === "string" ? obj.role : null;
+      const accepted: AdminHomeWidgetKey[] = [];
+      const rejected: string[] = [];
+      const seen = new Set<string>();
+      for (const item of rawWidgets) {
+        if (typeof item !== "string" || seen.has(item)) continue;
+        seen.add(item);
+        if (allowedKeys.has(item as AdminHomeWidgetKey)) {
+          accepted.push(item as AdminHomeWidgetKey);
+        } else {
+          rejected.push(item);
+        }
+      }
+      setImportPreview({ sourceRole, accepted, rejected, fileName: file.name });
+    } catch (err) {
+      setImportError((err as Error).message ?? "Kunne ikke lese filen.");
+    }
+  };
+
+  const applyImport = () => {
+    if (!importPreview) return;
+    // Revalidér mot gjeldende `allowedKeys` i tilfelle brukeren byttet
+    // rolle-fane mellom forhåndsvisning og bruk.
+    const safe = importPreview.accepted.filter((k) => allowedKeys.has(k));
+    setDraft([...safe]);
+    setImportPreview(null);
+  };
+
+  // Nullstill forhåndsvisning og feilmelding når brukeren bytter rolle —
+  // forhåndsvisningen er bundet til en spesifikk rolle og blir ellers stale.
+  useEffect(() => {
+    setImportPreview(null);
+    setImportError(null);
+  }, [activeRole]);
 
   // HTML5-drag-state
   const [dragKey, setDragKey] = useState<AdminHomeWidgetKey | null>(null);
@@ -236,6 +319,143 @@ export default function HjemskjermOppsett() {
         {!canSaveRoleScope && (
           <div className="text-[11px] text-slate-500" data-testid="scope-personal-only">
             Endringer lagres som din personlige hjemskjerm.
+          </div>
+        )}
+
+        {/* Task #1648 — Bryter for å slå av/på bekreftelse før widgets
+            fjernes via søppelkasse-dra på hjemskjermen. Lagres lokalt i
+            denne nettleseren. */}
+        <div
+          className="flex items-center gap-2 flex-wrap rounded border border-slate-200 bg-white px-3 py-2"
+          data-testid="row-confirm-trash-removal"
+        >
+          <label className="flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmTrashRemoval}
+              onChange={(e) => setConfirmTrashRemoval(e.target.checked)}
+              className="h-3.5 w-3.5 accent-cyan-600"
+              data-testid="checkbox-confirm-trash-removal"
+            />
+            <span className="font-medium">Bekreft før fjerning via søppelkasse-dra</span>
+          </label>
+          <span className="text-[11px] text-slate-500">
+            {confirmTrashRemoval
+              ? "En liten dialog vises før widgeten tas ut av draften."
+              : "Widgets fjernes umiddelbart når de slippes på 🗑-sonen (du kan fortsatt angre i 5 sekunder)."}
+          </span>
+        </div>
+
+        {/* Task #1361 — Eksporter/importer personlig oppsett som JSON. */}
+        <div className="flex items-center gap-2 flex-wrap" data-testid="export-import-row">
+          <button
+            type="button"
+            onClick={exportLayout}
+            disabled={draft.length === 0}
+            className="text-[11px] font-mono px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            data-testid="btn-export-layout"
+          >
+            ⬇ Eksporter mitt oppsett
+          </button>
+          <label
+            className="text-[11px] font-mono px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+            data-testid="label-import-layout"
+          >
+            ⬆ Importer oppsett
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              data-testid="input-import-layout"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleImportFile(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {importError && (
+            <span className="text-[11px] text-rose-700" data-testid="error-import">
+              {importError}
+            </span>
+          )}
+        </div>
+
+        {importPreview && (
+          <div
+            className="rounded border border-cyan-200 bg-cyan-50 px-3 py-2 text-[12px] space-y-2"
+            data-testid="import-preview"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="text-slate-700">
+                <strong>Forhåndsvisning av import</strong> — {importPreview.fileName}
+                {importPreview.sourceRole && importPreview.sourceRole !== activeRole && (
+                  <span className="ml-2 text-slate-500">
+                    (eksportert fra rolle <code>{importPreview.sourceRole}</code>)
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setImportPreview(null)}
+                  className="text-[11px] font-mono px-2 py-0.5 rounded border border-slate-200 text-slate-600 hover:bg-white"
+                  data-testid="btn-import-cancel"
+                >
+                  Avbryt
+                </button>
+                <button
+                  type="button"
+                  onClick={applyImport}
+                  disabled={importPreview.accepted.length === 0}
+                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-cyan-700 text-white hover:bg-cyan-800 disabled:opacity-40"
+                  data-testid="btn-import-apply"
+                >
+                  Bruk {importPreview.accepted.length} widget(s)
+                </button>
+              </div>
+            </div>
+            {importPreview.accepted.length > 0 && (
+              <div data-testid="import-accepted">
+                <div className="text-[11px] text-slate-500 mb-1">
+                  Aksepterte widgets ({importPreview.accepted.length}):
+                </div>
+                <ul className="flex flex-wrap gap-1">
+                  {importPreview.accepted.map((k) => (
+                    <li
+                      key={k}
+                      className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-white border border-cyan-200 text-slate-700"
+                      data-testid={`import-accepted-${k}`}
+                    >
+                      {metaByKey.get(k)?.label ?? k}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {importPreview.rejected.length > 0 && (
+              <div data-testid="import-rejected">
+                <div className="text-[11px] text-slate-500 mb-1">
+                  Fjernet — ikke tilgjengelig for rollen {ROLE_LABELS[activeRole as UserRole]} ({importPreview.rejected.length}):
+                </div>
+                <ul className="flex flex-wrap gap-1">
+                  {importPreview.rejected.map((k) => (
+                    <li
+                      key={k}
+                      className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700"
+                      data-testid={`import-rejected-${k}`}
+                    >
+                      {k}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {importPreview.accepted.length === 0 && (
+              <div className="text-[11px] text-rose-700" data-testid="import-empty-warning">
+                Ingen av widgets-ene i filen er tilgjengelige for denne rollen.
+              </div>
+            )}
           </div>
         )}
 

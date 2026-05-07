@@ -1,10 +1,225 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
 import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage, type BlockDefinitionRow } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import type { CampaignPageSection } from "@shared/schema";
+
+// Task #1520 — Segment-rapport. Hentes fra
+// `GET /api/campaign-pages/:id/segment-report` og viser views/konv. pr
+// segment + hvilke seksjoner som har segment-varianter konfigurert.
+type SegmentReport = {
+  pageId: string;
+  slug: string;
+  title: string;
+  // Task #1544 — `directConversions` (matchet på utmContent eller
+  // `/lp/<slug>` på checkouten) og `indirectConversions` (matchet via
+  // `touchpoints`-fallback når kunden gikk innom produkt-siden først).
+  // Summen = `conversions`.
+  totals: { views: number; conversions: number; directConversions: number; indirectConversions: number };
+  perSegment: Record<"anonymous" | "returning" | "subscriber", { views: number; conversions: number; cvr: number | null }>;
+  sections: Array<{ id: string; type: string; order: number; hasReturning: boolean; hasSubscriber: boolean }>;
+  sectionsConfigured: { returning: number; subscriber: number };
+  sectionCount: number;
+  // Task #1535 — Daglig views-tidsserie pr segment siste 30 dager.
+  // Task #1540 — `bySegmentConversions` er parallell tidsserie for
+  // konverteringer pr segment, slik at vi kan tegne CVR-trend (ikke
+  // bare visnings-trend) og fange varianter som slutter å konvertere
+  // selv om trafikken holder seg.
+  trend: {
+    days: string[];
+    bySegment: Record<"anonymous" | "returning" | "subscriber", number[]>;
+    bySegmentConversions?: Record<"anonymous" | "returning" | "subscriber", number[]>;
+  };
+};
+const SEGMENT_REPORT_LABELS: Array<{ key: "anonymous" | "returning" | "subscriber"; label: string }> = [
+  { key: "anonymous",  label: "Anonyme" },
+  { key: "returning",  label: "Returnerende" },
+  { key: "subscriber", label: "Abonnenter" },
+];
+
+// Task #1545 — Statistisk signifikans for CVR pr segment.
+// Vi bruker to-proporsjons z-test (chi-square ekvivalent) mot
+// Anonym-segmentet som baseline, og Wilson-score-intervall (95 %) for å
+// vise konfidens-bånd i tooltip. Min-N (antall visninger som kreves før
+// vi uttaler oss om signifikans) er justerbar pr front via
+// `system_settings.landing_page_significance` (Task #1547). Konstanten
+// under er kun en sikker fallback hvis konfig-endepunktet ikke svarer
+// (f.eks. ved første render før hooken har data) og speiler default-
+// verdien på serveren.
+const MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK = 100;
+const MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_LO = 10;
+const MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI = 100_000;
+
+type LandingPageSignificanceConfig = {
+  globalMinViews: number;
+  perFront: Record<string, number>;
+  resolved: number;
+  sessionFrontId: string | null;
+  updatedAt?: string;
+  updatedBy?: string | null;
+};
+
+// Standard normalfordeling CDF (approksimasjon, Abramowitz & Stegun 7.1.26).
+function normalCdf(z: number): number {
+  const sign = z < 0 ? -1 : 1;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return 0.5 * (1 + sign * y);
+}
+
+// Wilson-score-intervall (95 %) for én proporsjon. Robust ved små N
+// og når p≈0/1, der normal-tilnærming feiler.
+function wilsonInterval(successes: number, trials: number, z = 1.96): { lo: number; hi: number } {
+  if (trials <= 0) return { lo: 0, hi: 0 };
+  const phat = successes / trials;
+  const denom = 1 + (z * z) / trials;
+  const center = phat + (z * z) / (2 * trials);
+  const margin = z * Math.sqrt((phat * (1 - phat) + (z * z) / (4 * trials)) / trials);
+  return { lo: Math.max(0, (center - margin) / denom), hi: Math.min(1, (center + margin) / denom) };
+}
+
+// To-proporsjons z-test med pooled varians. Returnerer to-sidig p-verdi.
+function twoProportionPValue(s1: number, n1: number, s2: number, n2: number): number | null {
+  if (n1 <= 0 || n2 <= 0) return null;
+  const p1 = s1 / n1;
+  const p2 = s2 / n2;
+  const pPool = (s1 + s2) / (n1 + n2);
+  const se = Math.sqrt(pPool * (1 - pPool) * (1 / n1 + 1 / n2));
+  if (se === 0) return null;
+  const z = (p1 - p2) / se;
+  return 2 * (1 - normalCdf(Math.abs(z)));
+}
+
+type SignificanceBadge =
+  | { kind: "baseline"; ciLo: number; ciHi: number }
+  | { kind: "low-data"; reason: "self" | "baseline" | "both"; ciLo: number; ciHi: number }
+  | { kind: "sig"; direction: "up" | "down"; pValue: number; deltaPp: number; ciLo: number; ciHi: number }
+  | { kind: "ns"; pValue: number; deltaPp: number; ciLo: number; ciHi: number };
+
+function computeSignificance(
+  segViews: number,
+  segConv: number,
+  baselineViews: number,
+  baselineConv: number,
+  isBaseline: boolean,
+  minN: number,
+): SignificanceBadge {
+  const ci = wilsonInterval(segConv, segViews);
+  if (isBaseline) {
+    return { kind: "baseline", ciLo: ci.lo, ciHi: ci.hi };
+  }
+  const selfLow = segViews < minN;
+  const baseLow = baselineViews < minN;
+  if (selfLow || baseLow) {
+    return {
+      kind: "low-data",
+      reason: selfLow && baseLow ? "both" : selfLow ? "self" : "baseline",
+      ciLo: ci.lo,
+      ciHi: ci.hi,
+    };
+  }
+  const p = twoProportionPValue(segConv, segViews, baselineConv, baselineViews);
+  const segCvr = segConv / segViews;
+  const baseCvr = baselineConv / baselineViews;
+  const deltaPp = (segCvr - baseCvr) * 100;
+  if (p == null) return { kind: "ns", pValue: 1, deltaPp, ciLo: ci.lo, ciHi: ci.hi };
+  if (p < 0.05) {
+    return {
+      kind: "sig",
+      direction: deltaPp >= 0 ? "up" : "down",
+      pValue: p,
+      deltaPp,
+      ciLo: ci.lo,
+      ciHi: ci.hi,
+    };
+  }
+  return { kind: "ns", pValue: p, deltaPp, ciLo: ci.lo, ciHi: ci.hi };
+}
+
+// Task #1545 / #1548 — Felles badge-renderer for "sig +/-/ns/for lite data".
+// Brukes både i den kompakte CVR-tabellen i utkast-listen og i
+// `SegmentReportCard`-tabellen så signalene er konsistente begge steder.
+function renderSignificanceBadge(args: {
+  sig: SignificanceBadge;
+  views: number;
+  conversions: number;
+  cvr: number;
+  baselineViews: number;
+  segmentLabel?: string;
+  baselineLabel?: string;
+  minViews: number;
+  testId: string;
+}): { badge: React.ReactNode; title: string } {
+  const { sig, views, conversions, cvr, baselineViews, minViews, testId } = args;
+  const baselineLabel = args.baselineLabel ?? "Anonym";
+  const ciText = `95 % KI: ${formatPercent1(sig.ciLo)} – ${formatPercent1(sig.ciHi)}`;
+  let title = `${formatPercent1(cvr)} (${conversions.toLocaleString("nb-NO")} av ${views.toLocaleString("nb-NO")} visn.) · ${ciText}`;
+  let badge: React.ReactNode = null;
+  if (sig.kind === "low-data") {
+    const reasonText = sig.reason === "self"
+      ? `Trenger ≥ ${minViews} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
+      : sig.reason === "baseline"
+        ? `${baselineLabel}-baseline har for få visn. (${baselineViews.toLocaleString("nb-NO")} < ${minViews}).`
+        : `Både segmentet og baseline har < ${minViews} visn.`;
+    title = `${title}\nFor lite data til å si om forskjellen er reell. ${reasonText}`;
+    badge = (
+      <span
+        className="inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200"
+        data-testid={testId}
+        data-sig-kind="low-data"
+      >
+        for lite data
+      </span>
+    );
+  } else if (sig.kind === "sig") {
+    const sign = sig.direction === "up" ? "+" : "−";
+    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
+    title = `${title}\nForskjell mot ${baselineLabel}: ${pretty} · ${formatPValue(sig.pValue)} (signifikant, p < 0,05).`;
+    badge = (
+      <span
+        className={`inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider border ${
+          sig.direction === "up"
+            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+            : "bg-rose-50 text-rose-700 border-rose-200"
+        }`}
+        data-testid={testId}
+        data-sig-kind={sig.direction === "up" ? "sig-up" : "sig-down"}
+      >
+        sig {sign}
+      </span>
+    );
+  } else if (sig.kind === "ns") {
+    const sign = sig.deltaPp >= 0 ? "+" : "−";
+    const pretty = `${sign}${Math.abs(sig.deltaPp).toFixed(1).replace(".", ",")} pp`;
+    title = `${title}\nForskjell mot ${baselineLabel}: ${pretty} · ${formatPValue(sig.pValue)} (ikke signifikant).`;
+    badge = (
+      <span
+        className="inline-block px-1 py-px rounded text-[8px] font-mono uppercase tracking-wider bg-slate-50 text-slate-500 border border-slate-200"
+        data-testid={testId}
+        data-sig-kind="ns"
+      >
+        ns
+      </span>
+    );
+  } else {
+    title = `${title}\nBaseline-segment (${baselineLabel}).`;
+  }
+  return { badge, title };
+}
+
+function formatPValue(p: number): string {
+  if (p < 0.001) return "p < 0,001";
+  if (p < 0.01) return `p = ${p.toFixed(3).replace(".", ",")}`;
+  return `p = ${p.toFixed(2).replace(".", ",")}`;
+}
+
+function formatPercent1(v: number): string {
+  return `${(v * 100).toFixed(1).replace(".", ",")} %`;
+}
 
 const accent = ACCENTS.violet;
 
@@ -210,6 +425,11 @@ export default function LandingsBygger() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const pagesQ = useCampaignPages();
+  const adminMe = useAdminMe();
+  // Task #1547 — Kun superadmin (frontId === null) skal kunne endre
+  // signifikans-terskelen — partner-admins skal slippe å skru på
+  // plattform-globaler.
+  const isSuperadmin = adminMe.user?.frontId === null;
   const blocksQ = useBlockDefinitions({ activeOnly: true });
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -220,11 +440,111 @@ export default function LandingsBygger() {
     return m;
   }, [bibliotek]);
   const all = useMemo(() => pagesQ.data ?? [], [pagesQ.data]);
-  const drafts = useMemo(() => {
+
+  // Task #1542 — CVR pr segment direkte i landings-side-listen.
+  // Vi henter segment-rapport for de 30 sist endrede sidene (kapper for å
+  // unngå N+1 mot mange arkiverte sider) og lar admin sortere på "best
+  // CVR for X" eller "sist endret". Topp 12 etter valgt sortering ender
+  // opp i "Pågående utkast"-tabellen og i Segment-rapport-kortet (som
+  // gjenbruker samme rapportdata, ingen dobbel-fetch).
+  const REPORT_CANDIDATE_LIMIT = 30;
+  const DRAFTS_LIMIT = 12;
+  type DraftSort = "updated" | "cvr-anonymous" | "cvr-returning" | "cvr-subscriber";
+  const [draftSort, setDraftSort] = useState<DraftSort>("updated");
+  // Task #1549 — Velg omfang for CSV-eksport (alle / live / utkast /
+  // arkivert) før nedlasting. Mappes til ?status= på endepunktet.
+  type CsvScope = "all" | "published" | "draft" | "archived";
+  const [csvScope, setCsvScope] = useState<CsvScope>("all");
+  const csvHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (csvScope !== "all") params.set("status", csvScope);
+    const qs = params.toString();
+    return `/api/campaign-pages/segment-report.csv${qs ? `?${qs}` : ""}`;
+  }, [csvScope]);
+
+  // Task #1547 — Hent justerbar terskel for "for lite data". Brukes både
+  // i CVR-cellen i Pågående utkast-tabellen og i superadmin-feltet i
+  // samme card der admin kan endre verdien.
+  const significanceQ = useQuery<LandingPageSignificanceConfig>({
+    queryKey: ["admin", "landing-page-significance"] as const,
+    queryFn: () => apiRequest<LandingPageSignificanceConfig>("/api/admin/landing-page-significance"),
+    staleTime: 60_000,
+  });
+  const minViewsForSignificance =
+    significanceQ.data?.resolved ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK;
+  const updateSignificance = useMutation<
+    LandingPageSignificanceConfig,
+    Error,
+    { globalMinViews?: number; setFront?: { frontId: string; minViews: number }; clearFrontId?: string }
+  >({
+    mutationFn: (body) =>
+      apiRequest<LandingPageSignificanceConfig>("/api/admin/landing-page-significance", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(["admin", "landing-page-significance"], next);
+      // Segment-rapportene returnerer også `minViewsForSignificance`; tving
+      // refetch så tooltip-tekstene viser den nye verdien.
+      queryClient.invalidateQueries({ queryKey: ["admin", "campaign-page-segment-report"] });
+      toast({ title: "Signifikans-terskel oppdatert" });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke oppdatere terskel",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const reportCandidates = useMemo(() => {
     return [...all]
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .slice(0, 12);
+      .slice(0, REPORT_CANDIDATE_LIMIT);
   }, [all]);
+
+  const segmentReportQueries = useQueries({
+    queries: reportCandidates.map((p) => ({
+      queryKey: ["admin", "campaign-page-segment-report", p.id] as const,
+      queryFn: () => apiRequest<SegmentReport>(`/api/campaign-pages/${p.id}/segment-report`),
+      staleTime: 30_000,
+    })),
+  });
+  const segmentReportsById = useMemo(() => {
+    const m = new Map<string, SegmentReport>();
+    reportCandidates.forEach((p, i) => {
+      const r = segmentReportQueries[i]?.data;
+      if (r) m.set(p.id, r);
+    });
+    return m;
+  }, [reportCandidates, segmentReportQueries]);
+  const segmentReportsLoading = segmentReportQueries.some((r) => r.isLoading);
+  const segmentReportsError = segmentReportQueries.some((r) => r.isError);
+
+  const drafts = useMemo(() => {
+    if (draftSort === "updated") {
+      return reportCandidates.slice(0, DRAFTS_LIMIT);
+    }
+    const segKey = draftSort === "cvr-anonymous"
+      ? "anonymous"
+      : draftSort === "cvr-returning"
+        ? "returning"
+        : "subscriber";
+    return [...reportCandidates]
+      .sort((a, b) => {
+        const ra = segmentReportsById.get(a.id)?.perSegment[segKey].cvr;
+        const rb = segmentReportsById.get(b.id)?.perSegment[segKey].cvr;
+        // null CVR (ingen visn.) sorteres sist; ellers desc CVR.
+        const av = ra == null ? -1 : ra;
+        const bv = rb == null ? -1 : rb;
+        if (av === bv) {
+          return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        }
+        return bv - av;
+      })
+      .slice(0, DRAFTS_LIMIT);
+  }, [reportCandidates, draftSort, segmentReportsById]);
   const draftsCount = useMemo(() => all.filter((p) => p.status !== "published" && p.status !== "archived").length, [all]);
   const liveCount = useMemo(() => all.filter((p) => p.status === "published").length, [all]);
   const abPagesCount = useMemo(() => all.filter((p) => p.abVariantOf !== null).length, [all]);
@@ -387,7 +707,87 @@ export default function LandingsBygger() {
         title="Pågående utkast"
         subtitle={pagesQ.isSuccess ? `${draftsCount} sider under arbeid` : "Henter sider…"}
         action={
-          <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
+          <div className="flex items-center gap-2">
+            {/* Task #1542 — Sortering på beste CVR pr segment, slik at admin
+                raskt kan finne hvilke sider som faktisk konverterer best for
+                f.eks. abonnenter uten å åpne hver enkelt side. */}
+            <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-drafts-sort">
+              <span>Sorter</span>
+              <select
+                value={draftSort}
+                onChange={(e) => setDraftSort(e.target.value as DraftSort)}
+                className="text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700"
+                data-testid="select-drafts-sort"
+              >
+                <option value="updated">Sist endret</option>
+                <option value="cvr-anonymous">Beste CVR · Anonyme</option>
+                <option value="cvr-returning">Beste CVR · Returnerende</option>
+                <option value="cvr-subscriber">Beste CVR · Abonnenter</option>
+              </select>
+            </label>
+            {/* Task #1547 — Justerbar terskel for "for lite data" pr front. */}
+            <SignificanceThresholdField
+              cfg={significanceQ.data ?? null}
+              isLoading={significanceQ.isLoading}
+              isSuperadmin={isSuperadmin}
+              isSaving={updateSignificance.isPending}
+              onSave={(minViews) => {
+                const sessionFrontId = significanceQ.data?.sessionFrontId ?? null;
+                if (sessionFrontId) {
+                  updateSignificance.mutate({ setFront: { frontId: sessionFrontId, minViews } });
+                } else {
+                  updateSignificance.mutate({ globalMinViews: minViews });
+                }
+              }}
+              onClearFrontOverride={() => {
+                const sessionFrontId = significanceQ.data?.sessionFrontId ?? null;
+                if (sessionFrontId) updateSignificance.mutate({ clearFrontId: sessionFrontId });
+              }}
+            />
+            {/* Task #1546 — CSV-eksport av CVR pr segment for ALLE
+                landingssider (ikke bare topp-12 som vises i tabellen).
+                Bruker en ren <a download> mot bulk-endepunktet slik at
+                browseren håndterer nedlasting/filnavn — ingen fetch +
+                blob-juggling nødvendig her.
+                Task #1549 — Velg omfang før nedlasting (status-filter)
+                slik at marketing slipper å rense ut feil status-rader i
+                Excel etterpå. Mappes til ?status= på CVR-endepunktet.
+                Task #1550 — Andre lenke gir én rad pr (side × segment ×
+                dag) siste 30 dager (daglig views-trend) for sparkline /
+                uke-aggregater i Sheets. `title`-attributtene
+                dokumenterer hvilken eksport som gir hva. */}
+            <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-csv-scope">
+              <span>Omfang</span>
+              <select
+                value={csvScope}
+                onChange={(e) => setCsvScope(e.target.value as typeof csvScope)}
+                className="text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700"
+                data-testid="select-csv-scope"
+              >
+                <option value="all">Alle</option>
+                <option value="published">Live</option>
+                <option value="draft">Utkast</option>
+                <option value="archived">Arkivert</option>
+              </select>
+            </label>
+            <a
+              href={csvHref}
+              className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 text-slate-700 font-mono tracking-wider"
+              title="Aggregert CSV: én rad pr landingsside med totale visninger, konverteringer og CVR pr segment."
+              data-testid="link-export-drafts-csv"
+            >
+              ↓ CSV CVR
+            </a>
+            <a
+              href="/api/campaign-pages/segment-trend.csv"
+              className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 text-slate-700 font-mono tracking-wider"
+              title="Daglig trend-CSV: én rad pr (side × segment × dag) siste 30 dager. Bruk for sparkline / uke-aggregater i Sheets."
+              data-testid="link-export-segment-trend-csv"
+            >
+              ↓ CSV TREND 30D
+            </a>
+            <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
+          </div>
         }
       >
         {pagesQ.isLoading && <StateNote testId="state-lp-loading">Henter landingssider…</StateNote>}
@@ -404,12 +804,63 @@ export default function LandingsBygger() {
                 <th className="text-left py-2 font-medium">Status</th>
                 <th className="text-left py-2 font-medium">A/B-variant</th>
                 <th className="text-right py-2 font-medium">Visn / Konv.</th>
+                {/* Task #1542 — Kompakt CVR pr segment direkte i listen. */}
+                <th className="text-right py-2 font-medium">CVR Anon<br/><span className="text-[9px] text-slate-300">visn</span></th>
+                <th className="text-right py-2 font-medium">CVR Ret.<br/><span className="text-[9px] text-slate-300">visn</span></th>
+                <th className="text-right py-2 font-medium">CVR Abo.<br/><span className="text-[9px] text-slate-300">visn</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {drafts.map((p: CampaignPage) => {
                 const s = statusInfo(p.status);
                 const isAb = p.abVariantOf !== null;
+                const report = segmentReportsById.get(p.id);
+                // Task #1542 — Tomme segmenter (0 visn.) vises som "—",
+                // ikke "0 %", for å unngå falske inntrykk om at varianten
+                // har blitt testet og bommet. CVR vises alltid med 1
+                // desimal (samme presisjon som segment-rapport-kortet).
+                const cvrCell = (seg: "anonymous" | "returning" | "subscriber") => {
+                  if (!report) {
+                    return <span className="text-slate-300 italic text-[10px]">…</span>;
+                  }
+                  const { views, conversions, cvr } = report.perSegment[seg];
+                  if (views === 0 || cvr == null) {
+                    return (
+                      <>
+                        <div className="text-slate-300">—</div>
+                        <div className="text-[9px] text-slate-300 tabular-nums">0</div>
+                      </>
+                    );
+                  }
+                  // Task #1545 — Beregn signifikans mot Anonym-segmentet som
+                  // baseline. Anonym-cellen viser bare CI; Returnerende/
+                  // Abonnent-cellene får "sig +/-", "ns" eller "for lite data".
+                  const baseline = report.perSegment.anonymous;
+                  const sig = computeSignificance(
+                    views,
+                    conversions,
+                    baseline.views,
+                    baseline.conversions,
+                    seg === "anonymous",
+                    minViewsForSignificance,
+                  );
+                  const { badge, title } = renderSignificanceBadge({
+                    sig,
+                    views,
+                    conversions,
+                    cvr,
+                    baselineViews: baseline.views,
+                    minViews: minViewsForSignificance,
+                    testId: `badge-cvr-sig-${p.id}-${seg}`,
+                  });
+                  return (
+                    <div title={title} data-testid={`cvr-cell-content-${p.id}-${seg}`}>
+                      <div className="text-slate-700">{(cvr * 100).toFixed(1)} %</div>
+                      <div className="text-[9px] text-slate-400 tabular-nums">{views.toLocaleString("nb-NO")}</div>
+                      {badge ? <div className="mt-0.5">{badge}</div> : null}
+                    </div>
+                  );
+                };
                 return (
                   <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-draft-${p.id}`}>
                     <td className="py-2.5 font-medium text-slate-800">
@@ -430,11 +881,26 @@ export default function LandingsBygger() {
                     <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700">
                       {(p.views ?? 0).toLocaleString("nb-NO")} / {(p.conversions ?? 0).toLocaleString("nb-NO")}
                     </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-draft-cvr-${p.id}-anonymous`}>
+                      {cvrCell("anonymous")}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-draft-cvr-${p.id}-returning`}>
+                      {cvrCell("returning")}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-draft-cvr-${p.id}-subscriber`}>
+                      {cvrCell("subscriber")}
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+        )}
+        {pagesQ.isSuccess && drafts.length > 0 && segmentReportsLoading && (
+          <div className="text-[10px] text-slate-400 italic mt-2" data-testid="text-drafts-cvr-loading">Henter CVR pr segment…</div>
+        )}
+        {pagesQ.isSuccess && drafts.length > 0 && segmentReportsError && !segmentReportsLoading && (
+          <div className="text-[10px] text-amber-600 mt-2" data-testid="text-drafts-cvr-error">CVR pr segment kunne ikke hentes for én eller flere sider.</div>
         )}
       </Card>
 
@@ -444,6 +910,23 @@ export default function LandingsBygger() {
           { tone: "advarsel", label: "MOBIL-SJEKK", text: "Topp-banner-blokken er 1 240 px høy på mobil — over 100 % viewport-høyde", sub: "Reduser bildehøyde eller flytt CTA over folden for å unngå at brukere bouncer.", onClick: goto("rapport"), testId: "ai-lp-1" },
         ]}
       />
+
+      <SegmentReportCard
+        pages={drafts}
+        reportsById={segmentReportsById}
+        isLoading={segmentReportsLoading}
+        isError={segmentReportsError}
+        minViewsForSignificance={minViewsForSignificance}
+      />
+
+      {/* Task #1539 — Egen "Arkiv-trend"-visning som lar admin se
+          views-historikken pr segment for arkiverte/avpubliserte sider
+          (de havner ikke i drafts-listen og dermed heller ikke i
+          SegmentReportCard). Vinduet kan utvides utover 30d slik at
+          man ser hva som faktisk skjedde før / etter en variant ble
+          pauset. */}
+      <ArchivedSegmentTrendCard pages={all} />
+
 
       <div className="grid grid-cols-12 gap-4">
         <Card title="Blokk-bibliotek" subtitle="Klikk for å legge til på siden" className="col-span-3">
@@ -1050,5 +1533,631 @@ function MessageMatchSection() {
         ))}
       </div>
     </div>
+  );
+}
+
+// Task #1520 — Segment-rapport-panel for landingssider. Henter
+// `/api/campaign-pages/:id/segment-report` for hver av sidene som
+// vises i "Pågående utkast"-tabellen og presenterer views/konv pr
+// segment (anonymous/returning/subscriber) + hvor mange seksjoner
+// som faktisk har varianter konfigurert. Slik kan admin se hvor mye
+// trafikk hvert segment får og om det er verdt å vedlikeholde
+// variantene.
+function SegmentReportCard({
+  pages,
+  reportsById,
+  isLoading,
+  isError,
+  minViewsForSignificance,
+}: {
+  pages: CampaignPage[];
+  reportsById: Map<string, SegmentReport>;
+  isLoading: boolean;
+  isError: boolean;
+  minViewsForSignificance: number;
+}) {
+  // Task #1542 — Bygger en stabil rapport-array i samme rekkefølge som
+  // `pages`, så hjelpe-radene under (totaler/tabell) kan slå opp uten å
+  // måtte gjøre Map-lookups på hver render.
+  const reports = useMemo(
+    () => pages.map((p) => reportsById.get(p.id) ?? null),
+    [pages, reportsById],
+  );
+  const totalsBySegment = useMemo(() => {
+    const acc = { anonymous: 0, returning: 0, subscriber: 0 };
+    for (const r of reports) {
+      if (!r) continue;
+      acc.anonymous  += r.perSegment.anonymous.views;
+      acc.returning  += r.perSegment.returning.views;
+      acc.subscriber += r.perSegment.subscriber.views;
+    }
+    return acc;
+  }, [reports]);
+  const grandTotal = totalsBySegment.anonymous + totalsBySegment.returning + totalsBySegment.subscriber;
+
+  // Task #1544 — Aggreger direkte vs indirekte konverteringer på tvers av
+  // alle landingssidene som vises. Lar marketing se om CVR-løftet faktisk
+  // kommer fra ren landings-side-trafikk eller fra "lekkasje-stien" der
+  // kunden går via produkt-siden før kjøp.
+  const conversionAttribution = useMemo(() => {
+    let direct = 0;
+    let indirect = 0;
+    for (const r of reports) {
+      if (!r) continue;
+      direct += r.totals.directConversions ?? 0;
+      indirect += r.totals.indirectConversions ?? 0;
+    }
+    return { direct, indirect, total: direct + indirect };
+  }, [reports]);
+
+  // Task #1551 — Sortér tabellen etter signifikante vinnere. Vi pre-beregner
+  // signifikans pr segment for hver side så vi både kan sortere på CVR pr
+  // kolonne, telle hvor mange signifikante "+"-vinnere en side har, og
+  // filtrere bort rader uten noen sig-badge.
+  type SegRowSig = {
+    page: CampaignPage;
+    report: SegmentReport | null;
+    cvr: { anonymous: number | null; returning: number | null; subscriber: number | null };
+    sig: { returning: SignificanceBadge | null; subscriber: SignificanceBadge | null };
+    winnerCount: number;
+    hasAnySig: boolean;
+  };
+  const rows = useMemo<SegRowSig[]>(() => {
+    return pages.map((p, idx) => {
+      const r = reports[idx];
+      if (!r) {
+        return { page: p, report: null, cvr: { anonymous: null, returning: null, subscriber: null }, sig: { returning: null, subscriber: null }, winnerCount: 0, hasAnySig: false };
+      }
+      const baseline = r.perSegment.anonymous;
+      const sigFor = (seg: "returning" | "subscriber"): SignificanceBadge | null => {
+        const s = r.perSegment[seg];
+        if (s.views === 0 || s.cvr == null) return null;
+        return computeSignificance(s.views, s.conversions, baseline.views, baseline.conversions, false, minViewsForSignificance);
+      };
+      const sigRet = sigFor("returning");
+      const sigSub = sigFor("subscriber");
+      let winners = 0;
+      if (sigRet?.kind === "sig" && sigRet.direction === "up") winners += 1;
+      if (sigSub?.kind === "sig" && sigSub.direction === "up") winners += 1;
+      const hasAnySig = (sigRet?.kind === "sig") || (sigSub?.kind === "sig");
+      return {
+        page: p,
+        report: r,
+        cvr: {
+          anonymous: r.perSegment.anonymous.cvr,
+          returning: r.perSegment.returning.cvr,
+          subscriber: r.perSegment.subscriber.cvr,
+        },
+        sig: { returning: sigRet, subscriber: sigSub },
+        winnerCount: winners,
+        hasAnySig,
+      };
+    });
+  }, [pages, reports, minViewsForSignificance]);
+
+  type SortKey = "winners" | "anonymous" | "returning" | "subscriber";
+  const [sortKey, setSortKey] = useState<SortKey>("winners");
+  const [onlySignificant, setOnlySignificant] = useState(false);
+
+  const visibleRows = useMemo(() => {
+    const filtered = onlySignificant ? rows.filter((r) => r.hasAnySig) : rows.slice();
+    const score = (row: SegRowSig): [number, number] => {
+      if (sortKey === "winners") {
+        // Sider uten rapport havner sist (winnerCount=0, ingen visn).
+        const totalViews = row.report
+          ? row.report.perSegment.anonymous.views + row.report.perSegment.returning.views + row.report.perSegment.subscriber.views
+          : -1;
+        return [row.winnerCount, totalViews];
+      }
+      const cvr = row.cvr[sortKey];
+      // null-CVR (ingen visn / venter på data) sorteres alltid sist.
+      if (cvr == null) return [-1, -Infinity];
+      return [0, cvr];
+    };
+    filtered.sort((a, b) => {
+      const sa = score(a);
+      const sb = score(b);
+      if (sb[0] !== sa[0]) return sb[0] - sa[0];
+      return sb[1] - sa[1];
+    });
+    return filtered;
+  }, [rows, sortKey, onlySignificant]);
+
+  const totalWinners = useMemo(() => rows.reduce((acc, r) => acc + r.winnerCount, 0), [rows]);
+  const totalSigRows = useMemo(() => rows.filter((r) => r.hasAnySig).length, [rows]);
+
+  return (
+    <Card
+      title="Segment-rapport"
+      subtitle={pages.length === 0
+        ? "Ingen landingssider ennå."
+        : `Trafikk og varianter pr kunde-segment (${pages.length} sider)`}
+    >
+      {isLoading && <StateNote testId="state-segment-report-loading">Henter segment-rapport…</StateNote>}
+      {isError && <StateNote testId="state-segment-report-error">Kunne ikke hente segment-rapport for en eller flere sider.</StateNote>}
+
+      {pages.length > 0 && (
+        <>
+          {/* Task #1544 — Direkte vs indirekte attribusjon side om side. */}
+          <div
+            className="border border-slate-200 rounded p-2.5 bg-slate-50/50 mb-3 grid grid-cols-3 gap-2"
+            data-testid="segment-report-attribution"
+          >
+            <div data-testid="segment-report-attribution-total">
+              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+                Konverteringer totalt
+              </div>
+              <div className="text-[18px] font-semibold text-slate-900 tabular-nums mt-0.5">
+                {conversionAttribution.total.toLocaleString("nb-NO")}
+              </div>
+              <div className="text-[11px] text-slate-500">direkte + indirekte</div>
+            </div>
+            <div data-testid="segment-report-attribution-direct">
+              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+                Direkte
+              </div>
+              <div className="text-[18px] font-semibold text-emerald-700 tabular-nums mt-0.5">
+                {conversionAttribution.direct.toLocaleString("nb-NO")}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {conversionAttribution.total > 0
+                  ? `${Math.round((conversionAttribution.direct / conversionAttribution.total) * 100)}% — utm/landings-side på checkout`
+                  : "utm/landings-side på checkout"}
+              </div>
+            </div>
+            <div data-testid="segment-report-attribution-indirect">
+              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+                Indirekte
+              </div>
+              <div className="text-[18px] font-semibold text-indigo-700 tabular-nums mt-0.5">
+                {conversionAttribution.indirect.toLocaleString("nb-NO")}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {conversionAttribution.total > 0
+                  ? `${Math.round((conversionAttribution.indirect / conversionAttribution.total) * 100)}% — via produkt-side (touchpoints)`
+                  : "via produkt-side (touchpoints)"}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 mb-3" data-testid="segment-report-totals">
+            {SEGMENT_REPORT_LABELS.map(({ key, label }) => {
+              const v = totalsBySegment[key];
+              const pct = grandTotal > 0 ? Math.round((v / grandTotal) * 100) : 0;
+              return (
+                <div key={key} className="border border-slate-200 rounded p-2.5 bg-slate-50/50" data-testid={`segment-report-total-${key}`}>
+                  <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">{label}</div>
+                  <div className="text-[18px] font-semibold text-slate-900 tabular-nums mt-0.5">{v.toLocaleString("nb-NO")}</div>
+                  <div className="text-[11px] text-slate-500">{pct}% av total trafikk</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 mb-2 text-[11px] text-slate-500">
+            <div data-testid="text-segment-report-sort-summary">
+              Sortering: <span className="font-mono text-slate-700">
+                {sortKey === "winners" ? `signifikante vinnere (${totalWinners} totalt)` : `CVR ${SEGMENT_REPORT_LABELS.find((s) => s.key === sortKey)?.label}`}
+              </span>
+            </div>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none" data-testid="label-segment-report-only-significant">
+              <input
+                type="checkbox"
+                className="accent-slate-700"
+                checked={onlySignificant}
+                onChange={(e) => setOnlySignificant(e.target.checked)}
+                data-testid="toggle-segment-report-only-significant"
+              />
+              <span>Vis kun signifikante <span className="text-slate-400">({totalSigRows})</span></span>
+            </label>
+          </div>
+
+          <table className="w-full text-sm">
+            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2 font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setSortKey("winners")}
+                    className={`text-left uppercase tracking-wider font-mono ${sortKey === "winners" ? "text-slate-700" : "text-slate-400 hover:text-slate-600"}`}
+                    data-testid="button-sort-segment-report-winners"
+                    title="Sortér etter antall signifikante vinnere"
+                  >
+                    Side {sortKey === "winners" && <span aria-hidden>↓</span>}
+                  </button>
+                </th>
+                {(["anonymous", "returning", "subscriber"] as const).map((seg) => {
+                  const label = SEGMENT_REPORT_LABELS.find((s) => s.key === seg)!.label;
+                  const active = sortKey === seg;
+                  return (
+                    <th key={seg} className="text-right py-2 font-medium">
+                      <button
+                        type="button"
+                        onClick={() => setSortKey(seg)}
+                        className={`uppercase tracking-wider font-mono ${active ? "text-slate-700" : "text-slate-400 hover:text-slate-600"}`}
+                        data-testid={`button-sort-segment-report-${seg}`}
+                        title={`Sortér etter CVR for ${label}`}
+                      >
+                        {label} {active && <span aria-hidden>↓</span>}
+                      </button>
+                      <br/>
+                      <span className="text-[9px] text-slate-300">visn / konv · CVR</span>
+                    </th>
+                  );
+                })}
+                <th className="text-right py-2 font-medium">Trend 30d<br/><span className="text-[9px] text-slate-300">visn pr segment</span></th>
+                <th className="text-right py-2 font-medium">Varianter<br/><span className="text-[9px] text-slate-300">ret / abo</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleRows.length === 0 && onlySignificant && (
+                <tr data-testid="row-segment-report-empty-significant">
+                  <td colSpan={6} className="py-4 text-center text-[12px] text-slate-400 italic">
+                    Ingen sider har signifikante segment-utslag ennå.
+                  </td>
+                </tr>
+              )}
+              {visibleRows.map((row) => {
+                const p = row.page;
+                const r = row.report;
+                if (!r) {
+                  return (
+                    <tr key={p.id} data-testid={`row-segment-report-${p.id}`}>
+                      <td className="py-2.5 font-medium text-slate-800">
+                        <div>{p.title}</div>
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
+                      </td>
+                      <td colSpan={5} className="py-2.5 text-[11px] text-slate-400 italic text-right">venter på data…</td>
+                    </tr>
+                  );
+                }
+                const fmt = (n: number) => n.toLocaleString("nb-NO");
+                const variantCell = (configured: number) => {
+                  if (r.sectionCount === 0) return <span className="text-slate-300">–</span>;
+                  const tone = configured === 0 ? "text-amber-600" : "text-emerald-600";
+                  return <span className={tone}>{configured}/{r.sectionCount}</span>;
+                };
+                // Task #1548 — Vis samme signifikans-badge som i den kompakte
+                // CVR-tabellen i utkast-listen, slik at signaler er konsistente
+                // mellom oversikt og detalj. Anonym-cellen er baseline (kun CI
+                // i tooltip), Returnerende/Abonnent får sig +/-, ns eller
+                // "for lite data".
+                const baselineSeg = r.perSegment.anonymous;
+                const segmentCell = (seg: "anonymous" | "returning" | "subscriber") => {
+                  const { views, conversions, cvr } = r.perSegment[seg];
+                  if (views === 0 || cvr == null) {
+                    return (
+                      <div data-testid={`segment-report-cell-${p.id}-${seg}`}>
+                        <div className="text-slate-700">{fmt(views)} / {fmt(conversions)}</div>
+                        <div className="text-[10px] text-slate-300 italic">CVR —</div>
+                      </div>
+                    );
+                  }
+                  const sig = computeSignificance(
+                    views,
+                    conversions,
+                    baselineSeg.views,
+                    baselineSeg.conversions,
+                    seg === "anonymous",
+                    minViewsForSignificance,
+                  );
+                  const { badge, title } = renderSignificanceBadge({
+                    sig,
+                    views,
+                    conversions,
+                    cvr,
+                    baselineViews: baselineSeg.views,
+                    minViews: minViewsForSignificance,
+                    testId: `badge-segment-report-sig-${p.id}-${seg}`,
+                  });
+                  return (
+                    <div title={title} data-testid={`segment-report-cell-${p.id}-${seg}`}>
+                      <div className="text-slate-700">{fmt(views)} / {fmt(conversions)}</div>
+                      <div className="text-[10px] text-slate-500 tabular-nums mt-0.5 flex items-center justify-end gap-1">
+                        <span data-testid={`segment-report-cvr-${p.id}-${seg}`}>{(cvr * 100).toFixed(1).replace(".", ",")} %</span>
+                        {badge}
+                      </div>
+                    </div>
+                  );
+                };
+                return (
+                  <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-segment-report-${p.id}`}>
+                    <td className="py-2.5 font-medium text-slate-800">
+                      <div>{p.title}</div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-anonymous`}>
+                      {segmentCell("anonymous")}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-returning`}>
+                      {segmentCell("returning")}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700" data-testid={`cell-segment-${p.id}-subscriber`}>
+                      {segmentCell("subscriber")}
+                    </td>
+                    <td className="py-2.5 text-right" data-testid={`cell-trend-${p.id}`}>
+                      <SegmentTrendSparklines pageId={p.id} trend={r.trend} />
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px]" data-testid={`cell-variants-${p.id}`}>
+                      {variantCell(r.sectionsConfigured.returning)}
+                      <span className="text-slate-300 mx-1">·</span>
+                      {variantCell(r.sectionsConfigured.subscriber)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div className="text-[11px] text-slate-500 mt-2" data-testid="text-segment-report-help">
+            <span className="text-emerald-600">Grønn</span> = minst én seksjon har en variant for segmentet.
+            <span className="text-amber-600 ml-2">Gul</span> = ingen variant konfigurert (besøkere får Standard).
+            <span className="ml-2 text-slate-400">Trend = views (heltrukket) + CVR % (stiplet) pr dag siste 30 dager (anonyme · returnerende · abonnenter).</span>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// Task #1539 — Arkiv-trend pr segment for arkiverte/avpubliserte sider.
+// Bygger på samme `/api/campaign-pages/:id/segment-report`-endepunkt som
+// SegmentReportCard, men sender `?days=` slik at admin kan velge et
+// utvidet vindu (90/180/365d) — nyttig for å se hva som faktisk skjedde
+// før / etter en variant ble pauset. Vi kapper antall samtidige queries
+// til 30 sider for å unngå N+1 mot store arkiv. Eldre rader i
+// `campaign_page_segment_views_daily` blir ikke pruned for arkiverte
+// sider (se schema-kommentar) — så historikken holder seg intakt.
+function ArchivedSegmentTrendCard({ pages }: { pages: CampaignPage[] }) {
+  const archived = useMemo(
+    () => pages
+      .filter((p) => p.status === "archived")
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),
+    [pages],
+  );
+  const ARCHIVED_LIMIT = 30;
+  const visibleArchived = useMemo(() => archived.slice(0, ARCHIVED_LIMIT), [archived]);
+  type WindowDays = 30 | 90 | 180 | 365;
+  const [windowDays, setWindowDays] = useState<WindowDays>(90);
+
+  const trendQueries = useQueries({
+    queries: visibleArchived.map((p) => ({
+      queryKey: ["admin", "campaign-page-segment-report", p.id, "archived-trend", windowDays] as const,
+      queryFn: () => apiRequest<SegmentReport>(`/api/campaign-pages/${p.id}/segment-report?days=${windowDays}`),
+      staleTime: 60_000,
+      // Bare hent når kortet faktisk har arkiverte sider å vise.
+      enabled: visibleArchived.length > 0,
+    })),
+  });
+  const isLoading = trendQueries.some((q) => q.isLoading);
+  const isError = trendQueries.some((q) => q.isError);
+
+  return (
+    <Card
+      title="Arkiv-trend"
+      subtitle={archived.length === 0
+        ? "Ingen arkiverte landingssider ennå."
+        : `Trafikk pr segment for arkiverte sider (${visibleArchived.length}${archived.length > ARCHIVED_LIMIT ? ` av ${archived.length}` : ""})`}
+      action={
+        <label className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500" data-testid="field-archived-trend-window">
+          <span>Vindu</span>
+          <select
+            value={windowDays}
+            onChange={(e) => setWindowDays(Number(e.target.value) as WindowDays)}
+            className="text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700"
+            data-testid="select-archived-trend-window"
+          >
+            <option value={30}>30 dager</option>
+            <option value={90}>90 dager</option>
+            <option value={180}>180 dager</option>
+            <option value={365}>365 dager</option>
+          </select>
+        </label>
+      }
+    >
+      {archived.length === 0 ? (
+        <StateNote testId="state-archived-trend-empty">Ingen sider er arkivert. Når du arkiverer en variant vises trenden her.</StateNote>
+      ) : (
+        <>
+          {isLoading && <StateNote testId="state-archived-trend-loading">Henter arkiv-trend…</StateNote>}
+          {isError && <StateNote testId="state-archived-trend-error">Kunne ikke hente trend for én eller flere arkiverte sider.</StateNote>}
+          <table className="w-full text-sm">
+            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2 font-medium">Side</th>
+                <th className="text-left py-2 font-medium">Arkivert (sist endret)</th>
+                <th className="text-right py-2 font-medium">
+                  Trend {windowDays}d<br/>
+                  <span className="text-[9px] text-slate-300">visn pr segment</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleArchived.map((p, i) => {
+                const q = trendQueries[i];
+                const r = q?.data ?? null;
+                return (
+                  <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-archived-trend-${p.id}`}>
+                    <td className="py-2.5 font-medium text-slate-800">
+                      <div>{p.title}</div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
+                    </td>
+                    <td className="py-2.5 text-[12px] text-slate-600">{formatRelative(p.updatedAt)}</td>
+                    <td className="py-2.5 text-right" data-testid={`cell-archived-trend-${p.id}`}>
+                      {r ? (
+                        <SegmentTrendSparklines pageId={p.id} trend={r.trend} />
+                      ) : (
+                        <span className="text-[11px] text-slate-300 italic">venter på data…</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {archived.length > ARCHIVED_LIMIT && (
+            <div className="text-[11px] text-slate-500 mt-2" data-testid="text-archived-trend-truncated">
+              Viser de {ARCHIVED_LIMIT} sist arkiverte sidene. Eldre arkiv-rader beholdes i databasen for fremtidig analyse.
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+// Task #1535 — Mini-sparkline pr segment for siste 30 dager. Bevisst lett
+// implementert som ren SVG (ingen ny chart-avhengighet) — tre stablede
+// linjer i kjent fargekode (slate=anonym, blå=returnerende, lilla=abonnent),
+// hver normalisert mot eget maks slik at en svak linje ikke "drukner"
+// ved siden av en sterk. Når det ikke finnes data tegnes en flat strek.
+//
+// Task #1540 — I tillegg til views-linjen tegnes en CVR-linje pr segment
+// (konv./views pr dag, samme dense 30-dagers vindu). CVR-linjen lar oss
+// se at en variant slutter å konvertere selv om trafikken holder seg —
+// noe en ren views-sparkline ikke kan vise. Linjen er stiplet og litt
+// blekere (samme farge som segmentet) så den ikke konkurrerer visuelt
+// med trafikk-linjen, og rullende totalsum vises som "x · y%".
+function SegmentTrendSparklines({ pageId, trend }: { pageId: string; trend: SegmentReport["trend"] }) {
+  const series: Array<{ key: "anonymous" | "returning" | "subscriber"; color: string; label: string }> = [
+    { key: "anonymous",  color: "#94a3b8", label: "Anonyme" },
+    { key: "returning",  color: "#3b82f6", label: "Returnerende" },
+    { key: "subscriber", color: "#8b5cf6", label: "Abonnenter" },
+  ];
+  const W = 90;
+  const H = 14;
+  const days = trend?.days ?? [];
+  const n = days.length;
+  const path = (values: number[]): string => {
+    if (n === 0) return "";
+    const max = Math.max(1, ...values);
+    const stepX = n > 1 ? W / (n - 1) : 0;
+    return values
+      .map((v, i) => {
+        const x = i * stepX;
+        const y = H - (v / max) * H;
+        return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+  };
+  const totals = series.map((s) => (trend?.bySegment?.[s.key] ?? []).reduce((a, b) => a + b, 0));
+  const convTotals = series.map((s) => (trend?.bySegmentConversions?.[s.key] ?? []).reduce((a, b) => a + b, 0));
+  const grand = totals.reduce((a, b) => a + b, 0);
+  return (
+    <div className="inline-flex flex-col items-end gap-0.5" title={`Views & CVR siste ${n} dager`}>
+      {series.map((s, i) => {
+        const values = trend?.bySegment?.[s.key] ?? [];
+        const conv = trend?.bySegmentConversions?.[s.key] ?? [];
+        const sum = totals[i];
+        const cSum = convTotals[i];
+        // Per-dag CVR i % — 0 når views=0 så vi ikke lager spikes.
+        const cvrSeries = values.map((v, j) => (v > 0 ? (Number(conv[j] ?? 0) / v) * 100 : 0));
+        const cvrSum = sum > 0 ? (cSum / sum) * 100 : 0;
+        return (
+          <div key={s.key} className="flex items-center gap-1" data-testid={`sparkline-${pageId}-${s.key}`}>
+            <span className="text-[9px] tabular-nums text-slate-400 w-12 text-right" title={`${sum.toLocaleString("nb-NO")} visninger · ${cSum.toLocaleString("nb-NO")} konv. (${cvrSum.toFixed(1)}%)`}>
+              {sum.toLocaleString("nb-NO")}
+              <span className="text-slate-300"> · </span>
+              <span className="text-slate-500" data-testid={`sparkline-cvr-label-${pageId}-${s.key}`}>{cvrSum.toFixed(1)}%</span>
+            </span>
+            <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block">
+              {sum > 0 ? (
+                <>
+                  <path d={path(values)} stroke={s.color} strokeWidth={1.25} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                  {/* Task #1540 — stiplet CVR-linje (% pr dag, normalisert mot eget maks). */}
+                  <path d={path(cvrSeries)} stroke={s.color} strokeOpacity={0.55} strokeWidth={1} fill="none" strokeDasharray="2 2" strokeLinejoin="round" strokeLinecap="round" data-testid={`sparkline-cvr-${pageId}-${s.key}`} />
+                </>
+              ) : (
+                <line x1={0} y1={H - 1} x2={W} y2={H - 1} stroke="#e2e8f0" strokeWidth={1} strokeDasharray="2 2" />
+              )}
+            </svg>
+          </div>
+        );
+      })}
+      {grand === 0 && (
+        <span className="text-[9px] text-slate-300 italic" data-testid={`sparkline-empty-${pageId}`}>ingen visn. siste {n}d</span>
+      )}
+    </div>
+  );
+}
+
+// Task #1547 — Lite innstillings-felt for å justere "for lite data"-
+// terskelen pr front (eller globalt hvis admin er på "alle fronter"-
+// kontekst). Vises som disabled inputfelt for ikke-superadmins så de
+// fortsatt ser hvilken verdi som gjelder.
+function SignificanceThresholdField({
+  cfg,
+  isLoading,
+  isSuperadmin,
+  isSaving,
+  onSave,
+  onClearFrontOverride,
+}: {
+  cfg: LandingPageSignificanceConfig | null;
+  isLoading: boolean;
+  isSuperadmin: boolean;
+  isSaving: boolean;
+  onSave: (minViews: number) => void;
+  onClearFrontOverride: () => void;
+}) {
+  const resolved = cfg?.resolved ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK;
+  const sessionFrontId = cfg?.sessionFrontId ?? null;
+  const hasFrontOverride = !!(sessionFrontId && cfg?.perFront && Object.prototype.hasOwnProperty.call(cfg.perFront, sessionFrontId));
+  const [draft, setDraft] = useState<string>(String(resolved));
+  useEffect(() => { setDraft(String(resolved)); }, [resolved]);
+  const parsed = Number(draft);
+  const validNumber = Number.isFinite(parsed) && Number.isInteger(parsed)
+    && parsed >= MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_LO
+    && parsed <= MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI;
+  const isDirty = validNumber && parsed !== resolved;
+  const scopeLabel = sessionFrontId ? "denne fronten" : "globalt";
+  const titleText = `Min. visninger pr segment før vi rapporterer signifikans (${scopeLabel}). ${
+    hasFrontOverride
+      ? `Overstyring satt for denne fronten — fall tilbake til globalt (${cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK}).`
+      : "Bruker plattform-globalt om ingen front-overstyring er satt."
+  }`;
+  return (
+    <label
+      className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500"
+      data-testid="field-significance-threshold"
+      title={titleText}
+    >
+      <span>Min N · {scopeLabel}</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_LO}
+        max={MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI}
+        step={10}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        disabled={!isSuperadmin || isLoading || isSaving}
+        className="w-16 text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700 disabled:bg-slate-50 disabled:text-slate-500 tabular-nums"
+        data-testid="input-significance-threshold"
+      />
+      {isSuperadmin && (
+        <button
+          type="button"
+          onClick={() => validNumber && onSave(parsed)}
+          disabled={!isDirty || isSaving}
+          className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed"
+          data-testid="btn-save-significance-threshold"
+        >
+          Lagre
+        </button>
+      )}
+      {isSuperadmin && hasFrontOverride && (
+        <button
+          type="button"
+          onClick={onClearFrontOverride}
+          disabled={isSaving}
+          className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-40"
+          title={`Fall tilbake til globalt (${cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK}).`}
+          data-testid="btn-clear-significance-front-override"
+        >
+          Bruk globalt
+        </button>
+      )}
+    </label>
   );
 }

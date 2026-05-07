@@ -9,6 +9,7 @@ export type WsEventType =
   | "system:event"
   | "content:published"
   | "notification:critical"
+  | "quality_alert:ack"
   | "connected"
   | "pong";
 
@@ -55,6 +56,13 @@ const EVENT_QUERY_MAP: Record<string, string[]> = {
   "notification:critical": [
     "admin-notif-unread",
     "admin-notifications",
+  ],
+  // Task #983 — Når en admin kvitterer ut et kvalitets-varsel,
+  // re-fetcher andre påloggede admins sin QualityAlertsWidget umiddelbart
+  // (i stedet for å vente på neste 60s polling) slik at hele teamet ser
+  // "kvittert ut av X kl Y" i sanntid.
+  "quality_alert:ack": [
+    "article-hub-quality-alerts",
   ],
 };
 

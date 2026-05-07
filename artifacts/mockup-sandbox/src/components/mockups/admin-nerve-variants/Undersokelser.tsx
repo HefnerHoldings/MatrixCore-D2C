@@ -177,8 +177,49 @@ function pct(n: number, d: number): string {
 
 type FlagStatus = "lest" | "oppfolging";
 type FlagsMap = Record<string, FlagStatus | undefined>;
+interface FlagMeta {
+  status: FlagStatus;
+  frontId: string;
+  updatedAt: string;
+  actorId: string | null;
+  actorName: string | null;
+}
 interface FlagsResponse {
-  flags: Record<string, { status: FlagStatus; frontId: string; updatedAt: string; actorId: string | null }>;
+  flags: Record<string, FlagMeta>;
+}
+
+interface FlagAuditEntry {
+  id: string;
+  action: "set" | "clear" | string;
+  status: FlagStatus | null;
+  previousStatus: FlagStatus | null;
+  actorId: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
+interface FlagAuditResponse {
+  entries: FlagAuditEntry[];
+}
+
+const FLAG_STATUS_LABEL: Record<FlagStatus, string> = {
+  lest: "lest",
+  oppfolging: "krever oppfølging",
+};
+
+function fmtFlagTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const hh = d.toLocaleTimeString("no-NO", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return hh;
+  return `${d.toLocaleDateString("no-NO", { day: "2-digit", month: "2-digit" })} ${hh}`;
+}
+
+function fmtFlagFullTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toLocaleDateString("no-NO", { day: "2-digit", month: "2-digit", year: "numeric" })} ${d.toLocaleTimeString("no-NO", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 // Task #875 — flagg-API. POST er idempotent; sender frontId fra
@@ -209,6 +250,10 @@ export default function Undersokelser() {
   // Task #876 — AI-sentiment + tema-filter for fritekst-listen.
   const [sentimentFilter, setSentimentFilter] = useState<"alle" | SentimentKey>("alle");
   const [themeFilter, setThemeFilter] = useState<ThemeKey>("alle");
+  // Task #1390 — status-filter (alle / uleste / til oppfølging) for kommentar-listen.
+  // Kombineres med sentiment- og tema-filteret over, slik at redaktørene kan
+  // fokusere på rader som faktisk krever oppmerksomhet.
+  const [statusFilter, setStatusFilter] = useState<"alle" | "uleste" | "oppfolging">("alle");
 
   // Lest- og oppfølgings-flagg hentes fra DB ved load og persisteres
   // ved toggle. Optimistisk oppdatering speiles i cachen via setQueryData.
@@ -223,6 +268,22 @@ export default function Undersokelser() {
     for (const [k, v] of Object.entries(flags)) out[k] = v.status;
     return out;
   }, [flagsQuery.data]);
+  const flagMetaMap: Record<string, FlagMeta> = useMemo(
+    () => flagsQuery.data?.flags ?? {},
+    [flagsQuery.data],
+  );
+
+  // Hvilken kommentar har popover åpen for audit-historikk.
+  const [auditOpenFor, setAuditOpenFor] = useState<string | null>(null);
+  const auditUrl = auditOpenFor
+    ? `${FLAGS_URL}/${encodeURIComponent(auditOpenFor)}/audit`
+    : null;
+  const auditQuery = useQuery<FlagAuditResponse>({
+    queryKey: auditUrl ? [auditUrl] : ["audit-disabled"],
+    queryFn: () => fetchJson<FlagAuditResponse>(auditUrl as string),
+    enabled: !!auditUrl,
+    staleTime: 15_000,
+  });
 
   const flagMutation = useMutation({
     mutationFn: postFlag,
@@ -239,6 +300,7 @@ export default function Undersokelser() {
             frontId: vars.frontId,
             updatedAt: new Date().toISOString(),
             actorId: null,
+            actorName: null,
           };
         }
         return next;
@@ -343,7 +405,10 @@ export default function Undersokelser() {
   // feedData.comments direkte som basis for sentiment/tema-filtreringen.
   const baseComments = useMemo(() => feedData?.comments ?? [], [feedData]);
 
-  const filteredComments = useMemo(() => {
+  // Sentiment + tema filtreres først; status-filteret (Task #1390) legges på
+  // toppen slik at status-tellerne reflekterer det "scope-et" admin allerede
+  // har valgt med sentiment/tema, ikke hele basen.
+  const sentimentThemeFiltered = useMemo(() => {
     return baseComments
       .filter((c) => sentimentFilter === "alle" || c.sentiment === sentimentFilter)
       .filter((c) => themeFilter === "alle" || c.theme === themeFilter)
@@ -353,6 +418,12 @@ export default function Undersokelser() {
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
   }, [baseComments, sentimentFilter, themeFilter]);
+
+  const filteredComments = useMemo(() => {
+    if (statusFilter === "alle") return sentimentThemeFiltered;
+    if (statusFilter === "uleste") return sentimentThemeFiltered.filter((c) => !commentStatus[c.id]);
+    return sentimentThemeFiltered.filter((c) => commentStatus[c.id] === "oppfolging");
+  }, [sentimentThemeFiltered, statusFilter, commentStatus]);
 
   // Tellinger per sentiment + tema (basert på base, slik at filtrene viser
   // total-volum, ikke det allerede filtrerte resultatet).
@@ -372,8 +443,11 @@ export default function Undersokelser() {
   }, [baseComments]);
   const redFlagCount = sentimentCounts.krever_oppfolging + sentimentCounts.negativ;
 
-  const followupCount = filteredComments.filter((c) => commentStatus[c.id] === "oppfolging").length;
-  const unreadCount = filteredComments.filter((c) => !commentStatus[c.id]).length;
+  // Status-tellere bruker sentiment/tema-filtrert basis (ikke det status-filtrerte
+  // resultatet) slik at "Uleste 3 · Til oppfølging 1" alltid viser hvor mange
+  // som finnes innenfor valgt scope, uavhengig av hvilket status-filter som er aktivt.
+  const followupCount = sentimentThemeFiltered.filter((c) => commentStatus[c.id] === "oppfolging").length;
+  const unreadCount = sentimentThemeFiltered.filter((c) => !commentStatus[c.id]).length;
 
   return (
     <NerveShell
@@ -667,19 +741,68 @@ export default function Undersokelser() {
                 {redFlagCount} røde flagg
               </span>
             )}
-            <span className="inline-flex items-center gap-1 text-slate-500" data-testid="text-comments-unread">
+            {/* Task #1390 — tellerne fungerer som klikkbare snarveier til status-filteret. */}
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === "uleste" ? "alle" : "uleste")}
+              data-testid="text-comments-unread"
+              aria-pressed={statusFilter === "uleste"}
+              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition ${
+                statusFilter === "uleste"
+                  ? "bg-slate-100 text-slate-800 font-medium"
+                  : "text-slate-500 hover:bg-slate-50"
+              }`}
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
               {unreadCount} uleste
-            </span>
-            <span className="inline-flex items-center gap-1 text-amber-700" data-testid="text-comments-followup">
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === "oppfolging" ? "alle" : "oppfolging")}
+              data-testid="text-comments-followup"
+              aria-pressed={statusFilter === "oppfolging"}
+              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition ${
+                statusFilter === "oppfolging"
+                  ? "bg-amber-100 text-amber-800 font-medium"
+                  : "text-amber-700 hover:bg-amber-50"
+              }`}
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
               {followupCount} til oppfølging
-            </span>
+            </button>
           </div>
         }
       >
-        {/* Task #876 — AI-sentiment + tema-bucket-filter */}
+        {/* Task #876 — AI-sentiment + tema-bucket-filter. Task #1390 legger til status-filter. */}
         <div className="flex flex-wrap items-center gap-3 pb-3 mb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">Status</span>
+            <div className="inline-flex rounded-md border border-slate-200 overflow-hidden">
+              {([
+                { k: "alle", label: "Alle", count: sentimentThemeFiltered.length },
+                { k: "uleste", label: "Uleste", count: unreadCount },
+                { k: "oppfolging", label: "Til oppfølging", count: followupCount },
+              ] as const).map(({ k, label, count }) => {
+                const isActive = statusFilter === k;
+                return (
+                  <button
+                    key={k}
+                    onClick={() => setStatusFilter(k)}
+                    data-testid={`btn-filter-status-${k}`}
+                    aria-pressed={isActive}
+                    className={`text-[11px] px-2.5 py-1 border-r border-slate-200 last:border-r-0 transition inline-flex items-center gap-1.5 ${
+                      isActive ? `${accent.bg} text-white` : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className={`tabular-nums text-[10px] ${isActive ? "text-white/80" : "text-slate-400"}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">AI-sentiment</span>
             <div className="inline-flex flex-wrap rounded-md border border-slate-200 overflow-hidden">
@@ -732,9 +855,9 @@ export default function Undersokelser() {
               })}
             </div>
           </div>
-          {(sentimentFilter !== "alle" || themeFilter !== "alle") && (
+          {(sentimentFilter !== "alle" || themeFilter !== "alle" || statusFilter !== "alle") && (
             <button
-              onClick={() => { setSentimentFilter("alle"); setThemeFilter("alle"); }}
+              onClick={() => { setSentimentFilter("alle"); setThemeFilter("alle"); setStatusFilter("alle"); }}
               data-testid="btn-filter-clear"
               className="text-[11px] text-slate-500 hover:text-slate-800 underline ml-auto"
             >
@@ -744,8 +867,12 @@ export default function Undersokelser() {
         </div>
 
         {filteredComments.length === 0 ? (
-          <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded">
-            Ingen fritekst-kommentarer i valgt periode.
+          <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid="text-comments-empty">
+            {statusFilter === "uleste"
+              ? "Ingen uleste kommentarer i valgt scope."
+              : statusFilter === "oppfolging"
+              ? "Ingen kommentarer er merket til oppfølging i valgt scope."
+              : "Ingen fritekst-kommentarer i valgt periode."}
           </div>
         ) : (
           <ul className="divide-y divide-slate-100" data-testid="list-comments">
@@ -762,6 +889,9 @@ export default function Undersokelser() {
                 ? "opacity-70"
                 : "";
               const tone = SENTIMENT_TONE[c.sentiment];
+              const meta = flagMetaMap[c.id];
+              const actorLabel = meta?.actorName ?? (meta?.actorId ? `bruker ${meta.actorId.slice(0, 6)}` : "ukjent");
+              const isAuditOpen = auditOpenFor === c.id;
               return (
                 <li
                   key={c.id}
@@ -808,6 +938,88 @@ export default function Undersokelser() {
                       )}
                       {isOppfolging && (
                         <StatusPill tone="warn">Krever oppfølging</StatusPill>
+                      )}
+                      {meta && (
+                        <span className="relative inline-flex">
+                          <button
+                            type="button"
+                            onClick={() => setAuditOpenFor(isAuditOpen ? null : c.id)}
+                            data-testid={`btn-flag-actor-${c.id}`}
+                            title={`Markert ${FLAG_STATUS_LABEL[meta.status]} av ${actorLabel} · ${fmtFlagFullTime(meta.updatedAt)} · klikk for historikk`}
+                            className="inline-flex items-center gap-1 text-[10px] text-slate-600 hover:text-slate-900 underline decoration-dotted underline-offset-2"
+                          >
+                            <span>
+                              Markert {FLAG_STATUS_LABEL[meta.status]} av{" "}
+                              <span className="font-medium text-slate-700" data-testid={`text-flag-actor-${c.id}`}>{actorLabel}</span>{" "}
+                              · <span data-testid={`text-flag-time-${c.id}`}>{fmtFlagTime(meta.updatedAt)}</span>
+                            </span>
+                          </button>
+                          {isAuditOpen && (
+                            <div
+                              className="absolute z-30 top-full mt-1 left-0 w-[320px] bg-white border border-slate-200 rounded-md shadow-lg p-3 text-[11px]"
+                              data-testid={`popover-flag-audit-${c.id}`}
+                            >
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                  Historikk
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setAuditOpenFor(null)}
+                                  data-testid={`btn-popover-close-${c.id}`}
+                                  className="text-slate-400 hover:text-slate-700"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                              {auditQuery.isLoading && (
+                                <div className="text-slate-500" data-testid={`text-audit-loading-${c.id}`}>
+                                  Henter historikk…
+                                </div>
+                              )}
+                              {auditQuery.error && (
+                                <div className="text-rose-700" data-testid={`text-audit-error-${c.id}`}>
+                                  Kunne ikke hente historikk.
+                                </div>
+                              )}
+                              {!auditQuery.isLoading && !auditQuery.error && (auditQuery.data?.entries.length ?? 0) === 0 && (
+                                <div className="text-slate-500" data-testid={`text-audit-empty-${c.id}`}>
+                                  Ingen historikk-rader.
+                                </div>
+                              )}
+                              {!auditQuery.isLoading && !auditQuery.error && (auditQuery.data?.entries.length ?? 0) > 0 && (
+                                <ul className="space-y-1.5" data-testid={`list-audit-${c.id}`}>
+                                  {[...(auditQuery.data?.entries ?? [])].reverse().map((e) => {
+                                    const who = e.actorName ?? (e.actorId ? `bruker ${e.actorId.slice(0, 6)}` : "ukjent");
+                                    const verb =
+                                      e.action === "clear"
+                                        ? `fjernet ${e.previousStatus ? FLAG_STATUS_LABEL[e.previousStatus] : "flagg"}`
+                                        : e.previousStatus
+                                        ? `endret til ${e.status ? FLAG_STATUS_LABEL[e.status] : "?"} (var ${FLAG_STATUS_LABEL[e.previousStatus]})`
+                                        : `markerte ${e.status ? FLAG_STATUS_LABEL[e.status] : "?"}`;
+                                    return (
+                                      <li
+                                        key={e.id}
+                                        className="flex items-start gap-2 leading-snug"
+                                        data-testid={`row-audit-${e.id}`}
+                                      >
+                                        <span className={`mt-1 w-1.5 h-1.5 rounded-full shrink-0 ${e.action === "clear" ? "bg-slate-400" : e.status === "oppfolging" ? "bg-amber-500" : "bg-blue-500"}`} />
+                                        <div className="flex-1">
+                                          <div className="text-slate-700">
+                                            <span className="font-medium">{who}</span> {verb}
+                                          </div>
+                                          <div className="text-[10px] text-slate-400 tabular-nums">
+                                            {fmtFlagFullTime(e.createdAt)}
+                                          </div>
+                                        </div>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </div>
+                          )}
+                        </span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">

@@ -269,10 +269,38 @@ export async function sendLoginCodeSMS(phone: string, code: string): Promise<boo
   }
 }
 
-export async function sendOrderConfirmationSMS(phone: string, firstName: string, orderNumber: string, minSideUrl: string): Promise<boolean> {
+export async function sendOrderConfirmationSMS(
+  phone: string,
+  firstName: string,
+  orderNumber: string,
+  minSideUrl: string,
+  // Task #950 — valgfri pris-kontekst slik at SMS-en kan vise totalen i
+  // valutaen kunden valgte i kassen, med NOK i parantes (samme mønster
+  // som ordre-bekreftelses-eposten). Når `totalPrice` mangler beholder
+  // SMS-en sin opprinnelige form uten beløpsfragment.
+  priceCtx?: {
+    totalPrice: number;
+    displayCurrency?: string | null;
+    displayLocale?: string | null;
+    currencyRates?: import("@shared/lib/money").RatesTable;
+  },
+): Promise<boolean> {
   const toNumber = formatNorwegianPhone(phone);
   const safeName = firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '');
-  const body = `Takk for bestillingen, ${safeName}! Ordre ${orderNumber} er mottatt. På Min side kan du endre dato, hoppe over, pause eller kansellere abonnementet: ${minSideUrl}`;
+  let totalFragment = "";
+  if (priceCtx) {
+    const { formatOrderEmailPrice } = await import("./services/order-currency-format");
+    const formatted = formatOrderEmailPrice({
+      amountKr: priceCtx.totalPrice,
+      baseCurrency: "NOK",
+      baseLocale: "nb-NO",
+      displayCurrency: priceCtx.displayCurrency ?? null,
+      displayLocale: priceCtx.displayLocale ?? null,
+      rates: priceCtx.currencyRates ?? {},
+    });
+    totalFragment = ` Total: ${formatted}.`;
+  }
+  const body = `Takk for bestillingen, ${safeName}! Ordre ${orderNumber} er mottatt.${totalFragment} På Min side kan du endre dato, hoppe over, pause eller kansellere abonnementet: ${minSideUrl}`;
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();

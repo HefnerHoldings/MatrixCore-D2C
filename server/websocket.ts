@@ -14,7 +14,11 @@ export type WsEventType =
   | "fraud:alert"
   | "system:event"
   | "content:published"
-  | "notification:critical";
+  | "notification:critical"
+  // Task #983 — Et kvalitets-varsel i Article Hub ble manuelt kvittert
+  // ut av en admin. Brukes for å oppdatere widget-en hos andre påloggede
+  // admins i sanntid slik at de ikke begynner på samme tiltak.
+  | "quality_alert:ack";
 
 export interface WsEvent {
   type: WsEventType;

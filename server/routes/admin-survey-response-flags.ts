@@ -11,7 +11,7 @@
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
 import { requireAdmin, userCanAccessFront } from "../auth";
@@ -62,13 +62,14 @@ export function registerAdminSurveyResponseFlagRoutes(app: Express): void {
         ? await db.select().from(surveyResponseFlags).where(and(...filters))
         : await db.select().from(surveyResponseFlags);
 
-      const flags: Record<string, { status: string; frontId: string; updatedAt: string; actorId: string | null }> = {};
+      const flags: Record<string, { status: string; frontId: string; updatedAt: string; actorId: string | null; actorName: string | null }> = {};
       for (const r of rows) {
         flags[r.responseId] = {
           status: r.status,
           frontId: r.frontId,
           updatedAt: r.updatedAt.toISOString(),
           actorId: r.actorId ?? null,
+          actorName: r.actorName ?? null,
         };
       }
       res.json({ flags });
@@ -77,6 +78,63 @@ export function registerAdminSurveyResponseFlagRoutes(app: Express): void {
       res.status(500).json({ error: "internal_error" });
     }
   });
+
+  // Audit-historikk for én kommentar. Brukes av popover-en i admin-UI-et
+  // slik at redaktørene kan se hele set/clear-loggen for å unngå
+  // dobbeltarbeid. Tilgangskontroll: ikke-superadmins kan kun lese audit
+  // for sin egen front.
+  app.get(
+    "/api/admin/survey-response-flags/:responseId/audit",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureSurveyResponseFlagTables();
+        const responseId = String(req.params.responseId ?? "").trim();
+        if (!responseId || responseId.length > 120) {
+          return res.status(400).json({ error: "invalid_response_id" });
+        }
+
+        const rows = await db
+          .select()
+          .from(surveyResponseFlagAudit)
+          .where(eq(surveyResponseFlagAudit.responseId, responseId))
+          .orderBy(asc(surveyResponseFlagAudit.createdAt));
+
+        if (rows.length === 0) {
+          // Ingen audit-rader: returnér tom liste, men håndhev fortsatt
+          // tilgang ved å sjekke evt. eksisterende flag-rad sin frontId.
+          const [flag] = await db
+            .select()
+            .from(surveyResponseFlags)
+            .where(eq(surveyResponseFlags.responseId, responseId))
+            .limit(1);
+          if (flag && !userCanAccessFront(req, flag.frontId)) {
+            return res.status(403).json({ error: "forbidden" });
+          }
+          return res.json({ entries: [] });
+        }
+
+        const ownerFrontId = rows[0].frontId;
+        if (!userCanAccessFront(req, ownerFrontId)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+
+        const entries = rows.map((r) => ({
+          id: r.id,
+          action: r.action,
+          status: r.status ?? null,
+          previousStatus: r.previousStatus ?? null,
+          actorId: r.actorId ?? null,
+          actorName: r.actorName ?? null,
+          createdAt: r.createdAt.toISOString(),
+        }));
+        res.json({ entries });
+      } catch (e) {
+        logger.error(TAG, "audit feilet", { e: String(e) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
 
   app.post("/api/admin/survey-response-flags", requireAdmin, async (req: Request, res: Response) => {
     try {

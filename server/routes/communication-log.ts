@@ -2,14 +2,20 @@
 // Brukes av `EpostOutbox`-siden under Markedsføring → Utboks. Eldre
 // `KommunikasjonsloggTab` fortsetter å bruke list/stats-endepunktene.
 
-import type { Express } from "express";
+import type { Express, Request } from "express";
 import { Resend } from "resend";
 import { z } from "zod";
+import { eq, and } from "drizzle-orm";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import { logger } from "../logger";
-import type { CommunicationLog } from "@shared/schema";
+import { db } from "../db";
+import {
+  users,
+  surveyApprovalQueue,
+  type CommunicationLog,
+} from "@shared/schema";
 
 const TAG = "CommunicationLog";
 
@@ -361,6 +367,115 @@ export function registerCommunicationLogRoutes(app: Express) {
     });
     res.json({ ok: true, updated: result.updated, limit });
   }));
+
+  // Task #1455 — La første support-respondent kvittere ut den automatiske
+  // handoff-raden ("survey_negative_followup" / metadata.source='auto_handoff")
+  // slik at det blir tydelig at en menneskelig agent har overtatt saken.
+  // Skriver ack-info inn i communication_logs.metadata og speiler det til
+  // survey_approval_queue-raden (kind=support_followup, subjectId=response.id)
+  // slik at support-køen viser hvem som tok saken.
+  app.post(
+    "/api/admin/communication-log/:id/acknowledge-handoff",
+    requireAdmin,
+    asyncHandler(async (req: Request, res) => {
+      const log = await storage.getCommunicationLogById(req.params.id);
+      if (!log) {
+        res.status(404).json({ error: "Logg-rad ikke funnet" });
+        return;
+      }
+      const meta = (log.metadata && typeof log.metadata === "object")
+        ? (log.metadata as Record<string, unknown>)
+        : {};
+      const isAutoHandoff =
+        meta.source === "auto_handoff" ||
+        meta.autoHandoff === true ||
+        log.type === "survey_negative_followup";
+      if (!isAutoHandoff) {
+        res.status(400).json({ error: "ikke_auto_handoff" });
+        return;
+      }
+      if (meta.acknowledgedAt && meta.acknowledgedBy) {
+        res.json({
+          ok: true,
+          alreadyAcknowledged: true,
+          acknowledgedAt: meta.acknowledgedAt,
+          acknowledgedBy: meta.acknowledgedBy,
+          acknowledgedByName: meta.acknowledgedByName ?? null,
+        });
+        return;
+      }
+      const session = (req as Request & { session?: { userId?: string } }).session ?? {};
+      const userId = session.userId ?? null;
+      if (!userId) {
+        res.status(401).json({ error: "ingen_session" });
+        return;
+      }
+      let displayName: string | null = null;
+      try {
+        const [u] = await db
+          .select({ displayName: users.displayName, email: users.email })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1);
+        displayName = u?.displayName ?? u?.email ?? null;
+      } catch (err) {
+        logger.warn(TAG, "lookup user for ack failed", { e: String(err) });
+      }
+      const acknowledgedAt = new Date();
+      const nextMeta: Record<string, unknown> = {
+        ...meta,
+        acknowledgedAt: acknowledgedAt.toISOString(),
+        acknowledgedBy: userId,
+        acknowledgedByName: displayName,
+      };
+      const { communicationLogs } = await import("@shared/schema");
+      await db
+        .update(communicationLogs)
+        .set({ metadata: nextMeta })
+        .where(eq(communicationLogs.id, log.id));
+
+      // Speil til support-køen: finn den tilhørende survey_approval_queue-
+      // raden (kind=support_followup, subjectId = survey_response.id) og
+      // sett ack-feltene. Best-effort — feilen skal ikke maskere ack på
+      // selve communication-log-raden.
+      let queueUpdated = false;
+      if (log.relatedEntityType === "survey_response" && log.relatedEntityId) {
+        try {
+          const result = await db
+            .update(surveyApprovalQueue)
+            .set({
+              acknowledgedAt,
+              acknowledgedBy: userId,
+              acknowledgedByName: displayName,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(surveyApprovalQueue.kind, "support_followup"),
+                eq(surveyApprovalQueue.subjectId, log.relatedEntityId),
+              ),
+            )
+            .returning({ id: surveyApprovalQueue.id });
+          queueUpdated = result.length > 0;
+        } catch (err) {
+          logger.warn(TAG, "update support_queue ack failed", { e: String(err) });
+        }
+      }
+
+      logger.info(TAG, "auto-handoff acknowledged", {
+        id: log.id,
+        userId,
+        queueUpdated,
+      });
+      res.json({
+        ok: true,
+        acknowledgedAt: acknowledgedAt.toISOString(),
+        acknowledgedBy: userId,
+        acknowledgedByName: displayName,
+        queueUpdated,
+      });
+    }),
+  );
 
   app.get("/api/admin/communication-log/:id", requireAdmin, asyncHandler(async (req, res) => {
     const log = await storage.getCommunicationLogById(req.params.id);

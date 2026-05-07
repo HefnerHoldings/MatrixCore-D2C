@@ -32,6 +32,7 @@ import {
   stockAdjustments,
   warehouses,
 } from "@shared/schema";
+import { payments } from "@shared/schema/payments";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
@@ -146,12 +147,70 @@ export function registerRefundsAdminRoutes(app: Express): void {
       const status = (req.query.status as string | undefined)?.split(",").filter(Boolean);
       const reason = (req.query.reason as string | undefined)?.split(",").filter(Boolean);
       const frontIdQ = req.query.frontId as string | undefined;
+      // Task #1576 — filtrer på PSP-metode. `provider` matcher
+      // payments.provider (vipps, klarna, stripe, …), mens `bnplMethod`
+      // matcher metadata.bnplMethod (vipps_senere, klarna_pay_later,
+      // klarna_pay_over_time, klarna_pay_now). Begge er CSV-lister og
+      // kombineres med OR — en refusjon vises hvis seneste betaling
+      // treffer minst én av de valgte verdiene.
+      const providerFilter = (req.query.provider as string | undefined)?.split(",").filter(Boolean);
+      const bnplMethodFilter = (req.query.bnplMethod as string | undefined)?.split(",").filter(Boolean);
       const limit = Math.min(parseInt((req.query.limit as string) ?? "200", 10), 500);
 
       const conds = frontIsolationConds(req);
       if (status && status.length > 0) conds.push(inArray(refunds.status, status));
       if (reason && reason.length > 0) conds.push(inArray(refunds.reason, reason));
       if (frontIdQ) conds.push(eq(refunds.frontId, frontIdQ));
+
+      // Task #1576 — PSP-metode-filteret må gjelde *før* limit, ellers
+      // mister vi treff når matchende refusjoner faller utenfor de
+      // første N usorterte radene. Vi finner derfor matchende
+      // orderIds via en DISTINCT ON-spørring som plukker seneste
+      // betaling pr. ordre (samme semantikk som enrichment-loopen
+      // lenger ned), filtrerer på provider/bnplMethod, og legger inn
+      // resultat-settet som en `IN`-clause på refunds.orderId.
+      const methodFilterActive =
+        (providerFilter && providerFilter.length > 0) ||
+        (bnplMethodFilter && bnplMethodFilter.length > 0);
+      if (methodFilterActive) {
+        try {
+          const providersSql = providerFilter && providerFilter.length > 0
+            ? sql`${sql.join(providerFilter.map((v) => sql`${v}`), sql`, `)}`
+            : null;
+          const bnplSql = bnplMethodFilter && bnplMethodFilter.length > 0
+            ? sql`${sql.join(bnplMethodFilter.map((v) => sql`${v}`), sql`, `)}`
+            : null;
+          // Bygg WHERE: provider IN (...) OR bnplMethod IN (...).
+          const whereParts: ReturnType<typeof sql>[] = [];
+          if (providersSql) whereParts.push(sql`provider IN (${providersSql})`);
+          if (bnplSql) whereParts.push(sql`(metadata->>'bnplMethod') IN (${bnplSql})`);
+          const whereSql = whereParts.length === 1
+            ? whereParts[0]
+            : sql`(${whereParts[0]}) OR (${whereParts[1]})`;
+          const matchedRows = (await db.execute(sql`
+            SELECT order_id FROM (
+              SELECT DISTINCT ON (order_id)
+                order_id, provider, metadata
+              FROM payments
+              WHERE order_id IS NOT NULL
+              ORDER BY order_id, created_at DESC
+            ) latest
+            WHERE ${whereSql}
+          `)).rows as Array<{ order_id: string | null }>;
+          const matchedIds = matchedRows
+            .map((r) => r.order_id)
+            .filter((x): x is string => !!x);
+          if (matchedIds.length === 0) {
+            res.json({ refunds: [] });
+            return;
+          }
+          conds.push(inArray(refunds.orderId, matchedIds));
+        } catch (err: unknown) {
+          logger.error(TAG, "method filter resolution failed", { error: String(err) });
+          res.status(500).json({ error: String(err) });
+          return;
+        }
+      }
 
       const rows = await db
         .select({
@@ -168,7 +227,47 @@ export function registerRefundsAdminRoutes(app: Express): void {
         .orderBy(desc(refunds.createdAt))
         .limit(limit);
 
-      res.json({ refunds: rows });
+      // Task #1366 — beriker hver refusjon med PSP-metode (provider +
+      // bnplMethod). Lar UI-et skille Vipps Senere fra vanlig Vipps og
+      // fra Klarna-variantene. Henter siste betaling pr. ordre, sortert
+      // på createdAt så seneste forsøk vinner ved retries.
+      const orderIds = Array.from(
+        new Set(rows.map((r) => r.refund.orderId).filter((x): x is string => !!x)),
+      );
+      const paymentByOrder = new Map<string, { provider: string; bnplMethod: string | null }>();
+      if (orderIds.length > 0) {
+        try {
+          const payRows = await db
+            .select({
+              orderId: payments.orderId,
+              provider: payments.provider,
+              metadata: payments.metadata,
+              createdAt: payments.createdAt,
+            })
+            .from(payments)
+            .where(inArray(payments.orderId, orderIds))
+            .orderBy(desc(payments.createdAt));
+          for (const p of payRows) {
+            if (!p.orderId || paymentByOrder.has(p.orderId)) continue;
+            const md = (p.metadata ?? {}) as Record<string, unknown>;
+            const bnplMethodRaw = md?.bnplMethod;
+            const bnplMethod = typeof bnplMethodRaw === "string" ? bnplMethodRaw : null;
+            paymentByOrder.set(p.orderId, { provider: p.provider, bnplMethod });
+          }
+        } catch (err: unknown) {
+          logger.warn(TAG, "payment enrichment failed", { error: String(err) });
+        }
+      }
+
+      const enriched = rows.map((r) => ({
+        ...r,
+        payment: r.refund.orderId ? paymentByOrder.get(r.refund.orderId) ?? null : null,
+      }));
+
+      // Task #1576 — selve metode-filtreringen er allerede gjort i
+      // hovedspørringen via inArray(refunds.orderId, matchedIds), så
+      // her trenger vi bare å returnere det berikede settet.
+      res.json({ refunds: enriched });
     } catch (err: unknown) {
       logger.error(TAG, "list failed", { error: String(err) });
       res.status(500).json({ error: String(err) });

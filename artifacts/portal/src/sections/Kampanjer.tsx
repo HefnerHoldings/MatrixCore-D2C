@@ -5,6 +5,7 @@ import {
   MousePointerClick, ShoppingCart, DollarSign, Link2, Globe
 } from "lucide-react";
 
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 
 interface Campaign {
@@ -100,7 +101,7 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
   const { data, isLoading } = useQuery<{ campaign: Campaign; adSets: AdSetInfo[]; landingPages: LandingPage[]; accessLevel: string }>({
     queryKey: ["partner-campaign-detail", campaignId],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/portal/campaigns/${campaignId}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/portal/campaigns/${campaignId}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -184,7 +185,7 @@ function AdSetDetail({ adSetId, onBack }: { adSetId: string; onBack: () => void 
   const { data, isLoading } = useQuery<{ adSet: AdSetInfo; variants: VariantInfo[]; landingPages: LandingPage[] }>({
     queryKey: ["partner-adset-detail", adSetId],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/portal/adsets/${adSetId}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/portal/adsets/${adSetId}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -284,7 +285,7 @@ export function Kampanjer({ partner }: { partner: PartnerInfo }) {
   const { data: campaigns, isLoading } = useQuery<Campaign[]>({
     queryKey: ["partner-portal-campaigns"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/campaigns", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/campaigns");
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },

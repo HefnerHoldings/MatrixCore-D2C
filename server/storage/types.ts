@@ -685,6 +685,16 @@ export interface IStorage {
   }>;
   setPrimaryProductImage(productId: string, imageId: string): Promise<boolean>;
   deleteProductImage(productId: string, imageId: string): Promise<boolean>;
+  // Task #1448 — admin kan redigere alt-tekst på produktbilder.
+  updateProductImage(productId: string, imageId: string, patch: { alt?: string | null }): Promise<{
+    id: string;
+    productId: string;
+    url: string;
+    alt: string | null;
+    isPrimary: boolean;
+    sortOrder: number;
+    createdAt: string;
+  } | null>;
   // Task #898 — drag-and-drop reorder av produktbilder.
   reorderProductImages(productId: string, orderedImageIds: string[]): Promise<
     | { ok: true; updated: number }
