@@ -1041,6 +1041,14 @@ export const campaignPages = pgTable("campaign_pages", {
   conversionChecks: jsonb("conversion_checks").$type<{ hasHero: boolean; hasUsp: boolean; hasSocialProof: boolean; hasCta: boolean; isMobileOptimized: boolean }>(),
   views: integer("views").default(0),
   conversions: integer("conversions").default(0),
+  // Task #1544 — Splitt totalt antall konverteringer i direkte (utmContent
+  // eller `/lp/<slug>` på selve checkouten) vs indirekte (kunden gikk via
+  // produkt-siden, men `touchpoints` viser at hen så landings-siden i
+  // attribusjons-vinduet). Summen av direkte + indirekte = `conversions`,
+  // slik at marketing kan se hvor mye av CVR-løftet som faktisk kommer
+  // fra "lekkasje-stien" og ikke bare ren landings-side-trafikk.
+  directConversions: integer("direct_conversions").default(0),
+  indirectConversions: integer("indirect_conversions").default(0),
   // Task #1520 — Per-segment trafikk-/konverteringstellere. Skrives av
   // `/api/lp/:slug` (views) basert på segmentet som faktisk ble servert,
   // slik at admin kan se hvor mye trafikk hvert kunde-segment får og

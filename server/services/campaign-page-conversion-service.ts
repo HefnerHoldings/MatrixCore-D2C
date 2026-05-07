@@ -206,9 +206,16 @@ export async function recordCampaignPageConversion(args: {
     // create_missing=true initialiserer feltet hvis kolonnen kun har {}.
     // Hver checkout bumper kun én side (denne raden), så direkte+indirekte
     // kan aldri dobbel-telle samme ordre.
+    // Task #1544 — Bump i tillegg `direct_conversions` eller
+    // `indirect_conversions` etter hvilken kilde matcheren valgte, slik at
+    // segment-rapporten kan vise begge tallene side om side. Vi bruker
+    // CASE i samme UPDATE for å holde det atomisk og unngå race-conditions.
+    const isDirect = source === "direct";
     await db.execute(sql`
       UPDATE campaign_pages
          SET conversions = COALESCE(conversions, 0) + 1,
+             direct_conversions = COALESCE(direct_conversions, 0) + ${isDirect ? 1 : 0},
+             indirect_conversions = COALESCE(indirect_conversions, 0) + ${isDirect ? 0 : 1},
              conversions_by_segment = jsonb_set(
                COALESCE(conversions_by_segment, '{}'::jsonb),
                ARRAY[${segment}],

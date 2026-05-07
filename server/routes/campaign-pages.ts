@@ -584,6 +584,12 @@ export function registerCampaignPageRoutes(app: Express) {
         totals: {
           views: page.views ?? 0,
           conversions: page.conversions ?? 0,
+          // Task #1544 — Splitt direkte vs indirekte attribusjon. Direkte
+          // = utmContent eller `/lp/<slug>` på selve checkouten. Indirekte
+          // = matchet via `touchpoints`-fallback (kunde gikk til
+          // produkt-side først). Summen = `conversions`.
+          directConversions: page.directConversions ?? 0,
+          indirectConversions: page.indirectConversions ?? 0,
         },
         perSegment,
         sections,

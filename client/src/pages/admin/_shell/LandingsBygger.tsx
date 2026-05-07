@@ -14,7 +14,11 @@ type SegmentReport = {
   pageId: string;
   slug: string;
   title: string;
-  totals: { views: number; conversions: number };
+  // Task #1544 — `directConversions` (matchet på utmContent eller
+  // `/lp/<slug>` på checkouten) og `indirectConversions` (matchet via
+  // `touchpoints`-fallback når kunden gikk innom produkt-siden først).
+  // Summen = `conversions`.
+  totals: { views: number; conversions: number; directConversions: number; indirectConversions: number };
   perSegment: Record<"anonymous" | "returning" | "subscriber", { views: number; conversions: number; cvr: number | null }>;
   sections: Array<{ id: string; type: string; order: number; hasReturning: boolean; hasSubscriber: boolean }>;
   sectionsConfigured: { returning: number; subscriber: number };
@@ -1558,6 +1562,21 @@ function SegmentReportCard({
   }, [reports]);
   const grandTotal = totalsBySegment.anonymous + totalsBySegment.returning + totalsBySegment.subscriber;
 
+  // Task #1544 — Aggreger direkte vs indirekte konverteringer på tvers av
+  // alle landingssidene som vises. Lar marketing se om CVR-løftet faktisk
+  // kommer fra ren landings-side-trafikk eller fra "lekkasje-stien" der
+  // kunden går via produkt-siden før kjøp.
+  const conversionAttribution = useMemo(() => {
+    let direct = 0;
+    let indirect = 0;
+    for (const r of reports) {
+      if (!r) continue;
+      direct += r.totals.directConversions ?? 0;
+      indirect += r.totals.indirectConversions ?? 0;
+    }
+    return { direct, indirect, total: direct + indirect };
+  }, [reports]);
+
   // Task #1551 — Sortér tabellen etter signifikante vinnere. Vi pre-beregner
   // signifikans pr segment for hver side så vi både kan sortere på CVR pr
   // kolonne, telle hvor mange signifikante "+"-vinnere en side har, og
@@ -1646,6 +1665,48 @@ function SegmentReportCard({
 
       {pages.length > 0 && (
         <>
+          {/* Task #1544 — Direkte vs indirekte attribusjon side om side. */}
+          <div
+            className="border border-slate-200 rounded p-2.5 bg-slate-50/50 mb-3 grid grid-cols-3 gap-2"
+            data-testid="segment-report-attribution"
+          >
+            <div data-testid="segment-report-attribution-total">
+              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+                Konverteringer totalt
+              </div>
+              <div className="text-[18px] font-semibold text-slate-900 tabular-nums mt-0.5">
+                {conversionAttribution.total.toLocaleString("nb-NO")}
+              </div>
+              <div className="text-[11px] text-slate-500">direkte + indirekte</div>
+            </div>
+            <div data-testid="segment-report-attribution-direct">
+              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+                Direkte
+              </div>
+              <div className="text-[18px] font-semibold text-emerald-700 tabular-nums mt-0.5">
+                {conversionAttribution.direct.toLocaleString("nb-NO")}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {conversionAttribution.total > 0
+                  ? `${Math.round((conversionAttribution.direct / conversionAttribution.total) * 100)}% — utm/landings-side på checkout`
+                  : "utm/landings-side på checkout"}
+              </div>
+            </div>
+            <div data-testid="segment-report-attribution-indirect">
+              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+                Indirekte
+              </div>
+              <div className="text-[18px] font-semibold text-indigo-700 tabular-nums mt-0.5">
+                {conversionAttribution.indirect.toLocaleString("nb-NO")}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {conversionAttribution.total > 0
+                  ? `${Math.round((conversionAttribution.indirect / conversionAttribution.total) * 100)}% — via produkt-side (touchpoints)`
+                  : "via produkt-side (touchpoints)"}
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-3 gap-2 mb-3" data-testid="segment-report-totals">
             {SEGMENT_REPORT_LABELS.map(({ key, label }) => {
               const v = totalsBySegment[key];
