@@ -197,6 +197,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // overstyringer i én tabell, slik at superadmin kan endre/slette
       // dem uten å bytte sesjons-front.
       "signifikans-terskler": "SignifikansTerskler",
+      // Task #1592 — Admin-flate for retention-konfig til den nattlige
+      // `lp_daily_prune`-jobben. Drift kan justere hvor lenge dag-data i
+      // `campaign_page_segment_views_daily` tas vare på + se siste-kjøring.
+      "lp-dag-retensjon": "LpDagRetensjon",
       // Task #482 — Tema- og blokk-system per front
       tema: "Tema",
       blokker: "BlokkBibliotek",

@@ -13,7 +13,7 @@
 // loggføres i `automation_runs` (kind='lp_daily_prune').
 
 import { z } from "zod";
-import { lt } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { logger } from "../logger";
 import { storage } from "../storage";
 import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
@@ -25,33 +25,59 @@ const RUN_NAME = "lp_daily_prune";
 const RUN_KIND = "lp_daily_prune";
 const RUN_REFERENCE = "global";
 
-const DEFAULT_RETENTION_DAYS = 365;
-const MIN_RETENTION_DAYS = 30; // UI viser 30 dager — aldri prune nyere enn det
-const MAX_RETENTION_DAYS = 3650;
+export const LP_DAILY_RETENTION_DEFAULT_DAYS = 365;
+export const LP_DAILY_RETENTION_MIN_DAYS = 30; // UI viser 30 dager — aldri prune nyere enn det
+export const LP_DAILY_RETENTION_MAX_DAYS = 3650;
 
 export const lpDailyRetentionSchema = z.object({
   retentionDays: z
     .number()
     .int()
-    .min(MIN_RETENTION_DAYS)
-    .max(MAX_RETENTION_DAYS)
-    .default(DEFAULT_RETENTION_DAYS),
+    .min(LP_DAILY_RETENTION_MIN_DAYS)
+    .max(LP_DAILY_RETENTION_MAX_DAYS)
+    .default(LP_DAILY_RETENTION_DEFAULT_DAYS),
   updatedAt: z.string().optional(),
   updatedBy: z.string().nullable().optional(),
 });
 export type LpDailyRetentionSettings = z.infer<typeof lpDailyRetentionSchema>;
 
+// Task #1592 — Input-skjema for PUT-endepunktet. Drift setter aldri
+// `updatedAt`/`updatedBy` direkte; serveren stempler dem.
+export const lpDailyRetentionInputSchema = z.object({
+  retentionDays: z
+    .number()
+    .int()
+    .min(LP_DAILY_RETENTION_MIN_DAYS)
+    .max(LP_DAILY_RETENTION_MAX_DAYS),
+});
+export type LpDailyRetentionInput = z.infer<typeof lpDailyRetentionInputSchema>;
+
 export async function getLpDailyRetentionSettings(): Promise<LpDailyRetentionSettings> {
   const raw = await storage.getSystemSetting<unknown>(SYSTEM_SETTING_KEYS.LP_DAILY_RETENTION);
-  if (!raw) return { retentionDays: DEFAULT_RETENTION_DAYS };
+  if (!raw) return { retentionDays: LP_DAILY_RETENTION_DEFAULT_DAYS };
   const parsed = lpDailyRetentionSchema.safeParse(raw);
   if (!parsed.success) {
     logger.warn(TAG, "Lagret konfig validerte ikke — bruker default", {
       issues: parsed.error.flatten(),
     });
-    return { retentionDays: DEFAULT_RETENTION_DAYS };
+    return { retentionDays: LP_DAILY_RETENTION_DEFAULT_DAYS };
   }
   return parsed.data;
+}
+
+// Task #1592 — Lagre ny retention-verdi fra admin-UI. `updatedBy` er
+// e-post / id på superadmin som endret verdien (eller null hvis ukjent).
+export async function updateLpDailyRetentionSettings(
+  patch: LpDailyRetentionInput,
+  updatedBy: string | null = null,
+): Promise<LpDailyRetentionSettings> {
+  const next: LpDailyRetentionSettings = {
+    retentionDays: patch.retentionDays,
+    updatedAt: new Date().toISOString(),
+    updatedBy,
+  };
+  await storage.setSystemSetting(SYSTEM_SETTING_KEYS.LP_DAILY_RETENTION, next);
+  return next;
 }
 
 export interface LpDailyPruneResult {
@@ -126,5 +152,62 @@ async function persistRunRow(row: {
     `);
   } catch (err) {
     logger.warn(TAG, "Kunne ikke lagre automation_runs-rad", { error: String(err) });
+  }
+}
+
+// ---------------------------------------------------------------------
+// Task #1592 — Last-run-status til admin-UI.
+// Henter siste rad fra `automation_runs` (kind='lp_daily_prune') og
+// pakker den ut til en flat record klienten kan rendre uten å vite
+// noe om JSONB-strukturen.
+// ---------------------------------------------------------------------
+export interface LpDailyPruneLastRun {
+  startedAt: string | null;
+  finishedAt: string | null;
+  status: "completed" | "failed" | "running" | null;
+  errorMessage: string | null;
+  retentionDays: number | null;
+  cutoffDay: string | null;
+  deleted: number | null;
+}
+
+export async function getLpDailyPruneLastRun(): Promise<LpDailyPruneLastRun | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const [row] = await db.select()
+      .from(automationRuns)
+      .where(and(
+        eq(automationRuns.kind, RUN_KIND),
+        eq(automationRuns.referenceId, RUN_REFERENCE),
+      ))
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const d = (row.details ?? {}) as Record<string, unknown>;
+    const num = (k: string): number | null => {
+      const v = d[k];
+      return typeof v === "number" ? v : null;
+    };
+    const str = (k: string): string | null => {
+      const v = d[k];
+      return typeof v === "string" ? v : null;
+    };
+    return {
+      startedAt: row.startedAt instanceof Date
+        ? row.startedAt.toISOString()
+        : (row.startedAt ? String(row.startedAt) : null),
+      finishedAt: row.finishedAt instanceof Date
+        ? row.finishedAt.toISOString()
+        : (row.finishedAt ? String(row.finishedAt) : null),
+      status: row.status as LpDailyPruneLastRun["status"],
+      errorMessage: row.errorMessage ?? null,
+      retentionDays: num("retentionDays"),
+      cutoffDay: str("cutoffDay"),
+      deleted: num("deleted"),
+    };
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-run", { error: String(err) });
+    return null;
   }
 }

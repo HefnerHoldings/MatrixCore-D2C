@@ -327,6 +327,9 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // Task #1554 — Superadmin-flate for "for lite data"-terskelen i
         // LandingsBygger-signifikansen (global + per-front).
         { id: "signifikans-terskler", label: "Signifikans-terskler", icon: <span>Σ</span>, active: isActive("signifikans-terskler") },
+        // Task #1592 — Admin-flate for retention-konfig til den nattlige
+        // `lp_daily_prune`-jobben (hvor lenge LP-dag-data bevares).
+        { id: "lp-dag-retensjon", label: "LP-dag-retention", icon: <span>⏳</span>, active: isActive("lp-dag-retensjon") },
       ],
     },
   ];

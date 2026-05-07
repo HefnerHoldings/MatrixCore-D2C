@@ -10,6 +10,13 @@ import {
   landingPageSignificanceInputSchema,
   getFrontViewStats,
 } from "../services/landing-page-significance";
+import {
+  getLpDailyRetentionSettings,
+  updateLpDailyRetentionSettings,
+  getLpDailyPruneLastRun,
+  processLpDailyPrune,
+  lpDailyRetentionInputSchema,
+} from "../scheduler/lp-daily-prune";
 import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
@@ -889,6 +896,83 @@ export function registerCampaignPageRoutes(app: Express) {
     } catch (error) {
       logger.error("CampaignPages", "Hente landing-page-significance feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  // Task #1592 — Hent + oppdater retention-konfig for `lp_daily_prune`-
+  // jobben (hvor lenge `campaign_page_segment_views_daily` skal ta vare
+  // på dag-rader). Lese-endepunktet er åpent for alle admins (UI-en
+  // viser default uten edit-tilgang); skriving er begrenset til
+  // superadmin (users.frontId IS NULL) på samme måte som
+  // `landing-page-significance`. Last-run-card hentes fra
+  // `automation_runs` (kind='lp_daily_prune').
+  app.get("/api/admin/lp-daily-retention", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await getLpDailyRetentionSettings();
+      const lastRun = await getLpDailyPruneLastRun();
+      res.json({ settings, lastRun });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente lp-daily-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  app.put("/api/admin/lp-daily-retention", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre retention" });
+      }
+      const parsed = lpDailyRetentionInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig konfig", issues: parsed.error.flatten() });
+      }
+      const next = await updateLpDailyRetentionSettings(parsed.data, u.email ?? userId);
+      await logAudit(req, "lp_daily_retention_update", "system_settings", "lp_daily_retention", { next });
+      const lastRun = await getLpDailyPruneLastRun();
+      res.json({ settings: next, lastRun });
+    } catch (error) {
+      logger.error("CampaignPages", "Oppdatere lp-daily-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
+    }
+  });
+
+  // Manuell trigger — superadmin kan kjøre prune-jobben med en gang og
+  // se hvor mange rader som ble slettet uten å vente til natten. Lar
+  // også drift verifisere at en ny retention-verdi gir det forventede
+  // resultatet.
+  app.post("/api/admin/lp-daily-retention/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre prune manuelt" });
+      }
+      const result = await processLpDailyPrune();
+      await logAudit(req, "lp_daily_retention_run_now", "system_settings", "lp_daily_retention", { result });
+      const lastRun = await getLpDailyPruneLastRun();
+      // `processLpDailyPrune` fanger sine egne feil og returnerer
+      // `{ status: "failed", reason }` i stedet for å kaste. Vi må derfor
+      // ikke blindt rapportere `ok: true` her — ellers viser klient-toast
+      // "Prune kjørt" selv om sletting feilet. Vi svarer med HTTP 200 (selve
+      // request-en gikk gjennom) men setter `ok: false` + propagerer
+      // `result.reason` slik at klient-mutasjonen rendrer feil-toast med
+      // detaljer i stedet for et generisk nettverksavbrudd.
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Prune-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "lp-daily-retention run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   });
 
