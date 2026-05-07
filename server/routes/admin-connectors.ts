@@ -679,20 +679,41 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // for én connector. 50 rader pr. side; klient blar med ?page=N.
   // Returnerer kun sanitisert audit-detalj — recordAudit() har allerede
   // ansvar for at rå secret-verdier aldri havner i details.
+  // Task #962 — `?action=` filtrerer på handlingstype. Pipe-separert liste
+  // (f.eks. ?action=secret_set|secret_rotated|secrets_migrated) slik at
+  // sikkerhetsrevisor kan zoome rett inn på en gruppe hendelser uten at
+  // webhook_received-støy drukner alt. Tomme verdier ignoreres; ugyldige
+  // tegn blir filtrert bort så vi ikke åpner for SQL-injeksjon via IN().
+  const AUDIT_ACTION_RE = /^[a-z0-9_]+$/;
   const auditLogQuerySchema = z.object({
     page: z
       .string()
       .optional()
       .transform((v) => (v ? Math.max(1, parseInt(v, 10) || 1) : 1)),
+    action: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? "")
+          .split("|")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0 && AUDIT_ACTION_RE.test(s)),
+      ),
   });
   const AUDIT_LOG_PAGE_SIZE = 50;
   app.get("/api/admin/connectors/:id/audit-log", requireAdmin, async (req: Request, res: Response) => {
     const parsed = auditLogQuerySchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
     const page = parsed.data.page;
+    const actions = parsed.data.action;
     const offset = (page - 1) * AUDIT_LOG_PAGE_SIZE;
 
-    const where = eq(connectorAuditLog.connectorId, req.params.id);
+    const where = actions.length > 0
+      ? and(
+          eq(connectorAuditLog.connectorId, req.params.id),
+          inArray(connectorAuditLog.action, actions),
+        )
+      : eq(connectorAuditLog.connectorId, req.params.id);
 
     // Hent ett ekstra rad for å avgjøre `hasMore` uten en ekstra COUNT-spørring
     // i den vanlige tilfellet. Vi henter også totalt antall så UI-en kan vise

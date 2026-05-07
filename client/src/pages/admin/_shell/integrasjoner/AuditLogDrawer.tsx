@@ -10,15 +10,47 @@ import { ErrorBanner, LoadingPanel } from "../_states";
 import { api, AUDIT_ACTION_LABEL, type AuditLogEntry, type AuditLogPage } from "./types";
 import { formatJson } from "./formatters";
 
+// Task #962 — grupper audit-actions slik at sikkerhetsrevisor kan zoome inn
+// uten å bli oversvømt av f.eks. webhook_received-rader. Verdiene sendes som
+// pipe-separert ?action= til serveren.
+const AUDIT_FILTER_GROUPS: { value: string; label: string; actions: string[] }[] = [
+  { value: "all", label: "Alle hendelser", actions: [] },
+  {
+    value: "secrets",
+    label: "Hemmeligheter",
+    actions: ["secret_set", "secret_rotated", "secret_deleted", "secrets_migrated"],
+  },
+  {
+    value: "mappings",
+    label: "Mappinger",
+    actions: ["mapping_created", "mapping_updated", "mapping_deleted"],
+  },
+  {
+    value: "webhooks",
+    label: "Webhooks",
+    actions: ["webhook_received", "webhook_replayed", "webhook_dead_lettered"],
+  },
+  {
+    value: "test_install",
+    label: "Test/install",
+    actions: ["installed", "updated", "uninstalled", "tested"],
+  },
+];
+
 export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
   connectorId: string;
   connectorLabel: string;
   onClose: () => void;
 }) {
   const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState<string>("all");
+  const activeGroup = AUDIT_FILTER_GROUPS.find((g) => g.value === filter) ?? AUDIT_FILTER_GROUPS[0];
+  const actionParam = activeGroup.actions.length > 0
+    ? `&action=${encodeURIComponent(activeGroup.actions.join("|"))}`
+    : "";
   const auditQ = useQuery<AuditLogPage>({
-    queryKey: [`/api/admin/connectors/${connectorId}/audit-log`, page],
-    queryFn: () => api(`/api/admin/connectors/${connectorId}/audit-log?page=${page}`),
+    queryKey: [`/api/admin/connectors/${connectorId}/audit-log`, page, filter],
+    queryFn: () => api(`/api/admin/connectors/${connectorId}/audit-log?page=${page}${actionParam}`),
   });
 
   const items = auditQ.data?.items ?? [];
@@ -62,15 +94,30 @@ export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
                 : `Viser ${showFrom}–${showTo} av ${total}`}
             </div>
           </div>
-          <button
-            type="button"
-            data-testid={`button-close-audit-log-${connectorId}`}
-            onClick={onClose}
-            style={{
-              padding: "4px 10px", border: "1px solid #2d4a5e", background: "#0a1218",
-              color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
-            }}
-          >Lukk</button>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+            <button
+              type="button"
+              data-testid={`button-close-audit-log-${connectorId}`}
+              onClick={onClose}
+              style={{
+                padding: "4px 10px", border: "1px solid #2d4a5e", background: "#0a1218",
+                color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
+              }}
+            >Lukk</button>
+            <select
+              data-testid={`select-audit-filter-${connectorId}`}
+              value={filter}
+              onChange={(e) => { setFilter(e.target.value); setPage(1); }}
+              style={{
+                padding: "4px 8px", border: "1px solid #2d4a5e", background: "#0a1218",
+                color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
+              }}
+            >
+              {AUDIT_FILTER_GROUPS.map((g) => (
+                <option key={g.value} value={g.value}>{g.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div style={{ flex: 1, overflow: "auto", padding: "12px 18px" }}>
