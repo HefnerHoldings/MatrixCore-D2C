@@ -117,6 +117,7 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
 // Task #1755 — Autopilot-styringskort: toggle, manuell trigger, neste/siste kjøring,
 // schedule-runs-historikk. Tidligere bare nåbar via dødskode-`InnholdSeksjon.tsx`.
 function AutopilotControlCard() {
+  const { t } = useTranslation();
   const cfgQ = useAutopilotConfig();
   const updateCfg = useUpdateAutopilotConfig();
   const triggerRun = useTriggerAutopilot();
@@ -137,21 +138,21 @@ function AutopilotControlCard() {
   };
 
   const handleTrigger = async () => {
-    if (!confirm("Kjør Autopilot manuelt nå? Dette starter en full produksjonskjøring (tekster, bilder, video, LP).")) return;
+    if (!confirm(t("innholdsAutomatikk:autopilotConfirmTrigger"))) return;
     setBusy("trigger"); setError(null);
     try { await triggerRun.mutateAsync(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(null); }
   };
 
-  const dayLabels = ["Søn","Man","Tir","Ons","Tor","Fre","Lør"];
+  const dayLabels = t("innholdsAutomatikk:dayShortLabels").split(",");
   const cadence = cfg ? `${dayLabels[cfg.scheduleDayOfWeek] ?? "?"} kl. ${String(cfg.scheduleHour).padStart(2,"0")}:00` : "—";
   const perRun = cfg ? `${cfg.textsPerRun} tekster · ${cfg.imagesPerRun} bilder · ${cfg.videosPerRun} videoer · ${cfg.landingPagesPerRun} LP` : "—";
 
   return (
     <Card
-      title="Autopilot-styring"
-      subtitle="Ukentlig produksjon av marketing-assets — toggle, manuell trigger og kjørings-historikk"
+      title={t("innholdsAutomatikk:autopilotTitle")}
+      subtitle={t("innholdsAutomatikk:autopilotSubtitle")}
       action={
         <div className="flex items-center gap-2">
           <button
@@ -160,7 +161,7 @@ function AutopilotControlCard() {
             className={`text-[12px] border border-slate-200 rounded-md px-3 py-1.5 disabled:opacity-50 hover:bg-slate-50`}
             data-testid="btn-autopilot-trigger"
           >
-            {busy === "trigger" ? "Starter…" : "Trigg kjøring nå"}
+            {busy === "trigger" ? t("innholdsAutomatikk:autopilotStarting") : t("innholdsAutomatikk:autopilotTriggerNow")}
           </button>
           <button
             onClick={handleToggle}
@@ -168,7 +169,7 @@ function AutopilotControlCard() {
             className={`text-[12px] rounded-md px-3 py-1.5 disabled:opacity-50 ${enabled ? "bg-emerald-600 text-white hover:bg-emerald-700" : `${accent.bg} text-white hover:opacity-90`}`}
             data-testid="btn-autopilot-toggle"
           >
-            {busy === "toggle" ? "Lagrer…" : enabled ? "Skru av" : "Skru på"}
+            {busy === "toggle" ? t("innholdsAutomatikk:lagrer") : enabled ? t("innholdsAutomatikk:autopilotTurnOff") : t("innholdsAutomatikk:autopilotTurnOn")}
           </button>
         </div>
       }
@@ -190,7 +191,7 @@ function AutopilotControlCard() {
             <div className="mt-1 font-medium text-slate-800" data-testid="autopilot-cadence">{cadence}</div>
           </div>
           <div>
-            <div className="text-[10px] tracking-wider uppercase text-slate-500">Per kjøring</div>
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("innholdsAutomatikk:autopilotPerRun")}</div>
             <div className="mt-1 text-[12px] text-slate-700" data-testid="autopilot-per-run">{perRun}</div>
           </div>
           <div>
@@ -198,7 +199,7 @@ function AutopilotControlCard() {
             <div className="mt-1 font-medium text-slate-800" data-testid="autopilot-quality-gate">≥ {cfg.qualityGateThreshold}</div>
           </div>
           <div className="col-span-2">
-            <div className="text-[10px] tracking-wider uppercase text-slate-500">Sist kjørt</div>
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("innholdsAutomatikk:autopilotLastRun")}</div>
             <div className="mt-1 text-[12px] text-slate-700" data-testid="autopilot-last-run">{formatDateTimeNb(cfg.lastRunAt)}</div>
           </div>
           <div className="col-span-2">
@@ -209,10 +210,10 @@ function AutopilotControlCard() {
       )}
 
       <div className="mt-5 pt-4 border-t border-slate-100">
-        <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">Siste Autopilot-kjøringer</div>
-        {runsQ.isLoading && <StateNote testId="state-autopilot-runs-loading">Henter kjøringer…</StateNote>}
+        <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">{t("innholdsAutomatikk:autopilotRecentRuns")}</div>
+        {runsQ.isLoading && <StateNote testId="state-autopilot-runs-loading">{t("innholdsAutomatikk:autopilotLoadingRuns")}</StateNote>}
         {runsQ.isSuccess && (runsQ.data?.length ?? 0) === 0 && (
-          <StateNote testId="state-autopilot-runs-empty">Ingen Autopilot-kjøringer registrert ennå. Trykk «Trigg kjøring nå» for å starte den første.</StateNote>
+          <StateNote testId="state-autopilot-runs-empty">{t("innholdsAutomatikk:autopilotNoRuns")}</StateNote>
         )}
         {runsQ.isSuccess && (runsQ.data?.length ?? 0) > 0 && (
           <ul className="divide-y divide-slate-100">
@@ -233,10 +234,10 @@ function AutopilotControlCard() {
       </div>
 
       <div className="mt-5 pt-4 border-t border-slate-100">
-        <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">Siste artikkel-pipeline-kjøringer (content_schedules)</div>
-        {scheduleRunsQ.isLoading && <StateNote testId="state-schedule-runs-loading">Henter…</StateNote>}
+        <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">{t("innholdsAutomatikk:autopilotScheduleRuns")}</div>
+        {scheduleRunsQ.isLoading && <StateNote testId="state-schedule-runs-loading">{t("innholdsAutomatikk:henter")}</StateNote>}
         {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) === 0 && (
-          <StateNote testId="state-schedule-runs-empty">Ingen artikkel-pipeline-kjøringer ennå.</StateNote>
+          <StateNote testId="state-schedule-runs-empty">{t("innholdsAutomatikk:autopilotNoScheduleRuns")}</StateNote>
         )}
         {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) > 0 && (
           <ul className="divide-y divide-slate-100">
