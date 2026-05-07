@@ -215,6 +215,8 @@ export function registerCampaignPageRoutes(app: Express) {
           conversions: campaignPages.conversions,
           viewsBySegment: campaignPages.viewsBySegment,
           conversionsBySegment: campaignPages.conversionsBySegment,
+          directConversions: campaignPages.directConversions,
+          indirectConversions: campaignPages.indirectConversions,
           updatedAt: campaignPages.updatedAt,
         })
         .from(campaignPages);
@@ -236,6 +238,8 @@ export function registerCampaignPageRoutes(app: Express) {
         "Status",
         "Visninger totalt",
         "Konverteringer totalt",
+        "Direkte konv.",
+        "Indirekte konv.",
         "Sist endret",
       ];
       for (const s of segments) {
@@ -266,6 +270,8 @@ export function registerCampaignPageRoutes(app: Express) {
           r.status ?? "",
           r.views ?? 0,
           r.conversions ?? 0,
+          r.directConversions ?? 0,
+          r.indirectConversions ?? 0,
           r.updatedAt instanceof Date ? r.updatedAt.toISOString() : String(r.updatedAt ?? ""),
         ];
         for (const s of segments) {
