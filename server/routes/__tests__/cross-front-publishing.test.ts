@@ -241,10 +241,14 @@ describe("cross-front-publishing — integrasjon (Task #1087)", { skip: SKIP }, 
 
   after(async () => {
     // Rydd opp i riktig rekkefølge: kopier først (FK), deretter kilder + brukere + fronter.
-    await db.delete(articles).where(eq(articles.sourceArticleId, articleAId));
-    await db.delete(articles).where(eq(articles.sourceArticleId, articleCId));
+    // NB: vi kan IKKE bruke sourceArticleId/sourceCampaignId som filter alene, fordi
+    // test 4 («ON DELETE SET NULL») sletter kilden før after() kjører — da blir
+    // sourceArticleId/sourceCampaignId på klonene NULL, og filteret treffer ingenting.
+    // Sluttresultatet ble «Override-tittel for B»-utkast som lekket ut for hver testkjøring.
+    // Fix: slett ALLE rader som peker på testens fronter (frontId-suffix er unikt per `tag`).
+    await db.delete(articles).where(inArray(articles.frontId, [frontAId, frontBId]));
     await db.delete(articles).where(inArray(articles.id, [articleAId, articleCId, collidingArticleId]));
-    await db.delete(adCampaigns).where(eq(adCampaigns.sourceCampaignId, campaignAId));
+    await db.delete(adCampaigns).where(inArray(adCampaigns.frontId, [frontAId, frontBId]));
     await db.delete(adCampaigns).where(inArray(adCampaigns.id, [campaignAId]));
     await db.delete(auditLogs).where(eq(auditLogs.adminUser, superAdminId));
     await db.delete(auditLogs).where(eq(auditLogs.adminUser, partnerAdminId));
