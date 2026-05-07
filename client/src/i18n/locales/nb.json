@@ -238,6 +238,7 @@
       "integrationsConnectors": "Integrasjoner · Connectors",
       "errorReport": "Feilrapport",
       "crossFrontAutoPause": "Cross-front auto-pause",
+      "crossFrontAutoSkipped": "Auto-sync hoppet over",
       "start": "Start",
       "activityStream": "Aktivitets-strøm",
       "opsQueue": "Driftskø",

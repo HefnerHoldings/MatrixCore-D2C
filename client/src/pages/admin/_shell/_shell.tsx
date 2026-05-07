@@ -494,6 +494,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         // CrossFrontSyncIndicator (frekvens, accept/dismiss-rate, snitt
         // burst-størrelse) + tuning av terskler uten redeploy.
         { id: "auto-pause-innsikt", label: "nav.items.crossFrontAutoPause", icon: <span>⏸</span>, active: isActive("auto-pause-innsikt") },
+        // Task #1498 — Surface `cross_front_repush_auto_skipped`-rader så
+        // editor ser hvilke kopier auto-sync har hoppet over og når.
+        { id: "auto-sync-hoppet-over", label: "nav.items.crossFrontAutoSkipped", icon: <span>⤳</span>, active: isActive("auto-sync-hoppet-over") },
       ],
     },
   ];

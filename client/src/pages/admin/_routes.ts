@@ -342,6 +342,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #1536 — Innsikt + tuning for auto-pause-prompten i
       // CrossFrontSyncIndicator (telemetri-frekvens og terskler).
       "auto-pause-innsikt": "CrossFrontAutoPauseInnsikt",
+      // Task #1498 — Liste over kopier som auto-sync har hoppet over
+      // (typisk fordi kopien er manuelt redigert siden forrige push).
+      "auto-sync-hoppet-over": "CrossFrontAutoSkipped",
     },
   },
 };
