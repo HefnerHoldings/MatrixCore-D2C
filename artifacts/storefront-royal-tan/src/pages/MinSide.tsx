@@ -680,6 +680,7 @@ function GiftCardUsage({ card, open, onToggle }: { card: PortalGiftCard; open: b
                 emptyText="Ingen utstedelse eller refusjoner registrert."
                 section="credits"
               />
+              <GiftCardUsageDownload card={card} />
             </>
           )}
         </div>
@@ -754,6 +755,78 @@ function GiftCardUsageList({
             );
           })}
         </ul>
+      )}
+    </div>
+  );
+}
+
+// Task #1599 — last ned bruk-historikk som kvittering. Vi lar
+// backend bygge filen (PDF gjenbruker faktura-PDF-stilen) og
+// streamer Blob-en gjennom en midlertidig <a download> slik at vi
+// får riktig filnavn fra Content-Disposition uten å redirecte hele
+// vinduet (som ville gått tapt sesjons-tilstand på Min side).
+function GiftCardUsageDownload({ card }: { card: PortalGiftCard }) {
+  const [busy, setBusy] = useState<"csv" | "pdf" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function download(format: "csv" | "pdf") {
+    setBusy(format);
+    setErr(null);
+    try {
+      const res = await portalFetchRaw(`/api/customer-portal/gift-cards/${card.id}/usage.${format}`);
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(body || `HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      // Trekk filnavn fra Content-Disposition om mulig — backend
+      // setter et datostemplet navn slik at gjentatte nedlastinger
+      // ikke overskriver hverandre i nedlastingsmappen.
+      const disposition = res.headers.get("Content-Disposition") ?? "";
+      const match = /filename="?([^"]+)"?/i.exec(disposition);
+      const filename = match?.[1] ?? `gavekort-bruk.${format}`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      // setTimeout for å gi nettleseren tid til å starte nedlastingen
+      // før URL-en revokes — Safari kansellerer ellers nedlastingen.
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      setErr(String((e as Error).message || e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-testid={`region-gavekort-usage-download-${card.id}`}>
+      <span className="rt-muted" style={{ fontSize: "0.78rem" }}>Last ned bruk:</span>
+      <button
+        type="button"
+        onClick={() => download("csv")}
+        disabled={busy !== null}
+        data-testid={`button-gavekort-usage-download-csv-${card.id}`}
+        style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: busy ? "wait" : "pointer", borderRadius: 4, fontSize: "0.82rem" }}
+      >
+        {busy === "csv" ? "Henter…" : "CSV"}
+      </button>
+      <button
+        type="button"
+        onClick={() => download("pdf")}
+        disabled={busy !== null}
+        data-testid={`button-gavekort-usage-download-pdf-${card.id}`}
+        style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: busy ? "wait" : "pointer", borderRadius: 4, fontSize: "0.82rem" }}
+      >
+        {busy === "pdf" ? "Henter…" : "PDF"}
+      </button>
+      {err && (
+        <span className="rt-error" style={{ fontSize: "0.78rem" }} data-testid={`text-gavekort-usage-download-error-${card.id}`}>
+          {err}
+        </span>
       )}
     </div>
   );
