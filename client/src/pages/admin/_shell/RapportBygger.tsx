@@ -53,6 +53,68 @@ function parseFieldDrop(e: React.DragEvent): PendingFieldDrop | null {
   return null;
 }
 
+// Task #1521 — kompakt oppsummering av aktive filtre brukt i rapport-listen.
+// Hver rapport kan nå ha flere conditions pr. kolonne (AND-es), pluss
+// numerisk-terskel-filtre (`{ min, max }`) og evt. legacy single-key-felter
+// fra rapporter som ikke er re-lagret etter Task #1332. Helperen samler alle
+// aktive klausuler til lesbare strenger som "price ≥ 100", slik at admin
+// kan skille rapporter uten å åpne drawer-en. Bruker manifestets label
+// (samme som drawer-en viser) når den er tilgjengelig.
+function summarizeReportFilters(
+  filters: unknown,
+  fieldsByKey: Record<string, ReportFilterFieldManifest>,
+): string[] {
+  if (!filters || typeof filters !== "object") return [];
+  const obj = filters as Record<string, unknown>;
+  const parts: string[] = [];
+  const labelFor = (key: string) => fieldsByKey[key]?.label ?? key;
+  const fmtVal = (v: unknown): string => {
+    if (Array.isArray(v)) return `[${v.join(", ")}]`;
+    if (typeof v === "string") return v;
+    if (typeof v === "number") return String(v);
+    return JSON.stringify(v);
+  };
+  const opSym = (op: string): string => OP_LABELS[op as ReportFilterFieldOp] ?? op;
+
+  const conds = obj.conditions;
+  const hasConditions = Array.isArray(conds);
+  if (hasConditions) {
+    for (const c of conds as unknown[]) {
+      if (!c || typeof c !== "object") continue;
+      const cc = c as Record<string, unknown>;
+      const key = typeof cc.key === "string" ? cc.key : null;
+      if (!key) continue;
+      const op = typeof cc.op === "string" ? cc.op : "eq";
+      parts.push(`${labelFor(key)} ${opSym(op)} ${fmtVal(cc.value)}`);
+    }
+  }
+
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === "columns" || k === "conditions") continue;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const vv = v as Record<string, unknown>;
+      const lab = labelFor(k);
+      const min = vv.min;
+      const max = vv.max;
+      const hasMin = typeof min === "number" || (typeof min === "string" && min !== "");
+      const hasMax = typeof max === "number" || (typeof max === "string" && max !== "");
+      if (hasMin) parts.push(`${lab} ≥ ${min}`);
+      if (hasMax) parts.push(`${lab} ≤ ${max}`);
+      continue;
+    }
+    if (hasConditions) continue;
+    if (typeof v === "string" && v.trim() !== "") {
+      parts.push(`${labelFor(k)} = ${v}`);
+    } else if (typeof v === "number") {
+      parts.push(`${labelFor(k)} = ${v}`);
+    } else if (Array.isArray(v) && v.length > 0) {
+      parts.push(`${labelFor(k)} i [${v.join(", ")}]`);
+    }
+  }
+
+  return parts;
+}
+
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
@@ -1097,6 +1159,24 @@ export default function RapportBygger() {
   const reportsQ = useReportDefinitions({ page, search });
   // Task #636 — sist-kjørt-status fra automation_runs (kind=report_definition).
   const runsQ = useAutomationRuns({ kind: "report_definition", limit: 100 });
+  // Task #1521 — manifest gir oss menneskelige labels (samme som drawer-en
+  // bruker) per dataSource, slik at summary-strengen i listen sier
+  // "Ordreverdi ≥ 100" istedenfor "orderValue ≥ 100" når mulig.
+  const manifestQ = useReportColumnsManifest();
+  const fieldsByDataSource = useMemo(() => {
+    const map: Record<string, Record<string, ReportFilterFieldManifest>> = {};
+    for (const row of manifestQ.data?.rows ?? []) {
+      const inner: Record<string, ReportFilterFieldManifest> = {};
+      for (const ff of row.filterFields ?? []) inner[ff.key] = ff;
+      for (const nf of row.numericFilters ?? []) {
+        if (!inner[nf.key]) {
+          inner[nf.key] = { key: nf.key, label: nf.label, type: "number", op: "gte" };
+        }
+      }
+      map[row.dataSource] = inner;
+    }
+    return map;
+  }, [manifestQ.data]);
   const lastRunByReport = new Map<string, AutomationRunRow>();
   for (const r of runsQ.data?.rows ?? []) {
     if (r.referenceId && !lastRunByReport.has(r.referenceId)) lastRunByReport.set(r.referenceId, r);
@@ -1166,9 +1246,28 @@ export default function RapportBygger() {
                 </tr>
               </thead>
               <tbody>
-                {reports.map((r, i) => (
+                {reports.map((r, i) => {
+                  // Task #1521 — kompakt liste over aktive conditions/numeric/legacy
+                  // filtre i hver rapport-rad. Tomt = vis "ingen filtre" eksplisitt.
+                  const fieldsByKey = fieldsByDataSource[r.dataSource] ?? {};
+                  const filterParts = summarizeReportFilters(r.filters, fieldsByKey);
+                  return (
                   <tr key={r.id} className="border-b border-slate-50 last:border-0" data-testid={`row-schedule-${i}`}>
-                    <td className="py-3 font-medium text-slate-800">{r.name}</td>
+                    <td className="py-3 font-medium text-slate-800">
+                      <div>{r.name}</div>
+                      {filterParts.length === 0 ? (
+                        <div
+                          className="mt-0.5 text-[11px] text-slate-400 italic"
+                          data-testid={`text-report-filters-${i}`}
+                        >ingen filtre</div>
+                      ) : (
+                        <div
+                          className="mt-0.5 text-[11px] text-slate-500 font-mono leading-snug"
+                          data-testid={`text-report-filters-${i}`}
+                          title={filterParts.join(" AND ")}
+                        >{filterParts.join(" AND ")}</div>
+                      )}
+                    </td>
                     <td className="text-[12px] text-slate-600">{r.schedule ?? "—"}</td>
                     <td className="text-[12px] text-slate-600">{r.recipients.length === 0 ? <span className="text-slate-400">—</span> : `${r.recipients.length} mottakere`}</td>
                     <td className="space-y-1">
@@ -1195,7 +1294,8 @@ export default function RapportBygger() {
                       <button onClick={() => onDelete(r)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-schedule-${i}`}>Slett</button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100">
