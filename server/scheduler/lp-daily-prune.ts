@@ -171,6 +171,36 @@ export interface LpDailyPruneLastRun {
   deleted: number | null;
 }
 
+// Task #1616 — Drift trenger å vite om jobben har sluttet å kjøre selv
+// om siste loggførte forsøk ikke nødvendigvis er en `failed`. Vi anser
+// jobben som "stale" når siste vellykkede kjøring (status='completed')
+// er eldre enn 26 timer (litt slack på den nattlige scheduleren slik at
+// en normal driftsforsinkelse ikke trigger varselet).
+export const LP_DAILY_PRUNE_STALE_THRESHOLD_MS = 26 * 60 * 60 * 1000;
+
+export async function getLpDailyPruneLastSuccessAt(): Promise<string | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const [row] = await db.select({ finishedAt: automationRuns.finishedAt, startedAt: automationRuns.startedAt })
+      .from(automationRuns)
+      .where(and(
+        eq(automationRuns.kind, RUN_KIND),
+        eq(automationRuns.referenceId, RUN_REFERENCE),
+        eq(automationRuns.status, "completed"),
+      ))
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const ts = row.finishedAt ?? row.startedAt;
+    if (!ts) return null;
+    return ts instanceof Date ? ts.toISOString() : String(ts);
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-success", { error: String(err) });
+    return null;
+  }
+}
+
 export async function getLpDailyPruneLastRun(): Promise<LpDailyPruneLastRun | null> {
   try {
     const { db } = await import("../db");

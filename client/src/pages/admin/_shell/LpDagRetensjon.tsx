@@ -40,6 +40,12 @@ type LpDailyPruneLastRun = {
 type LpDailyRetentionResponse = {
   settings: LpDailyRetentionSettings;
   lastRun: LpDailyPruneLastRun | null;
+  // Task #1616 — Serveren rapporterer siste vellykkede kjøring + om
+  // jobben er "stale" (ingen completed-run innen terskelen). Klienten
+  // bruker dette til å rendre et tydelig advarselsbanner i toppen.
+  lastSuccessAt?: string | null;
+  isStale?: boolean;
+  staleThresholdHours?: number;
 };
 
 type RunNowResponse = {
@@ -147,6 +153,9 @@ function RetentionCard() {
 
   const settings = cfgQ.data?.settings ?? null;
   const lastRun = cfgQ.data?.lastRun ?? null;
+  const lastSuccessAt = cfgQ.data?.lastSuccessAt ?? null;
+  const isStale = cfgQ.data?.isStale ?? false;
+  const staleThresholdHours = cfgQ.data?.staleThresholdHours ?? 26;
   const isLoading = cfgQ.isLoading;
   const isError = cfgQ.isError;
 
@@ -156,6 +165,30 @@ function RetentionCard() {
 
   return (
     <>
+      {/* Task #1616 — Stale-varsel når siste vellykkede prune er > 26 timer
+          gammel (eller aldri har kjørt). Drift fanger stille feil før
+          dag-tabellen vokser ukontrollert. */}
+      {!isLoading && !isError && isStale && (
+        <div
+          className="mb-3 text-[12px] text-rose-800 bg-rose-50 border border-rose-300 rounded px-3 py-2 flex items-start gap-2"
+          role="alert"
+          data-testid="banner-stale-prune"
+        >
+          <span className="font-mono uppercase tracking-wider text-[10px] px-1.5 py-0.5 rounded bg-rose-200 text-rose-900 mt-0.5">Varsel</span>
+          <div>
+            <div className="font-semibold">
+              Prune-jobben har ikke fullført på over {staleThresholdHours} timer.
+            </div>
+            <div className="text-[11px] text-rose-700 mt-0.5" data-testid="text-stale-detail">
+              {lastSuccessAt
+                ? `Siste vellykkede kjøring: ${fmtDateTime(lastSuccessAt)}.`
+                : "Ingen vellykkede kjøringer er registrert ennå."}
+              {" "}Sjekk scheduler-helsen, eller bruk «Kjør prune nå» under for å verifisere at jobben fungerer.
+            </div>
+          </div>
+        </div>
+      )}
+
       {!isSuperadmin && (
         <div
           className="mb-3 text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2"

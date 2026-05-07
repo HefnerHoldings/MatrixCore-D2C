@@ -14,6 +14,8 @@ import {
   getLpDailyRetentionSettings,
   updateLpDailyRetentionSettings,
   getLpDailyPruneLastRun,
+  getLpDailyPruneLastSuccessAt,
+  LP_DAILY_PRUNE_STALE_THRESHOLD_MS,
   processLpDailyPrune,
   lpDailyRetentionInputSchema,
 } from "../scheduler/lp-daily-prune";
@@ -910,7 +912,19 @@ export function registerCampaignPageRoutes(app: Express) {
     try {
       const settings = await getLpDailyRetentionSettings();
       const lastRun = await getLpDailyPruneLastRun();
-      res.json({ settings, lastRun });
+      // Task #1616 — Egen "siste vellykkede kjøring" + stale-flagg slik at
+      // klienten kan rendre et advarselsbanner uten å duplisere
+      // 26-timers-grensen i UI-koden.
+      const lastSuccessAt = await getLpDailyPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > LP_DAILY_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(LP_DAILY_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
     } catch (error) {
       logger.error("CampaignPages", "Hente lp-daily-retention feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente konfig" });
@@ -933,7 +947,16 @@ export function registerCampaignPageRoutes(app: Express) {
       const next = await updateLpDailyRetentionSettings(parsed.data, u.email ?? userId);
       await logAudit(req, "lp_daily_retention_update", "system_settings", "lp_daily_retention", { next });
       const lastRun = await getLpDailyPruneLastRun();
-      res.json({ settings: next, lastRun });
+      const lastSuccessAt = await getLpDailyPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > LP_DAILY_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings: next,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(LP_DAILY_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
     } catch (error) {
       logger.error("CampaignPages", "Oppdatere lp-daily-retention feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
