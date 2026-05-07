@@ -118,7 +118,7 @@ export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "kobli
 // ikke står her, blir det ignorert.
 const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
-  innhold: ["art", "review"],
+  innhold: ["art", "produksjon"],
   marked: ["kamp", "ann", "utboks", "studio-ko"],
   // Task #705 — Koblinger-sidebar er ryddet til kun ekte unike sider +
   // én "Oversikt"-lenke. Helse-feil-snarveien er rullet inn i Oversikt-
@@ -137,6 +137,11 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
 // backend-key (f.eks. "Oversikt"-lenken viser helse-feil-tellen).
 const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> = {
   koblinger: { oversikt: "koblinger-helse-feil" },
+  // Task #1662 — "Generering-kø" og "Til review" er slått sammen til én
+  // sidebar-rad "Produksjon" (med faner Kø/Review inne på siden). Backend
+  // teller fortsatt review-køen separat, så vi mapper sidebar-id
+  // `produksjon` til count-key `review`.
+  innhold: { produksjon: "review" },
 };
 
 // Task #799 — Hvilke nav-items er knyttet til /api/admin/badge-counts
@@ -147,14 +152,18 @@ const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> =
 const BADGE_COUNTS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
   "ordre",      // badge-counts.orders
   "svindel",    // badge-counts.fraud
-  "review",     // badge-counts.pendingReviews
+  "review",     // badge-counts.pendingReviews (svindel-hub)
   "art",        // badge-counts.pendingReviews (innhold-hub)
+  // Task #1662 — sidebar-rad "Produksjon" erstatter de gamle
+  // "Generering-kø" + "Til review"-radene under Innhold.
+  "produksjon",
 ]);
 const ACTION_ITEMS_SIDEBAR_IDS: ReadonlySet<string> = new Set([
   "ordre",
   "svindel",
   "review",
   "art",
+  "produksjon",
 ]);
 
 /**
@@ -275,11 +284,12 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "lp",       label: "Landingsside-bygger", icon: <span>▦</span>, active: isActive("lp") },
         // Task #482 — Tema- og blokk-system per front
         { id: "tema",     label: "Tema",                icon: <span>◐</span>, active: isActive("tema") },
-        { id: "blokker",  label: "Blokk-bibliotek",     icon: <span>◫</span>, active: isActive("blokker") },
-        // Task #776 — sentralt blokk-galleri (preview-ruter fra mockup-sandkassen).
-        // ID bevisst forskjellig fra matrixcore-hubbens "designer-oversikt"
-        // (Task #774) for å unngå nav-id-kollisjon på tvers av hubber.
-        { id: "blokk-galleri", label: "Blokk-galleri", icon: <span>◳</span>, active: isActive("blokk-galleri") },
+        // Task #1662 — "Blokk-bibliotek" (data-drevne blokk-varianter) og
+        // "Blokk-galleri" (mockup-preview-ruter) er slått sammen til én
+        // "Blokker"-rad i sidebaren med faner Bibliotek / Galleri inne på
+        // siden. URL-ene `/admin/innhold/blokker` og
+        // `/admin/innhold/blokk-galleri` virker fortsatt.
+        { id: "blokker",  label: "Blokker",             icon: <span>◫</span>, active: isActive("blokker") || isActive("blokk-galleri") },
         { id: "prod",     label: "Produkt-tekster",     icon: <span>▣</span>, active: isActive("prod") },
         { id: "media",    label: "Mediebibliotek",      icon: <span>◧</span>, active: isActive("media") },
       ],
@@ -287,8 +297,11 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
     {
       label: "AI-PRODUKSJON",
       items: [
-        { id: "ko",       label: "Generering-kø",       icon: <span>↻</span>, active: isActive("ko") },
-        { id: "review",   label: "Til review",          icon: <span>!</span>, active: isActive("review") },
+        // Task #1662 — "Generering-kø" og "Til review" er slått sammen til
+        // én "Produksjon"-rad med faner (Kø / Review) inne på siden.
+        // URL-ene `/admin/innhold/ko` og `/admin/innhold/review` virker
+        // fortsatt og åpner samme side på riktig fane.
+        { id: "produksjon", label: "Produksjon",        icon: <span>↻</span>, active: isActive("produksjon") || isActive("ko") || isActive("review") },
         { id: "auto",     label: "Innholds-automatikk", icon: <span>↻</span>, active: isActive("auto") },
         // Task #639 — Aggregert kvalitets-dashboard for novelty + widget.
         { id: "kvalitet", label: "Kvalitets-dashboard", icon: <span>◎</span>, active: isActive("kvalitet") },
@@ -308,22 +321,15 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
       ],
     },
     {
-      label: "PERSONVERN",
+      // Task #1662 — Tidligere PERSONVERN, OVERSETTELSER og INNSTILLINGER
+      // hadde kun ett menyvalg hver. Slått sammen til én INNSTILLINGER-
+      // seksjon med fire menyvalg for å redusere visuell støy i sidebaren.
+      label: "INNSTILLINGER",
       items: [
         // Task #449 — CMP-redaktør for cookie-banner og samtykke-kategorier.
         { id: "cmp",      label: "Cookie-banner",       icon: <span>◔</span>, active: isActive("cmp") },
-      ],
-    },
-    {
-      label: "OVERSETTELSER",
-      items: [
         // Task #882 — admin-redaktør for storefront-i18n-strenger.
         { id: "sprak",    label: "Språk-tekster",       icon: <span>⌨</span>, active: isActive("sprak") },
-      ],
-    },
-    {
-      label: "INNSTILLINGER",
-      items: [
         // Task #1554 — Superadmin-flate for "for lite data"-terskelen i
         // LandingsBygger-signifikansen (global + per-front).
         { id: "signifikans-terskler", label: "Signifikans-terskler", icon: <span>Σ</span>, active: isActive("signifikans-terskler") },

@@ -21,6 +21,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ACCENTS, Card, NerveShell, StatusPill, innholdNav } from "./_shell";
+import { HubTabs, INNHOLD_BLOKKER_HUB_TABS } from "./HubTabs";
 
 const accent = ACCENTS.violet;
 
@@ -153,12 +154,13 @@ export default function BlokkGalleri() {
       activeHub="innhold"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Innhold & SEO", "Blokk-galleri"]}
+      pageCrumbs={["Innhold & SEO", "Blokker", "Galleri"]}
       pageTitle="Blokk-galleri"
       pageSubtitle="Sentralt galleri over alle blokk-skall og side-varianter fra mockup-sandkassen"
       nav={innholdNav("blokk-galleri")}
       accent={accent}
     >
+      <HubTabs activeId="blokk-galleri" tabs={INNHOLD_BLOKKER_HUB_TABS} ariaLabel="Blokker-faner" />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-designer-heading">
           Blokk-galleri

@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
-import { useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { NerveShell, innholdNav, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
+import { HubTabs, INNHOLD_PRODUKSJON_HUB_TABS } from "./HubTabs";
 import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
 import { useOverlayParam } from "./useOverlayParam";
 import { useArticles, useContentStats, useContentAutoFillRecent, formatRelative, type ArticleSummary } from "@/hooks/useAdminApi";
@@ -33,17 +34,19 @@ const FILTER_META: Record<ArtikkelFilter, {
     defaultChip: 4,
     match: (r) => /produkt|sku|guide|moisturizer|drops|mousse|spf|balm|oil/i.test(r.title),
   },
+  // Task #1662 — `ko` og `review` deler nå sidebar-rad ("Produksjon") med
+  // faner inne på siden. `navId` peker derfor begge til `produksjon`.
   ko: {
-    navId: "ko",
-    pageCrumb: "Generering-kø",
+    navId: "produksjon",
+    pageCrumb: "Produksjon",
     pageTitle: "Generering-kø",
     pageSubtitle: "AI-utkast i produksjon — venter på syntese, fakta-sjekk eller review.",
     defaultChip: 2,
     statusFilter: ["draft"],
   },
   review: {
-    navId: "review",
-    pageCrumb: "Til review",
+    navId: "produksjon",
+    pageCrumb: "Produksjon",
     pageTitle: "Til review",
     pageSubtitle: "AI-utkast som krever menneskelig godkjenning før publisering.",
     defaultChip: 3,
@@ -51,9 +54,15 @@ const FILTER_META: Record<ArtikkelFilter, {
   },
 };
 
-function parseFilter(search: string): ArtikkelFilter {
+function parseFilter(search: string, pathname: string): ArtikkelFilter {
   const v = new URLSearchParams(search).get("filter");
   if (v === "produkt" || v === "ko" || v === "review") return v;
+  // Task #1662 — fallback til path-slug så direkte-URL-er
+  // /admin/innhold/ko og /admin/innhold/review (uten ?filter=) lander
+  // på riktig fane i Produksjon-hubben.
+  if (/\/innhold\/ko(\/|$)/.test(pathname)) return "ko";
+  if (/\/innhold\/review(\/|$)/.test(pathname)) return "review";
+  if (/\/innhold\/prod(\/|$)/.test(pathname)) return "produkt";
   return "alle";
 }
 
@@ -87,7 +96,8 @@ function authorInitials(a: ArticleSummary): { init: string; navn: string; isAi: 
 
 export default function Artikler() {
   const search = useSearch();
-  const filter = useMemo<ArtikkelFilter>(() => parseFilter(search), [search]);
+  const [pathname] = useLocation();
+  const filter = useMemo<ArtikkelFilter>(() => parseFilter(search, pathname), [search, pathname]);
   const meta = FILTER_META[filter];
 
   const articlesQ = useArticles({ limit: 200 });
@@ -184,6 +194,14 @@ export default function Artikler() {
         </>
       }
     >
+      {(filter === "ko" || filter === "review") && (
+        <HubTabs
+          activeId={filter}
+          tabs={INNHOLD_PRODUKSJON_HUB_TABS}
+          ariaLabel="Produksjon-faner"
+        />
+      )}
+
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-artikler-heading">{heading}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-artikler-sub">{subHeading}</div>

@@ -163,9 +163,12 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // I innhold-hub betyr `prod` produkt-TEKSTER (Artikler filtrert på type=produkt).
     prod: { kind: "hubPage", hub: "innhold", page: "prod", params: { filter: "produkt" } },
     media: { kind: "hubPage", hub: "innhold", page: "media" },
-    // I innhold-hub betyr `ko` generering-KØ (Artikler filtrert på status=ko).
+    // Task #1662 — Sidebar-rad "Produksjon" åpner Artikler på Kø-fanen.
+    // Review-fanen nås via fane-baren inne på siden (eller direkte
+    // /admin/innhold/review). De gamle id-ene `ko` og `review` beholdes
+    // som dyp-lenkings-aliaser fra eldre URL-er og fra interne snarveier.
+    produksjon: { kind: "hubPage", hub: "innhold", page: "ko", params: { filter: "ko" } },
     ko: { kind: "hubPage", hub: "innhold", page: "ko", params: { filter: "ko" } },
-    // I innhold-hub betyr `review` til-review-køen (Artikler filtrert på status=review).
     review: { kind: "hubPage", hub: "innhold", page: "review", params: { filter: "review" } },
     auto: { kind: "hubPage", hub: "innhold", page: "auto" },
     radar: { kind: "hubPage", hub: "innhold", page: "radar" },
@@ -301,6 +304,13 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     // lenger etter at AI-flatene ble samlet i MatrixCore. Bridge-mappingen
     // beholdes som dyp-lenkings-alias for /admin/innhold/ai.
     "ai",
+    // Task #1662 — `ko` og `review` er slått sammen til sidebar-rad
+    // `produksjon` (med faner Kø/Review inne på siden). De gamle id-ene
+    // emittes ikke lenger fra `innholdNav`, men bridge-mappingen beholdes
+    // som dyp-lenkings-alias fra eldre URL-er, AI-insight-snarveier i
+    // Artikler-siden (`goto("review")`) og bookmarks.
+    "ko",
+    "review",
   ],
   marked: [
     // Plattform-snarveier til KoblingerHub. `meta`/`google`/`tiktok`

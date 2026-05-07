@@ -5,6 +5,7 @@
 // blokk (kopier + endre standardverdier).
 import { Fragment, useMemo, useState } from "react";
 import { ACCENTS, Card, NerveShell, StatusPill, innholdNav } from "./_shell";
+import { HubTabs, INNHOLD_BLOKKER_HUB_TABS } from "./HubTabs";
 import {
   useBlockDefinitions,
   useBlockVariants,
@@ -231,12 +232,13 @@ export default function BlokkBibliotek() {
       activeHub="innhold"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Innhold & SEO", "Blokk-bibliotek"]}
+      pageCrumbs={["Innhold & SEO", "Blokker", "Bibliotek"]}
       pageTitle="Blokk-bibliotek"
       pageSubtitle="Alle blokk-typer som kan brukes i landings-byggeren — dataopprettet, ikke hardkodet"
       nav={innholdNav("blokker")}
       accent={accent}
     >
+      <HubTabs activeId="blokker" tabs={INNHOLD_BLOKKER_HUB_TABS} ariaLabel="Blokker-faner" />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-blokker-heading">Blokk-bibliotek</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-blokker-sub">

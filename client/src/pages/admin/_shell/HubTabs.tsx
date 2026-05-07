@@ -74,6 +74,26 @@ export const SVINDEL_HUB_TABS: HubTab[] = [
   { id: "fraud-signatures", label: "Signaturer", href: "/admin/nettbutikk/fraud-signatures" },
 ];
 
+// Task #1662 — Innhold/Produksjon-hub: tidligere "Generering-kø" + "Til
+// review" som to sidebar-rader. URL-ene bevares slik at gamle bookmarks
+// virker — `?filter=ko/review` styrer rader på Artikler-siden.
+export const INNHOLD_PRODUKSJON_HUB_TABS: HubTab[] = [
+  // `?filter=…` er nødvendig fordi Artikler-siden leser visning kun fra
+  // search-params (parseFilter). Path-segmentet alene treffer rute-mappen
+  // til samme komponent, men uten filter ender vi på "alle" — som
+  // skjuler fane-baren og bryter Produksjon-flyten.
+  { id: "ko",     label: "Kø",     href: "/admin/innhold/ko?filter=ko" },
+  { id: "review", label: "Review", href: "/admin/innhold/review?filter=review" },
+];
+
+// Task #1662 — Innhold/Blokker-hub: tidligere "Blokk-bibliotek" (data-
+// drevne blokk-varianter) + "Blokk-galleri" (mockup-preview-ruter) som
+// to sidebar-rader. Sidene gjør forskjellige ting og bevares som faner.
+export const INNHOLD_BLOKKER_HUB_TABS: HubTab[] = [
+  { id: "blokker",       label: "Bibliotek", href: "/admin/innhold/blokker" },
+  { id: "blokk-galleri", label: "Galleri",   href: "/admin/innhold/blokk-galleri" },
+];
+
 // Task #966 Fase 2 — Avstemming-hub samler PSP-avstemming + Bank-matching.
 export const AVSTEMMING_HUB_TABS: HubTab[] = [
   { id: "avstemming", label: "PSP-avstemming", href: "/admin/nettbutikk/avstemming" },
