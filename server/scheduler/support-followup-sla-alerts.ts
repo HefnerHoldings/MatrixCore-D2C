@@ -119,24 +119,66 @@ function describeOverdue(row: QueueRowSnapshot, now: Date): { title: string; mes
   };
 }
 
-/** Task #904 — leser support-mottakerne fra eksisterende env-konfig.
- *  Vi gjenbruker `ADMIN_EMAIL` (samme variabelen som brukes av andre
- *  KPI-/drifts-mailer som novelty-quality-alerts og daily-night-report)
- *  og støtter komma-separert liste slik at hele support-teamet kan stå
- *  i samme variabel uten ny konfig-kanal. SUPPORT_EMAIL respekteres
- *  først hvis den er satt (mer presis avsenderliste enn ADMIN_EMAIL).
- *  Returnerer alltid en de-dupet liste — tom liste betyr "ikke send". */
-export function resolveSupportRecipients(): string[] {
-  const raw = (process.env.SUPPORT_EMAIL || process.env.ADMIN_EMAIL || "").trim();
+/** Task #1387 — én støtte-mottaker som kan vedlikeholdes fra admin-panelet
+ *  (UI under Innstillinger). Lagres som JSON-array under
+ *  `site_settings.supportRecipients` og leses av `resolveSupportRecipients`
+ *  med env som fallback. `enabled=false` brukes til å ta noen ut av
+ *  utsending uten å miste raden. */
+export interface SupportRecipient {
+  name: string;
+  email: string;
+  enabled: boolean;
+}
+
+/** Task #1387 — robust parser for verdien lagret under
+ *  `site_settings.supportRecipients`. Returnerer tom liste ved ugyldig
+ *  JSON eller ikke-array, og hopper over poster uten gyldig epost. */
+export function parseSupportRecipientsRaw(raw: string | null | undefined): SupportRecipient[] {
   if (!raw) return [];
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(
-      (s, i, arr) =>
-        s.length > 0 &&
-        arr.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i,
-    );
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: SupportRecipient[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const email = typeof rec.email === "string" ? rec.email.trim() : "";
+    if (!email) continue;
+    out.push({
+      name: typeof rec.name === "string" ? rec.name : "",
+      email,
+      enabled: rec.enabled !== false,
+    });
+  }
+  return out;
+}
+
+/** Task #904 / #1387 — leser support-mottakerne. Hvis admin har vedlikeholdt
+ *  en liste i `site_settings.supportRecipients` (via Innstillinger-UI-et),
+ *  brukes de aktive radene derfra. Hvis lista er tom (eller ingen poster
+ *  er aktive) faller vi tilbake til env (`SUPPORT_EMAIL` foran `ADMIN_EMAIL`)
+ *  slik at eksisterende oppsett fortsetter å virke uten redeploy. Komma-
+ *  separerte env-verdier splittes. Returnerer alltid en de-dupet liste —
+ *  tom liste betyr "ikke send". */
+export function resolveSupportRecipients(dbRecipients?: SupportRecipient[]): string[] {
+  const fromDb = (dbRecipients ?? [])
+    .filter((r) => r.enabled && typeof r.email === "string" && r.email.trim().length > 0)
+    .map((r) => r.email.trim());
+  const candidates = fromDb.length > 0
+    ? fromDb
+    : (process.env.SUPPORT_EMAIL || process.env.ADMIN_EMAIL || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+  return candidates.filter(
+    (s, i, arr) =>
+      s.length > 0 &&
+      arr.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i,
+  );
 }
 
 /** Henter neste batch av overdue support_followup-rader som *ikke*
@@ -202,11 +244,24 @@ export async function processSupportFollowupSlaAlerts(
 
   try {
     const { createAdminNotification } = await import("../notifications");
-    // Task #904 — last support-mottakerne én gang per pass. Hvis env
-    // ikke er satt sender vi ingen e-post (admin-notifikasjonen står
-    // fortsatt). Vi laster `sendGenericEmail` lazy slik at testing av
+    // Task #904 / #1387 — last support-mottakerne én gang per pass.
+    // Vi henter først lista vedlikeholdt fra Innstillinger-UI-et
+    // (lagret i `site_settings.supportRecipients`) og faller tilbake
+    // til env-variabler når lista er tom. Hvis ingen kilde har data
+    // sender vi ingen e-post (admin-notifikasjonen står fortsatt).
+    // Vi laster `sendGenericEmail` lazy slik at testing av
     // fetch-/describe-helperne ikke trenger Resend i tre.
-    const supportRecipients = resolveSupportRecipients();
+    let dbSupportRecipients: SupportRecipient[] = [];
+    try {
+      const { storage } = await import("../storage");
+      const raw = await storage.getSiteSetting("supportRecipients");
+      dbSupportRecipients = parseSupportRecipientsRaw(raw);
+    } catch (err) {
+      logger.warn(TAG, "Klarte ikke å lese supportRecipients fra DB — bruker env", {
+        error: String(err),
+      });
+    }
+    const supportRecipients = resolveSupportRecipients(dbSupportRecipients);
     const sendGenericEmail = supportRecipients.length > 0
       ? (await import("../email")).sendGenericEmail
       : null;

@@ -2213,6 +2213,15 @@ export interface InvoiceRecipient {
   enabled: boolean;
 }
 
+// Task #1387 — Support-mottakere vedlikeholdes fra Innstillinger og brukes
+// av support-followup-SLA-varsleren. Lagres i samme org-settings-tabell
+// som invoiceRecipients for enkelt vedlikehold.
+export interface SupportRecipient {
+  name: string;
+  email: string;
+  enabled: boolean;
+}
+
 export interface OrgSettings {
   companyName: string | null;
   contactEmail: string | null;
@@ -2221,6 +2230,7 @@ export interface OrgSettings {
   contactCity: string | null;
   orgNumber: string | null;
   invoiceRecipients: InvoiceRecipient[];
+  supportRecipients: SupportRecipient[];
 }
 
 export function useOrgSettings() {
@@ -2236,6 +2246,20 @@ export function useUpdateInvoiceRecipientsMutation() {
   return useMutation<{ ok: boolean; invoiceRecipients: InvoiceRecipient[] }, Error, InvoiceRecipient[]>({
     mutationFn: async (recipients) => {
       const res = await apiRequest("PUT", "/api/admin/org-settings/invoice-recipients", { recipients });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
+    },
+  });
+}
+
+export function useUpdateSupportRecipientsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; supportRecipients: SupportRecipient[] }, Error, SupportRecipient[]>({
+    mutationFn: async (recipients) => {
+      const res = await apiRequest("PUT", "/api/admin/org-settings/support-recipients", { recipients });
       return res.json();
     },
     onSuccess: () => {

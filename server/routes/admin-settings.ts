@@ -675,6 +675,10 @@ export function registerAdminSettingsRoutes(app: Express) {
         "campaignAutoSuggest", "campaignDefaultPlatforms",
         "driftStaleSyncHours", "driftFailureRateThreshold",
         "orgNumber", "invoiceRecipients",
+        // Task #1387 — Vedlikeholdes via Innstillinger → Support-mottakere.
+        // Brukes av support-followup-sla-alerts; faller tilbake til
+        // SUPPORT_EMAIL/ADMIN_EMAIL hvis lista er tom.
+        "supportRecipients",
         // Task #801 — verts-navn for prod/staging/dev som vises i miljø-velgeren
         // i admin-shell. Kan settes manuelt; ellers faller endepunktet
         // /api/admin/environments tilbake til runtime-config (REPLIT_DOMAINS).
@@ -725,6 +729,24 @@ export function registerAdminSettingsRoutes(app: Express) {
             }));
         }
       } catch {}
+      // Task #1387 — Support-mottakere lagres i samme org-settings-tabell
+      // (`site_settings.supportRecipients`) og leveres tilbake i
+      // /api/admin/org-settings slik at Innstillinger-UI-et får alt i ett
+      // kall. Parsen er bevisst tilgivende — ugyldig JSON gir tom liste.
+      const supportRaw = settings.supportRecipients || "[]";
+      let supportRecipients: { name: string; email: string; enabled: boolean }[] = [];
+      try {
+        const parsed = JSON.parse(supportRaw);
+        if (Array.isArray(parsed)) {
+          supportRecipients = parsed
+            .filter((r) => r && typeof r === "object" && typeof r.email === "string")
+            .map((r) => ({
+              name: typeof r.name === "string" ? r.name : "",
+              email: r.email,
+              enabled: r.enabled !== false,
+            }));
+        }
+      } catch {}
       res.json({
         companyName: settings.companyName || null,
         contactEmail: settings.contactEmail || null,
@@ -733,6 +755,7 @@ export function registerAdminSettingsRoutes(app: Express) {
         contactCity: settings.contactCity || null,
         orgNumber: settings.orgNumber || null,
         invoiceRecipients,
+        supportRecipients,
       });
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke hente org-innstillinger", { error: String(error) });
@@ -758,6 +781,32 @@ export function registerAdminSettingsRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke lagre faktura-mottakere", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke lagre faktura-mottakere" });
+    }
+  });
+
+  // Task #1387 — Vedlikeholder support-mottakerne (negativ-svar/SLA-brudd-
+  // varsler) fra Innstillinger-UI-et. Lagres i samme org-settings-tabell
+  // som invoiceRecipients (`site_settings.supportRecipients`) og leses av
+  // `resolveSupportRecipients()` med env (`SUPPORT_EMAIL`/`ADMIN_EMAIL`)
+  // som fallback. Endringer trer i kraft uten redeploy fordi scheduler-
+  // jobben henter lista pr. pass.
+  app.put("/api/admin/org-settings/support-recipients", requireAdmin, requireEditPermission, async (req, res) => {
+    try {
+      const recipientsSchema = z.array(z.object({
+        name: z.string().max(120).default(""),
+        email: z.string().email("Ugyldig e-postadresse"),
+        enabled: z.boolean().default(true),
+      })).max(20);
+      const parsed = recipientsSchema.safeParse(req.body?.recipients ?? req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      await storage.upsertSiteSetting("supportRecipients", JSON.stringify(parsed.data));
+      logAudit(req, "update", "site_settings", null, { keys: ["supportRecipients"] });
+      res.json({ ok: true, supportRecipients: parsed.data });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke lagre support-mottakere", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre support-mottakere" });
     }
   });
 

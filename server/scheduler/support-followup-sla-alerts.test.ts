@@ -180,6 +180,64 @@ test("resolveSupportRecipients: faller tilbake til ADMIN_EMAIL", () => {
   }
 });
 
+// Task #1387 — DB-vedlikeholdt mottakerliste (fra Innstillinger-UI-et) skal
+// overstyre env helt. Env brukes kun som fallback når DB-lista er tom eller
+// ingen poster er aktive.
+test("resolveSupportRecipients: DB-liste overstyrer env", async () => {
+  const mod = await import("./support-followup-sla-alerts");
+  const before = { s: process.env.SUPPORT_EMAIL, a: process.env.ADMIN_EMAIL };
+  process.env.SUPPORT_EMAIL = "fra-env@example.com";
+  process.env.ADMIN_EMAIL = "admin@example.com";
+  try {
+    const out = mod.resolveSupportRecipients([
+      { name: "Kari", email: "kari@royaltan.no", enabled: true },
+      { name: "Per",  email: "per@royaltan.no",  enabled: false },
+      { name: "Ola",  email: "Kari@RoyalTan.no", enabled: true },
+    ]);
+    assert.deepEqual(out, ["kari@royaltan.no"]);
+  } finally {
+    if (before.s !== undefined) process.env.SUPPORT_EMAIL = before.s; else delete process.env.SUPPORT_EMAIL;
+    if (before.a !== undefined) process.env.ADMIN_EMAIL = before.a; else delete process.env.ADMIN_EMAIL;
+  }
+});
+
+test("resolveSupportRecipients: tom DB-liste faller tilbake til env", async () => {
+  const mod = await import("./support-followup-sla-alerts");
+  const before = { s: process.env.SUPPORT_EMAIL, a: process.env.ADMIN_EMAIL };
+  process.env.SUPPORT_EMAIL = "fallback@example.com";
+  delete process.env.ADMIN_EMAIL;
+  try {
+    assert.deepEqual(mod.resolveSupportRecipients([]), ["fallback@example.com"]);
+    assert.deepEqual(
+      mod.resolveSupportRecipients([{ name: "X", email: "x@x.no", enabled: false }]),
+      ["fallback@example.com"],
+    );
+  } finally {
+    if (before.s !== undefined) process.env.SUPPORT_EMAIL = before.s; else delete process.env.SUPPORT_EMAIL;
+    if (before.a !== undefined) process.env.ADMIN_EMAIL = before.a;
+  }
+});
+
+test("parseSupportRecipientsRaw: tilgivende parser hopper over ugyldig input", async () => {
+  const mod = await import("./support-followup-sla-alerts");
+  assert.deepEqual(mod.parseSupportRecipientsRaw(null), []);
+  assert.deepEqual(mod.parseSupportRecipientsRaw(""), []);
+  assert.deepEqual(mod.parseSupportRecipientsRaw("ikke-json"), []);
+  assert.deepEqual(mod.parseSupportRecipientsRaw('{"not":"array"}'), []);
+  const parsed = mod.parseSupportRecipientsRaw(JSON.stringify([
+    { name: "A", email: "a@x.no" },                   // enabled defaultes til true
+    { name: "B", email: "b@x.no", enabled: false },   // tas med, men markert av
+    { name: "C" },                                     // mangler email — droppes
+    null,                                              // ikke objekt — droppes
+    { email: "  d@x.no  ", enabled: true },           // trimmes; navn defaultes til ""
+  ]));
+  assert.deepEqual(parsed, [
+    { name: "A", email: "a@x.no", enabled: true },
+    { name: "B", email: "b@x.no", enabled: false },
+    { name: "",  email: "d@x.no", enabled: true },
+  ]);
+});
+
 test("notifications.ts har egen NotificationType for support_sla_breach", () => {
   const src = readFileSync(
     path.join(ROOT, "server/notifications.ts"),
