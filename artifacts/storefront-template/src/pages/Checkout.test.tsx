@@ -458,6 +458,48 @@ describe("<Checkout /> — subscriptions feature_disabled-banner", () => {
       screen.queryByTestId("banner-checkout-disabled"),
     ).not.toBeInTheDocument();
   });
+
+  // Task #972 — knappen skal deaktiveres når subscriptionsBlocked er
+  // sann, og en sekundær CTA skal forklare kunden at hen må fjerne
+  // abonnement-linjen for å komme videre. Engangs-ordre er upåvirket.
+  it("deaktiverer button-checkout-start når subscriptions er av og kurven har en abo-linje", async () => {
+    seedSubscriptionCart();
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "22222222-2222-4222-8222-222222222222",
+      frontSlug: "demo",
+      features: { subscriptions: false },
+      disabledMessages: {},
+    });
+
+    renderAt("/kasse");
+
+    // Vent til banneret rendrer (caps er lastet) før vi sjekker knappen.
+    await screen.findByTestId("banner-subscriptions-disabled");
+    const btn = screen.getByTestId("button-checkout-start") as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(
+      screen.getByTestId("text-subscriptions-blocked-cta"),
+    ).toBeInTheDocument();
+  });
+
+  it("lar button-checkout-start være enabled for engangs-ordre selv om subscriptions er av", async () => {
+    // Ingen seedSubscriptionCart() — kurven er tom (engangs-flyt).
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "22222222-2222-4222-8222-222222222222",
+      frontSlug: "demo",
+      features: { subscriptions: false },
+      disabledMessages: {},
+    });
+
+    renderAt("/kasse");
+
+    await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalled());
+    const btn = screen.getByTestId("button-checkout-start") as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    expect(
+      screen.queryByTestId("text-subscriptions-blocked-cta"),
+    ).not.toBeInTheDocument();
+  });
 });
 
 // Task #920 — visningsvaluta-velgeren i kassen.
