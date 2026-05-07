@@ -1518,6 +1518,10 @@ export const adminUserPrefs = pgTable("admin_user_prefs", {
   // Form: { order: string[], hidden: string[] } — kjente section-keys defineres
   // i klienten (NETTBUTIKK_SECTION_KEYS).
   nettbutikkLayout: jsonb("nettbutikk_layout"),
+  // Task #1653 — per-bruker hjemskjerm-preferanser som skal følge brukeren
+  // på tvers av nettlesere/enheter (f.eks. «bekreft før fjerning via
+  // søppelkasse-dra»). Form: { confirmTrashRemoval?: boolean }.
+  homePrefs: jsonb("home_prefs"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
