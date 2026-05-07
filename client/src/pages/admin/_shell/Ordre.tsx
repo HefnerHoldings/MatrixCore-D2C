@@ -408,6 +408,22 @@ export default function Ordre() {
     return map;
   }, [currencyBreakdownQ.data]);
 
+  // Task #1442 — sum omsetning per visningsvaluta (uten konvertering). Vises
+  // i et lite panel under chipsene slik at admin ser både volum og verdi
+  // per valuta uten å måtte klikke seg inn på en valuta.
+  const currencyRevenue = useMemo(() => {
+    const rows: { currency: string; count: number; revenue: number }[] = [];
+    for (const r of currencyBreakdownQ.data?.rows ?? []) {
+      if (!r.currency) continue;
+      rows.push({
+        currency: r.currency.toUpperCase(),
+        count: Number(r.count ?? 0),
+        revenue: Number(r.revenue ?? 0),
+      });
+    }
+    return rows.sort((a, b) => b.revenue - a.revenue);
+  }, [currencyBreakdownQ.data]);
+
   const data = ordersQ.data;
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
@@ -653,6 +669,32 @@ export default function Ordre() {
               <button onClick={resetFilters} className="ml-auto text-[11px] text-slate-500 hover:text-slate-700 underline" data-testid="btn-reset-filters">Nullstill</button>
             )}
           </div>
+
+          {/* Task #1442 — Omsetning per visningsvaluta (uten konvertering).
+              Speiler øvrige aktive filtre via samme breakdown-spørring som
+              chipsene over, så admin ser både volum og verdi per valuta. */}
+          {currencyRevenue.length > 0 && (
+            <div
+              className="mb-3 px-3 py-2 rounded-md border border-slate-100 bg-slate-50/60 flex flex-wrap items-center gap-x-4 gap-y-1"
+              data-testid="panel-currency-revenue"
+            >
+              <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Omsetning per valuta:</div>
+              {currencyRevenue.map((r) => (
+                <div
+                  key={r.currency}
+                  className="text-[11px] text-slate-600 inline-flex items-baseline gap-1"
+                  data-testid={`currency-revenue-${r.currency}`}
+                  title={`${r.count} ordre${r.count === 1 ? "" : "r"} i ${r.currency} (uten valutakonvertering)`}
+                >
+                  <span className="font-medium text-slate-700">{r.currency}</span>
+                  <span className="tabular-nums" data-testid={`text-currency-revenue-${r.currency}`}>
+                    {formatNok(r.revenue)}
+                  </span>
+                  <span className="text-slate-400">· {r.count}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {showAdvanced && (
             <div className="grid grid-cols-6 gap-2 mb-3 p-3 bg-slate-50 rounded-md border border-slate-100">

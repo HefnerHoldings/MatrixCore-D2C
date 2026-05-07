@@ -576,6 +576,9 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
 export interface OrderCurrencyBreakdownRow {
   currency: string | null;
   count: number;
+  // Task #1442 — sum av `orders.order_value` for valutaen, uten konvertering.
+  // 0 når alle rader har NULL i order_value.
+  revenue: number;
 }
 
 export async function getOrderCurrencyBreakdown(
@@ -592,16 +595,20 @@ export async function getOrderCurrencyBreakdown(
     : sql``;
 
   const result = await db.execute(sql`
-    SELECT UPPER(o.display_currency) AS currency, COUNT(*)::int AS count
+    SELECT
+      UPPER(o.display_currency) AS currency,
+      COUNT(*)::int AS count,
+      COALESCE(SUM(o.order_value), 0)::bigint AS revenue
     FROM ${orders} o
     ${join}
     ${whereClause}
     GROUP BY UPPER(o.display_currency)
   `);
 
-  return (result.rows as Array<{ currency: string | null; count: number | string | null }>).map((r) => ({
+  return (result.rows as Array<{ currency: string | null; count: number | string | null; revenue: number | string | null }>).map((r) => ({
     currency: r.currency ?? null,
     count: Number(r.count ?? 0),
+    revenue: Number(r.revenue ?? 0),
   }));
 }
 

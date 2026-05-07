@@ -5569,7 +5569,10 @@ export function useOrdersList(params: UseOrdersListParams) {
 // og selve `displayCurrency`-filteret slik at chips alltid viser totalen
 // for hver valuta innen øvrige aktive filtre.
 export interface OrdersCurrencyBreakdownResult {
-  rows: { currency: string | null; count: number }[];
+  // Task #1442 — `revenue` er sum av `orders.order_value` per visningsvaluta,
+  // uten konvertering. Brukes til lite omsetnings-panel under chipsene i
+  // admin-ordrelisten.
+  rows: { currency: string | null; count: number; revenue: number }[];
 }
 
 export function useOrdersCurrencyBreakdown(params: UseOrdersListParams) {
