@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { makeResend } from "../lib/outbound-guard";
 import crypto from "crypto";
 import { and, eq, isNull, lte, gte } from "drizzle-orm";
 import { db } from "../db";
@@ -271,7 +272,7 @@ async function sendOfferEmail(args: {
     reminder: args.reminder,
   });
   try {
-    const client = new Resend(creds.apiKey);
+    const client = makeResend(creds.apiKey);
     await client.emails.send({
       from: creds.fromEmail,
       to: args.recipient,

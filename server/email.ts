@@ -116,6 +116,23 @@ interface LogAndSendOptions {
 
 async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<string | null> {
   try {
+    if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
+      console.warn(`[OUTBOUND BLOCKED] E-post ikke sendt (dev-modus) → ${options.to} | ${options.subject}`);
+      await logCommunication({
+        channel: "email",
+        type: options.type,
+        recipientAddress: options.to,
+        recipientName: options.recipientName || null,
+        senderAddress: options.from,
+        subject: options.subject,
+        htmlContent: options.html,
+        status: "blocked_dev",
+        relatedEntityType: options.relatedEntityType || null,
+        relatedEntityId: options.relatedEntityId || null,
+        metadata: options.metadata || null,
+      });
+      return null;
+    }
     // Task #448 — fang Resend-id-en så daglig backup-pull kan reconcilie events.
     // Task #846 — returnér providerMessageId slik at survey_invitations kan
     // lagre den og webhook-en kan synke åpninger/leveranse direkte.
@@ -203,7 +220,8 @@ async function getCredentials() {
 // direkte. `sendGenericEmail` støtter ikke `attachments`.
 export async function getResendClient() {
   const { apiKey, fromEmail } = await getCredentials();
-  return { client: new Resend(apiKey), fromEmail };
+  const { makeResend } = await import("./lib/outbound-guard");
+  return { client: makeResend(apiKey), fromEmail };
 }
 
 async function loadTemplateState(type: string): Promise<{ exists: boolean; isActive: boolean; subject?: string; htmlContent?: string }> {

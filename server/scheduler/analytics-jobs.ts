@@ -322,7 +322,7 @@ export async function processResendBackupPull(): Promise<void> {
         console.log("[Scheduler] Resend backup pull: ingen API-nøkkel, hopper over");
         return;
       }
-      client = new Resend(apiKey);
+      client = (await import("../lib/outbound-guard")).makeResend(apiKey);
       void emailMod;
     } catch (err) {
       console.error("[Scheduler] Resend backup pull: kunne ikke hente client:", err);

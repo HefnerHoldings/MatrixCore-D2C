@@ -300,7 +300,8 @@ router.post("/api/admin/email-templates/:type/test", async (req: Request, res: R
       return res.status(500).json({ error: "Resend not connected" });
     }
 
-    const client = new Resend(connData.settings.api_key);
+    const { makeResend } = await import("../lib/outbound-guard");
+    const client = makeResend(connData.settings.api_key);
     const fromEmail = connData.settings.from_email || 'Royal Tan <noreply@betakaroten.plus>';
 
     await client.emails.send({

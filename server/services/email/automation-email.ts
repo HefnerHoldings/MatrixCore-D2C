@@ -7,6 +7,7 @@
 // { ok, error? }. Ingen DB-skriving, ingen attachments — det
 // håndteres i kall-stedet.
 import { Resend } from "resend";
+import { makeResend } from "../../lib/outbound-guard";
 
 let cached: { client: Resend; fromEmail: string } | null = null;
 
@@ -27,7 +28,7 @@ async function loadResend(): Promise<{ client: Resend; fromEmail: string } | nul
     const settings = data?.settings ?? {};
     if (!settings.api_key) return null;
     cached = {
-      client: new Resend(settings.api_key),
+      client: makeResend(settings.api_key),
       fromEmail: settings.from_email || "Royal Tan <noreply@betakaroten.plus>",
     };
     return cached;

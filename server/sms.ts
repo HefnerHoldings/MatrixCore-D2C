@@ -28,6 +28,26 @@ async function sendTwilioMessageWithLog(args: {
   // Task #486 — front-id for tenant-billing-måling. Best-effort.
   frontId?: string | null;
 }): Promise<{ sid: string; status: string }> {
+  if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
+    console.warn(`[OUTBOUND BLOCKED] SMS ikke sendt (dev-modus) → ${args.to}`);
+    const { storage } = await import("./storage");
+    try {
+      await storage.upsertSmsLogOnSend({
+        providerSid: "blocked_dev",
+        fromNumber: args.from,
+        toNumber: args.to,
+        type: args.type,
+        body: args.body,
+        initialStatus: "blocked_dev",
+        segmentCount: null,
+        relatedEntityType: args.relatedEntityType ?? null,
+        relatedEntityId: args.relatedEntityId ?? null,
+      });
+    } catch (err) {
+      console.error("[SMS] sms_log insert failed:", err);
+    }
+    return { sid: "blocked_dev", status: "blocked_dev" };
+  }
   const { storage } = await import("./storage");
   const callbackUrl = getTwilioStatusCallbackUrl();
   const msg = await args.client.messages.create({
@@ -115,6 +135,10 @@ export async function sendSmsRaw(params: {
   const fromNumber = params.from ?? (await getFromNumber());
   if (!fromNumber) throw new Error("Twilio from-number ikke konfigurert");
   const toFormatted = formatNorwegianPhone(params.to);
+  if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
+    console.warn(`[OUTBOUND BLOCKED] SMS (raw) ikke sendt (dev-modus) → ${toFormatted}`);
+    return { providerSid: null };
+  }
   const callbackUrl = getTwilioStatusCallbackUrl();
   const sent = await client.messages.create({
     body: params.body,
@@ -190,6 +214,20 @@ export async function sendGenericSms(params: {
     const fromNumber = await getFromNumber();
     if (!fromNumber) return { ok: false, error: "Twilio from-number ikke konfigurert" };
     const toFormatted = formatNorwegianPhone(params.to);
+    if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
+      console.warn(`[OUTBOUND BLOCKED] SMS (generic) ikke sendt (dev-modus) → ${toFormatted}`);
+      await logSms({
+        type: params.type ?? "marketing_generic",
+        recipientAddress: toFormatted,
+        recipientName: params.recipientName,
+        senderAddress: fromNumber,
+        textContent: params.body,
+        status: "blocked_dev",
+        relatedEntityType: params.relatedEntityType,
+        relatedEntityId: params.relatedEntityId,
+      });
+      return { ok: true };
+    }
     const sent = await client.messages.create({ body: params.body, from: fromNumber, to: toFormatted });
     await logSms({
       type: params.type ?? "marketing_generic",
@@ -259,7 +297,7 @@ export async function sendLoginCodeSMS(phone: string, code: string): Promise<boo
       type: "customer_portal_login_code",
       relatedEntityType: "customer_portal",
     });
-    await logSms({ type: "customer_portal_login_code", recipientAddress: toNumber, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "customer_portal", metadata: { providerSid: sent.sid } });
+    await logSms({ type: "customer_portal_login_code", recipientAddress: toNumber, senderAddress: fromNumber, textContent: body, status: sent.status, relatedEntityType: "customer_portal", metadata: { providerSid: sent.sid } });
     console.log(`[SMS] Login code sent to ${toNumber}`);
     return true;
   } catch (error) {
@@ -310,7 +348,7 @@ export async function sendOrderConfirmationSMS(
       relatedEntityType: "order",
       relatedEntityId: orderNumber,
     });
-    await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "order", relatedEntityId: orderNumber, metadata: { providerSid: sent.sid } });
+    await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: sent.status, relatedEntityType: "order", relatedEntityId: orderNumber, metadata: { providerSid: sent.sid } });
     return true;
   } catch (error) {
     await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: "unknown", textContent: body, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "order", relatedEntityId: orderNumber });
@@ -329,7 +367,7 @@ export async function sendCustomerPortalActionSMS(phone: string, message: string
       type,
       relatedEntityType: "customer_portal",
     });
-    await logSms({ type, recipientAddress: toNumber, senderAddress: fromNumber, textContent: message, status: "sent", relatedEntityType: "customer_portal", metadata: { providerSid: sent.sid } });
+    await logSms({ type, recipientAddress: toNumber, senderAddress: fromNumber, textContent: message, status: sent.status, relatedEntityType: "customer_portal", metadata: { providerSid: sent.sid } });
     return true;
   } catch (error) {
     await logSms({ type, recipientAddress: toNumber, senderAddress: "unknown", textContent: message, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "customer_portal" });
@@ -350,7 +388,7 @@ export async function sendAbandonedCartSMS(phone: string, firstName: string, rec
       type: "abandoned_cart_sms",
       relatedEntityType: "abandoned_cart",
     });
-    await logSms({ type: "abandoned_cart_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "abandoned_cart", metadata: { providerSid: sent.sid } });
+    await logSms({ type: "abandoned_cart_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: sent.status, relatedEntityType: "abandoned_cart", metadata: { providerSid: sent.sid } });
     console.log(`[SMS] Abandoned cart SMS sent to ${toNumber}`);
     return true;
   } catch (error) {
@@ -385,7 +423,7 @@ export async function sendDriftskoAlertSms(
       recipientAddress: toNumber,
       senderAddress: fromNumber,
       textContent: body,
-      status: "sent",
+      status: sent.status,
       relatedEntityType: "driftsko_alert",
       metadata: { providerSid: sent.sid },
     });

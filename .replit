@@ -96,6 +96,9 @@ INDEXNOW_API_KEY = "67e41b36bff1c1e91956120cb55bcc5f"
 BASE_URL = "https://betakaroten.plus"
 GSC_SITE_URL = "https://betakaroten.plus"
 
+[userenv.development]
+BLOCK_OUTBOUND_COMMS = "true"
+
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 120000

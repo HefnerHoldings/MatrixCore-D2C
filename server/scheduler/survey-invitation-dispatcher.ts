@@ -38,8 +38,8 @@ async function sendOne(args: {
       if (!apiKey) {
         lastErr = "resend_unconfigured";
       } else {
-        const { Resend } = await import("resend");
-        const resend = new Resend(apiKey);
+        const { makeResend } = await import("../lib/outbound-guard");
+        const resend = makeResend(apiKey);
         const from = process.env.RESEND_FROM || "no-reply@matrixcore.no";
         const subject = `Vi vil gjerne høre din mening: ${surveyTitle}`;
         const html = `<p>Hei,</p><p>Vi setter pris på om du tar deg tid til å svare på denne korte undersøkelsen:</p><p><a href="${link}">${link}</a></p><p>Lenken er personlig og kan kun brukes én gang.</p>`;
@@ -59,13 +59,16 @@ async function sendOne(args: {
       if (!sid || !tok || !from) {
         lastErr = lastErr ?? "twilio_unconfigured";
       } else {
-        const twilioMod = await import("twilio");
-        const client = twilioMod.default(sid, tok);
-        await client.messages.create({
-          from,
-          to: phone,
-          body: `${surveyTitle}: ${link}`,
-        });
+        const { blockTwilioSend } = await import("../lib/outbound-guard");
+        if (!blockTwilioSend(phone)) {
+          const twilioMod = await import("twilio");
+          const client = twilioMod.default(sid, tok);
+          await client.messages.create({
+            from,
+            to: phone,
+            body: `${surveyTitle}: ${link}`,
+          });
+        }
         return { ok: true };
       }
     } catch (e) {

@@ -55,7 +55,7 @@ export interface SendOrderSmsArgs {
 export interface SmsDispatchResult {
   outboxId: string | null;
   providerSid: string | null;
-  status: "sent" | "failed" | "skipped" | "duplicate";
+  status: "sent" | "failed" | "skipped" | "duplicate" | "blocked_dev";
   reason?: string;
 }
 
@@ -228,6 +228,10 @@ export async function sendDirectSms(args: {
     const creds = await getTwilioCredentials();
     if (!creds.phoneNumber) throw new Error("Twilio from-number ikke konfigurert");
     const client = twilio(creds.apiKey, creds.apiKeySecret, { accountSid: creds.accountSid });
+    const { blockTwilioSend } = await import("../../lib/outbound-guard");
+    if (blockTwilioSend(recipient)) {
+      return { outboxId: null, providerSid: null, status: "blocked_dev" };
+    }
     const sent = await client.messages.create({
       body: args.body,
       from: creds.phoneNumber,
@@ -386,6 +390,32 @@ export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchR
       };
     }
     throw err;
+  }
+
+  // Check dev-mode outbound block before hitting Twilio.
+  const { blockTwilioSend } = await import("../../lib/outbound-guard");
+  if (blockTwilioSend(recipient)) {
+    await db
+      .update(smsOutbox)
+      .set({ status: "blocked_dev", updatedAt: new Date() })
+      .where(eq(smsOutbox.id, outboxRow.id));
+    try {
+      const { storage } = await import("../../storage");
+      await storage.createCommunicationLog({
+        channel: "sms",
+        type: args.kind,
+        recipientAddress: recipient,
+        recipientName: customer?.firstName ?? order.firstName ?? null,
+        senderAddress: "blocked",
+        subject: null,
+        textContent: body,
+        status: "blocked_dev",
+        relatedEntityType: "order",
+        relatedEntityId: args.orderId,
+        metadata: { providerSid: null, kind: args.kind, frontId },
+      });
+    } catch (_e) {}
+    return { outboxId: outboxRow.id, providerSid: null, status: "blocked_dev" };
   }
 
   // Send via Twilio.

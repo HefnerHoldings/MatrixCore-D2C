@@ -9,7 +9,7 @@
 //
 // Se docs/architecture/03b-email-and-withdrawal.md.
 
-import { Resend } from "resend";
+import { makeResend } from "../../lib/outbound-guard";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
@@ -97,7 +97,7 @@ export interface SendCustomerEmailArgs {
 export interface EmailDispatchResult {
   outboxId: string | null;
   messageId: string | null;
-  status: "sent" | "failed" | "skipped" | "duplicate";
+  status: "sent" | "failed" | "skipped" | "duplicate" | "blocked_dev";
   reason?: string;
   attachmentDocumentIds: string[];
 }
@@ -511,7 +511,7 @@ export async function sendOrderEmail(args: SendOrderEmailArgs): Promise<EmailDis
   // Send via Resend.
   let messageId: string | null = null;
   try {
-    const client = new Resend(creds.apiKey);
+    const client = makeResend(creds.apiKey);
     const result = await client.emails.send({
       from: fromAddress,
       to: recipient,
@@ -524,6 +524,27 @@ export async function sendOrderEmail(args: SendOrderEmailArgs): Promise<EmailDis
     await markOutboxFailed(outboxRow.id, String(err));
     logger.error(TAG, "Resend send failed", { orderId: args.orderId, kind: args.kind, error: String(err) });
     return { outboxId: outboxRow.id, messageId: null, status: "failed", reason: String(err), attachmentDocumentIds: [] };
+  }
+
+  if (messageId === "blocked_dev") {
+    await db.update(emailOutbox).set({ status: "blocked_dev", messageId: null, updatedAt: new Date() }).where(eq(emailOutbox.id, outboxRow.id));
+    try {
+      const { storage } = await import("../../storage");
+      await storage.createCommunicationLog({
+        channel: "email",
+        type: args.kind,
+        recipientAddress: recipient,
+        recipientName: customer?.firstName ?? null,
+        senderAddress: fromAddress,
+        subject,
+        htmlContent: html,
+        status: "blocked_dev",
+        relatedEntityType: "order",
+        relatedEntityId: args.orderId,
+        metadata: { messageId: null, kind: args.kind, frontId },
+      });
+    } catch (_e) {}
+    return { outboxId: outboxRow.id, messageId: null, status: "blocked_dev", attachmentDocumentIds: [] };
   }
 
   // Lagre dokument-rader nå som vi har messageId å linke mot.
@@ -659,7 +680,7 @@ export async function sendCustomerEmail(args: SendCustomerEmailArgs): Promise<Em
 
   let messageId: string | null = null;
   try {
-    const client = new Resend(creds.apiKey);
+    const client = makeResend(creds.apiKey);
     const result = await client.emails.send({
       from: fromAddress,
       to: recipient,
@@ -671,6 +692,27 @@ export async function sendCustomerEmail(args: SendCustomerEmailArgs): Promise<Em
   } catch (err: unknown) {
     await markOutboxFailed(created.id, String(err));
     return { outboxId: created.id, messageId: null, status: "failed", reason: String(err), attachmentDocumentIds: [] };
+  }
+
+  if (messageId === "blocked_dev") {
+    await db.update(emailOutbox).set({ status: "blocked_dev", messageId: null, updatedAt: new Date() }).where(eq(emailOutbox.id, created.id));
+    try {
+      const { storage } = await import("../../storage");
+      await storage.createCommunicationLog({
+        channel: "email",
+        type: args.kind,
+        recipientAddress: recipient,
+        recipientName: customer?.firstName ?? null,
+        senderAddress: fromAddress,
+        subject,
+        htmlContent: html,
+        status: "blocked_dev",
+        relatedEntityType: "customer",
+        relatedEntityId: args.customerId,
+        metadata: { messageId: null, kind: args.kind, frontId: args.frontId ?? null },
+      });
+    } catch (_e) {}
+    return { outboxId: created.id, messageId: null, status: "blocked_dev", attachmentDocumentIds: [] };
   }
 
   // Persister vedleggs-metadata i customer_documents — samme audit-spor
