@@ -91,20 +91,28 @@ const RUN_ID = `t1147_${Date.now().toString(36)}_${Math.random().toString(36).sl
 let counter = 0;
 const nextMarker = () => `${RUN_ID}_${(++counter).toString(36)}`;
 
-before(async () => { await cleanupAll(); });
+before(async () => { await cleanupAll({ widePrefixSweep: true }); });
 after(async () => {
-  await cleanupAll();
+  await cleanupAll({ widePrefixSweep: true });
   await pool.end().catch(() => {});
 });
-afterEach(async () => { /* hver test rydder via cleanupAll-helperen ved behov */ });
+// Hver test MÅ rydde opp etter seg — uten dette lekker invoice_reminders-
+// rader til parallelle test-filer (f.eks. invoice-reminders.test.ts) som
+// kjører `processInvoiceRemindersFlush` og fanger opp våre seedede rader.
+afterEach(async () => { await cleanupAll(); });
 
-async function cleanupAll(): Promise<void> {
-  await db.execute(sql`DELETE FROM communication_logs WHERE metadata::text LIKE ${`%${RUN_ID}%`} OR recipient_address LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM admin_notifications WHERE message LIKE ${`%${RUN_ID}%`} OR title LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM invoice_reminders WHERE snapshot::text LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM invoices WHERE notes LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM subscriptions WHERE woo_subscription_id LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM customers WHERE fraud_flags LIKE ${`%${RUN_ID}%`} OR email LIKE ${`%${RUN_ID}%`}`);
+async function cleanupAll(opts: { widePrefixSweep?: boolean } = {}): Promise<void> {
+  // Default: bare denne kjøringens rader (RUN_ID-filter).
+  // widePrefixSweep: rydd også leftovers fra tidligere krasjede kjøringer
+  // av denne testfilen (alle rader med t1147_-prefiks). Brukes i suite-
+  // start/stop slik at en tidligere krasj ikke forurenser neste run.
+  const pat = opts.widePrefixSweep ? `%t1147_%` : `%${RUN_ID}%`;
+  await db.execute(sql`DELETE FROM communication_logs WHERE metadata::text LIKE ${pat} OR recipient_address LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM admin_notifications WHERE message LIKE ${pat} OR title LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM invoice_reminders WHERE snapshot::text LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM invoices WHERE notes LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM subscriptions WHERE woo_subscription_id LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM customers WHERE fraud_flags LIKE ${pat} OR email LIKE ${pat}`);
 }
 
 // ---------------------------------------------------------------------------

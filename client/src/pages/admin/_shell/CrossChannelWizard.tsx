@@ -20,6 +20,7 @@ async function fetchSegments(): Promise<Segment[]> {
 }
 
 export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const { toast } = useToast();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);

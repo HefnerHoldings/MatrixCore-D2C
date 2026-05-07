@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 export { DailySpendChart } from "./MarketingTab-helpers";
 
 export function WebhookIntegrationPanel() {
+  const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<string>("status");
   const [showNewKeyForm, setShowNewKeyForm] = useState(false);
   const [newKeyLabel, setNewKeyLabel] = useState("");

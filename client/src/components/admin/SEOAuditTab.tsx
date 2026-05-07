@@ -575,6 +575,7 @@ function ChangeIndicator({ value, inverted = false }: { value: number; inverted?
 const ROWS_PER_PAGE = 20;
 
 function GSCDashboard() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [showQuickWins, setShowQuickWins] = useState(true);
   const [showPerformance, setShowPerformance] = useState(true);

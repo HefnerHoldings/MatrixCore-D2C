@@ -36,6 +36,7 @@ function statusLabel(status: string): string {
 }
 
 export default function Automatiseringer() {
+  const { t } = useTranslation();
   const dashboard = useAutopilotDashboard();
   const runs = useAutopilotRuns(50);
 

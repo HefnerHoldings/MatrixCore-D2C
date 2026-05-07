@@ -97,6 +97,7 @@ function shortRunId(id: string): string {
 }
 
 export function AiMemoryTab() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);

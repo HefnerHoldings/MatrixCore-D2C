@@ -89,6 +89,7 @@ export function MappingEditor({
   totalInbox: number;
   inbox: InboxItem[];
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [draft, setDraft] = useState<DraftRule>({ sourceEventType: "*", sourcePath: "$", targetEvent: "", transform: "identity" });
   const [payloadText, setPayloadText] = useState<string>(SAMPLE_PAYLOADS[0].value);

@@ -892,7 +892,7 @@ export async function getAttribution(days: number) {
       returningVisitors: sql<number>`COUNT(DISTINCT CASE WHEN visitor_counts.cnt > 1 THEN ${sessions.visitorId} END)`,
     })
     .from(sql`sessions
-      JOIN (SELECT visitor_id, COUNT(*) as cnt FROM sessions WHERE first_seen >= ${startDate} GROUP BY visitor_id) visitor_counts
+      JOIN (SELECT s2.visitor_id AS visitor_id, COUNT(*) as cnt FROM sessions s2 WHERE s2.first_seen >= ${startDate} GROUP BY s2.visitor_id) visitor_counts
       ON sessions.visitor_id = visitor_counts.visitor_id`)
     .where(gte(sessions.firstSeen, startDate))
     .groupBy(sql`COALESCE(NULLIF(${sessions.utmSource}, ''), 'direct')`);

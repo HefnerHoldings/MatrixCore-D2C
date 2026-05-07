@@ -25,6 +25,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
   health: ConnectorHealthSummary | null;
   healthError: boolean;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);

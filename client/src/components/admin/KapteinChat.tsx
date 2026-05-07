@@ -26,7 +26,7 @@ interface KapteinChatProps {
 
 const PLACEHOLDER_MAP: Record<string, string> = {
   dashboard: "Spør om ytelse, trender eller neste steg...",
-  kampanjer: t("kapteinChat:spoerOmKampanjeytelseRoasEller"),
+  kampanjer: "Spør om kampanjeytelse, ROAS eller annonser...",
   analyse: "Spør om trafikk, besøkere eller konverteringer...",
   ordre: "Spør om ordrer, omsetning eller abonnenter...",
   innhold: "Spør om innholdsplan, artikler eller SEO...",
@@ -35,6 +35,7 @@ const PLACEHOLDER_MAP: Record<string, string> = {
 };
 
 export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChatProps) {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);

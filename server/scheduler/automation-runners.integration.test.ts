@@ -98,30 +98,38 @@ afterEach(async () => {
 });
 
 before(async () => {
-  // Rydd defensivt før kjøring (forrige run kan ha krasjet).
-  await cleanupAll();
+  // Rydd defensivt før kjøring — bruk WIDE-sweep så leftovers fra
+  // tidligere krasjede runs (alle `t643_`-prefiks) ryddes ut. Uten
+  // dette ville `abandoned_carts` fra tidligere kjøringer fortsatt
+  // ligge i DB med smsSent=false, og runneren ville plukke dem opp og
+  // sende SMS for hver av dem (31 stub-kall i stedet for 1).
+  await cleanupAll({ wide: true });
 });
 
 after(async () => {
-  await cleanupAll();
+  await cleanupAll({ wide: true });
   await pool.end().catch(() => {});
 });
 
-async function cleanupAll(): Promise<void> {
-  // Slett alle rader vi seedet basert på RUN_ID-marker.
+async function cleanupAll(opts: { wide?: boolean } = {}): Promise<void> {
+  // Slett alle rader vi seedet. Default = bare denne kjøringens rader
+  // (RUN_ID-filter). wide=true rydder ALLE rader med `t643_`-prefiks
+  // (alle tidligere krasjede kjøringer av denne testfilen) — brukes
+  // i suite-start/stop slik at neste kjøring starter fra et rent state.
   // Rekkefølge tar hensyn til FK-referansene mellom tabellene.
-  await db.execute(sql`DELETE FROM automation_runs WHERE details::text LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM admin_notifications WHERE message LIKE ${`%${RUN_ID}%`} OR title LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM sms_outbox WHERE metadata::text LIKE ${`%${RUN_ID}%`} OR to_number LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM abandoned_carts WHERE recovery_token LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM sms_flow_steps WHERE flow_id IN (SELECT id FROM sms_flows WHERE name LIKE ${`%${RUN_ID}%`})`);
-  await db.execute(sql`DELETE FROM sms_flows WHERE name LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM content_plan_items WHERE search_phrase LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM content_plans WHERE notes LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM content_pipelines WHERE name LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM report_definitions WHERE name LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM automation_flows WHERE name LIKE ${`%${RUN_ID}%`}`);
-  await db.execute(sql`DELETE FROM orders WHERE email LIKE ${`%${RUN_ID}%`}`);
+  const pat = opts.wide ? `%t643_%` : `%${RUN_ID}%`;
+  await db.execute(sql`DELETE FROM automation_runs WHERE details::text LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM admin_notifications WHERE message LIKE ${pat} OR title LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM sms_outbox WHERE metadata::text LIKE ${pat} OR to_number LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM abandoned_carts WHERE recovery_token LIKE ${pat} OR visitor_id LIKE ${pat} OR email LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM sms_flow_steps WHERE flow_id IN (SELECT id FROM sms_flows WHERE name LIKE ${pat})`);
+  await db.execute(sql`DELETE FROM sms_flows WHERE name LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM content_plan_items WHERE search_phrase LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM content_plans WHERE notes LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM content_pipelines WHERE name LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM report_definitions WHERE name LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM automation_flows WHERE name LIKE ${pat}`);
+  await db.execute(sql`DELETE FROM orders WHERE email LIKE ${pat}`);
 }
 
 // ---------------------------------------------------------------------------

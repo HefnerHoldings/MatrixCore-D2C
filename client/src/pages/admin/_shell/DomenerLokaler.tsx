@@ -23,6 +23,7 @@ const hostFromUrl = (url: string | null | undefined): string | null => {
 };
 
 export default function DomenerLokaler() {
+  const { t } = useTranslation();
   const sites = useAdminSites();
 
   const rows: AdminSiteRow[] = sites.data ?? [];

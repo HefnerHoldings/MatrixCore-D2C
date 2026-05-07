@@ -593,6 +593,7 @@ function NodeInspector({
   onChange: (patch: Partial<WfNodeData>) => void;
   onDelete: () => void;
 }) {
+  const { t } = useTranslation();
   const data = node.data as WfNodeData & { _nodeType?: WfNodeType };
   const type = (data._nodeType ?? "action") as WfNodeType;
 

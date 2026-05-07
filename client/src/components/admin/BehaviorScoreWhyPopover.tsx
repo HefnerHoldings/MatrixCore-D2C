@@ -87,7 +87,7 @@ function buildSignals(breakdown: ScoreBreakdown): DisplaySignal[] {
   if (sigIds.length > 0) {
     signals.push({
       key: "signatures",
-      label: t("behaviorScoreWhyPopover:treffPaaSigidsLengthKjent", { sigIdslength1er: sigIds.length === 1 ? "" : "er" }),
+      label: `Treff på ${sigIds.length} kjent svindel-signatur${sigIds.length === 1 ? "" : "er"}`,
       weight: Math.round((breakdown.signatures ?? 0) * w.signatures),
       detail: sigIds.slice(0, 2).map((s) => s.slice(0, 10) + "…").join(", "),
       kind: "signature",
@@ -128,6 +128,7 @@ export function BehaviorScoreWhyPopover({
   children,
   testIdSuffix,
 }: BehaviorScoreWhyPopoverProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

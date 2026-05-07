@@ -233,6 +233,7 @@ function ComponentModal({ onClose }: { onClose: () => void }) {
 }
 
 function IncidentModal({ components, onClose }: { components: ComponentRow[]; onClose: () => void }) {
+  const { t } = useTranslation();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [severity, setSeverity] = useState("minor");

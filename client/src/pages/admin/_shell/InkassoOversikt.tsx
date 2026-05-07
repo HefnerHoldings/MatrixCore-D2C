@@ -45,6 +45,7 @@ function bucketFor(days: number): { label: string; tone: "info" | "warn" | "crit
 }
 
 export default function InkassoOversikt() {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<OverdueRow[]>([]);
   const [handoff, setHandoff] = useState<OverdueRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -241,6 +242,7 @@ export default function InkassoOversikt() {
 // i en separat tabell (`invoice_reminders`) og er lovpålagt (Inkassoloven §9
 // — varselet må sendes 14 dager før evt. handoff til Riverty).
 function FinalFailedInkassoCard() {
+  const { t } = useTranslation();
   const list = useFinalFailedInkassoReminders(100);
   const requeue = useRequeueFinalFailedInkasso();
   const [requeueingId, setRequeueingId] = useState<string | null>(null);
@@ -385,6 +387,7 @@ function FinalFailedInkassoCard() {
 // kanalen, slik at en SMS-purring som aldri ble sendt ikke forblir
 // usynlig til kunden ringer og klager.
 function FinalFailedSmsCard() {
+  const { t } = useTranslation();
   const list = useFinalFailedSmsReminders(100);
   const requeue = useRequeueFinalFailedSms();
   const [requeueingId, setRequeueingId] = useState<string | null>(null);

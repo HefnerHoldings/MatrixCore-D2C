@@ -27,7 +27,6 @@ vi.mock("./_states", () => ({
 
 import { Integrasjoner } from "./Integrasjoner";
 
-import { useTranslation } from "react-i18next";
 const ALARM_CONNECTOR_ID = "conn-alarm";
 const OTHER_CONNECTOR_ID = "conn-other";
 const MAPPING_ID = "map-1";
@@ -216,7 +215,7 @@ describe("<Integrasjoner /> — openMappingForEdit", () => {
     vi.restoreAllMocks();
   });
 
-  it(t("integrasjoner.test:klikkPaaAlarmRadBytter"), async () => {
+  it("klikkPaaAlarmRadBytter", async () => {
     renderShell();
 
     const helseTab = await screen.findByTestId("tab-mapping-helse");

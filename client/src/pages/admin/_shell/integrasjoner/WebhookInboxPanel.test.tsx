@@ -21,7 +21,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WebhookInboxPanel } from "./WebhookInboxPanel";
 import type { InboxItem, InstalledConnector } from "./types";
 
-import { useTranslation } from "react-i18next";
 // ----------------------------------------------------------------------
 // Test-fixtures
 // ----------------------------------------------------------------------
@@ -152,7 +151,7 @@ describe("<WebhookInboxPanel /> — listing, expand, retry", () => {
     vi.restoreAllMocks();
   });
 
-  it(t("webhookInboxPanel.test:rendrerRaderForHverInnboks"), async () => {
+  it("rendrerRaderForHverInnboks", async () => {
     const { fetchMock } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -183,7 +182,7 @@ describe("<WebhookInboxPanel /> — listing, expand, retry", () => {
     ).not.toBeInTheDocument();
   });
 
-  it(t("webhookInboxPanel.test:togglerRaaPayloadVisningNaar"), async () => {
+  it("togglerRaaPayloadVisningNaar", async () => {
     const { fetchMock } = makeFetchStub();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -210,7 +209,7 @@ describe("<WebhookInboxPanel /> — listing, expand, retry", () => {
     expect(pre.textContent).toContain("1499.00");
   });
 
-  it(t("webhookInboxPanel.test:pOSTErInboxIdReplay"), async () => {
+  it("pOSTErInboxIdReplay", async () => {
     const { fetchMock, calls } = makeFetchStub({ replayStatus: "processed" });
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
@@ -249,7 +248,7 @@ describe("<WebhookInboxPanel /> — listing, expand, retry", () => {
     });
   });
 
-  it(t("webhookInboxPanel.test:merkerReplayResultatetSomFeilet"), async () => {
+  it("merkerReplayResultatetSomFeilet", async () => {
     const { fetchMock } = makeFetchStub({ replayStatus: "failed" });
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 

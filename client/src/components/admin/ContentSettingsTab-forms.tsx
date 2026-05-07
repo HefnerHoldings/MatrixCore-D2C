@@ -224,6 +224,7 @@ interface CategoriesSectionProps {
 }
 
 export function CategoriesSection({ categories, categoryDistribution, updateCategoryPct, categoryTotal }: CategoriesSectionProps) {
+  const { t } = useTranslation();
   return (
     <div data-testid="section-categories">
       <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">Kategorifordeling</h3>
@@ -433,6 +434,7 @@ export function ResearchSection({
   settings, autopilotStatus, focusKeywords,
   runResearchMutation, onNavigate,
 }: ResearchSectionProps) {
+  const { t } = useTranslation();
   return (
     <div data-testid="section-research">
       <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">{"Research & Nøkkelord-strategi"}</h3>
@@ -537,6 +539,7 @@ interface AutotuningSectionProps {
 }
 
 export function AutotuningSection({ currentPhase, tuningLog }: AutotuningSectionProps) {
+  const { t } = useTranslation();
   const phaseInfo = PHASE_INFO[currentPhase] || PHASE_INFO.mofu;
 
   return (

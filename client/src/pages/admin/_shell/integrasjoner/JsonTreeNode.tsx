@@ -27,6 +27,7 @@ export function JsonTreeNode({
   onSelect: (path: string) => void;
   defaultOpen?: boolean;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const isSelected = path === selectedPath;
   const isLeaf = !isPlainObject(value) && !Array.isArray(value);

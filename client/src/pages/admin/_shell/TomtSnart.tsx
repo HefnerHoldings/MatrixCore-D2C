@@ -150,6 +150,7 @@ type WindowFilter = "all" | "0-7" | "8-14" | "15-30" | "later";
 type StatusFilter = "all" | "pending" | "sent" | "skipped" | "used" | "expired";
 
 export default function TomtSnart() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [search, setSearch] = useState("");

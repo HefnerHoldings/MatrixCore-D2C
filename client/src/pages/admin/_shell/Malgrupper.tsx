@@ -25,6 +25,7 @@ const RFM_GRUPPER: RfmDef[] = [
 ];
 
 export default function Malgrupper() {
+  const { t } = useTranslation();
   const customerStats = useCustomerStats();
   const customers = useCustomers({ limit: 500 });
   const [visBygger, setVisBygger] = useState(false);

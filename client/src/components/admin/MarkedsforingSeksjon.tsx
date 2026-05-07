@@ -40,8 +40,8 @@ type MarkedsforingSection =
   | "pa-reports";
 
 const sectionMap: Record<string, MarkedsforingSection> = {
-  oversikt: t("markedsforingSeksjon:oversikt"),
-  marketing: t("markedsforingSeksjon:oversikt"),
+  oversikt: "oversikt",
+  marketing: "oversikt",
   markedsforing: "oversikt",
   kampanjer: "kampanjer",
   kampanjebygger: "kampanjer",
@@ -156,7 +156,7 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBri
     if (campaignHubId) return "kampanje-hub";
     if (showDrift) return "drift";
     if (!s) return "oversikt";
-    return sectionMap[s] ?? t("markedsforingSeksjon:oversikt");
+    return sectionMap[s] ?? "oversikt";
   };
 
   const [activeSection, setActiveSection] = useState<MarkedsforingSection>(resolveSection(initialSection));

@@ -76,6 +76,7 @@ function DesignDrawer({ open, onClose, onSaved, editing }: { open: boolean; onCl
 }
 
 export default function Gavekort() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const statsQ = useOrderStats(30);
   const onNavSelect = useNerveNavSelect();

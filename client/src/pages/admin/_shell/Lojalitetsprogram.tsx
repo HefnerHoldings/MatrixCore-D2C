@@ -371,6 +371,7 @@ function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolea
 }
 
 export default function Lojalitetsprogram() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
   const statsQ = useCustomerStats();
@@ -646,6 +647,7 @@ export default function Lojalitetsprogram() {
 // Task #453 — Tier-stigen-editor (Bronze→Silver→Gold→VIP) per program. Brukes
 // av earn-engine til å beregne nivå + multiplikator ved poeng-tildeling.
 function TierConfigCard({ programId, accent }: { programId: string | null; accent: typeof ACCENTS[keyof typeof ACCENTS] }) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const qc = useQueryClient();
   const tiersQ = useQuery({

@@ -80,6 +80,7 @@ function fmtDuration(ms: number | null): string {
 }
 
 export default function EpostOutbox() {
+  const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [typeFilter, setTypeFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");

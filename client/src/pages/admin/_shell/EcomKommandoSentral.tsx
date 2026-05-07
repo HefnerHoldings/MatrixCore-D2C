@@ -88,7 +88,7 @@ function deltaPct(curr: number, prev: number): { text: string; tone: "up" | "dow
   if (prev === 0) return { text: curr > 0 ? "ny aktivitet vs i går" : "—", tone: curr > 0 ? "up" : "neutral" };
   const v = ((curr - prev) / prev) * 100;
   const sign = v > 0 ? "+" : "";
-  return { text: t("ecomKommandoSentral:signVtofixed1VsIGaar", { sign: sign, vtoFixed1: v.toFixed(1) }), tone: v >= 0 ? "up" : "down" };
+  return { text: `${sign}${v.toFixed(1)}% vs i går`, tone: v >= 0 ? "up" : "down" };
 }
 
 function stockTone(s: TopProductRow["stockStatus"]): "ok" | "warn" | "crit" | "neutral" {
@@ -105,6 +105,7 @@ function stockText(s: TopProductRow["stockStatus"]): string {
 }
 
 export default function EcomKommandoSentral() {
+  const { t } = useTranslation();
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
@@ -684,6 +685,7 @@ function MorningBriefSection() {
 // revert-knapp i revert-vinduet.
 // =====================================================================
 function AiActionsTodayStripe() {
+  const { t } = useTranslation();
   const { data, isLoading, revert } = useAiActionsToday();
   const actions: AiActionTodayDto[] = data?.actions ?? [];
   if (isLoading) return <StateNote testId="state-ai-actions-loading">Henter AI-handlinger…</StateNote>;
@@ -756,6 +758,7 @@ function IssuesInboxWidget({
 }: {
   onNavSelect: ((id: string, hub?: string) => void) | undefined;
 }) {
+  const { t } = useTranslation();
   const invQ = useInventoryAlerts();
   const atRiskQ = useQuery<{ rows: AtRiskRow[]; total: number }>({
     queryKey: ["/api/admin/internal-subscriptions/at-risk?limit=5"],
@@ -1129,6 +1132,7 @@ const RANGE_OPTIONS: { key: RangeKey; label: string; sub: string }[] = [
 ];
 
 function SalgPerProduktWidget() {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const [range, setRange] = useState<RangeKey>("week");
   const [sortKey, setSortKey] = useState<SortKey>("revenue");

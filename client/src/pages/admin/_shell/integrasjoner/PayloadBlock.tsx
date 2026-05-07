@@ -50,6 +50,7 @@ export function PayloadBlock({
   label?: string;
   maxHeight?: number;
 }) {
+  const { t } = useTranslation();
   const [showFull, setShowFull] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
 

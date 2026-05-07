@@ -35,6 +35,7 @@ const standardRecord: AiPolicyRecord = {
 };
 
 export function AiPolicyDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: AiPolicyRecord }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const r = record ?? standardRecord;
   return (
@@ -51,7 +52,7 @@ export function AiPolicyDetaljDrawerOverlay({ onClose, record }: { onClose: () =
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{"Bruksområde"}</div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminMisc.bruksomrade")}</div>
             <span className="text-[12px] px-2.5 py-1 rounded bg-violet-50 text-violet-700 border border-violet-100 font-medium">{r.bruksomrade}</span>
           </section>
 

@@ -43,6 +43,7 @@ const STATUS_PILL: Record<string, { tone: "ok" | "warn" | "neutral" | "crit"; la
 };
 
 export default function AdCreativeStudio() {
+  const { t } = useTranslation();
   const variants = useAdVariants();
   const creatives = useAdCreatives();
   const campaigns = useAdCampaigns();

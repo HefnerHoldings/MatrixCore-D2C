@@ -277,6 +277,7 @@ function rowToChoice(r: FeatureRow): Choice {
 }
 
 export default function FunksjonerPerFront() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const frontsQ = useQuery({
     queryKey: ["/api/admin/fronts"],
@@ -1439,6 +1440,7 @@ function RolloutDrawer({
   onClose,
   onActivateAll,
 }: RolloutDrawerProps) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const { enabled, missing, unknown } = coverage;
   const totalKnown = enabled.length + missing.length;
@@ -1692,6 +1694,7 @@ interface DisabledMessagePreviewProps {
 }
 
 function DisabledMessagePreview({ featureKey, featureLabel, message, description = "" }: DisabledMessagePreviewProps) {
+  const { t } = useTranslation();
   const trimmed = message.trim();
   const isUsingDefault = trimmed.length === 0;
   const title = isUsingDefault

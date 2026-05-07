@@ -21,6 +21,7 @@ function mergeWithDefaults(saved: Record<string, string | null>): SiteSettings {
 }
 
 export function SiteSettingsTab() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SiteSettings>(defaultSiteSettings);

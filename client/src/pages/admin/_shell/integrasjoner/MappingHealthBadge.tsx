@@ -17,6 +17,7 @@ export function MappingHealthBadge({
   // for å åpne full payload-debugger.
   onOpenDebug?: (inboxId: string) => void;
 }) {
+  const { t } = useTranslation();
   const baseStyle: CSSProperties = {
     fontSize: 11,
     fontFamily: "monospace",

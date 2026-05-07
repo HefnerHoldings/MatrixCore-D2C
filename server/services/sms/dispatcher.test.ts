@@ -31,6 +31,10 @@
 delete process.env.REPLIT_CONNECTORS_HOSTNAME;
 delete process.env.REPL_IDENTITY;
 delete process.env.WEB_REPL_RENEWAL;
+// Også nullstill BLOCK_OUTBOUND_COMMS — ellers short-circuiter dispatcher-en
+// til `blocked_dev` før Twilio-kallet rekker å feile, og tester som
+// forventer `failed`-status (twilio-feil-pathen) regresjonerer.
+delete process.env.BLOCK_OUTBOUND_COMMS;
 
 import { test as nodeTest, before as nodeBefore, after as nodeAfter, afterEach as nodeAfterEach } from "node:test";
 import { strict as assert } from "node:assert";

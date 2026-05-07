@@ -239,7 +239,7 @@ describe("admin-home routes (integrasjon)", { skip: SKIP }, () => {
     activeSession = { isAdmin: true, userId: USER_ALPHA, role: "editor", frontId: FRONT_A };
     activeFrontId = FRONT_A;
     const res = await call(app, "PUT", "/api/admin/home/layout/editor", {
-      widgets: ["ai-insights"], hidden: [],
+      widgets: ["ai-insights"], hidden: [], scope: "role",
     });
     assert.equal(res.status, 403);
   });

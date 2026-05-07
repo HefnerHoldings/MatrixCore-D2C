@@ -20,6 +20,7 @@ import { proposalStatusConfig, priorityConfig, proposalTypeLabels } from "./util
 
 import { useTranslation } from "react-i18next";
 export function AIStrategistSection() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"proposals" | "research">("proposals");
   const [expandedProposal, setExpandedProposal] = useState<string | null>(null);

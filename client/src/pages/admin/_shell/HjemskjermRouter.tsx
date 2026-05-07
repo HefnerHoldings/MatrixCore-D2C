@@ -495,6 +495,7 @@ function NyligBesoktWidget() {
 // /api/admin/surveys-widget-summary (NPS-snitt 30d + ventende godkjenninger
 // + dagens svar) og rendrer mini-trend som SVG-linje.
 function TilfredshetWidget() {
+  const { t } = useTranslation();
   const q = useQuery({
     queryKey: ["/api/admin/surveys-widget-summary"],
     queryFn: () => fetchJson<{
@@ -707,6 +708,7 @@ function DragOverlayPreview({
 const TRASH_DROPPABLE_ID = "__trash__" as const;
 
 function TrashDropZone({ visible, label }: { visible: boolean; label: string }) {
+  const { t } = useTranslation();
   const { setNodeRef, isOver } = useDroppable({ id: TRASH_DROPPABLE_ID });
   if (!visible) return null;
   return (
@@ -744,6 +746,7 @@ function widgetSpan(meta: AdminHomeWidgetMeta | undefined): string {
 }
 
 export default function HjemskjermRouter() {
+  const { t } = useTranslation();
   const { user } = useAdminMe();
   const role = (user?.role ?? "viewer") as AdminRole;
   const layoutQ = useHomeLayout(role);

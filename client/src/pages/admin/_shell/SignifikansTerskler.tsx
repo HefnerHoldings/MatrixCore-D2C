@@ -92,6 +92,7 @@ export default function SignifikansTerskler() {
 }
 
 function ThresholdsCard() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
   const adminMe = useAdminMe();
@@ -408,6 +409,7 @@ function ThresholdEditor({
   testIdPrefix: string;
   inline?: boolean;
 }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState<string>(String(value));
   useEffect(() => {
     setDraft(String(value));
@@ -548,6 +550,7 @@ function SuggestThresholdButton({
   onApply: (minViews: number) => void;
   testIdPrefix: string;
 }) {
+  const { t } = useTranslation();
   const suggested = suggestThreshold(stats);
   if (suggested === null || suggested === currentGlobal) {
     return <span className="text-[11px] text-slate-400">—</span>;
@@ -577,6 +580,7 @@ function AddOverrideForm({
   isSaving: boolean;
   onAdd: (frontId: string, minViews: number) => void;
 }) {
+  const { t } = useTranslation();
   const [frontId, setFrontId] = useState<string>(fronts[0]?.id ?? "");
   const [draft, setDraft] = useState<string>(String(globalDefault));
 

@@ -68,6 +68,7 @@ function StateNote({ children, testId }: { children: React.ReactNode; testId: st
 }
 
 export default function Produkter() {
+  const { t } = useTranslation();
   const productsQ = useProducts({ limit: 100 });
   const statsQ = useProductStats();
 

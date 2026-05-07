@@ -139,6 +139,7 @@ async function uploadFileToObjectStorage(file: File): Promise<{ path: string; ha
 }
 
 export default function Tvister() {
+  const { t } = useTranslation();
   const [providerFilter, setProviderFilter] = useState<"" | Provider>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [openOnly, setOpenOnly] = useState<boolean>(true);

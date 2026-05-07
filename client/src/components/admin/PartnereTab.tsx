@@ -31,6 +31,7 @@ interface PartnerForm {
 }
 
 export function PartnereTab() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);

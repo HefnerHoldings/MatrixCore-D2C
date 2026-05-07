@@ -42,6 +42,7 @@ import { OrderExpandedDetail } from "./FraudTab-detail";
 
 import { useTranslation } from "react-i18next";
 export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
   const [expandedOrder, setExpandedOrder] = useState<string | null>(initialExpandOrder || null);

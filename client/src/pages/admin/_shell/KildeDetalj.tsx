@@ -72,6 +72,7 @@ function HealthCheckDrawer({ open, onClose, onSaved, sourceId }: { open: boolean
 }
 
 export default function KildeDetalj() {
+  const { t } = useTranslation();
   const search = useSearch();
   const sourceId = useMemo(() => {
     const params = new URLSearchParams(search);

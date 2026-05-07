@@ -112,6 +112,7 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
 }
 
 export default function InnholdsAutomatikk() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");

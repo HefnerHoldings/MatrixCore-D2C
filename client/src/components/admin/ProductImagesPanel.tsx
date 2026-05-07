@@ -139,6 +139,7 @@ function SortableTile({
   autoSuggest?: { status: "loading" | "ready"; alt?: string };
   onAutoSuggestConsumed?: () => void;
 }) {
+  const { t } = useTranslation();
   const { toast } = useToast();
   // Task #960 — AI-forslag for alt-tekst. Vi bruker en lokal mutation
   // her slik at hver tile har sin egen "Foreslå"-knapp uten å lekke
@@ -487,6 +488,7 @@ function SortableTile({
 }
 
 export function ProductImagesPanel({ productId }: { productId: string }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const queryKey = useMemo(() => [`/api/admin/products/${productId}/images`], [productId]);

@@ -41,6 +41,7 @@ function FadedAdminBg() {
 }
 
 export default function BulkVelgVerktoyrad() {
+  const { t } = useTranslation();
   return (
     <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <FadedAdminBg />
@@ -59,7 +60,7 @@ export default function BulkVelgVerktoyrad() {
                 <th className="text-left pl-4 py-2 w-8"></th>
                 <th className="text-left">#</th>
                 <th className="text-left">Kunde</th>
-                <th className="text-right">{"Beløp"}</th>
+                <th className="text-right">{t("adminMisc.belop")}</th>
                 <th className="text-left pl-4">Status</th>
               </tr>
             </thead>

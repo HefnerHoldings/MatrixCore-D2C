@@ -253,6 +253,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
   pendingDrop: PendingFieldDrop | null;
   onConsumePendingDrop: () => void;
 }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(editing?.name ?? "");
   const [dataSource, setDataSource] = useState(editing?.dataSource ?? seed?.dataSource ?? "orders");
   const [visualization, setVisualization] = useState(editing?.visualization ?? "line");
@@ -1054,6 +1055,7 @@ function formatCellValue(v: unknown): string {
 }
 
 function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-2" data-testid="container-preview-result">
       <div className="text-[11px] text-slate-500 flex items-center justify-between">
@@ -1145,6 +1147,7 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
 }
 
 export default function RapportBygger() {
+  const { t } = useTranslation();
   const hub = useHubFromQuery() ?? "matrixcore";
   const accent = ACCENTS[HUB_ACCENT[hub]];
   const qc = useQueryClient();

@@ -106,6 +106,7 @@ function CacheCard({
   testIdPrefix: string;
   clearHint: string;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
 

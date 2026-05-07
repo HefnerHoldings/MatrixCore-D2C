@@ -166,6 +166,7 @@ export default function GodkjenningsKo(): JSX.Element {
   // (admin_notifications fra SLA-overvåkeren peker direkte til
   // `?tab=support&id=<queueId>`). Vi leser URL-en kun ved init for å
   // beholde brukerens manuelle fane- og rad-bytter etterpå.
+  const { t } = useTranslation();
   const [location] = useLocation();
   const initialQuery = useMemo(() => {
     const sp = new URLSearchParams(location.split("?")[1] ?? "");

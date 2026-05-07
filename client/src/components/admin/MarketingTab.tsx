@@ -27,6 +27,7 @@ import { SmartReportingPanel, PlatformFreshnessBar } from "./SmartReportingPanel
 
 import { useTranslation } from "react-i18next";
 export function MarketingTab() {
+  const { t } = useTranslation();
   const [days, setDays] = useState(30);
   const [dateRange, setDateRange] = useState<{ from?: Date; to?: Date }>({});
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -85,7 +86,7 @@ export function MarketingTab() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-0">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6" data-testid="marketing-period-selector">
         <div>
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight">{"Markedsføring"}</h2>
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">{t("adminMisc.markedsforing")}</h2>
           <p className="text-xs text-stone-500 mt-0.5">{periodLabel}</p>
           <div className="mt-2">
             <PlatformFreshnessBar />

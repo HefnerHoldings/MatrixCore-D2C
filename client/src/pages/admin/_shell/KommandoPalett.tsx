@@ -126,7 +126,7 @@ function customerToItem(c: GlobalSearchCustomerHit): PaletteItem {
     id: `cust-${c.id}`,
     label: name,
     sub: `${c.totalOrders} ordre — ${nokFmt(c.totalRevenue || 0)}`,
-    href: t("kommandoPalett:adminNettbutikkKunderFocusEncodeuricomponentci", { encodeURIComponentci: encodeURIComponent(c.id) }),
+    href: `/admin/nettbutikk/kunder?focus=${encodeURIComponent(c.id)}`,
   };
 }
 
@@ -268,6 +268,7 @@ function PaletteRowInner({
 }
 
 export default function KommandoPalett() {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const qc = useQueryClient();
   const { toast } = useToast();

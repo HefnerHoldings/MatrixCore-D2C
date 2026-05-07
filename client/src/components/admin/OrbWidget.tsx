@@ -29,6 +29,7 @@ import {
 export { OrbControlContext, useOrbControls, orbControls } from "./OrbWidget-types";
 
 export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, snapToEdge = true, articleContext }: OrbWidgetProps) {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [orbState, setOrbState] = useState<OrbState>("idle");

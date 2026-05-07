@@ -56,6 +56,7 @@ function parseThresholds(input: string): number[] {
 }
 
 export default function GavekortPaminnelser() {
+  const { t } = useTranslation();
   const settingsQ = useGiftCardReminderSettings();
   const saveMut = useSaveGiftCardReminderSettings();
   const resetMut = useResetGiftCardReminderSettings();

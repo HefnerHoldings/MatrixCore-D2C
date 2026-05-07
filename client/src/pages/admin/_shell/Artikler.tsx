@@ -96,6 +96,7 @@ function authorInitials(a: ArticleSummary): { init: string; navn: string; isAi: 
 }
 
 export default function Artikler() {
+  const { t } = useTranslation();
   const search = useSearch();
   const [pathname] = useLocation();
   const filter = useMemo<ArtikkelFilter>(() => parseFilter(search, pathname), [search, pathname]);

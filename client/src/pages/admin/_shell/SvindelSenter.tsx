@@ -97,6 +97,7 @@ function ToggleRow({ label, sub, on, testId }: { label: string; sub: string; on:
 }
 
 export default function SvindelSenter() {
+  const { t } = useTranslation();
   const fraudQ = useFraudHighRisk({ minScore: 50 });
   const profilesQ = useFraudProfiles();
   const ordersQ = useOrders({ limit: 200 });
@@ -385,6 +386,7 @@ export default function SvindelSenter() {
 }
 
 function TrackingFirewallSection() {
+  const { t } = useTranslation();
   const queueQ = useQuery<{ ok: boolean; queue: Array<{ id: string; orderId: string; eventKind: string; status: string; attempts: number; lastError: string | null; createdAt: string }> }>({
     queryKey: ["/api/admin/pending-tracking"],
     refetchInterval: 30_000,

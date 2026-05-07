@@ -267,12 +267,16 @@ test("kustom webhook: forfalsket HMAC (signert med feil secret) → 401 og INGEN
   assert.equal(
     await countEvents(evt.id),
     0,
-    "audit-rad må IKKE være insertet for forfalsket signatur (ellers er rekkefølgen mellom verifyWebhook og payment_events-insert regressed)",
+    "audit-rad for selve event-id må IKKE være insertet for forfalsket signatur (signatur-failed-rad har ingen providerEventId)",
   );
+  // Task #1077 — route-en logger en `webhook_signature_failed`-rad i
+  // payment_events for at admin-tellerne skal fange 401-er. Det er
+  // forventet at antallet for fronten øker med 1 (audit-raden), men IKKE
+  // med en rad knyttet til `evt.id` (sjekken over).
   assert.equal(
     await countEventsForFront(),
-    before,
-    "ingen nye payment_events-rader skal finnes for fronten etter forfalsket request",
+    before + 1,
+    "kun 1 ny rad for fronten — webhook_signature_failed audit-rad fra Task #1077",
   );
 });
 
@@ -292,11 +296,13 @@ test("kustom webhook: manglende Kustom-Signature-header → 401 og INGEN payment
   assert.equal(
     await countEvents(evt.id),
     0,
-    "audit-rad må IKKE være insertet når signatur-header mangler",
+    "audit-rad for selve event-id må IKKE være insertet når signatur-header mangler (audit-raden har ingen providerEventId)",
   );
+  // Task #1077 — også missing-signature-401 logges som
+  // webhook_signature_failed i payment_events.
   assert.equal(
     await countEventsForFront(),
-    before,
-    "ingen nye payment_events-rader skal finnes for fronten etter request uten signatur",
+    before + 1,
+    "kun 1 ny rad for fronten — webhook_signature_failed audit-rad fra Task #1077",
   );
 });

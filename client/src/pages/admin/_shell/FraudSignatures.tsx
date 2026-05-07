@@ -76,6 +76,7 @@ function precisionBadge(precision: number | null): { text: string; cls: string }
 type TabKey = "pending" | "all";
 
 export default function FraudSignatures() {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<TabKey>("pending");
 
   // Eldre liste — beholdes i "Alle signaturer"-tab.
@@ -323,6 +324,7 @@ export default function FraudSignatures() {
 
 // Task #396 — Tabell over kandidat-signaturer som er klare til vurdering.
 function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }) {
+  const { t } = useTranslation();
   const [minObservations, setMinObservations] = useState<number>(5);
   const { data, isLoading, refetch } = usePendingPromotionSignatures({ minObservations });
   const bulkLabel = useBulkLabelSignaturesMutation();
@@ -600,6 +602,7 @@ function PendingRow({ signature, isSelected, isExpanded, onToggleSelect, onToggl
   onToggleExpand: () => void;
   badge: { text: string; cls: string };
 }) {
+  const { t } = useTranslation();
   const s = signature;
   return (
     <>

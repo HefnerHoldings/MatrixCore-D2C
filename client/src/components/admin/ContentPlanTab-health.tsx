@@ -17,6 +17,7 @@ import type { ProductionStats } from "./ContentPlanTab-types";
 
 import { useTranslation } from "react-i18next";
 export function ProductionHealthDashboard() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 

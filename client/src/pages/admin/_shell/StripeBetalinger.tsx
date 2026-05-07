@@ -122,6 +122,7 @@ const EMPTY_FORM: ProviderForm = {
 };
 
 export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean } = {}) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
 
   const providersQ = useQuery<{ ok: boolean; providers: PaymentProviderRow[] }>({

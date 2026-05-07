@@ -996,6 +996,7 @@ function SammenlignPanel({
   setSelectedIds: (ids: string[]) => void;
   days: number;
 }): JSX.Element {
+  const { t } = useTranslation();
   const toggle = (id: string) => {
     if (selectedIds.includes(id)) {
       setSelectedIds(selectedIds.filter((x) => x !== id));

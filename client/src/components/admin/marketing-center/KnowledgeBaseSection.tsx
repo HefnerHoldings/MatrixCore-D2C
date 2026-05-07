@@ -60,6 +60,7 @@ function hypothesisStatusBadge(status: string | null) {
 }
 
 export function KnowledgeBaseSection() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");

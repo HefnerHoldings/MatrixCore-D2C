@@ -41,6 +41,7 @@ function StatusPill({ status }: { status: GiftCardRow["status"] }) {
 }
 
 export default function GavekortAdministrasjon() {
+  const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");
   const [selectedId, setSelectedId] = useState<string | null>(null);

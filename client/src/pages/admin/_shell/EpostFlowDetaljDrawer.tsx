@@ -49,6 +49,7 @@ const statusTone: Record<EpostFlowRecord["status"], string> = {
 };
 
 export function EpostFlowDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: EpostFlowRecord }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const r = record ?? standardRecord;
   return (
@@ -78,7 +79,7 @@ export function EpostFlowDetaljDrawerOverlay({ onClose, record }: { onClose: () 
 
           <section className="grid grid-cols-2 gap-4">
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{"I flow nå"}</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("adminMisc.iFlowNa")}</div>
               <div className="text-[22px] font-semibold text-slate-900 tabular-nums" data-testid="text-flow-antall">{r.antall.toLocaleString("no-NO")}</div>
             </div>
             <div>

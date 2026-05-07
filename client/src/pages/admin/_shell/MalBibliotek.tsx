@@ -49,6 +49,7 @@ function previewFra(t: EmailTemplateRow): string {
 }
 
 export default function MalBibliotek() {
+  const { t } = useTranslation();
   const [, setLocation] = useLocation();
   const templates = useEmailTemplates();
   const [kategori, setKategori] = useState<string>("Alle");

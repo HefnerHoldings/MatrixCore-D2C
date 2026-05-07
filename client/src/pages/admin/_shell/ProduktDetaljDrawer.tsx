@@ -48,6 +48,7 @@ function fullSideUrl(r: ProduktRecord) {
 
 
 export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: ProduktRecord }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const r: ProduktRecord = record ?? standardRecord;
   const data = getProduktDrawerData(r);

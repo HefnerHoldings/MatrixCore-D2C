@@ -64,6 +64,7 @@ function statusLabel(s: WooStatus): { label: string; tone: "ok" | "warn" | "off"
 }
 
 export function WooConnectionPanel() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [wizardOpen, setWizardOpen] = useState(false);

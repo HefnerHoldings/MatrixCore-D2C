@@ -13778,5 +13778,17 @@
   },
   "payloadBlock": {
     "trunkertVed": "… trunkert ved {{chars}} tegn av {{bytes}}. Bruk «Vis hele payloaden» for å se alt."
+  },
+  "adminMisc": {
+    "handleNa": "Handle nå",
+    "ingenAssetsALagre": "Ingen assets å lagre",
+    "kunneIkkeHenteBildeloggen": "Kunne ikke hente bildeloggen. Prøv å oppdatere igjen.",
+    "bruksomrade": "Bruksområde",
+    "sanntidsstromFraAlleHubs": "Sanntids-strøm fra alle hubs",
+    "belop": "Beløp",
+    "iFlowNa": "I flow nå",
+    "slippFilerHer": "Slipp filer her eller klikk for å bla",
+    "draForAFlytte": "Dra for å flytte",
+    "markedsforing": "Markedsføring"
   }
 }

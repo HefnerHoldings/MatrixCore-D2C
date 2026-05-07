@@ -364,7 +364,7 @@ export default function Tema() {
                         className="text-[11px] px-2 py-1.5 rounded text-rose-600 hover:bg-rose-50"
                         onClick={() => handleDeleteTheme(t)}
                         data-testid={`btn-delete-theme-${t.slug}`}
-                        aria-label={ t("tema:slettTname", { tname: t.name })}
+                        aria-label={`Slett ${t.name}`}
                       >
                         ✕
                       </button>

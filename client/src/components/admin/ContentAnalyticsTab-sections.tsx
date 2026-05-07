@@ -29,6 +29,7 @@ import type {
 
 import { useTranslation } from "react-i18next";
 export function KeywordRevenueSection() {
+  const { t } = useTranslation();
   const { data: keywords, isLoading } = useQuery<KeywordRevenue[]>({
     queryKey: ["keyword-revenue"],
     queryFn: () => apiRequest("/api/content-analytics/keyword-revenue?days=90"),

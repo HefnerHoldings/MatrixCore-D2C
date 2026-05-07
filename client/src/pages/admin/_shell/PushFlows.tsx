@@ -24,6 +24,7 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
 }
 
 export default function PushFlows() {
+  const { t } = useTranslation();
   const { toast } = useToast();
   const status = useMarketingPushStatus();
   const flowsQ = useMarketingFlows({ channel: "push" });

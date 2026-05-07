@@ -44,6 +44,7 @@ function FilterDropdown({ label, value, testid }: FilterDropdownProps) {
 }
 
 export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {}) {
+  const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<"alle" | EventStatus>("alle");
   const wooQ = useWooSyncLog({ limit: 100 });
   const wbQ = useMarketingWebhookLog();

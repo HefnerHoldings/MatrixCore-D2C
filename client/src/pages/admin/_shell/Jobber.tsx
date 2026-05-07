@@ -62,6 +62,7 @@ function formatTime(iso: string | null): string {
 }
 
 export default function Jobber() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");

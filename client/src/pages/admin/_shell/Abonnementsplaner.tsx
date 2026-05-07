@@ -166,7 +166,7 @@ function validateForm(f: FormState): string | null {
   const seqSet = new Set<number>();
   for (const p of f.phases) {
     if (!Number.isFinite(p.sequence) || p.sequence < 1) return "Fase-rekkefølge må være et heltall ≥ 1.";
-    if (seqSet.has(p.sequence)) return  t("abonnementsplaner:toFaserHarSammeRekkefoelge", { psequence: p.sequence });
+    if (seqSet.has(p.sequence)) return `To faser har samme rekkefølge: ${p.sequence}.`;
     seqSet.add(p.sequence);
     if (p.priceMode === "percent_off" && (p.value < 0 || p.value > 100)) {
       return "Prosent-rabatt må være mellom 0 og 100.";
@@ -174,12 +174,12 @@ function validateForm(f: FormState): string | null {
     if (p.cycles != null && p.cycles < 1) return "Antall sykluser må være ≥ 1 (eller tomt for ∞).";
   }
   const tierSeq = new Set<number>();
-  for (const t of f.loyaltyTiers) {
-    if (!Number.isFinite(t.sequence) || t.sequence < 1) return "Lojalitets-rekkefølge må være ≥ 1.";
-    if (tierSeq.has(t.sequence)) return  t("abonnementsplaner:toLojalitetsnivaaerHarSammeRekkefoelge", { tsequence: t.sequence });
-    tierSeq.add(t.sequence);
-    if (t.threshold < 0) return "Minimum-sykluser kan ikke være negativ.";
-    if (t.discountMode === "percent_off" && (t.value < 0 || t.value > 100)) {
+  for (const tier of f.loyaltyTiers) {
+    if (!Number.isFinite(tier.sequence) || tier.sequence < 1) return "Lojalitets-rekkefølge må være ≥ 1.";
+    if (tierSeq.has(tier.sequence)) return `To lojalitetsnivåer har samme rekkefølge: ${tier.sequence}.`;
+    tierSeq.add(tier.sequence);
+    if (tier.threshold < 0) return "Minimum-sykluser kan ikke være negativ.";
+    if (tier.discountMode === "percent_off" && (tier.value < 0 || tier.value > 100)) {
       return "Lojalitets-prosent må være mellom 0 og 100.";
     }
   }
@@ -224,6 +224,7 @@ function formToInput(f: FormState, id?: string): UpsertSubscriptionPlanInput {
 // ---------- Page ----------
 
 export default function Abonnementsplaner() {
+  const { t } = useTranslation();
   const { toast } = useToast();
 
   const plansQ = useSubscriptionPlans();
@@ -513,6 +514,7 @@ function PlanEditor({
   onDelete: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation();
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };

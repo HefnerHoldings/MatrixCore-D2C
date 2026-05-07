@@ -27,7 +27,6 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { useTranslation } from "react-i18next";
 import {
   RecurringAlertsSection,
   buildRecurringCsv,
@@ -229,7 +228,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     }
   });
 
-  it(t("integrasjoner.recurringAlerts.test:task1012HuskerValgtConnector"), async () => {
+  it("task1012HuskerValgtConnector", async () => {
     const { fetchMock, calls } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],
@@ -284,7 +283,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     expect(selectAfter.value).toBe(CONNECTOR_ID);
   });
 
-  it(t("integrasjoner.recurringAlerts.test:task1012FallerTilbakeTil"), async () => {
+  it("task1012FallerTilbakeTil", async () => {
     window.localStorage.setItem(
       "admin:integrasjoner:recurring-filter:v1",
       "{ this is not json",
@@ -305,7 +304,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     expect(select.value).toBe("");
   });
 
-  it(t("integrasjoner.recurringAlerts.test:senderIncludeacked1TilApi"), async () => {
+  it("senderIncludeacked1TilApi", async () => {
     const { fetchMock, calls } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],
@@ -340,7 +339,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     });
   });
 
-  it(t("integrasjoner.recurringAlerts.test:viserStatusBadgeFriskmeldtKvittert"), async () => {
+  it("viserStatusBadgeFriskmeldtKvittert", async () => {
     const { fetchMock } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],
@@ -373,7 +372,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     ).toHaveTextContent("Friskmeldt");
   });
 
-  it(t("integrasjoner.recurringAlerts.test:endrerTomtilstandTekstBasertPaa"), async () => {
+  it("endrerTomtilstandTekstBasertPaa", async () => {
     const { fetchMock } = makeFetchStub({
       withoutAcked: [],
       withAcked: [],
@@ -402,7 +401,7 @@ describe("<RecurringAlertsSection /> (Task #1013) — toggle, status-badge, tomt
     });
   });
 
-  it(t("integrasjoner.recurringAlerts.test:cSVEksportSpeilerToggleFriskmeldt"), async () => {
+  it("cSVEksportSpeilerToggleFriskmeldt", async () => {
     const { fetchMock } = makeFetchStub({
       withoutAcked: [friskmeldtItem],
       withAcked: [friskmeldtItem, kvittertItem],

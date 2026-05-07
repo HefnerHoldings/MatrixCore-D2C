@@ -102,6 +102,7 @@ export function CommandChat({
   onClose,
   mode = "admin",
 }: CommandChatProps) {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(mode === "article");
   const [isMinimized, setIsMinimized] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -499,6 +500,7 @@ function ChatBody({
   showTools: boolean;
   tools: Array<{ name: string; description: string }>;
 }) {
+  const { t } = useTranslation();
   if (showSessions) {
     return (
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2" style={{ scrollbarWidth: "thin" }}>

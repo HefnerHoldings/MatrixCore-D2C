@@ -10,6 +10,7 @@ import { ROLE_LABELS, type UserRole } from "@shared/permissions";
 
 import { useTranslation } from "react-i18next";
 export function UsersTab() {
+  const { t } = useTranslation();
   const [showCreate, setShowCreate] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
   const [changingPassword, setChangingPassword] = useState<string | null>(null);
