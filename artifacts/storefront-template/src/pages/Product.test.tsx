@@ -243,3 +243,87 @@ describe("<Product /> — galleri", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+// Task #971 — abonnement-vs-engangs-veksler.
+describe("<Product /> — abonnement-vs-engangs-veksler", () => {
+  beforeEach(() => {
+    getProductMock.mockReset();
+    listReviewsMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    listBundlesMock.mockReset();
+    listBundlesMock.mockResolvedValue({ bundles: [] });
+    listReviewsMock.mockResolvedValue({ reviews: [] });
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "f1",
+      frontSlug: "demo-front",
+      features: {},
+    });
+    sessionStorage.clear();
+    getProductMock.mockResolvedValue(sampleProduct);
+  });
+
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+  });
+
+  it("viser velger og legger en abonnements-linje (isSubscription=true) i kurven når kunden velger Abonnement", async () => {
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("button-add-to-cart");
+    expect(screen.getByTestId("radiogroup-purchase-type")).toBeInTheDocument();
+    expect(screen.getByTestId("option-purchase-one_time")).toBeInTheDocument();
+    expect(screen.getByTestId("option-purchase-subscription")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("radio-purchase-subscription"));
+    fireEvent.click(screen.getByTestId("button-add-to-cart"));
+
+    const raw = sessionStorage.getItem("mc_cart_pending");
+    expect(raw).not.toBeNull();
+    const lines = JSON.parse(raw as string);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      productId: "p1",
+      qty: 1,
+      isSubscription: true,
+    });
+  });
+
+  it("legger en engangs-linje i kurven (uten isSubscription-flagg) når kunden ikke endrer valget", async () => {
+    renderAt("/produkt/test-vare");
+
+    fireEvent.click(await screen.findByTestId("button-add-to-cart"));
+
+    const lines = JSON.parse(
+      sessionStorage.getItem("mc_cart_pending") as string,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0].productId).toBe("p1");
+    expect(lines[0].isSubscription).toBeUndefined();
+  });
+
+  it("skjuler abonnements-velgeren når fronten har slått av subscriptions-featuren", async () => {
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "f1",
+      frontSlug: "demo-front",
+      features: { subscriptions: false },
+    });
+
+    renderAt("/produkt/test-vare");
+
+    await screen.findByTestId("button-add-to-cart");
+    await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("radiogroup-purchase-type"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("option-purchase-subscription"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("button-add-to-cart"));
+    const lines = JSON.parse(
+      sessionStorage.getItem("mc_cart_pending") as string,
+    );
+    expect(lines[0].isSubscription).toBeUndefined();
+  });
+});

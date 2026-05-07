@@ -197,6 +197,13 @@ export default function Product() {
     caps.features.express_checkout !== false &&
     caps.features.invoice_only !== true;
 
+  // Task #971 — Abonnement-vs-engangs-veksler. Default er "engangskjøp"
+  // slik at en ukjent capabilities-respons (f.eks. mens den henter)
+  // aldri ender opp med å sende en uønsket recurring-linje til kurven.
+  // Velgeren skjules helt når fronten har slått av "subscriptions",
+  // samme caps-mønster som `expressEnabled`/AI-recs lenger ned.
+  const subscriptionsEnabled = caps?.features.subscriptions !== false;
+
   return (
     <DesignSlotsProvider surface="page:product">
     <article>
@@ -261,6 +268,17 @@ export default function Product() {
             productId={product.id}
           />
         )}
+
+        {/* Task #971 — Veksler mellom engangskjøp og abonnement, og
+            "Legg i kurv"-CTA. Når fronten har slått av "subscriptions"
+            via capabilities, skjules abonnements-valget helt og kunden
+            ser kun engangs-CTA. Linjen får `isSubscription: true` slik
+            at kassen kan vise FeatureOffBanner / sende recurring-flagg
+            videre til ordre-pipelinen (Task #572-flyten). */}
+        <PurchaseTypeAndAddToCart
+          product={product}
+          subscriptionsEnabled={subscriptionsEnabled}
+        />
       </DesignSlot>
 
       {tryOnOpen && (
@@ -769,6 +787,138 @@ function ProductLightbox({
         </div>
       )}
     </div>
+  );
+}
+
+// Task #971 — Velger mellom engangskjøp og abonnement og legger linjen
+// i kurv. `subscriptionsEnabled=false` skjuler abonnementsvalget helt,
+// og default-valget er alltid "engangskjøp" slik at kunder som ikke tar
+// stilling ikke ender opp med en recurring-linje.
+function PurchaseTypeAndAddToCart({
+  product,
+  subscriptionsEnabled,
+}: {
+  product: ProductT;
+  subscriptionsEnabled: boolean;
+}) {
+  const [purchaseType, setPurchaseType] = useState<"one_time" | "subscription">(
+    "one_time",
+  );
+  const [, setLocation] = useLocation();
+  const { track } = useTracking();
+  const isSubscription = subscriptionsEnabled && purchaseType === "subscription";
+
+  function onAdd() {
+    addProductToCart({
+      productId: product.id,
+      name: product.name,
+      unitPriceMinor: product.priceMinor,
+      isSubscription,
+    });
+    void track({
+      eventName: "add_to_cart",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      valueMinor: product.priceMinor,
+      currency: product.currency,
+      payload: {
+        productId: product.id,
+        productSlug: product.slug,
+        qty: 1,
+        source: "product_page",
+        purchaseType: isSubscription ? "subscription" : "one_time",
+      },
+    });
+    setLocation("/kasse");
+  }
+
+  return (
+    <div
+      data-testid="purchase-type-block"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        padding: "12px 0",
+      }}
+    >
+      {subscriptionsEnabled && (
+        <div
+          role="radiogroup"
+          aria-label="Velg kjøpstype"
+          data-testid="radiogroup-purchase-type"
+          style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+        >
+          <PurchaseTypeOption
+            value="one_time"
+            label="Engangskjøp"
+            checked={purchaseType === "one_time"}
+            onSelect={() => setPurchaseType("one_time")}
+          />
+          <PurchaseTypeOption
+            value="subscription"
+            label="Abonnement"
+            checked={purchaseType === "subscription"}
+            onSelect={() => setPurchaseType("subscription")}
+          />
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={onAdd}
+        data-testid="button-add-to-cart"
+        data-purchase-type={isSubscription ? "subscription" : "one_time"}
+        style={{
+          background: "#0f172a",
+          color: "white",
+          border: 0,
+          padding: "12px 22px",
+          borderRadius: 6,
+          fontWeight: 600,
+          cursor: "pointer",
+          alignSelf: "flex-start",
+        }}
+      >
+        {isSubscription ? "Abonner og legg i kurv" : "Legg i kurv"}
+      </button>
+    </div>
+  );
+}
+
+function PurchaseTypeOption({
+  value,
+  label,
+  checked,
+  onSelect,
+}: {
+  value: "one_time" | "subscription";
+  label: string;
+  checked: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <label
+      data-testid={`option-purchase-${value}`}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: "10px 14px",
+        border: checked ? "2px solid #0f172a" : "1px solid #cbd5e1",
+        borderRadius: 6,
+        cursor: "pointer",
+        background: checked ? "#f1f5f9" : "white",
+      }}
+    >
+      <input
+        type="radio"
+        name="purchase-type"
+        value={value}
+        checked={checked}
+        onChange={onSelect}
+        data-testid={`radio-purchase-${value}`}
+      />
+      <span>{label}</span>
+    </label>
   );
 }
 
