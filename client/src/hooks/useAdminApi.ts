@@ -91,9 +91,10 @@ export interface ProductRow {
   // som ennå ikke har blitt importert med pris.
   basePrice: number | null;
   currency: string | null;
-  // Task #949 — Primærbilde-URL beriket av admin-products-endepunktet
-  // slik at katalog-grid'et kan vise thumbnails uten å åpne drawer per
-  // rad. Null når produktet ikke har bilder ennå.
+  // Task #949 / #958 — Primærbilde-URL beriket av admin-products-
+  // endepunktet slik at katalog-grid'et og "Sist oppdatert"-listen kan
+  // vise thumbnails uten å åpne drawer per rad. Null når produktet ikke
+  // har bilder ennå (UI faller tilbake til gradient-plassholder).
   primaryImageUrl?: string | null;
 }
 

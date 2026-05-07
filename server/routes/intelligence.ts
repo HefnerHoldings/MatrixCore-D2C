@@ -289,7 +289,32 @@ export function registerIntelligenceRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
       const search = String(req.query.search ?? "").trim();
-      const baseQuery = db.select().from(products);
+      // Task #958 — inkluder primær-bilde-URL i listen så Produkter-grid-en
+      // kan vise ekte produktbilder i stedet for gradient-plassholdere
+      // uten N+1-kall mot /images-routen. Vi velger primær-flagget først,
+      // deretter sortOrder og createdAt for stabil rangering — samme
+      // sortering som `fetchProductImages` i storefront-storaget.
+      const primaryImageUrl = sql<string | null>`(
+        SELECT ${productImages.url}
+        FROM ${productImages}
+        WHERE ${productImages.productId} = ${products.id}
+        ORDER BY ${productImages.isPrimary} DESC,
+                 ${productImages.sortOrder} ASC,
+                 ${productImages.createdAt} ASC
+        LIMIT 1
+      )`.as("primary_image_url");
+      const baseQuery = db.select({
+        id: products.id,
+        name: products.name,
+        slug: products.slug,
+        description: products.description,
+        status: products.status,
+        createdAt: products.createdAt,
+        updatedAt: products.updatedAt,
+        basePrice: products.basePrice,
+        currency: products.currency,
+        primaryImageUrl,
+      }).from(products);
       const rows = search.length > 0
         ? await baseQuery.where(or(
             sql`${products.name} ILIKE ${"%" + search + "%"}`,
