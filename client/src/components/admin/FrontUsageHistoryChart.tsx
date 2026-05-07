@@ -42,12 +42,105 @@ interface Props {
   frontId: string;
   frontName?: string;
   months?: number;
+  variant?: "light" | "dark";
 }
 
-export function FrontUsageHistoryChart({ frontId, frontName, months = 12 }: Props) {
+interface ThemeTokens {
+  loading: string;
+  errorBox: string;
+  warnBox: string;
+  warnHint: string;
+  metricLabel: string;
+  metricBtnActive: string;
+  metricBtnIdle: string;
+  summaryCard: string;
+  summaryCardOver: string;
+  summaryCardLabel: string;
+  summaryValue: string;
+  summaryValueOver: string;
+  chartFrame: string;
+  chartHeading: string;
+  chartHeadingMuted: string;
+  chartHeadingDot: string;
+  chartHeadingQuota: string;
+  gridStroke: string;
+  axisStroke: string;
+  axisTick: string;
+  tooltipBg: string;
+  tooltipBorder: string;
+  tooltipText: string;
+  cursorFill: string;
+  barColor: string;
+  barOverColor: string;
+  referenceColor: string;
+}
+
+const THEMES: Record<"light" | "dark", ThemeTokens> = {
+  light: {
+    loading: "text-[12px] text-slate-500 py-8 text-center",
+    errorBox: "text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-3",
+    warnBox: "text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2",
+    warnHint: "text-amber-600 font-mono text-[10px]",
+    metricLabel: "text-[11px] text-slate-500 mr-2 uppercase tracking-wider font-mono",
+    metricBtnActive: "bg-cyan-600 text-white border-transparent",
+    metricBtnIdle: "border-slate-200 text-slate-600 hover:bg-slate-50",
+    summaryCard: "rounded border border-slate-200 bg-slate-50 px-3 py-2",
+    summaryCardOver: "rounded border border-red-200 bg-red-50 px-3 py-2",
+    summaryCardLabel: "text-[10px] text-slate-500 uppercase tracking-wider font-mono",
+    summaryValue: "text-slate-800 font-mono mt-0.5",
+    summaryValueOver: "text-red-700 font-mono mt-0.5",
+    chartFrame: "rounded border border-slate-200 bg-white p-2",
+    chartHeading: "text-[11px] text-slate-600",
+    chartHeadingMuted: "font-medium text-slate-800",
+    chartHeadingDot: "text-slate-400",
+    chartHeadingQuota: "text-[10px] text-slate-500 font-mono",
+    gridStroke: "#e2e8f0",
+    axisStroke: "#cbd5e1",
+    axisTick: "#64748b",
+    tooltipBg: "#ffffff",
+    tooltipBorder: "#e2e8f0",
+    tooltipText: "#0f172a",
+    cursorFill: "rgba(8, 145, 178, 0.06)",
+    barColor: "#0891b2",
+    barOverColor: "#dc2626",
+    referenceColor: "#dc2626",
+  },
+  dark: {
+    loading: "text-[12px] text-zinc-500 py-8 text-center",
+    errorBox: "text-[12px] text-red-300 bg-red-500/10 border border-red-500/30 rounded p-3",
+    warnBox: "text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2",
+    warnHint: "text-amber-300/70 font-mono text-[10px]",
+    metricLabel: "text-[11px] text-zinc-500 mr-2 uppercase tracking-wider font-mono",
+    metricBtnActive: "bg-cyan-500/20 text-cyan-200 border-cyan-500/40",
+    metricBtnIdle: "border-white/10 text-zinc-400 hover:bg-white/[0.04]",
+    summaryCard: "rounded border border-white/[0.06] bg-white/[0.02] px-3 py-2",
+    summaryCardOver: "rounded border border-red-500/30 bg-red-500/10 px-3 py-2",
+    summaryCardLabel: "text-[10px] text-zinc-500 uppercase tracking-wider font-mono",
+    summaryValue: "text-zinc-100 font-mono mt-0.5",
+    summaryValueOver: "text-red-300 font-mono mt-0.5",
+    chartFrame: "rounded border border-white/[0.06] bg-white/[0.02] p-2",
+    chartHeading: "text-[11px] text-zinc-300",
+    chartHeadingMuted: "font-medium text-zinc-100",
+    chartHeadingDot: "text-zinc-600",
+    chartHeadingQuota: "text-[10px] text-zinc-500 font-mono",
+    gridStroke: "rgba(255,255,255,0.06)",
+    axisStroke: "rgba(255,255,255,0.12)",
+    axisTick: "#a1a1aa",
+    tooltipBg: "#18181b",
+    tooltipBorder: "rgba(255,255,255,0.1)",
+    tooltipText: "#f4f4f5",
+    cursorFill: "rgba(34, 211, 238, 0.08)",
+    barColor: "#22d3ee",
+    barOverColor: "#f87171",
+    referenceColor: "#f87171",
+  },
+};
+
+export function FrontUsageHistoryChart({ frontId, frontName, months = 12, variant = "light" }: Props) {
   const history = useFrontUsageHistory(frontId, months);
   const sub = useFrontSubscription(frontId);
   const [metric, setMetric] = useState<TenantUsageMetric>("orders");
+  const t = THEMES[variant];
 
   const labels = history.data?.labels;
   const series = useMemo(() => {
@@ -75,14 +168,14 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12 }: Prop
 
   if (history.isLoading) {
     return (
-      <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="state-usage-history-loading">
+      <div className={t.loading} data-testid="state-usage-history-loading">
         Laster forbruks-historikk …
       </div>
     );
   }
   if (history.error) {
     return (
-      <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-3" data-testid="state-usage-history-error">
+      <div className={t.errorBox} data-testid="state-usage-history-error">
         Kunne ikke hente forbruk: {String((history.error as Error).message ?? history.error)}
       </div>
     );
@@ -91,19 +184,16 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12 }: Prop
   return (
     <div className="space-y-3" data-testid={`chart-front-usage-${frontId}`}>
       {sub.error && (
-        <div
-          className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2"
-          data-testid="state-usage-quota-error"
-        >
+        <div className={t.warnBox} data-testid="state-usage-quota-error">
           Kvote-info utilgjengelig — viser bare forbruk uten kvote-markering.
           {" "}
-          <span className="text-amber-600 font-mono text-[10px]">
+          <span className={t.warnHint}>
             ({String((sub.error as Error).message ?? sub.error)})
           </span>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="text-[11px] text-slate-500 mr-2 uppercase tracking-wider font-mono">Metric</div>
+        <div className={t.metricLabel}>Metric</div>
         <div className="flex flex-wrap gap-1">
           {METRIC_ORDER.map((m) => {
             const active = m === metric;
@@ -113,9 +203,7 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12 }: Prop
                 type="button"
                 onClick={() => setMetric(m)}
                 className={`text-[11px] px-2.5 py-1 rounded border transition ${
-                  active
-                    ? "bg-cyan-600 text-white border-transparent"
-                    : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                  active ? t.metricBtnActive : t.metricBtnIdle
                 }`}
                 data-testid={`btn-metric-${m}`}
               >
@@ -127,22 +215,18 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12 }: Prop
       </div>
 
       <div className="grid grid-cols-3 gap-2 text-[11px]" data-testid="grid-usage-summary">
-        <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2">
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider font-mono">Sum {months} md</div>
-          <div className="text-slate-800 font-mono mt-0.5" data-testid="text-usage-sum">{fmtNum(totals.sum)}</div>
+        <div className={t.summaryCard}>
+          <div className={t.summaryCardLabel}>Sum {months} md</div>
+          <div className={t.summaryValue} data-testid="text-usage-sum">{fmtNum(totals.sum)}</div>
         </div>
-        <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2">
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider font-mono">Snitt/md</div>
-          <div className="text-slate-800 font-mono mt-0.5" data-testid="text-usage-avg">{fmtNum(totals.avg)}</div>
+        <div className={t.summaryCard}>
+          <div className={t.summaryCardLabel}>Snitt/md</div>
+          <div className={t.summaryValue} data-testid="text-usage-avg">{fmtNum(totals.avg)}</div>
         </div>
-        <div
-          className={`rounded border px-3 py-2 ${
-            overMonths > 0 ? "border-red-200 bg-red-50" : "border-slate-200 bg-slate-50"
-          }`}
-        >
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider font-mono">Måneder over kvote</div>
+        <div className={overMonths > 0 ? t.summaryCardOver : t.summaryCard}>
+          <div className={t.summaryCardLabel}>Måneder over kvote</div>
           <div
-            className={`font-mono mt-0.5 ${overMonths > 0 ? "text-red-700" : "text-slate-800"}`}
+            className={overMonths > 0 ? t.summaryValueOver : t.summaryValue}
             data-testid="text-usage-over-months"
           >
             {overMonths} av {series.length}
@@ -150,15 +234,15 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12 }: Prop
         </div>
       </div>
 
-      <div className="rounded border border-slate-200 bg-white p-2">
+      <div className={t.chartFrame}>
         <div className="flex items-center justify-between px-1 pb-1">
-          <div className="text-[11px] text-slate-600">
-            {frontName ? <span className="font-medium text-slate-800">{frontName}</span> : null}
-            <span className="text-slate-400"> · </span>
+          <div className={t.chartHeading}>
+            {frontName ? <span className={t.chartHeadingMuted}>{frontName}</span> : null}
+            <span className={t.chartHeadingDot}> · </span>
             <span>{labels?.[metric] ?? metric}</span>
           </div>
           {quota > 0 && (
-            <div className="text-[10px] text-slate-500 font-mono" data-testid="text-usage-quota">
+            <div className={t.chartHeadingQuota} data-testid="text-usage-quota">
               Kvote: {fmtNum(quota)}{planName ? ` (${planName})` : ""}
             </div>
           )}
@@ -166,29 +250,30 @@ export function FrontUsageHistoryChart({ frontId, frontName, months = 12 }: Prop
         <div style={{ width: "100%", height: 220 }}>
           <ResponsiveContainer>
             <BarChart data={series} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
-              <CartesianGrid strokeDasharray="2 4" stroke="#e2e8f0" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={{ stroke: "#cbd5e1" }} tickLine={false} />
-              <YAxis tick={{ fontSize: 10, fill: "#64748b" }} axisLine={{ stroke: "#cbd5e1" }} tickLine={false} width={40}
+              <CartesianGrid strokeDasharray="2 4" stroke={t.gridStroke} vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 10, fill: t.axisTick }} axisLine={{ stroke: t.axisStroke }} tickLine={false} />
+              <YAxis tick={{ fontSize: 10, fill: t.axisTick }} axisLine={{ stroke: t.axisStroke }} tickLine={false} width={40}
                 tickFormatter={(v: number) => fmtNum(v)} />
               <Tooltip
-                cursor={{ fill: "rgba(8, 145, 178, 0.06)" }}
-                contentStyle={{ fontSize: 11, borderRadius: 6, border: "1px solid #e2e8f0" }}
-                labelStyle={{ color: "#0f172a", fontWeight: 600 }}
+                cursor={{ fill: t.cursorFill }}
+                contentStyle={{ fontSize: 11, borderRadius: 6, border: `1px solid ${t.tooltipBorder}`, background: t.tooltipBg, color: t.tooltipText }}
+                labelStyle={{ color: t.tooltipText, fontWeight: 600 }}
+                itemStyle={{ color: t.tooltipText }}
                 formatter={(value: number) => [fmtNum(value), labels?.[metric] ?? metric]}
               />
               {quota > 0 && (
                 <ReferenceLine
                   y={quota}
-                  stroke="#dc2626"
+                  stroke={t.referenceColor}
                   strokeDasharray="4 4"
-                  label={{ value: "Kvote", position: "right", fill: "#dc2626", fontSize: 10 }}
+                  label={{ value: "Kvote", position: "right", fill: t.referenceColor, fontSize: 10 }}
                 />
               )}
               <Bar dataKey="value" radius={[3, 3, 0, 0]}>
                 {series.map((entry, idx) => (
                   <Cell
                     key={`cell-${idx}`}
-                    fill={quota > 0 && entry.value > quota ? "#dc2626" : "#0891b2"}
+                    fill={quota > 0 && entry.value > quota ? t.barOverColor : t.barColor}
                   />
                 ))}
               </Bar>
