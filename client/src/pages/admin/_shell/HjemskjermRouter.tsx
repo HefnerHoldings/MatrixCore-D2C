@@ -596,6 +596,9 @@ function SortableWidgetTile({
   isOver,
   onRemove,
   children,
+  onNativeDragOver,
+  onNativeDrop,
+  isAddDropTarget,
 }: {
   widgetKey: AdminHomeWidgetKey;
   meta: AdminHomeWidgetMeta | undefined;
@@ -603,6 +606,11 @@ function SortableWidgetTile({
   isOver: boolean;
   onRemove: () => void;
   children: React.ReactNode;
+  // Task #916 — HTML5-native drop handlers for å motta widgets som dras
+  // inn fra «+ Legg til»-popoveren. Brukes kun når addDragKey er aktiv.
+  onNativeDragOver?: (e: React.DragEvent) => void;
+  onNativeDrop?: (e: React.DragEvent) => void;
+  isAddDropTarget?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: widgetKey,
@@ -616,7 +624,7 @@ function SortableWidgetTile({
   // <DragOverlay> rendre miniatyren under fingeren/musen i stedet.
   // Dette gir tydelig feedback på touch der fingeren ofte dekker tile-en.
   const editClass = `relative rounded outline-dashed outline-2 outline-offset-2 ${
-    isDragging ? "outline-cyan-500 opacity-30" : isOver ? "outline-cyan-400" : "outline-slate-300"
+    isDragging ? "outline-cyan-500 opacity-30" : (isOver || isAddDropTarget) ? "outline-cyan-400" : "outline-slate-300"
   }`;
   return (
     <div
@@ -626,6 +634,8 @@ function SortableWidgetTile({
       data-testid={`widget-${widgetKey}`}
       {...attributes}
       {...listeners}
+      onDragOver={onNativeDragOver}
+      onDrop={onNativeDrop}
     >
       <div className={editClass}>
         <div
@@ -749,6 +759,11 @@ export default function HjemskjermRouter() {
   // popoveren lukkes som følge av at edit-modus avsluttes eller en widget
   // legges til.
   const returnFocusRef = useRef(false);
+  // Task #916 — egen tilstand for widgets som dras inn fra «+ Legg til»-
+  // popoveren. Skiller mellom omsortering (dragKey) og innsetting (addDragKey)
+  // slik at vi kan bruke ulike drop-effekter og logikk.
+  const [addDragKey, setAddDragKey] = useState<AdminHomeWidgetKey | null>(null);
+  const [endDropOver, setEndDropOver] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -950,10 +965,65 @@ export default function HjemskjermRouter() {
   const onDndDragEnd = (_e: DragEndEvent) => {
     setDragKey(null);
     setOverKey(null);
+    setEndDropOver(false);
   };
   const onDndDragCancel = () => {
     setDragKey(null);
     setOverKey(null);
+    setAddDragKey(null);
+    setEndDropOver(false);
+  };
+
+  // Task #916 — HTML5-native drag-and-drop layer for å la brukeren dra
+  // widgets fra «+ Legg til»-popoveren rett inn på en posisjon i grid-en.
+  // Dette lever side-om-side med @dnd-kit-baserts omsortering (Task #870):
+  // dnd-kit lytter på pointer/keyboard/touch via egne sensorer, mens denne
+  // layeren bruker HTML5 drag-events (`draggable`-attributtet på popover-
+  // radene + drop-targets på tilene og end-sonen). Aktiveres bare når
+  // `addDragKey` er satt — ellers ignorerer drop-targetsene events så
+  // dnd-kit's egen flyt forblir uberørt.
+  const onAddDragStart = (key: AdminHomeWidgetKey) => (e: React.DragEvent) => {
+    setAddDragKey(key);
+    e.dataTransfer.effectAllowed = "copy";
+    try { e.dataTransfer.setData("text/plain", key); } catch { /* noop */ }
+  };
+  const onAddDragEnd = () => {
+    setAddDragKey(null);
+    setEndDropOver(false);
+    setOverKey(null);
+  };
+  const onTileNativeDragOver = (overKeyArg: AdminHomeWidgetKey) => (e: React.DragEvent) => {
+    if (!addDragKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (overKey !== overKeyArg) setOverKey(overKeyArg);
+  };
+  const onTileNativeDrop = (overKeyArg: AdminHomeWidgetKey | null) => (e: React.DragEvent) => {
+    if (!addDragKey) return;
+    e.preventDefault();
+    const key = addDragKey;
+    setDraft((prev) => {
+      if (prev.includes(key)) return prev;
+      if (overKeyArg == null) return [...prev, key];
+      const idx = prev.indexOf(overKeyArg);
+      if (idx === -1) return [...prev, key];
+      const next = [...prev];
+      next.splice(idx, 0, key);
+      return next;
+    });
+    setAddDragKey(null);
+    setAddOpen(false);
+    setOverKey(null);
+    setEndDropOver(false);
+  };
+  const onEndDragOver = (e: React.DragEvent) => {
+    if (!addDragKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!endDropOver) setEndDropOver(true);
+  };
+  const onEndDragLeave = () => {
+    if (endDropOver) setEndDropOver(false);
   };
 
   const nav = useMemo(() => matrixcoreNav("start"), []);
@@ -1117,14 +1187,22 @@ export default function HjemskjermRouter() {
                     >
                       <ul className="divide-y divide-slate-100">
                         {availableToAdd.map((meta) => (
-                          <li key={meta.key} data-testid={`row-add-${meta.key}`}>
+                          <li
+                            key={meta.key}
+                            data-testid={`row-add-${meta.key}`}
+                            draggable
+                            onDragStart={onAddDragStart(meta.key)}
+                            onDragEnd={onAddDragEnd}
+                            className={addDragKey === meta.key ? "opacity-60" : ""}
+                          >
                             <button
                               type="button"
                               onClick={() => addWidget(meta.key)}
-                              className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-start gap-2"
+                              className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-start gap-2 cursor-grab active:cursor-grabbing"
                               data-testid={`btn-add-widget-${meta.key}`}
+                              title="Klikk for å legge til på slutten, eller dra inn på ønsket posisjon"
                             >
-                              <span className="text-[11px] font-mono text-cyan-700 mt-0.5">+</span>
+                              <span className="text-[11px] font-mono text-cyan-700 mt-0.5">⋮⋮</span>
                               <span className="flex-1 min-w-0">
                                 <span className="block text-[12px] font-medium text-slate-800 truncate">{meta.label}</span>
                                 <span className="block text-[10px] text-slate-500 truncate">{meta.description}</span>
@@ -1176,11 +1254,29 @@ export default function HjemskjermRouter() {
                       span={widgetSpan(meta)}
                       isOver={overKey === key && dragKey !== key}
                       onRemove={() => removeWidget(key)}
+                      onNativeDragOver={addDragKey ? onTileNativeDragOver(key) : undefined}
+                      onNativeDrop={addDragKey ? onTileNativeDrop(key) : undefined}
+                      isAddDropTarget={!!addDragKey && overKey === key}
                     >
                       <Renderer />
                     </SortableWidgetTile>
                   );
                 })}
+                {addDragKey && (
+                  <div
+                    className="col-span-1 md:col-span-2 xl:col-span-3"
+                    onDragOver={onEndDragOver}
+                    onDragLeave={onEndDragLeave}
+                    onDrop={onTileNativeDrop(null)}
+                    data-testid="dropzone-add-end"
+                  >
+                    <div
+                      className={`rounded border-2 border-dashed px-4 py-6 text-center text-[12px] font-mono ${endDropOver ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-300 text-slate-500"}`}
+                    >
+                      Slipp her for å legge til på slutten
+                    </div>
+                  </div>
+                )}
               </div>
             </SortableContext>
             {/* Task #1367 — DragOverlay viser en lett miniatyr av widgeten
