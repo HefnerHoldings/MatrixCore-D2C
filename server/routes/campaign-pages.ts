@@ -2,7 +2,14 @@ import type { Express, Request, Response } from "express";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { db } from "../db";
 import { eq, desc, and, inArray, gte, sql } from "drizzle-orm";
-import { campaignPages, campaignPageSegmentViewsDaily, insertCampaignPageSchema, subscriptions as subscriptionsTable } from "@shared/schema";
+import { campaignPages, campaignPageSegmentViewsDaily, insertCampaignPageSchema, subscriptions as subscriptionsTable, users } from "@shared/schema";
+import {
+  getLandingPageSignificance,
+  resolveMinViews,
+  updateLandingPageSignificance,
+  landingPageSignificanceInputSchema,
+} from "../services/landing-page-significance";
+import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
 import { z } from "zod";
@@ -326,6 +333,12 @@ export function registerCampaignPageRoutes(app: Express) {
     try {
       const [page] = await db.select().from(campaignPages).where(eq(campaignPages.id, req.params.id));
       if (!page) return res.status(404).json({ error: "Not found" });
+      // Task #1547 — Returner gjeldende min-N for signifikans-beregningen
+      // (resolved for sesjons-fronten) slik at klienten bruker samme
+      // verdi som server-konfigen uten å hardkode noe.
+      const sigCfg = await getLandingPageSignificance();
+      const sigFrontId = currentSessionFrontId(req);
+      const minViewsForSignificance = resolveMinViews(sigCfg, sigFrontId);
       const v = (page.viewsBySegment ?? {}) as Record<string, number>;
       const c = (page.conversionsBySegment ?? {}) as Record<string, number>;
       const segments: SegmentKey[] = ["anonymous", "returning", "subscriber"];
@@ -406,6 +419,7 @@ export function registerCampaignPageRoutes(app: Express) {
           days,
           bySegment: trend,
         },
+        minViewsForSignificance,
       });
     } catch (e) {
       res.status(500).json({ error: "Failed to build segment report" });
@@ -642,6 +656,46 @@ export function registerCampaignPageRoutes(app: Express) {
       res.json(allPages);
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch partner campaign pages" });
+    }
+  });
+
+  // Task #1547 — Hent + oppdater terskel for "for lite data" pr front /
+  // globalt. Lese-endepunktet er åpent for alle admins (klienten bruker
+  // `resolved` for å rendre signifikans-badgene). Skriving er begrenset
+  // til superadmin (users.frontId IS NULL).
+  app.get("/api/admin/landing-page-significance", requireAdmin, async (req, res) => {
+    try {
+      const cfg = await getLandingPageSignificance();
+      const frontId = currentSessionFrontId(req);
+      const resolved = resolveMinViews(cfg, frontId);
+      res.json({ ...cfg, resolved, sessionFrontId: frontId });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente landing-page-significance feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  app.patch("/api/admin/landing-page-significance", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre signifikans-terskelen" });
+      }
+      const parsed = landingPageSignificanceInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig konfig", issues: parsed.error.flatten() });
+      }
+      const next = await updateLandingPageSignificance(parsed.data, u.email ?? userId);
+      await logAudit(req, "landing_page_significance_update", "system_settings", "landing_page_significance", { next });
+      const frontId = currentSessionFrontId(req);
+      const resolved = resolveMinViews(next, frontId);
+      res.json({ ...next, resolved, sessionFrontId: frontId });
+    } catch (error) {
+      logger.error("CampaignPages", "Oppdatere landing-page-significance feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
     }
   });
 }

@@ -89,6 +89,14 @@ export const SYSTEM_SETTING_KEYS = {
   // verdiene i stedet for hardkodede konstanter slik at vi kan tune
   // terskel og varighet uten ny deploy.
   CROSS_FRONT_AUTO_PAUSE_TUNING: "cross_front_auto_pause_tuning",
+  // Task #1547 — Justerbar terskel for "for lite data" i signifikans-
+  // beregningen for landingssider. Skjema: landingPageSignificanceSchema
+  // (`server/services/landing-page-significance.ts`). Lagres som JSONB med
+  // { globalMinViews, perFront: { [frontId]: number }, updatedAt, updatedBy }.
+  // Klient (LandingsBygger) henter resolved verdi via
+  // `GET /api/admin/landing-page-significance` slik at terskelen kan tunes
+  // pr front (eller globalt) uten ny deploy.
+  LANDING_PAGE_SIGNIFICANCE: "landing_page_significance",
 } as const;
 
 // Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både

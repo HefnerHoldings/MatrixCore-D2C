@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
 import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage, type BlockDefinitionRow } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import type { CampaignPageSection } from "@shared/schema";
@@ -33,10 +34,24 @@ const SEGMENT_REPORT_LABELS: Array<{ key: "anonymous" | "returning" | "subscribe
 // Task #1545 — Statistisk signifikans for CVR pr segment.
 // Vi bruker to-proporsjons z-test (chi-square ekvivalent) mot
 // Anonym-segmentet som baseline, og Wilson-score-intervall (95 %) for å
-// vise konfidens-bånd i tooltip. `MIN_VIEWS_FOR_SIGNIFICANCE` er minste
-// antall visninger som kreves før vi i det hele tatt uttaler oss om
-// signifikans — under dette får cellen "for lite data"-merket.
-const MIN_VIEWS_FOR_SIGNIFICANCE = 100;
+// vise konfidens-bånd i tooltip. Min-N (antall visninger som kreves før
+// vi uttaler oss om signifikans) er justerbar pr front via
+// `system_settings.landing_page_significance` (Task #1547). Konstanten
+// under er kun en sikker fallback hvis konfig-endepunktet ikke svarer
+// (f.eks. ved første render før hooken har data) og speiler default-
+// verdien på serveren.
+const MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK = 100;
+const MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_LO = 10;
+const MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI = 100_000;
+
+type LandingPageSignificanceConfig = {
+  globalMinViews: number;
+  perFront: Record<string, number>;
+  resolved: number;
+  sessionFrontId: string | null;
+  updatedAt?: string;
+  updatedBy?: string | null;
+};
 
 // Standard normalfordeling CDF (approksimasjon, Abramowitz & Stegun 7.1.26).
 function normalCdf(z: number): number {
@@ -127,19 +142,20 @@ function renderSignificanceBadge(args: {
   baselineViews: number;
   segmentLabel?: string;
   baselineLabel?: string;
+  minViews: number;
   testId: string;
 }): { badge: React.ReactNode; title: string } {
-  const { sig, views, conversions, cvr, baselineViews, testId } = args;
+  const { sig, views, conversions, cvr, baselineViews, minViews, testId } = args;
   const baselineLabel = args.baselineLabel ?? "Anonym";
   const ciText = `95 % KI: ${formatPercent1(sig.ciLo)} – ${formatPercent1(sig.ciHi)}`;
   let title = `${formatPercent1(cvr)} (${conversions.toLocaleString("nb-NO")} av ${views.toLocaleString("nb-NO")} visn.) · ${ciText}`;
   let badge: React.ReactNode = null;
   if (sig.kind === "low-data") {
     const reasonText = sig.reason === "self"
-      ? `Trenger ≥ ${MIN_VIEWS_FOR_SIGNIFICANCE} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
+      ? `Trenger ≥ ${minViews} visn. i dette segmentet (har ${views.toLocaleString("nb-NO")}).`
       : sig.reason === "baseline"
-        ? `${baselineLabel}-baseline har for få visn. (${baselineViews.toLocaleString("nb-NO")} < ${MIN_VIEWS_FOR_SIGNIFICANCE}).`
-        : `Både segmentet og baseline har < ${MIN_VIEWS_FOR_SIGNIFICANCE} visn.`;
+        ? `${baselineLabel}-baseline har for få visn. (${baselineViews.toLocaleString("nb-NO")} < ${minViews}).`
+        : `Både segmentet og baseline har < ${minViews} visn.`;
     title = `${title}\nFor lite data til å si om forskjellen er reell. ${reasonText}`;
     badge = (
       <span
@@ -400,6 +416,11 @@ export default function LandingsBygger() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const pagesQ = useCampaignPages();
+  const adminMe = useAdminMe();
+  // Task #1547 — Kun superadmin (frontId === null) skal kunne endre
+  // signifikans-terskelen — partner-admins skal slippe å skru på
+  // plattform-globaler.
+  const isSuperadmin = adminMe.user?.frontId === null;
   const blocksQ = useBlockDefinitions({ activeOnly: true });
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -421,6 +442,42 @@ export default function LandingsBygger() {
   const DRAFTS_LIMIT = 12;
   type DraftSort = "updated" | "cvr-anonymous" | "cvr-returning" | "cvr-subscriber";
   const [draftSort, setDraftSort] = useState<DraftSort>("updated");
+
+  // Task #1547 — Hent justerbar terskel for "for lite data". Brukes både
+  // i CVR-cellen i Pågående utkast-tabellen og i superadmin-feltet i
+  // samme card der admin kan endre verdien.
+  const significanceQ = useQuery<LandingPageSignificanceConfig>({
+    queryKey: ["admin", "landing-page-significance"] as const,
+    queryFn: () => apiRequest<LandingPageSignificanceConfig>("/api/admin/landing-page-significance"),
+    staleTime: 60_000,
+  });
+  const minViewsForSignificance =
+    significanceQ.data?.resolved ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK;
+  const updateSignificance = useMutation<
+    LandingPageSignificanceConfig,
+    Error,
+    { globalMinViews?: number; setFront?: { frontId: string; minViews: number }; clearFrontId?: string }
+  >({
+    mutationFn: (body) =>
+      apiRequest<LandingPageSignificanceConfig>("/api/admin/landing-page-significance", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(["admin", "landing-page-significance"], next);
+      // Segment-rapportene returnerer også `minViewsForSignificance`; tving
+      // refetch så tooltip-tekstene viser den nye verdien.
+      queryClient.invalidateQueries({ queryKey: ["admin", "campaign-page-segment-report"] });
+      toast({ title: "Signifikans-terskel oppdatert" });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke oppdatere terskel",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
 
   const reportCandidates = useMemo(() => {
     return [...all]
@@ -649,6 +706,25 @@ export default function LandingsBygger() {
                 <option value="cvr-subscriber">Beste CVR · Abonnenter</option>
               </select>
             </label>
+            {/* Task #1547 — Justerbar terskel for "for lite data" pr front. */}
+            <SignificanceThresholdField
+              cfg={significanceQ.data ?? null}
+              isLoading={significanceQ.isLoading}
+              isSuperadmin={isSuperadmin}
+              isSaving={updateSignificance.isPending}
+              onSave={(minViews) => {
+                const sessionFrontId = significanceQ.data?.sessionFrontId ?? null;
+                if (sessionFrontId) {
+                  updateSignificance.mutate({ setFront: { frontId: sessionFrontId, minViews } });
+                } else {
+                  updateSignificance.mutate({ globalMinViews: minViews });
+                }
+              }}
+              onClearFrontOverride={() => {
+                const sessionFrontId = significanceQ.data?.sessionFrontId ?? null;
+                if (sessionFrontId) updateSignificance.mutate({ clearFrontId: sessionFrontId });
+              }}
+            />
             {/* Task #1546 — CSV-eksport av CVR pr segment for ALLE
                 landingssider (ikke bare topp-12 som vises i tabellen).
                 Bruker en ren <a download> mot bulk-endepunktet slik at
@@ -717,7 +793,7 @@ export default function LandingsBygger() {
                     baseline.views,
                     baseline.conversions,
                     seg === "anonymous",
-                    MIN_VIEWS_FOR_SIGNIFICANCE,
+                    minViewsForSignificance,
                   );
                   const { badge, title } = renderSignificanceBadge({
                     sig,
@@ -725,6 +801,7 @@ export default function LandingsBygger() {
                     conversions,
                     cvr,
                     baselineViews: baseline.views,
+                    minViews: minViewsForSignificance,
                     testId: `badge-cvr-sig-${p.id}-${seg}`,
                   });
                   return (
@@ -790,6 +867,7 @@ export default function LandingsBygger() {
         reportsById={segmentReportsById}
         isLoading={segmentReportsLoading}
         isError={segmentReportsError}
+        minViewsForSignificance={minViewsForSignificance}
       />
 
 
@@ -1413,11 +1491,13 @@ function SegmentReportCard({
   reportsById,
   isLoading,
   isError,
+  minViewsForSignificance,
 }: {
   pages: CampaignPage[];
   reportsById: Map<string, SegmentReport>;
   isLoading: boolean;
   isError: boolean;
+  minViewsForSignificance: number;
 }) {
   // Task #1542 — Bygger en stabil rapport-array i samme rekkefølge som
   // `pages`, så hjelpe-radene under (totaler/tabell) kan slå opp uten å
@@ -1517,7 +1597,7 @@ function SegmentReportCard({
                     baselineSeg.views,
                     baselineSeg.conversions,
                     seg === "anonymous",
-                    MIN_VIEWS_FOR_SIGNIFICANCE,
+                    minViewsForSignificance,
                   );
                   const { badge, title } = renderSignificanceBadge({
                     sig,
@@ -1525,6 +1605,7 @@ function SegmentReportCard({
                     conversions,
                     cvr,
                     baselineViews: baselineSeg.views,
+                    minViews: minViewsForSignificance,
                     testId: `badge-segment-report-sig-${p.id}-${seg}`,
                   });
                   return (
@@ -1628,5 +1709,86 @@ function SegmentTrendSparklines({ pageId, trend }: { pageId: string; trend: Segm
         <span className="text-[9px] text-slate-300 italic" data-testid={`sparkline-empty-${pageId}`}>ingen visn. siste 30d</span>
       )}
     </div>
+  );
+}
+
+// Task #1547 — Lite innstillings-felt for å justere "for lite data"-
+// terskelen pr front (eller globalt hvis admin er på "alle fronter"-
+// kontekst). Vises som disabled inputfelt for ikke-superadmins så de
+// fortsatt ser hvilken verdi som gjelder.
+function SignificanceThresholdField({
+  cfg,
+  isLoading,
+  isSuperadmin,
+  isSaving,
+  onSave,
+  onClearFrontOverride,
+}: {
+  cfg: LandingPageSignificanceConfig | null;
+  isLoading: boolean;
+  isSuperadmin: boolean;
+  isSaving: boolean;
+  onSave: (minViews: number) => void;
+  onClearFrontOverride: () => void;
+}) {
+  const resolved = cfg?.resolved ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK;
+  const sessionFrontId = cfg?.sessionFrontId ?? null;
+  const hasFrontOverride = !!(sessionFrontId && cfg?.perFront && Object.prototype.hasOwnProperty.call(cfg.perFront, sessionFrontId));
+  const [draft, setDraft] = useState<string>(String(resolved));
+  useEffect(() => { setDraft(String(resolved)); }, [resolved]);
+  const parsed = Number(draft);
+  const validNumber = Number.isFinite(parsed) && Number.isInteger(parsed)
+    && parsed >= MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_LO
+    && parsed <= MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI;
+  const isDirty = validNumber && parsed !== resolved;
+  const scopeLabel = sessionFrontId ? "denne fronten" : "globalt";
+  const titleText = `Min. visninger pr segment før vi rapporterer signifikans (${scopeLabel}). ${
+    hasFrontOverride
+      ? `Overstyring satt for denne fronten — fall tilbake til globalt (${cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK}).`
+      : "Bruker plattform-globalt om ingen front-overstyring er satt."
+  }`;
+  return (
+    <label
+      className="flex items-center gap-1.5 text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500"
+      data-testid="field-significance-threshold"
+      title={titleText}
+    >
+      <span>Min N · {scopeLabel}</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_LO}
+        max={MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI}
+        step={10}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        disabled={!isSuperadmin || isLoading || isSaving}
+        className="w-16 text-[11px] border border-slate-200 rounded px-1.5 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500 normal-case tracking-normal font-sans text-slate-700 disabled:bg-slate-50 disabled:text-slate-500 tabular-nums"
+        data-testid="input-significance-threshold"
+      />
+      {isSuperadmin && (
+        <button
+          type="button"
+          onClick={() => validNumber && onSave(parsed)}
+          disabled={!isDirty || isSaving}
+          className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40 disabled:cursor-not-allowed"
+          data-testid="btn-save-significance-threshold"
+        >
+          Lagre
+        </button>
+      )}
+      {isSuperadmin && hasFrontOverride && (
+        <button
+          type="button"
+          onClick={onClearFrontOverride}
+          disabled={isSaving}
+          className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-40"
+          title={`Fall tilbake til globalt (${cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK}).`}
+          data-testid="btn-clear-significance-front-override"
+        >
+          Bruk globalt
+        </button>
+      )}
+    </label>
   );
 }
