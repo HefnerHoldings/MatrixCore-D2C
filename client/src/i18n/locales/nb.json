@@ -3149,7 +3149,58 @@
           "errors": "Feil",
           "last": "Sist"
         },
-        "footer": "Server-side events sendes via CAPI og Enhanced Conversions med brukerdata. Klient-side events fyres fra brukerens nettleser via gtag.js — disse logges ikke server-side og vises som «Konfigurert». Konverteringer blokkert av svindelfilter telles som feil."
+        "footer": "Server-side events sendes via CAPI og Enhanced Conversions med brukerdata. Klient-side events fyres fra brukerens nettleser via gtag.js — disse logges ikke server-side og vises som «Konfigurert». Konverteringer blokkert av svindelfilter telles som feil.",
+        "ariaServerSide": "Server-side",
+        "ariaClientSide": "Klient-side",
+        "tooltips": {
+          "columnEvent": "Navnet på tracking-eventet som sendes til plattformen",
+          "columnStatus": "Grønn = fyrt siste 24 timer. Gul = fyrt siste 7 dager men ikke siste 24t. Rød = aldri fyrt. Blå = klient-side event (logges ikke server-side)",
+          "columnH24": "Antall vellykkede events sendt de siste 24 timene",
+          "columnD7": "Antall vellykkede events sendt de siste 7 dagene",
+          "columnErrors": "Antall feilede eller blokkerte events siste 24 timer (inkl. svindelblokkering)",
+          "columnLast": "Tidspunkt for sist vellykkede sending av dette eventet",
+          "h24Count": "{{count}} vellykkede events siste 24 timer",
+          "h24ClientSide": "Klient-side event — telles ikke server-side",
+          "d7Count": "{{count}} vellykkede events siste 7 dager",
+          "d7ClientSide": "Klient-side event — telles ikke server-side",
+          "errorsCount": "{{count}} feil/blokkerte events siste 24 timer",
+          "clientSideBadge": "Fyres fra brukerens nettleser — ingen server-side logging tilgjengelig",
+          "lastFired": "Sist vellykket: {{time}}",
+          "neverFired": "Ingen vellykkede events registrert",
+          "googleTagConfig": "Google Analytics 4 måle-ID. Brukes for GA4 page_view, scroll og engagement-events fra nettleseren",
+          "googleAdsConfig": "Google Ads konto-ID. Brukes for Enhanced Conversions og konverteringssporing med server-side brukerdata",
+          "fbPixelConfig": "Facebook Pixel ID. Brukes for server-side Conversions API (CAPI) events som PageView, Purchase, Lead m.fl.",
+          "enhancedConvConfig": "Server-side Enhanced Conversions sender hashed brukerdata (e-post, telefon, navn) direkte til Google for bedre matching av konverteringer",
+          "fbSent7dConfig": "Totalt antall vellykkede Facebook CAPI-events de siste 7 dagene (alle event-typer sammenlagt)",
+          "googleFired7dConfig": "Totalt antall godkjente Google-konverteringer (Purchase) de siste 7 dagene — ekskluderer svindelblokkerte",
+          "metaHealthConfig": "Prosentandel vellykkede Facebook CAPI-events av totalt sendte (ekskl. feil). 100% = ingen feil siste 7 dager",
+          "googleHealthConfig": "Prosentandel godkjente konverteringer vs. svindelblokkerte. 100% = ingen konverteringer blokkert siste 7 dager",
+          "legend24h": "Eventet har fyrt minst én gang de siste 24 timene",
+          "legendIdle": "Eventet har fyrt siste 7 dager, men ikke siste 24 timer",
+          "legendNotFired": "Eventet har aldri fyrt, eller har kun feilet",
+          "legendClientSide": "Eventet fyres fra brukerens nettleser via JavaScript — logges ikke server-side"
+        },
+        "eventTooltips": {
+          "facebook": {
+            "PageView": "Fyres ved hvert sidebesøk. Grunnleggende for retargeting og publikumsbygging i Meta",
+            "ViewContent": "Fyres når bruker ser produktinnhold. Brukes til å bygge interessebaserte publikum",
+            "InitiateCheckout": "Fyres når bestillingsskjema vises. Signal for kjøpsintensjon",
+            "AddPaymentInfo": "Fyres når betalingsinfo sendes. Sterkt kjøpsintensjon-signal",
+            "Purchase": "Konverteringsevent. Fyres etter bekreftet ordre fra WooCommerce",
+            "Lead": "Fyres ved nyhetsbrev-registrering. Brukes for lead-optimering",
+            "Subscribe": "Abonnement-event. Fyres ved abonnementsbekreftelse"
+          },
+          "google": {
+            "conversion_Purchase": "Server-side konvertering via Enhanced Conversions. Sendes med brukerdata etter WooCommerce-bekreftelse",
+            "view_item": "Fyres på produktsider (/, /teknologi, /virkestoffer) — ikke på /bestill. Gir Google informasjon om produktinteresse",
+            "begin_checkout": "Fyres når bestillingsskjemaet vises. Viktig funnel-signal for Google Ads Smart Bidding",
+            "add_payment_info": "Fyres når bruker sender betalingsinfo. Sterkt kjøpssignal for budoptimering",
+            "generate_lead": "Fyres ved nyhetsbrev-påmelding. Brukes for lead-baserte kampanjer",
+            "scroll_gt25": "Engagement-signal. Fyres når bruker scroller mer enn 25% av siden",
+            "cta_click": "Fyres når bruker klikker en CTA-knapp. Engagement-signal for annonsekvalitet",
+            "page_view_GA4": "Standard GA4 sidevisning med page_type parameter for segmentering"
+          }
+        }
       },
       "conversion": {
         "title": "Konverteringssporing",
@@ -4990,7 +5041,8 @@
       "send": "Send",
       "schedule": "Planlegg",
       "save": "Lagre",
-      "reset": "Tilbakestill"
+      "reset": "Tilbakestill",
+      "edit": "Rediger"
     },
     "viewMode": {
       "visual": "Visuell"
@@ -5019,7 +5071,8 @@
       "off": "Av",
       "active": "Aktiv",
       "deactivated": "Deaktivert",
-      "customized": "Tilpasset"
+      "customized": "Tilpasset",
+      "standardTemplate": "Standard mal"
     },
     "tooltips": {
       "activateTemplate": "Aktiver mal",
@@ -5102,7 +5155,8 @@
       "unknown": "Ukjent",
       "notSentYet": "Ikke sendt ennå",
       "noNotificationInOutbox": "Ingen e-post-varsling registrert i utboks"
-    }
+    },
+    "noPreview": "Ingen forhåndsvisning"
   },
   "kampanjeHub": {
     "page": {

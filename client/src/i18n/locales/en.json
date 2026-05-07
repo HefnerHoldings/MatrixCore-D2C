@@ -3150,7 +3150,58 @@
           "errors": "Errors",
           "last": "Last"
         },
-        "footer": "Server-side events are sent via CAPI and Enhanced Conversions with user data. Client-side events fire from the user's browser via gtag.js — these are not logged server-side and appear as 'Configured'. Conversions blocked by the fraud filter count as errors."
+        "footer": "Server-side events are sent via CAPI and Enhanced Conversions with user data. Client-side events fire from the user's browser via gtag.js — these are not logged server-side and appear as 'Configured'. Conversions blocked by the fraud filter count as errors.",
+        "ariaServerSide": "Server-side",
+        "ariaClientSide": "Client-side",
+        "tooltips": {
+          "columnEvent": "The name of the tracking event sent to the platform",
+          "columnStatus": "Green = fired in last 24h. Yellow = fired in last 7d but not last 24h. Red = never fired. Blue = client-side event (not logged server-side)",
+          "columnH24": "Number of successful events sent in the last 24 hours",
+          "columnD7": "Number of successful events sent in the last 7 days",
+          "columnErrors": "Number of failed or blocked events in the last 24 hours (includes fraud blocking)",
+          "columnLast": "Timestamp of the last successful send for this event",
+          "h24Count": "{{count}} successful events in the last 24 hours",
+          "h24ClientSide": "Client-side event — not counted server-side",
+          "d7Count": "{{count}} successful events in the last 7 days",
+          "d7ClientSide": "Client-side event — not counted server-side",
+          "errorsCount": "{{count}} failed/blocked events in the last 24 hours",
+          "clientSideBadge": "Fires from the user's browser — no server-side logging available",
+          "lastFired": "Last successful: {{time}}",
+          "neverFired": "No successful events recorded",
+          "googleTagConfig": "Google Analytics 4 measurement ID. Used for GA4 page_view, scroll and engagement events from the browser",
+          "googleAdsConfig": "Google Ads account ID. Used for Enhanced Conversions and conversion tracking with server-side user data",
+          "fbPixelConfig": "Facebook Pixel ID. Used for server-side Conversions API (CAPI) events like PageView, Purchase, Lead etc.",
+          "enhancedConvConfig": "Server-side Enhanced Conversions sends hashed user data (email, phone, name) directly to Google for better conversion matching",
+          "fbSent7dConfig": "Total number of successful Facebook CAPI events in the last 7 days (all event types combined)",
+          "googleFired7dConfig": "Total number of approved Google conversions (Purchase) in the last 7 days — excludes fraud-blocked ones",
+          "metaHealthConfig": "Percentage of successful Facebook CAPI events out of total sent (excl. errors). 100% = no errors in last 7 days",
+          "googleHealthConfig": "Percentage of approved conversions vs. fraud-blocked. 100% = no conversions blocked in last 7 days",
+          "legend24h": "The event has fired at least once in the last 24 hours",
+          "legendIdle": "The event has fired in the last 7 days, but not the last 24 hours",
+          "legendNotFired": "The event has never fired, or has only failed",
+          "legendClientSide": "The event fires from the user's browser via JavaScript — not logged server-side"
+        },
+        "eventTooltips": {
+          "facebook": {
+            "PageView": "Fires on every page visit. Foundational for retargeting and audience building in Meta",
+            "ViewContent": "Fires when user views product content. Used to build interest-based audiences",
+            "InitiateCheckout": "Fires when the order form is shown. Signal for purchase intent",
+            "AddPaymentInfo": "Fires when payment info is submitted. Strong purchase intent signal",
+            "Purchase": "Conversion event. Fires after confirmed order from WooCommerce",
+            "Lead": "Fires on newsletter sign-up. Used for lead optimization",
+            "Subscribe": "Subscription event. Fires on subscription confirmation"
+          },
+          "google": {
+            "conversion_Purchase": "Server-side conversion via Enhanced Conversions. Sent with user data after WooCommerce confirmation",
+            "view_item": "Fires on product pages (/, /teknologi, /virkestoffer) — not on /bestill. Gives Google product interest data",
+            "begin_checkout": "Fires when the order form is shown. Important funnel signal for Google Ads Smart Bidding",
+            "add_payment_info": "Fires when user submits payment info. Strong purchase signal for bid optimization",
+            "generate_lead": "Fires on newsletter sign-up. Used for lead-based campaigns",
+            "scroll_gt25": "Engagement signal. Fires when user scrolls more than 25% of the page",
+            "cta_click": "Fires when user clicks a CTA button. Engagement signal for ad quality",
+            "page_view_GA4": "Standard GA4 page view with page_type parameter for segmentation"
+          }
+        }
       },
       "conversion": {
         "title": "Conversion tracking",
@@ -4991,7 +5042,8 @@
       "send": "Send",
       "schedule": "Schedule",
       "save": "Save",
-      "reset": "Reset"
+      "reset": "Reset",
+      "edit": "Edit"
     },
     "viewMode": {
       "visual": "Visual"
@@ -5020,7 +5072,8 @@
       "off": "Off",
       "active": "Active",
       "deactivated": "Deactivated",
-      "customized": "Customized"
+      "customized": "Customized",
+      "standardTemplate": "Standard template"
     },
     "tooltips": {
       "activateTemplate": "Activate template",
@@ -5103,7 +5156,8 @@
       "unknown": "Unknown",
       "notSentYet": "Not sent yet",
       "noNotificationInOutbox": "No email notification recorded in outbox"
-    }
+    },
+    "noPreview": "No preview"
   },
   "kampanjeHub": {
     "page": {
