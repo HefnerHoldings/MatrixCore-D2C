@@ -394,6 +394,29 @@ function StringsEditor({
   const [aiError, setAiError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
 
+  // Task #1440 — siste AI-kall (kvittering) + månedstotal fra audit-logg.
+  const [lastCall, setLastCall] = useState<null | {
+    inputTokens: number;
+    outputTokens: number;
+    provider?: string;
+    items: number;
+  }>(null);
+  const usageQuery = useQuery({
+    queryKey: ["/api/admin/i18n/translate-usage", targetId],
+    queryFn: () =>
+      fetchJson<{
+        period: string;
+        callCount: number;
+        rowCount: number;
+        inputTokens: number;
+        outputTokens: number;
+        totalTokens: number;
+        unitOrePer1000Tokens: number;
+        estimatedCostNok: number;
+      }>(`/api/admin/i18n/translate-usage/${targetId}`),
+    enabled: !!targetId,
+  });
+
   // Task #927 — CSV import/export state.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importPreview, setImportPreview] = useState<null | {
@@ -423,6 +446,7 @@ function StringsEditor({
     setSuggestingKey(null);
     setBulkSuggesting(false);
     setAiError(null);
+    setLastCall(null);
   }, [locale, targetId]);
 
   async function callTranslate(items: Array<{ key: string; sourceText: string }>) {
@@ -432,10 +456,22 @@ function StringsEditor({
       targetLocale: locale,
       items,
     });
-    return (await res.json()) as {
+    const data = (await res.json()) as {
       translations: Array<{ key: string; value: string }>;
       provider?: string;
+      inputTokens?: number;
+      outputTokens?: number;
     };
+    // Task #1440 — fang opp tokens + provider for kvitteringen, og
+    // refresh månedstotalen så admin ser bruken umiddelbart.
+    setLastCall({
+      inputTokens: data.inputTokens ?? 0,
+      outputTokens: data.outputTokens ?? 0,
+      provider: data.provider,
+      items: items.length,
+    });
+    qc.invalidateQueries({ queryKey: ["/api/admin/i18n/translate-usage", targetId] });
+    return data;
   }
 
   async function suggestOne(key: string) {
@@ -693,10 +729,80 @@ function StringsEditor({
     upsert.mutate({ key, value: draft });
   }
 
+  const usage = usageQuery.data;
+  // Bruk UTC-formatter slik at perioden "2026-05" alltid vises som "mai 2026"
+  // også i negative tidssoner (ellers ville new Date("YYYY-MM-01Z") ha gått
+  // én måned tilbake lokalt).
+  const monthLabel = usage?.period
+    ? new Date(`${usage.period}-01T00:00:00Z`).toLocaleDateString("nb-NO", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : "denne måneden";
+
   return (
     <Card
       title={`Tekster (${scope === "global" ? "Global fallback" : "Front"} · ${locale})`}
     >
+      {/* Task #1440 — månedstotal for AI-oversettelser, hentet fra audit-loggen. */}
+      <div
+        className="mb-3 flex items-center justify-between gap-3 flex-wrap rounded border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-xs"
+        data-testid="panel-ai-usage"
+      >
+        <div className="text-zinc-400">
+          AI-oversettelser i {monthLabel}:{" "}
+          {usageQuery.isLoading ? (
+            <span className="text-zinc-500">laster …</span>
+          ) : usage ? (
+            <>
+              <span className="text-zinc-100 font-medium" data-testid="text-usage-tokens">
+                {usage.totalTokens.toLocaleString("nb-NO")} tokens
+              </span>{" "}
+              <span className="text-zinc-500">
+                ({usage.inputTokens.toLocaleString("nb-NO")} inn /{" "}
+                {usage.outputTokens.toLocaleString("nb-NO")} ut)
+              </span>{" "}
+              ·{" "}
+              <span data-testid="text-usage-calls">
+                {usage.callCount.toLocaleString("nb-NO")} kall
+              </span>
+              {usage.unitOrePer1000Tokens > 0 && (
+                <>
+                  {" "}
+                  ·{" "}
+                  <span className="text-zinc-100" data-testid="text-usage-cost">
+                    ~{usage.estimatedCostNok.toLocaleString("nb-NO", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    kr
+                  </span>{" "}
+                  <span className="text-zinc-500">
+                    ({(usage.unitOrePer1000Tokens / 100).toLocaleString("nb-NO", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })} kr per 1 000 tokens)
+                  </span>
+                </>
+              )}
+            </>
+          ) : (
+            <span className="text-zinc-500">ingen data</span>
+          )}
+        </div>
+        {lastCall && (
+          <div className="text-zinc-300" data-testid="text-last-ai-call">
+            Sist forslag:{" "}
+            <span className="text-zinc-100 font-medium">
+              {(lastCall.inputTokens + lastCall.outputTokens).toLocaleString("nb-NO")} tokens
+            </span>
+            {lastCall.provider && <> · {lastCall.provider}</>}
+            {lastCall.items > 1 && <> · {lastCall.items} nøkler</>}
+          </div>
+        )}
+      </div>
+
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <input
           data-testid="input-filter"

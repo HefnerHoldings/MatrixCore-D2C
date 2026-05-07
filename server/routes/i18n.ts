@@ -43,8 +43,10 @@ import { logAudit } from "../audit";
 import type { FrontContext } from "../services/front-resolver";
 import { callAI } from "../ai-provider";
 import { db } from "../db";
-import { eq } from "drizzle-orm";
+import { eq, and, gte, sql } from "drizzle-orm";
 import { extractToneRules } from "../engines/brandbook-engine";
+import { auditLogs } from "@shared/schema";
+import { getEffectiveLimits, currentPeriod } from "../services/tenant-billing/plans";
 
 const TAG = "I18n";
 
@@ -273,6 +275,55 @@ export function registerI18nRoutes(app: Express): void {
       provider: aiResult.provider,
       inputTokens: aiResult.inputTokens,
       outputTokens: aiResult.outputTokens,
+    });
+  }));
+
+  // Task #1440 — månedstotal for AI-oversettelser. Aggregerer audit-rader
+  // (action='ai_translate', entity_id=frontId) for inneværende måned (UTC)
+  // og estimerer NOK-kostnad fra plan-overage-raten (per 1 000 tokens, øre).
+  // Brukes av Språk-fanen til å vise forbruket før admin kjører bulk-knappen.
+  app.get("/api/admin/i18n/translate-usage/:frontId", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const period = currentPeriod();
+    // Start of current UTC month
+    const now = new Date();
+    const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [agg] = await db
+      .select({
+        callCount: sql<number>`count(*)::int`,
+        inputTokens: sql<number>`coalesce(sum(((${auditLogs.details})->>'inputTokens')::int), 0)::int`,
+        outputTokens: sql<number>`coalesce(sum(((${auditLogs.details})->>'outputTokens')::int), 0)::int`,
+        rowCount: sql<number>`coalesce(sum(((${auditLogs.details})->>'count')::int), 0)::int`,
+      })
+      .from(auditLogs)
+      .where(and(
+        eq(auditLogs.action, "ai_translate"),
+        eq(auditLogs.entityType, "i18n_strings"),
+        eq(auditLogs.entityId, req.params.frontId),
+        gte(auditLogs.createdAt, startOfMonth),
+      ));
+    const inputTokens = Number(agg?.inputTokens ?? 0);
+    const outputTokens = Number(agg?.outputTokens ?? 0);
+    const totalTokens = inputTokens + outputTokens;
+    let unitOrePer1k = 0;
+    if (req.params.frontId !== "global") {
+      try {
+        const eff = await getEffectiveLimits(req.params.frontId);
+        unitOrePer1k = eff?.plan.overageRates.ai_tokens ?? 0;
+      } catch (err: unknown) {
+        logger.warn(TAG, "getEffectiveLimits feilet for translate-usage", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    const costOre = Math.ceil(totalTokens / 1000) * unitOrePer1k;
+    res.json({
+      period,
+      callCount: Number(agg?.callCount ?? 0),
+      rowCount: Number(agg?.rowCount ?? 0),
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      unitOrePer1000Tokens: unitOrePer1k,
+      estimatedCostNok: costOre / 100,
     });
   }));
 
