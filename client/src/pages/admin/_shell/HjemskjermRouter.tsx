@@ -3,15 +3,18 @@ import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
+  DragOverlay,
   closestCenter,
   KeyboardSensor,
   PointerSensor,
   TouchSensor,
+  defaultDropAnimationSideEffects,
   useSensor,
   useSensors,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type DropAnimation,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -609,8 +612,11 @@ function SortableWidgetTile({
     transition,
     touchAction: "none",
   };
+  // Task #1367 — når en tile dras, skjul originalen visuelt og la
+  // <DragOverlay> rendre miniatyren under fingeren/musen i stedet.
+  // Dette gir tydelig feedback på touch der fingeren ofte dekker tile-en.
   const editClass = `relative rounded outline-dashed outline-2 outline-offset-2 ${
-    isDragging ? "outline-cyan-500 opacity-60" : isOver ? "outline-cyan-400" : "outline-slate-300"
+    isDragging ? "outline-cyan-500 opacity-30" : isOver ? "outline-cyan-400" : "outline-slate-300"
   }`;
   return (
     <div
@@ -648,6 +654,44 @@ function SortableWidgetTile({
     </div>
   );
 }
+
+// Task #1367 — Lett-vekts «ghost» av en widget-tile som rendres i
+// <DragOverlay> mens en widget dras. Viser bare label + ramme (ikke selve
+// data-vinduet) for å holde den rask og lesbar når den svever under
+// fingeren/musen. Lett rotasjon + skygge gjør det tydelig at den er
+// «løftet» fra grid-en.
+function DragOverlayPreview({
+  meta,
+  widgetKey,
+}: {
+  meta: AdminHomeWidgetMeta | undefined;
+  widgetKey: AdminHomeWidgetKey;
+}) {
+  return (
+    <div
+      className="rounded border-2 border-cyan-500 bg-white shadow-2xl px-4 py-3 min-w-[180px] max-w-[280px] rotate-1 pointer-events-none"
+      data-testid={`drag-overlay-${widgetKey}`}
+    >
+      <div className="flex items-center gap-2 text-[12px] font-mono text-slate-900">
+        <span className="text-cyan-600">⋮⋮</span>
+        <span className="truncate font-medium">{meta?.label ?? widgetKey}</span>
+      </div>
+      {meta?.description && (
+        <div className="mt-1 text-[10px] text-slate-500 truncate">{meta.description}</div>
+      )}
+    </div>
+  );
+}
+
+// Task #1367 — fade originalen tilbake på plass når brukeren slipper, slik
+// at det ikke flimrer fordi originalen var halvtransparent under draget.
+const DRAG_OVERLAY_DROP_ANIMATION: DropAnimation = {
+  sideEffects: defaultDropAnimationSideEffects({
+    styles: {
+      active: { opacity: "0.3" },
+    },
+  }),
+};
 
 function widgetSpan(meta: AdminHomeWidgetMeta | undefined): string {
   if (!meta) return "col-span-1";
@@ -1139,6 +1183,16 @@ export default function HjemskjermRouter() {
                 })}
               </div>
             </SortableContext>
+            {/* Task #1367 — DragOverlay viser en lett miniatyr av widgeten
+                som flyttes (label + ramme) slik at brukeren ser hva som
+                dras, spesielt på touch der fingeren dekker selve tile-en.
+                Rendret i en portal av @dnd-kit, så den følger pekeren uten
+                å påvirke grid-layouten. */}
+            <DragOverlay dropAnimation={DRAG_OVERLAY_DROP_ANIMATION}>
+              {dragKey ? (
+                <DragOverlayPreview meta={metaByKey.get(dragKey)} widgetKey={dragKey} />
+              ) : null}
+            </DragOverlay>
           </DndContext>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
