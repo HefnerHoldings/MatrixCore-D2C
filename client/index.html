@@ -322,6 +322,42 @@
   </head>
   <body>
     <script>
+      // Vite HMR er bevisst skrudd av server-side (hmr: false i server/vite.ts)
+      // for å unngå konflikt med /ws og /ws/orb-realtime. @vite/client prøver
+      // likevel å åpne en HMR-WebSocket og kaster en uhåndtert promise-rejection
+      // ("WebSocket closed without opened") som @replit/vite-plugin-runtime-error-modal
+      // ellers ville fanget og vist som en runtime-error-overlay over hele appen.
+      // Vi swallow-er kun *denne* spesifikke rejectionen i capture-fasen, slik at
+      // ekte runtime-feil fortsatt vises som vanlig.
+      (function () {
+        function isViteWsNoise(reason) {
+          if (!reason) return false;
+          var msg = typeof reason === 'string'
+            ? reason
+            : (reason && (reason.message || reason.reason || ''));
+          if (typeof msg !== 'string') return false;
+          return msg.indexOf('WebSocket closed without opened') !== -1
+            || msg.indexOf('failed to connect to websocket') !== -1;
+        }
+        window.addEventListener('unhandledrejection', function (evt) {
+          if (isViteWsNoise(evt && evt.reason)) {
+            evt.preventDefault();
+            if (typeof evt.stopImmediatePropagation === 'function') {
+              evt.stopImmediatePropagation();
+            }
+          }
+        }, true);
+        window.addEventListener('error', function (evt) {
+          if (isViteWsNoise(evt && (evt.error || evt.message))) {
+            evt.preventDefault();
+            if (typeof evt.stopImmediatePropagation === 'function') {
+              evt.stopImmediatePropagation();
+            }
+          }
+        }, true);
+      })();
+    </script>
+    <script>
       (function () {
         try {
           if ('serviceWorker' in navigator) {
