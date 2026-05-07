@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Zap, CheckCircle2, Clock, Target, BarChart3, Image, FileText, Video, Globe } from "lucide-react";
+import { portalFetch } from "../lib/queryClient";
 
 interface AutopilotPartnerData {
   lastRunDate: string | null;
@@ -40,7 +41,7 @@ export function AutopilotReport() {
   const { data, isLoading } = useQuery<AutopilotPartnerData>({
     queryKey: ["partner-autopilot"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/autopilot", { credentials: "include" });
+      const res = await portalFetch("/api/partner/autopilot");
       if (!res.ok) throw new Error("Kunne ikke hente autopilot-data");
       return res.json();
     },

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient } from "../lib/queryClient";
+import { portalFetch, queryClient } from "../lib/queryClient";
 import {
   ChevronRight, Check, Image, Type, Globe, Wand2, Copy, ExternalLink
 } from "lucide-react";
@@ -65,7 +65,7 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
   const { data: campaigns } = useQuery<Campaign[]>({
     queryKey: ["partner-portal-campaigns"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/campaigns", { credentials: "include" });
+      const res = await portalFetch("/api/partner/portal/campaigns");
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -76,7 +76,7 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
   const { data: campaignDetail } = useQuery<CampaignDetailResponse>({
     queryKey: ["partner-campaign-detail", selectedCampaign?.id],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/portal/campaigns/${selectedCampaign!.id}`, { credentials: "include" });
+      const res = await portalFetch(`/api/partner/portal/campaigns/${selectedCampaign!.id}`);
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -87,8 +87,7 @@ export function AdsBuilder({ partner }: { partner: PartnerInfo }) {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/partner/portal/variants", {
-        credentials: "include",
+      const res = await portalFetch("/api/partner/portal/variants", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

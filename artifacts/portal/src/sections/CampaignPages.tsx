@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, FileText, Eye, Copy, Check } from "lucide-react";
 import { useState } from "react";
+import { portalFetch } from "../lib/queryClient";
 import type { PartnerInfo } from "../PartnerPortal";
 import type { CampaignPage } from "@shared/schema";
 
@@ -16,7 +17,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
   const { data: pages = [], isLoading } = useQuery<CampaignPage[]>({
     queryKey: ["partner-campaign-pages"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/campaign-pages", { credentials: "include" });
+      const res = await portalFetch("/api/partner/campaign-pages");
       if (!res.ok) return [];
       return res.json();
     },
