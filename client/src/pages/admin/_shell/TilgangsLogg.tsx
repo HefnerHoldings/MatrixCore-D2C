@@ -4,6 +4,7 @@
 // superadmin-required) og vellykkede sensitive operasjoner (bulk-eksport,
 // webhook-replay).
 import { useMemo, useState } from "react";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import {
@@ -83,6 +84,7 @@ export default function TilgangsLogg() {
       nav={matrixcoreNav("tilgang-logg")}
       accent={accent}
     >
+      <HubTabs activeId="tilgang-logg" tabs={ORG_HUB_TABS} />
       {access.error && (
         <ErrorBanner
           title="Kunne ikke hente tilgangs-logg"

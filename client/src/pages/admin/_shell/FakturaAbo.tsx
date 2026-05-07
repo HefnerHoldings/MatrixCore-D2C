@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } from "./FakturaDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -512,6 +513,7 @@ export default function FakturaAbo() {
         </>
       }
     >
+      <HubTabs activeId="fakt-abo" tabs={ORG_HUB_TABS} />
       <MockDataDisclaimer accent={accent}>
         Plan, faktura-historikk og betalingsmetoder er eksempel-data — det finnes ikke et fakturerings-modul i denne backenden ennå.
       </MockDataDisclaimer>

@@ -1,4 +1,5 @@
 import { NerveShell, AiInsightRow, Card, KpiCard, ACCENTS } from "./_shell";
+import { HubTabs, AI_SENTER_HUB_TABS } from "./HubTabs";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import { ErrorBanner, LoadingPanel, MockDataDisclaimer, describeError } from "./_states";
 import { useChatStats } from "@/hooks/useAdminApi";
@@ -100,6 +101,7 @@ export default function AiAssistent() {
         </>
       }
     >
+      <HubTabs activeId="ai" tabs={AI_SENTER_HUB_TABS} />
       {stats.error && (
         <ErrorBanner
           title="Kunne ikke hente AI-statistikk"

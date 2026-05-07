@@ -530,123 +530,78 @@ function SetupBanner() {
   );
 }
 
+// Task #1660 — IDs som etter konsolideringen lever som faner på en delt
+// "huvud"-side. F.eks. når brukeren er på /admin/matrixcore/workflows
+// skal sidebaren markere "Automatisering"-raden (id `auto`) som aktiv.
+const AUTOMATISERING_IDS = new Set(["auto", "autobygger", "workflows", "workflows-bygger", "workflows-kjoringer"]);
+const AI_SENTER_IDS = new Set(["ai", "ai-stemme", "ai-pol", "ai-prompts", "mcp-klienter", "annonse-dna"]);
+const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose"]);
+const ORG_IDS = new Set(["org-profil", "dom-lok", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr"]);
+const FUNKSJONER_IDS = new Set(["funksjoner", "funksjoner-per-front"]);
+
 export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
   const isActive = matcher(active);
+  // Hjelper: marker "huvud"-raden som aktiv når brukeren er på en hvilken
+  // som helst av de underliggende sidene som nå lever som faner.
+  const groupActive = (ids: Set<string>) => Array.from(ids).some((id) => isActive(id));
   return [
+    // Task #1660 — IA-rydding fra 40+ → ~12 sidemeny-valg. Drift-verktøy
+    // (Cache, Backup, Jobber, Feature flags, Status & hendelser, Innboks-
+    // makroer, Kunnskapsbase, Butikk-importer, Checkout-migrasjon,
+    // Hjemskjerm-oppsett, SMS-maler) er flyttet ut av sidemenyen og
+    // tilgjengelig via ⌘K-paletten / direkte URL. Alle eksisterende ruter
+    // virker fortsatt.
     {
       label: "OVERSIKT",
       items: [
-        { id: "start",     label: "Start",               icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
-        { id: "hjemskjerm-oppsett", label: "Hjemskjerm-oppsett", icon: <span>◫</span>, active: isActive("hjemskjerm-oppsett") },
-        { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
-        { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, active: isActive("varsler") },
-        { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },
-        { id: "driftsko",  label: "Driftskø",            icon: <span>◫</span>, active: isActive("driftsko") },
-        { id: "checkout-migrasjon", label: "Checkout-migrasjon", icon: <span>⇄</span>, active: isActive("checkout-migrasjon") },
+        { id: "start",     label: "Start",            icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
+        { id: "aktivitet", label: "Aktivitets-strøm", icon: <span>≡</span>, active: isActive("aktivitet") },
+        { id: "driftsko",  label: "Driftskø",         icon: <span>◫</span>, active: isActive("driftsko") },
       ],
     },
     {
-      label: "VERKTØY",
+      label: "ARBEID",
       items: [
-        { id: "ai",                label: "AI-assistent",        icon: <span>◇</span>, active: isActive("ai") },
-        { id: "rapport",           label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
-        { id: "regnskap-rapport",  label: "Regnskaps-rapporter", icon: <span>∑</span>, active: isActive("regnskap-rapport") },
-        { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, active: isActive("auto") },
-        // Task #636 — Visuell flow-bygger som faktisk kjører (egen
-        // sub-side i tillegg til "Automatiseringer" som er reglene).
-        { id: "autobygger",        label: "Automatiserings-bygger", icon: <span>◇</span>, active: isActive("autobygger") },
-        { id: "workflows",         label: "Workflows",           icon: <span>⌘</span>, active: isActive("workflows") || isActive("workflows-bygger") || isActive("workflows-kjoringer") },
+        { id: "auto",     label: "Automatisering", icon: <span>↻</span>, active: groupActive(AUTOMATISERING_IDS) },
+        { id: "ai",       label: "AI-senter",      icon: <span>◇</span>, active: groupActive(AI_SENTER_IDS) },
+        { id: "rapport",  label: "Rapporter",      icon: <span>≡</span>, active: groupActive(RAPPORTER_IDS) },
+      ],
+    },
+    {
+      label: "MERKEVARE",
+      items: [
+        { id: "brandbook", label: "Brandbook", icon: <span>◈</span>, active: isActive("brandbook") },
       ],
     },
     {
       label: "ORGANISASJON",
       items: [
-        { id: "org-profil", label: "Org-profil",          icon: <span>◉</span>, active: isActive("org-profil") },
-        { id: "dom-lok",    label: "Domener & lokaler",   icon: <span>⌂</span>, active: isActive("dom-lok") },
-        { id: "fakt-abo",   label: "Faktura & abonnement", icon: <span>$</span>, active: isActive("fakt-abo") },
-        { id: "sso",        label: "SSO & MFA",           icon: <span>✓</span>, active: isActive("sso") },
-        { id: "team",       label: "Team & roller",       icon: <span>◐</span>, active: isActive("team") },
-        // Task #607 — Network-admin og Plattform-fakturering flyttet hit fra
-        // MULTI-FRONT, og gjemt bak superadmin-rolle-sjekk i NerveShell.
+        { id: "org-profil", label: "Org-innstillinger", icon: <span>◉</span>, active: groupActive(ORG_IDS) },
+        // Task #607 — Network-admin og Plattform-fakturering er gjemt bak
+        // superadmin-rolle-sjekk i NerveShell, så de vises kun for
+        // superadmin og teller ikke for vanlig admin.
         { id: "network",               label: "Network-admin",        icon: <span>◑</span>, active: isActive("network"), requiresSuperAdmin: true },
         { id: "plattform-fakturering", label: "Plattform-fakturering", icon: <span>$</span>, active: isActive("plattform-fakturering"), requiresSuperAdmin: true },
       ],
     },
     {
-      // Task #609 — Samlet "Merkevare-kontekst"-seksjon. Tre flater som
-      // styrer all AI-genering: Brandbook (visuell + verbal merkevare),
-      // AI-stemme (Kaptein system-prompt-overrides) og Annonse-DNA
-      // (kreativ-DNA-katalog som driver ad-generering).
-      label: "MERKEVARE",
-      items: [
-        { id: "brandbook",   label: "Brandbook",     icon: <span>◈</span>, active: isActive("brandbook") },
-        { id: "ai-stemme",   label: "AI-stemme",     icon: <span>◇</span>, active: isActive("ai-stemme") },
-        { id: "annonse-dna", label: "Annonse-DNA",   icon: <span>※</span>, active: isActive("annonse-dna") },
-      ],
-    },
-    {
-      label: "SIKKERHET",
-      items: [
-        { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
-        // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
-        { id: "ai-prompts", label: "AI-prompts",         icon: <span>✎</span>, active: isActive("ai-prompts") },
-        { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
-        // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive ops).
-        { id: "tilgang-logg", label: "Tilgangs-logg",     icon: <span>⛨</span>, active: isActive("tilgang-logg") },
-        // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
-        { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
-        // Task #752 — Agentic-handel via MCP (eksperiment). Admin
-        // onboarder eksterne AI-klienter og ser audit-logg for /mcp.
-        { id: "mcp-klienter", label: "MCP-klienter (AI)", icon: <span>◇</span>, active: isActive("mcp-klienter") },
-      ],
-    },
-    {
-      label: "DRIFT-KONSOLL",
-      items: [
-        { id: "feature-flags",     label: "Feature flags",     icon: <span>◐</span>, active: isActive("feature-flags") },
-        { id: "status-incidenter", label: "Status & hendelser", icon: <span>◉</span>, active: isActive("status-incidenter") },
-        { id: "jobber",            label: "Jobber",             icon: <span>↻</span>, active: isActive("jobber") },
-        // Task #1090 — Felles oversikt over butikk-import-jobber.
-        { id: "store-imports",     label: "Butikk-importer",    icon: <span>⇪</span>, active: isActive("store-imports"), requiresSuperAdmin: true },
-        // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
-        { id: "nattrapporter",     label: "Natt-rapporter",     icon: <span>☾</span>, active: isActive("nattrapporter") },
-        // Task #823 — Inntekts-prognose 30/60/90 dager.
-        { id: "inntekts-prognose", label: "Inntekts-prognose",  icon: <span>📈</span>, active: isActive("inntekts-prognose") },
-        { id: "backup",            label: "Backup",             icon: <span>▤</span>, active: isActive("backup") },
-        // Task #1060 — In-memory cache-statistikk (rating-aggregat).
-        { id: "cache-stats",       label: "Cache-statistikk",   icon: <span>◬</span>, active: isActive("cache-stats") },
-        { id: "innboks-makroer",   label: "Innboks-makroer/SLA", icon: <span>≡</span>, active: isActive("innboks-makroer") },
-        { id: "kunnskapsbase",     label: "Kunnskapsbase",      icon: <span>✎</span>, active: isActive("kunnskapsbase") },
-      ],
-    },
-    {
       label: "MULTI-FRONT",
       items: [
-        { id: "setup",                 label: "Setup-wizard",         icon: <span>◐</span>, active: isActive("setup") },
-        { id: "fronts",                label: "Fronter",              icon: <span>◧</span>, active: isActive("fronts") },
-        // Task #638 — Temaer-flate: Hello-Front-mal, kontrakt-sjekk per front,
-        // og "Tøm demo-data" for trygg overgang fra demo til produksjon.
-        { id: "temaer",                label: "Temaer",               icon: <span>◑</span>, active: isActive("temaer") },
-        { id: "funksjoner-per-front",  label: "Funksjoner per front", icon: <span>⊞</span>, active: isActive("funksjoner-per-front") },
-        // Task #783 — Funksjons-bryter 2.0: enhetlig (storefront + admin) side med tre faner.
-        { id: "funksjoner",            label: "Funksjoner (alle)",    icon: <span>⊟</span>, active: isActive("funksjoner") },
-        // Task #774 — Designer-Oversikt: hvor langt design-arbeidet
-        // har kommet per front, med direkte mockup-sandbox-lenker.
-        { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
-        // Task #575 — Endre storefront-prosessens admin-URL fra UI uten SSH.
-        { id: "storefront-deploy",     label: "Storefront-deploy",    icon: <span>⇆</span>, active: isActive("storefront-deploy") },
-        // Task #780 — Per-front innhold for hver design-slot.
-        { id: "design-slot-innhold",   label: "Design-slot-innhold",  icon: <span>✎</span>, active: isActive("design-slot-innhold") },
-        // Task #607 — Network-admin og Plattform-fakturering er flyttet til
-        // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
+        { id: "setup",                 label: "Setup-wizard",       icon: <span>◐</span>, active: isActive("setup") },
+        { id: "fronts",                label: "Fronter",            icon: <span>◧</span>, active: isActive("fronts") },
+        { id: "temaer",                label: "Temaer",             icon: <span>◑</span>, active: isActive("temaer") },
+        // Task #1660 — Funksjons-bryter samles til én side med scope-
+        // toggle (alle / per front).
+        { id: "funksjoner",            label: "Funksjoner",         icon: <span>⊟</span>, active: groupActive(FUNKSJONER_IDS) },
+        { id: "designer-oversikt",     label: "Designer-Oversikt",  icon: <span>▦</span>, active: isActive("designer-oversikt") },
+        { id: "storefront-deploy",     label: "Storefront-deploy",  icon: <span>⇆</span>, active: isActive("storefront-deploy") },
+        { id: "design-slot-innhold",   label: "Design-slot-innhold", icon: <span>✎</span>, active: isActive("design-slot-innhold") },
       ],
     },
     {
       label: "KONTO",
       items: [
-        { id: "innst",     label: "Innstillinger",       icon: <span>⚙</span>, active: isActive("innst") },
-        // Task #633 — Admin-redaktør for SMS-mal-overstyringer (mirror av e-postmaler).
-        { id: "sms-maler", label: "SMS-maler",           icon: <span>✉</span>, active: isActive("sms-maler") },
+        { id: "innst", label: "Innstillinger", icon: <span>⚙</span>, active: isActive("innst") },
       ],
     },
   ];

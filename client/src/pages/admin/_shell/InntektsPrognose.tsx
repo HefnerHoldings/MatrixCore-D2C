@@ -4,6 +4,7 @@
 // forventet omsetning + AI-tolkning av risiko-punkter, hentet fra siste
 // snapshot generert av server/services/income-forecast.ts.
 import { useMemo, useState } from "react";
+import { HubTabs, RAPPORTER_HUB_TABS } from "./HubTabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, KpiCard, StatusPill, matrixcoreNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -258,6 +259,7 @@ export default function InntektsPrognose() {
       accent={accent}
       activeHub="matrixcore"
     >
+      <HubTabs activeId="inntekts-prognose" tabs={RAPPORTER_HUB_TABS} />
       <div className="flex flex-wrap gap-2 items-center mb-4">
         {([30, 60, 90] as Horizon[]).map((h) => (
           <button

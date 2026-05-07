@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
@@ -241,6 +242,7 @@ export default function AuditLogg() {
         </>
       }
     >
+      <HubTabs activeId="audit" tabs={ORG_HUB_TABS} />
       {audit.error && (
         <ErrorBanner
           title="Kunne ikke hente audit-logg"

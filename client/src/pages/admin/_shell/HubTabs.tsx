@@ -87,3 +87,46 @@ export const LAGER_HUB_TABS: HubTab[] = [
   { id: "innkjop", label: "Innkjøps-ordrer", href: "/admin/nettbutikk/innkjop" },
   { id: "pris-import", label: "Pris-import", href: "/admin/nettbutikk/pris-import" },
 ];
+
+// Task #1660 — MatrixCore IA-rydding. Sidebaren er konsolidert fra 40+ valg
+// til ~12, og relaterte sider grupperes nå som faner inne på én "huvud"-side
+// per arbeidsflate. URL-ene består — fanene er bare deep-linkbare aliaser
+// for de eksisterende sidene under /admin/matrixcore/<slug>.
+
+export const AUTOMATISERING_HUB_TABS: HubTab[] = [
+  { id: "auto", label: "Automatiseringer", href: "/admin/matrixcore/auto" },
+  { id: "autobygger", label: "Bygger", href: "/admin/matrixcore/autobygger" },
+  { id: "workflows", label: "Workflows", href: "/admin/matrixcore/workflows" },
+];
+
+export const AI_SENTER_HUB_TABS: HubTab[] = [
+  { id: "ai", label: "Assistent", href: "/admin/matrixcore/ai" },
+  { id: "ai-stemme", label: "Stemme", href: "/admin/matrixcore/ai-stemme" },
+  { id: "ai-pol", label: "Policies", href: "/admin/matrixcore/ai-pol" },
+  { id: "ai-prompts", label: "Prompts", href: "/admin/matrixcore/ai-prompts" },
+  { id: "mcp-klienter", label: "MCP-klienter", href: "/admin/matrixcore/mcp-klienter" },
+  { id: "annonse-dna", label: "Annonse-DNA", href: "/admin/matrixcore/annonse-dna" },
+];
+
+export const RAPPORTER_HUB_TABS: HubTab[] = [
+  { id: "rapport", label: "Rapport-bygger", href: "/admin/matrixcore/rapport" },
+  { id: "regnskap-rapport", label: "Regnskap", href: "/admin/matrixcore/regnskap-rapport" },
+  { id: "nattrapporter", label: "Natt-rapporter", href: "/admin/matrixcore/nattrapporter" },
+  { id: "inntekts-prognose", label: "Inntekts-prognose", href: "/admin/matrixcore/inntekts-prognose" },
+];
+
+export const ORG_HUB_TABS: HubTab[] = [
+  { id: "org-profil", label: "Profil", href: "/admin/matrixcore/org-profil" },
+  { id: "dom-lok", label: "Domener & lokaler", href: "/admin/matrixcore/dom-lok" },
+  { id: "sso", label: "SSO & MFA", href: "/admin/matrixcore/sso" },
+  { id: "team", label: "Team & roller", href: "/admin/matrixcore/team" },
+  { id: "fakt-abo", label: "Faktura & abonnement", href: "/admin/matrixcore/fakt-abo" },
+  { id: "audit", label: "Audit-logg", href: "/admin/matrixcore/audit" },
+  { id: "tilgang-logg", label: "Tilgangs-logg", href: "/admin/matrixcore/tilgang-logg" },
+  { id: "gdpr", label: "GDPR-saker", href: "/admin/matrixcore/gdpr" },
+];
+
+export const FUNKSJONER_HUB_TABS: HubTab[] = [
+  { id: "funksjoner", label: "Alle funksjoner", href: "/admin/matrixcore/funksjoner" },
+  { id: "funksjoner-per-front", label: "Per front", href: "/admin/matrixcore/funksjoner-per-front" },
+];

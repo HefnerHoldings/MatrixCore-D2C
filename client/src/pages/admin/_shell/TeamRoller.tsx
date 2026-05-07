@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, Donut, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { TeamMedlemDetaljDrawerOverlay, TeamMedlemRecord } from "./TeamMedlemDetaljDrawer";
@@ -134,6 +135,7 @@ export default function TeamRoller() {
         <button onClick={() => setVisInviter(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-invite-member">+ Inviter medlem</button>
       }
     >
+      <HubTabs activeId="team" tabs={ORG_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Team & roller</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-team-summary">

@@ -10,6 +10,7 @@
 // Krever superadmin for mutasjoner; serveren håndhever det.
 
 import { useEffect, useState } from "react";
+import { HubTabs, AI_SENTER_HUB_TABS } from "./HubTabs";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { NerveShell, ACCENTS, matrixcoreNav } from "./_shell";
@@ -52,6 +53,7 @@ export default function AiPrompts(): JSX.Element {
   if (list.isLoading) {
     return (
       <NerveShell hub="matrixcore" title="AI-prompts" accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
+      <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
         <LoadingPanel label="Laster…" />
       </NerveShell>
     );
@@ -59,6 +61,7 @@ export default function AiPrompts(): JSX.Element {
   if (list.error || !list.data) {
     return (
       <NerveShell hub="matrixcore" title="AI-prompts" accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
+      <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
         <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
       </NerveShell>
     );
@@ -67,6 +70,7 @@ export default function AiPrompts(): JSX.Element {
 
   return (
     <NerveShell hub="matrixcore" title="AI-prompts" subtitle="Rediger system+user-prompts for survey-AI-assistenten" accent={accent} navSections={matrixcoreNav("ai-prompts")} activePageId="ai-prompts">
+      <HubTabs activeId="ai-prompts" tabs={AI_SENTER_HUB_TABS} />
       <div className="grid grid-cols-[280px_1fr] gap-3" style={{ minHeight: "calc(100vh - 220px)" }}>
         <div className="border border-stone-200 bg-white overflow-y-auto">
           <div className="px-3 py-2 text-[11px] font-medium text-stone-600 uppercase tracking-wide">Templates</div>

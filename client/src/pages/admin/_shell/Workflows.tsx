@@ -4,6 +4,7 @@
 // «Ny workflow»-knapp lager en tom graf og navigerer til bygger-en.
 
 import { useMemo } from "react";
+import { HubTabs, AUTOMATISERING_HUB_TABS } from "./HubTabs";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
@@ -80,6 +81,7 @@ export default function Workflows() {
       nav={matrixcoreNav("workflows")}
       accent={accent}
     >
+      <HubTabs activeId="workflows" tabs={AUTOMATISERING_HUB_TABS} />
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-[12px] text-stone-600">

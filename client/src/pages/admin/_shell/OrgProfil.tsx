@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import {
@@ -504,6 +505,7 @@ export default function OrgProfil() {
         </>
       }
     >
+      <HubTabs activeId="org-profil" tabs={ORG_HUB_TABS} />
       {settings.error && (
         <ErrorBanner title="Kunne ikke hente org-profil" detail={describeError(settings.error)} onRetry={() => settings.refetch()} />
       )}

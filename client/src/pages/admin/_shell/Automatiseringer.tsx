@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import { HubTabs, AUTOMATISERING_HUB_TABS } from "./HubTabs";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { AutomatiseringRegelDrawerOverlay, AutomatiseringRegelRecord } from "./AutomatiseringRegelDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -186,6 +187,7 @@ export default function Automatiseringer() {
           </>
         }
       >
+      <HubTabs activeId="auto" tabs={AUTOMATISERING_HUB_TABS} />
         {errs.length > 0 && (
           <ErrorBanner
             title="Kunne ikke laste autopilot-data"

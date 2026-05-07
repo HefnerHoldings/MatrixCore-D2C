@@ -3,6 +3,7 @@
 // fra `accounting_exports`. Task #228 (T7).
 
 import { useEffect, useMemo, useState } from "react";
+import { HubTabs, RAPPORTER_HUB_TABS } from "./HubTabs";
 import { NerveShell, matrixcoreNav, Card, StatusPill, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
 
@@ -168,6 +169,7 @@ export default function RegnskapsRapport() {
       nav={matrixcoreNav("regnskap-rapport")}
       accent={accent}
     >
+      <HubTabs activeId="regnskap-rapport" tabs={RAPPORTER_HUB_TABS} />
       <div className="grid grid-cols-12 gap-4">
         {/* Rapport-katalog */}
         <div className="col-span-4 space-y-2">
