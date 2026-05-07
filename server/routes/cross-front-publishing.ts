@@ -566,6 +566,25 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
         paused,
       });
 
+      // Task #1538 — Når redaktør skrur auto-sync på igjen, kvitterer vi
+      // ut alle aktive «re-push hoppet over»-varsler for denne artikkelen
+      // slik at de ikke fortsetter å blinke i Orb.
+      if (paused === false) {
+        try {
+          const { acknowledgeOrbNotificationsByEntity } = await import("../orb-memory");
+          await acknowledgeOrbNotificationsByEntity(
+            "article",
+            sourceId,
+            "cross_front_repush_auto_paused",
+            req.session?.userId ?? null,
+          );
+        } catch (ackErr) {
+          logger.warn("CrossFront", "Ack av repush-paused-varsler feilet", {
+            sourceId, error: String(ackErr),
+          });
+        }
+      }
+
       res.json({ success: true, autoRepushPaused: paused });
     } catch (error) {
       logger.error("CrossFront", "Toggle auto-repush pause (artikkel) feilet", { error: String(error) });
@@ -880,6 +899,24 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
       await logAudit(req, "cross_front_auto_repush_pause_toggle", "ad_campaign", sourceId, {
         paused,
       });
+
+      // Task #1538 — Ack «re-push hoppet over»-varsler når auto-sync
+      // skrus på igjen for denne kampanjen.
+      if (paused === false) {
+        try {
+          const { acknowledgeOrbNotificationsByEntity } = await import("../orb-memory");
+          await acknowledgeOrbNotificationsByEntity(
+            "ad_campaign",
+            sourceId,
+            "cross_front_repush_auto_paused",
+            req.session?.userId ?? null,
+          );
+        } catch (ackErr) {
+          logger.warn("CrossFront", "Ack av repush-paused-varsler (kampanje) feilet", {
+            sourceId, error: String(ackErr),
+          });
+        }
+      }
 
       res.json({ success: true, autoRepushPaused: paused });
     } catch (error) {

@@ -87,15 +87,27 @@ export async function getTopMemories(limit = 10): Promise<OrbMemoryEntry[]> {
   }
 }
 
-export async function getOrbNotifications(unreadOnly = true): Promise<Array<Record<string, unknown>>> {
+// Task #1538 — `recipientUserId` filtrerer feeden slik at en innlogget
+// admin bare ser sine egne målrettede varsler + bredspektrede varsler
+// (recipient_user_id IS NULL). Hvis ingen userId sendes inn (f.eks.
+// interne kall), returneres bare bredspektrede varsler for å unngå
+// utilsiktet lekkasje av brukerspesifikke varsler.
+export async function getOrbNotifications(
+  unreadOnly = true,
+  recipientUserId?: string | null,
+): Promise<Array<Record<string, unknown>>> {
   try {
+    const userId = recipientUserId ?? null;
     const rows = unreadOnly
       ? (await db.execute(sql`
-          SELECT id, type, title, message, severity, created_at FROM orb_notifications
-          WHERE read = false ORDER BY created_at DESC LIMIT 10
+          SELECT id, type, title, message, severity, metadata, recipient_user_id, created_at FROM orb_notifications
+          WHERE read = false
+            AND (recipient_user_id IS NULL OR recipient_user_id = ${userId})
+          ORDER BY created_at DESC LIMIT 10
         `)).rows
       : (await db.execute(sql`
-          SELECT id, type, title, message, severity, created_at FROM orb_notifications
+          SELECT id, type, title, message, severity, metadata, recipient_user_id, created_at FROM orb_notifications
+          WHERE (recipient_user_id IS NULL OR recipient_user_id = ${userId})
           ORDER BY created_at DESC LIMIT 20
         `)).rows;
     return (rows || []) as Record<string, unknown>[];
@@ -104,19 +116,79 @@ export async function getOrbNotifications(unreadOnly = true): Promise<Array<Reco
   }
 }
 
-export async function markNotificationsRead(): Promise<void> {
+// Task #1538 — Kvitterer ut alle orb-varsler knyttet til en gitt entitet
+// (artikkel/ad_campaign). Brukes når redaktør åpner Article Hub /
+// Kampanje-Hub eller skrur auto-sync på igjen. Returnerer antall rader
+// som faktisk ble oppdatert. `recipientUserId` scoper ack til varsler
+// som enten er bredspektret (NULL) eller eid av denne brukeren — slik
+// at én admin ikke kvitterer ut en annen redaktørs private varsel.
+export async function acknowledgeOrbNotificationsByEntity(
+  entityType: "article" | "ad_campaign",
+  entityId: string,
+  type?: string,
+  recipientUserId?: string | null,
+): Promise<number> {
   try {
-    await db.execute(sql`UPDATE orb_notifications SET read = true WHERE read = false`);
+    const userId = recipientUserId ?? null;
+    const res = type
+      ? await db.execute(sql`
+          UPDATE orb_notifications
+          SET read = true, acknowledged_at = COALESCE(acknowledged_at, NOW())
+          WHERE read = false
+            AND type = ${type}
+            AND metadata->>'entityType' = ${entityType}
+            AND metadata->>'entityId' = ${entityId}
+            AND (recipient_user_id IS NULL OR recipient_user_id = ${userId})
+        `)
+      : await db.execute(sql`
+          UPDATE orb_notifications
+          SET read = true, acknowledged_at = COALESCE(acknowledged_at, NOW())
+          WHERE read = false
+            AND metadata->>'entityType' = ${entityType}
+            AND metadata->>'entityId' = ${entityId}
+            AND (recipient_user_id IS NULL OR recipient_user_id = ${userId})
+        `);
+    return Number((res as unknown as { rowCount?: number }).rowCount ?? 0);
+  } catch (err: unknown) {
+    logger.warn("OrbMemory", `acknowledgeOrbNotificationsByEntity failed: ${errMsg(err)}`);
+    return 0;
+  }
+}
+
+// Task #1538 — Bredspektret «marker alle som lest» scopes også til
+// kallerens varsler (egne + NULL-recipient).
+export async function markNotificationsRead(recipientUserId?: string | null): Promise<void> {
+  try {
+    const userId = recipientUserId ?? null;
+    await db.execute(sql`
+      UPDATE orb_notifications SET read = true
+      WHERE read = false
+        AND (recipient_user_id IS NULL OR recipient_user_id = ${userId})
+    `);
   } catch (err: unknown) {
     logger.warn("OrbMemory", `markNotificationsRead failed: ${errMsg(err)}`);
   }
 }
 
-export async function createOrbNotification(type: string, title: string, message: string, severity = "info", metadata?: Record<string, unknown>): Promise<void> {
+export async function createOrbNotification(
+  type: string,
+  title: string,
+  message: string,
+  severity = "info",
+  metadata?: Record<string, unknown>,
+  recipientUserId?: string | null,
+): Promise<void> {
   try {
     await db.execute(sql`
-      INSERT INTO orb_notifications (type, title, message, severity, metadata)
-      VALUES (${type}, ${title}, ${message}, ${severity}, ${metadata ? JSON.stringify(metadata) : null}::jsonb)
+      INSERT INTO orb_notifications (type, title, message, severity, metadata, recipient_user_id)
+      VALUES (
+        ${type},
+        ${title},
+        ${message},
+        ${severity},
+        ${metadata ? JSON.stringify(metadata) : null}::jsonb,
+        ${recipientUserId ?? null}
+      )
     `);
   } catch (err: unknown) {
     logger.error("OrbMemory", `createOrbNotification error: ${errMsg(err)}`);
@@ -191,6 +263,17 @@ export async function ensureOrbTables(): Promise<void> {
     await db.execute(sql`
       ALTER TABLE orb_notifications
         ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP
+    `);
+    // Task #1538 — `recipient_user_id` lar oss målrette varsler til
+    // én bestemt admin (typisk siste editor av kilden) i stedet for å
+    // spamme hele teamet. NULL = bredspektret (eksisterende oppførsel).
+    await db.execute(sql`
+      ALTER TABLE orb_notifications
+        ADD COLUMN IF NOT EXISTS recipient_user_id VARCHAR
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS orb_notifications_recipient_idx
+        ON orb_notifications(recipient_user_id)
     `);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_memory_key_idx ON orb_memory(key)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_conversations_session_idx ON orb_conversations(session_id)`);

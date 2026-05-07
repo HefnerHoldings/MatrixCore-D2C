@@ -23,6 +23,8 @@ import {
 } from "@shared/schema";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { acknowledgeOrbNotificationsByEntity } from "../orb-memory";
+import { logger } from "../logger";
 
 function getStartDate(days: number): Date {
   const d = new Date();
@@ -320,6 +322,21 @@ export function registerCampaignHubRoutes(app: Express) {
           ? Math.round((sumSpend / campaign.budget) * 100)
           : null,
       };
+
+      // Task #1538 — Når redaktør åpner Kampanje-Hub, kvitter ut alle
+      // aktive «re-push hoppet over»-orb-varsler for denne kampanjen.
+      try {
+        await acknowledgeOrbNotificationsByEntity(
+          "ad_campaign",
+          id,
+          "cross_front_repush_auto_paused",
+          req.session?.userId ?? null,
+        );
+      } catch (ackErr) {
+        logger.warn("CampaignHub", "Ack av repush-paused-varsler feilet", {
+          campaignId: id, error: String(ackErr),
+        });
+      }
 
       res.json({
         campaign,

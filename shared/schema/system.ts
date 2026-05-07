@@ -864,10 +864,22 @@ export const orbNotifications = pgTable("orb_notifications", {
   severity: text("severity").notNull().default("info"),
   read: boolean("read").notNull().default(false),
   metadata: jsonb("metadata"),
+  // Task #666 — Manuell ack med tidspunkt. Brukes av cooldown-logikken
+  // i `isInCooldown` (scheduler/novelty-quality-alerts.ts) og av
+  // `acknowledgeOrbNotification` for å markere når en admin har
+  // håndtert et varsel manuelt. Migreres inn av `ensureOrbTables`.
+  acknowledgedAt: timestamp("acknowledged_at"),
+  // Task #1538 — Per-bruker varsel-routing. NULL = bredspekteret varsel
+  // (synlig for alle admins, bevarer eksisterende oppførsel for f.eks.
+  // `block_customer_log`). Satt til en konkret bruker (typisk siste
+  // editor av kilden) for varsler som bare angår én redaktør, slik at
+  // andre admins ikke ser private «re-push hoppet over»-varsler.
+  recipientUserId: varchar("recipient_user_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orb_notifications_read_idx").on(table.read),
   index("orb_notifications_created_idx").on(table.createdAt),
+  index("orb_notifications_recipient_idx").on(table.recipientUserId),
 ]);
 
 export const insertOrbNotificationSchema = createInsertSchema(orbNotifications).omit({

@@ -21,7 +21,7 @@ import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
 import { sql } from "drizzle-orm";
-import { ensureOrbTables, acknowledgeOrbNotification } from "../orb-memory";
+import { ensureOrbTables, acknowledgeOrbNotification, acknowledgeOrbNotificationsByEntity } from "../orb-memory";
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -950,6 +950,22 @@ export function registerArticleHubRoutes(app: Express): void {
         externalSources: planItem?.externalSourcesOverride || null,
         variantsCount: planItem?.variantsCount ?? 1,
       };
+
+      // Task #1538 — Når redaktør åpner Article Hub, kvitterer vi ut
+      // alle aktive «re-push hoppet over»-orb-varsler for denne
+      // artikkelen. Best-effort; hub-fetch skal aldri feile pga ack.
+      try {
+        await acknowledgeOrbNotificationsByEntity(
+          "article",
+          articleId,
+          "cross_front_repush_auto_paused",
+          req.session?.userId ?? null,
+        );
+      } catch (ackErr) {
+        logger.warn("ArticleHub", "Ack av repush-paused-varsler feilet", {
+          articleId, error: String(ackErr),
+        });
+      }
 
       res.json({
         article,

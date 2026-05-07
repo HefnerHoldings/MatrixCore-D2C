@@ -28,11 +28,96 @@
 // brødtekst, FAQ» under hver kopi i CrossFrontSyncIndicator.
 
 import type { Request } from "express";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "../db";
-import { adCampaigns, articles } from "@shared/schema";
+import { adCampaigns, articles, auditLogs } from "@shared/schema";
 import { logAudit } from "../audit";
 import { logger } from "../logger";
+import { createOrbNotification, ensureOrbTables } from "../orb-memory";
+
+// Task #1538 — Finn hvem varselet skal sendes til. For artikler bruker
+// vi `authorId` (eller fallback `editedBy`), siden disse alltid finnes
+// på en kilde-artikkel som har vært gjennom redaksjonen. For kampanjer
+// finnes det ikke et fast «eier»-felt, så vi går via audit-loggen og
+// finner siste menneskelige admin som rørte entiteten. Returnerer NULL
+// hvis ingen kandidat finnes — varselet faller da tilbake til
+// bredspektret (synlig for alle admins) i stedet for å gå tapt.
+async function resolveNotificationRecipient(
+  entityType: "article" | "ad_campaign",
+  entityId: string,
+): Promise<string | null> {
+  try {
+    if (entityType === "article") {
+      const [row] = await db.select({
+        authorId: articles.authorId,
+        editedBy: articles.editedBy,
+      }).from(articles).where(eq(articles.id, entityId)).limit(1);
+      const candidate = row?.editedBy || row?.authorId || null;
+      if (candidate) return candidate;
+    }
+    // Fallback / kampanje: siste menneskelige admin i audit-loggen.
+    const [row] = await db.select({ adminUser: auditLogs.adminUser })
+      .from(auditLogs)
+      .where(and(
+        eq(auditLogs.entityType, entityType),
+        eq(auditLogs.entityId, entityId),
+        ne(auditLogs.adminUser, "system"),
+        ne(auditLogs.adminUser, "unknown"),
+      ))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(1);
+    return row?.adminUser ?? null;
+  } catch (err) {
+    logger.warn("CrossFrontAutoRepush", "resolveNotificationRecipient feilet", {
+      entityType, entityId, error: String(err),
+    });
+    return null;
+  }
+}
+
+// Task #1538 — Når en planlagt re-push hoppes over fordi kilden er
+// pauset, lager vi et orb-varsel slik at redaktøren ser det umiddelbart
+// (uten å måtte åpne hub-en). Varselet lenker direkte til Article Hub /
+// Kampanje-Hub med sporings-panelet og kvitteres ut når hub-en åpnes
+// eller auto-sync skrus på igjen.
+async function notifyRepushAutoPaused(opts: {
+  entityType: "article" | "ad_campaign";
+  entityId: string;
+  skippedCount: number;
+  title: string;
+  link: string;
+}): Promise<void> {
+  try {
+    await ensureOrbTables();
+    const entityLabel = opts.entityType === "article" ? "artikkelen" : "kampanjen";
+    const subject = opts.title.trim() || (opts.entityType === "article" ? "Uten tittel" : "Navnløs kampanje");
+    const message = `${opts.skippedCount} planlagt re-push av ${entityLabel} «${subject}» ble hoppet over fordi auto-sync er pauset på kilden. Skru på auto-sync igjen eller åpne ${opts.entityType === "article" ? "Article Hub" : "Kampanje-Hub"} for å gjennomgå.`;
+    // Task #1538 — Rute varselet til ansvarlig redaktør (kilde-eier) i
+    // stedet for å spamme alle admins. NULL = bredspektret fallback.
+    const recipientUserId = await resolveNotificationRecipient(opts.entityType, opts.entityId);
+    await createOrbNotification(
+      "cross_front_repush_auto_paused",
+      `Re-push hoppet over · ${subject}`,
+      message,
+      "warning",
+      {
+        entityType: opts.entityType,
+        entityId: opts.entityId,
+        skippedCount: opts.skippedCount,
+        link: opts.link,
+        // Beholdes som hint til UI: åpne sporings-panelet automatisk.
+        focusPanel: "repush-audit-log",
+      },
+      recipientUserId,
+    );
+  } catch (err) {
+    logger.warn("CrossFrontAutoRepush", "Kunne ikke opprette orb-varsel for auto-paused", {
+      entityType: opts.entityType,
+      entityId: opts.entityId,
+      error: String(err),
+    });
+  }
+}
 
 // Holdes i synk med ARTICLE_CLONE_FIELDS i routes/cross-front-publishing.ts.
 // Title/slug/featuredImageUrl er bevisst utelatt — disse er per-front
@@ -129,6 +214,13 @@ export async function autoRepushArticle(req: Request, sourceId: string): Promise
           skippedCount: eligibleCount,
           reason: "source_paused",
         });
+        await notifyRepushAutoPaused({
+          entityType: "article",
+          entityId: sourceId,
+          skippedCount: eligibleCount,
+          title: (source as { title?: string }).title ?? "",
+          link: `/admin/innhold/article-hub/${sourceId}#repush-audit-log`,
+        });
       }
       return 0;
     }
@@ -212,6 +304,13 @@ export async function autoRepushCampaign(req: Request, sourceId: string): Promis
           sourceCampaignId: sourceId,
           skippedCount: eligibleCount,
           reason: "source_paused",
+        });
+        await notifyRepushAutoPaused({
+          entityType: "ad_campaign",
+          entityId: sourceId,
+          skippedCount: eligibleCount,
+          title: (source as { name?: string }).name ?? "",
+          link: `/admin/marketing-center/campaigns/${sourceId}#repush-audit-log`,
         });
       }
       return 0;

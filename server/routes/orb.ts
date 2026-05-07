@@ -268,10 +268,12 @@ router.post("/chat", async (req, res) => {
   }
 });
 
-router.get("/notifications", async (_req, res) => {
+router.get("/notifications", async (req, res) => {
   try {
     await ensureOrbTables();
-    const notifications = await getOrbNotifications(true);
+    // Task #1538 — Per-bruker varsel-routing: hver admin ser bare egne
+    // målrettede varsler + bredspektrede (recipient_user_id IS NULL).
+    const notifications = await getOrbNotifications(true, req.session?.userId ?? null);
     res.json({ notifications, count: notifications.length });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -280,9 +282,9 @@ router.get("/notifications", async (_req, res) => {
   }
 });
 
-router.post("/notifications/mark-read", async (_req, res) => {
+router.post("/notifications/mark-read", async (req, res) => {
   try {
-    await markNotificationsRead();
+    await markNotificationsRead(req.session?.userId ?? null);
     res.json({ success: true });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
