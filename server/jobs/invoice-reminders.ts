@@ -20,7 +20,7 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { invoiceReminders, invoiceArchive } from "@shared/schema/billing";
 import { invoices } from "@shared/schema/fronts";
-import { customers } from "@shared/schema/orders";
+import { customers, orders } from "@shared/schema/orders";
 import {
   sendOrderEmail,
   sendCustomerEmail,
@@ -33,6 +33,7 @@ import { signedArchiveUrl } from "../services/billing/archive";
 import { logger } from "../logger";
 import { computeRetryDecision, MAX_ATTEMPTS } from "./retry-policy";
 import { regenerateAndArchiveInvoicePdf } from "../services/billing/pdf-regen";
+import { buildSingleAmountVar } from "../email";
 
 // Task #1144 — TTL for signert nedlastingslenke i inkasso-varsel-mailen.
 // 7 dager dekker normal lese-/oppfølgingsfrist uten å gi evig tilgang.
@@ -59,52 +60,6 @@ function formatNok(ore: number | null | undefined): string {
     currency: "NOK",
     minimumFractionDigits: 2,
   }).format(v);
-}
-
-// Task #950 — formatter inkasso-beløpet i kundens valgte visnings-valuta
-// (hentet fra ordren) med NOK i parantes, samme mønster som ordre-
-// kvitterings-eposten. Faller tilbake til ren NOK-formattering hvis
-// fakturaen ikke er knyttet til en ordre eller hvis kontekst-lookup
-// feiler — vi må aldri blokkere et lovpålagt inkasso-varsel på dette.
-async function formatInvoiceTotalDisplay(
-  amountOre: number | null | undefined,
-  invoiceCurrency: string | null | undefined,
-  orderId: string | null | undefined,
-): Promise<string> {
-  const baseCurrency = invoiceCurrency ?? "NOK";
-  // For ikke-NOK-fakturaer holder vi oss til base-valuta-formattering
-  // siden konvertering bakover (invoice→display) ikke gir mening her.
-  if (baseCurrency !== "NOK") {
-    try {
-      const { formatPrice } = await import("@shared/lib/money");
-      return formatPrice({
-        amountMinor: amountOre ?? 0,
-        currency: baseCurrency,
-        locale: "nb-NO",
-      });
-    } catch {
-      return formatNok(amountOre);
-    }
-  }
-  if (!orderId) return formatNok(amountOre);
-  try {
-    const [
-      { loadOrderDisplayContext, formatOrderEmailPrice },
-    ] = await Promise.all([
-      import("../services/order-currency-format"),
-    ]);
-    const ctx = await loadOrderDisplayContext(orderId);
-    return formatOrderEmailPrice({
-      amountKr: (amountOre ?? 0) / 100,
-      baseCurrency: "NOK",
-      baseLocale: "nb-NO",
-      displayCurrency: ctx.displayCurrency,
-      displayLocale: ctx.displayLocale,
-      rates: ctx.currencyRates,
-    });
-  } catch {
-    return formatNok(amountOre);
-  }
 }
 
 function formatDateNb(d: Date | string | null | undefined): string {
@@ -265,14 +220,56 @@ export async function processInvoiceRemindersFlush(
       if (customer?.firstName) firstName = customer.firstName;
     }
 
+    // Task #992 — Hent ordrens displayCurrency/locale så inkasso-varselet
+    // viser beløpet i kundens visningsvaluta (med NOK i parens), samme
+    // mønster som order_confirmation/refund_receipt/invoice_issued.
+    // Beholder `invoiceTotal` (ren NOK-streng) som ufarlig back-compat-
+    // token for admin-redigerte maler som fortsatt bruker «kr {{invoiceTotal}}».
+    let baseCcy: string = invoice.currency ?? "NOK";
+    let displayCcy: string | null = null;
+    let displayLocale = "nb-NO";
+    if (invoice.orderId) {
+      const [order] = await db
+        .select({
+          currency: orders.currency,
+          displayCurrency: orders.displayCurrency,
+          displayLocale: orders.displayLocale,
+        })
+        .from(orders)
+        .where(eq(orders.id, invoice.orderId))
+        .limit(1);
+      if (order) {
+        baseCcy = order.currency ?? baseCcy;
+        displayCcy = order.displayCurrency ?? null;
+        displayLocale = order.displayLocale ?? displayLocale;
+      }
+    }
+
+    let invoiceTotalFormatted = formatNok(invoice.amount);
+    try {
+      invoiceTotalFormatted = await buildSingleAmountVar({
+        amountMinor: Number(invoice.amount ?? 0),
+        orderCurrency: baseCcy,
+        displayCurrency: displayCcy,
+        locale: displayLocale,
+      });
+    } catch (err) {
+      logger.warn(
+        "InvoiceReminderFlush",
+        `inkasso_notice ${reminder.id}: invoiceTotalFormatted build feilet — faller tilbake til NOK-format: ${String(err)}`,
+      );
+    }
+
+    const invoiceTotalPlain = ((Number(invoice.amount ?? 0)) / 100).toLocaleString("nb-NO", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
     const variables: Record<string, string> = {
       firstName,
       invoiceNumber: invoice.invoiceNumber ?? invoice.id,
-      invoiceTotalFormatted: await formatInvoiceTotalDisplay(
-        invoice.amount,
-        invoice.currency ?? null,
-        invoice.orderId ?? null,
-      ),
+      invoiceTotal: invoiceTotalPlain,
+      invoiceTotalFormatted,
       dueDate: formatDateNb(invoice.dueAt ?? null),
       noticeDeadline: formatDateNb(reminder.dueByLawAt ?? null),
       kid: typeof snapshot.kid === "string" ? (snapshot.kid as string) : "—",

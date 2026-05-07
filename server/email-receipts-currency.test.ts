@@ -140,6 +140,35 @@ test("invoice_issued-malen rendrer EUR-symbol + NOK-parens når displayCurrency=
   assert.doesNotMatch(html, /kr\s+399,00\s*<\/strong>/, "skal bruke {{invoiceTotalFormatted}}, ikke gammelt kr-prefiks");
 });
 
+test("inkasso_notice-malen rendrer EUR-symbol + NOK-parens når displayCurrency=EUR (Task #992)", async () => {
+  const tpl = getDefaultTemplate("inkasso_notice");
+  assert.ok(tpl, "default inkasso_notice-mal må eksistere");
+  const invoiceTotalFormatted = await buildSingleAmountVar({
+    amountMinor: 64400,
+    orderCurrency: "NOK",
+    displayCurrency: "EUR",
+    locale: "nb-NO",
+    rates: RATES,
+  });
+  const html = interpolateTemplate(tpl!.htmlContent, {
+    firstName: "Ola",
+    invoiceNumber: "F-2026-000123",
+    invoiceTotal: "644,00",
+    invoiceTotalFormatted,
+    dueDate: "20. april 2026",
+    noticeDeadline: "19. mai 2026",
+    kid: "1234567890",
+    accountNumber: "1503 12 34567",
+    supportEmail: "support@vitapura.com",
+    minSideUrl: "https://example.com/min-side",
+    invoicePdfUrl: "",
+    invoicePdfDownloadBlock: "",
+  });
+  assert.match(html, /€/, "rendret HTML skal inneholde €-symbol");
+  assert.match(html, /\(.*kr.*\)/, "rendret HTML skal ha NOK i parens");
+  assert.doesNotMatch(html, /\{\{invoiceTotalFormatted\}\}/);
+});
+
 test("invoice_issued-malen rendrer kun NOK-format når displayCurrency mangler", async () => {
   const tpl = getDefaultTemplate("invoice_issued");
   assert.ok(tpl);
