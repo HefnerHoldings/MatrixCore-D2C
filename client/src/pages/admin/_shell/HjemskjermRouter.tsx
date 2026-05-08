@@ -155,7 +155,7 @@ function KpiOmsetningWidget() {
   const trend30 = q30.data ? t("_shell.home.kpiOmsetningTrend30", { amount: formatOreAsKr(q30.data.totalRevenue) }) : "";
   return (
     <Card title={t("_shell.home.kpiOmsetningTitle")} subtitle={t("_shell.home.kpiOmsetningSubtitle")}>
-      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-omsetning">{value}</div>
+      <div className="text-2xl font-semibold tabular-nums" data-testid="text-kpi-omsetning">{value}</div>
       <div className="text-[12px] text-slate-500 mt-1">{sub}</div>
       <div className="text-[11px] text-slate-400 font-mono mt-2">{trend30}</div>
     </Card>
@@ -167,7 +167,7 @@ function KpiOrdreWidget() {
   const q = useOrderStats(1);
   return (
     <Card title={t("_shell.home.kpiOrdreTitle")} subtitle={t("_shell.home.kpiOrdreSubtitle")}>
-      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-ordre">
+      <div className="text-2xl font-semibold tabular-nums" data-testid="text-kpi-ordre">
         {q.data ? q.data.totalOrders : "—"}
       </div>
       <div className="text-[12px] text-slate-500 mt-1">
@@ -189,7 +189,7 @@ function KpiKonverteringWidget() {
   const rate = q.data?.conversionRate ?? q.data?.rate ?? q.data?.conversion ?? null;
   return (
     <Card title={t("_shell.home.kpiKonverteringTitle")} subtitle={t("_shell.home.kpiKonverteringSubtitle")}>
-      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-konvertering">
+      <div className="text-2xl font-semibold tabular-nums" data-testid="text-kpi-konvertering">
         {rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}
       </div>
       <div className="text-[12px] text-slate-500 mt-1">{t("_shell.home.kpiKonverteringSub")}</div>
@@ -208,7 +208,7 @@ function KpiAktiveAbonnementWidget() {
   });
   return (
     <Card title={t("_shell.home.kpiAbonnementTitle")} subtitle={t("_shell.home.kpiAbonnementSubtitle")}>
-      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-abonnement">
+      <div className="text-2xl font-semibold tabular-nums" data-testid="text-kpi-abonnement">
         {q.data?.active ?? "—"}
       </div>
       <div className="text-[12px] text-slate-500 mt-1">
@@ -423,7 +423,7 @@ function IntegrationsHelseWidget() {
   return (
     <Card title="Integrasjons-helse" subtitle="Koblinger live / nede">
       <div className="flex items-baseline gap-3">
-        <div className="text-3xl font-semibold tabular-nums" data-testid="text-integrations-live">{live}</div>
+        <div className="text-2xl font-semibold tabular-nums" data-testid="text-integrations-live">{live}</div>
         <StatusPill tone={tone}>{tone === "crit" ? "kritisk" : tone === "warn" ? "advarsel" : "ok"}</StatusPill>
       </div>
       <div className="text-[11px] text-slate-500 mt-2 font-mono">live: {live} · ned: {down} · advarsel: {counts?.warn ?? 0}</div>

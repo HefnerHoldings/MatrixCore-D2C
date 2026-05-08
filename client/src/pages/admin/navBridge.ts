@@ -300,6 +300,11 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     "hub-kobl",
     // "Tilbake til MatrixCore"-snarvei fra matrixcore-rail.
     "core",
+    // Task #1754 — Topp-stripe-snarveier (Søk, Varsler, Team-bytter) som
+    // ligger i NerveShell-headeren, ikke i noen `*Nav()`-bygger. Bridge-
+    // mappingen brukes av ⌘K-paletten og av click-handlers i headeren som
+    // emitter id-en gjennom `useAdminNavSelect`.
+    "sok", "varsler", "team",
   ],
   matrixcore: [
     // MatrixCore-startside hub-tiles. `MatrixCorePanel` ruter selve
@@ -307,6 +312,18 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     // bridge-mappingen beholdes for click-handlers/snarveier som fortsatt
     // emitter disse via `useNerveNavSelect(id, "matrixcore")`.
     "puls", "kunder", "abo", "plass", "studio",
+    // Task #1754 — Drift-konsoll- og IA-konsoliderte sidebar-rader fjernet
+    // i Task #1660. Sidene består og er nådd via ⌘K-paletten / direkte
+    // URL (alle ruter er fortsatt registrert i HUB_ROUTES.matrixcore.pages).
+    // Bridge-mappingen beholdes som dyp-lenkings-alias slik at varsler,
+    // dashbord-snarveier og eksterne lenker som emitter disse id-ene
+    // fortsatt navigerer riktig.
+    "feature-flags", "status-incidenter", "jobber", "nattrapporter",
+    "dom-lok", "sso", "ai-pol", "audit", "fakt-abo",
+    "ai-stemme", "annonse-dna",
+    "regnskap-rapport", "autobygger", "workflows", "gdpr", "backup",
+    "innboks-makroer", "kunnskapsbase",
+    "funksjoner-per-front", "hjemskjerm-oppsett",
   ],
   nettbutikk: [
     // `review` er et alias for `anm` (Anmeldelser) — beholdes som dyp-

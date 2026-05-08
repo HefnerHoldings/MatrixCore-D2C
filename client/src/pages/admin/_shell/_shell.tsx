@@ -3141,15 +3141,15 @@ export function Card({ title, subtitle, action, children, className = "" }: { ti
   return (
     <div className={`bg-white rounded-lg border border-slate-200 ${className}`}>
       {(title || action) && (
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-100">
           <div>
-            {title && <div className="font-semibold text-slate-800 text-sm">{title}</div>}
-            {subtitle && <div className="text-[11px] text-slate-500 mt-0.5">{subtitle}</div>}
+            {title && <div className="font-semibold text-slate-800 text-[13px] leading-tight">{title}</div>}
+            {subtitle && <div className="text-[10px] text-slate-500 mt-0.5">{subtitle}</div>}
           </div>
           {action}
         </div>
       )}
-      <div className="p-5">{children}</div>
+      <div className="p-4">{children}</div>
     </div>
   );
 }
