@@ -81,6 +81,55 @@ interface AuditLog {
   suggestionPreview: string | null;
   wasApplied: boolean;
   createdAt: string;
+  metadata: string | null;
+}
+
+// Task #1849 — fix_outline / regenerate_article logger nå usage + durationMs
+// + costNok inn i `aiAuditLogs.metadata` (JSON-string). Hjelperen pakker
+// trygt ut feltene uten å kaste hvis raden er eldre eller har annet skjema.
+interface AuditCostMeta {
+  costNok: number | null;
+  durationMs: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
+function parseAuditCostMeta(metadata: string | null): AuditCostMeta {
+  const empty: AuditCostMeta = { costNok: null, durationMs: null, inputTokens: null, outputTokens: null };
+  if (!metadata) return empty;
+  try {
+    const parsed = JSON.parse(metadata) as {
+      costNok?: unknown;
+      durationMs?: unknown;
+      usage?: { inputTokens?: unknown; outputTokens?: unknown };
+    };
+    const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return {
+      costNok: num(parsed.costNok),
+      durationMs: num(parsed.durationMs),
+      inputTokens: num(parsed.usage?.inputTokens),
+      outputTokens: num(parsed.usage?.outputTokens),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function formatDurationMs(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)} s`;
+  const min = Math.floor(sec / 60);
+  const restSec = Math.round(sec - min * 60);
+  return `${min}m ${restSec}s`;
+}
+
+function formatCostNok(amountNok: number): string {
+  // `estimateCostNok` returnerer hele NOK (Math.floor av USD×11). For små
+  // beløp (< 10 kr) viser vi to desimaler så redaktørene ikke alltid ser
+  // «0 kr» når en fix faktisk koster ~0,3 kr.
+  if (amountNok >= 10) return `${Math.round(amountNok)} kr`;
+  return `${amountNok.toFixed(2)} kr`;
 }
 
 interface Variant {
@@ -582,30 +631,131 @@ export function PerformanceTab({ article, viewCount }: { article: ArticleData; v
 
 export function AiHistoryTab({ logs }: { logs: AuditLog[] }) {
   const { t } = useTranslation();
+
+  // Task #1849 — aggregert «spart vs full-regen»-indikator. Vi sammenligner
+  // sum av fix_outline-kostnad/varighet med snittet av regenerate_article-
+  // kjøringer på samme artikkel. Hvis det finnes færre enn én regen-kjøring
+  // med usage-data, bruker vi en konservativ baseline (2× snittet av
+  // fix_outline) for å unngå å vise «spart 0 kr» selv før første full regen.
+  const fixMetas = logs
+    .filter(l => l.action === "fix_outline")
+    .map(l => parseAuditCostMeta(l.metadata));
+  const regenMetas = logs
+    .filter(l => l.action === "regenerate_article")
+    .map(l => parseAuditCostMeta(l.metadata));
+
+  const fixCount = fixMetas.length;
+  const fixCostSum = fixMetas.reduce((sum, m) => sum + (m.costNok ?? 0), 0);
+  const fixDurationSum = fixMetas.reduce((sum, m) => sum + (m.durationMs ?? 0), 0);
+
+  const regenCostSamples = regenMetas.map(m => m.costNok).filter((v): v is number => v !== null);
+  const regenDurationSamples = regenMetas.map(m => m.durationMs).filter((v): v is number => v !== null);
+  const fixCostSamples = fixMetas.map(m => m.costNok).filter((v): v is number => v !== null);
+  const fixDurationSamples = fixMetas.map(m => m.durationMs).filter((v): v is number => v !== null);
+
+  const avg = (xs: number[]) => (xs.length === 0 ? 0 : xs.reduce((s, n) => s + n, 0) / xs.length);
+  const avgRegenCost = regenCostSamples.length > 0 ? avg(regenCostSamples) : avg(fixCostSamples) * 2;
+  const avgRegenDuration = regenDurationSamples.length > 0 ? avg(regenDurationSamples) : avg(fixDurationSamples) * 2;
+
+  const baselineCost = avgRegenCost * fixCount;
+  const baselineDuration = avgRegenDuration * fixCount;
+  const savedCost = Math.max(0, baselineCost - fixCostSum);
+  const savedDuration = Math.max(0, baselineDuration - fixDurationSum);
+  const baselineSource = regenCostSamples.length > 0
+    ? t("articleHub.aiHistoryTab.baselineMeasured", "Basert på snittet av {{count}} full regen", { count: regenCostSamples.length })
+    : t("articleHub.aiHistoryTab.baselineEstimated", "Estimert baseline (2× snittfix) — ingen full regen logget enda");
+
+  const showSavingsCard = fixCount > 0;
+
   return (
     <div className="bg-white border border-stone-200" data-testid="tab-ai-historie">
       <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
         <Bot size={14} className="text-stone-700" />
         <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.aiHistoryTab.heading", "AI-historikk ({{count}})", { count: logs.length })}</span>
       </div>
+      {showSavingsCard && (
+        <div
+          className="px-4 py-3 border-b border-stone-200 bg-stone-50 grid grid-cols-3 gap-3"
+          data-testid="ai-history-savings-card"
+        >
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.aiHistoryTab.fixCount", "Fix-kjøringer")}
+            </div>
+            <div className="text-sm font-semibold text-stone-900 mt-0.5" data-testid="text-fix-count">
+              {fixCount}
+            </div>
+            <div className="text-[11px] text-stone-600 mt-0.5">
+              {formatCostNok(fixCostSum)} · {formatDurationMs(fixDurationSum)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.aiHistoryTab.fullRegenBaseline", "Full regen ({{count}}×)", { count: fixCount })}
+            </div>
+            <div className="text-sm font-semibold text-stone-900 mt-0.5" data-testid="text-baseline-cost">
+              {formatCostNok(baselineCost)}
+            </div>
+            <div className="text-[11px] text-stone-600 mt-0.5">{formatDurationMs(baselineDuration)}</div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.aiHistoryTab.saved", "Spart")}
+            </div>
+            <div className="text-sm font-semibold text-emerald-700 mt-0.5" data-testid="text-saved-cost">
+              {formatCostNok(savedCost)}
+            </div>
+            <div className="text-[11px] text-emerald-700 mt-0.5" data-testid="text-saved-duration">
+              {formatDurationMs(savedDuration)}
+            </div>
+          </div>
+          <div className="col-span-3 text-[10px] text-stone-400">{baselineSource}</div>
+        </div>
+      )}
       <div className="p-4 max-h-[calc(100vh-220px)] overflow-y-auto">
         {logs.length === 0 ? (
           <p className="text-sm text-stone-400">{t("articleHub.aiHistoryTab.empty", "Ingen AI-historikk")}</p>
         ) : (
           <ul className="space-y-2">
-            {logs.map(l => (
-              <li key={l.id} className="border border-stone-200 px-3 py-2" data-testid={`log-${l.id}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-stone-800">{l.action}</span>
-                  <div className="flex items-center gap-2">
-                    {l.wasApplied && <CheckCircle2 size={11} className="text-emerald-600" />}
-                    <span className="text-[10px] text-stone-400">{new Date(l.createdAt).toLocaleString("nb-NO")}</span>
+            {logs.map(l => {
+              const meta = parseAuditCostMeta(l.metadata);
+              const showCost = meta.costNok !== null || meta.durationMs !== null;
+              return (
+                <li key={l.id} className="border border-stone-200 px-3 py-2" data-testid={`log-${l.id}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-stone-800">{l.action}</span>
+                    <div className="flex items-center gap-2">
+                      {l.wasApplied && <CheckCircle2 size={11} className="text-emerald-600" />}
+                      <span className="text-[10px] text-stone-400">{new Date(l.createdAt).toLocaleString("nb-NO")}</span>
+                    </div>
                   </div>
-                </div>
-                {l.userMessage && <p className="text-[11px] text-stone-600 mt-1 italic">«{l.userMessage}»</p>}
-                {l.suggestionPreview && <p className="text-[11px] text-stone-700 mt-1 leading-snug">{l.suggestionPreview}</p>}
-              </li>
-            ))}
+                  {showCost && (
+                    <div
+                      className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[10px] text-stone-500"
+                      data-testid={`log-cost-${l.id}`}
+                    >
+                      {meta.costNok !== null && (
+                        <span data-testid={`log-cost-nok-${l.id}`}>
+                          {t("articleHub.aiHistoryTab.cost", "Kostnad")}: <span className="font-medium text-stone-700">{formatCostNok(meta.costNok)}</span>
+                        </span>
+                      )}
+                      {meta.durationMs !== null && (
+                        <span data-testid={`log-duration-${l.id}`}>
+                          {t("articleHub.aiHistoryTab.duration", "Varighet")}: <span className="font-medium text-stone-700">{formatDurationMs(meta.durationMs)}</span>
+                        </span>
+                      )}
+                      {(meta.inputTokens !== null || meta.outputTokens !== null) && (
+                        <span>
+                          {meta.inputTokens ?? 0} in / {meta.outputTokens ?? 0} ut tokens
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {l.userMessage && <p className="text-[11px] text-stone-600 mt-1 italic">«{l.userMessage}»</p>}
+                  {l.suggestionPreview && <p className="text-[11px] text-stone-700 mt-1 leading-snug">{l.suggestionPreview}</p>}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

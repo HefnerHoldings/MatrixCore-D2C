@@ -20,6 +20,7 @@ import {
 import { isValidId } from "./shared";
 import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/schema";
 import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
+import { estimateCostNok } from "../scheduler/content-pipeline";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
 import { sql } from "drizzle-orm";
@@ -1665,6 +1666,10 @@ export function registerArticleHubRoutes(app: Express): void {
         "Skriv nytt innhold for manglende seksjoner i samme stil og dybde som resten av artikkelen",
       ];
 
+      // Task #1849 — mål både kostnad (token-bruk → NOK) og varighet for hver
+      // fix_outline-kjøring slik at AI-historikken kan vise hva en målrettet
+      // fiks koster sammenlignet med en full regenerering.
+      const fixStartedAt = Date.now();
       const refreshed = await generateArticleRefresh({
         existingTitle: article.title,
         existingContent: article.content || "",
@@ -1675,6 +1680,9 @@ export function registerArticleHubRoutes(app: Express): void {
         weaknesses,
         improvementSuggestions,
       });
+      const fixDurationMs = Date.now() - fixStartedAt;
+      const fixUsage = refreshed.usage ?? { inputTokens: 0, outputTokens: 0 };
+      const fixCostNok = estimateCostNok(fixUsage);
 
       await db.update(articles).set({
         title: refreshed.title,
@@ -1698,6 +1706,9 @@ export function registerArticleHubRoutes(app: Express): void {
           missing: missing.map(h => `${h.level} ${h.heading}`),
           added: added.map(h => `${h.level} ${h.heading}`),
           reordered: reordered.map(h => `${h.level} ${h.heading}`),
+          usage: fixUsage,
+          durationMs: fixDurationMs,
+          costNok: fixCostNok,
         }),
       });
 
@@ -1705,6 +1716,8 @@ export function registerArticleHubRoutes(app: Express): void {
         success: true,
         title: refreshed.title,
         fixed: { missing: missing.length, added: added.length, reordered: reordered.length },
+        costNok: fixCostNok,
+        durationMs: fixDurationMs,
       });
     } catch (error) {
       logger.error("ArticleHub", "Fix outline error", { error: String(error) });
@@ -1809,6 +1822,9 @@ export function registerArticleHubRoutes(app: Express): void {
           ? [instruction]
           : ["Forbedre artikkelens generelle kvalitet"];
 
+      // Task #1849 — speil målingen fra fix_outline-ruta slik at AI-historikken
+      // har et reelt baseline (full regen) å sammenligne fix-kostnadene mot.
+      const regenStartedAt = Date.now();
       const refreshed = await generateArticleRefresh({
         existingTitle: article.title,
         existingContent: article.content || "",
@@ -1821,6 +1837,9 @@ export function registerArticleHubRoutes(app: Express): void {
           ? improvementSuggestions
           : ["Behold artikkelens grunnleggende tema og slug", "Lever en sterkere, mer tydelig versjon"],
       });
+      const regenDurationMs = Date.now() - regenStartedAt;
+      const regenUsage = refreshed.usage ?? { inputTokens: 0, outputTokens: 0 };
+      const regenCostNok = estimateCostNok(regenUsage);
 
       await db.update(articles).set({
         title: refreshed.title,
@@ -1840,10 +1859,15 @@ export function registerArticleHubRoutes(app: Express): void {
         suggestionType: "regenerate",
         suggestionPreview: refreshed.excerpt?.slice(0, 240) || null,
         wasApplied: true,
-        metadata: JSON.stringify({ weaknesses: directiveWeaknesses }),
+        metadata: JSON.stringify({
+          weaknesses: directiveWeaknesses,
+          usage: regenUsage,
+          durationMs: regenDurationMs,
+          costNok: regenCostNok,
+        }),
       });
 
-      res.json({ success: true, title: refreshed.title });
+      res.json({ success: true, title: refreshed.title, costNok: regenCostNok, durationMs: regenDurationMs });
     } catch (error) {
       logger.error("ArticleHub", "Regenerate error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke fornye artikkelen" });
