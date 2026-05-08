@@ -885,17 +885,25 @@ export async function getAttribution(days: number) {
     .where(sql`o.created_at >= ${startDate}`)
     .groupBy(sql`COALESCE(NULLIF(s.utm_source, ''), 'direct')`);
 
-  const returnRateByChannel = await db
-    .select({
-      source: sql<string>`COALESCE(NULLIF(${sessions.utmSource}, ''), 'direct')`,
-      totalVisitors: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
-      returningVisitors: sql<number>`COUNT(DISTINCT CASE WHEN visitor_counts.cnt > 1 THEN ${sessions.visitorId} END)`,
-    })
-    .from(sql`sessions
-      JOIN (SELECT s2.visitor_id AS visitor_id, COUNT(*) as cnt FROM sessions s2 WHERE s2.first_seen >= ${startDate} GROUP BY s2.visitor_id) visitor_counts
-      ON sessions.visitor_id = visitor_counts.visitor_id`)
-    .where(gte(sessions.firstSeen, startDate))
-    .groupBy(sql`COALESCE(NULLIF(${sessions.utmSource}, ''), 'direct')`);
+  const returnRateRaw = await db.execute(sql`
+    SELECT COALESCE(NULLIF(s.utm_source, ''), 'direct') AS source,
+           COUNT(DISTINCT s.visitor_id)::int AS total_visitors,
+           COUNT(DISTINCT CASE WHEN vc.cnt > 1 THEN s.visitor_id END)::int AS returning_visitors
+    FROM sessions s
+    JOIN (
+      SELECT s2.visitor_id AS visitor_id, COUNT(*) AS cnt
+      FROM sessions s2
+      WHERE s2.first_seen >= ${startDate}
+      GROUP BY s2.visitor_id
+    ) vc ON s.visitor_id = vc.visitor_id
+    WHERE s.first_seen >= ${startDate}
+    GROUP BY COALESCE(NULLIF(s.utm_source, ''), 'direct')
+  `);
+  const returnRateByChannel = (returnRateRaw.rows as Array<{ source: string; total_visitors: number; returning_visitors: number }>).map(r => ({
+    source: r.source,
+    totalVisitors: Number(r.total_visitors),
+    returningVisitors: Number(r.returning_visitors),
+  }));
 
   return {
     firstTouch: firstTouch.map(f => ({ source: f.source, orders: Number(f.orderCount), revenue: Number(f.revenue) })),
