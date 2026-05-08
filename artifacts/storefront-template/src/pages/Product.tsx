@@ -11,6 +11,7 @@ import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { CurrencyPill } from "@/components/CurrencyPill";
+import { RatesFreshness } from "@/components/RatesFreshness";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
@@ -232,6 +233,10 @@ export default function Product() {
               fronten kun støtter én valuta (CurrencyPill håndterer
               gating selv). */}
           <CurrencyPill testIdSuffix="product" />
+          {/* Task #1415 — "Kurs sist oppdatert"-trust-signal rett ved
+              pris-elementet. Skjules på base-valuta og når fronten
+              kjører manuell rateMode. */}
+          <RatesFreshness testIdSuffix="product" />
         </p>
 
         {/* Task #622 — stjerne-visning per produkt. Server returnerer

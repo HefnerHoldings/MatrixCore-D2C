@@ -12,6 +12,7 @@
 import { Link } from "wouter";
 import { useI18n } from "@/lib/i18n";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { RatesFreshness } from "@/components/RatesFreshness";
 import { useAdminPreview } from "@/hooks/useAdminPreview";
 
 export interface BundleComponentItem {
@@ -108,7 +109,13 @@ export function BundleBlock({
 
   return (
     <section data-testid="block-bundles">
-      <h2>{heading}</h2>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0 }}>{heading}</h2>
+        {/* Task #1415 — Felles trust-signal for hele blokk-en, ikke
+            per bundle, så vi unngår repetert støy når flere bundles
+            vises samtidig. */}
+        <RatesFreshness testIdSuffix="bundles" />
+      </div>
       <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 12 }}>
         {bundles.map((b) => {
           const pct = discountPct(b);
