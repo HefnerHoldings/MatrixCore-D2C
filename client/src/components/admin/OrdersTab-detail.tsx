@@ -92,6 +92,13 @@ function labelChipClass(label: string): string {
   return "bg-stone-100 text-stone-700 border-stone-200";
 }
 
+// Task #375 — fyllfarge for tidslinje-prikkene (rødt/grønt/grått pr. label).
+function labelDotClass(label: string): string {
+  if (label === "confirmed_fraud") return "bg-rose-500 border-rose-700";
+  if (label === "confirmed_safe") return "bg-emerald-500 border-emerald-700";
+  return "bg-stone-400 border-stone-600";
+}
+
 function labelChipText(label: string, t: TFunction): string {
   if (label === "confirmed_fraud") return t("orders.detailDialog.behavior.chips.fraud");
   if (label === "confirmed_safe") return t("orders.detailDialog.behavior.chips.safe");
@@ -769,6 +776,57 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   mellom svindel/trygg. Skjules helt om historikken er tom. */}
               {behavioralProfile?.labelHistory && behavioralProfile.labelHistory.length > 0 && (
                 <div className="mt-2" data-testid="panel-label-history">
+                  {/* Task #375 — kompakt visuell tidslinje som viser når
+                      profilen vippet mellom svindel/trygg/retire. Kun synlig
+                      når historikken har minst to merkinger (én prikk er ikke
+                      en tidslinje). Posisjon = (labeled_at - min) / (max - min). */}
+                  {(() => {
+                    const dated = behavioralProfile.labelHistory.filter(
+                      (e): e is LabelHistoryEntry & { labeled_at: string } =>
+                        typeof e.labeled_at === "string" && !Number.isNaN(Date.parse(e.labeled_at))
+                    );
+                    if (dated.length < 2) return null;
+                    const times = dated.map((e) => Date.parse(e.labeled_at));
+                    const min = Math.min(...times);
+                    const max = Math.max(...times);
+                    const span = Math.max(max - min, 1);
+                    return (
+                      <div className="mb-2" data-testid="panel-label-timeline">
+                        <div className="flex items-center justify-between text-[10px] text-stone-500 mb-1">
+                          <span data-testid="text-timeline-start">{formatDate(new Date(min).toISOString())}</span>
+                          <span className="uppercase tracking-wider text-stone-400">
+                            {t("orders.detailDialog.behavior.labelTimeline")}
+                          </span>
+                          <span data-testid="text-timeline-end">{formatDate(new Date(max).toISOString())}</span>
+                        </div>
+                        <div className="relative h-5 bg-stone-100 border border-stone-200 rounded-full">
+                          <div className="absolute top-1/2 left-2 right-2 h-px bg-stone-300 -translate-y-1/2" />
+                          {dated.map((entry) => {
+                            const ratio = (Date.parse(entry.labeled_at) - min) / span;
+                            const tooltip = [
+                              formatDateTime(entry.labeled_at),
+                              labelChipText(entry.label, t),
+                              entry.labeled_by
+                                ? `${t("orders.detailDialog.behavior.labelHistoryBy")} ${entry.labeled_by}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" — ");
+                            return (
+                              <span
+                                key={`dot-${entry.id}`}
+                                className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border ${labelDotClass(entry.label)} hover:scale-150 transition-transform cursor-help`}
+                                style={{ left: `calc(8px + (100% - 16px) * ${ratio})` }}
+                                title={tooltip}
+                                aria-label={tooltip}
+                                data-testid={`dot-label-timeline-${entry.id}`}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <button
                     type="button"
                     onClick={() => setHistoryOpen((v) => !v)}

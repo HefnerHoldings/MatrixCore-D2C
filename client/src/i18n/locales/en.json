@@ -762,6 +762,7 @@
         "labelHistoryHide": "Hide history",
         "labelHistoryShow": "Show history",
         "labelHistoryBy": "by",
+        "labelTimeline": "Timeline",
         "chips": {
           "fraud": "Fraud",
           "safe": "Safe",
