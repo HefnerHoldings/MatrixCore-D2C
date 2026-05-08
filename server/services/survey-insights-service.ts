@@ -961,6 +961,7 @@ function windowConfig(window: SurveyTrendWindow): { bucket: SurveyTrendBucket; f
 export async function computeSurveyTrend(
   survey: Survey,
   window: SurveyTrendWindow = "3m",
+  questionId?: string,
 ): Promise<SurveyTrend> {
   const { bucket, from } = windowConfig(window);
   const now = new Date();
@@ -969,6 +970,10 @@ export async function computeSurveyTrend(
   const questionById = new Map<string, GraphNodeLike>(
     nodes.filter((n) => n.kind === "question").map((q) => [q.id, q] as const),
   );
+  // Task #1358 — Når et spesifikt spørsmål velges, filtrer all aggregering
+  // ned til kun det spørsmålet. NPS-linjen vises bare hvis valgt spørsmål
+  // er av typen `nps`; ellers tegnes kun snitt-linjen.
+  const filterQid = questionId && questionById.has(questionId) ? questionId : undefined;
 
   const responses = await db
     .select()
@@ -1027,6 +1032,7 @@ export async function computeSurveyTrend(
     if (!b) continue;
     const stars = asRecord(r.starScores);
     for (const [qid, raw] of Object.entries(stars)) {
+      if (filterQid && qid !== filterQid) continue;
       const v = parseNumeric(raw);
       if (v == null) continue;
       const q = questionById.get(qid);
