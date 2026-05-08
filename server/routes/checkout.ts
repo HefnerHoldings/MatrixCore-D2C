@@ -534,7 +534,7 @@ export function registerCheckoutRoutes(app: Express): void {
              (${scoreBand} = 'high' AND o.fraud_score >= 91)
            )
          ORDER BY q.created_at DESC LIMIT 200
-      `);
+      `));
       res.json({ ok: true, queue: rows.rows });
     }),
   );

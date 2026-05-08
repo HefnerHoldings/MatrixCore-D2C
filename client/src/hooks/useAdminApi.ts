@@ -292,6 +292,61 @@ export function useGenerateMissingProductAlts() {
   });
 }
 
+// Task #1589 — bulk-oversikt over alt-tekster på tvers av hele katalogen.
+export interface ProductImageWithProductRow extends ProductImageRow {
+  productName: string;
+  productSlug: string;
+}
+export interface ProductImageAltCoverage {
+  total: number;
+  withAlt: number;
+  missing: number;
+}
+export interface AllProductImagesResponse {
+  images: ProductImageWithProductRow[];
+  coverage: ProductImageAltCoverage;
+  page: { limit: number; offset: number; returned: number };
+}
+export function useAllProductImages(opts?: {
+  missingAltOnly?: boolean;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  const params = new URLSearchParams();
+  if (opts?.missingAltOnly) params.set("missingAlt", "1");
+  const search = opts?.search?.trim();
+  if (search) params.set("search", search);
+  if (opts?.limit != null) params.set("limit", String(opts.limit));
+  if (opts?.offset != null && opts.offset > 0) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  const url = `/api/admin/products/images/all${qs ? `?${qs}` : ""}`;
+  return useQuery<AllProductImagesResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AllProductImagesResponse>(url),
+  });
+}
+
+// Task #1589 — oppdater alt-tekst på et produktbilde uten at kalleren må
+// vite produkt-id på forhånd (siden katalog-oversikten har det per rad).
+// Invaliderer både katalog-oversikten og per-produkt-bildelisten.
+export function useUpdateAnyProductImageAlt() {
+  const qc = useQueryClient();
+  return useMutation<ProductImageRow, Error, { productId: string; imageId: string; alt: string | null }>({
+    mutationFn: async ({ productId, imageId, alt }) => {
+      const res = await apiRequest("PATCH", `/api/admin/products/${productId}/images/${imageId}`, { alt });
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/products/${vars.productId}/images`] });
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && k.startsWith("/api/admin/products/images/all");
+      } });
+    },
+  });
+}
+
 // Task #960 — be om AI-forslag til alt-tekst (lagrer ikke).
 export function useSuggestProductImageAlt(productId: string) {
   return useMutation<{ alt: string }, Error, string>({

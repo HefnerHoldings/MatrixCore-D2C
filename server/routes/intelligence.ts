@@ -1007,6 +1007,43 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // GET /api/admin/products/images/all — Task #1589.
+  // Bulk-oversikt over alt-tekster på tvers av hele katalogen. Lar admin
+  // SEO-optimalisere alle produktbilder fra én side i stedet for å åpne
+  // hvert produkt for seg. Filter:
+  // - `missingAlt=1`: kun bilder uten alt-tekst (NULL eller tom).
+  // - `search=...`: ILIKE-match mot produktnavn/slug.
+  // Returnerer også `coverage`-aggregat så UI kan vise "X av Y har alt-tekst".
+  app.get("/api/admin/products/images/all", requireAdmin, async (req, res) => {
+    try {
+      const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const missingAltOnly = req.query.missingAlt === "1" || req.query.missingAlt === "true";
+      // Pagination — UI-en henter pr. side så vi unngår å laste 100k bilder
+      // i én request, men bulk-verktøy (CSV, AI) kan be om større batcher.
+      const limit = clampInt(req.query.limit as string | undefined, 200, 1, 5000);
+      const offset = clampInt(req.query.offset as string | undefined, 0, 0, 1_000_000);
+      const [images, coverage] = await Promise.all([
+        storage.listAllProductImagesWithProduct({
+          missingAltOnly,
+          search: search || undefined,
+          limit,
+          offset,
+        }),
+        // Coverage er sann SQL-aggregat på hele katalogen (ufiltrert),
+        // så "X av Y har alt-tekst" stemmer uansett pagineringsgrense.
+        storage.getProductImageAltCoverage(),
+      ]);
+      res.json({
+        images,
+        coverage: { total: coverage.total, withAlt: coverage.withAlt, missing: coverage.total - coverage.withAlt },
+        page: { limit, offset, returned: images.length },
+      });
+    } catch (error) {
+      console.error("List all product images error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produktbilder" });
+    }
+  });
+
   // PATCH /api/admin/products/:id/images/:imageId — Task #1448 + #960.
   // Body: { alt?: string | null } — oppdaterer alt-tekst for SEO og
   // tilgjengelighet. Brukes både manuelt og som lagrings-endepunkt for

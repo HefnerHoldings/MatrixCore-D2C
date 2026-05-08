@@ -473,6 +473,9 @@ export class DatabaseStorage implements IStorage {
   updateProductImage = storefront.updateProductImage;
   // Task #898 — drag-and-drop reorder av produktbilder.
   reorderProductImages = storefront.reorderProductImages;
+  // Task #1589 — bulk-oversikt over alt-tekster på tvers av produkter.
+  listAllProductImagesWithProduct = storefront.listAllProductImagesWithProduct;
+  getProductImageAltCoverage = storefront.getProductImageAltCoverage;
   // Task #712 — historikk for «Test nå» i tracking-veiviseren.
   recordTrackingTestResult = trackingTestResultsStore.recordTrackingTestResult;
   getRecentTrackingTestResults = trackingTestResultsStore.getRecentTrackingTestResults;

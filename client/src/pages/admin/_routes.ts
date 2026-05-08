@@ -229,6 +229,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #639 — Aggregert dashboard for novelty- og widget-kvalitet
       kvalitet: "KvalitetsDashboard",
       radar: "SeoRadar",
+      // Task #1589 — bulk-rediger alt-tekster på tvers av hele produkt-
+      // katalogen (egen SEO-verktøyside med inline-lagring).
+      "alt-tekst": "AltTekstKatalog",
       kalender: "Publiseringsplan",
       abtest: "AbTestOppsetter",
       rapport: "RapportBygger",

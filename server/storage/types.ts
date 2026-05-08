@@ -701,6 +701,30 @@ export interface IStorage {
     sortOrder: number;
     createdAt: string;
   } | null>;
+  // Task #1589 — bulk-oversikt over alt-tekster på tvers av produkter.
+  listAllProductImagesWithProduct(opts?: {
+    missingAltOnly?: boolean;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<Array<{
+    id: string;
+    productId: string;
+    url: string;
+    alt: string | null;
+    isPrimary: boolean;
+    sortOrder: number;
+    createdAt: string;
+    productName: string;
+    productSlug: string;
+  }>>;
+  // Task #1589 (review-fix) — sann SQL-aggregat for SEO-dekning, uavhengig
+  // av paginerings-grense og filter på listen.
+  getProductImageAltCoverage(opts?: { search?: string }): Promise<{
+    total: number;
+    withAlt: number;
+    matching: number;
+  }>;
   // Task #898 — drag-and-drop reorder av produktbilder.
   reorderProductImages(productId: string, orderedImageIds: string[]): Promise<
     | { ok: true; updated: number }

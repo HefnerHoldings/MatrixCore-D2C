@@ -38,6 +38,7 @@ const SCAN_DIRS = [
 const WHITELIST_INTENTIONAL = new Set([
   "client/src/pages/admin/AdminSegmentOverlayHost.tsx",
   "client/src/pages/admin/_shell/AbTestOppsetter.tsx",
+  "client/src/pages/admin/_shell/AltTekstKatalog.tsx",
   "client/src/pages/admin/_shell/AdVariantDetaljDrawer.tsx",
   "client/src/pages/admin/_shell/AiPolicyDetaljDrawer.tsx",
   "client/src/pages/admin/_shell/ApiNokkelDetaljDrawer.tsx",

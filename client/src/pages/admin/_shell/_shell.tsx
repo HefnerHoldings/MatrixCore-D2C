@@ -314,6 +314,8 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
       label: "nav.sections.seo",
       items: [
         { id: "radar",    label: "nav.items.seoRadar",       icon: <span>◎</span>, active: isActive("radar") },
+        // Task #1589 — bulk-rediger alt-tekster for hele produktkatalogen.
+        { id: "alt-tekst", label: "nav.items.altTextCatalog", icon: <span>◫</span>, active: isActive("alt-tekst") },
         { id: "kalender", label: "nav.items.publishingPlan", icon: <span>▤</span>, active: isActive("kalender") },
       ],
     },
