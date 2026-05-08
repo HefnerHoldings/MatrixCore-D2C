@@ -597,6 +597,44 @@ export function useProductScrollEngagement(opts: {
   });
 }
 
+// Task #1514 — Scroll-engasjement per artikkel. Speiler
+// `useProductScrollEngagement`, men aggregerer over `view_article*`-events
+// for at innholds-teamet kan rangere artikler etter "lese-fullføring".
+export interface ArticleScrollRow {
+  articleSlug: string;
+  articleTitle: string;
+  views: number;
+  scroll50: number;
+  scroll90: number;
+  scroll50Rate: number | null;
+  scroll90Rate: number | null;
+}
+
+export interface ArticleScrollResponse {
+  days: number;
+  totalViews: number;
+  totalScroll50: number;
+  totalScroll90: number;
+  rows: ArticleScrollRow[];
+}
+
+export function useArticleScrollEngagement(opts: {
+  days?: number;
+  from?: string;
+  to?: string;
+} = {}) {
+  const params = new URLSearchParams();
+  if (opts.from) params.set("from", opts.from);
+  if (opts.to) params.set("to", opts.to);
+  if (!opts.from && !opts.to) params.set("days", String(opts.days ?? 30));
+  const url = `/api/analytics/article-scroll-engagement?${params.toString()}`;
+  return useQuery<ArticleScrollResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ArticleScrollResponse>(url),
+    refetchInterval: 60_000,
+  });
+}
+
 export interface InventoryAlert {
   productId: string;
   productName: string;

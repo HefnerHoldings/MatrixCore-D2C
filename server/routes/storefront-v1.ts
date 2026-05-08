@@ -124,8 +124,11 @@ import {
 import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
+  STOREFRONT_ARTICLE_EVENT_NAMES,
+  storefrontArticleEvents,
 } from "@shared/schema";
 import { ensureStorefrontProductEventsTable } from "../services/storefront-product-events-ensure";
+import { ensureStorefrontArticleEventsTable } from "../services/storefront-article-events-ensure";
 import {
   referralSharePayloadResponse,
   referralMyCodeResponse,
@@ -2410,6 +2413,51 @@ export function registerStorefrontV1Routes(app: Express): void {
         } catch (err) {
           // Aldri blokker beacon-klienter — logg og fortsett.
           logger.warn("StorefrontV1", "tracking/event product persist feilet", {
+            error: String(err),
+            eventName,
+          });
+        }
+      }
+
+      // Task #1514 — Persister artikkel-events (`view_article` /
+      // `view_article_scroll`) når payload har en `articleSlug`. Speiler
+      // produkt-events-mønsteret over for at innholds-teamet kan rangere
+      // artikler etter "lese-fullføring" og bouncer-flagget.
+      if ((STOREFRONT_ARTICLE_EVENT_NAMES as readonly string[]).includes(eventName)) {
+        try {
+          const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
+          const rawSlug = typeof payload.articleSlug === "string" ? payload.articleSlug.trim() : "";
+          // Samme threshold-prefiks-trick som `view_item_scroll` — lagrer
+          // `view_article_scroll_50` / `_90` så aggregatet kan telle uten
+          // å lese JSON-payload.
+          let storedEventName: string = eventName;
+          if (eventName === "view_article_scroll") {
+            const threshold = typeof payload.threshold === "number" ? payload.threshold : null;
+            if (threshold !== 50 && threshold !== 90) {
+              return res.status(204).end();
+            }
+            storedEventName = `view_article_scroll_${threshold}`;
+          }
+          if (rawSlug) {
+            const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+              ?? crypto
+                .createHash("sha256")
+                .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+                .digest("hex")
+                .slice(0, 32);
+            await ensureStorefrontArticleEventsTable();
+            await db.insert(storefrontArticleEvents).values({
+              frontId: frontIdOf(req),
+              eventName: storedEventName,
+              articleSlug: rawSlug,
+              sessionId: req.sessionID ?? null,
+              visitorHash,
+              customerId: parsed.data.customerId ?? null,
+            });
+          }
+        } catch (err) {
+          // Aldri blokker beacon-klienter — logg og fortsett.
+          logger.warn("StorefrontV1", "tracking/event article persist feilet", {
             error: String(err),
             eventName,
           });

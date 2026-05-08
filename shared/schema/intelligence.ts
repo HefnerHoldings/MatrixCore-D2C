@@ -771,3 +771,43 @@ export const insertStorefrontProductEventSchema = createInsertSchema(storefrontP
 });
 export type InsertStorefrontProductEvent = z.infer<typeof insertStorefrontProductEventSchema>;
 export type StorefrontProductEvent = typeof storefrontProductEvents.$inferSelect;
+
+// Task #1514 — Per-artikkel scroll-engasjement-events fra storefront
+// (`view_article`, `view_article_scroll`). Speiler mønsteret fra
+// `storefront_product_events` (Task #922 + #1411), men med `article_slug`
+// i stedet for `product_slug` så innholds-teamet kan rangere artikler
+// etter "lese-fullføring" og prioritere oppdatering av artikler som
+// mister leseren tidlig.
+//
+// `view_article_scroll` mottas på wire med `payload.threshold ∈ {50, 90}`
+// og lagres som `view_article_scroll_50` / `view_article_scroll_90` i
+// `event_name`-kolonnen — samme prefiks-trick som for produkt-events,
+// så aggregat-spørringen i `storefront-analytics.ts` slipper å lese JSON.
+export const STOREFRONT_ARTICLE_EVENT_NAMES = [
+  "view_article",
+  "view_article_scroll",
+] as const;
+export type StorefrontArticleEventName = typeof STOREFRONT_ARTICLE_EVENT_NAMES[number];
+
+export const storefrontArticleEvents = pgTable("storefront_article_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  eventName: text("event_name").notNull(),
+  articleSlug: text("article_slug").notNull(),
+  sessionId: varchar("session_id"),
+  visitorHash: text("visitor_hash"),
+  customerId: varchar("customer_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("sfa_events_front_idx").on(table.frontId),
+  index("sfa_events_event_idx").on(table.eventName),
+  index("sfa_events_article_idx").on(table.articleSlug),
+  index("sfa_events_created_idx").on(table.createdAt),
+]);
+
+export const insertStorefrontArticleEventSchema = createInsertSchema(storefrontArticleEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertStorefrontArticleEvent = z.infer<typeof insertStorefrontArticleEventSchema>;
+export type StorefrontArticleEvent = typeof storefrontArticleEvents.$inferSelect;

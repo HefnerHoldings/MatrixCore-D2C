@@ -230,6 +230,37 @@ export function registerAnalyticsRoutes(app: Express) {
     }
   });
 
+  // Task #1514 — Scroll-engasjement per artikkel. Speiler
+  // /product-scroll-engagement (Task #1411), men aggregerer over
+  // `storefront_article_events` slik at innholds-teamet kan rangere
+  // artikler etter "lese-fullføring" og finne artikler som mister
+  // leseren tidlig.
+  app.get("/api/analytics/article-scroll-engagement", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const fromRaw = typeof req.query.from === "string" ? req.query.from : undefined;
+      const toRaw = typeof req.query.to === "string" ? req.query.to : undefined;
+      const fromDate = fromRaw ? new Date(fromRaw) : undefined;
+      const toDate = toRaw ? new Date(toRaw) : undefined;
+      if (fromDate && Number.isNaN(fromDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig from-dato" });
+      }
+      if (toDate && Number.isNaN(toDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig to-dato" });
+      }
+      const { getArticleScrollEngagement } = await import("../services/storefront-analytics");
+      const result = await getArticleScrollEngagement(days, {
+        from: fromDate,
+        to: toDate,
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(result);
+    } catch (error) {
+      console.error("Article scroll engagement error:", error);
+      res.status(500).json({ error: "Kunne ikke hente scroll-engasjement for artikler" });
+    }
+  });
+
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
