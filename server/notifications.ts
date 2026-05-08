@@ -28,7 +28,13 @@ export type NotificationType =
   // i `currency_rates` er > 24t gammel. Kunder ser potensielt utdaterte
   // konverterte priser. Varsel kommer fra `processEcbRateStaleWatch`,
   // throttlet til ett alert per stale-vindu.
-  | "currency_rate_stale";
+  | "currency_rate_stale"
+  // Task #987 — En klient (tredjeparts-integrasjon, cachet bot eller
+  // regress i nyutrullet front) treffer fortsatt et legacy-endepunkt
+  // som er hard 410 Gone (`/api/order/create`, `/api/reviews`,
+  // `/api/consent`). Throttlet til ett alert per sti per 24t fra
+  // `processLegacySunsetWatch`.
+  | "legacy_endpoint_hit";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error"];
 

@@ -157,6 +157,7 @@ import {
   registerStorefrontDeployBootstrapRoute,
 } from "./routes/admin-storefront-deploy";
 import { registerAdminLegacyForwardsRoutes } from "./routes/admin-legacy-forwards";
+import { registerAdminLegacySunsetRoutes } from "./routes/admin-legacy-sunset";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
 import { registerStoreImportRoutes } from "./routes/store-import";
@@ -614,6 +615,7 @@ export async function registerRoutes(
   registerAdminStorefrontDeployRoutes(app);
   // Task #585 — admin-API for å lese telemetri om v1→legacy forwarding.
   registerAdminLegacyForwardsRoutes(app);
+  registerAdminLegacySunsetRoutes(app);
   registerStorefrontDeployBootstrapRoute(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {
