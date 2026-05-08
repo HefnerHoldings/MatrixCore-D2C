@@ -766,12 +766,16 @@ function GiftCardUsageList({
 // får riktig filnavn fra Content-Disposition uten å redirecte hele
 // vinduet (som ville gått tapt sesjons-tilstand på Min side).
 function GiftCardUsageDownload({ card }: { card: PortalGiftCard }) {
-  const [busy, setBusy] = useState<"csv" | "pdf" | null>(null);
+  const [busy, setBusy] = useState<"csv" | "pdf" | "email" | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // Task #1717 — bekreftelse på at PDF-kvitteringen er sendt på e-post.
+  // Samme «inline»-stil som SubscriptionCard bruker for skip/cancel-msg.
+  const [msg, setMsg] = useState<string | null>(null);
 
   async function download(format: "csv" | "pdf") {
     setBusy(format);
     setErr(null);
+    setMsg(null);
     try {
       const res = await portalFetchRaw(`/api/customer-portal/gift-cards/${card.id}/usage.${format}`);
       if (!res.ok) {
@@ -802,31 +806,85 @@ function GiftCardUsageDownload({ card }: { card: PortalGiftCard }) {
     }
   }
 
+  // Task #1717 — be backend bygge samme PDF og sende den som vedlegg
+  // til den registrerte e-posten på kunden. Vi tar ikke imot adresse
+  // fra UI-en — backend bruker alltid `customers.email` slik at ingen
+  // kan misbruke ruten til å spamme tredjeparter.
+  async function emailReceipt() {
+    setBusy("email");
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await portalFetchRaw(`/api/customer-portal/gift-cards/${card.id}/usage/email`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        let body = "";
+        try {
+          const json = await res.json();
+          body = json?.error ?? "";
+        } catch {
+          body = await res.text().catch(() => "");
+        }
+        throw new Error(body || `HTTP ${res.status}`);
+      }
+      const data = (await res.json().catch(() => ({}))) as { sentTo?: string };
+      setMsg(
+        data.sentTo
+          ? `Kvitteringen er sendt til ${data.sentTo}.`
+          : "Kvitteringen er sendt til den registrerte e-posten din.",
+      );
+    } catch (e) {
+      setErr(String((e as Error).message || e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
-    <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-testid={`region-gavekort-usage-download-${card.id}`}>
-      <span className="rt-muted" style={{ fontSize: "0.78rem" }}>Last ned bruk:</span>
-      <button
-        type="button"
-        onClick={() => download("csv")}
-        disabled={busy !== null}
-        data-testid={`button-gavekort-usage-download-csv-${card.id}`}
-        style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: busy ? "wait" : "pointer", borderRadius: 4, fontSize: "0.82rem" }}
-      >
-        {busy === "csv" ? "Henter…" : "CSV"}
-      </button>
-      <button
-        type="button"
-        onClick={() => download("pdf")}
-        disabled={busy !== null}
-        data-testid={`button-gavekort-usage-download-pdf-${card.id}`}
-        style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: busy ? "wait" : "pointer", borderRadius: 4, fontSize: "0.82rem" }}
-      >
-        {busy === "pdf" ? "Henter…" : "PDF"}
-      </button>
-      {err && (
-        <span className="rt-error" style={{ fontSize: "0.78rem" }} data-testid={`text-gavekort-usage-download-error-${card.id}`}>
-          {err}
-        </span>
+    <div style={{ marginTop: 12 }} data-testid={`region-gavekort-usage-download-${card.id}`}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <span className="rt-muted" style={{ fontSize: "0.78rem" }}>Last ned bruk:</span>
+        <button
+          type="button"
+          onClick={() => download("csv")}
+          disabled={busy !== null}
+          data-testid={`button-gavekort-usage-download-csv-${card.id}`}
+          style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: busy ? "wait" : "pointer", borderRadius: 4, fontSize: "0.82rem" }}
+        >
+          {busy === "csv" ? "Henter…" : "CSV"}
+        </button>
+        <button
+          type="button"
+          onClick={() => download("pdf")}
+          disabled={busy !== null}
+          data-testid={`button-gavekort-usage-download-pdf-${card.id}`}
+          style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: busy ? "wait" : "pointer", borderRadius: 4, fontSize: "0.82rem" }}
+        >
+          {busy === "pdf" ? "Henter…" : "PDF"}
+        </button>
+        <button
+          type="button"
+          onClick={emailReceipt}
+          disabled={busy !== null}
+          data-testid={`button-gavekort-usage-email-${card.id}`}
+          style={{ background: "none", border: "1px solid #ccc", padding: "4px 10px", cursor: busy ? "wait" : "pointer", borderRadius: 4, fontSize: "0.82rem" }}
+        >
+          {busy === "email" ? "Sender…" : "Send på e-post"}
+        </button>
+        {err && (
+          <span className="rt-error" style={{ fontSize: "0.78rem" }} data-testid={`text-gavekort-usage-download-error-${card.id}`}>
+            {err}
+          </span>
+        )}
+      </div>
+      {msg && (
+        <div
+          style={{ marginTop: 6, fontSize: "0.78rem", color: "#15803d" }}
+          data-testid={`text-gavekort-usage-email-success-${card.id}`}
+        >
+          {msg}
+        </div>
       )}
     </div>
   );

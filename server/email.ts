@@ -907,6 +907,141 @@ export async function sendGenericEmail(params: {
   }
 }
 
+// Task #1717 — send gavekort-kvittering (PDF som vedlegg) til kundens
+// registrerte e-post fra Min side. Bruker samme template-oppslag som
+// andre kunde-mailer (DB-mal slår default; deaktivert mal ⇒ vi sender
+// ingenting og rapporterer ok=false). Vi går utenom `logAndSend`-helpen
+// fordi Resend SDK-en trenger `attachments`-feltet, og logger
+// communication_logs manuelt på samme form som logAndSend.
+export async function sendGiftCardReceiptEmail(params: {
+  to: string;
+  recipientName?: string | null;
+  pdf: Buffer;
+  pdfFilename: string;
+  variables: {
+    firstName: string;
+    maskedCode: string;
+    currentBalanceFormatted: string;
+    initialBalanceFormatted: string;
+    txCount: string;
+    minSideUrl: string;
+  };
+  relatedEntityType?: string;
+  relatedEntityId?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  const tpl = await resolveTemplateWithDb("gift_card_receipt", {
+    firstName: escapeHtml(params.variables.firstName),
+    maskedCode: escapeHtml(params.variables.maskedCode),
+    currentBalanceFormatted: escapeHtml(params.variables.currentBalanceFormatted),
+    initialBalanceFormatted: escapeHtml(params.variables.initialBalanceFormatted),
+    txCount: escapeHtml(params.variables.txCount),
+    minSideUrl: params.variables.minSideUrl,
+  });
+  if (!tpl) {
+    return { ok: false, error: "Mal deaktivert" };
+  }
+  const { subject, html } = tpl;
+  const fallbackFrom = "Royal Tan <noreply@betakaroten.plus>";
+
+  // Dev-block (samme semantikk som logAndSend) — logg som blocked_dev,
+  // ikke send.
+  if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
+    console.warn(`[OUTBOUND BLOCKED] Gavekort-kvittering ikke sendt → ${params.to}`);
+    await logCommunication({
+      channel: "email",
+      type: "gift_card_receipt",
+      recipientAddress: params.to,
+      recipientName: params.recipientName ?? null,
+      senderAddress: fallbackFrom,
+      subject,
+      htmlContent: html,
+      status: "blocked_dev",
+      relatedEntityType: params.relatedEntityType ?? null,
+      relatedEntityId: params.relatedEntityId ?? null,
+      metadata: params.metadata ?? null,
+    });
+    return { ok: true };
+  }
+
+  let client: Resend;
+  let fromEmail: string;
+  try {
+    const r = await getResendClient();
+    client = r.client;
+    fromEmail = r.fromEmail || fallbackFrom;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await logCommunication({
+      channel: "email",
+      type: "gift_card_receipt",
+      recipientAddress: params.to,
+      recipientName: params.recipientName ?? null,
+      senderAddress: fallbackFrom,
+      subject,
+      htmlContent: html,
+      status: "failed",
+      errorMessage: msg,
+      relatedEntityType: params.relatedEntityType ?? null,
+      relatedEntityId: params.relatedEntityId ?? null,
+      metadata: params.metadata ?? null,
+    });
+    return { ok: false, error: msg };
+  }
+
+  try {
+    const sendResult = await client.emails.send({
+      from: fromEmail,
+      to: params.to,
+      subject,
+      html,
+      attachments: [{
+        filename: params.pdfFilename,
+        content: params.pdf.toString("base64"),
+      }],
+    });
+    if ((sendResult as { error?: { message?: string } } | undefined)?.error) {
+      const msg = (sendResult as { error: { message?: string } }).error.message ?? "Resend-feil";
+      throw new Error(msg);
+    }
+    const providerMessageId = (sendResult as { data?: { id?: string } } | undefined)?.data?.id ?? null;
+    const metaWithId = providerMessageId
+      ? { ...(params.metadata || {}), provider: "resend", providerMessageId, attachmentFilename: params.pdfFilename }
+      : { ...(params.metadata || {}), attachmentFilename: params.pdfFilename };
+    await logCommunication({
+      channel: "email",
+      type: "gift_card_receipt",
+      recipientAddress: params.to,
+      recipientName: params.recipientName ?? null,
+      senderAddress: fromEmail,
+      subject,
+      htmlContent: html,
+      status: "sent",
+      relatedEntityType: params.relatedEntityType ?? null,
+      relatedEntityId: params.relatedEntityId ?? null,
+      metadata: metaWithId,
+    });
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await logCommunication({
+      channel: "email",
+      type: "gift_card_receipt",
+      recipientAddress: params.to,
+      recipientName: params.recipientName ?? null,
+      senderAddress: fromEmail,
+      subject,
+      htmlContent: html,
+      status: "failed",
+      errorMessage: msg,
+      relatedEntityType: params.relatedEntityType ?? null,
+      relatedEntityId: params.relatedEntityId ?? null,
+      metadata: params.metadata ?? null,
+    });
+    return { ok: false, error: msg };
+  }
+}
+
 // Task #437 — generisk admin-varsel for driftskø-overvåker. Bruker rå HTML
 // (ingen template-lookup) siden alarmene har deterministisk markup bygget i
 // notifications/driftsko-alerts.ts.

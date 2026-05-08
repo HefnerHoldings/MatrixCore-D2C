@@ -143,6 +143,34 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`,
   },
   {
+    // Task #1717 — kvittering for gavekort-bruk på e-post.
+    // Selve PDF-en sendes som vedlegg via `sendGiftCardReceiptEmail`
+    // i `server/email.ts`; denne malen er bare følgebrev-en.
+    type: "gift_card_receipt",
+    name: "Gavekort-kvittering",
+    subject: "Kvittering for gavekort {{maskedCode}} — Royal Tan",
+    variables: ["firstName", "maskedCode", "currentBalanceFormatted", "initialBalanceFormatted", "txCount", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Her er kvitteringen for gavekortet ditt. PDF-en med full transaksjonshistorikk ligger som vedlegg i denne e-posten — du kan arkivere den eller videresende den til regnskap eller gave-mottaker.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:20px 24px;margin-bottom:20px">
+    <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Gavekort</p>
+    <p style="margin:0 0 12px;font-family:monospace;font-size:15px;color:#1C1C1C;letter-spacing:0.05em">{{maskedCode}}</p>
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:13px;color:#444">
+      <tr><td style="padding:4px 0;color:#888;width:160px">Nåværende saldo</td><td style="padding:4px 0;color:#C9A432;font-weight:600">{{currentBalanceFormatted}}</td></tr>
+      <tr><td style="padding:4px 0;color:#888">Opprinnelig saldo</td><td style="padding:4px 0;color:#1C1C1C">{{initialBalanceFormatted}}</td></tr>
+      <tr><td style="padding:4px 0;color:#888">Transaksjoner</td><td style="padding:4px 0;color:#1C1C1C">{{txCount}}</td></tr>
+    </table>
+  </div>
+  <div style="text-align:center;margin-bottom:8px">
+    <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:12px 28px;border-radius:6px">Se gavekortet på Min side</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:18px 0 0;text-align:center;line-height:1.5">Du har bedt om denne kvitteringen fra Min side. Hvis du ikke gjorde det, kontakt support@vitapura.com.</p>
+</div>`),
+  },
+  {
     type: "fraud_alert",
     name: "Svindelvarsel",
     subject: "⚠️ Svindelvarsel: Ordre holdt (Score: {{fraudScore}}/100)",
@@ -1287,6 +1315,7 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   shipment_out_for_delivery: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   shipment_delivered: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  gift_card_receipt: { firstName: "Ola", maskedCode: "GC-1234-••••-••••", currentBalanceFormatted: "kr 350,00", initialBalanceFormatted: "kr 500,00", txCount: "3", minSideUrl: "https://betakaroten.plus/min-side" },
   order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "Royal Tan Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side" },
   reminder_1: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. april 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "", invoicePdfDownloadBlock: "" },
