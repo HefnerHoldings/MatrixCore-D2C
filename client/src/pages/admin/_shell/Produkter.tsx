@@ -80,6 +80,9 @@ export default function Produkter() {
   const [altFilter, setAltFilter] = useState<AltFilter>("all");
   // Task #1171 — status-chip-filter (Alle/Aktive/Utkast/Utgått).
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "draft" | "archived">("all");
+  // Task #1173 — paginert visning av katalogen ("Vis flere"-knapp).
+  const PAGE_SIZE = 16;
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
   const { toast } = useToast();
   const generateAlts = useGenerateMissingProductAlts();
   // Task #1702 — pr.-produkt pending-state slik at flere kvikk-batcher
@@ -157,8 +160,11 @@ export default function Produkter() {
     }
     return copy;
   }, [filtered, sortMode]);
+  // Task #1173 + #357 — paginert vindu, og hvis `?focus=<slug>` peker på et
+  // produkt utenfor vinduet prepender vi det så drawer/scroll-håndteringen
+  // alltid finner raden.
   const visible = useMemo(() => {
-    const top = sorted.slice(0, 8);
+    const top = sorted.slice(0, visibleCount);
     if (focusSlug) {
       const focused = sorted.find((p) => p.slug === focusSlug);
       if (focused && !top.some((p) => p.id === focused.id)) {
@@ -166,7 +172,8 @@ export default function Produkter() {
       }
     }
     return top;
-  }, [sorted, focusSlug]);
+  }, [sorted, visibleCount, focusSlug]);
+  const hasMore = sorted.length > sorted.slice(0, visibleCount).length;
 
   const filterChips: { label: string; value: "all" | "active" | "draft" | "archived" }[] = [
     { label: "Alle", value: "all" },
@@ -295,7 +302,7 @@ export default function Produkter() {
         ]}
       />
 
-      <Card title="Katalog" subtitle={all.length ? (statusFilter === "all" ? `${visible.length} av ${all.length} produkter viste — bla videre eller filtrer` : `${visible.length} av ${filtered.length} viste (filter: ${filterChips.find(c => c.value === statusFilter)?.label})`) : "Henter…"} className="col-span-12"
+      <Card title="Katalog" subtitle={all.length ? (statusFilter === "all" ? `Viser ${visible.length} av ${all.length} produkter${hasMore ? " — last flere nederst" : ""}` : `Viser ${visible.length} av ${filtered.length} (filter: ${filterChips.find(c => c.value === statusFilter)?.label})${hasMore ? " — last flere nederst" : ""}`) : "Henter…"} className="col-span-12"
         action={
           <div className="flex items-center gap-2">
             <div className="flex items-center border border-slate-200 rounded-md px-2 py-1 text-[11px] text-slate-500">
@@ -500,6 +507,18 @@ export default function Produkter() {
                 </div>
               );
             })}
+          </div>
+        )}
+        {hasMore && (
+          <div className="flex justify-center mt-4">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+              className="text-[12px] border border-slate-200 rounded-md px-4 py-1.5 hover:bg-slate-50 text-slate-700"
+              data-testid="btn-vis-flere-produkter"
+            >
+              Vis flere ({sorted.length - visible.length} igjen)
+            </button>
           </div>
         )}
       </Card>
