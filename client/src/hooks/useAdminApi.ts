@@ -3684,6 +3684,195 @@ export function useFraudProfiles() {
   });
 }
 
+// =============================================================================
+// Task #1758 — Komplett svindel- og tracking-firewall-administrasjon
+// =============================================================================
+
+export interface FraudThresholds {
+  reviewBandMin: number;
+  finalBlockScore: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+export function useFraudThresholds() {
+  return useQuery<{ ok: boolean; thresholds: FraudThresholds }>({
+    queryKey: ["/api/admin/fraud-thresholds"],
+    queryFn: () => fetchJson("/api/admin/fraud-thresholds"),
+  });
+}
+export function useUpdateFraudThresholds() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { reviewBandMin: number; finalBlockScore: number }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("PATCH", "/api/admin/fraud-thresholds", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fraud-thresholds"] });
+    },
+  });
+}
+
+export interface FraudRuleEntry {
+  id: string;
+  label: string;
+  sub: string;
+  enabled: boolean;
+  category: "core" | "vipps" | "klarna";
+}
+export function useFraudRules() {
+  return useQuery<{ ok: boolean; rules: FraudRuleEntry[]; updatedAt?: string; updatedBy?: string }>({
+    queryKey: ["/api/admin/fraud-rules"],
+    queryFn: () => fetchJson("/api/admin/fraud-rules"),
+  });
+}
+export function useToggleFraudRule() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; enabled: boolean }>({
+    mutationFn: async ({ id, enabled }) => {
+      const res = await apiRequest("PATCH", `/api/admin/fraud-rules/${id}`, { enabled });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fraud-rules"] });
+    },
+  });
+}
+
+export interface TrackingFirewallChannels {
+  channels: { meta: boolean; google: boolean; tiktok: boolean; ga4: boolean };
+  autoDiscardAfterDays: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+export function useTrackingFirewallChannels() {
+  return useQuery<{ ok: boolean } & TrackingFirewallChannels>({
+    queryKey: ["/api/admin/tracking-firewall-channels"],
+    queryFn: () => fetchJson("/api/admin/tracking-firewall-channels"),
+  });
+}
+export function useUpdateTrackingFirewallChannels() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { channels: TrackingFirewallChannels["channels"]; autoDiscardAfterDays: number }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("PATCH", "/api/admin/tracking-firewall-channels", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/tracking-firewall-channels"] });
+    },
+  });
+}
+
+export interface PendingTrackingRow {
+  id: string;
+  orderId: string;
+  eventKind: string;
+  status: string;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  originalEventTime: string | null;
+  firedAt: string | null;
+  fraudScore: number | null;
+  compositeScore: number | null;
+  trackingGateStatus: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  frontId: string | null;
+  orderValue: number | null;
+}
+export function usePendingTracking(filters?: { channel?: string; status?: string; ageHours?: number; scoreBand?: "low" | "mid" | "high" | "" }) {
+  const params = new URLSearchParams();
+  if (filters?.channel) params.set("channel", filters.channel);
+  if (filters?.status) params.set("status", filters.status);
+  if (filters?.ageHours) params.set("ageHours", String(filters.ageHours));
+  if (filters?.scoreBand) params.set("scoreBand", filters.scoreBand);
+  const qs = params.toString();
+  const url = `/api/admin/pending-tracking${qs ? `?${qs}` : ""}`;
+  return useQuery<{ ok: boolean; queue: PendingTrackingRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 30_000,
+  });
+}
+
+export interface DiscardedTrackingRow {
+  id: string;
+  orderId: string;
+  eventKind: string;
+  reason: string | null;
+  rejectedBy: string | null;
+  createdAt: string;
+  fraudScore: number | null;
+  firstName: string | null;
+  lastName: string | null;
+  orderValue: number | null;
+}
+export function useDiscardedTracking(days = 7) {
+  const url = `/api/admin/discarded-tracking?days=${days}`;
+  return useQuery<{ ok: boolean; log: DiscardedTrackingRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export interface FraudKpis {
+  queued: number;
+  discarded7d: number;
+  decisions30d: { approves: number; rejects: number; escalates: number };
+  fraudHeld30d: number;
+  falsePositiveRatePct: number;
+}
+export function useFraudFirewallKpis() {
+  return useQuery<{ ok: boolean; kpis: FraudKpis; sparkline: Array<{ date: string; discarded: number; queued: number }> }>({
+    queryKey: ["/api/admin/fraud-firewall/kpis"],
+    queryFn: () => fetchJson("/api/admin/fraud-firewall/kpis"),
+    refetchInterval: 60_000,
+  });
+}
+
+export type FraudDecisionAction = "approve" | "reject" | "escalate";
+export function useFraudDecision() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { orderId: string; action: FraudDecisionAction; reason?: string }>({
+    mutationFn: async ({ orderId, action, reason }) => {
+      const res = await apiRequest("POST", `/api/admin/orders/${orderId}/fraud-decision`, { action, reason });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = String(q.queryKey[0] ?? "");
+        return k.startsWith("/api/admin/pending-tracking")
+          || k.startsWith("/api/admin/discarded-tracking")
+          || k.startsWith("/api/admin/fraud/high-risk-orders")
+          || k.startsWith("/api/admin/fraud-firewall/kpis")
+          || k === "/api/orders"
+          || k === "/api/orders/stats";
+      }});
+    },
+  });
+}
+
+export function useFraudDecisionsBulk() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { orderIds: string[]; action: FraudDecisionAction; reason?: string }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/fraud-decisions/bulk", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = String(q.queryKey[0] ?? "");
+        return k.startsWith("/api/admin/pending-tracking")
+          || k.startsWith("/api/admin/discarded-tracking")
+          || k.startsWith("/api/admin/fraud/high-risk-orders")
+          || k.startsWith("/api/admin/fraud-firewall/kpis");
+      }});
+    },
+  });
+}
+
 // Task #396 — Ventende-promoteringer-oversikt for adferds-signaturer.
 export interface PendingPromotionMatch {
   visitor_id: string | null;

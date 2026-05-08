@@ -1,8 +1,26 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { useMemo, useState } from "react";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
-import { useFraudHighRisk, useFraudProfiles, useOrders, useOrderStats, formatNok, formatOreAsKr, formatRelative, type FraudOrder, type OrderRow } from "@/hooks/useAdminApi";
+import {
+  useFraudHighRisk,
+  useFraudProfiles,
+  useOrders,
+  useOrderStats,
+  formatOreAsKr,
+  formatRelative,
+  useFraudThresholds,
+  useUpdateFraudThresholds,
+  useFraudRules,
+  useToggleFraudRule,
+  useTrackingFirewallChannels,
+  useUpdateTrackingFirewallChannels,
+  usePendingTracking,
+  useDiscardedTracking,
+  useFraudFirewallKpis,
+  useFraudDecision,
+  useFraudDecisionsBulk,
+  type FraudRuleEntry,
+} from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
@@ -36,10 +54,10 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
 }
 
-function ordreLabel(o: { firstName: string | null; lastName: string | null; phone: string | null }): string {
+function ordreLabel(o: { firstName: string | null; lastName: string | null; phone?: string | null }): string {
   const fn = (o.firstName || "").trim();
   const ln = (o.lastName || "").trim();
-  return `${fn} ${ln}`.trim() || o.phone || "—";
+  return `${fn} ${ln}`.trim() || (o.phone ?? "—");
 }
 
 function flagsToList(raw: string | null): string[] {
@@ -54,30 +72,7 @@ function flagsToList(raw: string | null): string[] {
   return raw.split(/[,;]/).map((s) => s.trim()).filter(Boolean).slice(0, 4);
 }
 
-const svindelRegler: { label: string; sub: string; on: boolean }[] = [
-  { label: "Blokker IP fra høy-risiko-land",            sub: "12 land i listen — auto-oppdatert ukentlig",     on: true  },
-  { label: "Krev 3DS over kr 3 000",                    sub: "Sterk autentisering for store beløp",             on: true  },
-  { label: "Match kort-adresse mot leverings-adresse",  sub: "Toleranse: by + postnr må matche",                on: true  },
-  { label: "Maks 3 forsøk per kort/15 min",             sub: "Brute-force-vern på betaling",                    on: true  },
-  { label: "Flagg ny e-post + ny adresse",              sub: "Send til manuell sjekk-kø",                       on: false },
-  { label: "AI risiko-score over 75 = manuell sjekk",   sub: "Terskel kan justeres per produkt-kategori",       on: true  },
-];
-
-const vippsBeskyttelse: { label: string; sub: string; on: boolean }[] = [
-  { label: "Sterk autentisering",   sub: "BankID via Vipps for nye kunder",         on: true  },
-  { label: "3DS",                   sub: "Aktivert for alle kort-transaksjoner",    on: true  },
-  { label: "Risiko-API",            sub: "Sanntids risiko-score fra Vipps",         on: true  },
-  { label: "Refusjon-flagg",        sub: "Auto-flagg ordre fra refusjon-historikk", on: false },
-];
-
-const klarnaBeskyttelse: { label: string; sub: string; on: boolean }[] = [
-  { label: "Klarna Risk Suite",         sub: "ML-basert svindel-deteksjon",            on: true  },
-  { label: "Auto-decline-regler",       sub: "12 aktive regler · 6 fra Royal Tan",     on: true  },
-  { label: "Manual review-kø",          sub: "Ordre med score 60-80 til manuell sjekk", on: true  },
-  { label: "Faktura-svindel-deteksjon", sub: "Identitets-verifisering for faktura",    on: false },
-];
-
-function ToggleRow({ label, sub, on, testId }: { label: string; sub: string; on: boolean; testId: string }) {
+function ToggleRow({ label, sub, on, testId, onToggle, disabled }: { label: string; sub: string; on: boolean; testId: string; onToggle?: () => void; disabled?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-3 py-2.5 border-b border-slate-50 last:border-0" data-testid={testId}>
       <div className="min-w-0">
@@ -86,9 +81,11 @@ function ToggleRow({ label, sub, on, testId }: { label: string; sub: string; on:
       </div>
       <button
         type="button"
-        className={`relative shrink-0 w-9 h-5 rounded-full transition ${on ? accent.bg : "bg-slate-200"}`}
+        className={`relative shrink-0 w-9 h-5 rounded-full transition ${on ? accent.bg : "bg-slate-200"} ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
         data-testid={`toggle-${testId}`}
         aria-pressed={on}
+        disabled={disabled}
+        onClick={onToggle}
       >
         <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-all ${on ? "left-[18px]" : "left-0.5"}`} />
       </button>
@@ -102,6 +99,7 @@ export default function SvindelSenter() {
   const profilesQ = useFraudProfiles();
   const ordersQ = useOrders({ limit: 200 });
   const statsQ = useOrderStats(30);
+  const kpisQ = useFraudFirewallKpis();
 
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
@@ -110,6 +108,9 @@ export default function SvindelSenter() {
   const profiles = profilesQ.data || [];
   const orders = ordersQ.data || [];
   const stats = statsQ.data;
+  const kpis = kpisQ.data?.kpis;
+
+  const decision = useFraudDecision();
 
   const blocked7d = useMemo(() => {
     const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -144,6 +145,10 @@ export default function SvindelSenter() {
 
   const fraudHeldOrders = useMemo(() => fraud.filter((o) => o.status === "fraud_held"), [fraud]);
 
+  const handleDecision = (orderId: string, action: "approve" | "reject" | "escalate") => () => {
+    decision.mutate({ orderId, action });
+  };
+
   return (
     <NerveShell
       activeHub="nettbutikk"
@@ -156,8 +161,13 @@ export default function SvindelSenter() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-rapport">{"⊕ Eksporter rapport"}</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-regel">+ Ny svindel-regel</button>
+          <a
+            href="/api/admin/fraud/export.csv?days=30"
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 inline-block"
+            data-testid="btn-export-rapport"
+          >
+            ⊕ Eksporter rapport
+          </a>
         </>
       }
     >
@@ -173,20 +183,20 @@ export default function SvindelSenter() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label={"HØY-RISIKO-ORDRE"} value={fraudQ.isSuccess ? String(fraud.length) : "—"} sub={"score ≥ 50"} delta={t("svindelSenter.reviewedSjekket", { count: reviewed })} deltaTone="up" icon="◔" />
-        <KpiCard accent={accent} label="BLOKKERT 7d" value={ordersQ.isSuccess ? String(blocked7d) : "—"} sub="cancelled/failed/fraud_held" delta={stats ? `${stats.cancelledOrders} 30d` : "—"} deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="RISIKO-PROFILER" value={profilesQ.isSuccess ? String(profiles.length) : "—"} sub="aktive regler" delta={profiles.length > 0 ? `${profiles.filter((p) => p.isActive).length} aktiv` : "—"} deltaTone="neutral" icon="◇" />
-        <KpiCard accent={accent} label="FRAUD_HELD-ORDRE" value={ordersQ.isSuccess ? String(fraudHeldOrders.length) : "—"} sub="venter manuell" delta="utvalg" deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label="TRACKING I KØ" value={kpis ? String(kpis.queued) : "—"} sub="venter admin-godkjenning" delta={kpis ? `${kpis.discarded7d} forkastet 7d` : "—"} deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label="FRAUD_HELD 30d" value={kpis ? String(kpis.fraudHeld30d) : (ordersQ.isSuccess ? String(fraudHeldOrders.length) : "—")} sub="venter manuell" delta={kpis ? `FP-rate ${kpis.falsePositiveRatePct}%` : "—"} deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label="ADMIN-VEDTAK 30d" value={kpis ? String(kpis.decisions30d.approves + kpis.decisions30d.rejects + kpis.decisions30d.escalates) : "—"} sub={kpis ? `${kpis.decisions30d.approves} tillat · ${kpis.decisions30d.rejects} avvis` : "—"} delta={kpis ? `${kpis.decisions30d.escalates} eskalert` : "—"} deltaTone="neutral" icon="◇" />
       </div>
 
       <AiInsightRow
         items={[
           { tone: ipCount.length > 0 ? "kritisk" : "advarsel", label: "IP-MØNSTER",
             text: ipCount.length > 0 ? `${ipCount[0][0]} har ${ipCount[0][1].ordre} høy-risiko-ordre` : "Ingen IP-mønstre detektert i utvalget",
-            sub: ipCount.length > 0 ? `Total: ${formatOreAsKr(ipCount[0][1].total)} kr — vurder auto-blokkering.` : "Mønstre vises når flere risiko-ordre deler IP.",
+            sub: ipCount.length > 0 ? `Total: ${formatOreAsKr(ipCount[0][1].total)} — vurder auto-blokkering.` : "Mønstre vises når flere risiko-ordre deler IP.",
             onClick: goto("ordre"), testId: "ai-svindel-0" },
-          { tone: "advarsel", label: "PROFILER",
-            text: profilesQ.isSuccess ? `${profiles.length} risiko-profiler i bruk` : "Henter…",
-            sub: profilesQ.isError ? `Feil: ${(profilesQ.error as Error).message}` : "Profiler bygger på historikk og oppdateres automatisk.",
+          { tone: kpis && kpis.falsePositiveRatePct > 30 ? "kritisk" : "advarsel", label: "FALSK-POSITIV-RATE",
+            text: kpis ? `${kpis.falsePositiveRatePct}% av admin-vedtak er Tillat` : "Henter…",
+            sub: kpis && kpis.falsePositiveRatePct > 30 ? "Vurder å heve review-bandet i terskel-konfig." : "Sunn rate er 5–25 %.",
             onClick: goto("rapport"), testId: "ai-svindel-1" },
           { tone: fraud.length > 0 ? "mulighet" : "advarsel", label: "MULIGHET",
             text: fraud.length > 0 ? `${fraud.length} høy-risiko-saker venter avklaring` : "Ingen høy-risiko-saker akkurat nå",
@@ -207,7 +217,7 @@ export default function SvindelSenter() {
                   <th className="text-left py-2">Ordre</th>
                   <th className="text-left">Tid</th>
                   <th className="text-left">Kunde</th>
-                  <th className="text-right">{"Beløp"}</th>
+                  <th className="text-right">Beløp</th>
                   <th className="text-left pl-3">Risiko</th>
                   <th className="text-left pl-3">Flagg</th>
                   <th className="text-left pl-3">Status</th>
@@ -243,8 +253,24 @@ export default function SvindelSenter() {
                       <td className="pl-3"><StatusPill tone={riskStatusTone[r.status] || "neutral"}>{r.status}</StatusPill></td>
                       <td className="pl-3"><span className={`text-[10px] font-medium px-2 py-0.5 rounded ${rec.chip}`}>{rec.label}</span></td>
                       <td className="text-right whitespace-nowrap">
-                        <button className="text-[11px] text-emerald-600 font-medium hover:underline mr-2" data-testid={`btn-tillat-${r.id}`}>Tillat</button>
-                        <button className="text-[11px] text-rose-600 font-medium hover:underline" data-testid={`btn-avvis-${r.id}`}>Avvis</button>
+                        <button
+                          className="text-[11px] text-emerald-600 font-medium hover:underline mr-2 disabled:opacity-50"
+                          data-testid={`btn-tillat-${r.id}`}
+                          disabled={decision.isPending}
+                          onClick={handleDecision(r.id, "approve")}
+                        >Tillat</button>
+                        <button
+                          className="text-[11px] text-amber-600 font-medium hover:underline mr-2 disabled:opacity-50"
+                          data-testid={`btn-eskaler-${r.id}`}
+                          disabled={decision.isPending}
+                          onClick={handleDecision(r.id, "escalate")}
+                        >Eskaler</button>
+                        <button
+                          className="text-[11px] text-rose-600 font-medium hover:underline disabled:opacity-50"
+                          data-testid={`btn-avvis-${r.id}`}
+                          disabled={decision.isPending}
+                          onClick={handleDecision(r.id, "reject")}
+                        >Avvis</button>
                       </td>
                     </tr>
                   );
@@ -319,7 +345,7 @@ export default function SvindelSenter() {
                 <tr>
                   <th className="text-left py-2">Ordre</th>
                   <th className="text-left">Kunde</th>
-                  <th className="text-right">{"Beløp"}</th>
+                  <th className="text-right">Beløp</th>
                   <th className="text-left pl-3">Score</th>
                   <th className="text-left pl-3">Tid</th>
                   <th className="text-right">Handling</th>
@@ -333,8 +359,19 @@ export default function SvindelSenter() {
                     <td className="text-right font-semibold tabular-nums">{formatOreAsKr(Number(o.orderValue || 0))}</td>
                     <td className="pl-3 text-[11px] tabular-nums" style={{ color: scoreColor(o.fraudScore || 0) }}>{o.fraudScore ?? "—"}</td>
                     <td className="pl-3 text-[12px] text-slate-500">{formatRelative(o.createdAt)}</td>
-                    <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-bestrid-${o.id}`}>Vis →</button>
+                    <td className="text-right whitespace-nowrap">
+                      <button
+                        className="text-[11px] text-emerald-600 font-medium hover:underline mr-2 disabled:opacity-50"
+                        data-testid={`btn-held-tillat-${o.id}`}
+                        disabled={decision.isPending}
+                        onClick={handleDecision(o.id, "approve")}
+                      >Tillat</button>
+                      <button
+                        className="text-[11px] text-rose-600 font-medium hover:underline disabled:opacity-50"
+                        data-testid={`btn-held-avvis-${o.id}`}
+                        disabled={decision.isPending}
+                        onClick={handleDecision(o.id, "reject")}
+                      >Avvis</button>
                     </td>
                   </tr>
                 ))}
@@ -343,114 +380,382 @@ export default function SvindelSenter() {
           )}
         </Card>
 
-        <Card title="Aktive svindel-regler" subtitle="6 regler · visuell" className="col-span-4">
+        <ThresholdEditor />
+      </div>
+
+      <FraudRulesSection />
+      <TrackingFirewallSection />
+    </NerveShell>
+  );
+}
+
+function ThresholdEditor() {
+  const q = useFraudThresholds();
+  const m = useUpdateFraudThresholds();
+  const [reviewBandMin, setReview] = useState<number | null>(null);
+  const [finalBlockScore, setBlock] = useState<number | null>(null);
+  const current = q.data?.thresholds;
+  const review = reviewBandMin ?? current?.reviewBandMin ?? 61;
+  const block = finalBlockScore ?? current?.finalBlockScore ?? 91;
+  const dirty = current && (review !== current.reviewBandMin || block !== current.finalBlockScore);
+  const valid = block > review && review >= 1 && block <= 100;
+  return (
+    <Card title="Score-terskler" subtitle="Konfigurerbar fraud-policy" className="col-span-4">
+      {q.isLoading && <StateNote testId="state-thresholds-loading">Henter…</StateNote>}
+      {q.isError && <StateNote testId="state-thresholds-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && (
+        <div className="space-y-3">
           <div>
-            {svindelRegler.map((r, i) => (
-              <ToggleRow key={i} label={r.label} sub={r.sub} on={r.on} testId={`regel-${i}`} />
-            ))}
+            <label className="text-[11px] uppercase tracking-wider text-slate-600 font-semibold">Review-bånd starter på</label>
+            <input
+              type="number" min={1} max={99} value={review}
+              onChange={(e) => setReview(Number(e.target.value))}
+              className="w-full mt-1 px-2 py-1 text-sm border border-slate-200 rounded"
+              data-testid="input-review-band-min"
+            />
+            <div className="text-[10px] text-slate-500 mt-1">Score ≥ dette → ordre i status `review`, tracking-event holdes tilbake</div>
           </div>
+          <div>
+            <label className="text-[11px] uppercase tracking-wider text-slate-600 font-semibold">Hard-blokk fra</label>
+            <input
+              type="number" min={2} max={100} value={block}
+              onChange={(e) => setBlock(Number(e.target.value))}
+              className="w-full mt-1 px-2 py-1 text-sm border border-slate-200 rounded"
+              data-testid="input-final-block-score"
+            />
+            <div className="text-[10px] text-slate-500 mt-1">Score ≥ dette → checkout avvises, kun forskudd-PSP tilbys</div>
+          </div>
+          {!valid && (
+            <div className="text-[11px] text-rose-600" data-testid="text-thresholds-invalid">
+              Hard-blokk må være større enn review-bånd og innenfor 1–100.
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="text-[10px] text-slate-500">
+              {current?.updatedAt ? `Sist endret ${formatRelative(current.updatedAt)}` : "Standard-verdier"}
+            </div>
+            <div className="flex gap-2">
+              {dirty && (
+                <button
+                  className="text-[11px] text-slate-500 hover:text-slate-700"
+                  onClick={() => { setReview(null); setBlock(null); }}
+                  data-testid="btn-thresholds-reset"
+                >Avbryt</button>
+              )}
+              <button
+                className={`text-[11px] px-3 py-1.5 rounded ${dirty && valid ? `${accent.bg} text-white` : "bg-slate-100 text-slate-400 cursor-not-allowed"}`}
+                disabled={!dirty || !valid || m.isPending}
+                onClick={() => m.mutate({ reviewBandMin: review, finalBlockScore: block }, {
+                  onSuccess: () => { setReview(null); setBlock(null); },
+                })}
+                data-testid="btn-thresholds-save"
+              >{m.isPending ? "Lagrer…" : "Lagre"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function FraudRulesSection() {
+  const q = useFraudRules();
+  const m = useToggleFraudRule();
+  const groups = useMemo(() => {
+    const all = q.data?.rules ?? [];
+    return {
+      core: all.filter((r) => r.category === "core"),
+      vipps: all.filter((r) => r.category === "vipps"),
+      klarna: all.filter((r) => r.category === "klarna"),
+    };
+  }, [q.data]);
+
+  const renderGroup = (rules: FraudRuleEntry[], prefix: string) => (
+    rules.map((r) => (
+      <ToggleRow
+        key={r.id}
+        label={r.label}
+        sub={r.sub}
+        on={r.enabled}
+        testId={`${prefix}-${r.id}`}
+        disabled={m.isPending}
+        onToggle={() => m.mutate({ id: r.id, enabled: !r.enabled })}
+      />
+    ))
+  );
+
+  return (
+    <>
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Aktive svindel-regler" subtitle={`${groups.core.filter((r) => r.enabled).length} av ${groups.core.length} aktive`} className="col-span-12">
+          {q.isLoading && <StateNote testId="state-rules-loading">Henter regler…</StateNote>}
+          {q.isError && <StateNote testId="state-rules-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+          {q.isSuccess && renderGroup(groups.core, "regel")}
         </Card>
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Vipps & Klarna-integrering" subtitle={"Tilgjengelige beskyttelses-funksjoner per leverandør"} className="col-span-12">
+        <Card title="Vipps & Klarna-integrering" subtitle="Tilgjengelige beskyttelses-funksjoner per leverandør" className="col-span-12">
           <div className="grid grid-cols-2 gap-6">
             <div>
               <div className="flex items-center gap-2 mb-3">
                 <span className="inline-grid place-items-center w-6 h-6 rounded text-[10px] font-bold text-white bg-[#FF5B24]">V</span>
                 <div className="text-[13px] font-semibold text-slate-800">Vipps</div>
-                <span className="text-[10px] text-emerald-600 ml-1">3 av 4 aktive</span>
+                <span className="text-[10px] text-emerald-600 ml-1">{groups.vipps.filter((r) => r.enabled).length} av {groups.vipps.length} aktive</span>
               </div>
-              {vippsBeskyttelse.map((b, i) => (
-                <ToggleRow key={i} label={b.label} sub={b.sub} on={b.on} testId={`vipps-${i}`} />
-              ))}
+              {q.isSuccess && renderGroup(groups.vipps, "vipps")}
             </div>
 
             <div>
               <div className="flex items-center gap-2 mb-3">
                 <span className="inline-grid place-items-center w-6 h-6 rounded text-[10px] font-bold text-black bg-[#FFB3C7]">K</span>
                 <div className="text-[13px] font-semibold text-slate-800">Klarna</div>
-                <span className="text-[10px] text-emerald-600 ml-1">3 av 4 aktive</span>
+                <span className="text-[10px] text-emerald-600 ml-1">{groups.klarna.filter((r) => r.enabled).length} av {groups.klarna.length} aktive</span>
               </div>
-              {klarnaBeskyttelse.map((b, i) => (
-                <ToggleRow key={i} label={b.label} sub={b.sub} on={b.on} testId={`klarna-${i}`} />
-              ))}
+              {q.isSuccess && renderGroup(groups.klarna, "klarna")}
             </div>
           </div>
         </Card>
       </div>
-
-      <TrackingFirewallSection />
-    </NerveShell>
+    </>
   );
 }
 
 function TrackingFirewallSection() {
-  const { t } = useTranslation();
-  const queueQ = useQuery<{ ok: boolean; queue: Array<{ id: string; orderId: string; eventKind: string; status: string; attempts: number; lastError: string | null; createdAt: string }> }>({
-    queryKey: ["/api/admin/pending-tracking"],
-    refetchInterval: 30_000,
-  });
-  const blacklistQ = useQuery<{ ok: boolean; entries: Array<{ id: string; phone: string; reason: string | null; addedBy: string | null; createdAt: string }> }>({
-    queryKey: ["/api/admin/phone-blacklist"],
-  });
+  const [tab, setTab] = useState<"queue" | "discarded">("queue");
+  const [channel, setChannel] = useState<string>("");
+  const [scoreBand, setScoreBand] = useState<"" | "low" | "mid" | "high">("");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const queueQ = usePendingTracking({ channel, scoreBand });
+  const discardedQ = useDiscardedTracking(7);
+  const channelsQ = useTrackingFirewallChannels();
+  const channelsM = useUpdateTrackingFirewallChannels();
+  const bulk = useFraudDecisionsBulk();
+
   const queue = queueQ.data?.queue ?? [];
-  const entries = blacklistQ.data?.entries ?? [];
-  const grouped = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const q of queue) m.set(q.status, (m.get(q.status) ?? 0) + 1);
-    return Array.from(m.entries());
-  }, [queue]);
+  const discarded = discardedQ.data?.log ?? [];
+
+  const toggleSel = (id: string) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelected(next);
+  };
+
+  const bulkAction = (action: "approve" | "reject") => {
+    const orderIds = Array.from(selected).map((sel) => sel).filter(Boolean);
+    if (orderIds.length === 0) return;
+    bulk.mutate({ orderIds, action }, { onSuccess: () => setSelected(new Set()) });
+  };
+
+  const channelToggle = (k: keyof NonNullable<typeof channelsQ.data>["channels"]) => () => {
+    const cur = channelsQ.data;
+    if (!cur) return;
+    channelsM.mutate({
+      channels: { ...cur.channels, [k]: !cur.channels[k] },
+      autoDiscardAfterDays: cur.autoDiscardAfterDays,
+    });
+  };
 
   return (
     <div className="grid grid-cols-12 gap-4 mt-4" data-testid="section-tracking-firewall">
-      <Card title={"Tracking-firewall · pending kø"} subtitle={"Ordre med trackingGateStatus = pending — ingen pixels før admin godkjenner"} className="col-span-7">
-        <div className="flex gap-2 mb-3">
-          {grouped.map(([k, n]) => (
-            <span key={k} className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700" data-testid={`pill-tracking-${k}`}>
-              {k}: <strong>{n}</strong>
-            </span>
-          ))}
-          {grouped.length === 0 && <span className="text-[11px] text-slate-400">{"Ingen ordrer i kø."}</span>}
+      <Card
+        title="Tracking-firewall"
+        subtitle="Ordre med trackingGateStatus = pending — ingen pixels før admin godkjenner"
+        className="col-span-8"
+      >
+        <div className="flex items-center gap-2 mb-3 border-b border-slate-100 pb-2">
+          <button
+            className={`text-[12px] px-3 py-1 rounded ${tab === "queue" ? `${accent.bg} text-white` : "bg-slate-100 text-slate-600"}`}
+            onClick={() => setTab("queue")}
+            data-testid="tab-firewall-queue"
+          >I kø ({queue.length})</button>
+          <button
+            className={`text-[12px] px-3 py-1 rounded ${tab === "discarded" ? `${accent.bg} text-white` : "bg-slate-100 text-slate-600"}`}
+            onClick={() => setTab("discarded")}
+            data-testid="tab-firewall-discarded"
+          >Forkastet 7d ({discarded.length})</button>
+          <div className="ml-auto flex items-center gap-2">
+            <select
+              value={channel} onChange={(e) => setChannel(e.target.value)}
+              className="text-[11px] border border-slate-200 rounded px-2 py-1"
+              data-testid="select-firewall-channel"
+            >
+              <option value="">Alle kanaler</option>
+              <option value="purchase_pixel">Meta pixel</option>
+              <option value="purchase_capi">Meta CAPI</option>
+              <option value="purchase_gads">Google Ads</option>
+              <option value="purchase_tiktok">TikTok</option>
+              <option value="purchase_ga4">GA4</option>
+            </select>
+            <select
+              value={scoreBand} onChange={(e) => setScoreBand(e.target.value as "" | "low" | "mid" | "high")}
+              className="text-[11px] border border-slate-200 rounded px-2 py-1"
+              data-testid="select-firewall-band"
+            >
+              <option value="">Alle scorer</option>
+              <option value="low">61–75</option>
+              <option value="mid">76–90</option>
+              <option value="high">91+</option>
+            </select>
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-[12px]">
-            <thead className="text-[10px] uppercase text-slate-500">
-              <tr><th className="text-left py-1">Ordre</th><th className="text-left py-1">Event</th><th className="text-left py-1">Status</th><th className="text-right py-1">{"Forsøk"}</th></tr>
-            </thead>
-            <tbody>
-              {queue.slice(0, 12).map((q) => (
-                <tr key={q.id} className="border-t border-slate-100" data-testid={`row-tracking-${q.id}`}>
-                  <td className="py-1.5 font-mono text-[11px] text-slate-600">{q.orderId.slice(0, 8)}</td>
-                  <td className="py-1.5">{q.eventKind}</td>
-                  <td className="py-1.5">
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${q.status === "sent" ? "bg-emerald-50 text-emerald-700" : q.status === "discarded" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{q.status}</span>
-                  </td>
-                  <td className="py-1.5 text-right text-slate-600">{q.attempts}</td>
+
+        {tab === "queue" && (
+          <>
+            {selected.size > 0 && (
+              <div className="flex items-center gap-2 mb-2 p-2 bg-amber-50 border border-amber-200 rounded">
+                <span className="text-[12px] text-amber-800">{selected.size} valgt</span>
+                <button
+                  className="ml-auto text-[11px] px-2 py-1 bg-emerald-600 text-white rounded disabled:opacity-50"
+                  disabled={bulk.isPending}
+                  onClick={() => bulkAction("approve")}
+                  data-testid="btn-bulk-approve"
+                >Tillat alle</button>
+                <button
+                  className="text-[11px] px-2 py-1 bg-rose-600 text-white rounded disabled:opacity-50"
+                  disabled={bulk.isPending}
+                  onClick={() => bulkAction("reject")}
+                  data-testid="btn-bulk-reject"
+                >Avvis alle</button>
+                <button
+                  className="text-[11px] text-slate-500 hover:text-slate-700"
+                  onClick={() => setSelected(new Set())}
+                  data-testid="btn-bulk-clear"
+                >Tøm</button>
+              </div>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead className="text-[10px] uppercase text-slate-500">
+                  <tr>
+                    <th className="w-6"></th>
+                    <th className="text-left py-1">Ordre</th>
+                    <th className="text-left py-1">Kunde</th>
+                    <th className="text-left py-1">Event</th>
+                    <th className="text-left py-1">Score</th>
+                    <th className="text-left py-1">Status</th>
+                    <th className="text-right py-1">Beløp</th>
+                    <th className="text-left py-1 pl-3">Tid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {queueQ.isLoading && <tr><td colSpan={8} className="py-2 text-center text-slate-500">Henter…</td></tr>}
+                  {queueQ.isSuccess && queue.length === 0 && <tr><td colSpan={8} className="py-3 text-center text-slate-400">Ingen ordrer i kø.</td></tr>}
+                  {queue.slice(0, 30).map((q) => {
+                    const score = q.fraudScore ?? 0;
+                    return (
+                      <tr key={q.id} className="border-t border-slate-100" data-testid={`row-tracking-${q.id}`}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={selected.has(q.orderId)}
+                            onChange={() => toggleSel(q.orderId)}
+                            data-testid={`check-${q.id}`}
+                          />
+                        </td>
+                        <td className="py-1.5 font-mono text-[11px] text-slate-600">{q.orderId.slice(0, 8)}</td>
+                        <td className="py-1.5 text-slate-800">{ordreLabel(q)}</td>
+                        <td className="py-1.5">{q.eventKind}</td>
+                        <td className="py-1.5 tabular-nums" style={{ color: scoreColor(score) }}>{q.fraudScore ?? "—"}</td>
+                        <td className="py-1.5">
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded ${q.status === "sent" ? "bg-emerald-50 text-emerald-700" : q.status === "discarded" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{q.status}</span>
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">{formatOreAsKr(Number(q.orderValue || 0))}</td>
+                        <td className="py-1.5 pl-3 text-slate-500">{formatRelative(q.createdAt)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {tab === "discarded" && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]">
+              <thead className="text-[10px] uppercase text-slate-500">
+                <tr>
+                  <th className="text-left py-1">Ordre</th>
+                  <th className="text-left py-1">Kunde</th>
+                  <th className="text-left py-1">Event</th>
+                  <th className="text-left py-1">Score</th>
+                  <th className="text-left py-1">Årsak</th>
+                  <th className="text-left py-1">Av</th>
+                  <th className="text-left py-1">Tid</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {discardedQ.isLoading && <tr><td colSpan={7} className="py-2 text-center text-slate-500">Henter…</td></tr>}
+                {discardedQ.isSuccess && discarded.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-400">Ingen forkastede events siste 7d.</td></tr>}
+                {discarded.slice(0, 30).map((d) => {
+                  const score = d.fraudScore ?? 0;
+                  return (
+                    <tr key={d.id} className="border-t border-slate-100" data-testid={`row-discarded-${d.id}`}>
+                      <td className="py-1.5 font-mono text-[11px] text-slate-600">{d.orderId.slice(0, 8)}</td>
+                      <td className="py-1.5 text-slate-800">{ordreLabel(d)}</td>
+                      <td className="py-1.5">{d.eventKind}</td>
+                      <td className="py-1.5 tabular-nums" style={{ color: scoreColor(score) }}>{d.fraudScore ?? "—"}</td>
+                      <td className="py-1.5 text-slate-600">{d.reason || "—"}</td>
+                      <td className="py-1.5 text-slate-500 text-[11px]">{d.rejectedBy || "—"}</td>
+                      <td className="py-1.5 text-slate-500">{formatRelative(d.createdAt)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
-      <Card title="Telefon-svarteliste" subtitle="Numre som blokkeres globalt under checkout" className="col-span-5">
-        <div className="text-[11px] text-slate-500 mb-2" data-testid="text-blacklist-count">{t("svindelSenter.aktiveOppfoeringer", { count: entries.length })}</div>
-        <div className="overflow-x-auto max-h-[260px]">
-          <table className="w-full text-[12px]">
-            <thead className="text-[10px] uppercase text-slate-500">
-              <tr><th className="text-left py-1">Telefon</th><th className="text-left py-1">{"Årsak"}</th></tr>
-            </thead>
-            <tbody>
-              {entries.slice(0, 12).map((e) => (
-                <tr key={e.id} className="border-t border-slate-100" data-testid={`row-blacklist-${e.id}`}>
-                  <td className="py-1.5 font-mono">{e.phone}</td>
-                  <td className="py-1.5 text-slate-600">{e.reason ?? "—"}</td>
-                </tr>
-              ))}
-              {entries.length === 0 && <tr><td colSpan={2} className="py-3 text-slate-400 text-center">{"Ingen oppføringer."}</td></tr>}
-            </tbody>
-          </table>
-        </div>
+
+      <Card title="Firewall-kanaler" subtitle="Hvilke tracking-kanaler som er underlagt gate" className="col-span-4">
+        {channelsQ.isLoading && <StateNote testId="state-channels-loading">Henter…</StateNote>}
+        {channelsQ.isError && <StateNote testId="state-channels-error" tone="warn">Feil: {(channelsQ.error as Error).message}</StateNote>}
+        {channelsQ.isSuccess && (
+          <div>
+            <ToggleRow
+              label="Meta (Facebook + Instagram)"
+              sub="Pixel + Conversions API"
+              on={channelsQ.data.channels.meta}
+              testId="ch-meta"
+              disabled={channelsM.isPending}
+              onToggle={channelToggle("meta")}
+            />
+            <ToggleRow
+              label="Google Ads"
+              sub="Enhanced Conversions"
+              on={channelsQ.data.channels.google}
+              testId="ch-google"
+              disabled={channelsM.isPending}
+              onToggle={channelToggle("google")}
+            />
+            <ToggleRow
+              label="TikTok"
+              sub="Events API"
+              on={channelsQ.data.channels.tiktok}
+              testId="ch-tiktok"
+              disabled={channelsM.isPending}
+              onToggle={channelToggle("tiktok")}
+            />
+            <ToggleRow
+              label="GA4"
+              sub="Measurement Protocol"
+              on={channelsQ.data.channels.ga4}
+              testId="ch-ga4"
+              disabled={channelsM.isPending}
+              onToggle={channelToggle("ga4")}
+            />
+            <div className="text-[10px] text-slate-500 mt-3">
+              Auto-forkast etter <strong>{channelsQ.data.autoDiscardAfterDays}</strong> dager i kø.
+            </div>
+            {channelsQ.data.updatedAt && (
+              <div className="text-[10px] text-slate-400 mt-1">
+                Sist endret {formatRelative(channelsQ.data.updatedAt)}
+              </div>
+            )}
+          </div>
+        )}
       </Card>
     </div>
   );

@@ -166,7 +166,7 @@ export async function evaluateBehavioralRisk(
         supervised: 0,
         anomaly: 0,
         signatures: 0,
-        weights: { rules: 0.4, supervised: 0.35, anomaly: 0.1, signatures: 0.15 },
+        weights: { rules: 0.45, supervised: 0.40, anomaly: 0, signatures: 0.15 },
         ruleHits: [],
         signatureMatchIds: [],
         manualLabel: null,
