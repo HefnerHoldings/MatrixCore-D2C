@@ -765,6 +765,11 @@ export async function syncInventory(): Promise<{ synced: number; updated: number
           .limit(1);
 
         if (existing.length > 0) {
+          // Task #167 — VIKTIG: ikke overskriv `lowStockThreshold` her.
+          // Per-SKU-terskelen kan endres manuelt fra admin Lager-siden via
+          // PATCH /api/admin/inventory/:sku, og må overleve neste Woo-synk.
+          // Derfor oppdaterer vi kun stock/status/manageStock/expiresAt og
+          // metadata — terskelen forblir slik admin satte den.
           await db.update(productInventory).set({
             productId,
             wooProductId: String(item.id),

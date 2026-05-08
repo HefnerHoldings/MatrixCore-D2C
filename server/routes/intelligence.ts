@@ -6,6 +6,7 @@ import { db } from "../db";
 import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
+import { z } from "zod";
 
 import {
   handleFraudReviewApprove,
@@ -117,6 +118,68 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Activity stream error:", error);
       res.status(500).json({ error: "Kunne ikke hente aktivitetsstrøm" });
+    }
+  });
+
+  // Task #167 — La administratorer endre lagerterskel (low_stock_threshold)
+  // og evt. utløpsdato per SKU direkte fra Lager-siden. Standardverdien
+  // (10) settes ved første WooCommerce-synk, og PATCHen overlever
+  // etterfølgende synker fordi `syncInventory()` aldri overskriver
+  // `lowStockThreshold`/`expiresAt` på UPDATE (kun stock/status/manageStock).
+  app.patch("/api/admin/inventory/:sku", requireAdmin, async (req, res) => {
+    try {
+      const sku = String(req.params.sku || "").trim();
+      if (!sku) {
+        return res.status(400).json({ error: "Mangler SKU" });
+      }
+
+      // Tillat enten lowStockThreshold, expiresAt (ISO eller null), eller begge.
+      // expiresAt = null betyr "fjern utløpsdato".
+      const bodySchema = z.object({
+        lowStockThreshold: z.coerce.number().int().min(0).max(1_000_000).optional(),
+        expiresAt: z.union([
+          z.string().datetime({ offset: true }),
+          z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          z.null(),
+        ]).optional(),
+      }).refine((v) => v.lowStockThreshold !== undefined || v.expiresAt !== undefined, {
+        message: "Må sende lowStockThreshold eller expiresAt",
+      });
+
+      const parsed = bodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig input", details: parsed.error.flatten() });
+      }
+
+      const updates: Partial<typeof productInventory.$inferInsert> = { updatedAt: new Date() };
+      if (parsed.data.lowStockThreshold !== undefined) {
+        updates.lowStockThreshold = parsed.data.lowStockThreshold;
+      }
+      if (parsed.data.expiresAt !== undefined) {
+        updates.expiresAt = parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt);
+      }
+
+      const [row] = await db.update(productInventory)
+        .set(updates)
+        .where(eq(productInventory.sku, sku))
+        .returning({
+          sku: productInventory.sku,
+          lowStockThreshold: productInventory.lowStockThreshold,
+          expiresAt: productInventory.expiresAt,
+        });
+
+      if (!row) {
+        return res.status(404).json({ error: "SKU ikke funnet", sku });
+      }
+
+      res.json({
+        sku: row.sku,
+        lowStockThreshold: Number(row.lowStockThreshold ?? 0),
+        expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+      });
+    } catch (error) {
+      console.error("Update inventory threshold error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere lagerterskel" });
     }
   });
 
