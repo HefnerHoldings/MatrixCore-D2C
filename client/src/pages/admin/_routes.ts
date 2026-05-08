@@ -207,6 +207,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // `lp_daily_prune`-jobben. Drift kan justere hvor lenge dag-data i
       // `campaign_page_segment_views_daily` tas vare på + se siste-kjøring.
       "lp-dag-retensjon": "LpDagRetensjon",
+      // Task #1719 — Admin-flate for retention-konfig til den nattlige
+      // `storefront_product_events_prune`-jobben. Drift kan justere hvor
+      // lenge `storefront_product_events`-rader tas vare på + se siste-
+      // kjøring.
+      "storefront-events-retensjon": "StorefrontEventsRetensjon",
       // Task #482 — Tema- og blokk-system per front
       tema: "Tema",
       blokker: "BlokkBibliotek",

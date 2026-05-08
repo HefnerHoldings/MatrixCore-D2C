@@ -211,6 +211,7 @@
       "languageStrings": "Språk-tekster",
       "significanceThresholds": "Signifikans-terskler",
       "lpDailyRetention": "LP-dag-retention",
+      "storefrontEventsRetention": "Storefront-event-retention",
       "marketplace": "Markedsplassen",
       "attribution": "Attribusjon",
       "seoLlmConversion": "SEO & LLM-konvertering",

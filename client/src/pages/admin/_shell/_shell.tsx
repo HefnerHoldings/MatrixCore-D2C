@@ -339,6 +339,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // Task #1592 — Admin-flate for retention-konfig til den nattlige
         // `lp_daily_prune`-jobben (hvor lenge LP-dag-data bevares).
         { id: "lp-dag-retensjon", label: "nav.items.lpDailyRetention", icon: <span>⏳</span>, active: isActive("lp-dag-retensjon") },
+        // Task #1719 — Admin-flate for retention-konfig til
+        // `storefront_product_events_prune` (hvor lenge tracking-events
+        // bevares). Speiler LP-dag-retention-mønsteret.
+        { id: "storefront-events-retensjon", label: "nav.items.storefrontEventsRetention", icon: <span>⏳</span>, active: isActive("storefront-events-retensjon") },
       ],
     },
   ];

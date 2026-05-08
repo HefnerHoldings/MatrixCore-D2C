@@ -212,6 +212,7 @@
       "languageStrings": "Language strings",
       "significanceThresholds": "Significance thresholds",
       "lpDailyRetention": "LP daily retention",
+      "storefrontEventsRetention": "Storefront event retention",
       "marketplace": "The marketplace",
       "attribution": "Attribution",
       "seoLlmConversion": "SEO & LLM conversion",

@@ -19,6 +19,15 @@ import {
   processLpDailyPrune,
   lpDailyRetentionInputSchema,
 } from "../scheduler/lp-daily-prune";
+import {
+  getStorefrontProductEventsRetentionSettings,
+  updateStorefrontProductEventsRetentionSettings,
+  getStorefrontProductEventsPruneLastRun,
+  getStorefrontProductEventsPruneLastSuccessAt,
+  STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS,
+  processStorefrontProductEventsPrune,
+  storefrontProductEventsRetentionInputSchema,
+} from "../scheduler/storefront-product-events-prune";
 import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
@@ -1051,6 +1060,92 @@ export function registerCampaignPageRoutes(app: Express) {
       });
     } catch (error) {
       logger.error("CampaignPages", "lp-daily-retention run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Task #1719 — Hent + oppdater retention-konfig for
+  // `storefront_product_events_prune`-jobben (hvor lenge
+  // `storefront_product_events` skal ta vare på event-rader). Lese-
+  // endepunktet er åpent for alle admins (lese-modus uten edit-tilgang);
+  // skriving og manuell trigger er begrenset til superadmin (frontId
+  // IS NULL). Last-run-card hentes fra `automation_runs`
+  // (kind='storefront_product_events_prune').
+  // ---------------------------------------------------------------------
+  app.get("/api/admin/storefront-product-events-retention", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await getStorefrontProductEventsRetentionSettings();
+      const lastRun = await getStorefrontProductEventsPruneLastRun();
+      const lastSuccessAt = await getStorefrontProductEventsPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente storefront-product-events-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  app.put("/api/admin/storefront-product-events-retention", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre retention" });
+      }
+      const parsed = storefrontProductEventsRetentionInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig konfig", issues: parsed.error.flatten() });
+      }
+      const next = await updateStorefrontProductEventsRetentionSettings(parsed.data, u.email ?? userId);
+      await logAudit(req, "storefront_product_events_retention_update", "system_settings", "storefront_product_events_retention", { next });
+      const lastRun = await getStorefrontProductEventsPruneLastRun();
+      const lastSuccessAt = await getStorefrontProductEventsPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings: next,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Oppdatere storefront-product-events-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
+    }
+  });
+
+  app.post("/api/admin/storefront-product-events-retention/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre prune manuelt" });
+      }
+      const result = await processStorefrontProductEventsPrune();
+      await logAudit(req, "storefront_product_events_retention_run_now", "system_settings", "storefront_product_events_retention", { result });
+      const lastRun = await getStorefrontProductEventsPruneLastRun();
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Prune-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "storefront-product-events-retention run-now feilet", { error: String(error) });
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   });
