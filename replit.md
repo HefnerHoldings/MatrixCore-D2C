@@ -124,3 +124,4 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 - **Storefront vs. Admin Decoupling**: `docs/architecture/14-front-vs-admin.md`
 - **Satisfaction Survey Design**: `.local/analyse-tilfredshet-undersokelse-2026.md`
 - **Test Command**: `bash scripts/run-tests.sh` (runs all server and storefront tests)
+- **Test-DB-guard:** `scripts/run-tests.sh` avbryter med exit 2 hvis `DATABASE_URL` peker på en DB hvis navn ikke inneholder `test`/`_test`/`ci`/`vitest`. Integrasjonstestene skriver ekte rader (Ola-ordre, `customer-fallback-…@test.local`-kunder, `…@example.test`-nyhetsbrev) som ellers forurenser dev-DB-en. Override med `ALLOW_TEST_AGAINST_NON_TEST_DB=1` (ikke anbefalt). Provisjon en egen test-DB for å kjøre testene.
