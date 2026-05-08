@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -33,10 +33,65 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
   const [insightSearch, setInsightSearch] = useState("");
   const [showAllInsights, setShowAllInsights] = useState(false);
 
+  const queryClient = useQueryClient();
   const { data: economics, isLoading: econLoading } = useQuery<ProductEconomicsData[]>({
     queryKey: ["product-economics"],
     queryFn: () => apiRequest<ProductEconomicsData[]>("/api/admin/product-economics"),
   });
+
+  // Task #1706 — Per-produkt redigering av "Abonner og spar X%"-prosent.
+  // Hver rad lagres mot sin egen `/api/admin/product-economics/:id` slik
+  // at endring av produkt A IKKE påvirker produkt B. Tom = bruk compare-
+  // pris-avledningen i `deriveSubscriptionVm` på storefronten.
+  const [subDiscountInputs, setSubDiscountInputs] = useState<Record<string, string>>({});
+  const [subDiscountStatus, setSubDiscountStatus] = useState<Record<string, "idle" | "saving" | "saved" | "error">>({});
+
+  useEffect(() => {
+    if (!economics) return;
+    setSubDiscountInputs((prev) => {
+      const next: Record<string, string> = { ...prev };
+      for (const row of economics) {
+        if (!(row.id in next)) {
+          next[row.id] = row.subscriptionDiscountPercent != null
+            ? String(row.subscriptionDiscountPercent)
+            : "";
+        }
+      }
+      return next;
+    });
+  }, [economics]);
+
+  const saveSubDiscount = useMutation({
+    mutationFn: async ({ id, value }: { id: string; value: number | null }) =>
+      apiRequest<ProductEconomicsData>(`/api/admin/product-economics/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({ subscriptionDiscountPercent: value }),
+      }),
+    onMutate: ({ id }) => {
+      setSubDiscountStatus((s) => ({ ...s, [id]: "saving" }));
+    },
+    onSuccess: (_data, { id }) => {
+      setSubDiscountStatus((s) => ({ ...s, [id]: "saved" }));
+      queryClient.invalidateQueries({ queryKey: ["product-economics"] });
+    },
+    onError: (_err, { id }) => {
+      setSubDiscountStatus((s) => ({ ...s, [id]: "error" }));
+    },
+  });
+
+  const handleSaveSubDiscount = (row: ProductEconomicsData) => {
+    const raw = (subDiscountInputs[row.id] ?? "").trim();
+    if (raw === "") {
+      saveSubDiscount.mutate({ id: row.id, value: null });
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+      setSubDiscountStatus((s) => ({ ...s, [row.id]: "error" }));
+      return;
+    }
+    saveSubDiscount.mutate({ id: row.id, value: Math.round(parsed) });
+  };
 
   const { data: cpaData, isLoading: cpaLoading } = useQuery<CpaScalingData>({
     queryKey: ["mc-cpa-scaling", days],
@@ -137,6 +192,70 @@ export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { d
             <h3 className="text-sm font-semibold text-stone-800">Produktregnskap</h3>
             <span className="text-[10px] text-stone-400 ml-1">Redigering via Matrix</span>
           </div>
+
+          {/* Task #1706 — Per-produkt redigering av "Abonner og spar X%".
+              Hver rad lagres mot sin egen `/api/admin/product-economics/:id`
+              slik at endring av produkt A ikke påvirker produkt B. Tom
+              verdi (eller 0) = bruk compare-pris-avledningen på storefront. */}
+          {economics && economics.length > 0 && (
+            <div className="mb-4 p-3 bg-stone-50 border border-stone-200 rounded" data-testid="panel-subscription-discount">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-xs font-semibold text-stone-700">Abonner og spar (%) per produkt</h4>
+                <span className="text-[10px] text-stone-500">Tom = bruk automatisk utregning fra førpris</span>
+              </div>
+              <ul className="divide-y divide-stone-200 border border-stone-200 bg-white rounded">
+                {economics.map((row) => {
+                  const status = subDiscountStatus[row.id] ?? "idle";
+                  const isPendingForRow = saveSubDiscount.isPending && saveSubDiscount.variables?.id === row.id;
+                  return (
+                    <li
+                      key={row.id}
+                      className="flex flex-wrap items-center gap-3 px-3 py-2"
+                      data-testid={`row-subscription-discount-${row.productSlug}`}
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-medium text-stone-800 truncate" data-testid={`text-subscription-discount-product-${row.productSlug}`}>
+                          {row.productName}
+                        </div>
+                        <div className="text-[10px] text-stone-500 font-mono truncate">{row.productSlug}</div>
+                      </div>
+                      <Input
+                        data-testid={`input-subscription-discount-percent-${row.productSlug}`}
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        inputMode="numeric"
+                        placeholder="Auto"
+                        value={subDiscountInputs[row.id] ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setSubDiscountInputs((prev) => ({ ...prev, [row.id]: v }));
+                          setSubDiscountStatus((s) => ({ ...s, [row.id]: "idle" }));
+                        }}
+                        className="h-8 w-28 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveSubDiscount(row)}
+                        disabled={isPendingForRow}
+                        className="h-8 px-3 text-xs font-medium bg-stone-900 text-white rounded hover:bg-stone-800 disabled:opacity-50"
+                        data-testid={`button-save-subscription-discount-${row.productSlug}`}
+                      >
+                        {isPendingForRow ? "Lagrer…" : "Lagre"}
+                      </button>
+                      <span className="text-[10px] min-w-[60px]" data-testid={`status-subscription-discount-${row.productSlug}`}>
+                        {status === "saved" && <span className="text-[#D4AF37] font-medium">Lagret</span>}
+                        {status === "error" && (
+                          <span className="text-red-600 font-medium">0–100</span>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-px bg-stone-200 border border-stone-200">
             {[
               { label: "Intropris", value: `${pe.introPrice} kr` },

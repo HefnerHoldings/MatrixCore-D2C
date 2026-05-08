@@ -62,6 +62,10 @@ export interface StorefrontProduct {
   status: string;
   priceMinor: number;
   comparePriceMinor: number | null;
+  // Task #1706 — Eksplisitt abonnement-rabatt satt av butikkeier per
+  // produkt (i prosent). NULL = ikke satt; storefront-laget faller
+  // tilbake på compare-pris-avledningen i `deriveSubscriptionVm`.
+  subscriptionDiscountPercent: number | null;
   inStock: boolean;
   imageUrl: string | null;
   imageAlt: string | null;
@@ -91,6 +95,8 @@ interface RawJoinRow {
   manageStock: boolean | null;
   introPrice: number | null;
   monthlyPrice: number | null;
+  // Task #1706 — eksplisitt abonnement-rabatt fra `product_economics`.
+  subscriptionDiscountPercent: number | null;
 }
 
 // Task #930 — galleriet eksponerer media-typen og en valgfri poster-URL
@@ -372,6 +378,13 @@ export function _resetStorefrontProductsCacheForTests(): void {
   storefrontListCache._resetForTests();
 }
 
+function normalizeSubscriptionDiscount(raw: number | null | undefined): number | null {
+  if (raw == null) return null;
+  if (!Number.isFinite(raw)) return null;
+  if (raw <= 0 || raw > 100) return null;
+  return Math.round(raw);
+}
+
 function mapRow(
   row: RawJoinRow,
   gallery: ProductImageMeta[] = [],
@@ -419,6 +432,9 @@ function mapRow(
     status: row.status,
     priceMinor,
     comparePriceMinor,
+    // Task #1706 — eksplisitt abonnement-rabatt (overstyrer compare-pris-
+    // avledningen i `deriveSubscriptionVm` når satt).
+    subscriptionDiscountPercent: normalizeSubscriptionDiscount(row.subscriptionDiscountPercent),
     inStock,
     imageUrl: primaryImageUrl,
     imageAlt: primary?.alt ?? null,
@@ -439,6 +455,10 @@ const productSelectFields = {
   manageStock: productInventory.manageStock,
   introPrice: productEconomics.introPrice,
   monthlyPrice: productEconomics.monthlyPrice,
+  // Task #1706 — eksplisitt abonnement-rabatt fra `product_economics`.
+  // Kolonnen er nullable; mapRow normaliserer ut-av-rekkevidde-verdier
+  // til null så fronten faller tilbake på compare-pris-avledningen.
+  subscriptionDiscountPercent: productEconomics.subscriptionDiscountPercent,
 };
 
 export async function getStorefrontProducts(opts?: { limit?: number }): Promise<StorefrontProduct[]> {

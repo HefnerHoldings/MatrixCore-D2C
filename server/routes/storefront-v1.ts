@@ -489,10 +489,30 @@ async function callLegacy(
 // prosenten avrundes til nærmeste heltall. Mangler compare (eller den er
 // lik/lavere enn pris) returnerer vi `null`, slik at fronten faller
 // tilbake til ren "Abonnement"-tekst i stedet for å vise "Spar 0%".
+// Task #1706 — Hvis butikkeier har satt en eksplisitt abonnement-rabatt
+// per produkt (i `product_economics.subscription_discount_percent`),
+// foretrekker vi den over compare-pris-avledningen. Dette gjør det
+// mulig for fronter som bruker `comparePriceMinor` til andre formål —
+// eller som ikke har compare-pris i det hele tatt — å fortsatt vise
+// "Spar X%" på produktsiden. NULL eller verdi utenfor 1–100 (inkl. 0)
+// = fall tilbake på compare-pris-modellen (uendret oppførsel for
+// eksisterende produkter).
 function deriveSubscriptionVm(
   priceMinor: number,
   comparePriceMinor: number | null,
+  subscriptionDiscountPercent: number | null = null,
 ): { discountPercent: number | null; cadenceLabel: string | null } | null {
+  if (
+    subscriptionDiscountPercent != null &&
+    Number.isFinite(subscriptionDiscountPercent) &&
+    subscriptionDiscountPercent > 0 &&
+    subscriptionDiscountPercent <= 100
+  ) {
+    return {
+      discountPercent: Math.round(subscriptionDiscountPercent),
+      cadenceLabel: "hver måned",
+    };
+  }
   if (
     comparePriceMinor == null ||
     comparePriceMinor <= 0 ||
@@ -871,7 +891,13 @@ export function registerStorefrontV1Routes(app: Express): void {
         // sparingen som (compare-pris)/compare. Mangler compare,
         // returnerer vi `null` slik at fronten faller tilbake til ren
         // "Abonnement"-tekst.
-        subscription: deriveSubscriptionVm(p.priceMinor, p.comparePriceMinor),
+        // Task #1706 — eksplisitt abonnement-rabatt fra `product_economics`
+        // overstyrer compare-pris-avledningen når den er satt.
+        subscription: deriveSubscriptionVm(
+          p.priceMinor,
+          p.comparePriceMinor,
+          p.subscriptionDiscountPercent ?? null,
+        ),
       }));
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productListResponse, { products: productsOut, total: productsOut.length });
@@ -918,7 +944,12 @@ export function registerStorefrontV1Routes(app: Express): void {
         rating: product.rating ?? null,
         // Task #1622 — Verdiproposisjon for abonnement-valget; samme
         // avledning som listen så enkeltprodukt og kort er konsistente.
-        subscription: deriveSubscriptionVm(product.priceMinor, product.comparePriceMinor),
+        // Task #1706 — se kommentar i listen-routen over.
+        subscription: deriveSubscriptionVm(
+          product.priceMinor,
+          product.comparePriceMinor,
+          product.subscriptionDiscountPercent ?? null,
+        ),
       };
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productSchema, data);

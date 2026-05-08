@@ -614,6 +614,10 @@ export interface IStorage {
     status: string;
     priceMinor: number;
     comparePriceMinor: number | null;
+    // Task #1706 — eksplisitt abonnement-rabatt (overstyrer compare-pris-
+    // avledningen i storefront-v1 sin `deriveSubscriptionVm`). NULL =
+    // ikke satt; fronten faller tilbake på dagens compare-pris-modell.
+    subscriptionDiscountPercent: number | null;
     inStock: boolean;
     imageUrl: string | null;
     imageAlt: string | null;
@@ -629,6 +633,8 @@ export interface IStorage {
     status: string;
     priceMinor: number;
     comparePriceMinor: number | null;
+    // Task #1706 — eksplisitt abonnement-rabatt (se kommentar over).
+    subscriptionDiscountPercent: number | null;
     inStock: boolean;
     imageUrl: string | null;
     imageAlt: string | null;
