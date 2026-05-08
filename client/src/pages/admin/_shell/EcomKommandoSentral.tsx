@@ -804,42 +804,42 @@ function IssuesInboxWidget({
   const rows: IssueRow[] = [
     {
       id: "failed-payments",
-      label: t("_shell:home.issuesRowFailedPaymentsLabel"),
+      label: t("_shell.home.issuesRowFailedPaymentsLabel"),
       count: failedPayments,
       tone: failedPayments > 0 ? "crit" : "info",
-      hint: t("_shell:home.issuesRowFailedPaymentsHint"),
+      hint: t("_shell.home.issuesRowFailedPaymentsHint"),
       navId: "abo",
     },
     {
       id: "sla-risk",
-      label: t("_shell:home.issuesRowSlaLabel"),
+      label: t("_shell.home.issuesRowSlaLabel"),
       count: slaAtRisk,
       tone: slaAtRisk > 0 ? "warn" : "info",
-      hint: t("_shell:home.issuesRowSlaHint"),
+      hint: t("_shell.home.issuesRowSlaHint"),
       navId: "ordre",
     },
     {
       id: "oos",
-      label: t("_shell:home.issuesRowOosLabel"),
+      label: t("_shell.home.issuesRowOosLabel"),
       count: oosCount,
       tone: oosCount > 0 ? "crit" : "info",
-      hint: lowCount > 0 ? t("_shell:home.issuesRowOosHintMore", { count: lowCount }) : t("_shell:home.issuesRowOosHintUrgent"),
+      hint: lowCount > 0 ? t("_shell.home.issuesRowOosHintMore", { count: lowCount }) : t("_shell.home.issuesRowOosHintUrgent"),
       navId: "lager",
     },
     {
       id: "refunds",
-      label: t("_shell:home.issuesRowRefundsLabel"),
+      label: t("_shell.home.issuesRowRefundsLabel"),
       count: refundsOpen,
       tone: refundsOpen > 0 ? "warn" : "info",
-      hint: t("_shell:home.issuesRowRefundsHint"),
+      hint: t("_shell.home.issuesRowRefundsHint"),
       navId: "ordre",
     },
     {
       id: "drift",
-      label: t("_shell:home.issuesRowDriftLabel"),
+      label: t("_shell.home.issuesRowDriftLabel"),
       count: driftAlerts,
       tone: driftAlerts > 0 ? "crit" : "info",
-      hint: t("_shell:home.issuesRowDriftHint"),
+      hint: t("_shell.home.issuesRowDriftHint"),
       navId: "drift",
     },
   ];
@@ -850,18 +850,18 @@ function IssuesInboxWidget({
 
   return (
     <Card
-      title={t("_shell:home.issuesInboxTitle")}
-      subtitle={total === 0 ? t("_shell:home.issuesInboxNoneOpen") : (total === 1 ? t("_shell:home.issuesInboxOpenSubtitleOne") : t("_shell:home.issuesInboxOpenSubtitle", { count: total }))}
+      title={t("_shell.home.issuesInboxTitle")}
+      subtitle={total === 0 ? t("_shell.home.issuesInboxNoneOpen") : (total === 1 ? t("_shell.home.issuesInboxOpenSubtitleOne") : t("_shell.home.issuesInboxOpenSubtitle", { count: total }))}
       action={
         <span className={`text-[10px] font-mono tracking-wider ${total === 0 ? "text-emerald-600" : "text-amber-600"}`} data-testid="text-issues-total">
-          {total === 0 ? t("_shell:home.issuesInboxAllClear") : t("_shell:home.issuesInboxInQueue", { count: total })}
+          {total === 0 ? t("_shell.home.issuesInboxAllClear") : t("_shell.home.issuesInboxInQueue", { count: total })}
         </span>
       }
     >
       {atRiskQ.isLoading || invQ.isLoading ? (
-        <StateNote testId="state-issues-loading">{t("_shell:home.issuesInboxLoading")}</StateNote>
+        <StateNote testId="state-issues-loading">{t("_shell.home.issuesInboxLoading")}</StateNote>
       ) : total === 0 ? (
-        <StateNote testId="state-issues-empty">{t("_shell:home.issuesInboxEmpty")}</StateNote>
+        <StateNote testId="state-issues-empty">{t("_shell.home.issuesInboxEmpty")}</StateNote>
       ) : (
         <ul className="divide-y divide-slate-100">
           {visibleRows.map((row) => {
@@ -893,13 +893,13 @@ function IssuesInboxWidget({
       )}
       <div className="mt-4 pt-3 border-t border-slate-100">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">{t("_shell:home.aiPrioritertLabel")}</span>
+          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">{t("_shell.home.aiPrioritertLabel")}</span>
           <a
             href="/admin/nettbutikk/smart-inboks"
             className="text-[10px] font-mono text-blue-600 hover:underline"
             data-testid="link-smart-inbox-show-all"
           >
-            {t("_shell:home.visAlleLink")}
+            {t("_shell.home.visAlleLink")}
           </a>
         </div>
         <SmartInboxSection frontId={frontId} limit={5} />
@@ -927,13 +927,13 @@ interface InboxSignalDto {
 function severityLabel(s: InboxSeverity, t: (k: string) => string): { label: string; cls: string } {
   switch (s) {
     case "crit":
-      return { label: t("_shell:home.severityCrit"), cls: "text-rose-700 bg-rose-50 border-rose-200" };
+      return { label: t("_shell.home.severityCrit"), cls: "text-rose-700 bg-rose-50 border-rose-200" };
     case "action_needed":
-      return { label: t("_shell:home.severityAction"), cls: "text-amber-700 bg-amber-50 border-amber-200" };
+      return { label: t("_shell.home.severityAction"), cls: "text-amber-700 bg-amber-50 border-amber-200" };
     case "warn":
-      return { label: t("_shell:home.severityWarn"), cls: "text-amber-600 bg-amber-50 border-amber-200" };
+      return { label: t("_shell.home.severityWarn"), cls: "text-amber-600 bg-amber-50 border-amber-200" };
     default:
-      return { label: t("_shell:home.severityInfo"), cls: "text-slate-600 bg-slate-50 border-slate-200" };
+      return { label: t("_shell.home.severityInfo"), cls: "text-slate-600 bg-slate-50 border-slate-200" };
   }
 }
 
@@ -998,7 +998,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
   // AI-prioritert-feltet likevel vise minst 3 forslag (anomalier,
   // prognose, lager osv.) slik at admin alltid har neste-skritt.
   const proactiveQ = useProactiveInsights();
-  if (q.isLoading) return <StateNote testId="state-smart-inbox-loading">{t("_shell:home.inboxLoadingSignals")}</StateNote>;
+  if (q.isLoading) return <StateNote testId="state-smart-inbox-loading">{t("_shell.home.inboxLoadingSignals")}</StateNote>;
   if (signals.length === 0) {
     // API returnerer { items: [...] } — pakk ut riktig felt før bruk.
     const items = proactiveQ.data?.items ?? [];
