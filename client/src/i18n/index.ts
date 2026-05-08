@@ -24,6 +24,7 @@ import { initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import nb from "./locales/nb.json";
 import en from "./locales/en.json";
+import { installAdminAutoTranslator } from "./auto-translate";
 
 export const SUPPORTED_ADMIN_LOCALES = ["nb", "en"] as const;
 export type AdminLocale = (typeof SUPPORTED_ADMIN_LOCALES)[number];
@@ -61,6 +62,7 @@ export function initAdminI18n(): typeof i18n {
       },
     });
 
+  installAdminAutoTranslator();
   return i18n;
 }
 
