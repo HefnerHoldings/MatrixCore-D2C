@@ -867,8 +867,56 @@ export interface ContentVolumePoint {
   published: number;
 }
 
-export function useContentVolume(months: number = 12) {
-  const url = `/api/admin/content/analytics/volume?months=${months}`;
+// Task #407 — Felles tidsvindu-velger for Innholds-studio-grafene.
+export type ContentWindowKey = "7d" | "30d" | "90d" | "12mnd";
+
+export function contentWindowToVolumeQuery(windowKey: ContentWindowKey): string {
+  switch (windowKey) {
+    case "7d":
+      return "days=7";
+    case "30d":
+      return "days=30";
+    case "90d":
+      return "days=90";
+    case "12mnd":
+    default:
+      return "months=12";
+  }
+}
+
+export function contentWindowToDays(windowKey: ContentWindowKey): number {
+  switch (windowKey) {
+    case "7d":
+      return 7;
+    case "30d":
+      return 30;
+    case "90d":
+      return 90;
+    case "12mnd":
+    default:
+      return 365;
+  }
+}
+
+export function contentWindowLabel(windowKey: ContentWindowKey): string {
+  switch (windowKey) {
+    case "7d":
+      return "siste 7 dager";
+    case "30d":
+      return "siste 30 dager";
+    case "90d":
+      return "siste 90 dager";
+    case "12mnd":
+    default:
+      return "siste 12 mnd";
+  }
+}
+
+export function useContentVolume(arg: number | ContentWindowKey = 12) {
+  const query = typeof arg === "string"
+    ? contentWindowToVolumeQuery(arg)
+    : `months=${arg}`;
+  const url = `/api/admin/content/analytics/volume?${query}`;
   return useQuery<ContentVolumePoint[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ContentVolumePoint[]>(url),
@@ -889,14 +937,18 @@ export function useContentTypes() {
 }
 
 export interface ContentPublishedThisWeekRow {
-  day: "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
+  // Task #407 — `day` er nå en fri etikett-streng (ukedag-kode for 7d-vinduer,
+  // "DD.MM" for daglig/ukentlig bucketing, kort månedsnavn for >90d).
+  day: string;
   count: number;
 }
 
-export function useContentPublishedThisWeek() {
+export function useContentPublishedThisWeek(windowKey?: ContentWindowKey) {
+  const days = windowKey ? contentWindowToDays(windowKey) : 7;
+  const url = `/api/admin/content/analytics/published-this-week?days=${days}`;
   return useQuery<ContentPublishedThisWeekRow[]>({
-    queryKey: ["/api/admin/content/analytics/published-this-week"],
-    queryFn: () => fetchJson<ContentPublishedThisWeekRow[]>("/api/admin/content/analytics/published-this-week"),
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentPublishedThisWeekRow[]>(url),
   });
 }
 
@@ -909,8 +961,9 @@ export interface ContentTopPerformer {
   conversions7d: number;
 }
 
-export function useContentTopPerformers(limit: number = 5) {
-  const url = `/api/admin/content/analytics/top-performers?limit=${limit}`;
+export function useContentTopPerformers(limit: number = 5, windowKey?: ContentWindowKey) {
+  const days = windowKey ? contentWindowToDays(windowKey) : 7;
+  const url = `/api/admin/content/analytics/top-performers?limit=${limit}&days=${days}`;
   return useQuery<ContentTopPerformer[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ContentTopPerformer[]>(url),

@@ -31,10 +31,12 @@ import {
   useContentUpcoming,
   useDashboardLive,
   formatRelative,
+  contentWindowLabel,
   type ArticleSummary,
   type AiActivityItem,
   type ContentUpcomingItem,
   type ContentUpcomingResponse,
+  type ContentWindowKey,
 } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -594,12 +596,15 @@ export default function InnholdsStudio() {
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const queryClient = useQueryClient();
 
+  // Task #407 — Felles tidsvindu-velger over de tre analyse-grafene.
+  const [chartsWindow, setChartsWindow] = useState<ContentWindowKey>("12mnd");
+
   const statsQ = useContentStats();
   const reviewQ = useArticles({ status: "draft", limit: 6 });
-  const volumeQ = useContentVolume(12);
+  const volumeQ = useContentVolume(chartsWindow);
   const typesQ = useContentTypes();
-  const publishedWeekQ = useContentPublishedThisWeek();
-  const topPerformersQ = useContentTopPerformers(5);
+  const publishedWeekQ = useContentPublishedThisWeek(chartsWindow);
+  const topPerformersQ = useContentTopPerformers(5, chartsWindow);
   const briefQ = useEditorialBrief();
   const aiActivityQ = useContentAiActivity();
   const topicGapsQ = useContentTopicGaps();
@@ -847,6 +852,11 @@ export default function InnholdsStudio() {
       generated: rows.map((r) => r.generated),
       published: rows.map((r) => r.published),
       labels: rows.map((r) => {
+        // Task #407 — `month`-feltet er enten "YYYY-MM" (månedlig bucketing)
+        // eller "YYYY-MM-DD" (daglig bucketing for korte vinduer).
+        if (r.month.length === 10) {
+          return r.month.slice(8, 10).replace(/^0/, "");
+        }
         const monthIdx = parseInt(r.month.slice(5, 7), 10) - 1;
         return mndShort[monthIdx] ?? r.month.slice(5, 7);
       }),
@@ -1220,13 +1230,44 @@ export default function InnholdsStudio() {
         )}
       </Card>
 
+      {/* Task #407 — Felles tidsvindu-velger for analyse-grafene. */}
+      <div
+        className="flex items-center justify-between gap-3 px-1"
+        data-testid="bar-charts-window"
+      >
+        <div className="text-[11px] tracking-wider uppercase text-slate-500 font-semibold">
+          Analyse-vindu
+        </div>
+        <div className="inline-flex items-center gap-1 bg-slate-100 rounded-md p-0.5">
+          {(["7d", "30d", "90d", "12mnd"] as const).map((opt) => {
+            const active = chartsWindow === opt;
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => setChartsWindow(opt)}
+                className={`text-[11px] px-2.5 py-1 rounded transition-colors ${
+                  active
+                    ? `${accent.bg} text-white shadow-sm`
+                    : "text-slate-600 hover:bg-white"
+                }`}
+                aria-pressed={active}
+                data-testid={`btn-charts-window-${opt}`}
+              >
+                {opt === "12mnd" ? "12 mnd" : opt}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="grid grid-cols-3 gap-4">
         <Card
           title="Generering-volum"
           subtitle={
             volumeQ.isSuccess
-              ? `Siste 12 mnd — ${volumeChart.generatedTotal} generert, ${volumeChart.publishedTotal} publisert`
-              : "Siste 12 mnd"
+              ? `${contentWindowLabel(chartsWindow).replace(/^siste /, "Siste ")} — ${volumeChart.generatedTotal} generert, ${volumeChart.publishedTotal} publisert`
+              : contentWindowLabel(chartsWindow).replace(/^siste /, "Siste ")
           }
           className="col-span-2"
           action={
@@ -1421,7 +1462,11 @@ export default function InnholdsStudio() {
       </Card>
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Publisert denne uka" subtitle="Ekte data — siste 7 dager" className="col-span-1">
+        <Card
+          title="Publisert i valgt vindu"
+          subtitle={`Ekte data — ${contentWindowLabel(chartsWindow)}`}
+          className="col-span-1"
+        >
           {publishedWeekQ.isLoading && (
             <StateNote testId="state-week-loading">Henter ukens publiseringer…</StateNote>
           )}
@@ -1467,7 +1512,7 @@ export default function InnholdsStudio() {
         </Card>
         <Card
           title="Topp-presterende innhold"
-          subtitle="Siste 7 dager — etter visninger"
+          subtitle={`${contentWindowLabel(chartsWindow).replace(/^siste /, "Siste ")} — etter visninger`}
           className="col-span-2"
           action={
             <button className={`text-[11px] ${accent.text}`} onClick={goto("art")}>

@@ -1099,6 +1099,48 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
   // Innholds-studio analytics — generation/publication volume by month
   app.get("/api/admin/content/analytics/volume", requireAdmin, async (req, res) => {
     try {
+      // Task #407 — støtt ?days=N for daglig bucketing (7d/30d-vinduer).
+      // Når ?days er satt, returneres ett punkt pr. dag med `month`-feltet
+      // som "YYYY-MM-DD". Ellers fortsetter månedlig bucketing som før.
+      const daysParamRaw = req.query.days ? parseInt(String(req.query.days), 10) : null;
+      if (daysParamRaw !== null && Number.isFinite(daysParamRaw) && daysParamRaw > 0) {
+        const days = Math.min(Math.max(daysParamRaw, 1), 365);
+        const sinceDaily = new Date();
+        sinceDaily.setDate(sinceDaily.getDate() - (days - 1));
+        sinceDaily.setHours(0, 0, 0, 0);
+
+        const generatedRowsDaily = await db.select({
+          m: sql<string>`TO_CHAR(${articles.createdAt}, 'YYYY-MM-DD')`,
+          n: count(),
+        }).from(articles).where(gte(articles.createdAt, sinceDaily))
+          .groupBy(sql`TO_CHAR(${articles.createdAt}, 'YYYY-MM-DD')`);
+
+        const publishedRowsDaily = await db.select({
+          m: sql<string>`TO_CHAR(${articles.publishedAt}, 'YYYY-MM-DD')`,
+          n: count(),
+        }).from(articles).where(and(
+          eq(articles.status, "published"),
+          isNotNull(articles.publishedAt),
+          gte(articles.publishedAt!, sinceDaily),
+        )).groupBy(sql`TO_CHAR(${articles.publishedAt}, 'YYYY-MM-DD')`);
+
+        const generatedMapDaily = new Map(generatedRowsDaily.map(r => [r.m, Number(r.n)]));
+        const publishedMapDaily = new Map(publishedRowsDaily.map(r => [r.m, Number(r.n)]));
+
+        const dailyResult: { month: string; generated: number; published: number }[] = [];
+        for (let i = 0; i < days; i++) {
+          const d = new Date(sinceDaily);
+          d.setDate(d.getDate() + i);
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          dailyResult.push({
+            month: key,
+            generated: generatedMapDaily.get(key) ?? 0,
+            published: publishedMapDaily.get(key) ?? 0,
+          });
+        }
+        return res.json(dailyResult);
+      }
+
       const monthsParam = parseInt(String(req.query.months ?? "12"), 10);
       const months = Math.min(Math.max(Number.isFinite(monthsParam) ? monthsParam : 12, 1), 36);
 
@@ -1168,11 +1210,17 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     }
   });
 
-  // Innholds-studio analytics — published per weekday for the last 7 days
-  app.get("/api/admin/content/analytics/published-this-week", requireAdmin, async (_req, res) => {
+  // Innholds-studio analytics — published per bucket for the chosen window
+  // Task #407 — støtter ?days=N (1-365). 7d → ukedag-bøtter, ≤30 → daglig,
+  // ≤90 → ukentlig, >90 → månedlig. `day`-feltet inneholder klar etikett
+  // (frontend mapper kjente ukedag-koder til norske kortformer).
+  app.get("/api/admin/content/analytics/published-this-week", requireAdmin, async (req, res) => {
     try {
+      const daysParam = parseInt(String(req.query.days ?? "7"), 10);
+      const days = Math.min(Math.max(Number.isFinite(daysParam) ? daysParam : 7, 1), 365);
+
       const since = new Date();
-      since.setDate(since.getDate() - 6);
+      since.setDate(since.getDate() - (days - 1));
       since.setHours(0, 0, 0, 0);
 
       const rows = await db.select({
@@ -1184,16 +1232,76 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
         gte(articles.publishedAt!, since),
       )).groupBy(sql`TO_CHAR(${articles.publishedAt}, 'YYYY-MM-DD')`);
 
-      const dayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
       const byDate = new Map(rows.map(r => [r.d, Number(r.n)]));
+      const isoKey = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-      const result: { day: string; count: number }[] = [];
-      for (let i = 0; i < 7; i++) {
+      const dayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+      const mndShortSrv = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"];
+
+      // 7d (eller mindre): ukedag-bøtter — uendret legacy-format.
+      if (days <= 7) {
+        const result: { day: string; count: number }[] = [];
+        for (let i = 0; i < days; i++) {
+          const d = new Date(since);
+          d.setDate(d.getDate() + i);
+          result.push({ day: dayKeys[d.getDay()], count: byDate.get(isoKey(d)) ?? 0 });
+        }
+        return res.json(result);
+      }
+
+      // ≤30d: daglige bøtter med "DD.MM"-etiketter.
+      if (days <= 30) {
+        const result: { day: string; count: number }[] = [];
+        for (let i = 0; i < days; i++) {
+          const d = new Date(since);
+          d.setDate(d.getDate() + i);
+          result.push({
+            day: `${d.getDate()}.${d.getMonth() + 1}`,
+            count: byDate.get(isoKey(d)) ?? 0,
+          });
+        }
+        return res.json(result);
+      }
+
+      // ≤90d: ukentlige bøtter — etikett = startdato i uka.
+      if (days <= 90) {
+        const buckets = new Map<number, { startMs: number; count: number }>();
+        for (let i = 0; i < days; i++) {
+          const d = new Date(since);
+          d.setDate(d.getDate() + i);
+          const weekIdx = Math.floor(i / 7);
+          const c = byDate.get(isoKey(d)) ?? 0;
+          const existing = buckets.get(weekIdx);
+          if (existing) existing.count += c;
+          else buckets.set(weekIdx, { startMs: d.getTime(), count: c });
+        }
+        const result = Array.from(buckets.entries())
+          .sort(([a], [b]) => a - b)
+          .map(([, v]) => {
+            const dt = new Date(v.startMs);
+            return { day: `${dt.getDate()}.${dt.getMonth() + 1}`, count: v.count };
+          });
+        return res.json(result);
+      }
+
+      // >90d: månedlige bøtter med kort norsk månedsnavn.
+      const monthBuckets = new Map<string, number>();
+      const monthOrder: string[] = [];
+      for (let i = 0; i < days; i++) {
         const d = new Date(since);
         d.setDate(d.getDate() + i);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        result.push({ day: dayKeys[d.getDay()], count: byDate.get(key) ?? 0 });
+        const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        if (!monthBuckets.has(monthKey)) {
+          monthBuckets.set(monthKey, 0);
+          monthOrder.push(monthKey);
+        }
+        monthBuckets.set(monthKey, (monthBuckets.get(monthKey) ?? 0) + (byDate.get(isoKey(d)) ?? 0));
       }
+      const result = monthOrder.map((k) => {
+        const idx = parseInt(k.slice(5, 7), 10) - 1;
+        return { day: mndShortSrv[idx] ?? k.slice(5, 7), count: monthBuckets.get(k) ?? 0 };
+      });
       res.json(result);
     } catch (error) {
       logger.error("ContentArticles", "Published-this-week error", { error: String(error) });
@@ -1207,8 +1315,15 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
       const limitParam = parseInt(String(req.query.limit ?? "5"), 10);
       const limit = Math.min(Math.max(Number.isFinite(limitParam) ? limitParam : 5, 1), 50);
 
+      // Task #407 — ?days=N styrer vinduet (1-365). Default = 7 for bakoverkomp.
+      // Bruker (windowDays - 1) + start-of-day for å matche bucketing-grensene
+      // i volume/published-this-week (sammenlignbare vinduer på tvers av grafer).
+      const daysParam = parseInt(String(req.query.days ?? "7"), 10);
+      const windowDays = Math.min(Math.max(Number.isFinite(daysParam) ? daysParam : 7, 1), 365);
+
       const since = new Date();
-      since.setDate(since.getDate() - 7);
+      since.setDate(since.getDate() - (windowDays - 1));
+      since.setHours(0, 0, 0, 0);
 
       const topViews = await db.select({
         url: pageViews.url,

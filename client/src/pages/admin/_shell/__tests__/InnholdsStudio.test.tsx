@@ -80,6 +80,14 @@ vi.mock("../_shell", async () => {
 
 vi.mock("@/hooks/useAdminApi", () => ({
   formatRelative: (s: string) => `for ${s} siden`,
+  contentWindowLabel: (k: string) =>
+    k === "7d"
+      ? "siste 7 dager"
+      : k === "30d"
+        ? "siste 30 dager"
+        : k === "90d"
+          ? "siste 90 dager"
+          : "siste 12 mnd",
   useContentStats: () => ({
     isLoading: false,
     isError: false,
@@ -256,6 +264,31 @@ describe("InnholdsStudio (Task #1136)", () => {
     const row = screen.getByTestId("row-topic-gap-cat-1");
     expect(row.textContent).toContain("Kollagen");
     expect(row.textContent).toContain("kollagen pulver");
+  });
+
+  // Task #407 — felles tidsvindu-velger over analyse-grafene.
+  it("rendrer tidsvindu-velger med 12mnd som default", () => {
+    wrap(<InnholdsStudio />);
+    expect(screen.getByTestId("bar-charts-window")).toBeTruthy();
+    for (const opt of ["7d", "30d", "90d", "12mnd"]) {
+      expect(screen.getByTestId(`btn-charts-window-${opt}`)).toBeTruthy();
+    }
+    expect(
+      screen.getByTestId("btn-charts-window-12mnd").getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      screen.getByTestId("btn-charts-window-7d").getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+
+  it("bytter aktivt vindu og oppdaterer aria-pressed når brukeren klikker en pill", () => {
+    wrap(<InnholdsStudio />);
+    const btn30 = screen.getByTestId("btn-charts-window-30d") as HTMLButtonElement;
+    fireEvent.click(btn30);
+    expect(btn30.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.getByTestId("btn-charts-window-12mnd").getAttribute("aria-pressed"),
+    ).toBe("false");
   });
 });
 
