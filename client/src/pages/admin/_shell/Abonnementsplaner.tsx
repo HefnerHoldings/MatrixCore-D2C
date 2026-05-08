@@ -589,6 +589,67 @@ function PlanEditor({
 
   const sortedPhases = useMemo(() => [...form.phases].sort((a, b) => a.sequence - b.sequence), [form.phases]);
 
+  // Forhåndsvis hva kunden faktisk betaler i de første 12 syklusene.
+  // Speiler logikken i `pickActivePhase` + `applyPhasePrice` i
+  // `server/services/subscription-pricing.ts` slik at admin ser samme tall
+  // som renewal-motoren vil bruke. Faser konsumeres i sekvensorden:
+  // første fase dekker cycles 1..N, neste tar de neste N osv. En fase med
+  // `cycles == null` er catch-all og dekker alle videre sykluser.
+  const paymentPlanPreview = useMemo(() => {
+    const basePriceOre = Math.round(parseFloat((form.basePriceKr || "0").replace(",", ".")) * 100);
+    const previewCount = 12;
+    const rows: Array<{
+      cycle: number;
+      priceOre: number;
+      phaseLabel: string;
+      isInfinite: boolean;
+    }> = [];
+
+    if (sortedPhases.length === 0 || !Number.isFinite(basePriceOre)) {
+      return { rows, basePriceOre, hasInfiniteTail: false };
+    }
+
+    const computePhasePrice = (phase: PhaseRow): number => {
+      switch (phase.priceMode) {
+        case "free": return 0;
+        case "fixed": return Math.max(0, phase.value | 0);
+        case "percent_off": {
+          const off = Math.round((basePriceOre * Math.max(0, Math.min(100, phase.value))) / 100);
+          return Math.max(0, basePriceOre - off);
+        }
+        case "amount_off": return Math.max(0, basePriceOre - Math.max(0, phase.value | 0));
+        default: return basePriceOre;
+      }
+    };
+
+    let consumed = 0;
+    let phaseIdx = 0;
+    let infiniteFromCycle: number | null = null;
+
+    for (let cycle = 1; cycle <= previewCount; cycle++) {
+      // Avansér til den fasen som dekker denne syklusen.
+      while (
+        phaseIdx < sortedPhases.length - 1 &&
+        sortedPhases[phaseIdx].cycles != null &&
+        cycle > consumed + (sortedPhases[phaseIdx].cycles as number)
+      ) {
+        consumed += sortedPhases[phaseIdx].cycles as number;
+        phaseIdx++;
+      }
+      const phase = sortedPhases[phaseIdx];
+      const isInfinite = phase.cycles == null;
+      if (isInfinite && infiniteFromCycle == null) infiniteFromCycle = cycle;
+      rows.push({
+        cycle,
+        priceOre: computePhasePrice(phase),
+        phaseLabel: phase.label?.trim() || `Fase ${phase.sequence} (${phase.kind})`,
+        isInfinite,
+      });
+    }
+
+    return { rows, basePriceOre, hasInfiniteTail: infiniteFromCycle != null };
+  }, [sortedPhases, form.basePriceKr]);
+
   return (
     <div className="space-y-4">
       <Card
@@ -878,6 +939,63 @@ function PlanEditor({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Betalingsplan-forhåndsvisning — viser hva kunden faktisk betaler
+            i de første 12 syklusene basert på grunnpris + faser. Oppdateres
+            live når faser eller grunnpris endres. */}
+        {sortedPhases.length > 0 && (
+          <div className="mt-4 border-t border-slate-200 pt-3" data-testid="payment-plan-preview">
+            <div className="flex items-baseline justify-between mb-2">
+              <div>
+                <div className="text-sm font-medium text-slate-900">Betalingsplan — første 12 sykluser</div>
+                <div className="text-[11px] text-slate-500">
+                  Beregnet ut fra grunnpris {formatKrFromOre(paymentPlanPreview.basePriceOre)} og fase-rekkefølgen over.
+                </div>
+              </div>
+              {paymentPlanPreview.hasInfiniteTail && (
+                <span className="text-[11px] text-slate-500 italic">∞ = denne fasen dekker alle videre sykluser</span>
+              )}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs" data-testid="table-payment-plan">
+                <thead>
+                  <tr className="text-[10px] uppercase text-slate-500 border-b border-slate-200">
+                    <th className="text-left py-1.5 px-2">Syklus</th>
+                    <th className="text-left py-1.5 px-2">Aktiv fase</th>
+                    <th className="text-right py-1.5 px-2">Pris</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paymentPlanPreview.rows.map((r, idx) => {
+                    const prev = idx > 0 ? paymentPlanPreview.rows[idx - 1] : null;
+                    const phaseChanged = prev != null && prev.phaseLabel !== r.phaseLabel;
+                    return (
+                      <tr
+                        key={r.cycle}
+                        className={`border-b border-slate-100 ${phaseChanged ? "border-t-2 border-t-blue-200" : ""}`}
+                        data-testid={`row-payment-cycle-${r.cycle}`}
+                      >
+                        <td className="py-1.5 px-2 font-mono text-slate-700">#{r.cycle}</td>
+                        <td className="py-1.5 px-2 text-slate-700">
+                          <span data-testid={`text-payment-phase-${r.cycle}`}>{r.phaseLabel}</span>
+                          {r.isInfinite && (
+                            <span className="ml-1.5 text-[10px] text-blue-600 font-mono" title="Denne fasen dekker alle videre sykluser">∞</span>
+                          )}
+                        </td>
+                        <td
+                          className="py-1.5 px-2 text-right font-mono text-slate-900"
+                          data-testid={`text-payment-price-${r.cycle}`}
+                        >
+                          {formatKrFromOre(r.priceOre)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </Card>
