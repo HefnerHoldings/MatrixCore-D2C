@@ -50,7 +50,9 @@ export default function Anmeldelse() {
         if (data.customerEmail && !email) setEmail(data.customerEmail);
         const list = Array.isArray(data.products) ? data.products : [];
         setProducts(list);
-        if (list.length === 1) setProductSlug(list[0].productSlug);
+        // For én-produkts-ordrer lar vi server auto-utlede sluggen så
+        // SDK-payloaden er minimal — vi sender kun productSlug når
+        // brukeren faktisk har valgt mellom flere alternativer.
       } catch {
         // Stille fallback — formet vil fortsatt fungere for single-
         // produkt-ordrer (auto-utleding på server).
