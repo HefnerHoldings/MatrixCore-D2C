@@ -4447,25 +4447,6 @@ export function useTrackingBulkAction() {
   });
 }
 
-// Per-rad approve/reject for pending-tracking-tabellen.
-export function useTrackingRowAction() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { orderId: string; action: "approve" | "reject"; reason?: string }) => {
-      const res = await apiRequest("POST", `/api/admin/orders/${input.orderId}/tracking/${input.action}`, { reason: input.reason });
-      return res.json() as Promise<{ ok: boolean }>;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ predicate: (q) => {
-        const k = String(q.queryKey[0] ?? "");
-        return k.startsWith("/api/admin/pending-tracking")
-          || k.startsWith("/api/admin/discarded-tracking")
-          || k.startsWith("/api/admin/fraud");
-      }});
-    },
-  });
-}
-
 export interface FraudConfigDto {
   thresholds: { reviewBandMin: number; finalBlockScore: number; gateApprovedMax: number; gatePendingReviewMax: number };
   rules: Array<{ id: string; label: string; description: string; isActive: boolean; order: number }>;
