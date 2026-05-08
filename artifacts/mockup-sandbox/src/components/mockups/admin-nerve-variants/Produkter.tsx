@@ -3,45 +3,11 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACC
 import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, formatRelative, type ProductRow } from "../../../hooks/useAdminApi";
+import { gradientFor, initialsFor, statusTone, statusText, recordFromProduct } from "./produkt-helpers";
 
 const accent = ACCENTS.blue;
 
 const nav = nettbutikkNav("prod");
-
-const GRADIENTS = [
-  "from-amber-200 to-amber-500",
-  "from-orange-200 to-orange-600",
-  "from-rose-200 to-rose-500",
-  "from-yellow-200 to-yellow-500",
-  "from-sky-200 to-sky-500",
-  "from-amber-100 to-rose-400",
-  "from-amber-300 to-amber-700",
-  "from-slate-200 to-slate-500",
-];
-
-function gradientFor(slug: string): string {
-  let h = 0;
-  for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
-  return GRADIENTS[h % GRADIENTS.length];
-}
-
-function initialsFor(name: string): string {
-  return (name ?? "").split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase().slice(0, 2) || "P";
-}
-
-function statusTone(s: string): "ok" | "warn" | "crit" | "neutral" {
-  if (s === "active") return "ok";
-  if (s === "draft") return "warn";
-  if (s === "archived") return "crit";
-  return "neutral";
-}
-
-function statusText(s: string): string {
-  if (s === "active") return "Aktiv";
-  if (s === "draft") return "Utkast";
-  if (s === "archived") return "Utgått";
-  return s;
-}
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
   return (
@@ -71,8 +37,7 @@ export default function Produkter() {
 
   const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
     const p = all.find((x: ProductRow) => x.id === id);
-    if (!p) return null;
-    return { id: p.id, navn: p.name, sku: p.slug, pris: "—", lager: statusText(p.status), initialer: initialsFor(p.name), grad: gradientFor(p.slug) };
+    return p ? recordFromProduct(p) : null;
   }, [all]);
   const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
@@ -154,13 +119,14 @@ export default function Produkter() {
         {visible.length > 0 && (
           <div className="grid grid-cols-4 gap-3">
             {(visible ?? []).map((p) => {
-              const init = initialsFor(p.name);
-              const grad = gradientFor(p.slug);
+              const rec = recordFromProduct(p);
+              const init = rec.initialer;
+              const grad = rec.grad;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setValgtProdukt({ id: p.id, navn: p.name, sku: p.slug, pris: "—", lager: statusText(p.status), initialer: init, grad }, p.id)}
+                  onClick={() => setValgtProdukt(rec, p.id)}
                   className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 transition bg-white"
                   data-testid={`card-produkt-${p.id}`}
                 >

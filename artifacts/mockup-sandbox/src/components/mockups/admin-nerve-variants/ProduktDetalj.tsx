@@ -1,43 +1,13 @@
-import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { useMemo } from "react";
+import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { useProducts, formatRelative } from "../../../hooks/useAdminApi";
+import { getProduktDrawerData } from "./drawerData";
+import { findProduct, recordFromProduct, statusText, statusTone } from "./produkt-helpers";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("prod");
 
 const faner = ["Detaljer", "Varianter", "Lager", "Anmeldelser", "Ytelse"];
-
-const bilder = [
-  { c1: "#D4AF37", c2: "#7C2D12" },
-  { c1: "#F59E0B", c2: "#7C2D12" },
-  { c1: "#FBBF24", c2: "#78350F" },
-  { c1: "#FB923C", c2: "#451A03" },
-];
-
-const spec: { k: string; v: string }[] = [
-  { k: "Volum",        v: "100 ml" },
-  { k: "Sjattering",   v: "Light" },
-  { k: "Hudtype",      v: "Sensitiv" },
-  { k: "INCI",         v: "Aqua, Glycerin, DHA, Erythrulose, Caprylyl Glycol" },
-];
-
-type ProduktInfo = { navn: string; sku: string; sub: string };
-
-const defaultInfo: ProduktInfo = {
-  navn: "Self-Tan Mousse Light",
-  sku: "RT-MS-100",
-  sub: "SKU: RT-MS-100 — Lager 142 — kr 349",
-};
-
-const produktKatalog: Record<string, ProduktInfo> = {
-  "RT-MS-100": defaultInfo,
-  "RT-ST-200": { navn: "Self-Tan Mousse Light", sku: "RT-ST-200", sub: "SKU: RT-ST-200 — På lager — kr 489" },
-  "RT-BG-030": { navn: "Bronze Glow Drops",     sku: "RT-BG-030", sub: "SKU: RT-BG-030 — På lager — kr 690" },
-  "RT-AS-150": { navn: "After-Sun Balm",        sku: "RT-AS-150", sub: "SKU: RT-AS-150 — Få igjen — kr 390" },
-  "RT-SO-100": { navn: "Solskin Oil",           sku: "RT-SO-100", sub: "SKU: RT-SO-100 — På lager — kr 590" },
-  "RT-SP-080": { navn: "SPF50 Mineral",         sku: "RT-SP-080", sub: "SKU: RT-SP-080 — Tom — kr 549" },
-  "RT-TM-050": { navn: "Tinted Moisturizer",    sku: "RT-TM-050", sub: "SKU: RT-TM-050 — På lager — kr 429" },
-  "RT-SD-200": { navn: "Self-Tan Mousse Dark",  sku: "RT-SD-200", sub: "SKU: RT-SD-200 — På lager — kr 489" },
-  "RT-TE-001": { navn: "Tan Eraser Mitt",       sku: "RT-TE-001", sub: "SKU: RT-TE-001 — Få igjen — kr 219" },
-};
 
 function readId(): string | null {
   if (typeof window === "undefined") return null;
@@ -46,15 +16,33 @@ function readId(): string | null {
 
 export default function ProduktDetalj() {
   const id = readId();
-  const info: ProduktInfo = (id && produktKatalog[id]) || defaultInfo;
+  const productsQ = useProducts({ limit: 200 });
+  const all = productsQ.data ?? [];
+
+  const product = useMemo(() => findProduct(all, id), [all, id]);
+  const record = useMemo(() => (product ? recordFromProduct(product) : null), [product]);
+  const data = useMemo(() => (record ? getProduktDrawerData(record) : null), [record]);
+
+  const navn = product?.name ?? (id ? `Produkt ${id}` : "Produkt-detalj");
+  const slug = product?.slug ?? "—";
+  const sub = product
+    ? `slug: ${slug} — ${statusText(product.status)} — sist oppdatert ${formatRelative(product.updatedAt)}`
+    : productsQ.isLoading
+    ? "Laster produkt …"
+    : productsQ.isError
+    ? "Kunne ikke hente produkt"
+    : id
+    ? `Ingen produkt funnet for ID «${id}»`
+    : "Velg et produkt fra listen";
+
   return (
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Produkter", info.navn]}
-      pageTitle={info.navn}
-      pageSubtitle={info.sub}
+      pageCrumbs={["Nettbutikk", "Produkter", navn]}
+      pageTitle={navn}
+      pageSubtitle={sub}
       nav={nav}
       accent={accent}
       headerActions={
@@ -66,10 +54,10 @@ export default function ProduktDetalj() {
       }
     >
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SOLGT 30D"    value="1 248" sub="enheter" icon="$" />
-        <KpiCard accent={accent} label="MARGIN"       value="58 %"  sub="brutto" icon="◐" />
-        <KpiCard accent={accent} label="LAGER"        value="142"   sub="enheter på Bergen" icon="▦" />
-        <KpiCard accent={accent} label="ANMELDELSER"  value="4.7 ★" sub="248 vurderinger" icon="★" />
+        <KpiCard accent={accent} label="SOLGT 30D"   value={data ? data.kpi.solgt : "…"} sub="enheter" icon="$" />
+        <KpiCard accent={accent} label="MARGIN"      value={data ? data.kpi.margin : "…"} sub="brutto" icon="◐" />
+        <KpiCard accent={accent} label="LAGER"       value={data ? data.kpi.lager : "…"}  sub="enheter" icon="▦" />
+        <KpiCard accent={accent} label="ANMELDELSER" value={data ? data.kpi.anm : "…"}    sub="snitt-rating" icon="★" />
       </div>
 
       <div className="bg-white rounded-lg border border-slate-200 px-4">
@@ -86,56 +74,115 @@ export default function ProduktDetalj() {
         </div>
       </div>
 
-      <Card title="Bilder" subtitle="4 ressurser tilknyttet">
-        <div className="grid grid-cols-4 gap-3">
-          {(bilder ?? []).map((b, i) => (
-            <div
-              key={i}
-              className="rounded-md border border-slate-200 overflow-hidden"
-              style={{ aspectRatio: "1 / 1", background: `linear-gradient(135deg, ${b.c1} 0%, ${b.c2} 100%)` }}
-              data-testid={`img-produkt-${i}`}
-            />
-          ))}
+      {productsQ.isLoading && (
+        <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid="state-prod-loading">Henter produktdata …</div>
+      )}
+      {productsQ.isError && (
+        <div className="text-[12px] text-rose-600 px-3 py-2 bg-rose-50 border border-rose-100 rounded" data-testid="state-prod-error">
+          Kunne ikke hente produktdata: {String((productsQ.error as Error).message)}
         </div>
-      </Card>
+      )}
+      {productsQ.isSuccess && !product && (
+        <div className="text-[12px] text-amber-700 px-3 py-2 bg-amber-50 border border-amber-100 rounded" data-testid="state-prod-missing">
+          {id
+            ? `Ingen produkt matchet ID-en «${id}». Sjekk URL-parameteret.`
+            : "Katalogen er tom — ingen produkter å vise."}
+        </div>
+      )}
 
-      <div className="grid grid-cols-12 gap-4">
-        <Card title="Beskrivelse" className="col-span-7">
-          <div className="space-y-3 text-[13px] text-slate-700 leading-relaxed">
-            <p>Self-Tan Mousse Light gir en lett, naturlig brunfarge tilpasset nordisk hud. Mousse-formelen smelter raskt inn og etterlater ingen klistrete følelse — perfekt for daglig bruk eller før en spesiell anledning.</p>
-            <p>Påfør med tan-mitt i sirkelbevegelser på ren, tørr hud. Start ved anklene og jobb deg oppover. La produktet utvikle seg i 4–8 timer før dusj. Resultatet bygger seg gradvis og holder i 5–7 dager.</p>
-            <p>Formelen inneholder DHA og Erythrulose som reagerer skånsomt med hudens øverste lag. Tilsatt glycerin og caprylyl glycol for fuktighet. Parfymefri og dermatologisk testet på sensitiv hud.</p>
-          </div>
-        </Card>
-
-        <div className="col-span-5 space-y-4">
-          <Card title="Spesifikasjoner">
-            <table className="w-full text-[12px]">
-              <tbody>
-                {(spec ?? []).map((s, i) => (
-                  <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`spec-row-${i}`}>
-                    <td className="py-2 text-slate-500 w-1/3">{s.k}</td>
-                    <td className="py-2 text-slate-800 font-medium">{s.v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
-
-          <Card title="SEO">
-            <div className="space-y-2 text-[12px]">
-              <div>
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Slug</div>
-                <div className="font-mono text-[12px] text-slate-800" data-testid="text-seo-slug">/produkt/self-tan-mousse-light</div>
-              </div>
-              <div>
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Meta-beskrivelse</div>
-                <div className="text-slate-700" data-testid="text-seo-meta">Lett selvbruning for nordisk hud. Mousse som smelter inn og gir naturlig brunfarge på 4–8 timer. Parfymefri og testet på sensitiv hud.</div>
-              </div>
+      {data && product && (
+        <>
+          <Card title="Bilder" subtitle={`${data.bilder.length} ressurser tilknyttet`}>
+            <div className="grid grid-cols-4 gap-3">
+              {(data.bilder ?? []).map((g, i) => (
+                <div
+                  key={i}
+                  className={`rounded-md border border-slate-200 overflow-hidden bg-gradient-to-br ${g}`}
+                  style={{ aspectRatio: "1 / 1" }}
+                  data-testid={`img-produkt-${i}`}
+                />
+              ))}
             </div>
           </Card>
-        </div>
-      </div>
+
+          <div className="grid grid-cols-12 gap-4">
+            <Card title="Beskrivelse" className="col-span-7">
+              <div className="space-y-3 text-[13px] text-slate-700 leading-relaxed">
+                <p data-testid="text-prod-beskrivelse">{product.description ?? data.beskrivelse}</p>
+                <p>Påfør med tan-mitt i sirkelbevegelser på ren, tørr hud. Start ved anklene og jobb deg oppover. La produktet utvikle seg i 4–8 timer før dusj. Resultatet bygger seg gradvis og holder i 5–7 dager.</p>
+              </div>
+            </Card>
+
+            <div className="col-span-5 space-y-4">
+              <Card title="Spesifikasjoner">
+                <table className="w-full text-[12px]">
+                  <tbody>
+                    {(data.spec ?? []).map((s, i) => (
+                      <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`spec-row-${i}`}>
+                        <td className="py-2 text-slate-500 w-1/3">{s.k}</td>
+                        <td className="py-2 text-slate-800 font-medium">{s.v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card>
+
+              <Card title="SEO">
+                <div className="space-y-2 text-[12px]">
+                  <div>
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Slug</div>
+                    <div className="font-mono text-[12px] text-slate-800" data-testid="text-seo-slug">/produkt/{slug}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Meta-beskrivelse</div>
+                    <div className="text-slate-700" data-testid="text-seo-meta">{data.seo.meta}</div>
+                  </div>
+                </div>
+              </Card>
+            </div>
+          </div>
+
+          <Card title="Varianter" subtitle={`${data.varianter.length} varianter`}>
+            <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+              {(data.varianter ?? []).map((v, i) => (
+                <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-variant-${i}`}>
+                  <div className="min-w-0">
+                    <div className="text-sm text-slate-800 truncate">{v.navn}</div>
+                    <div className="text-[11px] text-slate-500 font-mono">{v.sku}</div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className={`text-[11px] tabular-nums ${v.lager < 50 ? "text-amber-600" : "text-slate-600"}`}>{v.lager} stk</span>
+                    <span className="text-sm font-semibold tabular-nums text-slate-800">{v.pris}</span>
+                    <StatusPill tone={v.aktiv ? "ok" : "neutral"}>{v.aktiv ? "Aktiv" : "Utkast"}</StatusPill>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          <div className="grid grid-cols-12 gap-4">
+            <Card title="Salgs-trend 30d" className="col-span-7">
+              <Sparkline data={data.salgsTrend} color={accent.hex} height={80} />
+              <div className={`text-[11px] mt-2 ${data.trendTone === "up" ? "text-emerald-600" : "text-rose-600"}`} data-testid="text-trend-delta">{data.trendDelta}</div>
+            </Card>
+            <Card title="Publisert på" className="col-span-5">
+              <div className="flex flex-wrap items-center gap-3">
+                {(data.plattformer ?? []).map((p, i) => (
+                  <span key={i} className="flex items-center gap-1.5" data-testid={`plattform-${(p.mark ?? "").toLowerCase()}`}>
+                    <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${p.bg}`}>{p.mark}</span>
+                    <span className="text-[12px] text-slate-700">{p.navn}</span>
+                  </span>
+                ))}
+              </div>
+              <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center gap-2">
+                <span>Status:</span>
+                <StatusPill tone={statusTone(product.status)}>{statusText(product.status)}</StatusPill>
+                <span>· oppdatert {formatRelative(product.updatedAt)}</span>
+              </div>
+            </Card>
+          </div>
+        </>
+      )}
     </NerveShell>
   );
 }

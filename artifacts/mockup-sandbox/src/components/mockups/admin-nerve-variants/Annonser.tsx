@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
+import { recordFromCampaign } from "./kampanje-helpers";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, type AdCreative, type AdVariant, type AdCampaign } from "../../../hooks/useAdminApi";
 
@@ -128,8 +129,7 @@ export default function Annonser() {
 
   const resolveKampanje = useCallback((id: string): KampanjeRecord | null => {
     const c = campaignById.get(id);
-    if (!c) return null;
-    return { kode: c.id, navn: c.name, kanal: c.platform };
+    return c ? recordFromCampaign(c) : null;
   }, [campaignById]);
   const [valgtKampanje, setValgtKampanje] = useOverlayParam<KampanjeRecord>("kampanje", resolveKampanje);
 
@@ -277,7 +277,7 @@ export default function Annonser() {
                       <div className="text-[12px] font-semibold text-slate-800 truncate" title={c.name}>{c.name}</div>
                       <button
                         type="button"
-                        onClick={() => camp && setValgtKampanje({ kode: camp.id, navn: camp.name, kanal: camp.platform }, camp.id)}
+                        onClick={() => camp && setValgtKampanje(recordFromCampaign(camp), camp.id)}
                         className={`text-[10px] ${accent.text} truncate block hover:underline`}
                         data-testid={`link-campaign-${i}`}
                       >
