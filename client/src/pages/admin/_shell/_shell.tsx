@@ -1049,7 +1049,7 @@ export function NerveShell({
     version: string;
     lastDeployAt: string;
     commitSha: string | null;
-    source: "env" | "git" | "dist-mtime" | "process-start";
+    source: "build-artifact" | "env" | "git" | "dist-mtime" | "process-start";
   };
   const buildInfoQ = useQuery<BuildInfoResponse>({
     queryKey: ["/api/admin/build-info"],
