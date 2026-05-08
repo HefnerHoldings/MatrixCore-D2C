@@ -206,6 +206,7 @@
       "contentAutomation": "Content automation",
       "qualityDashboard": "Quality dashboard",
       "seoRadar": "SEO radar",
+      "altTextCatalog": "Alt text (catalog)",
       "publishingPlan": "Publishing plan",
       "abTestSetup": "A/B test setup",
       "cookieBanner": "Cookie banner",
@@ -8424,6 +8425,13 @@
     "toemmer": "Clearing…",
     "klarteIkkeAaHenteCache": "Failed to fetch cache statistics.",
     "dataClearedOppfoeringErFjernet": "${data.cleared} entry(ies) removed from {{titletoLowerCase}} cache."
+  },
+  "storefrontV1Failures": {
+    "subtitle": "Each row is a structured `storefront_v1.write_failed` log line on the server.",
+    "errorLoading": "Could not load the failure log.",
+    "reason": "Reason",
+    "refreshing": "Refreshing…",
+    "refreshNow": "Refresh now"
   },
   "checkoutMigrasjon": {
     "endringenTrerIKraftUmiddelbart": "The change takes effect immediately for new checkout sessions.",

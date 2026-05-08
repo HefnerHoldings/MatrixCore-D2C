@@ -13,6 +13,7 @@ import {
   TAB_CONFIG,
   type HubTab,
   ContentTab,
+  type BlueprintOutlineSection,
   ImagesTab,
   SeoTab,
   SourcesTab,
@@ -23,6 +24,7 @@ import {
   useApplyVariant,
 } from "@/components/admin/article-hub/HubTabs";
 import { QualityDashboardTab } from "@/components/admin/article-hub/QualityDashboardTab";
+import { NoveltyAutoRegenBanner } from "@/components/admin/article-hub/NoveltyAutoRegenBanner";
 import type { CriticResult } from "@/components/admin/article-hub/QualityReport";
 
 interface HubData {
@@ -33,6 +35,7 @@ interface HubData {
   auditLogs: any[];
   versions: any[];
   repushAuditLog?: RepushAuditLogEntry[];
+  blueprintOutline?: BlueprintOutlineSection[] | null;
   effective: {
     tone: string | null;
     targetAudience: string | null;
@@ -438,9 +441,13 @@ export default function ArticleHub() {
         </nav>
       </header>
 
+      {/* Task #1291 — Banner som varsler om at AI auto-omskrev intro/
+          konklusjon, viser score før/etter, før/etter-diff og rollback. */}
+      <NoveltyAutoRegenBanner articleId={articleId} auditLogs={hub.auditLogs || []} />
+
       <div className="flex">
         <main className="flex-1 p-6 min-w-0">
-          {activeTab === "innhold" && <ContentTab article={article} />}
+          {activeTab === "innhold" && <ContentTab article={article} blueprintOutline={hub.blueprintOutline ?? null} />}
           {activeTab === "bilder" && <ImagesTab article={article} />}
           {activeTab === "seo" && <SeoTab article={article} />}
           {activeTab === "kilder" && <SourcesTab article={article} />}

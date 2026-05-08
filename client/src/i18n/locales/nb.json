@@ -205,6 +205,7 @@
       "contentAutomation": "Innholds-automatikk",
       "qualityDashboard": "Kvalitets-dashboard",
       "seoRadar": "SEO-radar",
+      "altTextCatalog": "Alt-tekster (katalog)",
       "publishingPlan": "Publiseringsplan",
       "abTestSetup": "A/B-test-oppsetter",
       "cookieBanner": "Cookie-banner",
@@ -1454,6 +1455,12 @@
         "templatePlaceholder": "Velg en mal eller skriv egen melding",
         "templateCustom": "Egen melding (ingen mal)",
         "templateHelp": "Maler henter forhåndsdefinert emne og innhold med {{token}}-tokens. Du kan redigere etterpå.",
+        "editorTab": "Rediger",
+        "previewTab": "Forhåndsvisning",
+        "previewSubject": "Emne (rendret)",
+        "previewBody": "Innhold (rendret)",
+        "previewHint": "Tokens som {{firstName}} erstattes på serveren før utsending med ekte kundedata.",
+        "htmlSourceHint": "Du redigerer rå HTML fra malen. Bytt til Forhåndsvisning for å se hvordan e-posten vil se ut.",
         "subject": "Emne",
         "subjectPlaceholder": "Emne for e-posten",
         "content": "Innhold",
@@ -8422,6 +8429,13 @@
     "toemmer": "Tømmer…",
     "klarteIkkeAaHenteCache": "Klarte ikke å hente cache-statistikk.",
     "dataClearedOppfoeringErFjernet": "${data.cleared} oppføring(er) fjernet fra {{titletoLowerCase}}-cachen."
+  },
+  "storefrontV1Failures": {
+    "subtitle": "Hver rad tilsvarer en strukturert `storefront_v1.write_failed`-logglinje på serveren.",
+    "errorLoading": "Klarte ikke å hente feil-loggen.",
+    "reason": "Årsak",
+    "refreshing": "Oppdaterer…",
+    "refreshNow": "Oppdater nå"
   },
   "checkoutMigrasjon": {
     "endringenTrerIKraftUmiddelbart": "Endringen trer i kraft umiddelbart for nye checkout-økter.",

@@ -14,10 +14,13 @@ import {
   topicClusters,
   auditLogs,
   users,
+  articleBlueprints,
+  type BlueprintOutlineSection,
 } from "@shared/schema";
 import { isValidId } from "./shared";
 import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/schema";
 import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
+import { estimateCostNok } from "../scheduler/content-pipeline";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
 import { sql } from "drizzle-orm";
@@ -197,6 +200,113 @@ export type PipelineChangeMarker = {
   summary: string;
 };
 
+// Task #1784 — Aggregert oversikt over hvor godt AI-en faktisk fulgte
+// blueprint-disposisjonen på tvers av artikler. Per-artikkel-diffen vises
+// allerede i Innhold-fanen (OutlineDiffPanel), men redaksjonen trenger et
+// klynge-/kategori-vidt bilde for å fange systematiske prompt-svakheter.
+export type OutlineArticleMatch = {
+  articleId: string;
+  title: string;
+  slug: string;
+  plannedCount: number;
+  matchedCount: number;
+  missingCount: number;
+  /** 0..1 — andel planlagte H2/H3-overskrifter AI-en faktisk skrev. */
+  matchRate: number;
+};
+
+export type OutlineStats = {
+  articlesWithBlueprint: number;
+  /** Vektet snitt-match-rate (per artikkel, ikke per overskrift) avrundet
+   *  til tre desimaler. Null når ingen artikler i utvalget har blueprint. */
+  avgMatchRate: number | null;
+  totalPlanned: number;
+  totalMatched: number;
+  totalMissing: number;
+  /** Inntil 10 artikler med flest manglende seksjoner. Sortert primært
+   *  etter `missingCount` desc, sekundært etter `matchRate` asc slik at
+   *  artikler med høy andel avvik kommer først ved likt antall. */
+  topMissing: OutlineArticleMatch[];
+};
+
+function normalizeHeading(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+export function extractActualHeadings(html: string): Array<{ heading: string; level: "H2" | "H3" }> {
+  if (!html) return [];
+  const out: Array<{ heading: string; level: "H2" | "H3" }> = [];
+  const re = /<(h2|h3)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const level = m[1].toUpperCase() as "H2" | "H3";
+    const heading = m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    if (heading) out.push({ heading, level });
+  }
+  return out;
+}
+
+/** Speiler `buildOutlineDiff` i `HubTabs.tsx` (klient-siden) men returnerer
+ *  bare aggregerte tellinger — ikke per-rad-diffen. Match = en planlagt
+ *  overskrift som finnes (case/whitespace-insensitivt) blant artikkelens
+ *  faktiske H2/H3. Hvert faktisk match brukes maks én gang. */
+export function computeOutlineMatch(
+  planned: BlueprintOutlineSection[],
+  actual: Array<{ heading: string; level: "H2" | "H3" }>,
+): { plannedCount: number; matchedCount: number; missingCount: number } {
+  const actualNorm = actual.map((a) => normalizeHeading(a.heading));
+  const used = new Set<number>();
+  let matched = 0;
+  for (const p of planned) {
+    const pn = normalizeHeading(p.heading);
+    const idx = actualNorm.findIndex((a, i) => !used.has(i) && a === pn);
+    if (idx !== -1) {
+      used.add(idx);
+      matched += 1;
+    }
+  }
+  return {
+    plannedCount: planned.length,
+    matchedCount: matched,
+    missingCount: planned.length - matched,
+  };
+}
+
+export function aggregateOutlineStats(items: OutlineArticleMatch[]): OutlineStats {
+  if (items.length === 0) {
+    return {
+      articlesWithBlueprint: 0,
+      avgMatchRate: null,
+      totalPlanned: 0,
+      totalMatched: 0,
+      totalMissing: 0,
+      topMissing: [],
+    };
+  }
+  let totalPlanned = 0;
+  let totalMatched = 0;
+  let totalMissing = 0;
+  let sumRate = 0;
+  for (const it of items) {
+    totalPlanned += it.plannedCount;
+    totalMatched += it.matchedCount;
+    totalMissing += it.missingCount;
+    sumRate += it.matchRate;
+  }
+  const topMissing = items
+    .filter((i) => i.missingCount > 0)
+    .sort((a, b) => (b.missingCount - a.missingCount) || (a.matchRate - b.matchRate))
+    .slice(0, 10);
+  return {
+    articlesWithBlueprint: items.length,
+    avgMatchRate: Math.round((sumRate / items.length) * 1000) / 1000,
+    totalPlanned,
+    totalMatched,
+    totalMissing,
+    topMissing,
+  };
+}
+
 export type QualityStatsResponse = {
   filters: QualityStatsFilters;
   articlesAnalyzed: number;
@@ -227,6 +337,10 @@ export type QualityStatsResponse = {
     totalInjected: number;
     topTypes: Array<{ widgetType: string; suggested: number; injected: number }>;
   };
+  /** Task #1784 — Aggregert disposisjons-treffprosent for artikler i
+   *  utvalget som har en blueprint med `outline`. Tom shape (0/0/null/[])
+   *  når ingen artikler i utvalget har blueprint. */
+  outline: OutlineStats;
 };
 
 // Task #649 — pure helper: byggvinduet for den daglige novelty-tidsserien.
@@ -306,6 +420,7 @@ export function aggregateQualityStats(
   filters: QualityStatsFilters,
   now: Date = new Date(),
   pipelineChanges: Array<{ changedAt: Date | string | null; summary: string | null }> = [],
+  outlineItems: OutlineArticleMatch[] = [],
 ): QualityStatsResponse {
   const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
   let scoreSum = 0;
@@ -420,6 +535,7 @@ export function aggregateQualityStats(
       totalInjected,
       topTypes,
     },
+    outline: aggregateOutlineStats(outlineItems),
   };
 }
 
@@ -513,6 +629,9 @@ export function registerArticleHubRoutes(app: Express): void {
       const rows = await db
         .select({
           id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          content: articles.content,
           updatedAt: articles.updatedAt,
           noveltyReport: articles.noveltyReport,
           widgetSuggestions: articles.widgetSuggestions,
@@ -520,6 +639,55 @@ export function registerArticleHubRoutes(app: Express): void {
         .from(articles)
         .where(and(...conditions))
         .limit(2000);
+
+      // Task #1784 — Hent siste blueprint per artikkel i utvalget og bygg
+      // outline-match-statistikk. Vi bruker bare den nyeste blueprintens
+      // outline (samme valg som ArticleHub-detalj-endepunktet) slik at
+      // diff-beregningen matcher det redaksjonen ser i Innhold-fanen.
+      const articleIdsForOutline = rows.map((r) => r.id);
+      const outlineItems: OutlineArticleMatch[] = [];
+      if (articleIdsForOutline.length > 0) {
+        const blueprintRows = await db
+          .select({
+            articleId: articleBlueprints.articleId,
+            outline: articleBlueprints.outline,
+            updatedAt: articleBlueprints.updatedAt,
+          })
+          .from(articleBlueprints)
+          .where(inArray(articleBlueprints.articleId, articleIdsForOutline));
+
+        const latestByArticle = new Map<string, BlueprintOutlineSection[]>();
+        const latestUpdatedAt = new Map<string, number>();
+        for (const bp of blueprintRows) {
+          if (!bp.articleId) continue;
+          if (!Array.isArray(bp.outline) || bp.outline.length === 0) continue;
+          const ts = bp.updatedAt instanceof Date ? bp.updatedAt.getTime() : 0;
+          const prev = latestUpdatedAt.get(bp.articleId) ?? -1;
+          if (ts >= prev) {
+            latestUpdatedAt.set(bp.articleId, ts);
+            latestByArticle.set(bp.articleId, bp.outline);
+          }
+        }
+
+        for (const r of rows) {
+          const planned = latestByArticle.get(r.id);
+          if (!planned || planned.length === 0) continue;
+          const actual = extractActualHeadings(r.content || "");
+          const m = computeOutlineMatch(planned, actual);
+          outlineItems.push({
+            articleId: r.id,
+            title: r.title,
+            slug: r.slug,
+            plannedCount: m.plannedCount,
+            matchedCount: m.matchedCount,
+            missingCount: m.missingCount,
+            matchRate:
+              m.plannedCount > 0
+                ? Math.round((m.matchedCount / m.plannedCount) * 1000) / 1000
+                : 0,
+          });
+        }
+      }
 
       res.json(aggregateQualityStats(
         rows.map(r => ({
@@ -531,6 +699,7 @@ export function registerArticleHubRoutes(app: Express): void {
         filters,
         new Date(),
         pipelineChangeRows,
+        outlineItems,
       ));
     } catch (error) {
       logger.error("ArticleHub", "Quality stats error", { error: String(error) });
@@ -1020,6 +1189,25 @@ export function registerArticleHubRoutes(app: Express): void {
         };
       });
 
+      // Task #42 — Hent blueprintens disposisjon (planlagt H2/H3-skjelett)
+      // slik at Hub kan vise "Disposisjon vs. faktisk struktur" i Innhold-fanen.
+      let blueprintOutline: BlueprintOutlineSection[] | null = null;
+      try {
+        const [bp] = await db
+          .select({ outline: articleBlueprints.outline })
+          .from(articleBlueprints)
+          .where(eq(articleBlueprints.articleId, articleId))
+          .orderBy(desc(articleBlueprints.updatedAt))
+          .limit(1);
+        if (bp?.outline && Array.isArray(bp.outline) && bp.outline.length > 0) {
+          blueprintOutline = bp.outline;
+        }
+      } catch (outlineErr) {
+        logger.warn("ArticleHub", "Kunne ikke hente blueprint-outline", {
+          articleId, error: String(outlineErr),
+        });
+      }
+
       const viewCount = article.views ?? 0;
 
       const effective = {
@@ -1058,6 +1246,7 @@ export function registerArticleHubRoutes(app: Express): void {
         versions,
         viewCount,
         repushAuditLog,
+        blueprintOutline,
         defaults: {
           tone: settings?.defaultTone || null,
           targetAudience: settings?.defaultAudience || null,
@@ -1142,6 +1331,86 @@ export function registerArticleHubRoutes(app: Express): void {
     } catch (error) {
       logger.error("ArticleHub", "Critic run error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke kjøre kvalitets-AI" });
+    }
+  });
+
+  // Task #1291 — Rull tilbake en `novelty_auto_regen`-omskriving av
+  // intro/konklusjon. Henter audit-raden, bytter den AI-genererte
+  // intro/konklusjonen tilbake til originalen som ble snapshot-et i
+  // metadata, og logger en ny audit-rad slik at handlingen er sporbar.
+  app.post("/api/admin/article-hub/:articleId/novelty-auto-regen/:auditId/rollback", requireAdmin, async (req, res) => {
+    try {
+      const { articleId, auditId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      if (!isValidId(auditId)) return res.status(400).json({ error: "Ugyldig audit-ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const [auditRow] = await db.select().from(aiAuditLogs)
+        .where(and(eq(aiAuditLogs.id, auditId), eq(aiAuditLogs.articleId, articleId)))
+        .limit(1);
+      if (!auditRow) return res.status(404).json({ error: "Audit-rad ikke funnet" });
+      if (auditRow.action !== "novelty_auto_regen") {
+        return res.status(400).json({ error: "Audit-raden er ikke en novelty_auto_regen-hendelse" });
+      }
+
+      let meta: Record<string, unknown> = {};
+      try { meta = JSON.parse(auditRow.metadata || "{}"); } catch { meta = {}; }
+      const originalIntro = typeof meta.originalIntro === "string" ? meta.originalIntro : null;
+      const newIntro = typeof meta.newIntro === "string" ? meta.newIntro : null;
+      const originalConclusion = typeof meta.originalConclusion === "string" ? meta.originalConclusion : null;
+      const newConclusion = typeof meta.newConclusion === "string" ? meta.newConclusion : null;
+
+      if (!originalIntro && !originalConclusion) {
+        return res.status(409).json({ error: "Originalversjon ikke tilgjengelig — denne auto-omskrivingen ble logget før rollback-støtte" });
+      }
+
+      let updatedContent = article.content || "";
+      const restored: { intro: boolean; conclusion: boolean } = { intro: false, conclusion: false };
+      const conflicts: string[] = [];
+
+      if (originalIntro && newIntro) {
+        if (updatedContent.includes(newIntro)) {
+          updatedContent = updatedContent.replace(newIntro, originalIntro);
+          restored.intro = true;
+        } else {
+          conflicts.push("intro");
+        }
+      }
+      if (originalConclusion && newConclusion) {
+        if (updatedContent.includes(newConclusion)) {
+          updatedContent = updatedContent.replace(newConclusion, originalConclusion);
+          restored.conclusion = true;
+        } else {
+          conflicts.push("conclusion");
+        }
+      }
+
+      if (!restored.intro && !restored.conclusion) {
+        return res.status(409).json({
+          error: "AI-versjonen finnes ikke lenger i artikkelen — kan ikke rulles tilbake automatisk",
+          conflicts,
+        });
+      }
+
+      await db.update(articles).set({ content: updatedContent, updatedAt: new Date() }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "novelty_auto_regen_rollback",
+        userMessage: null,
+        aiResponse: `Rullet tilbake auto-omskriving (intro: ${restored.intro ? "ja" : "nei"}, konklusjon: ${restored.conclusion ? "ja" : "nei"})`,
+        suggestionType: "novelty",
+        suggestionPreview: `Rollback av audit ${auditId.slice(0, 8)}…`,
+        wasApplied: true,
+        metadata: JSON.stringify({ rolledBackAuditId: auditId, restored, conflicts }),
+      });
+
+      res.json({ success: true, restored, conflicts });
+    } catch (error) {
+      logger.error("ArticleHub", "Novelty auto-regen rollback error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke rulle tilbake auto-omskriving" });
     }
   });
 
@@ -1340,6 +1609,273 @@ export function registerArticleHubRoutes(app: Express): void {
     }
   });
 
+  // Task #1783 — målrettet AI-fix av disposisjons-avvik. Tar imot diff-rader
+  // fra `OutlineDiffPanel` (missing/added/reordered) og kaller
+  // `generateArticleRefresh` med svakheter formulert kun rundt disposisjonen,
+  // slik at redaktøren slipper å regenerere hele artikkelen manuelt.
+  app.post("/api/admin/article-hub/:articleId/fix-outline", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const HeadingZ = z.object({
+        heading: z.string().min(1).max(500),
+        level: z.enum(["H2", "H3"]),
+      });
+      const BodyZ = z.object({
+        plannedOutline: z.array(HeadingZ).max(200),
+        missing: z.array(HeadingZ).max(200).optional(),
+        added: z.array(HeadingZ).max(200).optional(),
+        reordered: z.array(HeadingZ).max(200).optional(),
+        preview: z.boolean().optional(),
+      });
+      const parsed = BodyZ.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig diff-data", details: parsed.error.flatten() });
+      }
+      const { plannedOutline, missing = [], added = [], reordered = [] } = parsed.data;
+      // Task #1848 — `?preview=true` (eller `preview: true` i body) returnerer
+      // det AI-foreslåtte resultatet UTEN å skrive over artikkelen, slik at
+      // redaktøren kan inspisere og godkjenne/forkaste forslaget først.
+      const previewMode = parsed.data.preview === true || req.query?.preview === "true";
+
+      if (missing.length === 0 && added.length === 0 && reordered.length === 0) {
+        return res.status(400).json({ error: "Ingen disposisjons-avvik å fikse" });
+      }
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const weaknesses: string[] = [];
+      if (missing.length > 0) {
+        weaknesses.push(
+          `Artikkelen mangler følgende planlagte seksjoner: ${missing.map(h => `${h.level} "${h.heading}"`).join("; ")}`,
+        );
+      }
+      if (added.length > 0) {
+        weaknesses.push(
+          `Artikkelen inneholder følgende uplanlagte seksjoner som bør fjernes eller integreres i nærliggende seksjoner: ${added.map(h => `${h.level} "${h.heading}"`).join("; ")}`,
+        );
+      }
+      if (reordered.length > 0) {
+        weaknesses.push(
+          `Følgende seksjoner har feil rekkefølge eller nivå sammenlignet med blueprinten: ${reordered.map(h => `${h.level} "${h.heading}"`).join("; ")}`,
+        );
+      }
+
+      const improvementSuggestions: string[] = [
+        "Behold artikkelens grunnleggende tema, vinkling og stemme — endre KUN disposisjonen",
+        "Følg den planlagte disposisjonen nøyaktig (samme overskrifter, samme rekkefølge, samme H2/H3-nivåer)",
+        `Planlagt disposisjon i riktig rekkefølge:\n${plannedOutline.map((h, i) => `${i + 1}. ${h.level} ${h.heading}`).join("\n")}`,
+        "Behold eksisterende seksjons-innhold når en planlagt overskrift allerede finnes — flytt heller blokken enn å skrive den om",
+        "Skriv nytt innhold for manglende seksjoner i samme stil og dybde som resten av artikkelen",
+      ];
+
+      // Task #1849 — mål både kostnad (token-bruk → NOK) og varighet for hver
+      // fix_outline-kjøring slik at AI-historikken kan vise hva en målrettet
+      // fiks koster sammenlignet med en full regenerering.
+      const fixStartedAt = Date.now();
+      const refreshed = await generateArticleRefresh({
+        existingTitle: article.title,
+        existingContent: article.content || "",
+        existingExcerpt: article.excerpt || "",
+        existingMetaTitle: article.metaTitle || "",
+        existingMetaDescription: article.metaDescription || "",
+        keywords: article.keywords || "",
+        weaknesses,
+        improvementSuggestions,
+      });
+      const fixDurationMs = Date.now() - fixStartedAt;
+      const fixUsage = refreshed.usage ?? { inputTokens: 0, outputTokens: 0 };
+      const fixCostNok = estimateCostNok(fixUsage);
+
+      const fixedCounts = { missing: missing.length, added: added.length, reordered: reordered.length };
+      const auditMetadata = {
+        missing: missing.map(h => `${h.level} ${h.heading}`),
+        added: added.map(h => `${h.level} ${h.heading}`),
+        reordered: reordered.map(h => `${h.level} ${h.heading}`),
+      };
+
+      if (previewMode) {
+        await db.insert(aiAuditLogs).values({
+          articleId,
+          action: "fix_outline_preview",
+          userMessage: weaknesses.join(" | "),
+          aiResponse: refreshed.title,
+          suggestionType: "outline",
+          suggestionPreview: refreshed.excerpt?.slice(0, 240) || null,
+          wasApplied: false,
+          metadata: JSON.stringify({ ...auditMetadata, preview: true }),
+        });
+
+        return res.json({
+          success: true,
+          preview: true,
+          fixed: fixedCounts,
+          current: {
+            title: article.title,
+            content: article.content || "",
+            excerpt: article.excerpt || "",
+            metaTitle: article.metaTitle || "",
+            metaDescription: article.metaDescription || "",
+            shortAnswer: article.shortAnswer || "",
+          },
+          proposed: {
+            title: refreshed.title,
+            content: refreshed.content,
+            excerpt: refreshed.excerpt,
+            metaTitle: refreshed.metaTitle,
+            metaDescription: refreshed.metaDescription,
+            shortAnswer: refreshed.shortAnswer || "",
+          },
+        });
+      }
+
+      await db.update(articles).set({
+        title: refreshed.title,
+        content: refreshed.content,
+        excerpt: refreshed.excerpt,
+        metaTitle: refreshed.metaTitle,
+        metaDescription: refreshed.metaDescription,
+        shortAnswer: refreshed.shortAnswer || article.shortAnswer,
+        updatedAt: new Date(),
+      }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "fix_outline",
+        userMessage: weaknesses.join(" | "),
+        aiResponse: refreshed.title,
+        suggestionType: "outline",
+        suggestionPreview: refreshed.excerpt?.slice(0, 240) || null,
+        wasApplied: true,
+        metadata: JSON.stringify({
+          ...auditMetadata,
+          usage: fixUsage,
+          durationMs: fixDurationMs,
+          costNok: fixCostNok,
+        }),
+      });
+
+      res.json({
+        success: true,
+        title: refreshed.title,
+        fixed: fixedCounts,
+        costNok: fixCostNok,
+        durationMs: fixDurationMs,
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Fix outline error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke fikse disposisjonen" });
+    }
+  });
+
+  // Task #1848 — Anvend et tidligere forhåndsvist fix-outline-forslag.
+  // Klienten sender det allerede AI-genererte innholdet tilbake (fra preview-
+  // responsen) slik at vi unngår en ny AI-runde og garanterer at det redaktøren
+  // godkjente er det som faktisk skrives til artikkelen.
+  app.post("/api/admin/article-hub/:articleId/fix-outline/apply", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const BodyZ = z.object({
+        proposed: z.object({
+          title: z.string().min(1).max(500),
+          content: z.string(),
+          excerpt: z.string(),
+          metaTitle: z.string(),
+          metaDescription: z.string(),
+          shortAnswer: z.string().optional().default(""),
+        }),
+        fixed: z.object({
+          missing: z.number().int().nonnegative(),
+          added: z.number().int().nonnegative(),
+          reordered: z.number().int().nonnegative(),
+        }).optional(),
+      });
+      const parsed = BodyZ.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig forslag-data", details: parsed.error.flatten() });
+      }
+      const { proposed, fixed } = parsed.data;
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      await db.update(articles).set({
+        title: proposed.title,
+        content: proposed.content,
+        excerpt: proposed.excerpt,
+        metaTitle: proposed.metaTitle,
+        metaDescription: proposed.metaDescription,
+        shortAnswer: proposed.shortAnswer || article.shortAnswer,
+        updatedAt: new Date(),
+      }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "fix_outline",
+        userMessage: "Godkjent fra forhåndsvisning",
+        aiResponse: proposed.title,
+        suggestionType: "outline",
+        suggestionPreview: proposed.excerpt?.slice(0, 240) || null,
+        wasApplied: true,
+        metadata: JSON.stringify({ appliedFromPreview: true, fixed: fixed || null }),
+      });
+
+      res.json({ success: true, title: proposed.title, fixed: fixed || null });
+    } catch (error) {
+      logger.error("ArticleHub", "Fix outline apply error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke anvende forslaget" });
+    }
+  });
+
+  // Task #1848 — Logg at redaktøren forkastet et forhåndsvist fix-outline-
+  // forslag. Egen audit-rad (`fix_outline_discarded`, wasApplied=false) gjør
+  // det mulig å skille avvist AI-arbeid fra det som ble anvendt.
+  app.post("/api/admin/article-hub/:articleId/fix-outline/discard", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const BodyZ = z.object({
+        proposedTitle: z.string().max(500).optional(),
+        proposedExcerpt: z.string().max(2000).optional(),
+        fixed: z.object({
+          missing: z.number().int().nonnegative(),
+          added: z.number().int().nonnegative(),
+          reordered: z.number().int().nonnegative(),
+        }).optional(),
+        reason: z.string().max(500).optional(),
+      });
+      const parsed = BodyZ.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
+      }
+      const { proposedTitle, proposedExcerpt, fixed, reason } = parsed.data;
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "fix_outline_discarded",
+        userMessage: reason || "Forkastet fra forhåndsvisning",
+        aiResponse: proposedTitle || null,
+        suggestionType: "outline",
+        suggestionPreview: proposedExcerpt?.slice(0, 240) || null,
+        wasApplied: false,
+        metadata: JSON.stringify({ discarded: true, fixed: fixed || null }),
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      logger.error("ArticleHub", "Fix outline discard error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke logge avvisning" });
+    }
+  });
+
   app.post("/api/admin/article-hub/:articleId/variants", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;
@@ -1437,6 +1973,9 @@ export function registerArticleHubRoutes(app: Express): void {
           ? [instruction]
           : ["Forbedre artikkelens generelle kvalitet"];
 
+      // Task #1849 — speil målingen fra fix_outline-ruta slik at AI-historikken
+      // har et reelt baseline (full regen) å sammenligne fix-kostnadene mot.
+      const regenStartedAt = Date.now();
       const refreshed = await generateArticleRefresh({
         existingTitle: article.title,
         existingContent: article.content || "",
@@ -1449,6 +1988,9 @@ export function registerArticleHubRoutes(app: Express): void {
           ? improvementSuggestions
           : ["Behold artikkelens grunnleggende tema og slug", "Lever en sterkere, mer tydelig versjon"],
       });
+      const regenDurationMs = Date.now() - regenStartedAt;
+      const regenUsage = refreshed.usage ?? { inputTokens: 0, outputTokens: 0 };
+      const regenCostNok = estimateCostNok(regenUsage);
 
       await db.update(articles).set({
         title: refreshed.title,
@@ -1468,10 +2010,15 @@ export function registerArticleHubRoutes(app: Express): void {
         suggestionType: "regenerate",
         suggestionPreview: refreshed.excerpt?.slice(0, 240) || null,
         wasApplied: true,
-        metadata: JSON.stringify({ weaknesses: directiveWeaknesses }),
+        metadata: JSON.stringify({
+          weaknesses: directiveWeaknesses,
+          usage: regenUsage,
+          durationMs: regenDurationMs,
+          costNok: regenCostNok,
+        }),
       });
 
-      res.json({ success: true, title: refreshed.title });
+      res.json({ success: true, title: refreshed.title, costNok: regenCostNok, durationMs: regenDurationMs });
     } catch (error) {
       logger.error("ArticleHub", "Regenerate error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke fornye artikkelen" });

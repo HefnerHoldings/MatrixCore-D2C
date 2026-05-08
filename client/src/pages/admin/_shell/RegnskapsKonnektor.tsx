@@ -509,7 +509,7 @@ function ConnectorForm({
                   type={field.type === "password" ? "password" : "text"}
                   value={typeof v === "string" ? v : ""}
                   onChange={(e) => setConfigField(field.key, e.target.value)}
-                  placeholder={field.type === "password" && mode === "edit" ? "(uendret — la stå tomt)" : ""}
+                  placeholder={field.type === "password" && mode === "edit" ? t("regnskapsKonnektor.uendretLaStaaTomt", "(uendret — la stå tomt)") : ""}
                   className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-sm font-mono"
                   data-testid={`input-config-${field.key}`}
                 />

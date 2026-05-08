@@ -26,3 +26,4 @@ export * from "./schema/store-import";
 export * from "./schema/tracking-test-results";
 export * from "./schema/admin-i18n-cache";
 export * from "./schema/mockup-hub";
+export * from "./schema/storefront-v1-failures";

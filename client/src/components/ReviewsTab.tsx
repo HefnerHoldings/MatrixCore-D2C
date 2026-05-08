@@ -751,6 +751,27 @@ export function ReviewsTab() {
                         Knytt til produkt
                       </Button>
                     )}
+                    {/* Task #1191 — Ett-klikks snarvei for å markere
+                        anmeldelsen som "ingen produkt-tilknytning"
+                        uten å gå via dialogen. Skjules når raden
+                        allerede er vurdert (lenket eller bekreftet
+                        uten tilknytning) så moderator ikke trigger
+                        unødige POST-er på ferdige rader. */}
+                    {!review.productSlug && !review.productLinkReviewed && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={linkProductMutation.isPending}
+                        onClick={() => linkProductMutation.mutate({
+                          id: review.id,
+                          productSlug: null,
+                        })}
+                        className="text-stone-600 hover:bg-stone-100"
+                        data-testid={`mark-no-product-${review.id}`}
+                      >
+                        Ingen produkt-tilknytning
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

@@ -13,6 +13,9 @@ export const productEconomicsSchema = z.object({
   cogsPerUnit: z.number().int().min(0).default(0),
   platformFeePercent: z.number().min(0).max(100).default(0),
   expectedRetentionMonths: z.number().int().min(1).default(1),
+  // Task #1706 — Eksplisitt abonnement-rabatt i prosent. Null/undefined
+  // = fall tilbake på compare-pris-avledningen i deriveSubscriptionVm.
+  subscriptionDiscountPercent: z.number().int().min(0).max(100).optional().nullable(),
   notes: z.string().max(2000).optional().nullable(),
 });
 

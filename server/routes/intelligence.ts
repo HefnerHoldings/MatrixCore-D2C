@@ -6,6 +6,7 @@ import { db } from "../db";
 import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
+import { z } from "zod";
 
 import {
   handleFraudReviewApprove,
@@ -117,6 +118,68 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Activity stream error:", error);
       res.status(500).json({ error: "Kunne ikke hente aktivitetsstrøm" });
+    }
+  });
+
+  // Task #167 — La administratorer endre lagerterskel (low_stock_threshold)
+  // og evt. utløpsdato per SKU direkte fra Lager-siden. Standardverdien
+  // (10) settes ved første WooCommerce-synk, og PATCHen overlever
+  // etterfølgende synker fordi `syncInventory()` aldri overskriver
+  // `lowStockThreshold`/`expiresAt` på UPDATE (kun stock/status/manageStock).
+  app.patch("/api/admin/inventory/:sku", requireAdmin, async (req, res) => {
+    try {
+      const sku = String(req.params.sku || "").trim();
+      if (!sku) {
+        return res.status(400).json({ error: "Mangler SKU" });
+      }
+
+      // Tillat enten lowStockThreshold, expiresAt (ISO eller null), eller begge.
+      // expiresAt = null betyr "fjern utløpsdato".
+      const bodySchema = z.object({
+        lowStockThreshold: z.coerce.number().int().min(0).max(1_000_000).optional(),
+        expiresAt: z.union([
+          z.string().datetime({ offset: true }),
+          z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          z.null(),
+        ]).optional(),
+      }).refine((v) => v.lowStockThreshold !== undefined || v.expiresAt !== undefined, {
+        message: "Må sende lowStockThreshold eller expiresAt",
+      });
+
+      const parsed = bodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig input", details: parsed.error.flatten() });
+      }
+
+      const updates: Partial<typeof productInventory.$inferInsert> = { updatedAt: new Date() };
+      if (parsed.data.lowStockThreshold !== undefined) {
+        updates.lowStockThreshold = parsed.data.lowStockThreshold;
+      }
+      if (parsed.data.expiresAt !== undefined) {
+        updates.expiresAt = parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt);
+      }
+
+      const [row] = await db.update(productInventory)
+        .set(updates)
+        .where(eq(productInventory.sku, sku))
+        .returning({
+          sku: productInventory.sku,
+          lowStockThreshold: productInventory.lowStockThreshold,
+          expiresAt: productInventory.expiresAt,
+        });
+
+      if (!row) {
+        return res.status(404).json({ error: "SKU ikke funnet", sku });
+      }
+
+      res.json({
+        sku: row.sku,
+        lowStockThreshold: Number(row.lowStockThreshold ?? 0),
+        expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+      });
+    } catch (error) {
+      console.error("Update inventory threshold error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere lagerterskel" });
     }
   });
 
@@ -570,6 +633,357 @@ export function registerIntelligenceRoutes(app: Express) {
   });
 
   // ------------------------------------------------------------------
+  // Task #192 — Utvidet produkt-detaljdata for fanene Varianter, Lager,
+  // Anmeldelser og Ytelse i ProduktDetaljDrawer. Returnerer ekte data
+  // fra productInventory + stockPerWarehouse (varianter/lager),
+  // productReviews (anmeldelser) og order_items aggregert per dag og
+  // per `engine`/kanal (ytelse 30/90d). Hvert datasett er best-effort:
+  // tabeller som mangler i miljøet faller tilbake til tomme lister i
+  // stedet for å krasje hele responsen.
+  // ------------------------------------------------------------------
+  app.get("/api/admin/products/:id/extended", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+
+      let product = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+      if (!product && isUuid) {
+        product = (await db.select().from(products).where(eq(products.id, idRaw)).limit(1))[0];
+      }
+      if (!product) {
+        return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+      }
+
+      // --- Varianter: alle inventory-rader knyttet til produktet ---
+      let variants: Array<{
+        id: string;
+        sku: string;
+        productName: string;
+        stockQuantity: number;
+        lowStockThreshold: number;
+        stockStatus: string;
+        manageStock: boolean;
+        priceOre: number | null;
+      }> = [];
+      try {
+        const rows = await db.select({
+          id: productInventory.id,
+          sku: productInventory.sku,
+          productName: productInventory.productName,
+          stockQuantity: productInventory.stockQuantity,
+          lowStockThreshold: productInventory.lowStockThreshold,
+          stockStatus: productInventory.stockStatus,
+          manageStock: productInventory.manageStock,
+          priceOre: productInventory.priceOre,
+        }).from(productInventory)
+          .where(eq(productInventory.productId, product.id))
+          .orderBy(productInventory.sku);
+        variants = rows.map(r => ({
+          id: r.id,
+          sku: r.sku,
+          productName: r.productName,
+          stockQuantity: Number(r.stockQuantity ?? 0),
+          lowStockThreshold: Number(r.lowStockThreshold ?? 0),
+          stockStatus: r.stockStatus,
+          manageStock: !!r.manageStock,
+          priceOre: r.priceOre === null || r.priceOre === undefined ? null : Number(r.priceOre),
+        }));
+      } catch (e) {
+        variants = [];
+      }
+
+      // --- Lager: stock per warehouse for hver SKU + low-stock-flagg ---
+      const skus = variants.map(v => v.sku);
+      let inventoryBreakdown: Array<{
+        sku: string;
+        warehouseCode: string;
+        warehouseName: string;
+        quantity: number;
+        reserved: number;
+        updatedAt: string;
+        lowStock: boolean;
+      }> = [];
+      if (skus.length > 0) {
+        try {
+          const rows = await db.select({
+            sku: stockPerWarehouse.sku,
+            warehouseCode: warehouses.code,
+            warehouseName: warehouses.name,
+            quantity: stockPerWarehouse.quantity,
+            reserved: stockPerWarehouse.reserved,
+            updatedAt: stockPerWarehouse.updatedAt,
+          }).from(stockPerWarehouse)
+            .innerJoin(warehouses, eq(warehouses.id, stockPerWarehouse.warehouseId))
+            .where(inArray(stockPerWarehouse.sku, skus))
+            .orderBy(stockPerWarehouse.sku, warehouses.code);
+          const thresholdBySku = new Map(variants.map(v => [v.sku, v.lowStockThreshold]));
+          inventoryBreakdown = rows.map(r => {
+            const t = thresholdBySku.get(r.sku) ?? 0;
+            const qty = Number(r.quantity ?? 0);
+            return {
+              sku: r.sku,
+              warehouseCode: r.warehouseCode,
+              warehouseName: r.warehouseName,
+              quantity: qty,
+              reserved: Number(r.reserved ?? 0),
+              updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date(0).toISOString(),
+              lowStock: t > 0 && qty <= t,
+            };
+          });
+        } catch (e) {
+          inventoryBreakdown = [];
+        }
+      }
+
+      // --- Task #1842: Lager-bevegelser + rekonstruert historikk ---
+      // Vi bruker `stock_adjustments` som kanonisk movement-tabell —
+      // den har allerede (sku, warehouseId, delta, reason, reference,
+      // createdAt) som task-spec ber om. PO-mottak, transfers, manuelle
+      // justeringer og refunds skriver allerede dit; ordre-flyten har
+      // nettopp blitt instrumentert i `inventory-service.ts`.
+      let recentMovements: Array<{
+        id: string;
+        ts: string;
+        sku: string;
+        delta: number;
+        reason: string;
+        reference: string | null;
+        notes: string | null;
+        warehouseCode: string | null;
+        warehouseName: string | null;
+        performedBy: string | null;
+      }> = [];
+      let stockHistory: Array<{ day: string; total: number }> = [];
+      if (skus.length > 0) {
+        try {
+          const movementRows = await db.execute<{
+            id: string;
+            createdAt: Date;
+            sku: string;
+            delta: number;
+            reason: string;
+            reference: string | null;
+            notes: string | null;
+            warehouseCode: string | null;
+            warehouseName: string | null;
+            performedBy: string | null;
+          }>(sql`
+            -- Task #1842: spec ber om "siste 30 bevegelser per SKU".
+            -- Window-funksjonen ROW_NUMBER() partisjonerer per SKU så
+            -- en travel SKU ikke spiser opp budsjettet til en stille
+            -- SKU. Med typisk 1–2 SKU-er per produkt blir resultatet
+            -- ≤ 60 rader, som er trygt for én admin-spørring.
+            SELECT id, "createdAt" AS "createdAt", sku, delta, reason,
+                   reference, notes, "performedBy" AS "performedBy",
+                   "warehouseCode" AS "warehouseCode",
+                   "warehouseName" AS "warehouseName"
+            FROM (
+              SELECT sa.id AS id,
+                     sa.created_at AS "createdAt",
+                     sa.sku AS sku,
+                     sa.delta AS delta,
+                     sa.reason AS reason,
+                     sa.reference AS reference,
+                     sa.notes AS notes,
+                     sa.performed_by AS "performedBy",
+                     w.code AS "warehouseCode",
+                     w.name AS "warehouseName",
+                     ROW_NUMBER() OVER (PARTITION BY sa.sku ORDER BY sa.created_at DESC) AS rn
+              FROM stock_adjustments sa
+              LEFT JOIN warehouses w ON w.id = sa.warehouse_id
+              WHERE sa.sku = ANY(${skus})
+            ) ranked
+            WHERE rn <= 30
+            ORDER BY "createdAt" DESC
+          `);
+          recentMovements = (movementRows.rows as unknown as Array<{
+            id: string; createdAt: Date | string; sku: string; delta: number;
+            reason: string; reference: string | null; notes: string | null;
+            warehouseCode: string | null; warehouseName: string | null;
+            performedBy: string | null;
+          }>).map(r => ({
+            id: r.id,
+            ts: r.createdAt instanceof Date ? r.createdAt.toISOString() : new Date(r.createdAt).toISOString(),
+            sku: r.sku,
+            delta: Number(r.delta),
+            reason: r.reason,
+            reference: r.reference,
+            notes: r.notes,
+            warehouseCode: r.warehouseCode,
+            warehouseName: r.warehouseName,
+            performedBy: r.performedBy,
+          }));
+        } catch {
+          recentMovements = [];
+        }
+
+        // Rekonstruert historikk: dagens totale beholdning per SKU
+        // (summert over varianter) er kjent fra product_inventory.
+        // For hver dag T i siste 90 dager: total_T = current − Σ(deltas
+        // med created_at > T_end_of_day). Daglig serie genereres ved
+        // å aggregere deltas per dag og rulle baklengs fra dagens total.
+        try {
+          const currentTotal = variants.reduce((s, v) => s + (v.stockQuantity ?? 0), 0);
+          const since = new Date();
+          since.setDate(since.getDate() - 90);
+          since.setHours(0, 0, 0, 0);
+          const deltaRows = await db.execute<{ day: string; delta: number }>(sql`
+            SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS "day",
+                   COALESCE(SUM(delta), 0)::int AS "delta"
+            FROM stock_adjustments
+            WHERE sku = ANY(${skus}) AND created_at >= ${since}
+            GROUP BY date_trunc('day', created_at)
+            ORDER BY date_trunc('day', created_at)
+          `);
+          const dailyDelta = new Map(
+            (deltaRows.rows as unknown as Array<{ day: string; delta: number }>)
+              .map(r => [r.day, Number(r.delta ?? 0)]),
+          );
+          // Bygg per-dag sluttstand baklengs fra i dag.
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          const days: Array<{ day: string; total: number }> = [];
+          let runningTotal = currentTotal;
+          for (let i = 0; i < 90; i++) {
+            const d = new Date(today);
+            d.setDate(today.getDate() - i);
+            const key = d.toISOString().slice(0, 10);
+            // Sluttstand for dag d = runningTotal etter at vi har trukket
+            // bevegelser som skjedde dagen ETTER (de er allerede subtrahert
+            // når vi flyttet bakover). For dagens dato (i=0) = currentTotal.
+            days.push({ day: key, total: Math.max(0, runningTotal) });
+            // Flytt baklengs: total ved slutten av forrige dag = nåværende
+            // total minus summen av bevegelser registrert i dag.
+            runningTotal -= dailyDelta.get(key) ?? 0;
+          }
+          stockHistory = days.reverse();
+        } catch {
+          stockHistory = [];
+        }
+      }
+
+      // --- Anmeldelser: per produktSlug ---
+      let reviews: Array<{
+        id: string;
+        ts: string;
+        customerName: string;
+        rating: number;
+        title: string;
+        content: string;
+        status: string;
+        verifiedPurchase: boolean;
+      }> = [];
+      try {
+        const rows = await db.select({
+          id: productReviews.id,
+          ts: productReviews.createdAt,
+          customerName: productReviews.customerName,
+          rating: productReviews.rating,
+          title: productReviews.title,
+          content: productReviews.content,
+          status: productReviews.status,
+          verifiedPurchase: productReviews.verifiedPurchase,
+        }).from(productReviews)
+          .where(eq(productReviews.productSlug, product.slug))
+          .orderBy(desc(productReviews.createdAt))
+          .limit(50);
+        reviews = rows.map(r => ({
+          id: r.id,
+          ts: r.ts ? r.ts.toISOString() : new Date(0).toISOString(),
+          customerName: r.customerName,
+          rating: Number(r.rating ?? 0),
+          title: r.title,
+          content: r.content,
+          status: r.status ?? "pending",
+          verifiedPurchase: !!r.verifiedPurchase,
+        }));
+      } catch (e) {
+        reviews = [];
+      }
+
+      // --- Ytelse: salg per dag (30 + 90), kanalsplit per `engine` ---
+      const excluded = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
+      const matchClauses = [eq(orderItems.productId, product.id), eq(orderItems.productSlug, product.slug)];
+      if (skus.length > 0) matchClauses.push(inArray(orderItems.sku, skus));
+      const matchExpr = or(...matchClauses)!;
+      const statusExpr = sql`(${orders.status} IS NULL OR ${orders.status} NOT IN (${sql.join(excluded.map(s => sql`${s}`), sql`, `)}))`;
+
+      async function dailySeries(days: number) {
+        const since = new Date();
+        since.setDate(since.getDate() - days);
+        try {
+          const rows = await db.select({
+            day: sql<string>`to_char(date_trunc('day', ${orders.createdAt}), 'YYYY-MM-DD')`,
+            units: sql<number>`COALESCE(SUM(${orderItems.quantity}), 0)::int`,
+            revenue: sql<number>`COALESCE(SUM(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::int`,
+          })
+            .from(orderItems)
+            .innerJoin(orders, eq(orders.id, orderItems.orderId))
+            .where(and(gte(orders.createdAt, since), statusExpr, matchExpr))
+            .groupBy(sql`date_trunc('day', ${orders.createdAt})`)
+            .orderBy(sql`date_trunc('day', ${orders.createdAt})`);
+          return rows.map(r => ({ day: r.day, units: Number(r.units ?? 0), revenue: Number(r.revenue ?? 0) }));
+        } catch {
+          return [] as Array<{ day: string; units: number; revenue: number }>;
+        }
+      }
+      const [daily30, daily90] = await Promise.all([dailySeries(30), dailySeries(90)]);
+
+      let channels: Array<{ key: string; label: string; units: number; revenue: number; orders: number }> = [];
+      try {
+        const since = new Date();
+        since.setDate(since.getDate() - 90);
+        const rows = await db.select({
+          engine: orders.engine,
+          units: sql<number>`COALESCE(SUM(${orderItems.quantity}), 0)::int`,
+          revenue: sql<number>`COALESCE(SUM(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::int`,
+          orderCount: sql<number>`COUNT(DISTINCT ${orders.id})::int`,
+        })
+          .from(orderItems)
+          .innerJoin(orders, eq(orders.id, orderItems.orderId))
+          .where(and(gte(orders.createdAt, since), statusExpr, matchExpr))
+          .groupBy(orders.engine);
+        const engineLabel: Record<string, string> = {
+          woo: "WooCommerce",
+          internal: "Royal Tan (intern)",
+          manual: "Manuell",
+        };
+        channels = rows.map(r => {
+          const key = (r.engine || "ukjent") as string;
+          return {
+            key,
+            label: engineLabel[key] ?? key,
+            units: Number(r.units ?? 0),
+            revenue: Number(r.revenue ?? 0),
+            orders: Number(r.orderCount ?? 0),
+          };
+        });
+      } catch {
+        channels = [];
+      }
+
+      res.json({
+        productId: product.id,
+        slug: product.slug,
+        variants,
+        inventoryBreakdown,
+        recentMovements,
+        stockHistory,
+        reviews,
+        performance: {
+          daily30,
+          daily90,
+          channels,
+        },
+      });
+    } catch (error) {
+      console.error("Get product extended detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente utvidet produktdata" });
+    }
+  });
+
+  // ------------------------------------------------------------------
   // Task #621 — Admin: produktbilder (CRUD).
   // ------------------------------------------------------------------
   // Disse endepunktene lar admin laste opp/markere/slette produktbilder.
@@ -941,6 +1355,43 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Get product image usage error:", error);
       res.status(500).json({ error: "Kunne ikke hente bruksrapport" });
+    }
+  });
+
+  // GET /api/admin/products/images/all — Task #1589.
+  // Bulk-oversikt over alt-tekster på tvers av hele katalogen. Lar admin
+  // SEO-optimalisere alle produktbilder fra én side i stedet for å åpne
+  // hvert produkt for seg. Filter:
+  // - `missingAlt=1`: kun bilder uten alt-tekst (NULL eller tom).
+  // - `search=...`: ILIKE-match mot produktnavn/slug.
+  // Returnerer også `coverage`-aggregat så UI kan vise "X av Y har alt-tekst".
+  app.get("/api/admin/products/images/all", requireAdmin, async (req, res) => {
+    try {
+      const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const missingAltOnly = req.query.missingAlt === "1" || req.query.missingAlt === "true";
+      // Pagination — UI-en henter pr. side så vi unngår å laste 100k bilder
+      // i én request, men bulk-verktøy (CSV, AI) kan be om større batcher.
+      const limit = clampInt(req.query.limit as string | undefined, 200, 1, 5000);
+      const offset = clampInt(req.query.offset as string | undefined, 0, 0, 1_000_000);
+      const [images, coverage] = await Promise.all([
+        storage.listAllProductImagesWithProduct({
+          missingAltOnly,
+          search: search || undefined,
+          limit,
+          offset,
+        }),
+        // Coverage er sann SQL-aggregat på hele katalogen (ufiltrert),
+        // så "X av Y har alt-tekst" stemmer uansett pagineringsgrense.
+        storage.getProductImageAltCoverage(),
+      ]);
+      res.json({
+        images,
+        coverage: { total: coverage.total, withAlt: coverage.withAlt, missing: coverage.total - coverage.withAlt },
+        page: { limit, offset, returned: images.length },
+      });
+    } catch (error) {
+      console.error("List all product images error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produktbilder" });
     }
   });
 
@@ -2778,31 +3229,46 @@ Siste ordrer: ${JSON.stringify(orderSummary)}`;
       let subject = rawSubject;
       let htmlContent = rawHtml;
 
-      // Optional template-driven email (with token interpolation from customer data)
-      if (templateType && (!subject || !htmlContent)) {
-        const { getDefaultTemplate, interpolateTemplate } = await import("../email-templates-defaults");
+      const { getDefaultTemplate, interpolateTemplate } = await import("../email-templates-defaults");
+
+      // Pull last-order context once so we can interpolate {{firstName}}, {{lastOrderId}},
+      // {{lastOrderValue}} etc. on the server regardless of whether the admin chose
+      // a template or wrote a custom message. Task #11.
+      const lastOrder = (await storage.getOrdersByCustomerId(customer.id))[0];
+      const orderIdValue = lastOrder?.wooOrderId || lastOrder?.id || "";
+      const orderValueRaw = lastOrder?.orderValue ? String(lastOrder.orderValue) : "";
+      const vars: Record<string, string> = {
+        firstName: customer.firstName || "kunde",
+        lastName: customer.lastName || "",
+        email: customer.email || "",
+        phone: customer.phone,
+        orderId: orderIdValue,
+        lastOrderId: orderIdValue,
+        orderValue: orderValueRaw,
+        lastOrderValue: orderValueRaw,
+        orderStatus: lastOrder?.status || "",
+      };
+
+      // Optional template-driven email — fill in subject/html from stored template
+      // when the client did not provide them.
+      if (templateType && templateType !== "__custom__") {
         const def = getDefaultTemplate(templateType);
         if (!def) return res.status(400).json({ error: `Ukjent maltype: ${templateType}` });
-        const dbTemplate = await storage.getEmailTemplateByType(templateType);
-        const tplSubject = dbTemplate?.subject ?? def.subject;
-        const tplHtml = dbTemplate?.htmlContent ?? def.htmlContent;
-        const lastOrder = (await storage.getOrdersByCustomerId(customer.id))[0];
-        const vars: Record<string, string> = {
-          firstName: customer.firstName || "kunde",
-          lastName: customer.lastName || "",
-          email: customer.email || "",
-          phone: customer.phone,
-          orderId: lastOrder?.wooOrderId || lastOrder?.id || "",
-          orderValue: String(lastOrder?.orderValue || ""),
-          orderStatus: lastOrder?.status || "",
-        };
-        subject = subject || interpolateTemplate(tplSubject, vars);
-        htmlContent = htmlContent || interpolateTemplate(tplHtml, vars);
+        if (!subject || !htmlContent) {
+          const dbTemplate = await storage.getEmailTemplateByType(templateType);
+          subject = subject || (dbTemplate?.subject ?? def.subject);
+          htmlContent = htmlContent || (dbTemplate?.htmlContent ?? def.htmlContent);
+        }
       }
 
       if (!subject || !htmlContent) {
         return res.status(400).json({ error: "Emne og innhold er påkrevd" });
       }
+
+      // Always interpolate so tokens left behind by the client (e.g. {{firstName}})
+      // are resolved consistently before the message leaves the server.
+      subject = interpolateTemplate(subject, vars);
+      htmlContent = interpolateTemplate(htmlContent, vars);
 
       const { Resend } = await import("resend");
       const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;

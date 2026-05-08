@@ -104,6 +104,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       backup:              "Backup",
       // Task #1060 — In-memory cache-statistikk (rating-aggregat).
       "cache-stats":       "CacheStatistikk",
+      // Task #590 — Siste skrivefeil fra storefront-v1 (checkout/submit,
+      // consent, reviews) for on-call uten log-aggregator.
+      "storefront-v1-failures": "StorefrontV1Failures",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",
       // Task #449 — GDPR-saker (DSAR) kø
@@ -229,6 +232,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #639 — Aggregert dashboard for novelty- og widget-kvalitet
       kvalitet: "KvalitetsDashboard",
       radar: "SeoRadar",
+      // Task #1589 — bulk-rediger alt-tekster på tvers av hele produkt-
+      // katalogen (egen SEO-verktøyside med inline-lagring).
+      "alt-tekst": "AltTekstKatalog",
       kalender: "Publiseringsplan",
       abtest: "AbTestOppsetter",
       rapport: "RapportBygger",

@@ -20,6 +20,8 @@ import {
   CheckCircle2,
   Eye,
   Gauge,
+  X,
+  Check,
 } from "lucide-react";
 
 export type HubTab =
@@ -81,6 +83,55 @@ interface AuditLog {
   suggestionPreview: string | null;
   wasApplied: boolean;
   createdAt: string;
+  metadata: string | null;
+}
+
+// Task #1849 — fix_outline / regenerate_article logger nå usage + durationMs
+// + costNok inn i `aiAuditLogs.metadata` (JSON-string). Hjelperen pakker
+// trygt ut feltene uten å kaste hvis raden er eldre eller har annet skjema.
+interface AuditCostMeta {
+  costNok: number | null;
+  durationMs: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
+function parseAuditCostMeta(metadata: string | null): AuditCostMeta {
+  const empty: AuditCostMeta = { costNok: null, durationMs: null, inputTokens: null, outputTokens: null };
+  if (!metadata) return empty;
+  try {
+    const parsed = JSON.parse(metadata) as {
+      costNok?: unknown;
+      durationMs?: unknown;
+      usage?: { inputTokens?: unknown; outputTokens?: unknown };
+    };
+    const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return {
+      costNok: num(parsed.costNok),
+      durationMs: num(parsed.durationMs),
+      inputTokens: num(parsed.usage?.inputTokens),
+      outputTokens: num(parsed.usage?.outputTokens),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function formatDurationMs(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)} s`;
+  const min = Math.floor(sec / 60);
+  const restSec = Math.round(sec - min * 60);
+  return `${min}m ${restSec}s`;
+}
+
+function formatCostNok(amountNok: number): string {
+  // `estimateCostNok` returnerer hele NOK (Math.floor av USD×11). For små
+  // beløp (< 10 kr) viser vi to desimaler så redaktørene ikke alltid ser
+  // «0 kr» når en fix faktisk koster ~0,3 kr.
+  if (amountNok >= 10) return `${Math.round(amountNok)} kr`;
+  return `${amountNok.toFixed(2)} kr`;
 }
 
 interface Variant {
@@ -94,19 +145,499 @@ interface Variant {
   angle: string;
 }
 
-export function ContentTab({ article }: { article: ArticleData }) {
-  const html = processWidgets(sanitizeHtml(article.content));
+export interface BlueprintOutlineSection {
+  heading: string;
+  level: "H2" | "H3";
+}
+
+function extractActualHeadings(html: string): BlueprintOutlineSection[] {
+  if (!html) return [];
+  const out: BlueprintOutlineSection[] = [];
+  const re = /<(h2|h3)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const level = m[1].toUpperCase() as "H2" | "H3";
+    const heading = m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    if (heading) out.push({ heading, level });
+  }
+  return out;
+}
+
+function normalizeHeading(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+type DiffStatus = "match" | "missing" | "added" | "reordered";
+
+interface DiffRow {
+  index: number;
+  planned: BlueprintOutlineSection | null;
+  actual: BlueprintOutlineSection | null;
+  status: DiffStatus;
+}
+
+function buildOutlineDiff(
+  planned: BlueprintOutlineSection[],
+  actual: BlueprintOutlineSection[],
+): DiffRow[] {
+  const rows: DiffRow[] = [];
+  const actualNorm = actual.map(a => normalizeHeading(a.heading));
+  const usedActual = new Set<number>();
+
+  planned.forEach((p, pIdx) => {
+    const pNorm = normalizeHeading(p.heading);
+    const matchIdx = actualNorm.findIndex((a, i) => !usedActual.has(i) && a === pNorm);
+    if (matchIdx === -1) {
+      rows.push({ index: pIdx, planned: p, actual: null, status: "missing" });
+    } else {
+      usedActual.add(matchIdx);
+      const reordered = matchIdx !== pIdx || actual[matchIdx].level !== p.level;
+      rows.push({
+        index: pIdx,
+        planned: p,
+        actual: actual[matchIdx],
+        status: reordered ? "reordered" : "match",
+      });
+    }
+  });
+
+  actual.forEach((a, aIdx) => {
+    if (!usedActual.has(aIdx)) {
+      rows.push({ index: planned.length + aIdx, planned: null, actual: a, status: "added" });
+    }
+  });
+
+  return rows;
+}
+
+// Task #1848 — Forhåndsvisning av AI-foreslått disposisjons-fiks. Viser
+// gjeldende vs foreslått tittel, ingress og innhold, med "Bruk endringen"
+// og "Avvis"-knapper. Brukes av `OutlineDiffPanel`.
+function OutlineFixPreviewDialog({
+  preview,
+  onApply,
+  onDiscard,
+  applying,
+  discarding,
+}: {
+  preview: {
+    fixed: { missing: number; added: number; reordered: number };
+    current: { title: string; content: string; excerpt: string; metaTitle: string; metaDescription: string; shortAnswer: string };
+    proposed: { title: string; content: string; excerpt: string; metaTitle: string; metaDescription: string; shortAnswer: string };
+  };
+  onApply: () => void;
+  onDiscard: () => void;
+  applying: boolean;
+  discarding: boolean;
+}) {
+  const { t } = useTranslation();
+  const busy = applying || discarding;
+  const currentHtml = processWidgets(sanitizeHtml(preview.current.content || ""));
+  const proposedHtml = processWidgets(sanitizeHtml(preview.proposed.content || ""));
+  const titleChanged = preview.current.title !== preview.proposed.title;
+  const excerptChanged = (preview.current.excerpt || "") !== (preview.proposed.excerpt || "");
+  const metaTitleChanged = (preview.current.metaTitle || "") !== (preview.proposed.metaTitle || "");
+  const metaDescChanged = (preview.current.metaDescription || "") !== (preview.proposed.metaDescription || "");
+
   return (
-    <div className="bg-white border border-stone-200" data-testid="tab-innhold">
-      <div className="px-6 py-4 border-b border-stone-200">
-        <h2 className="text-2xl font-serif text-stone-900">{article.title}</h2>
-        {article.excerpt && (
-          <p className="text-sm text-stone-600 mt-2 leading-relaxed">{article.excerpt}</p>
-        )}
+    <div
+      className="fixed inset-0 z-50 bg-stone-900/60 flex items-center justify-center p-4"
+      data-testid="dialog-outline-fix-preview"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="bg-white border border-stone-300 shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Eye size={14} className="text-stone-700" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">
+              {t("articleHub.outlineDiff.previewHeading", "Forhåndsvis AI-fiks før den lagres")}
+            </span>
+            <span className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.outlineDiff.previewFixedSummary", "{{missing}} mangler · {{added}} uplanlagte · {{reordered}} rekkefølge", {
+                missing: preview.fixed.missing,
+                added: preview.fixed.added,
+                reordered: preview.fixed.reordered,
+              })}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onDiscard}
+              disabled={busy}
+              className="px-3 py-1.5 border border-stone-300 bg-white hover:bg-stone-50 disabled:opacity-50 inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-stone-700"
+              data-testid="button-discard-outline-fix"
+            >
+              {discarding ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+              {t("articleHub.outlineDiff.discardButton", "Avvis")}
+            </button>
+            <button
+              type="button"
+              onClick={onApply}
+              disabled={busy}
+              className="px-3 py-1.5 bg-[#D4AF37] hover:bg-[#C4A030] disabled:opacity-50 inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-stone-900"
+              data-testid="button-apply-outline-fix"
+            >
+              {applying ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+              {t("articleHub.outlineDiff.applyButton", "Bruk endringen")}
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-0 divide-x divide-stone-200">
+            {[
+              { side: "current" as const, label: t("articleHub.outlineDiff.previewCurrent", "Nåværende artikkel"), data: preview.current, html: currentHtml },
+              { side: "proposed" as const, label: t("articleHub.outlineDiff.previewProposed", "AI-forslag"), data: preview.proposed, html: proposedHtml },
+            ].map(col => (
+              <div key={col.side} className="p-5 space-y-3" data-testid={`preview-side-${col.side}`}>
+                <div className="text-[10px] uppercase tracking-wider text-stone-500">{col.label}</div>
+                <div>
+                  <div className={`text-xs uppercase tracking-wider mb-1 ${titleChanged ? "text-amber-700" : "text-stone-400"}`}>
+                    {t("articleHub.outlineDiff.previewTitle", "Tittel")}
+                  </div>
+                  <h3 className="text-lg font-serif text-stone-900" data-testid={`preview-title-${col.side}`}>{col.data.title}</h3>
+                </div>
+                {col.data.excerpt && (
+                  <div>
+                    <div className={`text-xs uppercase tracking-wider mb-1 ${excerptChanged ? "text-amber-700" : "text-stone-400"}`}>
+                      {t("articleHub.outlineDiff.previewExcerpt", "Ingress")}
+                    </div>
+                    <p className="text-sm text-stone-700 leading-relaxed" data-testid={`preview-excerpt-${col.side}`}>{col.data.excerpt}</p>
+                  </div>
+                )}
+                {(col.data.metaTitle || col.data.metaDescription) && (
+                  <div className="space-y-1">
+                    {col.data.metaTitle && (
+                      <div>
+                        <div className={`text-[10px] uppercase tracking-wider ${metaTitleChanged ? "text-amber-700" : "text-stone-400"}`}>
+                          {t("articleHub.outlineDiff.previewMetaTitle", "Meta-tittel")}
+                        </div>
+                        <div className="text-xs text-stone-600" data-testid={`preview-meta-title-${col.side}`}>{col.data.metaTitle}</div>
+                      </div>
+                    )}
+                    {col.data.metaDescription && (
+                      <div>
+                        <div className={`text-[10px] uppercase tracking-wider ${metaDescChanged ? "text-amber-700" : "text-stone-400"}`}>
+                          {t("articleHub.outlineDiff.previewMetaDescription", "Meta-beskrivelse")}
+                        </div>
+                        <div className="text-xs text-stone-600" data-testid={`preview-meta-desc-${col.side}`}>{col.data.metaDescription}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div>
+                  <div className="text-xs uppercase tracking-wider text-stone-400 mb-1">
+                    {t("articleHub.outlineDiff.previewBody", "Innhold")}
+                  </div>
+                  <article
+                    className={`${ARTICLE_PROSE_CLASSES} max-h-[55vh] overflow-y-auto border border-stone-200 p-4 bg-stone-50/30`}
+                    dangerouslySetInnerHTML={{ __html: col.html }}
+                    data-testid={`preview-body-${col.side}`}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
-      <div className="px-6 py-6 max-h-[calc(100vh-220px)] overflow-y-auto">
-        <article className={ARTICLE_PROSE_CLASSES} dangerouslySetInnerHTML={{ __html: html }} />
+    </div>
+  );
+}
+
+function OutlineDiffPanel({
+  planned,
+  actual,
+  articleId,
+}: {
+  planned: BlueprintOutlineSection[];
+  actual: BlueprintOutlineSection[];
+  articleId: string;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const diff = buildOutlineDiff(planned, actual);
+  const missingCount = diff.filter(r => r.status === "missing").length;
+  const addedCount = diff.filter(r => r.status === "added").length;
+  const reorderedCount = diff.filter(r => r.status === "reordered").length;
+  const matchCount = diff.filter(r => r.status === "match").length;
+  const totalDeviations = missingCount + addedCount + reorderedCount;
+
+  // Task #1848 — forhåndsvisnings-state. Etter `fixOutlineMutation` har
+  // returnert et preview-resultat, lagrer vi forslaget her og viser en
+  // dialog med "Bruk endringen" og "Avvis"-knapper. Først ved godkjenning
+  // skrives det til DB-en.
+  type OutlineProposal = {
+    title: string;
+    content: string;
+    excerpt: string;
+    metaTitle: string;
+    metaDescription: string;
+    shortAnswer: string;
+  };
+  type OutlinePreviewResult = {
+    success: boolean;
+    preview: true;
+    fixed: { missing: number; added: number; reordered: number };
+    current: OutlineProposal;
+    proposed: OutlineProposal;
+  };
+  const [preview, setPreview] = useState<OutlinePreviewResult | null>(null);
+
+  // Task #1783 / #1848 — bygg request-payload med kun avvikende rader, og
+  // ber alltid om preview først slik at redaktøren kan godkjenne/avvise.
+  const fixOutlineMutation = useMutation({
+    mutationFn: async () => {
+      const missing = diff.filter(r => r.status === "missing" && r.planned).map(r => r.planned!);
+      const added = diff.filter(r => r.status === "added" && r.actual).map(r => r.actual!);
+      const reordered = diff.filter(r => r.status === "reordered" && r.planned).map(r => r.planned!);
+      return apiRequest<OutlinePreviewResult>(
+        `/api/admin/article-hub/${articleId}/fix-outline`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plannedOutline: planned, missing, added, reordered, preview: true }),
+        },
+      );
+    },
+    onSuccess: (result) => {
+      setPreview(result);
+    },
+    onError: (err) =>
+      toast({
+        title: t("articleHub.outlineDiff.fixFailedTitle", "Kunne ikke fikse disposisjonen"),
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
+
+  const applyMutation = useMutation({
+    mutationFn: async () => {
+      if (!preview) throw new Error("Ingen forhåndsvisning");
+      return apiRequest<{ success: boolean; title: string }>(
+        `/api/admin/article-hub/${articleId}/fix-outline/apply`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ proposed: preview.proposed, fixed: preview.fixed }),
+        },
+      );
+    },
+    onSuccess: () => {
+      const f = preview?.fixed ?? { missing: 0, added: 0, reordered: 0 };
+      toast({
+        title: t("articleHub.outlineDiff.fixSuccessTitle", "Disposisjon fikset"),
+        description: t(
+          "articleHub.outlineDiff.fixSuccessDesc",
+          "AI rettet {{missing}} manglende, {{added}} uplanlagte og {{reordered}} feilplasserte seksjoner.",
+          { missing: f.missing, added: f.added, reordered: f.reordered },
+        ),
+      });
+      setPreview(null);
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+      queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
+    },
+    onError: (err) =>
+      toast({
+        title: t("articleHub.outlineDiff.applyFailedTitle", "Kunne ikke anvende forslaget"),
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
+
+  const discardMutation = useMutation({
+    mutationFn: async () => {
+      if (!preview) return { success: true };
+      return apiRequest<{ success: boolean }>(
+        `/api/admin/article-hub/${articleId}/fix-outline/discard`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            proposedTitle: preview.proposed.title,
+            proposedExcerpt: preview.proposed.excerpt,
+            fixed: preview.fixed,
+          }),
+        },
+      );
+    },
+    onSuccess: () => {
+      toast({
+        title: t("articleHub.outlineDiff.discardedTitle", "Forslag forkastet"),
+        description: t(
+          "articleHub.outlineDiff.discardedDesc",
+          "AI-forslaget ble ikke skrevet til artikkelen. Avvisningen er logget.",
+        ),
+      });
+      setPreview(null);
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+    },
+    onError: (err) => {
+      toast({
+        title: t("articleHub.outlineDiff.discardFailedTitle", "Kunne ikke logge avvisning"),
+        description: String(err),
+        variant: "destructive",
+      });
+      setPreview(null);
+    },
+  });
+
+  const statusStyles: Record<DiffStatus, { row: string; badge: string; label: string }> = {
+    match: {
+      row: "bg-emerald-50/40",
+      badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      label: t("articleHub.outlineDiff.statusMatch", "Lik"),
+    },
+    missing: {
+      row: "bg-red-50/40",
+      badge: "bg-red-50 text-red-700 border-red-200",
+      label: t("articleHub.outlineDiff.statusMissing", "Mangler"),
+    },
+    added: {
+      row: "bg-amber-50/40",
+      badge: "bg-amber-50 text-amber-700 border-amber-200",
+      label: t("articleHub.outlineDiff.statusAdded", "Lagt til"),
+    },
+    reordered: {
+      row: "bg-blue-50/40",
+      badge: "bg-blue-50 text-blue-700 border-blue-200",
+      label: t("articleHub.outlineDiff.statusReordered", "Endret rekkefølge"),
+    },
+  };
+
+  return (
+    <div className="bg-white border border-stone-200" data-testid="panel-outline-diff">
+      <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <FileText size={14} className="text-stone-700" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">
+            {t("articleHub.outlineDiff.heading", "Disposisjon vs. faktisk struktur")}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider">
+          <span className="px-1.5 py-0.5 border border-emerald-200 bg-emerald-50 text-emerald-700" data-testid="badge-outline-match-count">
+            {t("articleHub.outlineDiff.summaryMatch", "Lik: {{count}}", { count: matchCount })}
+          </span>
+          <span className="px-1.5 py-0.5 border border-red-200 bg-red-50 text-red-700" data-testid="badge-outline-missing-count">
+            {t("articleHub.outlineDiff.summaryMissing", "Mangler: {{count}}", { count: missingCount })}
+          </span>
+          <span className="px-1.5 py-0.5 border border-amber-200 bg-amber-50 text-amber-700" data-testid="badge-outline-added-count">
+            {t("articleHub.outlineDiff.summaryAdded", "Lagt til: {{count}}", { count: addedCount })}
+          </span>
+          <span className="px-1.5 py-0.5 border border-blue-200 bg-blue-50 text-blue-700" data-testid="badge-outline-reordered-count">
+            {t("articleHub.outlineDiff.summaryReordered", "Rekkefølge: {{count}}", { count: reorderedCount })}
+          </span>
+          {totalDeviations > 0 && (
+            <button
+              type="button"
+              onClick={() => fixOutlineMutation.mutate()}
+              disabled={fixOutlineMutation.isPending || !!preview}
+              className="ml-2 px-2 py-1 bg-[#D4AF37] text-stone-900 hover:bg-[#C4A030] disabled:opacity-50 inline-flex items-center gap-1 text-[10px] uppercase tracking-wider"
+              data-testid="button-fix-outline"
+              title={t(
+                "articleHub.outlineDiff.fixTooltip",
+                "Be AI foreslå en disposisjon-fiks. Du får forhåndsvise før det skrives til artikkelen.",
+              )}
+            >
+              {fixOutlineMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Wand2 size={10} />}
+              {t("articleHub.outlineDiff.fixButton", "Fiks avvik ({{count}})", { count: totalDeviations })}
+            </button>
+          )}
+        </div>
       </div>
+      {preview && (
+        <OutlineFixPreviewDialog
+          preview={preview}
+          onApply={() => applyMutation.mutate()}
+          onDiscard={() => discardMutation.mutate()}
+          applying={applyMutation.isPending}
+          discarding={discardMutation.isPending}
+        />
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-[10px] uppercase tracking-wider text-stone-500 border-b border-stone-200">
+              <th className="px-4 py-2 w-10">#</th>
+              <th className="px-4 py-2">{t("articleHub.outlineDiff.colPlanned", "Planlagt (blueprint)")}</th>
+              <th className="px-4 py-2">{t("articleHub.outlineDiff.colActual", "Faktisk (artikkel)")}</th>
+              <th className="px-4 py-2 w-32">{t("articleHub.outlineDiff.colStatus", "Status")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {diff.map((row, i) => {
+              const s = statusStyles[row.status];
+              return (
+                <tr
+                  key={i}
+                  className={`border-b border-stone-100 last:border-b-0 ${s.row}`}
+                  data-testid={`row-outline-diff-${i}`}
+                >
+                  <td className="px-4 py-2 text-stone-400 align-top">{i + 1}</td>
+                  <td className="px-4 py-2 align-top">
+                    {row.planned ? (
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-stone-400 mr-2">{row.planned.level}</span>
+                        <span className="text-stone-800">{row.planned.heading}</span>
+                      </div>
+                    ) : (
+                      <span className="text-stone-300 italic">{t("articleHub.outlineDiff.emptyPlanned", "— ikke planlagt —")}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 align-top">
+                    {row.actual ? (
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-stone-400 mr-2">{row.actual.level}</span>
+                        <span className="text-stone-800">{row.actual.heading}</span>
+                      </div>
+                    ) : (
+                      <span className="text-stone-300 italic">{t("articleHub.outlineDiff.emptyActual", "— ikke skrevet —")}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 align-top">
+                    <span className={`inline-block px-1.5 py-0.5 border text-[10px] uppercase tracking-wider ${s.badge}`} data-testid={`badge-outline-status-${i}`}>
+                      {s.label}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function ContentTab({
+  article,
+  blueprintOutline,
+}: {
+  article: ArticleData;
+  blueprintOutline?: BlueprintOutlineSection[] | null;
+}) {
+  const html = processWidgets(sanitizeHtml(article.content));
+  const actualHeadings = blueprintOutline && blueprintOutline.length > 0
+    ? extractActualHeadings(article.content || "")
+    : [];
+  const showOutlineDiff = !!blueprintOutline && blueprintOutline.length > 0;
+  return (
+    <div className="space-y-4" data-testid="tab-innhold">
+      <div className="bg-white border border-stone-200">
+        <div className="px-6 py-4 border-b border-stone-200">
+          <h2 className="text-2xl font-serif text-stone-900">{article.title}</h2>
+          {article.excerpt && (
+            <p className="text-sm text-stone-600 mt-2 leading-relaxed">{article.excerpt}</p>
+          )}
+        </div>
+        <div className="px-6 py-6 max-h-[calc(100vh-220px)] overflow-y-auto">
+          <article className={ARTICLE_PROSE_CLASSES} dangerouslySetInnerHTML={{ __html: html }} />
+        </div>
+      </div>
+      {showOutlineDiff && (
+        <OutlineDiffPanel planned={blueprintOutline!} actual={actualHeadings} articleId={article.id} />
+      )}
     </div>
   );
 }
@@ -329,30 +860,131 @@ export function PerformanceTab({ article, viewCount }: { article: ArticleData; v
 
 export function AiHistoryTab({ logs }: { logs: AuditLog[] }) {
   const { t } = useTranslation();
+
+  // Task #1849 — aggregert «spart vs full-regen»-indikator. Vi sammenligner
+  // sum av fix_outline-kostnad/varighet med snittet av regenerate_article-
+  // kjøringer på samme artikkel. Hvis det finnes færre enn én regen-kjøring
+  // med usage-data, bruker vi en konservativ baseline (2× snittet av
+  // fix_outline) for å unngå å vise «spart 0 kr» selv før første full regen.
+  const fixMetas = logs
+    .filter(l => l.action === "fix_outline")
+    .map(l => parseAuditCostMeta(l.metadata));
+  const regenMetas = logs
+    .filter(l => l.action === "regenerate_article")
+    .map(l => parseAuditCostMeta(l.metadata));
+
+  const fixCount = fixMetas.length;
+  const fixCostSum = fixMetas.reduce((sum, m) => sum + (m.costNok ?? 0), 0);
+  const fixDurationSum = fixMetas.reduce((sum, m) => sum + (m.durationMs ?? 0), 0);
+
+  const regenCostSamples = regenMetas.map(m => m.costNok).filter((v): v is number => v !== null);
+  const regenDurationSamples = regenMetas.map(m => m.durationMs).filter((v): v is number => v !== null);
+  const fixCostSamples = fixMetas.map(m => m.costNok).filter((v): v is number => v !== null);
+  const fixDurationSamples = fixMetas.map(m => m.durationMs).filter((v): v is number => v !== null);
+
+  const avg = (xs: number[]) => (xs.length === 0 ? 0 : xs.reduce((s, n) => s + n, 0) / xs.length);
+  const avgRegenCost = regenCostSamples.length > 0 ? avg(regenCostSamples) : avg(fixCostSamples) * 2;
+  const avgRegenDuration = regenDurationSamples.length > 0 ? avg(regenDurationSamples) : avg(fixDurationSamples) * 2;
+
+  const baselineCost = avgRegenCost * fixCount;
+  const baselineDuration = avgRegenDuration * fixCount;
+  const savedCost = Math.max(0, baselineCost - fixCostSum);
+  const savedDuration = Math.max(0, baselineDuration - fixDurationSum);
+  const baselineSource = regenCostSamples.length > 0
+    ? t("articleHub.aiHistoryTab.baselineMeasured", "Basert på snittet av {{count}} full regen", { count: regenCostSamples.length })
+    : t("articleHub.aiHistoryTab.baselineEstimated", "Estimert baseline (2× snittfix) — ingen full regen logget enda");
+
+  const showSavingsCard = fixCount > 0;
+
   return (
     <div className="bg-white border border-stone-200" data-testid="tab-ai-historie">
       <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
         <Bot size={14} className="text-stone-700" />
         <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">{t("articleHub.aiHistoryTab.heading", "AI-historikk ({{count}})", { count: logs.length })}</span>
       </div>
+      {showSavingsCard && (
+        <div
+          className="px-4 py-3 border-b border-stone-200 bg-stone-50 grid grid-cols-3 gap-3"
+          data-testid="ai-history-savings-card"
+        >
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.aiHistoryTab.fixCount", "Fix-kjøringer")}
+            </div>
+            <div className="text-sm font-semibold text-stone-900 mt-0.5" data-testid="text-fix-count">
+              {fixCount}
+            </div>
+            <div className="text-[11px] text-stone-600 mt-0.5">
+              {formatCostNok(fixCostSum)} · {formatDurationMs(fixDurationSum)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.aiHistoryTab.fullRegenBaseline", "Full regen ({{count}}×)", { count: fixCount })}
+            </div>
+            <div className="text-sm font-semibold text-stone-900 mt-0.5" data-testid="text-baseline-cost">
+              {formatCostNok(baselineCost)}
+            </div>
+            <div className="text-[11px] text-stone-600 mt-0.5">{formatDurationMs(baselineDuration)}</div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.aiHistoryTab.saved", "Spart")}
+            </div>
+            <div className="text-sm font-semibold text-emerald-700 mt-0.5" data-testid="text-saved-cost">
+              {formatCostNok(savedCost)}
+            </div>
+            <div className="text-[11px] text-emerald-700 mt-0.5" data-testid="text-saved-duration">
+              {formatDurationMs(savedDuration)}
+            </div>
+          </div>
+          <div className="col-span-3 text-[10px] text-stone-400">{baselineSource}</div>
+        </div>
+      )}
       <div className="p-4 max-h-[calc(100vh-220px)] overflow-y-auto">
         {logs.length === 0 ? (
           <p className="text-sm text-stone-400">{t("articleHub.aiHistoryTab.empty", "Ingen AI-historikk")}</p>
         ) : (
           <ul className="space-y-2">
-            {logs.map(l => (
-              <li key={l.id} className="border border-stone-200 px-3 py-2" data-testid={`log-${l.id}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-stone-800">{l.action}</span>
-                  <div className="flex items-center gap-2">
-                    {l.wasApplied && <CheckCircle2 size={11} className="text-emerald-600" />}
-                    <span className="text-[10px] text-stone-400">{new Date(l.createdAt).toLocaleString("nb-NO")}</span>
+            {logs.map(l => {
+              const meta = parseAuditCostMeta(l.metadata);
+              const showCost = meta.costNok !== null || meta.durationMs !== null;
+              return (
+                <li key={l.id} className="border border-stone-200 px-3 py-2" data-testid={`log-${l.id}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-stone-800">{l.action}</span>
+                    <div className="flex items-center gap-2">
+                      {l.wasApplied && <CheckCircle2 size={11} className="text-emerald-600" />}
+                      <span className="text-[10px] text-stone-400">{new Date(l.createdAt).toLocaleString("nb-NO")}</span>
+                    </div>
                   </div>
-                </div>
-                {l.userMessage && <p className="text-[11px] text-stone-600 mt-1 italic">«{l.userMessage}»</p>}
-                {l.suggestionPreview && <p className="text-[11px] text-stone-700 mt-1 leading-snug">{l.suggestionPreview}</p>}
-              </li>
-            ))}
+                  {showCost && (
+                    <div
+                      className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[10px] text-stone-500"
+                      data-testid={`log-cost-${l.id}`}
+                    >
+                      {meta.costNok !== null && (
+                        <span data-testid={`log-cost-nok-${l.id}`}>
+                          {t("articleHub.aiHistoryTab.cost", "Kostnad")}: <span className="font-medium text-stone-700">{formatCostNok(meta.costNok)}</span>
+                        </span>
+                      )}
+                      {meta.durationMs !== null && (
+                        <span data-testid={`log-duration-${l.id}`}>
+                          {t("articleHub.aiHistoryTab.duration", "Varighet")}: <span className="font-medium text-stone-700">{formatDurationMs(meta.durationMs)}</span>
+                        </span>
+                      )}
+                      {(meta.inputTokens !== null || meta.outputTokens !== null) && (
+                        <span>
+                          {meta.inputTokens ?? 0} in / {meta.outputTokens ?? 0} ut tokens
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {l.userMessage && <p className="text-[11px] text-stone-600 mt-1 italic">«{l.userMessage}»</p>}
+                  {l.suggestionPreview && <p className="text-[11px] text-stone-700 mt-1 leading-snug">{l.suggestionPreview}</p>}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

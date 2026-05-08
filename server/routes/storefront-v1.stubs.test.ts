@@ -257,6 +257,50 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     assert.deepEqual(p2.rating, { average: 4.5, count: 12 });
   });
 
+  // Task #1706 — eksplisitt subscription_discount_percent overstyrer
+  // compare-pris-avledningen i `deriveSubscriptionVm`. Listen og
+  // single-product-routen skal bruke samme regel.
+  it("GET /products bruker eksplisitt subscriptionDiscountPercent når satt", async () => {
+    setStorage("getStorefrontProducts", async () => [
+      {
+        id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        slug: "med-eksplisitt",
+        name: "Med eksplisitt",
+        description: null,
+        status: "active",
+        priceMinor: 24900,
+        comparePriceMinor: null, // ingen compare → uten override hadde vi fått null
+        subscriptionDiscountPercent: 25,
+        inStock: true,
+        rating: null,
+      },
+      {
+        id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        slug: "uten-eksplisitt",
+        name: "Uten eksplisitt",
+        description: null,
+        status: "active",
+        priceMinor: 24900,
+        comparePriceMinor: 39900, // ~38%
+        subscriptionDiscountPercent: null,
+        inStock: true,
+        rating: null,
+      },
+    ]);
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/products`);
+    assert.equal(res.status, 200);
+    const parsed = productListResponse.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    const explicit = parsed.data.products.find((p) => p.slug === "med-eksplisitt");
+    const derived = parsed.data.products.find((p) => p.slug === "uten-eksplisitt");
+    assert.ok(explicit && derived);
+    assert.equal(explicit.subscription?.discountPercent, 25);
+    assert.equal(explicit.subscription?.cadenceLabel, "hver måned");
+    // Compare-pris-avledning uberørt for produkt uten eksplisitt verdi.
+    assert.equal(derived.subscription?.discountPercent, 38);
+  });
+
   // ---- /products/:slug --------------------------------------------
 
   it("GET /products/:slug gir 404 når produktet ikke finnes", async () => {

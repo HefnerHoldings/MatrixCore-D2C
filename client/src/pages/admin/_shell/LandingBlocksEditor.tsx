@@ -38,6 +38,11 @@ import type { UppyFile } from "@uppy/core";
 import { ObjectUploader } from "@/components/ObjectUploader";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
+import {
+  parseMarkdown,
+  type MarkdownBlockNode,
+  type MarkdownInlineNode,
+} from "@matrixcore/storefront-sdk";
 
 import { useTranslation } from "react-i18next";
 // ---------------- Types -----------------
@@ -88,6 +93,7 @@ interface DraftBlock extends LandingBlock {
 type FieldKind =
   | "text"
   | "textarea"
+  | "markdown"
   | "url"
   | "image"
   | "items";
@@ -194,10 +200,15 @@ const BLOCK_SPECS: BlockSpec[] = [
   {
     kind: "richtext",
     label: "Tekst",
-    description: "Overskrift + en eller flere paragrafer",
+    description: "Overskrift + Markdown-brødtekst",
     fields: [
       { key: "heading", label: "Overskrift", kind: "text" },
-      { key: "body", label: "Brødtekst", kind: "textarea", hint: "Bruk tomme linjer for å skille paragrafer" },
+      {
+        key: "body",
+        label: "Brødtekst (Markdown)",
+        kind: "markdown",
+        hint: "Markdown: # H2, ## H3, **fet**, *kursiv*, `kode`, [tekst](url), - liste, 1. nummerert. Tom linje = nytt avsnitt.",
+      },
     ],
   },
   {
@@ -360,6 +371,39 @@ export function LandingBlocksEditor({ campaignId, slug }: { campaignId: string; 
     },
   });
 
+  // Task #1251 — Generer en signert utkast-preview-lenke som admin kan
+  // dele med kolleger/kunder før publisering. Tokenet bærer et snapshot
+  // av den ULAGREDE draft-tilstanden, så lenken viser eksakt det admin
+  // ser i editoren — uten å publisere først.
+  const [previewLink, setPreviewLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const previewMutation = useMutation({
+    mutationFn: async () =>
+      apiRequest<{ url: string; path: string; token: string; expiresAt: string; ttlSeconds: number }>(
+        `/api/admin/subscription-campaigns/${campaignId}/preview-token`,
+        { method: "POST", body: JSON.stringify({ blocks: stripDraft(draft) }) },
+      ),
+    onSuccess: async (data) => {
+      setPreviewLink({ url: data.url, expiresAt: data.expiresAt });
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(data.url);
+          toast({ title: "Forhåndsvisnings-lenke kopiert", description: `Utløper ${new Date(data.expiresAt).toLocaleString("nb-NO")}` });
+          return;
+        }
+      } catch {
+        // Ignorer clipboard-feil — vi viser lenken i UI uansett.
+      }
+      toast({ title: "Forhåndsvisnings-lenke generert", description: `Utløper ${new Date(data.expiresAt).toLocaleString("nb-NO")}` });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke generere forhåndsvisning",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
   function update(key: string, mut: (b: DraftBlock) => DraftBlock) {
     setDraft((cur) => cur.map((b) => (b._key === key ? mut(b) : b)));
     setDirty(true);
@@ -420,6 +464,16 @@ export function LandingBlocksEditor({ campaignId, slug }: { campaignId: string; 
           </button>
           <button
             type="button"
+            className="text-xs border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md px-3 py-1 disabled:opacity-50"
+            onClick={() => previewMutation.mutate()}
+            disabled={previewMutation.isPending || blocksQ.isLoading || draft.length === 0}
+            data-testid="button-blocks-share-preview"
+            title="Generer en signert lenke som rendrer ulagrede blokker"
+          >
+            {previewMutation.isPending ? "Genererer…" : "Del forhåndsvisning"}
+          </button>
+          <button
+            type="button"
             className="text-xs bg-slate-800 text-white rounded-md px-3 py-1 disabled:opacity-50"
             onClick={() => save.mutate()}
             disabled={save.isPending || blocksQ.isLoading || !dirty}
@@ -437,6 +491,47 @@ export function LandingBlocksEditor({ campaignId, slug }: { campaignId: string; 
           blocks={stripDraft(draft)}
           onClose={() => setFullPreviewOpen(false)}
         />
+      )}
+
+      {previewLink && (
+        <div
+          className="mb-3 border border-violet-200 bg-violet-50 rounded-md px-3 py-2 flex items-center gap-2"
+          data-testid="banner-preview-link"
+        >
+          <div className="text-[11px] text-violet-900 flex-1 min-w-0">
+            <div className="font-semibold">Forhåndsvisnings-lenke (utløper {new Date(previewLink.expiresAt).toLocaleString("nb-NO")})</div>
+            <a
+              href={previewLink.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block text-violet-700 underline truncate"
+              data-testid="link-preview-url"
+            >
+              {previewLink.url}
+            </a>
+          </div>
+          <button
+            type="button"
+            className="text-[11px] border border-violet-300 text-violet-800 hover:bg-violet-100 rounded px-2 py-0.5"
+            onClick={() => {
+              if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(previewLink.url).then(() => toast({ title: "Lenke kopiert" }));
+              }
+            }}
+            data-testid="button-preview-copy"
+          >
+            Kopier
+          </button>
+          <button
+            type="button"
+            className="text-[11px] text-violet-700 hover:text-violet-900 px-2"
+            onClick={() => setPreviewLink(null)}
+            aria-label="Lukk"
+            data-testid="button-preview-dismiss"
+          >
+            ×
+          </button>
+        </div>
       )}
 
       {blocksQ.isLoading ? (
@@ -736,6 +831,9 @@ function FieldEditor({
   if (field.kind === "image") {
     return <ImageFieldEditor field={field} value={asString(value)} onChange={onChange} />;
   }
+  if (field.kind === "markdown") {
+    return <MarkdownFieldEditor field={field} value={asString(value)} onChange={onChange} />;
+  }
   const common = {
     value: asString(value),
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.target.value),
@@ -834,6 +932,145 @@ function ItemsEditor({
       </button>
     </div>
   );
+}
+
+// Task #1207 — Split-view Markdown-editor for richtext-blokker.
+// Bruker samme parser som storefront-fronten (`parseMarkdown` fra
+// `@matrixcore/storefront-sdk`) slik at admin ser nøyaktig hva som
+// rendres i produksjon. Vi bruker ALDRI `dangerouslySetInnerHTML` —
+// AST-en mappes til JSX, så preview er XSS-sikker by construction.
+function MarkdownFieldEditor({
+  field,
+  value,
+  onChange,
+}: {
+  field: FieldSpec;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div data-testid={`markdown-editor-${field.key}`}>
+      <div className="text-[11px] text-slate-500 mb-1">{field.label}</div>
+      <div className="grid grid-cols-2 gap-2">
+        <textarea
+          rows={8}
+          className="form-input font-mono text-xs"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={field.placeholder ?? "# Overskrift\n\nSkriv **Markdown** her…"}
+          data-testid={`input-block-field-${field.key}`}
+          spellCheck={false}
+        />
+        <div
+          className="border border-slate-200 rounded bg-slate-50/40 px-2 py-1.5 overflow-y-auto max-h-[220px] prose prose-sm max-w-none"
+          data-testid={`preview-markdown-${field.key}`}
+        >
+          {value.trim() ? (
+            <MarkdownPreview source={value} testIdPrefix={`md-${field.key}`} />
+          ) : (
+            <div className="text-[11px] text-slate-400 italic">Forhåndsvisning vises her</div>
+          )}
+        </div>
+      </div>
+      {field.hint && <div className="text-[10px] text-slate-400 mt-1">{field.hint}</div>}
+    </div>
+  );
+}
+
+// Mini-renderer som speiler `RichtextMarkdown.tsx` i storefront-fronten.
+// Samme AST-typer fra SDK-en betyr at hvis fronten kan rendre det, kan
+// preview-en det også. Tailwind `prose`-klassene gir ok typografi uten
+// at vi kopierer storefront-stilene inn i admin.
+function MarkdownPreview({ source, testIdPrefix }: { source: string; testIdPrefix: string }) {
+  const blocks = useMemo(() => parseMarkdown(source), [source]);
+  return (
+    <>
+      {blocks.map((block, i) => (
+        <MarkdownBlockView key={i} block={block} testId={`${testIdPrefix}-${i}`} />
+      ))}
+    </>
+  );
+}
+
+function MarkdownBlockView({ block, testId }: { block: MarkdownBlockNode; testId: string }) {
+  switch (block.type) {
+    case "heading": {
+      const inline = <MarkdownInline nodes={block.children} />;
+      if (block.level === 2) return <h2 data-testid={testId}>{inline}</h2>;
+      if (block.level === 3) return <h3 data-testid={testId}>{inline}</h3>;
+      return <h4 data-testid={testId}>{inline}</h4>;
+    }
+    case "paragraph":
+      return (
+        <p data-testid={testId}>
+          <MarkdownInline nodes={block.children} />
+        </p>
+      );
+    case "ul":
+      return (
+        <ul data-testid={testId}>
+          {block.items.map((item, i) => (
+            <li key={i}>
+              <MarkdownInline nodes={item} />
+            </li>
+          ))}
+        </ul>
+      );
+    case "ol":
+      return (
+        <ol data-testid={testId}>
+          {block.items.map((item, i) => (
+            <li key={i}>
+              <MarkdownInline nodes={item} />
+            </li>
+          ))}
+        </ol>
+      );
+  }
+}
+
+function MarkdownInline({ nodes }: { nodes: MarkdownInlineNode[] }) {
+  return (
+    <>
+      {nodes.map((node, i) => (
+        <MarkdownInlineNodeView key={i} node={node} />
+      ))}
+    </>
+  );
+}
+
+function MarkdownInlineNodeView({ node }: { node: MarkdownInlineNode }) {
+  switch (node.type) {
+    case "text":
+      return <>{node.value}</>;
+    case "bold":
+      return (
+        <strong>
+          <MarkdownInline nodes={node.children} />
+        </strong>
+      );
+    case "italic":
+      return (
+        <em>
+          <MarkdownInline nodes={node.children} />
+        </em>
+      );
+    case "code":
+      return <code>{node.value}</code>;
+    case "link": {
+      const isAbsolute = /^(https?:|mailto:|tel:)/i.test(node.href);
+      const isHttp = /^https?:/i.test(node.href);
+      return (
+        <a
+          href={node.href}
+          {...(isAbsolute && isHttp ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          onClick={(e) => e.preventDefault()}
+        >
+          <MarkdownInline nodes={node.children} />
+        </a>
+      );
+    }
+  }
 }
 
 function ImageFieldEditor({
@@ -1022,13 +1259,14 @@ function PreviewBlock({ block, index, segment }: { block: DraftBlock; index: num
     case "richtext": {
       const heading = asString(p.heading);
       const body = asString(p.body);
-      const paras = body ? body.split(/\n\s*\n/).filter(Boolean) : [];
       return (
         <section className="mb-3 pb-3 border-b border-slate-100" data-testid={`preview-block-richtext-${index}`}>
           {heading && <h2 className="text-sm font-semibold text-slate-800 mb-1">{heading}</h2>}
-          {paras.map((para, i) => (
-            <p key={i} className="text-xs text-slate-600 mt-1 whitespace-pre-line">{para}</p>
-          ))}
+          {body && (
+            <div className="prose prose-sm max-w-none text-xs text-slate-600">
+              <MarkdownPreview source={body} testIdPrefix={`preview-md-${index}`} />
+            </div>
+          )}
         </section>
       );
     }

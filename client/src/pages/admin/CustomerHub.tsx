@@ -1680,14 +1680,24 @@ interface EmailTemplate {
   isActive: boolean;
 }
 
-function htmlToPlainText(html: string): string {
-  const tmp = document.createElement("div");
-  tmp.innerHTML = html;
-  return (tmp.textContent || tmp.innerText || "").trim();
-}
-
 function interpolateVars(template: string, vars: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? `{{${key}}}`);
+}
+
+// Bygg vars-kart for klientforhåndsvisning. Serveren gjør samme interpolering på nytt
+// før utsending, så klienten viser kun en visuell forhåndsvisning.
+function buildPreviewVars(customer: Customer): Record<string, string> {
+  return {
+    firstName: customer.firstName || "kunde",
+    lastName: customer.lastName || "",
+    email: customer.email || "",
+    phone: customer.phone,
+    orderId: "",
+    lastOrderId: "",
+    orderValue: "",
+    lastOrderValue: "",
+    orderStatus: "",
+  };
 }
 
 function SendEmailDialog({
@@ -1702,7 +1712,9 @@ function SendEmailDialog({
   const { t } = useTranslation();
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [bodyIsHtml, setBodyIsHtml] = useState(false);
   const [templateType, setTemplateType] = useState<string>("__custom__");
+  const [view, setView] = useState<"editor" | "preview">("editor");
   const [error, setError] = useState<string | null>(null);
 
   const { data: templates } = useQuery<EmailTemplate[]>({
@@ -1715,34 +1727,53 @@ function SendEmailDialog({
   useEffect(() => {
     if (open && prefill) {
       if (prefill.subject) setSubject(prefill.subject);
-      if (prefill.body) setBody(prefill.body);
+      if (prefill.body) { setBody(prefill.body); setBodyIsHtml(false); }
     }
   }, [open, prefill]);
 
   const applyTemplate = (type: string) => {
     setTemplateType(type);
-    if (type === "__custom__") return;
+    setView("editor");
+    if (type === "__custom__") {
+      setBodyIsHtml(false);
+      return;
+    }
     const tpl = templates?.find(tp => tp.type === type);
     if (!tpl) return;
-    const vars: Record<string, string> = {
-      firstName: customer.firstName || "kunde",
-      lastName: customer.lastName || "",
-      email: customer.email || "",
-      phone: customer.phone,
-    };
-    setSubject(interpolateVars(tpl.subject, vars));
-    setBody(htmlToPlainText(interpolateVars(tpl.htmlContent, vars)));
+    // Behold rå HTML — token-erstatning skjer på server. Vi viser malen
+    // som-er i editor, og den interpolerte varianten i forhåndsvisningen.
+    setSubject(tpl.subject);
+    setBody(tpl.htmlContent);
+    setBodyIsHtml(true);
   };
 
   const handleClose = (o: boolean) => {
-    if (!o) { setSubject(""); setBody(""); setTemplateType("__custom__"); setError(null); }
+    if (!o) {
+      setSubject("");
+      setBody("");
+      setBodyIsHtml(false);
+      setTemplateType("__custom__");
+      setView("editor");
+      setError(null);
+    }
     onOpenChange(o);
   };
+
+  const previewVars = useMemo(() => buildPreviewVars(customer), [customer]);
+  const previewSubject = useMemo(() => interpolateVars(subject, previewVars), [subject, previewVars]);
+  const previewHtml = useMemo(() => {
+    const interpolated = interpolateVars(body, previewVars);
+    return bodyIsHtml ? interpolated : interpolated.replace(/\n/g, "<br/>");
+  }, [body, bodyIsHtml, previewVars]);
 
   const send = useMutation({
     mutationFn: () => apiRequest(`/api/admin/customers/${customer.id}/send-email`, {
       method: "POST",
-      body: JSON.stringify({ subject, htmlContent: body.replace(/\n/g, "<br/>") }),
+      body: JSON.stringify({
+        subject,
+        htmlContent: bodyIsHtml ? body : body.replace(/\n/g, "<br/>"),
+        templateType: templateType !== "__custom__" ? templateType : undefined,
+      }),
     }),
     onSuccess: () => {
       handleClose(false);
@@ -1777,27 +1808,72 @@ function SendEmailDialog({
             </Select>
             <p className="text-[11px] text-stone-500 mt-1">{t("customers.hub.email.templateHelp", { token: "{{firstName}}" })}</p>
           </div>
-          <div>
-            <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.subject")}</label>
-            <Input
-              value={subject}
-              onChange={e => setSubject(e.target.value)}
-              className="rounded-none"
-              placeholder={t("customers.hub.email.subjectPlaceholder")}
-              data-testid="input-email-subject"
-            />
+          <div className="flex items-center gap-2 border-b border-stone-200">
+            <button
+              type="button"
+              onClick={() => setView("editor")}
+              className={`text-xs px-3 py-1.5 -mb-px border-b-2 ${view === "editor" ? "border-stone-900 text-stone-900 font-medium" : "border-transparent text-stone-500 hover:text-stone-700"}`}
+              data-testid="tab-email-editor"
+            >
+              {t("customers.hub.email.editorTab")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("preview")}
+              className={`text-xs px-3 py-1.5 -mb-px border-b-2 ${view === "preview" ? "border-stone-900 text-stone-900 font-medium" : "border-transparent text-stone-500 hover:text-stone-700"}`}
+              data-testid="tab-email-preview"
+            >
+              {t("customers.hub.email.previewTab")}
+            </button>
           </div>
-          <div>
-            <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.content")}</label>
-            <Textarea
-              value={body}
-              onChange={e => setBody(e.target.value)}
-              rows={10}
-              className="rounded-none"
-              placeholder={t("customers.hub.email.contentPlaceholder")}
-              data-testid="input-email-body"
-            />
-          </div>
+          {view === "editor" ? (
+            <>
+              <div>
+                <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.subject")}</label>
+                <Input
+                  value={subject}
+                  onChange={e => setSubject(e.target.value)}
+                  className="rounded-none"
+                  placeholder={t("customers.hub.email.subjectPlaceholder")}
+                  data-testid="input-email-subject"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.content")}</label>
+                <Textarea
+                  value={body}
+                  onChange={e => setBody(e.target.value)}
+                  rows={10}
+                  className="rounded-none font-mono text-xs"
+                  placeholder={t("customers.hub.email.contentPlaceholder")}
+                  data-testid="input-email-body"
+                />
+                {bodyIsHtml && (
+                  <p className="text-[11px] text-stone-500 mt-1">{t("customers.hub.email.htmlSourceHint")}</p>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2">
+              <div>
+                <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.previewSubject")}</label>
+                <div className="border border-stone-200 bg-stone-50 px-3 py-2 text-sm" data-testid="text-email-preview-subject">
+                  {previewSubject || <span className="text-stone-400">—</span>}
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-stone-600 mb-1 block">{t("customers.hub.email.previewBody")}</label>
+                <iframe
+                  title="email-preview"
+                  sandbox=""
+                  srcDoc={`<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:system-ui,-apple-system,sans-serif;font-size:14px;color:#1c1917;margin:12px;}a{color:#0f172a;}</style></head><body>${previewHtml}</body></html>`}
+                  className="w-full h-[320px] border border-stone-200 bg-white"
+                  data-testid="iframe-email-preview"
+                />
+                <p className="text-[11px] text-stone-500 mt-1">{t("customers.hub.email.previewHint")}</p>
+              </div>
+            </div>
+          )}
           {error && <p className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-2" data-testid="text-email-error">{error}</p>}
         </div>
         <DialogFooter>

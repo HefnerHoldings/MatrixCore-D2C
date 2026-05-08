@@ -62,6 +62,10 @@ export interface StorefrontProduct {
   status: string;
   priceMinor: number;
   comparePriceMinor: number | null;
+  // Task #1706 — Eksplisitt abonnement-rabatt satt av butikkeier per
+  // produkt (i prosent). NULL = ikke satt; storefront-laget faller
+  // tilbake på compare-pris-avledningen i `deriveSubscriptionVm`.
+  subscriptionDiscountPercent: number | null;
   inStock: boolean;
   imageUrl: string | null;
   imageAlt: string | null;
@@ -91,6 +95,8 @@ interface RawJoinRow {
   manageStock: boolean | null;
   introPrice: number | null;
   monthlyPrice: number | null;
+  // Task #1706 — eksplisitt abonnement-rabatt fra `product_economics`.
+  subscriptionDiscountPercent: number | null;
 }
 
 // Task #930 — galleriet eksponerer media-typen og en valgfri poster-URL
@@ -372,6 +378,13 @@ export function _resetStorefrontProductsCacheForTests(): void {
   storefrontListCache._resetForTests();
 }
 
+function normalizeSubscriptionDiscount(raw: number | null | undefined): number | null {
+  if (raw == null) return null;
+  if (!Number.isFinite(raw)) return null;
+  if (raw <= 0 || raw > 100) return null;
+  return Math.round(raw);
+}
+
 function mapRow(
   row: RawJoinRow,
   gallery: ProductImageMeta[] = [],
@@ -419,6 +432,9 @@ function mapRow(
     status: row.status,
     priceMinor,
     comparePriceMinor,
+    // Task #1706 — eksplisitt abonnement-rabatt (overstyrer compare-pris-
+    // avledningen i `deriveSubscriptionVm` når satt).
+    subscriptionDiscountPercent: normalizeSubscriptionDiscount(row.subscriptionDiscountPercent),
     inStock,
     imageUrl: primaryImageUrl,
     imageAlt: primary?.alt ?? null,
@@ -439,6 +455,10 @@ const productSelectFields = {
   manageStock: productInventory.manageStock,
   introPrice: productEconomics.introPrice,
   monthlyPrice: productEconomics.monthlyPrice,
+  // Task #1706 — eksplisitt abonnement-rabatt fra `product_economics`.
+  // Kolonnen er nullable; mapRow normaliserer ut-av-rekkevidde-verdier
+  // til null så fronten faller tilbake på compare-pris-avledningen.
+  subscriptionDiscountPercent: productEconomics.subscriptionDiscountPercent,
 };
 
 export async function getStorefrontProducts(opts?: { limit?: number }): Promise<StorefrontProduct[]> {
@@ -577,6 +597,123 @@ export async function listProductImagesBySlug(slug: string): Promise<ProductImag
   const [product] = await db.select({ id: products.id }).from(products).where(eq(products.slug, slug)).limit(1);
   if (!product) return [];
   return listProductImages(product.id);
+}
+
+// Task #1589 — admin kan bulk-redigere alt-tekster for hele katalogen.
+// Returnerer alle produktbilder på tvers av produkter med produkt-navn/slug
+// pakket inn i samme rad, slik at oversiktssiden slipper N+1-kall. Filter:
+// - `missingAltOnly`: kun rader hvor `alt` er NULL eller tom streng.
+// - `search`: ILIKE-match mot produktnavn eller slug.
+// Sortering: produktnavn, deretter primær først og sortOrder, så admin kan
+// jobbe seg gjennom katalogen produkt-for-produkt.
+export interface ProductImageWithProduct extends ProductImageRecord {
+  productName: string;
+  productSlug: string;
+}
+export async function listAllProductImagesWithProduct(opts?: {
+  missingAltOnly?: boolean;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<ProductImageWithProduct[]> {
+  // Page-størrelse bestemmes av kalleren; ingen øvre grense her — bulk-
+  // verktøy (CSV-eksport, AI-bulk-foreslag) må kunne hente alt. UI-siden
+  // bruker pagination via `offset` for ikke å rendre 100k DOM-noder.
+  const limit = Math.max(opts?.limit ?? 1000, 1);
+  const offset = Math.max(opts?.offset ?? 0, 0);
+  const conds = [] as ReturnType<typeof eq>[];
+  if (opts?.missingAltOnly) {
+    conds.push(or(isNull(productImages.alt), eq(productImages.alt, "")) as ReturnType<typeof eq>);
+  }
+  const search = opts?.search?.trim();
+  if (search) {
+    const pat = `%${search}%`;
+    conds.push(or(
+      sql`${products.name} ILIKE ${pat}`,
+      sql`${products.slug} ILIKE ${pat}`,
+    ) as ReturnType<typeof eq>);
+  }
+  const baseQuery = db.select({
+    id: productImages.id,
+    productId: productImages.productId,
+    url: productImages.url,
+    alt: productImages.alt,
+    isPrimary: productImages.isPrimary,
+    sortOrder: productImages.sortOrder,
+    mediaKind: productImages.mediaKind,
+    posterUrl: productImages.posterUrl,
+    mediaFrameCount: productImages.mediaFrameCount,
+    createdAt: productImages.createdAt,
+    productName: products.name,
+    productSlug: products.slug,
+  })
+    .from(productImages)
+    .innerJoin(products, eq(products.id, productImages.productId));
+
+  const rows = conds.length > 0
+    ? await baseQuery
+        .where(and(...conds))
+        .orderBy(asc(products.name), desc(productImages.isPrimary), asc(productImages.sortOrder), asc(productImages.createdAt))
+        .limit(limit)
+        .offset(offset)
+    : await baseQuery
+        .orderBy(asc(products.name), desc(productImages.isPrimary), asc(productImages.sortOrder), asc(productImages.createdAt))
+        .limit(limit)
+        .offset(offset);
+
+  return rows.map((r) => {
+    const kind: ProductMediaKind =
+      r.mediaKind === "video" || r.mediaKind === "spin360" ? r.mediaKind : "image";
+    const frameCount =
+      kind === "spin360" && typeof r.mediaFrameCount === "number" && r.mediaFrameCount > 0
+        ? r.mediaFrameCount
+        : null;
+    return {
+      id: r.id,
+      productId: r.productId,
+      url: r.url,
+      alt: r.alt,
+      isPrimary: r.isPrimary,
+      sortOrder: r.sortOrder,
+      kind,
+      posterUrl: r.posterUrl ?? null,
+      frameCount,
+      createdAt: r.createdAt.toISOString(),
+      productName: r.productName,
+      productSlug: r.productSlug,
+    };
+  });
+}
+
+// Task #1589 (review-fix) — true SQL-aggregat for SEO-dekning. Brukes i
+// stedet for å telle rader i listResultatet, slik at coverage-tallene er
+// korrekte uavhengig av paginerings-grense og filter på listen.
+// Returnerer (filtrert) total + antall med ikke-tom alt + total-rader
+// matchende søk (for "X av Y bilder" når et søk er aktivt).
+export async function getProductImageAltCoverage(opts?: { search?: string }): Promise<{
+  total: number;
+  withAlt: number;
+  matching: number;
+}> {
+  const search = opts?.search?.trim();
+  const where = search
+    ? sql`WHERE ${products.name} ILIKE ${`%${search}%`} OR ${products.slug} ILIKE ${`%${search}%`}`
+    : sql``;
+  const result = await db.execute(sql`
+    SELECT
+      (SELECT COUNT(*)::int FROM ${productImages}) AS total_all,
+      (SELECT COUNT(*)::int FROM ${productImages}
+        WHERE ${productImages.alt} IS NOT NULL AND ${productImages.alt} <> '') AS with_alt_all,
+      (SELECT COUNT(*)::int FROM ${productImages}
+       INNER JOIN ${products} ON ${products.id} = ${productImages.productId}
+       ${where}) AS matching
+  `);
+  const row = (result as any).rows?.[0] ?? {};
+  return {
+    total: Number(row.total_all ?? 0),
+    withAlt: Number(row.with_alt_all ?? 0),
+    matching: Number(row.matching ?? 0),
+  };
 }
 
 export async function addProductImage(input: {

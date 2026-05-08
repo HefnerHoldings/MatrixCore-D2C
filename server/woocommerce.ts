@@ -126,11 +126,150 @@ export async function fetchWooOrderLineItems(wooOrderId: string): Promise<WooLin
   }
 }
 
+// Lag en URL-vennlig slug fra et navn. Brukes når vi auto-oppretter en
+// `products`-rad for en ukjent SKU (Task #184). Inline duplikat av
+// `slugify` i `services/store-import` for å unngå sirkulær import.
+function slugifyForAutoProduct(name: string, fallback: string): string {
+  const base = (name || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "")
+    .slice(0, 80);
+  return base || fallback;
+}
+
+// Task #184 — Auto-opprett `products`-rad og `product_inventory`-rad for en
+// SKU vi ser i en Woo-line-item men som ikke finnes lokalt. Returnerer
+// snapshot-felter for order_items (productId, slug, name) eller null hvis
+// opprettelsen feiler. Idempotent: håndterer race ved at to webhooks ser
+// samme nye SKU samtidig (slug-unique og sku-unique konflikter går tilbake
+// til SELECT).
+async function ensureLocalProductForWooSku(
+  sku: string,
+  li: WooLineItem,
+): Promise<{ productId: string; slug: string; name: string } | null> {
+  const { db } = await import("./db");
+  const { products: productsTable, productInventory } = await import("@shared/schema");
+  const { eq, sql } = await import("drizzle-orm");
+
+  const fallbackName = (li.name || "").trim() || sku;
+  const baseSlug = slugifyForAutoProduct(fallbackName, `woo-sku-${slugifyForAutoProduct(sku, "ukjent")}`);
+  const wooProductId = li.product_id ? String(li.product_id) : null;
+
+  try {
+    // Serialiser per-SKU med en advisory lock i transaksjonen, slik at to
+    // samtidige webhooks som ser samme nye SKU ikke kan opprette to
+    // products-rader. Etter inventory-upsert leser vi den AUTORITATIVE
+    // (canonical) inventory-raden og returnerer dens product — aldri en
+    // lokal kandidat — slik at parallelle kall returnerer samme productId.
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`woo-sku:${sku}`}))`);
+
+      // 1) Finnes inventory-rad allerede med productId? Returner den.
+      const [existingInv] = await tx
+        .select({ productId: productInventory.productId })
+        .from(productInventory)
+        .where(eq(productInventory.sku, sku))
+        .limit(1);
+      if (existingInv?.productId) {
+        const [prod] = await tx
+          .select({ id: productsTable.id, slug: productsTable.slug, name: productsTable.name })
+          .from(productsTable)
+          .where(eq(productsTable.id, existingInv.productId))
+          .limit(1);
+        if (prod) return { productId: prod.id, slug: prod.slug, name: prod.name, created: false };
+      }
+
+      // 2) Opprett ny products-rad. Slug er unique → prøv kandidater.
+      let createdProductId: string | null = null;
+      let createdSlug = baseSlug;
+      let createdName = fallbackName;
+      const candidateSlugs = [
+        baseSlug,
+        `woo-sku-${slugifyForAutoProduct(sku, "ukjent")}`,
+        `woo-sku-${slugifyForAutoProduct(sku, "ukjent")}-${Date.now().toString(36)}`,
+      ];
+      for (const slug of candidateSlugs) {
+        const inserted = await tx
+          .insert(productsTable)
+          .values({ name: fallbackName, slug, status: "active" })
+          .onConflictDoNothing({ target: productsTable.slug })
+          .returning({ id: productsTable.id, slug: productsTable.slug, name: productsTable.name });
+        if (inserted[0]) {
+          createdProductId = inserted[0].id;
+          createdSlug = inserted[0].slug;
+          createdName = inserted[0].name;
+          break;
+        }
+      }
+      if (!createdProductId) return null;
+
+      // 3) Upsert inventory-rad og les ut canonical productId (om en annen
+      //    prosess vant racet før advisory-lock var tilgjengelig — bør ikke
+      //    skje innenfor samme lock-domene, men vi er defensive).
+      await tx
+        .insert(productInventory)
+        .values({
+          sku,
+          productId: createdProductId,
+          wooProductId,
+          productName: createdName,
+          stockQuantity: 0,
+          stockStatus: "instock",
+          manageStock: false,
+        })
+        .onConflictDoUpdate({
+          target: productInventory.sku,
+          set: {
+            productId: sql`COALESCE(${productInventory.productId}, EXCLUDED.product_id)`,
+            updatedAt: new Date(),
+          },
+        });
+
+      const [canonicalInv] = await tx
+        .select({ productId: productInventory.productId })
+        .from(productInventory)
+        .where(eq(productInventory.sku, sku))
+        .limit(1);
+      const canonicalProductId = canonicalInv?.productId ?? createdProductId;
+
+      // Hvis en annen rad vant inventory-linkingen, slett vår orphan-rad
+      // og returner den autoritative.
+      if (canonicalProductId !== createdProductId) {
+        await tx.delete(productsTable).where(eq(productsTable.id, createdProductId));
+        const [prod] = await tx
+          .select({ id: productsTable.id, slug: productsTable.slug, name: productsTable.name })
+          .from(productsTable)
+          .where(eq(productsTable.id, canonicalProductId))
+          .limit(1);
+        if (prod) return { productId: prod.id, slug: prod.slug, name: prod.name, created: false };
+        return null;
+      }
+
+      return { productId: createdProductId, slug: createdSlug, name: createdName, created: true };
+    });
+
+    if (!result) return null;
+    if (result.created) {
+      console.log(`[WooCommerce] Auto-opprettet lokal produkt-rad for ny SKU "${sku}" (productId=${result.productId}, slug=${result.slug})`);
+    }
+    return { productId: result.productId, slug: result.slug, name: result.name };
+  } catch (err: any) {
+    console.error(`[WooCommerce] Auto-opprettelse av produkt for SKU "${sku}" feilet:`, err?.message || err);
+    return null;
+  }
+}
+
 // Translate Woo line items into InsertOrderItem rows for our snapshot.
 // We try to link to a local product via SKU → product_inventory → products,
 // but always snapshot name/sku/quantity/unit_price so analytics work even when
 // the catalog isn't fully mapped. unitPrice is whole NOK kr (subtotal/qty,
 // pre-discount, falling back to `price`).
+// Task #184 — Når en SKU ikke finnes lokalt, auto-oppretter vi en minimal
+// `products`+`product_inventory`-rad slik at order_items får productId fra
+// dag én og topp-produkter-rapporten ikke grupperer dem som "ukjent".
 export async function mapWooLineItemsToOrderItems(
   orderId: string,
   lineItems: WooLineItem[],
@@ -178,6 +317,16 @@ export async function mapWooLineItemsToOrderItems(
           if (prod) {
             localProductSlug = prod.slug;
             localProductName = prod.name;
+          }
+        } else {
+          // Task #184 — Ukjent SKU (eller inventory uten productId).
+          // Auto-opprett en lokal produkt-rad slik at snapshot-en har
+          // productId/slug fra første ordre.
+          const created = await ensureLocalProductForWooSku(sku, li);
+          if (created) {
+            localProductId = created.productId;
+            localProductSlug = created.slug;
+            localProductName = created.name;
           }
         }
       } catch {
@@ -765,6 +914,11 @@ export async function syncInventory(): Promise<{ synced: number; updated: number
           .limit(1);
 
         if (existing.length > 0) {
+          // Task #167 — VIKTIG: ikke overskriv `lowStockThreshold` her.
+          // Per-SKU-terskelen kan endres manuelt fra admin Lager-siden via
+          // PATCH /api/admin/inventory/:sku, og må overleve neste Woo-synk.
+          // Derfor oppdaterer vi kun stock/status/manageStock/expiresAt og
+          // metadata — terskelen forblir slik admin satte den.
           await db.update(productInventory).set({
             productId,
             wooProductId: String(item.id),

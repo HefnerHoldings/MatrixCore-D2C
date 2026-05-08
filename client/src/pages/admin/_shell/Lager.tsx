@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
+import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
@@ -200,6 +201,27 @@ export default function Lager() {
   const matrix = matrixQ.data;
   const warehousesForOverlay = matrix?.warehouses ?? [];
 
+  // Task #167 — Inline-redigering av per-SKU `low_stock_threshold`. Bruker
+  // PATCH /api/admin/inventory/:sku som kun oppdaterer terskel (og evt.
+  // expiresAt). Endringen overlever neste Woo-synk fordi `syncInventory()`
+  // ikke skriver lowStockThreshold på UPDATE.
+  const updateThresholdMut = useMutation({
+    mutationFn: async ({ sku, lowStockThreshold }: { sku: string; lowStockThreshold: number }) => {
+      const r = await fetch(`/api/admin/inventory/${encodeURIComponent(sku)}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lowStockThreshold }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/inventory/by-warehouse"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/inventory/alerts"] });
+    },
+  });
+
   // Task #979 — Filter/sort på front i Lokasjoner-tabellen, slik at
   // super-admin raskt kan revidere hvilken partner-front et lager hører til.
   const [frontFilter, setFrontFilter] = useState<string>("");
@@ -258,6 +280,18 @@ export default function Lager() {
     return { sku: p.slug, produkt: p.name, beholdning: 0, maks: 0, lager: "Oslo" as const, hastighet: "—", eta: "—", kritisk: p.status === "archived" };
   }, [all]);
   const [valgtLager, setValgtLager] = useOverlayParam<LagerRecord>("lager", resolveLager);
+  // Task #1600 — Produkt-drawer åpnes når brukeren klikker thumbnailen i
+  // katalog-tabellen eller matrise-tabellen. Resolve søker først i katalog
+  // (slug), så i matrise (sku) slik at deep-linking fra begge tabellene
+  // fungerer ved sideoppfrisking.
+  const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
+    const p = all.find((x) => x.slug === id);
+    if (p) return buildProduktRecord({ id: p.slug, navn: p.name, sku: p.slug });
+    const m = matrix?.rows.find((r) => r.sku === id);
+    if (m) return buildProduktRecord({ id: m.sku, navn: m.productName, sku: m.sku });
+    return null;
+  }, [all, matrix]);
+  const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
@@ -335,7 +369,14 @@ export default function Lager() {
                   >
                     <td className="py-2.5 font-medium text-slate-800">
                       <div className="flex items-center gap-2">
-                        <ProductThumb url={r.primaryImageUrl} name={r.name} fallbackKey={r.slug} testIdPrefix="lager" testIdSuffix={r.slug} />
+                        <ProductThumb
+                          url={r.primaryImageUrl}
+                          name={r.name}
+                          fallbackKey={r.slug}
+                          testIdPrefix="lager"
+                          testIdSuffix={r.slug}
+                          onActivate={() => setValgtProdukt(buildProduktRecord({ id: r.slug, navn: r.name, sku: r.slug }), r.slug)}
+                        />
                         <span>{r.name}</span>
                       </div>
                     </td>
@@ -566,15 +607,25 @@ export default function Lager() {
                   <th className="text-left">Produkt</th>
                   {matrix.warehouses.map((w) => <th key={w.id} className="text-right">{w.code}</th>)}
                   <th className="text-right">Sum</th>
+                  <th className="text-right" title="Lagerterskel — varslingsgrense per SKU">Terskel</th>
                 </tr>
               </thead>
               <tbody>
-                {matrix.rows.slice(0, 50).map((r) => (
+                {matrix.rows.slice(0, 50).map((r) => {
+                  const isBelow = (r.totalStock ?? 0) <= (r.threshold ?? 0);
+                  return (
                   <tr key={r.sku} className="border-b border-slate-50" data-testid={`row-matrix-${r.sku}`}>
                     <td className="py-2 font-mono text-xs">{r.sku}</td>
                     <td className="font-medium text-slate-800">
                       <div className="flex items-center gap-2">
-                        <ProductThumb url={r.primaryImageUrl} name={r.productName} fallbackKey={r.sku} testIdPrefix="matrix" testIdSuffix={r.sku} />
+                        <ProductThumb
+                          url={r.primaryImageUrl}
+                          name={r.productName}
+                          fallbackKey={r.sku}
+                          testIdPrefix="matrix"
+                          testIdSuffix={r.sku}
+                          onActivate={() => setValgtProdukt(buildProduktRecord({ id: r.sku, navn: r.productName, sku: r.sku }), r.sku)}
+                        />
                         <span>{r.productName}</span>
                       </div>
                     </td>
@@ -582,9 +633,17 @@ export default function Lager() {
                       const cell = r.perWarehouse.find((c) => c.warehouseId === w.id);
                       return <td key={w.id} className="text-right tabular-nums" data-testid={`cell-${r.sku}-${w.code}`}>{cell?.quantity ?? 0}</td>;
                     })}
-                    <td className="text-right tabular-nums font-medium">{r.totalStock}</td>
+                    <td className={`text-right tabular-nums font-medium ${isBelow ? "text-rose-700" : ""}`}>{r.totalStock}</td>
+                    <td className="text-right">
+                      <ThresholdEditor
+                        sku={r.sku}
+                        value={r.threshold ?? 0}
+                        onSave={(next) => updateThresholdMut.mutateAsync({ sku: r.sku, lowStockThreshold: next })}
+                      />
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -634,6 +693,7 @@ export default function Lager() {
       </Card>
     </NerveShell>
     {valgtLager && <LagerDetaljDrawerOverlay record={valgtLager} onClose={() => setValgtLager(null)} />}
+    {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
     {showTransfer && (
       <NyTransferOverlay
         warehouses={warehousesForOverlay}
@@ -986,6 +1046,74 @@ function ExcludedSkusPicker({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// Task #167 — Inline-editor for `low_stock_threshold` per SKU. Holder lokal
+// `draft`-state slik at admin kan justere uten å trigge PATCH per tastetrykk;
+// lagring skjer på blur eller Enter. Escape avbryter og tilbakestiller. Input-
+// feltet er deaktivert mens lagring pågår.
+function ThresholdEditor({ sku, value, onSave }: { sku: string; value: number; onSave: (next: number) => Promise<unknown> }) {
+  const [draft, setDraft] = useState<string>(String(value));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+
+  // Sync ekstern verdi (etter refetch eller successfull PATCH) til draft når
+  // brukeren ikke er midt i en redigering. Uten denne ville draft beholde
+  // den gamle verdien hvis terskelen endres et annet sted (f.eks. en annen
+  // admin) mens raden allerede er montert.
+  useEffect(() => {
+    if (!focused && !saving) {
+      setDraft(String(value));
+    }
+  }, [value, focused, saving]);
+
+  const dirty = draft !== String(value);
+
+  const commit = async () => {
+    setError(null);
+    const n = Number(draft);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+      setError("Må være et heltall ≥ 0");
+      setDraft(String(value));
+      return;
+    }
+    if (n === value) return;
+    setSaving(true);
+    try {
+      await onSave(n);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setDraft(String(value));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="inline-flex items-center gap-1 justify-end">
+      <input
+        type="number"
+        min={0}
+        step={1}
+        className="w-16 border border-slate-200 px-1.5 py-0.5 text-right text-xs tabular-nums disabled:opacity-50"
+        value={draft}
+        disabled={saving}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => { setFocused(false); void commit(); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
+          if (e.key === "Escape") { e.preventDefault(); setDraft(String(value)); (e.target as HTMLInputElement).blur(); }
+        }}
+        aria-label={`Lagerterskel for ${sku}`}
+        title={error ?? (dirty ? "Trykk Enter eller klikk utenfor for å lagre" : "Lagerterskel — varslingsgrense")}
+        data-testid={`input-threshold-${sku}`}
+      />
+      {saving && <span className="text-[10px] text-slate-400" data-testid={`state-threshold-saving-${sku}`}>…</span>}
+      {error && !saving && <span className="text-[10px] text-rose-600" title={error} data-testid={`error-threshold-${sku}`}>!</span>}
     </div>
   );
 }

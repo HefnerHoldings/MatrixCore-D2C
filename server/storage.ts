@@ -411,6 +411,11 @@ export class DatabaseStorage implements IStorage {
   removeSmsSuppression = system.removeSmsSuppression;
   getSmsDlrStatsByNumber = system.getSmsDlrStatsByNumber;
   getSmsDlrStatsByFlow = system.getSmsDlrStatsByFlow;
+  // Task #468 — engasjement og leveranse per artikkel/kampanje
+  getEmailEngagementByEntity = system.getEmailEngagementByEntity;
+  getEmailEngagementTop = system.getEmailEngagementTop;
+  getSmsDlrByEntity = system.getSmsDlrByEntity;
+  getSmsDlrTop = system.getSmsDlrTop;
   getEmailTemplates = system.getEmailTemplates;
   getEmailTemplateByType = system.getEmailTemplateByType;
   upsertEmailTemplate = system.upsertEmailTemplate;
@@ -473,6 +478,9 @@ export class DatabaseStorage implements IStorage {
   updateProductImage = storefront.updateProductImage;
   // Task #898 — drag-and-drop reorder av produktbilder.
   reorderProductImages = storefront.reorderProductImages;
+  // Task #1589 — bulk-oversikt over alt-tekster på tvers av produkter.
+  listAllProductImagesWithProduct = storefront.listAllProductImagesWithProduct;
+  getProductImageAltCoverage = storefront.getProductImageAltCoverage;
   // Task #712 — historikk for «Test nå» i tracking-veiviseren.
   recordTrackingTestResult = trackingTestResultsStore.recordTrackingTestResult;
   getRecentTrackingTestResults = trackingTestResultsStore.getRecentTrackingTestResults;

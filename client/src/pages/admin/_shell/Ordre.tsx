@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
+import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
 import { ProductThumb } from "./_thumb";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
@@ -464,6 +465,19 @@ export default function Ordre() {
     return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatOreAsKr(o.orderValue)}`, status: t(`orders.statusLabel.${statusLabelKey(o.status)}`), valuta: o.currency, visningsValuta: o.displayCurrency };
   }, [rows, t, unknownCustomer]);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
+  // Task #1600 — produkt-drawer kan åpnes ved å klikke på produkt-thumbnailen
+  // i ordre-raden uten å trigge selve rad-onClick (som åpner ordre-drawer).
+  const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
+    const o = rows.find((x) => (x.primarySku ?? x.primaryProductSlug) === id);
+    if (!o || !o.primaryProductName) return null;
+    return buildProduktRecord({
+      id,
+      navn: o.primaryProductName,
+      sku: o.primarySku ?? o.primaryProductSlug ?? id,
+      pris: `kr ${formatOreAsKr(o.orderValue)}`,
+    });
+  }, [rows]);
+  const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
@@ -812,7 +826,22 @@ export default function Ordre() {
                         {columns.has("produkt") && (
                           <td className="text-slate-700 text-xs max-w-[260px]" title={o.items.map((i) => `${i.productName} ×${i.quantity}`).join(", ")}>
                             <div className="flex items-center gap-2">
-                              <ProductThumb url={o.primaryImageUrl ?? o.items[0]?.primaryImageUrl ?? null} name={o.primaryProductName} fallbackKey={o.primarySku ?? o.primaryProductSlug} testIdPrefix="ordre-prod" testIdSuffix={o.id.slice(0, 8)} />
+                              <ProductThumb
+                                url={o.primaryImageUrl ?? o.items[0]?.primaryImageUrl ?? null}
+                                name={o.primaryProductName}
+                                fallbackKey={o.primarySku ?? o.primaryProductSlug}
+                                testIdPrefix="ordre-prod"
+                                testIdSuffix={o.id.slice(0, 8)}
+                                onActivate={o.primaryProductName ? () => {
+                                  const id = o.primarySku ?? o.primaryProductSlug ?? o.id;
+                                  setValgtProdukt(buildProduktRecord({
+                                    id,
+                                    navn: o.primaryProductName!,
+                                    sku: o.primarySku ?? o.primaryProductSlug ?? id,
+                                    pris: `kr ${formatOreAsKr(o.orderValue)}`,
+                                  }), id);
+                                } : undefined}
+                              />
                               <span className="truncate">{productLabel}</span>
                             </div>
                           </td>
@@ -868,6 +897,7 @@ export default function Ordre() {
       </NerveShell>
       {showNyOrdre && <NyOrdreModalOverlay onClose={() => setShowNyOrdre(false)} />}
       {valgtOrdre && <OrdreDetaljDrawerOverlay record={valgtOrdre} onClose={() => setValgtOrdre(null)} />}
+      {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
     </>
   );
 }

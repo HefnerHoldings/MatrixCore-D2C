@@ -226,6 +226,9 @@ export interface ProductEconomicsData {
   cogsPerUnit: number;
   platformFeePercent: number;
   expectedRetentionMonths: number;
+  // Task #1706 — Eksplisitt "Abonner og spar X%"-prosent. NULL = bruk
+  // compare-pris-avledning på storefronten (uendret oppførsel).
+  subscriptionDiscountPercent: number | null;
   notes: string | null;
 }
 

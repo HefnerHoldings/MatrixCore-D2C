@@ -14,6 +14,8 @@ import {
   useRequeueFinalFailedLog,
   useBulkRequeueFinalFailedLogs,
   useEmailEngagementByKind,
+  useEmailEngagementByEntity,
+  useEmailEngagementTop,
   type CommunicationLogRow,
 } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
@@ -34,6 +36,13 @@ const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   // Task #1146 — Spesial-filter: rader som flush-jobben har gitt opp
   // (status='failed' AND retryCount >= MAX_ATTEMPTS).
   { value: "permanently_failed", label: "Permanent feilet (gitt opp)" },
+];
+
+// Task #468 — Engasjement-nivå-filter for utboks.
+const ENGAGEMENT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Alle engasjements-nivå" },
+  { value: "high", label: "Høyt (åpnet/klikket)" },
+  { value: "low", label: "Lavt (sendt, ikke åpnet)" },
 ];
 
 const TYPE_OPTIONS: Array<{ value: string; label: string }> = [
@@ -83,6 +92,7 @@ export default function EpostOutbox() {
   const { t } = useTranslation();
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [typeFilter, setTypeFilter] = useState<string>("");
+  const [engagementFilter, setEngagementFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");
   const [statsWindow, setStatsWindow] = useState<"1h" | "24h" | "7d" | "30d">("24h");
   const [bulkResult, setBulkResult] = useState<string | null>(null);
@@ -90,6 +100,10 @@ export default function EpostOutbox() {
 
   const stats = useEmailOutboxStats(statsWindow);
   const engagement = useEmailEngagementByKind("30d");
+  // Task #468 — engasjement per relatert objekt + topp/bunn 10 siste 30d.
+  const engagementByEntity = useEmailEngagementByEntity("30d", { limit: 50 });
+  const topBest = useEmailEngagementTop("best", "30d", { limit: 5, minSent: 5 });
+  const topWorst = useEmailEngagementTop("worst", "30d", { limit: 5, minSent: 5 });
   // Task #1146 — Når filteret er "permanently_failed" sender vi
   // permanentlyFailed=1 til serveren i stedet for status. Serveren
   // setter da status='failed' AND retryCount >= MAX_ATTEMPTS automatisk.
@@ -100,6 +114,7 @@ export default function EpostOutbox() {
     permanentlyFailed: isPermanentFilter || undefined,
     type: typeFilter || undefined,
     search: search.trim() || undefined,
+    engagementLevel: engagementFilter === "high" || engagementFilter === "low" ? engagementFilter : undefined,
     limit: 100,
   });
   const retry = useRetryCommunicationLog();
@@ -320,6 +335,107 @@ export default function EpostOutbox() {
         )}
       </Card>
 
+      {/* Task #468 — Engasjement per artikkel/kampanje (per relatert objekt). */}
+      <Card
+        title="Engasjement per artikkel / kampanje — siste 30d"
+        subtitle="Åpne- og klikkrate gruppert på relatert objekt (relatedEntityType + Id)"
+      >
+        {engagementByEntity.isLoading ? (
+          <div className="text-sm text-slate-500" data-testid="text-entity-engagement-loading">Henter …</div>
+        ) : engagementByEntity.isError ? (
+          <div className="text-sm text-rose-600" data-testid="text-entity-engagement-error">Klarte ikke hente data</div>
+        ) : (engagementByEntity.data?.rows.length ?? 0) === 0 ? (
+          <div className="text-sm text-slate-500" data-testid="text-entity-engagement-empty">
+            Ingen e-poster med relatert objekt ennå.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-[11px] uppercase text-slate-500">
+                <tr>
+                  <th className="text-left py-1.5 pr-3">Objekt</th>
+                  <th className="text-left py-1.5 pr-3">Mal</th>
+                  <th className="text-right py-1.5 pr-3">Sendt</th>
+                  <th className="text-right py-1.5 pr-3">Levert</th>
+                  <th className="text-right py-1.5 pr-3">Åpnet</th>
+                  <th className="text-right py-1.5 pr-3">Klikket</th>
+                  <th className="text-right py-1.5 pr-3">Åpne-rate</th>
+                  <th className="text-right py-1.5">Klikk-rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {engagementByEntity.data!.rows.map((row) => (
+                  <tr
+                    key={`${row.entityType}:${row.entityId}:${row.type}`}
+                    className="border-t border-slate-100"
+                    data-testid={`row-entity-engagement-${row.entityType}-${row.entityId}`}
+                  >
+                    <td className="py-1.5 pr-3 font-mono text-xs">
+                      <span className="text-slate-500">{row.entityType}</span>
+                      <span className="text-slate-400">/</span>
+                      <span>{row.entityId.slice(0, 8)}</span>
+                    </td>
+                    <td className="py-1.5 pr-3 font-mono text-xs">{row.type}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.sent}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.delivered}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.opened}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.clicked}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.openRate.toFixed(1)}%</td>
+                    <td className="py-1.5 text-right">{row.clickRate.toFixed(1)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Task #468 — Topp/bunn-presterende e-poster (siste 30d, min 5 sendte). */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Best presterende e-poster — siste 30d" subtitle="Topp 5 åpningsrate (min. 5 sendte)">
+          {topBest.isLoading ? (
+            <div className="text-sm text-slate-500" data-testid="text-top-best-loading">Henter …</div>
+          ) : topBest.isError ? (
+            <div className="text-sm text-rose-600" data-testid="text-top-best-error">Klarte ikke hente data</div>
+          ) : (topBest.data?.rows.length ?? 0) === 0 ? (
+            <div className="text-sm text-slate-500" data-testid="text-top-best-empty">Ingen kvalifiserte e-poster ennå.</div>
+          ) : (
+            <ul className="divide-y divide-slate-100" data-testid="list-top-best">
+              {topBest.data!.rows.map((row) => (
+                <li key={`${row.entityType}:${row.entityId}:${row.type}`} className="py-2 flex items-center gap-3 text-sm">
+                  <span className="font-mono text-[11px] text-slate-500 truncate flex-1">
+                    {row.type} · {row.entityType}/{row.entityId.slice(0, 8)}
+                  </span>
+                  <span className="text-emerald-600 font-semibold">{row.openRate.toFixed(1)}%</span>
+                  <span className="text-[11px] text-slate-400">({row.sent} sendt)</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Dårligst presterende e-poster — siste 30d" subtitle="Bunn 5 åpningsrate (min. 5 sendte)">
+          {topWorst.isLoading ? (
+            <div className="text-sm text-slate-500" data-testid="text-top-worst-loading">Henter …</div>
+          ) : topWorst.isError ? (
+            <div className="text-sm text-rose-600" data-testid="text-top-worst-error">Klarte ikke hente data</div>
+          ) : (topWorst.data?.rows.length ?? 0) === 0 ? (
+            <div className="text-sm text-slate-500" data-testid="text-top-worst-empty">Ingen kvalifiserte e-poster ennå.</div>
+          ) : (
+            <ul className="divide-y divide-slate-100" data-testid="list-top-worst">
+              {topWorst.data!.rows.map((row) => (
+                <li key={`${row.entityType}:${row.entityId}:${row.type}`} className="py-2 flex items-center gap-3 text-sm">
+                  <span className="font-mono text-[11px] text-slate-500 truncate flex-1">
+                    {row.type} · {row.entityType}/{row.entityId.slice(0, 8)}
+                  </span>
+                  <span className="text-rose-600 font-semibold">{row.openRate.toFixed(1)}%</span>
+                  <span className="text-[11px] text-slate-400">({row.sent} sendt)</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
       <Card
         title="Utboks"
         subtitle={isLoading ? "Henter rader …" : `${rows.length} av ${total} rader`}
@@ -350,6 +466,17 @@ export default function EpostOutbox() {
               data-testid="select-type"
             >
               {TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <select
+              value={engagementFilter}
+              onChange={(e) => setEngagementFilter(e.target.value)}
+              className="text-[12px] border border-slate-200 rounded-md px-2 py-1 bg-white"
+              data-testid="select-engagement"
+              title="Filtrer på engasjements-nivå (høyt = åpnet/klikket, lavt = sendt men ikke åpnet)"
+            >
+              {ENGAGEMENT_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>

@@ -292,6 +292,61 @@ export function useGenerateMissingProductAlts() {
   });
 }
 
+// Task #1589 — bulk-oversikt over alt-tekster på tvers av hele katalogen.
+export interface ProductImageWithProductRow extends ProductImageRow {
+  productName: string;
+  productSlug: string;
+}
+export interface ProductImageAltCoverage {
+  total: number;
+  withAlt: number;
+  missing: number;
+}
+export interface AllProductImagesResponse {
+  images: ProductImageWithProductRow[];
+  coverage: ProductImageAltCoverage;
+  page: { limit: number; offset: number; returned: number };
+}
+export function useAllProductImages(opts?: {
+  missingAltOnly?: boolean;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  const params = new URLSearchParams();
+  if (opts?.missingAltOnly) params.set("missingAlt", "1");
+  const search = opts?.search?.trim();
+  if (search) params.set("search", search);
+  if (opts?.limit != null) params.set("limit", String(opts.limit));
+  if (opts?.offset != null && opts.offset > 0) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  const url = `/api/admin/products/images/all${qs ? `?${qs}` : ""}`;
+  return useQuery<AllProductImagesResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AllProductImagesResponse>(url),
+  });
+}
+
+// Task #1589 — oppdater alt-tekst på et produktbilde uten at kalleren må
+// vite produkt-id på forhånd (siden katalog-oversikten har det per rad).
+// Invaliderer både katalog-oversikten og per-produkt-bildelisten.
+export function useUpdateAnyProductImageAlt() {
+  const qc = useQueryClient();
+  return useMutation<ProductImageRow, Error, { productId: string; imageId: string; alt: string | null }>({
+    mutationFn: async ({ productId, imageId, alt }) => {
+      const res = await apiRequest("PATCH", `/api/admin/products/${productId}/images/${imageId}`, { alt });
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/products/${vars.productId}/images`] });
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && k.startsWith("/api/admin/products/images/all");
+      } });
+    },
+  });
+}
+
 // Task #960 — be om AI-forslag til alt-tekst (lagrer ikke).
 export function useSuggestProductImageAlt(productId: string) {
   return useMutation<{ alt: string }, Error, string>({
@@ -333,6 +388,15 @@ export interface ProductDetailEconomics {
   notes: string | null;
 }
 
+export interface ProductDetailImage {
+  id: string;
+  url: string;
+  alt: string | null;
+  isPrimary: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
 export interface ProductDetail {
   id: string;
   name: string;
@@ -341,6 +405,7 @@ export interface ProductDetail {
   status: string;
   createdAt: string;
   updatedAt: string;
+  images: ProductDetailImage[];
   inventory: ProductDetailInventory | null;
   economics: ProductDetailEconomics | null;
   sales30d: { units: number; revenue: number; orders: number };
@@ -352,6 +417,76 @@ export class ProductDetailError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+export interface ProductExtendedVariant {
+  id: string;
+  sku: string;
+  productName: string;
+  stockQuantity: number;
+  lowStockThreshold: number;
+  stockStatus: string;
+  manageStock: boolean;
+  priceOre: number | null;
+}
+
+export interface ProductExtendedInventoryRow {
+  sku: string;
+  warehouseCode: string;
+  warehouseName: string;
+  quantity: number;
+  reserved: number;
+  updatedAt: string;
+  lowStock: boolean;
+}
+
+export interface ProductExtendedReview {
+  id: string;
+  ts: string;
+  customerName: string;
+  rating: number;
+  title: string;
+  content: string;
+  status: string;
+  verifiedPurchase: boolean;
+}
+
+export interface ProductExtendedPerformance {
+  daily30: Array<{ day: string; units: number; revenue: number }>;
+  daily90: Array<{ day: string; units: number; revenue: number }>;
+  channels: Array<{ key: string; label: string; units: number; revenue: number; orders: number }>;
+}
+
+export interface ProductExtendedMovement {
+  id: string;
+  ts: string;
+  sku: string;
+  delta: number;
+  reason: string;
+  reference: string | null;
+  notes: string | null;
+  warehouseCode: string | null;
+  warehouseName: string | null;
+  performedBy: string | null;
+}
+
+export interface ProductExtended {
+  productId: string;
+  slug: string;
+  variants: ProductExtendedVariant[];
+  inventoryBreakdown: ProductExtendedInventoryRow[];
+  recentMovements: ProductExtendedMovement[];
+  stockHistory: Array<{ day: string; total: number }>;
+  reviews: ProductExtendedReview[];
+  performance: ProductExtendedPerformance;
+}
+
+export function useProductExtended(id: string | null | undefined) {
+  return useQuery<ProductExtended>({
+    queryKey: [`/api/admin/products/${id}/extended`],
+    queryFn: () => fetchJson<ProductExtended>(`/api/admin/products/${encodeURIComponent(id!)}/extended`),
+    enabled: Boolean(id),
+  });
 }
 
 export function useProductDetail(id: string | null | undefined) {
@@ -3405,6 +3540,157 @@ export function useAdminReviewStats() {
   });
 }
 
+// Task #1843 — inline review-moderering fra ProduktDetaljDrawer.
+// Optimistisk patch på `/api/admin/products/:productId/extended` så raden
+// flytter status umiddelbart, før vi invaliderer for å hente ferskt fra server.
+export function useApproveProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<unknown, Error, string, { previous: ProductExtended | undefined }>({
+    mutationFn: async (reviewId: string) => {
+      const res = await apiRequest("POST", `/api/admin/reviews/${reviewId}/approve`);
+      return res.json();
+    },
+    onMutate: async (reviewId) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.map((r) => (r.id === reviewId ? { ...r, status: "approved" } : r)),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _reviewId, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
+export function useDeleteProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<unknown, Error, string, { previous: ProductExtended | undefined }>({
+    mutationFn: async (reviewId) => {
+      const res = await apiRequest("DELETE", `/api/admin/reviews/${reviewId}`);
+      return res.json().catch(() => ({}));
+    },
+    onMutate: async (reviewId) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.filter((r) => r.id !== reviewId),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
+// Task #1859 — inline-redigering av review-tekst (tittel/innhold/rating)
+// fra ProduktDetaljDrawer. Bruker eksisterende PUT /api/admin/reviews/:id
+// og optimistisk patch på samme `extended`-key som approve/reject/delete.
+export function useUpdateProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<
+    unknown,
+    Error,
+    { id: string; title: string; content: string; rating: number },
+    { previous: ProductExtended | undefined }
+  >({
+    mutationFn: async ({ id, title, content, rating }) => {
+      const res = await apiRequest("PUT", `/api/admin/reviews/${id}`, { title, content, rating });
+      return res.json();
+    },
+    onMutate: async ({ id, title, content, rating }) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.map((r) => (r.id === id ? { ...r, title, content, rating } : r)),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
+export function useRejectProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<unknown, Error, { id: string; reason?: string }, { previous: ProductExtended | undefined }>({
+    mutationFn: async ({ id, reason }) => {
+      const res = await apiRequest("POST", `/api/admin/reviews/${id}/reject`, { reason: reason || "Ikke godkjent" });
+      return res.json();
+    },
+    onMutate: async ({ id }) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.map((r) => (r.id === id ? { ...r, status: "rejected" } : r)),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
 export interface CommunicationLogRow {
   id: string;
   channel: string;
@@ -3443,6 +3729,10 @@ export function useCommunicationLog(opts?: {
   // Task #1146 — Filtrer rader som flush-jobben har gitt opp
   // (status='failed' AND retryCount >= 3). Speiler daily-alert-kriteriene.
   permanentlyFailed?: boolean;
+  // Task #468 — Engasjement-nivå-filter for utboks. "high" = e-post er
+  // åpnet/klikket (eller SMS er levert ifølge DLR). "low" = sendt men
+  // ikke åpnet (eller SMS feilet/ikke levert).
+  engagementLevel?: "high" | "low";
 }) {
   const params = new URLSearchParams();
   if (opts?.channel) params.set("channel", opts.channel);
@@ -3454,6 +3744,7 @@ export function useCommunicationLog(opts?: {
   if (opts?.limit) params.set("limit", String(opts.limit));
   if (opts?.offset) params.set("offset", String(opts.offset));
   if (opts?.permanentlyFailed) params.set("permanentlyFailed", "1");
+  if (opts?.engagementLevel) params.set("engagementLevel", opts.engagementLevel);
   const qs = params.toString();
   const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
   return useQuery<CommunicationLogResponse>({
@@ -3534,6 +3825,95 @@ export interface SmsDlrFlowRow {
 export function useSmsDlrByFlow(window: "7d" | "30d" = "30d") {
   const url = `/api/admin/sms-dlr/by-flow?window=${window}`;
   return useQuery<{ window: string; rows: SmsDlrFlowRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #468 — Engasjement og leveranse per artikkel/kampanje (per relatert
+// objekt). Driver "Per relatert objekt"-kortet og topp/bunn-listene i
+// Markedsføring → Utboks og SMS-flows.
+export interface EmailEngagementByEntityRow {
+  entityType: string;
+  entityId: string;
+  type: string;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  openRate: number;
+  clickRate: number;
+}
+
+export function useEmailEngagementByEntity(
+  window: "7d" | "30d" = "30d",
+  opts: { entityType?: string; limit?: number } = {},
+) {
+  const params = new URLSearchParams({ window });
+  if (opts.entityType) params.set("entityType", opts.entityType);
+  if (opts.limit) params.set("limit", String(opts.limit));
+  const url = `/api/admin/email-engagement/by-entity?${params.toString()}`;
+  return useQuery<{ window: string; rows: EmailEngagementByEntityRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useEmailEngagementTop(
+  order: "best" | "worst" = "best",
+  window: "7d" | "30d" = "30d",
+  opts: { limit?: number; minSent?: number } = {},
+) {
+  const params = new URLSearchParams({ window, order });
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.minSent) params.set("minSent", String(opts.minSent));
+  const url = `/api/admin/email-engagement/top?${params.toString()}`;
+  return useQuery<{ window: string; order: string; rows: EmailEngagementByEntityRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface SmsDlrByEntityRow {
+  entityType: string;
+  entityId: string;
+  type: string;
+  total: number;
+  delivered: number;
+  failed: number;
+  queued: number;
+  deliveryRate: number;
+}
+
+export function useSmsDlrByEntity(
+  window: "7d" | "30d" = "30d",
+  opts: { entityType?: string; limit?: number } = {},
+) {
+  const params = new URLSearchParams({ window });
+  if (opts.entityType) params.set("entityType", opts.entityType);
+  if (opts.limit) params.set("limit", String(opts.limit));
+  const url = `/api/admin/sms-dlr/by-entity?${params.toString()}`;
+  return useQuery<{ window: string; rows: SmsDlrByEntityRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useSmsDlrTop(
+  order: "best" | "worst" = "best",
+  window: "7d" | "30d" = "30d",
+  opts: { limit?: number; minSent?: number } = {},
+) {
+  const params = new URLSearchParams({ window, order });
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.minSent) params.set("minSent", String(opts.minSent));
+  const url = `/api/admin/sms-dlr/top?${params.toString()}`;
+  return useQuery<{ window: string; order: string; rows: SmsDlrByEntityRow[] }>({
     queryKey: [url],
     queryFn: () => fetchJson(url),
     refetchInterval: 60_000,
@@ -4063,25 +4443,6 @@ export function useTrackingBulkAction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/pending-tracking") });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/fraud/kpi"] });
-    },
-  });
-}
-
-// Per-rad approve/reject for pending-tracking-tabellen.
-export function useTrackingRowAction() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: { orderId: string; action: "approve" | "reject"; reason?: string }) => {
-      const res = await apiRequest("POST", `/api/admin/orders/${input.orderId}/tracking/${input.action}`, { reason: input.reason });
-      return res.json() as Promise<{ ok: boolean }>;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ predicate: (q) => {
-        const k = String(q.queryKey[0] ?? "");
-        return k.startsWith("/api/admin/pending-tracking")
-          || k.startsWith("/api/admin/discarded-tracking")
-          || k.startsWith("/api/admin/fraud");
-      }});
     },
   });
 }

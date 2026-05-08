@@ -78,6 +78,24 @@ interface QualityStats {
     totalInjected: number;
     topTypes: { widgetType: string; suggested: number; injected: number }[];
   };
+  /** Task #1784 — Aggregert disposisjons-treffprosent på tvers av artikler
+   *  i utvalget som har en blueprint. */
+  outline: {
+    articlesWithBlueprint: number;
+    avgMatchRate: number | null;
+    totalPlanned: number;
+    totalMatched: number;
+    totalMissing: number;
+    topMissing: Array<{
+      articleId: string;
+      title: string;
+      slug: string;
+      plannedCount: number;
+      matchedCount: number;
+      missingCount: number;
+      matchRate: number;
+    }>;
+  };
 }
 
 interface ClusterRow {
@@ -760,6 +778,10 @@ export function QualityDashboardTab({ articleId, articleClusterId, articleCatego
               </ul>
             )}
           </div>
+
+          {stats?.outline && (
+            <OutlineDeviationCard outline={stats.outline} days={days} />
+          )}
         </>
       )}
 
@@ -772,6 +794,195 @@ export function QualityDashboardTab({ articleId, articleClusterId, articleCatego
           categoryId={categoryId || null}
           onClose={() => setDrillWidgetType(null)}
         />
+      )}
+    </div>
+  );
+}
+
+// Task #1784 — Aggregert disposisjons-treffprosent på tvers av artikler.
+// Per-artikkel-diffen finnes allerede i Innhold-fanen (OutlineDiffPanel),
+// men dette kortet hjelper redaksjonen å fange systematiske prompt-
+// svakheter ved å vise snitt-treffprosent + topp 10 artikler med flest
+// manglende seksjoner. Hver rad lenker til artikkelens Hub → Innhold-fane,
+// som er der per-artikkel-diffen vises.
+function OutlineDeviationCard({
+  outline,
+  days,
+}: {
+  outline: NonNullable<QualityStats["outline"]>;
+  days: number;
+}) {
+  const avgPct =
+    outline.avgMatchRate !== null
+      ? Math.round(outline.avgMatchRate * 1000) / 10
+      : null;
+  const tonePct =
+    avgPct === null
+      ? "text-stone-500"
+      : avgPct >= 80
+        ? "text-emerald-700"
+        : avgPct >= 50
+          ? "text-amber-700"
+          : "text-rose-700";
+
+  return (
+    <div
+      className="border border-stone-200 bg-white p-4"
+      data-testid="hub-outline-card"
+    >
+      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-stone-900">
+            Disposisjons-avvik
+          </h3>
+          <p className="text-[11px] text-stone-500 mt-0.5">
+            Hvor godt fulgte AI-en blueprintens disposisjon (siste {days} dager)
+          </p>
+        </div>
+        <div className="flex items-center gap-3 text-[11px] text-stone-500">
+          <span data-testid="hub-outline-articles-with-blueprint">
+            {outline.articlesWithBlueprint} artikler med blueprint
+          </span>
+        </div>
+      </div>
+
+      {outline.articlesWithBlueprint === 0 ? (
+        <div
+          className="py-8 text-center"
+          data-testid="hub-outline-empty"
+        >
+          <div className="text-sm text-stone-700 font-medium">
+            Ingen artikler i utvalget har en blueprint med disposisjon.
+          </div>
+          <div className="text-[12px] text-stone-500 mt-1">
+            Blueprints opprettes når innholdsplan-oppføringer godkjennes for
+            generering. Prøv å utvide tidsrommet eller fjerne filtrene.
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+            <div
+              className="border border-stone-200 bg-stone-50/40 p-3"
+              data-testid="hub-outline-avg"
+            >
+              <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">
+                Snitt treffprosent
+              </div>
+              <div
+                className={`text-2xl font-semibold mt-1 tabular-nums ${tonePct}`}
+                data-testid="hub-outline-avg-value"
+              >
+                {avgPct !== null ? `${avgPct} %` : "—"}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-1">
+                Andel planlagte H2/H3 som faktisk ble skrevet
+              </div>
+            </div>
+            <div
+              className="border border-stone-200 bg-stone-50/40 p-3"
+              data-testid="hub-outline-totals"
+            >
+              <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">
+                Treff totalt
+              </div>
+              <div className="text-2xl font-semibold text-stone-900 mt-1 tabular-nums">
+                {outline.totalMatched} / {outline.totalPlanned}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-1">
+                seksjoner skrevet av planlagte
+              </div>
+            </div>
+            <div
+              className="border border-stone-200 bg-stone-50/40 p-3"
+              data-testid="hub-outline-missing-total"
+            >
+              <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold">
+                Manglende seksjoner
+              </div>
+              <div className="text-2xl font-semibold text-rose-700 mt-1 tabular-nums">
+                {outline.totalMissing}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-1">
+                seksjoner planlagt, men aldri skrevet
+              </div>
+            </div>
+          </div>
+
+          {outline.topMissing.length === 0 ? (
+            <div
+              className="py-4 text-center text-[12px] text-stone-500"
+              data-testid="hub-outline-no-missing"
+            >
+              Ingen artikler i utvalget har manglende seksjoner.
+            </div>
+          ) : (
+            <>
+              <div className="text-[10px] tracking-[0.15em] uppercase text-stone-500 font-semibold mb-2">
+                Topp {outline.topMissing.length} artikler med flest avvik
+              </div>
+              <ul
+                className="divide-y divide-stone-200 border border-stone-200"
+                data-testid="hub-outline-top-missing"
+              >
+                {outline.topMissing.map((row, i) => {
+                  const pct = Math.round(row.matchRate * 1000) / 10;
+                  const tone =
+                    pct >= 80
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : pct >= 50
+                        ? "bg-amber-50 text-amber-800 border-amber-200"
+                        : "bg-rose-50 text-rose-800 border-rose-200";
+                  return (
+                    <li
+                      key={row.articleId}
+                      className="px-3 py-2.5"
+                      data-testid={`hub-outline-row-${row.articleId}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`/admin/artikkel/${row.articleId}`}
+                            className="text-sm font-medium text-stone-900 hover:underline inline-flex items-center gap-1 group"
+                            data-testid={`hub-link-outline-article-${row.articleId}`}
+                            title="Åpne Innhold-fanen i Article Hub"
+                          >
+                            <span className="text-[11px] font-mono text-stone-400 mr-1 tabular-nums">
+                              #{i + 1}
+                            </span>
+                            <span className="truncate">{row.title}</span>
+                            <ExternalLink
+                              size={11}
+                              className="text-stone-400 group-hover:text-stone-700 shrink-0"
+                            />
+                          </Link>
+                          <div className="text-[11px] text-stone-500 mt-0.5">
+                            <span data-testid={`hub-outline-counts-${row.articleId}`}>
+                              {row.matchedCount} / {row.plannedCount} skrevet
+                            </span>
+                            <span className="mx-2 text-stone-300">·</span>
+                            <span
+                              className="text-rose-700"
+                              data-testid={`hub-outline-missing-${row.articleId}`}
+                            >
+                              {row.missingCount} mangler
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[10px] uppercase tracking-wider px-2 py-0.5 border shrink-0 ${tone}`}
+                          data-testid={`hub-outline-rate-${row.articleId}`}
+                        >
+                          {pct} % treff
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </>
       )}
     </div>
   );

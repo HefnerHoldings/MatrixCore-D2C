@@ -19,6 +19,17 @@ import { sql } from "drizzle-orm";
 import { db } from "../../db";
 
 export async function ensureStoreImportColumns(): Promise<void> {
+  // ---------------- product_economics ----------------
+  // Task #1706 — Eksplisitt "Abonner og spar X%"-prosent satt av admin
+  // per produkt. Storefront-laget (server/storage/storefront.ts) selecter
+  // kolonnen i `getStorefrontProducts`/`getStorefrontProductBySlug`, så
+  // miljøer som ikke har kjørt `npm run db:push` enda ville krasjet med
+  // `column "subscription_discount_percent" does not exist`. Idempotent
+  // ALTER (samme mønster som de øvrige radene under) løser det.
+  await db.execute(
+    sql`ALTER TABLE product_economics ADD COLUMN IF NOT EXISTS subscription_discount_percent INTEGER`,
+  );
+
   // ---------------- products ----------------
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS source_platform TEXT`);
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS source_id TEXT`);

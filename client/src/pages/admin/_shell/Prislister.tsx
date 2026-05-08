@@ -98,7 +98,7 @@ export default function Prislister() {
 
   const onAddItem = async () => {
     if (!selectedId || !newItemPrice.trim() || !newItemName.trim()) {
-      setFeedback({ kind: "err", msg: "Produktnavn og pris er påkrevd" });
+      setFeedback({ kind: "err", msg: t("prislister.feedbackProduktnavnOgPrisErPaakrevd", "Produktnavn og pris er påkrevd") });
       return;
     }
     const ore = Math.round(Number(newItemPrice) * 100);

@@ -80,6 +80,13 @@ export async function runNoveltyAndWidgetPostprocess(
 
     if (noveltyResult && noveltyResult.report.status === "red") {
       if (setStage) await setStage("Skriver om intro/konklusjon (auto-forbedring)...");
+      // Task #1291 — bevarer original- og ny-versjon av intro/konklusjon i
+      // audit-metadata, slik at Article Hub kan vise et "AI auto-omskrev
+      // intro/konklusjon"-banner med diff og en rollback-knapp.
+      let originalIntro: string | null = null;
+      let newIntroApplied: string | null = null;
+      let originalConclusion: string | null = null;
+      let newConclusionApplied: string | null = null;
       try {
         // Forbedre intro — første <p>
         const introMatch = currentContent.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
@@ -91,6 +98,8 @@ export async function runNoveltyAndWidgetPostprocess(
             title,
           );
           if (newIntro && newIntro.length > 50) {
+            originalIntro = introMatch[0];
+            newIntroApplied = newIntro;
             currentContent = currentContent.replace(introMatch[0], newIntro);
           }
         }
@@ -105,6 +114,8 @@ export async function runNoveltyAndWidgetPostprocess(
             title,
           );
           if (newConclusion && newConclusion.length > 50) {
+            originalConclusion = lastP[0];
+            newConclusionApplied = newConclusion;
             currentContent = currentContent.replace(lastP[0], newConclusion);
           }
         }
@@ -132,6 +143,12 @@ export async function runNoveltyAndWidgetPostprocess(
           metadata: JSON.stringify({
             before: { score: beforeScore, status: beforeStatus },
             after: { score: recomputed?.report.score, status: recomputed?.report.status },
+            // Task #1291 — original- og ny-versjon (HTML for første/siste <p>),
+            // brukt til å vise diff i banneret og til rollback-endepunktet.
+            originalIntro,
+            newIntro: newIntroApplied,
+            originalConclusion,
+            newConclusion: newConclusionApplied,
           }),
         });
       } catch (regenErr) {

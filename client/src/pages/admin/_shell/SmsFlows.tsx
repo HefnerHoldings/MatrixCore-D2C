@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, markedNav, runStatusPill } from "./_shell";
-import { useSmsFlows, useTwilioStatus, useSmsDlrByFlow, useAutomationRuns, adminModulesApi, type SmsFlowRow, type AutomationRunRow } from "@/hooks/useAdminApi";
+import { useSmsFlows, useTwilioStatus, useSmsDlrByFlow, useSmsDlrByEntity, useSmsDlrTop, useAutomationRuns, useCommunicationLog, adminModulesApi, type SmsFlowRow, type AutomationRunRow } from "@/hooks/useAdminApi";
+
+// Task #468 — Engasjement-nivå-filter for SMS-utboksen.
+const SMS_ENGAGEMENT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Alle engasjements-nivå" },
+  { value: "high", label: "Høyt (levert ifølge DLR)" },
+  { value: "low", label: "Lavt (ikke levert / mangler DLR)" },
+];
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
@@ -76,6 +83,19 @@ export default function SmsFlows() {
   const flowsQ = useSmsFlows({ page, search });
   const twilioQ = useTwilioStatus();
   const dlrQ = useSmsDlrByFlow("30d");
+  // Task #468 — DLR per artikkel/kampanje + topp/bunn 5 siste 30d.
+  const dlrByEntityQ = useSmsDlrByEntity("30d", { limit: 50 });
+  const topBestQ = useSmsDlrTop("best", "30d", { limit: 5, minSent: 5 });
+  const topWorstQ = useSmsDlrTop("worst", "30d", { limit: 5, minSent: 5 });
+  // Task #468 — SMS-utboks-listing med engagementLevel-filter (krav fra
+  // review). Bruker samme communication_logs-endepunkt som e-post-utboksen,
+  // bare med channel=sms.
+  const [smsEngagementFilter, setSmsEngagementFilter] = useState<string>("");
+  const smsLogQ = useCommunicationLog({
+    channel: "sms",
+    engagementLevel: smsEngagementFilter === "high" || smsEngagementFilter === "low" ? smsEngagementFilter : undefined,
+    limit: 50,
+  });
   // Task #636 — sist-kjørt-status for hvert flow (én rad per referenceId).
   const runsQ = useAutomationRuns({ kind: "sms_flow", limit: 100 });
   const lastRunByFlow = new Map<string, AutomationRunRow>();
@@ -251,6 +271,141 @@ export default function SmsFlows() {
               </tbody>
             </table>
           </div>
+        )}
+      </Card>
+
+      {/* Task #468 — Leveranse per artikkel/kampanje (per relatert objekt). */}
+      <Card title="Leveranse per artikkel / kampanje — siste 30d" subtitle="DLR gruppert på relatert objekt (relatedEntityType + Id)">
+        {dlrByEntityQ.isLoading ? (
+          <StateNote testId="state-sms-entity-loading">Henter …</StateNote>
+        ) : dlrByEntityQ.isError ? (
+          <StateNote testId="state-sms-entity-error" tone="warn">Klarte ikke hente data</StateNote>
+        ) : (dlrByEntityQ.data?.rows.length ?? 0) === 0 ? (
+          <StateNote testId="state-sms-entity-empty">Ingen SMS med relatert objekt ennå.</StateNote>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-[11px] uppercase text-slate-500">
+                <tr>
+                  <th className="text-left py-1.5 pr-3">Objekt</th>
+                  <th className="text-left py-1.5 pr-3">Flyt</th>
+                  <th className="text-right py-1.5 pr-3">Totalt</th>
+                  <th className="text-right py-1.5 pr-3">Levert</th>
+                  <th className="text-right py-1.5 pr-3">Feilet</th>
+                  <th className="text-right py-1.5 pr-3">{"I kø"}</th>
+                  <th className="text-right py-1.5">Leveringsrate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dlrByEntityQ.data!.rows.map((row) => (
+                  <tr
+                    key={`${row.entityType}:${row.entityId}:${row.type}`}
+                    className="border-t border-slate-100"
+                    data-testid={`row-sms-entity-${row.entityType}-${row.entityId}`}
+                  >
+                    <td className="py-1.5 pr-3 font-mono text-xs">
+                      <span className="text-slate-500">{row.entityType}</span>
+                      <span className="text-slate-400">/</span>
+                      <span>{row.entityId.slice(0, 8)}</span>
+                    </td>
+                    <td className="py-1.5 pr-3 font-mono text-xs">{row.type}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.total}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.delivered}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.failed}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.queued}</td>
+                    <td className="py-1.5 text-right">
+                      <span className={row.deliveryRate >= 95 ? "text-emerald-600" : row.deliveryRate >= 80 ? "text-amber-600" : "text-rose-600"}>
+                        {row.deliveryRate.toFixed(1)}%
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Task #468 — Topp/bunn-presterende SMS (siste 30d, min 5 sendte). */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Best presterende SMS — siste 30d" subtitle="Topp 5 leveringsrate (min. 5 sendte)">
+          {topBestQ.isLoading ? (
+            <StateNote testId="state-sms-best-loading">Henter …</StateNote>
+          ) : topBestQ.isError ? (
+            <StateNote testId="state-sms-best-error" tone="warn">Klarte ikke hente data</StateNote>
+          ) : (topBestQ.data?.rows.length ?? 0) === 0 ? (
+            <StateNote testId="state-sms-best-empty">Ingen kvalifiserte SMS ennå.</StateNote>
+          ) : (
+            <ul className="divide-y divide-slate-100" data-testid="list-sms-best">
+              {topBestQ.data!.rows.map((row) => (
+                <li key={`${row.entityType}:${row.entityId}:${row.type}`} className="py-2 flex items-center gap-3 text-sm">
+                  <span className="font-mono text-[11px] text-slate-500 truncate flex-1">
+                    {row.type} · {row.entityType}/{row.entityId.slice(0, 8)}
+                  </span>
+                  <span className="text-emerald-600 font-semibold">{row.deliveryRate.toFixed(1)}%</span>
+                  <span className="text-[11px] text-slate-400">({row.total} sendt)</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Dårligst presterende SMS — siste 30d" subtitle="Bunn 5 leveringsrate (min. 5 sendte)">
+          {topWorstQ.isLoading ? (
+            <StateNote testId="state-sms-worst-loading">Henter …</StateNote>
+          ) : topWorstQ.isError ? (
+            <StateNote testId="state-sms-worst-error" tone="warn">Klarte ikke hente data</StateNote>
+          ) : (topWorstQ.data?.rows.length ?? 0) === 0 ? (
+            <StateNote testId="state-sms-worst-empty">Ingen kvalifiserte SMS ennå.</StateNote>
+          ) : (
+            <ul className="divide-y divide-slate-100" data-testid="list-sms-worst">
+              {topWorstQ.data!.rows.map((row) => (
+                <li key={`${row.entityType}:${row.entityId}:${row.type}`} className="py-2 flex items-center gap-3 text-sm">
+                  <span className="font-mono text-[11px] text-slate-500 truncate flex-1">
+                    {row.type} · {row.entityType}/{row.entityId.slice(0, 8)}
+                  </span>
+                  <span className="text-rose-600 font-semibold">{row.deliveryRate.toFixed(1)}%</span>
+                  <span className="text-[11px] text-slate-400">({row.total} sendt)</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <Card title="SMS-utboks (engasjement)" subtitle="Filtrer leverte vs. ikke-leverte SMS">
+        <div className="flex items-center gap-3 mb-3">
+          <label className="text-xs text-slate-500" htmlFor="sms-engagement-filter">Engasjement</label>
+          <select
+            id="sms-engagement-filter"
+            data-testid="select-sms-engagement-filter"
+            value={smsEngagementFilter}
+            onChange={(e) => setSmsEngagementFilter(e.target.value)}
+            className="border border-slate-200 rounded px-2 py-1 text-sm bg-white"
+          >
+            {SMS_ENGAGEMENT_OPTIONS.map((opt) => (
+              <option key={opt.value || "all"} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+          <span className="text-[11px] text-slate-400">{smsLogQ.data?.logs.length ?? 0} treff</span>
+        </div>
+        {smsLogQ.isLoading ? (
+          <div className="text-sm text-slate-500">Laster…</div>
+        ) : smsLogQ.isError ? (
+          <div className="text-sm text-rose-600">Kunne ikke laste SMS-loggen.</div>
+        ) : (smsLogQ.data?.logs.length ?? 0) === 0 ? (
+          <div className="text-sm text-slate-400">Ingen SMS matcher valgt filter.</div>
+        ) : (
+          <ul className="divide-y divide-slate-100" data-testid="list-sms-engagement-rows">
+            {smsLogQ.data!.logs.slice(0, 25).map((row) => (
+              <li key={row.id} className="py-2 flex items-center justify-between gap-3 text-sm" data-testid={`row-sms-log-${row.id}`}>
+                <div className="min-w-0">
+                  <div className="truncate text-slate-700">{row.recipientName ?? row.recipientAddress ?? row.subject ?? "(uten mottaker)"}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{row.relatedEntityType ?? "—"} {row.relatedEntityId ?? ""}</div>
+                </div>
+                <span className={`text-[11px] uppercase tracking-wide ${row.status === "delivered" ? "text-emerald-600" : row.status === "failed" ? "text-rose-600" : "text-slate-500"}`}>{row.status}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
 

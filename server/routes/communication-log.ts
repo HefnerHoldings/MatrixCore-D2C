@@ -141,7 +141,10 @@ const bulkRetryQuerySchema = z.object({
 
 export function registerCommunicationLogRoutes(app: Express) {
   app.get("/api/admin/communication-log", requireAdmin, asyncHandler(async (req, res) => {
-    const { channel, type, status, dateFrom, dateTo, search, limit, offset, permanentlyFailed } = req.query;
+    const { channel, type, status, dateFrom, dateTo, search, limit, offset, permanentlyFailed, engagementLevel } = req.query;
+    const engagement = engagementLevel === "high" || engagementLevel === "low"
+      ? (engagementLevel as "high" | "low")
+      : undefined;
     const options = {
       channel: channel as string | undefined,
       type: type as string | undefined,
@@ -154,6 +157,9 @@ export function registerCommunicationLogRoutes(app: Express) {
       // Task #1146 — Filter "Permanent feilet" — speiler daily-alert-kriteriene
       // (status='failed' AND retryCount >= MAX_ATTEMPTS).
       permanentlyFailed: permanentlyFailed === "1" || permanentlyFailed === "true",
+      // Task #468 — Engasjement-nivå-filter ("high" / "low") — driver
+      // "engasjement"-dropdown i Markedsføring → Utboks og SMS-flows.
+      engagementLevel: engagement,
     };
 
     const [logs, total] = await Promise.all([
@@ -199,6 +205,51 @@ export function registerCommunicationLogRoutes(app: Express) {
     const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
     const stats = await storage.getSmsDlrStatsByFlow(windowMs);
     res.json({ window, rows: stats });
+  }));
+
+  // Task #468 — Engasjement per artikkel/kampanje (per relatert objekt).
+  // Returnerer rader gruppert på (relatedEntityType, relatedEntityId, type)
+  // med åpnings- og klikkrate. Brukes av "Per relatert objekt"-kortet i
+  // Markedsføring → Utboks.
+  app.get("/api/admin/email-engagement/by-entity", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "30d");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
+    const entityType = req.query.entityType ? String(req.query.entityType) : undefined;
+    const limit = req.query.limit ? Math.max(1, Math.min(parseInt(String(req.query.limit), 10) || 50, 500)) : 50;
+    const rows = await storage.getEmailEngagementByEntity(windowMs, { entityType, limit });
+    res.json({ window, rows });
+  }));
+
+  // Task #468 — Best/dårligst presterende e-poster siste 30d.
+  app.get("/api/admin/email-engagement/top", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "30d");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
+    const order = req.query.order === "worst" ? "worst" : "best";
+    const limit = req.query.limit ? Math.max(1, Math.min(parseInt(String(req.query.limit), 10) || 10, 50)) : 10;
+    const minSent = req.query.minSent ? Math.max(1, parseInt(String(req.query.minSent), 10) || 5) : 5;
+    const rows = await storage.getEmailEngagementTop(windowMs, { order, limit, minSent });
+    res.json({ window, order, rows });
+  }));
+
+  // Task #468 — SMS-leveranse per artikkel/kampanje (per relatert objekt).
+  app.get("/api/admin/sms-dlr/by-entity", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "30d");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
+    const entityType = req.query.entityType ? String(req.query.entityType) : undefined;
+    const limit = req.query.limit ? Math.max(1, Math.min(parseInt(String(req.query.limit), 10) || 50, 500)) : 50;
+    const rows = await storage.getSmsDlrByEntity(windowMs, { entityType, limit });
+    res.json({ window, rows });
+  }));
+
+  // Task #468 — Best/dårligst presterende SMS siste 30d (etter leveringsrate).
+  app.get("/api/admin/sms-dlr/top", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "30d");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
+    const order = req.query.order === "worst" ? "worst" : "best";
+    const limit = req.query.limit ? Math.max(1, Math.min(parseInt(String(req.query.limit), 10) || 10, 50)) : 10;
+    const minSent = req.query.minSent ? Math.max(1, parseInt(String(req.query.minSent), 10) || 5) : 5;
+    const rows = await storage.getSmsDlrTop(windowMs, { order, limit, minSent });
+    res.json({ window, order, rows });
   }));
 
   // Task #395 — Manuell retry. Henter rad, gjenoppbygger e-post fra lagret

@@ -107,6 +107,7 @@ import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerAdminCacheStatsRoutes } from "./routes/admin-cache-stats";
 import { registerAdminI18nTranslateRoutes } from "./routes/admin-i18n-translate";
+import { registerAdminStorefrontV1FailuresRoutes } from "./routes/admin-storefront-v1-failures";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerBnplRoutes } from "./routes/bnpl";
@@ -1081,6 +1082,7 @@ export async function registerRoutes(
   registerDriftKonsollRoutes(app);
   registerAdminCacheStatsRoutes(app);
   registerAdminI18nTranslateRoutes(app);
+  registerAdminStorefrontV1FailuresRoutes(app);
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
   registerCheckoutMigrationRoutes(app);

@@ -803,6 +803,13 @@ export const productEconomics = pgTable("product_economics", {
   cogsPerUnit: integer("cogs_per_unit").notNull().default(0),
   platformFeePercent: real("platform_fee_percent").notNull().default(0),
   expectedRetentionMonths: integer("expected_retention_months").notNull().default(1),
+  // Task #1706 — Eksplisitt abonnement-rabatt i prosent. Når satt
+  // overstyrer den compare-pris-avledningen i `deriveSubscriptionVm`
+  // (storefront-v1) slik at fronter som bruker `comparePriceMinor` til
+  // noe annet — eller ikke har den i det hele tatt — kan styre "Spar
+  // X%"-tallet på produktsiden direkte. NULL = fall tilbake på dagens
+  // compare-pris-avledning (uendret oppførsel for eksisterende rader).
+  subscriptionDiscountPercent: integer("subscription_discount_percent"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [

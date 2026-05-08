@@ -25,6 +25,7 @@ import { storage } from "../storage";
 import { handleStorefrontOrderCreate } from "./orders";
 import { handleStorefrontReviewSubmit } from "./reviews";
 import { recordConsent } from "../services/consent-log";
+import { recordStorefrontV1WriteFailure } from "../services/storefront-v1-failures";
 import { logger } from "../logger";
 import { recordLegacyForward } from "../services/legacy-forwarding-telemetry";
 import { requireFrontFeature } from "../middleware/storefront-feature";
@@ -68,6 +69,9 @@ import { STOREFRONT_FEATURE_CATALOG } from "@shared/schema";
 import { db } from "../db";
 import { eq, inArray } from "drizzle-orm";
 import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
+import { campaignLandingPages as campaignLandingPagesTable } from "@shared/schema";
+import { getSubscriptionCampaign } from "../storage/subscription-campaigns";
+import { consumePreviewToken } from "../services/landing-preview-tokens";
 import { productInventory } from "@shared/schema";
 import { products as productsTable } from "@shared/schema";
 import { orders as ordersTable } from "@shared/schema";
@@ -489,10 +493,30 @@ async function callLegacy(
 // prosenten avrundes til nærmeste heltall. Mangler compare (eller den er
 // lik/lavere enn pris) returnerer vi `null`, slik at fronten faller
 // tilbake til ren "Abonnement"-tekst i stedet for å vise "Spar 0%".
+// Task #1706 — Hvis butikkeier har satt en eksplisitt abonnement-rabatt
+// per produkt (i `product_economics.subscription_discount_percent`),
+// foretrekker vi den over compare-pris-avledningen. Dette gjør det
+// mulig for fronter som bruker `comparePriceMinor` til andre formål —
+// eller som ikke har compare-pris i det hele tatt — å fortsatt vise
+// "Spar X%" på produktsiden. NULL eller verdi utenfor 1–100 (inkl. 0)
+// = fall tilbake på compare-pris-modellen (uendret oppførsel for
+// eksisterende produkter).
 function deriveSubscriptionVm(
   priceMinor: number,
   comparePriceMinor: number | null,
+  subscriptionDiscountPercent: number | null = null,
 ): { discountPercent: number | null; cadenceLabel: string | null } | null {
+  if (
+    subscriptionDiscountPercent != null &&
+    Number.isFinite(subscriptionDiscountPercent) &&
+    subscriptionDiscountPercent > 0 &&
+    subscriptionDiscountPercent <= 100
+  ) {
+    return {
+      discountPercent: Math.round(subscriptionDiscountPercent),
+      cadenceLabel: "hver måned",
+    };
+  }
   if (
     comparePriceMinor == null ||
     comparePriceMinor <= 0 ||
@@ -871,7 +895,13 @@ export function registerStorefrontV1Routes(app: Express): void {
         // sparingen som (compare-pris)/compare. Mangler compare,
         // returnerer vi `null` slik at fronten faller tilbake til ren
         // "Abonnement"-tekst.
-        subscription: deriveSubscriptionVm(p.priceMinor, p.comparePriceMinor),
+        // Task #1706 — eksplisitt abonnement-rabatt fra `product_economics`
+        // overstyrer compare-pris-avledningen når den er satt.
+        subscription: deriveSubscriptionVm(
+          p.priceMinor,
+          p.comparePriceMinor,
+          p.subscriptionDiscountPercent ?? null,
+        ),
       }));
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productListResponse, { products: productsOut, total: productsOut.length });
@@ -918,7 +948,12 @@ export function registerStorefrontV1Routes(app: Express): void {
         rating: product.rating ?? null,
         // Task #1622 — Verdiproposisjon for abonnement-valget; samme
         // avledning som listen så enkeltprodukt og kort er konsistente.
-        subscription: deriveSubscriptionVm(product.priceMinor, product.comparePriceMinor),
+        // Task #1706 — se kommentar i listen-routen over.
+        subscription: deriveSubscriptionVm(
+          product.priceMinor,
+          product.comparePriceMinor,
+          product.subscriptionDiscountPercent ?? null,
+        ),
       };
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productSchema, data);
@@ -1070,8 +1105,63 @@ export function registerStorefrontV1Routes(app: Express): void {
   // termsText) og inkluderer tilknyttede `campaign_landing_pages`-URL-er
   // som `additionalUrls` i hero-props slik at fronten kan referere dem
   // uten å bryte blokk-strukturen.
+  //
+  // Task #1251 — `?preview=<token>` lar admin dele en signert utkast-
+  // lenke som rendrer ulagrede blokker i den ekte storefront-rendereren.
+  // Tokenet bærer et snapshot av blokkene; vi bypasser status-/gyldighets-
+  // sjekken slik at også inaktive eller ennå-ikke-aktive kampanjer kan
+  // forhåndsvises før publisering. Cache-Control settes til no-store
+  // for preview-responser så ingen mellomliggende cache holder på dem.
   app.get(`${base}/landing/:slug`, async (req, res) => {
     try {
+      const previewToken = typeof req.query.preview === "string" ? req.query.preview.trim() : "";
+      if (previewToken) {
+        const tokenRow = await consumePreviewToken(previewToken);
+        if (!tokenRow || tokenRow.campaignSlug !== req.params.slug) {
+          return notFound(res, "landing_preview_not_found");
+        }
+        const campaign = await getSubscriptionCampaign(tokenRow.campaignId);
+        if (!campaign) return notFound(res, "landing_page_not_found");
+        const urls = await db
+          .select()
+          .from(campaignLandingPagesTable)
+          .where(eq(campaignLandingPagesTable.campaignId, campaign.id));
+        const blocks = tokenRow.snapshot.blocks.length > 0
+          ? tokenRow.snapshot.blocks.map((row) => ({
+              kind: row.kind,
+              props: (row.props ?? {}) as Record<string, unknown>,
+              ...(row.styling ? { styling: row.styling as Record<string, unknown> } : {}),
+              ...(row.propsBySegment
+                ? { propsBySegment: row.propsBySegment as { returning?: Record<string, unknown> | null; subscriber?: Record<string, unknown> | null } }
+                : {}),
+            }))
+          : [
+              {
+                kind: "hero",
+                props: {
+                  title: campaign.heroTitle ?? campaign.name,
+                  subtitle: campaign.heroSubtitle ?? null,
+                  ctaLabel: campaign.ctaLabel ?? null,
+                  priceText: campaign.displayPriceText ?? null,
+                  cycleText: campaign.displayCycleText ?? null,
+                  terms: campaign.termsText ?? null,
+                  campaignSlug: campaign.slug,
+                  additionalUrls: urls.map((u) => ({ url: u.url, label: u.label, isDefault: u.isDefault })),
+                },
+              },
+            ];
+        res.set("Cache-Control", "no-store");
+        return ok(res, landingPageSchema, {
+          slug: campaign.slug,
+          title: campaign.heroTitle ?? campaign.name,
+          blocks,
+          seo: {
+            metaTitle: campaign.metaTitle ?? campaign.heroTitle ?? campaign.name,
+            metaDescription: campaign.metaDescription ?? campaign.heroSubtitle ?? campaign.description ?? null,
+            ogImage: campaign.ogImage ?? null,
+          },
+        });
+      }
       const lp = await storage.getStorefrontLandingPageBySlug(req.params.slug);
       if (!lp) return notFound(res, "landing_page_not_found");
       res.set("Cache-Control", "public, max-age=120, stale-while-revalidate=60");
@@ -1480,13 +1570,37 @@ export function registerStorefrontV1Routes(app: Express): void {
       verificationToken: v.verificationToken ?? null,
     };
 
-    const legacy = await callExtractedHandler(__testInternals.orderHandler, req, legacyBody);
+    let legacy: { status: number; body: unknown };
+    try {
+      legacy = await callExtractedHandler(__testInternals.orderHandler, req, legacyBody);
+    } catch (err) {
+      logger.error("StorefrontV1", "checkout/submit kastet", { error: String(err) });
+      void recordStorefrontV1WriteFailure({
+        route: "POST /api/storefront/v1/checkout/submit",
+        frontSlug: frontSlugOf(req),
+        httpStatus: 500,
+        err,
+      });
+      return res.status(500).json({ error: "checkout_failed" });
+    }
 
     if (legacy.status >= 400 || !legacy.body || typeof legacy.body !== "object") {
       const body = (legacy.body && typeof legacy.body === "object")
         ? legacy.body as Record<string, unknown>
         : { error: "checkout_failed" };
-      return res.status(legacy.status >= 400 ? legacy.status : 500).json(body);
+      const finalStatus = legacy.status >= 400 ? legacy.status : 500;
+      // Task #590 — registrer skrivefeil i admin-flaten når
+      // legacy-ordrehandleren returnerer 5xx (eller mangler body).
+      if (finalStatus >= 500) {
+        void recordStorefrontV1WriteFailure({
+          route: "POST /api/storefront/v1/checkout/submit",
+          frontSlug: frontSlugOf(req),
+          httpStatus: finalStatus,
+          err: legacy.body,
+          reason: "checkout_persist_failed",
+        });
+      }
+      return res.status(finalStatus).json(body);
     }
 
     const lb = legacy.body as {
@@ -1502,6 +1616,12 @@ export function registerStorefrontV1Routes(app: Express): void {
     };
     if (!lb.localOrderId) {
       logger.error("StorefrontV1", "checkout/submit: legacy returnerte ingen localOrderId", { body: lb });
+      void recordStorefrontV1WriteFailure({
+        route: "POST /api/storefront/v1/checkout/submit",
+        frontSlug: frontSlugOf(req),
+        httpStatus: 500,
+        reason: "missing_local_order_id",
+      });
       return res.status(500).json({ error: "internal_error", message: "Order id mangler i legacy-respons" });
     }
 
@@ -2151,7 +2271,31 @@ export function registerStorefrontV1Routes(app: Express): void {
       // handler-en) direkte. Legacy-URL-en finnes ikke lenger som rute (den er
       // 410-mountet i `server/routes.ts`); v1 bruker funksjonen som er
       // eksportert fra reviews.ts uten å gå gjennom callLegacy.
-      const legacy = await callExtractedHandler(__testInternals.reviewHandler, req, legacyBody);
+      let legacy: { status: number; body: unknown };
+      try {
+        legacy = await callExtractedHandler(__testInternals.reviewHandler, req, legacyBody);
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /reviews kastet", { error: String(err) });
+        void recordStorefrontV1WriteFailure({
+          route: "POST /api/storefront/v1/reviews",
+          frontSlug: frontSlugOf(req),
+          httpStatus: 500,
+          err,
+        });
+        res.status(500).json({ error: "internal_error" });
+        return;
+      }
+      // Task #590 — registrer skrivefeil i admin-flaten når den
+      // forwardede legacy-handleren returnerer en server-feil.
+      if (legacy.status >= 500) {
+        void recordStorefrontV1WriteFailure({
+          route: "POST /api/storefront/v1/reviews",
+          frontSlug: frontSlugOf(req),
+          httpStatus: legacy.status,
+          err: legacy.body,
+          reason: "review_persist_failed",
+        });
+      }
       res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );
@@ -2279,6 +2423,13 @@ export function registerStorefrontV1Routes(app: Express): void {
       res.status(201).json({ id: result.id, kind: v.kind, granted: v.granted });
     } catch (err) {
       logger.error("StorefrontV1", "consent: insert feilet", { error: String(err) });
+      void recordStorefrontV1WriteFailure({
+        route: "POST /api/storefront/v1/consent",
+        frontSlug: frontSlugOf(req),
+        httpStatus: 500,
+        err,
+        reason: "consent_persist_failed",
+      });
       res.status(500).json({ error: "consent_persist_failed" });
     }
   });
