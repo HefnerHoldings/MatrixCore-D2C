@@ -1,8 +1,80 @@
 import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getProduktDrawerData } from "./drawerData";
 import { ProductImagesPanel } from "@/components/admin/ProductImagesPanel";
+import { useProductDetail, type ProductDetailImage } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
+
+// Task #191 — read-only galleri for produktdetalj-drawer når vi ikke
+// kan/skal vise det fulle admin-redigeringspanelet (`ProductImagesPanel`).
+// Henter ekte produktbilder via `/api/admin/products/:id` (server resolver
+// både UUID, slug, SKU og woo_product_id). Faller tilbake til de gamle
+// fargede plassholderne når produktet faktisk ikke har noen bilder.
+function ProduktBilderGalleri({ produktId, fallbackGradients }: { produktId: string; fallbackGradients: string[] }) {
+  const detail = useProductDetail(produktId);
+  const images: ProductDetailImage[] = detail.data?.images ?? [];
+  const sorted = [...images].sort((a, b) => {
+    if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    return a.createdAt.localeCompare(b.createdAt);
+  });
+  const harBilder = sorted.length > 0;
+
+  return (
+    <>
+      <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+        Bilder · {harBilder ? sorted.length : fallbackGradients.length}
+      </div>
+      {detail.isLoading && !harBilder ? (
+        <div className="grid grid-cols-4 gap-2" data-testid="grid-produkt-bilder-loading">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="aspect-square rounded-md border border-slate-200 bg-slate-100 animate-pulse" />
+          ))}
+        </div>
+      ) : harBilder ? (
+        <div className="grid grid-cols-4 gap-2" data-testid="grid-produkt-bilder">
+          {sorted.map((img, i) => (
+            <div
+              key={img.id}
+              className="relative aspect-square rounded-md border border-slate-200 bg-slate-50 overflow-hidden"
+              data-testid={`img-produkt-${i}`}
+            >
+              <img
+                src={img.url}
+                alt={img.alt ?? ""}
+                loading="lazy"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+              {img.isPrimary && (
+                <span
+                  className="absolute top-1 left-1 text-[9px] uppercase tracking-wider bg-amber-500 text-white rounded px-1.5 py-0.5 font-semibold"
+                  data-testid={`badge-primary-${i}`}
+                >
+                  Primær
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-4 gap-2" data-testid="grid-produkt-bilder-tom">
+          {fallbackGradients.map((g, i) => (
+            <div
+              key={i}
+              className={`relative aspect-square rounded-md border border-slate-200 bg-gradient-to-br ${g} grid place-items-end p-1`}
+              data-testid={`img-produkt-${i}`}
+            >
+              <span className="text-[9px] uppercase tracking-wider bg-white/90 text-slate-600 rounded px-1.5 py-0.5 font-semibold">
+                Mangler bilde
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -112,24 +184,17 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           </div>
 
           <section>
-            {/* Task #898 — ekte produktbilder med dra-og-slipp-rekkefølge.
-                Faller tilbake til mockup-gradienter når vi ikke har en
-                ekte produkt-id (f.eks. preview-route uten data). */}
+            {/* Task #898 — ekte produktbilder med dra-og-slipp-rekkefølge for
+                admin (UUID-baserte produkter åpnet fra Produkter-listen).
+                Task #191 — for andre id-typer (slug/SKU fra preview eller
+                eksterne lenker) viser vi et read-only galleri som henter
+                ekte produktbilder fra databasen via `useProductDetail`.
+                Plassholdere (gradienter) brukes kun når produktet faktisk
+                ikke har noen bilder. Alt-tekst og rekkefølge respekteres. */}
             {/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r.id) ? (
               <ProductImagesPanel productId={r.id} />
             ) : (
-              <>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Bilder · {data.bilder.length}</div>
-                <div className="grid grid-cols-4 gap-2">
-                  {data.bilder.map((g, i) => (
-                    <div
-                      key={i}
-                      className={`aspect-square rounded-md border border-slate-200 bg-gradient-to-br ${g}`}
-                      data-testid={`img-produkt-${i}`}
-                    />
-                  ))}
-                </div>
-              </>
+              <ProduktBilderGalleri produktId={r.id} fallbackGradients={data.bilder} />
             )}
           </section>
 

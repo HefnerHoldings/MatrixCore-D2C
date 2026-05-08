@@ -333,6 +333,15 @@ export interface ProductDetailEconomics {
   notes: string | null;
 }
 
+export interface ProductDetailImage {
+  id: string;
+  url: string;
+  alt: string | null;
+  isPrimary: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
 export interface ProductDetail {
   id: string;
   name: string;
@@ -341,6 +350,7 @@ export interface ProductDetail {
   status: string;
   createdAt: string;
   updatedAt: string;
+  images: ProductDetailImage[];
   inventory: ProductDetailInventory | null;
   economics: ProductDetailEconomics | null;
   sales30d: { units: number; revenue: number; orders: number };
