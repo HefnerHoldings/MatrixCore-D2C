@@ -143,13 +143,18 @@ function labelForRoute(path: string): string {
 // ---------------------------------------------------------------------
 
 function KpiOmsetningWidget() {
+  const { t } = useTranslation();
   const q = useOrderStats(1);
   const q30 = useOrderStats(30);
   const value = q.data ? `kr ${formatOreAsKr(q.data.totalRevenue)}` : "—";
-  const sub = q.data ? `${q.data.totalOrders} ordre i dag` : q.isLoading ? "Henter…" : "Ingen data";
-  const trend30 = q30.data ? `30 d: kr ${formatOreAsKr(q30.data.totalRevenue)}` : "";
+  const sub = q.data
+    ? t("_shell:home.kpiOmsetningOrders", { count: q.data.totalOrders })
+    : q.isLoading
+      ? t("_shell:home.henter")
+      : t("_shell:home.ingenData");
+  const trend30 = q30.data ? t("_shell:home.kpiOmsetningTrend30", { amount: formatOreAsKr(q30.data.totalRevenue) }) : "";
   return (
-    <Card title="Omsetning i dag" subtitle="Siste 24 timer">
+    <Card title={t("_shell:home.kpiOmsetningTitle")} subtitle={t("_shell:home.kpiOmsetningSubtitle")}>
       <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-omsetning">{value}</div>
       <div className="text-[12px] text-slate-500 mt-1">{sub}</div>
       <div className="text-[11px] text-slate-400 font-mono mt-2">{trend30}</div>
@@ -158,14 +163,15 @@ function KpiOmsetningWidget() {
 }
 
 function KpiOrdreWidget() {
+  const { t } = useTranslation();
   const q = useOrderStats(1);
   return (
-    <Card title="Ordre i dag" subtitle="Antall + pending">
+    <Card title={t("_shell:home.kpiOrdreTitle")} subtitle={t("_shell:home.kpiOrdreSubtitle")}>
       <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-ordre">
         {q.data ? q.data.totalOrders : "—"}
       </div>
       <div className="text-[12px] text-slate-500 mt-1">
-        {q.data ? `${q.data.pendingOrders} venter behandling` : ""}
+        {q.data ? t("_shell:home.kpiOrdrePending", { count: q.data.pendingOrders }) : ""}
       </div>
     </Card>
   );
@@ -173,6 +179,7 @@ function KpiOrdreWidget() {
 
 type ConvSnap = { conversionRate?: number; rate?: number; conversion?: number };
 function KpiKonverteringWidget() {
+  const { t } = useTranslation();
   const q = useQuery<ConvSnap>({
     queryKey: ["/api/admin/conversion?days=7"],
     queryFn: () => fetchJson("/api/admin/conversion?days=7"),
@@ -181,17 +188,18 @@ function KpiKonverteringWidget() {
   });
   const rate = q.data?.conversionRate ?? q.data?.rate ?? q.data?.conversion ?? null;
   return (
-    <Card title="Konvertering 7d" subtitle={"Andel besøk → ordre"}>
+    <Card title={t("_shell:home.kpiKonverteringTitle")} subtitle={t("_shell:home.kpiKonverteringSubtitle")}>
       <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-konvertering">
         {rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}
       </div>
-      <div className="text-[12px] text-slate-500 mt-1">Siste 7 dager</div>
+      <div className="text-[12px] text-slate-500 mt-1">{t("_shell:home.kpiKonverteringSub")}</div>
     </Card>
   );
 }
 
 type AboStats = { active?: number; total?: number };
 function KpiAktiveAbonnementWidget() {
+  const { t } = useTranslation();
   const q = useQuery<AboStats>({
     queryKey: ["/api/admin/subscriptions/stats"],
     queryFn: () => fetchJson("/api/admin/subscriptions/stats"),
@@ -199,44 +207,46 @@ function KpiAktiveAbonnementWidget() {
     retry: false,
   });
   return (
-    <Card title="Aktive abonnement" subtitle="Status: active">
+    <Card title={t("_shell:home.kpiAbonnementTitle")} subtitle={t("_shell:home.kpiAbonnementSubtitle")}>
       <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-abonnement">
         {q.data?.active ?? "—"}
       </div>
       <div className="text-[12px] text-slate-500 mt-1">
-        {q.data?.total != null ? `${q.data.total} totalt` : ""}
+        {q.data?.total != null ? t("_shell:home.kpiAbonnementTotal", { count: q.data.total }) : ""}
       </div>
     </Card>
   );
 }
 
 function SmartInboxWidget() {
+  const { t } = useTranslation();
   const { user } = useAdminMe();
   return (
-    <Card title="Smart innboks" subtitle={"AI-prioritert handlings-kø"}>
+    <Card title={t("_shell:home.smartInboxTitle")} subtitle={t("_shell:home.smartInboxSubtitle")}>
       <SmartInboxSection frontId={user?.frontId ?? null} limit={5} />
     </Card>
   );
 }
 
 function IssuesInboxWidget() {
+  const { t } = useTranslation();
   const onNavSelect = useNerveNavSelect();
   const inv = useInventoryAlerts();
   const ordr = useOrderStats(1);
   const rows: Array<{ id: string; label: string; count: number; tone: "crit" | "warn" | "info"; navId: string }> = [];
   if (inv.data?.alerts?.length) {
-    rows.push({ id: "lager", label: "Lave SKU-er", count: inv.data.alerts.length, tone: "warn", navId: "prod" });
+    rows.push({ id: "lager", label: t("_shell:home.issuesLowSku"), count: inv.data.alerts.length, tone: "warn", navId: "prod" });
   }
   if (ordr.data?.failedOrders) {
-    rows.push({ id: "ordre-feil", label: "Feilede ordre", count: ordr.data.failedOrders, tone: "crit", navId: "ordre" });
+    rows.push({ id: "ordre-feil", label: t("_shell:home.issuesFailedOrders"), count: ordr.data.failedOrders, tone: "crit", navId: "ordre" });
   }
   if (ordr.data?.pendingOrders) {
-    rows.push({ id: "ordre-pend", label: "Ordre venter behandling", count: ordr.data.pendingOrders, tone: "info", navId: "ordre" });
+    rows.push({ id: "ordre-pend", label: t("_shell:home.issuesPendingOrders"), count: ordr.data.pendingOrders, tone: "info", navId: "ordre" });
   }
   return (
-    <Card title={"Dagens gjøremål"} subtitle="Saker som krever handling">
+    <Card title={t("_shell:home.issuesTitle")} subtitle={t("_shell:home.issuesSubtitle")}>
       {rows.length === 0 ? (
-        <div className="text-[12px] text-slate-500" data-testid="state-issues-empty">{"Ingen kritiske saker akkurat nå."}</div>
+        <div className="text-[12px] text-slate-500" data-testid="state-issues-empty">{t("_shell:home.issuesEmpty")}</div>
       ) : (
         <ul className="divide-y divide-slate-100" data-testid="list-issues">
           {rows.map((row) => (
@@ -261,6 +271,7 @@ function IssuesInboxWidget() {
 
 type AiInsight = { id: string; title: string; body?: string; severity?: string };
 function AiInsightsWidget() {
+  const { t } = useTranslation();
   const q = useQuery<{ insights: AiInsight[] }>({
     queryKey: ["/api/admin/ai-insights?limit=3"],
     queryFn: () => fetchJson("/api/admin/ai-insights?limit=3"),
@@ -269,10 +280,10 @@ function AiInsightsWidget() {
   });
   const insights = q.data?.insights ?? [];
   return (
-    <Card title="AI-innsikt" subtitle="Topp tre anbefalinger">
+    <Card title={t("_shell:home.aiInsightsTitle")} subtitle={t("_shell:home.aiInsightsSubtitle")}>
       {insights.length === 0 ? (
         <div className="text-[12px] text-slate-500" data-testid="state-ai-empty">
-          {q.isLoading ? "Henter…" : "Ingen AI-innsikt akkurat nå."}
+          {q.isLoading ? t("_shell:home.henter") : t("_shell:home.aiInsightsEmpty")}
         </div>
       ) : (
         <ul className="space-y-2" data-testid="list-ai-insights">
@@ -289,12 +300,13 @@ function AiInsightsWidget() {
 }
 
 function AktivitetWidget() {
+  const { t } = useTranslation();
   const q = useActivityStream(8);
   const events = q.data ?? [];
   return (
-    <Card title="Aktivitet" subtitle="Siste handlinger">
+    <Card title={t("_shell:home.aktivitetTitle")} subtitle={t("_shell:home.aktivitetSubtitle")}>
       {events.length === 0 ? (
-        <div className="text-[12px] text-slate-500">{q.isLoading ? "Henter…" : "Ingen aktivitet"}</div>
+        <div className="text-[12px] text-slate-500">{q.isLoading ? t("_shell:home.henter") : t("_shell:home.aktivitetEmpty")}</div>
       ) : (
         <ul className="space-y-1.5 text-[12px]" data-testid="list-aktivitet">
           {events.slice(0, 8).map((e: ActivityEvent) => (
@@ -313,12 +325,13 @@ function AktivitetWidget() {
 }
 
 function LagerVarslerWidget() {
+  const { t } = useTranslation();
   const q = useInventoryAlerts();
   const alerts = q.data?.alerts ?? [];
   return (
-    <Card title="Lager-varsler" subtitle={"Lave / utgåtte SKU-er"}>
+    <Card title={t("_shell:home.lagerTitle")} subtitle={t("_shell:home.lagerSubtitle")}>
       {alerts.length === 0 ? (
-        <div className="text-[12px] text-slate-500">Ingen lager-varsler</div>
+        <div className="text-[12px] text-slate-500">{t("_shell:home.lagerEmpty")}</div>
       ) : (
         <ul className="space-y-1.5 text-[12px]" data-testid="list-lager-varsler">
           {alerts.slice(0, 6).map((a: InventoryAlert) => (
@@ -334,22 +347,23 @@ function LagerVarslerWidget() {
 }
 
 function InnholdsStatusWidget() {
+  const { t } = useTranslation();
   const q = useContentStats();
   const stats = q.data;
   return (
-    <Card title="Innholds-status" subtitle={"Artikler i kø, publisert"}>
+    <Card title={t("_shell:home.innholdsTitle")} subtitle={t("_shell:home.innholdsSubtitle")}>
       <div className="grid grid-cols-3 gap-3 text-center" data-testid="grid-innholds-status">
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.drafts ?? "—"}</div>
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Kladd</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">{t("_shell:home.innholdsKladd")}</div>
         </div>
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.queued ?? "—"}</div>
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider">{"I kø"}</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">{t("_shell:home.innholdsIKo")}</div>
         </div>
         <div>
           <div className="text-2xl font-semibold tabular-nums">{stats?.published ?? "—"}</div>
-          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Publisert</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">{t("_shell:home.innholdsPublisert")}</div>
         </div>
       </div>
     </Card>
