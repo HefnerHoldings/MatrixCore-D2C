@@ -883,9 +883,9 @@ export async function processArticleImages(
   articleTitle?: string,
 ): Promise<string> {
   try {
-    const v2Settings = await shouldUseVisualEngineV2();
+    const v2Settings = await shouldUseVisualEngineV2(articleId);
     if (v2Settings.enabled) {
-      console.log(`[ImagePipeline] Routing to Visual Engine V2 for article ${articleId}`);
+      console.log(`[ImagePipeline] Routing to Visual Engine V2 for article ${articleId} (source: ${v2Settings.source})`);
       return await processArticleImagesV2(articleId, htmlContent, slug, articleTitle);
     }
     const regex = /<div\s+data-widget="contextual-image"\s+data-query="([^"]*)"\s+data-alt="([^"]*)"\s+data-caption="([^"]*)"[^>]*><\/div>/gi;
@@ -1028,20 +1028,52 @@ export async function processArticleImages(
 // Visual Engine V2 integration
 // ────────────────────────────────────────────────────────────────────────
 
-export async function shouldUseVisualEngineV2(): Promise<{
+export async function shouldUseVisualEngineV2(articleId?: string): Promise<{
   enabled: boolean;
   variants: number;
   similarityThreshold: number;
+  source: "global" | "article-override";
 }> {
   try {
     const [settings] = await db.select().from(pipelineSettings).limit(1);
+    const globalEnabled = !!settings?.useVisualEngineV2;
+    const globalVariants = Math.max(1, Math.min(5, settings?.visualEngineV2Variants ?? 3));
+    const similarityThreshold = settings?.visualEngineV2SimilarityThreshold ?? 0.85;
+
+    if (articleId) {
+      try {
+        const [art] = await db
+          .select({
+            override: articles.useVisualEngineV2Override,
+            variantsOverride: articles.visualEngineV2VariantsOverride,
+          })
+          .from(articles)
+          .where(eq(articles.id, articleId))
+          .limit(1);
+        if (art && art.override !== null && art.override !== undefined) {
+          const variants = art.override
+            ? Math.max(1, Math.min(5, art.variantsOverride ?? globalVariants))
+            : globalVariants;
+          return {
+            enabled: art.override,
+            variants,
+            similarityThreshold,
+            source: "article-override",
+          };
+        }
+      } catch (err) {
+        console.warn("[ImagePipeline] Article override lookup failed:", err);
+      }
+    }
+
     return {
-      enabled: !!settings?.useVisualEngineV2,
-      variants: Math.max(1, Math.min(5, settings?.visualEngineV2Variants ?? 3)),
-      similarityThreshold: settings?.visualEngineV2SimilarityThreshold ?? 0.85,
+      enabled: globalEnabled,
+      variants: globalVariants,
+      similarityThreshold,
+      source: "global",
     };
   } catch {
-    return { enabled: false, variants: 3, similarityThreshold: 0.85 };
+    return { enabled: false, variants: 3, similarityThreshold: 0.85, source: "global" };
   }
 }
 
@@ -1069,7 +1101,7 @@ export async function processArticleImagesV2(
       title = art?.title || "";
     }
 
-    const settings = await shouldUseVisualEngineV2();
+    const settings = await shouldUseVisualEngineV2(articleId);
     const brand = await v2.buildBrandContext();
     const recentLogs = await v2.getRecentImageEmbeddings(50);
     const recentEmbeddings = recentLogs
@@ -1376,7 +1408,7 @@ export async function generateFeaturedImageV2(
       widgetMatch: undefined,
     };
 
-    const settings = await shouldUseVisualEngineV2();
+    const settings = await shouldUseVisualEngineV2(articleId);
     const brand = await v2.buildBrandContext();
     const recentLogs = await v2.getRecentImageEmbeddings(50);
     const recentEmbeddings = recentLogs
@@ -1520,9 +1552,9 @@ export async function generateArticleFeaturedImage(
   keywords?: string | null
 ): Promise<{ url: string; alt: string } | null> {
   try {
-    const v2Settings = await shouldUseVisualEngineV2();
+    const v2Settings = await shouldUseVisualEngineV2(articleId);
     if (v2Settings.enabled) {
-      console.log(`[ImagePipeline] Routing featured image to Visual Engine V2 for article ${articleId}`);
+      console.log(`[ImagePipeline] Routing featured image to Visual Engine V2 for article ${articleId} (source: ${v2Settings.source})`);
       const v2Result = await generateFeaturedImageV2(articleId, title, excerpt, slug, keywords);
       if (v2Result) return v2Result;
       console.log(`[ImagePipeline] V2 featured generation returned no result — falling back to legacy/Pexels path`);

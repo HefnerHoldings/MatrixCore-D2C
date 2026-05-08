@@ -670,10 +670,14 @@ Svar KUN med valid JSON, ingen annen tekst.`
         sections.get(idx)!.variants.push(v);
       }
 
-      const settings = await shouldUseVisualEngineV2();
+      const settings = await shouldUseVisualEngineV2(req.params.id);
       res.json({
         articleId: req.params.id,
         engineEnabled: settings.enabled,
+        engineSource: settings.source,
+        engineVariants: settings.variants,
+        articleOverride: article.useVisualEngineV2Override ?? null,
+        articleVariantsOverride: article.visualEngineV2VariantsOverride ?? null,
         sections: Array.from(sections.values()).sort((a, b) => a.sectionIndex - b.sectionIndex),
       });
     } catch (error: unknown) {
@@ -756,6 +760,46 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error: unknown) {
       logger.error("ContentArticles", "Variant select failed", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke bytte variant" });
+    }
+  });
+
+  // Task #34 — Per-artikkel-overstyring av Bilde-AI 2.0.
+  // null = følg global; true/false = tving av/på kun for denne artikkelen.
+  app.patch("/api/articles/:id/visual-engine-override", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { override, variants } = req.body ?? {};
+      if (override !== null && typeof override !== "boolean") {
+        return res.status(400).json({ error: "override må være true, false eller null" });
+      }
+      let variantsValue: number | null = null;
+      if (variants !== undefined && variants !== null) {
+        const n = Number(variants);
+        if (!Number.isFinite(n) || n < 1 || n > 5) {
+          return res.status(400).json({ error: "variants må være et tall mellom 1 og 5" });
+        }
+        variantsValue = Math.round(n);
+      }
+
+      await storage.updateArticle(req.params.id, {
+        useVisualEngineV2Override: override,
+        visualEngineV2VariantsOverride: override === true ? variantsValue : null,
+      });
+
+      const settings = await shouldUseVisualEngineV2(req.params.id);
+      res.json({
+        success: true,
+        articleOverride: override,
+        articleVariantsOverride: override === true ? variantsValue : null,
+        engineEnabled: settings.enabled,
+        engineSource: settings.source,
+        engineVariants: settings.variants,
+      });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Visual engine override update failed", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere Bilde-AI-overstyring" });
     }
   });
 

@@ -207,6 +207,10 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
   const { data: imageVariantsData, refetch: refetchVariants } = useQuery<{
     articleId: string;
     engineEnabled: boolean;
+    engineSource?: "global" | "article-override";
+    engineVariants?: number;
+    articleOverride?: boolean | null;
+    articleVariantsOverride?: number | null;
     sections: Array<{
       sectionIndex: number;
       sectionHeading: string | null;
@@ -244,6 +248,20 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
     },
     onError: () => {
       toast({ title: t("pages.review.toast.imageSwapError", "Kunne ikke bytte bilde"), variant: "destructive" });
+    },
+  });
+
+  const overrideMutation = useMutation({
+    mutationFn: (payload: { override: boolean | null; variants?: number | null }) =>
+      apiRequest(`/api/articles/${articleId}/visual-engine-override`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      refetchVariants();
+    },
+    onError: () => {
+      toast({ title: "Kunne ikke endre Bilde-AI-overstyring", variant: "destructive" });
     },
   });
 
@@ -892,6 +910,83 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               </button>
             )}
           </div>
+
+          {/* Bilde-AI 2.0 per-artikkel overstyring */}
+          {imageVariantsData && (
+            <div className="bg-white border border-stone-200 p-6" data-testid="panel-visual-engine-override">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
+                  <Sparkles size={14} className="text-[#D4AF37]" />
+                  Bilde-AI 2.0 for denne artikkelen
+                </h3>
+                {imageVariantsData.engineEnabled && imageVariantsData.articleOverride === true && (
+                  <span
+                    className="text-[9px] font-bold uppercase tracking-wider text-[#1C1C1C] bg-[#D4AF37] px-1.5 py-0.5"
+                    data-testid="badge-visual-engine-variants"
+                    title="Bilde-AI 2.0 er aktivert per artikkel (pilot)"
+                  >
+                    Pilot · {imageVariantsData.engineVariants ?? 3} varianter
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-stone-500 mb-3">
+                Overstyrer den globale pipeline-bryteren kun for denne artikkelen. Bruk for å pilotere Bilde-AI 2.0 trygt før utrulling til alt innhold.
+              </p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {[
+                  { label: "Følg global", value: null as boolean | null, testid: "button-override-global" },
+                  { label: "Tving på", value: true, testid: "button-override-on" },
+                  { label: "Tving av", value: false, testid: "button-override-off" },
+                ].map((opt) => {
+                  const active = (imageVariantsData.articleOverride ?? null) === opt.value;
+                  return (
+                    <button
+                      key={opt.label}
+                      onClick={() =>
+                        overrideMutation.mutate({
+                          override: opt.value,
+                          variants: opt.value === true ? imageVariantsData.articleVariantsOverride ?? null : null,
+                        })
+                      }
+                      disabled={overrideMutation.isPending}
+                      className={`px-3 py-1.5 text-[11px] font-medium border transition-colors disabled:opacity-50 ${
+                        active
+                          ? "bg-[#D4AF37] border-[#D4AF37] text-[#1C1C1C]"
+                          : "bg-white border-stone-200 text-stone-600 hover:border-[#D4AF37]/60"
+                      }`}
+                      data-testid={opt.testid}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {imageVariantsData.articleOverride === true && (
+                <div className="flex items-center gap-2" data-testid="row-variants-override">
+                  <label className="text-[11px] text-stone-500">Antall varianter:</label>
+                  <select
+                    value={imageVariantsData.articleVariantsOverride ?? ""}
+                    onChange={(e) =>
+                      overrideMutation.mutate({
+                        override: true,
+                        variants: e.target.value === "" ? null : Number(e.target.value),
+                      })
+                    }
+                    disabled={overrideMutation.isPending}
+                    className="text-[11px] border border-stone-200 px-2 py-1 bg-white"
+                    data-testid="select-variants-override"
+                  >
+                    <option value="">Følg global</option>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Bilder (Visual Engine V2) */}
           {imageVariantsData && imageVariantsData.sections.length > 0 && (
