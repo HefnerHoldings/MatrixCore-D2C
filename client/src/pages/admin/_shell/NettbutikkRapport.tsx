@@ -69,8 +69,8 @@ const FUNNEL_STEPS: { key: "views" | "carts" | "purchases"; label: string; color
 ];
 
 function FunnelDiagram({
-  views, carts, purchases,
-}: { views: number; carts: number; purchases: number }) {
+  views, carts, purchases, title = "Konverteringstrakt — totalt", testId = "chart-funnel-diagram",
+}: { views: number; carts: number; purchases: number; title?: string; testId?: string }) {
   const max = Math.max(views, carts, purchases, 1);
   const stages = [
     { ...FUNNEL_STEPS[0], value: views },
@@ -88,9 +88,9 @@ function FunnelDiagram({
     },
   ];
   return (
-    <div className="mb-5 border border-slate-100 rounded-lg bg-slate-50/50 p-4" data-testid="chart-funnel-diagram">
+    <div className="mb-5 border border-slate-100 rounded-lg bg-slate-50/50 p-4" data-testid={testId}>
       <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-3">
-        Konverteringstrakt — totalt
+        {title}
       </div>
       <div className="space-y-1.5">
         {stages.map((s, i) => {
@@ -327,6 +327,10 @@ export default function NettbutikkRapport() {
   const [, setLocation] = useLocation();
   const [period, setPeriod] = useState<PeriodKey>("30d");
   const [exportOpen, setExportOpen] = useState(false);
+  // Task #1723 — Klikk på en rad i produkt-trakt-tabellen viser et stort
+  // FunnelDiagram for valgt produkt slik at brukeren slipper å mentalt
+  // oversette mini-stripen. Null = ingen utvidelse vist.
+  const [selectedFunnelSlug, setSelectedFunnelSlug] = useState<string | null>(null);
 
   const periodDef = PERIOD_OPTIONS.find((p) => p.key === period)!;
 
@@ -670,6 +674,40 @@ export default function NettbutikkRapport() {
               carts={funnelQ.data.totalAddToCarts}
               purchases={funnelQ.data.totalPurchases}
             />
+            {(() => {
+              const selected = selectedFunnelSlug
+                ? funnelQ.data.rows.find((r) => r.productSlug === selectedFunnelSlug) ?? null
+                : null;
+              if (!selected) return null;
+              return (
+                <div className="relative mb-2" data-testid={`panel-product-funnel-${selected.productSlug}`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-[12px] text-slate-600">
+                      Produkt-trakt for{" "}
+                      <span className="font-semibold text-slate-800" data-testid="text-selected-funnel-name">
+                        {selected.productName}
+                      </span>
+                      <span className="text-slate-400 ml-2 font-mono text-[11px]">{selected.productSlug}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFunnelSlug(null)}
+                      className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1 rounded border border-slate-200 hover:border-slate-300"
+                      data-testid="btn-close-product-funnel"
+                    >
+                      Lukk ✕
+                    </button>
+                  </div>
+                  <FunnelDiagram
+                    views={selected.views}
+                    carts={selected.addToCarts}
+                    purchases={selected.purchases}
+                    title={`Konverteringstrakt — ${selected.productName}`}
+                    testId={`chart-funnel-product-${selected.productSlug}`}
+                  />
+                </div>
+              );
+            })()}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
@@ -688,10 +726,17 @@ export default function NettbutikkRapport() {
                   {funnelQ.data.rows.map((r, i) => {
                     const fmtPct = (n: number | null) =>
                       n == null ? "—" : `${(n * 100).toFixed(1)} %`;
+                    const isSelected = selectedFunnelSlug === r.productSlug;
                     return (
                       <tr
                         key={r.productSlug}
-                        className="border-b border-slate-50 last:border-0"
+                        className={`border-b border-slate-50 last:border-0 cursor-pointer transition-colors ${
+                          isSelected ? "bg-slate-100" : "hover:bg-slate-50"
+                        }`}
+                        onClick={() =>
+                          setSelectedFunnelSlug(isSelected ? null : r.productSlug)
+                        }
+                        aria-pressed={isSelected}
                         data-testid={`row-product-funnel-${r.productSlug}`}
                       >
                         <td className="py-2.5">
@@ -733,8 +778,10 @@ export default function NettbutikkRapport() {
               </table>
             </div>
             <p className="text-[11px] text-slate-400 mt-3">
-              Visninger og handlekurv-events kommer fra storefront-tracking
-              (<code>view_item</code>, <code>add_to_cart</code>). {"Kjøp aggregeres fra ordrelinjer og ekskluderer kansellerte/refunderte ordrer."}
+              Klikk på en rad for å se et stort trakt-diagram for det
+              valgte produktet. Visninger og handlekurv-events kommer fra
+              storefront-tracking (<code>view_item</code>, <code>add_to_cart</code>).{" "}
+              {"Kjøp aggregeres fra ordrelinjer og ekskluderer kansellerte/refunderte ordrer."}
             </p>
           </>
         )}
