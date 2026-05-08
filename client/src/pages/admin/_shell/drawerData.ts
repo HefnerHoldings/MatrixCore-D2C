@@ -22,6 +22,7 @@ import type { KampanjeRecord } from "./KampanjeDetaljDrawer";
 import type { LagerRecord } from "./LagerDetaljDrawer";
 import type { AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
 import type { SakRecord } from "./SakDetaljDrawer";
+import { formatProductPrice } from "@/lib/format";
 
 // ---------------------------------------------------------------------------
 // Deterministic RNG helpers — same key always yields the same numbers.
@@ -175,14 +176,29 @@ function specForProdukt(navn: string, sku: string): { k: string; v: string }[] {
   ];
 }
 
-function variantFamily(navn: string, sku: string, basePrisTall: number): { navn: string; sku: string; lager: number; pris: string; aktiv: boolean }[] {
+// Task #1187 — variantpriser skal følge samme valuta som hovedproduktet
+// (`products.currency`). Vi tar inn `basePriceMinor` (øre/cent) + currency
+// fra `ProduktRecord` og formaterer via den felles `formatProductPrice`-
+// helperen i stedet for den hardkodede NOK-formatereren `nokFmt`. Når
+// raden mangler basePrice (uimporterte demo-records) faller vi tilbake
+// til en estimert øre-verdi så variantradene fortsatt har et tall å vise.
+function variantFamily(
+  navn: string,
+  sku: string,
+  basePriceMinor: number,
+  currency: string | null,
+): { navn: string; sku: string; lager: number; pris: string; aktiv: boolean }[] {
   const familjebase = sku.replace(/-\d+$/, "");
   const grunnNavn = navn.replace(/\s+(Light|Medium|Dark|Mini|Refill|Travel)$/i, "");
+  // Rabattert 100 ml-variant: 70 % av basis, rundet til nærmeste 10 i
+  // major unit (dvs. nærmeste 1000 minor units) for "pene" demo-priser.
+  const smallMinor = Math.round((basePriceMinor * 0.7) / 1000) * 1000;
+  const fmt = (minor: number) => formatProductPrice(minor, currency);
   return [
-    { navn: `100 ml — ${grunnNavn}`, sku: `${familjebase}-100`, lager: 142, pris: nokFmt(Math.round(basePrisTall * 0.7 / 10) * 10),  aktiv: true  },
-    { navn: `200 ml — Light`,        sku: `${familjebase}-200`, lager: 89,  pris: nokFmt(basePrisTall),                                aktiv: true  },
-    { navn: `200 ml — Medium`,       sku: `${familjebase.replace(/.{2}$/, "M")}-200`, lager: 64, pris: nokFmt(basePrisTall),           aktiv: true  },
-    { navn: `200 ml — Dark`,         sku: `${familjebase.replace(/.{2}$/, "D")}-200`, lager: 41, pris: nokFmt(basePrisTall),           aktiv: false },
+    { navn: `100 ml — ${grunnNavn}`, sku: `${familjebase}-100`, lager: 142, pris: fmt(smallMinor), aktiv: true  },
+    { navn: `200 ml — Light`,        sku: `${familjebase}-200`, lager: 89,  pris: fmt(basePriceMinor), aktiv: true  },
+    { navn: `200 ml — Medium`,       sku: `${familjebase.replace(/.{2}$/, "M")}-200`, lager: 64, pris: fmt(basePriceMinor), aktiv: true  },
+    { navn: `200 ml — Dark`,         sku: `${familjebase.replace(/.{2}$/, "D")}-200`, lager: 41, pris: fmt(basePriceMinor), aktiv: false },
   ];
 }
 
@@ -190,9 +206,14 @@ function slugify(s: string): string {
   return s.toLowerCase().replace(/[æå]/g, "a").replace(/ø/g, "o").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-function prisTilTall(pris: string): number {
+// Task #1187 — `prisTilTall` brukes nå kun som siste fallback for
+// demo-records uten `basePrice`. Den parser den allerede formatterte
+// `pris`-strengen (major units) og oppgraderer til minor units (×100)
+// så drawer-pipelinen alltid jobber i øre/cent uavhengig av valuta.
+function prisTilTallMinor(pris: string): number {
   const n = parseInt(pris.replace(/[^0-9]/g, ""), 10);
-  return Number.isFinite(n) && n > 0 ? n : 489;
+  const major = Number.isFinite(n) && n > 0 ? n : 489;
+  return major * 100;
 }
 
 function lagerToNum(record: ProduktRecord, rng: () => number): number {
@@ -203,7 +224,12 @@ function lagerToNum(record: ProduktRecord, rng: () => number): number {
 
 export function getProduktDrawerData(record: ProduktRecord): ProduktDrawerData {
   const rng = seededRng(`produkt:${record.id}:${record.sku}`);
-  const basePris = prisTilTall(record.pris);
+  // Task #1187 — Foretrekk rå minor-units fra raden (`products.basePrice`)
+  // så variantpriser bruker eksakt samme tall som hovedproduktet. Faller
+  // tilbake til parsing av `pris`-strengen kun for demo-records uten
+  // basePrice (preview-route uten ekte produkt).
+  const basePriceMinor = record.basePrice ?? prisTilTallMinor(record.pris);
+  const basePriceCurrency = record.currency;
   const lagerNum = lagerToNum(record, rng);
   const solgt = rangeInt(rng, 240, 1900);
   const margin = rangeInt(rng, 38, 68);
@@ -232,7 +258,7 @@ export function getProduktDrawerData(record: ProduktRecord): ProduktDrawerData {
     },
     bilder: bilderFromGrad(record.grad),
     beskrivelse: pick(rng, beskrivelser),
-    varianter: variantFamily(record.navn, record.sku, basePris),
+    varianter: variantFamily(record.navn, record.sku, basePriceMinor, basePriceCurrency),
     spec: specForProdukt(record.navn, record.sku),
     salgsTrend: trend,
     trendDelta,

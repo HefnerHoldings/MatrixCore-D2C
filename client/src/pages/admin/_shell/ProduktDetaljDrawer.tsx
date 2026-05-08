@@ -30,16 +30,24 @@ export type ProduktRecord = {
   lager: string;
   initialer: string;
   grad: string;
+  // Task #1187 — bærer rå pris (øre) + valuta så drawer-en (og dens
+  // varianter/spec) kan re-formatere i riktig valuta i stedet for å
+  // re-parse den allerede formatterte `pris`-strengen, som binder
+  // visningen til NOK uansett hva `products.currency` er.
+  basePrice: number | null;
+  currency: string | null;
 };
 
 const standardRecord: ProduktRecord = {
   id: "p1",
   navn: "Self-Tan Mousse Light",
   sku: "RT-ST-200",
-  pris: "kr 489",
+  pris: "489 kr",
   lager: "På lager",
   initialer: "ST",
   grad: "from-amber-200 to-amber-500",
+  basePrice: 48900,
+  currency: "NOK",
 };
 
 function fullSideUrl(r: ProduktRecord) {

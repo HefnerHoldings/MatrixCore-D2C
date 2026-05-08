@@ -5,6 +5,7 @@ import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, formatRelative, useGenerateMissingProductAlts, type ProductRow } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
+import { formatProductPrice } from "@/lib/format";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
@@ -46,19 +47,12 @@ function statusText(s: string): string {
   return s;
 }
 
-// Task #1101 — `basePrice` lagres i mindre enhet (øre) av store-importen.
-// Vi viser kr med norsk tallformat + valuta-suffiks. Tom pris vises som
-// "—" slik at uimporterte produkter er tydelige (ikke "0 kr" som ville
-// vært misvisende).
-function formatPrice(basePrice: number | null | undefined, currency: string | null | undefined): string {
-  if (basePrice === null || basePrice === undefined) return "—";
-  const kr = basePrice / 100;
-  const formatted = kr.toLocaleString("nb-NO", {
-    minimumFractionDigits: kr % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-  return `${formatted} ${currency || "NOK"}`;
-}
+// Task #1101 + #1187 — `basePrice` lagres i mindre enhet (øre) av store-
+// importen, og `currency` settes ved import (Woo/Shopify). Vi delegerer
+// til den felles `formatProductPrice`-helperen som bruker Intl.NumberFormat
+// med valutaen fra raden (NOK kun som fallback når `currency` faktisk er
+// null). Tom pris vises som "—" slik at uimporterte produkter er tydelige.
+const formatPrice = formatProductPrice;
 
 type SortMode = "updated" | "price-asc" | "price-desc";
 type AltFilter = "all" | "missing";
@@ -166,7 +160,7 @@ export default function Produkter() {
   const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
     const p = all.find((x: ProductRow) => x.id === id);
     if (!p) return null;
-    return { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: initialsFor(p.name), grad: gradientFor(p.slug) };
+    return { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: initialsFor(p.name), grad: gradientFor(p.slug), basePrice: p.basePrice, currency: p.currency };
   }, [all]);
   const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
@@ -324,7 +318,7 @@ export default function Produkter() {
               const pending = batchPending[p.id] === true;
               const openDrawer = () =>
                 setValgtProdukt(
-                  { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: init, grad },
+                  { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: init, grad, basePrice: p.basePrice, currency: p.currency },
                   p.id,
                 );
               return (
