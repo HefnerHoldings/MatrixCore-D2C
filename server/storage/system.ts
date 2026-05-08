@@ -774,6 +774,58 @@ export async function createCommunicationLog(data: InsertCommunicationLog): Prom
   return log;
 }
 
+// Task #468 — engasjement-nivå-filter for utboks. "high" = e-post som er
+// åpnet/klikket (eller SMS som er levert ifølge Twilio DLR). "low" = e-post
+// som er sendt men ikke åpnet (eller SMS som feilet/ikke ble levert).
+// Implementeres som EXISTS-subquery mot email_events / sms_log basert på
+// metadata->>'providerMessageId' / metadata->>'providerSid' som logAndSend
+// hhv. sendSms skriver inn i communicationLogs.metadata.
+function buildEngagementLevelCondition(
+  level: "high" | "low",
+  channel: string | undefined,
+): ReturnType<typeof sql> | null {
+  const ch = channel ?? "email";
+  if (ch === "email") {
+    if (level === "high") {
+      return sql`EXISTS (
+        SELECT 1 FROM email_events ee
+         WHERE ee.message_id = ${communicationLogs.metadata} ->> 'providerMessageId'
+           AND ee.event_type IN ('opened','clicked')
+      )`;
+    }
+    // low: sendt, men ingen open/click registrert
+    return sql`(
+      ${communicationLogs.status} = 'sent'
+      AND NOT EXISTS (
+        SELECT 1 FROM email_events ee
+         WHERE ee.message_id = ${communicationLogs.metadata} ->> 'providerMessageId'
+           AND ee.event_type IN ('opened','clicked')
+      )
+    )`;
+  }
+  if (ch === "sms") {
+    if (level === "high") {
+      return sql`EXISTS (
+        SELECT 1 FROM sms_log sl
+         WHERE sl.provider_sid = ${communicationLogs.metadata} ->> 'providerSid'
+           AND sl.dlr_status = 'delivered'
+      )`;
+    }
+    // low: alt som IKKE er bekreftet levert (eksplisitt failed/undelivered
+    // ELLER mangler success-DLR ennå). Speiler review-tilbakemeldingen om
+    // at "lavt" engasjement skal dekke både failed og sent-uten-DLR.
+    return sql`(
+      ${communicationLogs.status} IN ('sent','failed','queued')
+      AND NOT EXISTS (
+        SELECT 1 FROM sms_log sl
+         WHERE sl.provider_sid = ${communicationLogs.metadata} ->> 'providerSid'
+           AND sl.dlr_status = 'delivered'
+      )
+    )`;
+  }
+  return null;
+}
+
 export async function getCommunicationLogs(options?: {
   channel?: string;
   type?: string;
@@ -784,6 +836,7 @@ export async function getCommunicationLogs(options?: {
   limit?: number;
   offset?: number;
   permanentlyFailed?: boolean;
+  engagementLevel?: "high" | "low";
 }): Promise<CommunicationLog[]> {
   const conditions = [];
   if (options?.channel) conditions.push(eq(communicationLogs.channel, options.channel));
@@ -800,6 +853,10 @@ export async function getCommunicationLogs(options?: {
   if (options?.permanentlyFailed) {
     conditions.push(eq(communicationLogs.status, "failed"));
     conditions.push(sql`${communicationLogs.retryCount} >= 3`);
+  }
+  if (options?.engagementLevel) {
+    const c = buildEngagementLevelCondition(options.engagementLevel, options.channel);
+    if (c) conditions.push(c);
   }
 
   const query = db.select({
@@ -846,6 +903,7 @@ export async function getCommunicationLogCount(options?: {
   dateTo?: Date;
   search?: string;
   permanentlyFailed?: boolean;
+  engagementLevel?: "high" | "low";
 }): Promise<number> {
   const conditions = [];
   if (options?.channel) conditions.push(eq(communicationLogs.channel, options.channel));
@@ -860,6 +918,10 @@ export async function getCommunicationLogCount(options?: {
   if (options?.permanentlyFailed) {
     conditions.push(eq(communicationLogs.status, "failed"));
     conditions.push(sql`${communicationLogs.retryCount} >= 3`);
+  }
+  if (options?.engagementLevel) {
+    const c = buildEngagementLevelCondition(options.engagementLevel, options.channel);
+    if (c) conditions.push(c);
   }
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -1772,4 +1834,182 @@ export async function getSmsDlrStatsByFlow(
     s.deliveryRate = s.total > 0 ? Math.round((s.delivered / s.total) * 1000) / 10 : 0;
   }
   return Array.from(map.values()).sort((a, b) => b.total - a.total);
+}
+
+// =====================================================================
+// Task #468 — Engasjement og DLR per artikkel/kampanje (per entity).
+// Bruker `communication_logs.related_entity_type` + `related_entity_id`
+// koblet til engagement-events via `metadata->>'providerMessageId'`
+// (e-post) og `metadata->>'providerSid'` (SMS). Driver "Per relatert
+// objekt"-tabellen i Markedsføring → Utboks og toppliste-kortene.
+// =====================================================================
+
+export interface EmailEngagementByEntityRow {
+  entityType: string;
+  entityId: string;
+  type: string;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  openRate: number;
+  clickRate: number;
+}
+
+export async function getEmailEngagementByEntity(
+  windowMs: number = 30 * 24 * 60 * 60 * 1000,
+  opts: { entityType?: string; limit?: number } = {},
+): Promise<EmailEngagementByEntityRow[]> {
+  const since = new Date(Date.now() - windowMs);
+  const limit = Math.max(1, Math.min(opts.limit ?? 50, 500));
+  const entityFilter = opts.entityType
+    ? sql`AND cl.related_entity_type = ${opts.entityType}`
+    : sql``;
+  const result = await db.execute<{
+    entity_type: string;
+    entity_id: string;
+    type: string;
+    sent: number;
+    delivered: number;
+    opened: number;
+    clicked: number;
+    bounced: number;
+  }>(sql`
+    SELECT
+      cl.related_entity_type AS entity_type,
+      cl.related_entity_id   AS entity_id,
+      cl.type                AS type,
+      COUNT(DISTINCT cl.id)::int AS sent,
+      COUNT(DISTINCT ee.message_id) FILTER (WHERE ee.event_type = 'delivered')::int AS delivered,
+      COUNT(DISTINCT ee.message_id) FILTER (WHERE ee.event_type = 'opened')::int    AS opened,
+      COUNT(DISTINCT ee.message_id) FILTER (WHERE ee.event_type = 'clicked')::int   AS clicked,
+      COUNT(DISTINCT ee.message_id) FILTER (WHERE ee.event_type = 'bounced')::int   AS bounced
+    FROM communication_logs cl
+    LEFT JOIN email_events ee
+      ON ee.message_id = cl.metadata ->> 'providerMessageId'
+    WHERE cl.channel = 'email'
+      AND cl.related_entity_id IS NOT NULL
+      AND cl.created_at >= ${since}
+      ${entityFilter}
+    GROUP BY cl.related_entity_type, cl.related_entity_id, cl.type
+    ORDER BY sent DESC
+    LIMIT ${limit}
+  `);
+  const rows = ((result as { rows?: Array<Record<string, unknown>> }).rows ?? []) as Array<{
+    entity_type: string; entity_id: string; type: string;
+    sent: number; delivered: number; opened: number; clicked: number; bounced: number;
+  }>;
+  return rows.map((r) => {
+    const sent = Number(r.sent ?? 0);
+    const delivered = Number(r.delivered ?? 0);
+    const opened = Number(r.opened ?? 0);
+    const clicked = Number(r.clicked ?? 0);
+    const denom = delivered > 0 ? delivered : sent;
+    return {
+      entityType: r.entity_type ?? "",
+      entityId: r.entity_id ?? "",
+      type: r.type ?? "",
+      sent,
+      delivered,
+      opened,
+      clicked,
+      bounced: Number(r.bounced ?? 0),
+      openRate: denom > 0 ? Math.round((opened / denom) * 1000) / 10 : 0,
+      clickRate: denom > 0 ? Math.round((clicked / denom) * 1000) / 10 : 0,
+    };
+  });
+}
+
+// Best/dårligst presterende e-poster siste N dager. Krever minimum antall
+// sendte for å unngå at en enkelt e-post med 1 åpning tar topplisten.
+export async function getEmailEngagementTop(
+  windowMs: number = 30 * 24 * 60 * 60 * 1000,
+  opts: { order: "best" | "worst"; limit?: number; minSent?: number } = { order: "best" },
+): Promise<EmailEngagementByEntityRow[]> {
+  const all = await getEmailEngagementByEntity(windowMs, { limit: 500 });
+  const min = Math.max(1, opts.minSent ?? 5);
+  const eligible = all.filter((r) => r.sent >= min);
+  const sorted = [...eligible].sort((a, b) =>
+    opts.order === "best" ? b.openRate - a.openRate : a.openRate - b.openRate,
+  );
+  return sorted.slice(0, Math.max(1, Math.min(opts.limit ?? 10, 50)));
+}
+
+export interface SmsDlrByEntityRow {
+  entityType: string;
+  entityId: string;
+  type: string;
+  total: number;
+  delivered: number;
+  failed: number;
+  queued: number;
+  deliveryRate: number;
+}
+
+export async function getSmsDlrByEntity(
+  windowMs: number = 30 * 24 * 60 * 60 * 1000,
+  opts: { entityType?: string; limit?: number } = {},
+): Promise<SmsDlrByEntityRow[]> {
+  const since = new Date(Date.now() - windowMs);
+  const limit = Math.max(1, Math.min(opts.limit ?? 50, 500));
+  const entityFilter = opts.entityType
+    ? sql`AND related_entity_type = ${opts.entityType}`
+    : sql``;
+  const result = await db.execute<{
+    entity_type: string;
+    entity_id: string;
+    type: string;
+    total: number;
+    delivered: number;
+    failed: number;
+    queued: number;
+  }>(sql`
+    SELECT
+      related_entity_type AS entity_type,
+      related_entity_id   AS entity_id,
+      type                AS type,
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE dlr_status = 'delivered')::int AS delivered,
+      COUNT(*) FILTER (WHERE dlr_status IN ('failed','undelivered'))::int AS failed,
+      COUNT(*) FILTER (WHERE dlr_status IN ('queued','sending','accepted'))::int AS queued
+    FROM sms_log
+    WHERE related_entity_id IS NOT NULL
+      AND created_at >= ${since}
+      ${entityFilter}
+    GROUP BY related_entity_type, related_entity_id, type
+    ORDER BY total DESC
+    LIMIT ${limit}
+  `);
+  const rows = ((result as { rows?: Array<Record<string, unknown>> }).rows ?? []) as Array<{
+    entity_type: string; entity_id: string; type: string;
+    total: number; delivered: number; failed: number; queued: number;
+  }>;
+  return rows.map((r) => {
+    const total = Number(r.total ?? 0);
+    const delivered = Number(r.delivered ?? 0);
+    return {
+      entityType: r.entity_type ?? "",
+      entityId: r.entity_id ?? "",
+      type: r.type ?? "",
+      total,
+      delivered,
+      failed: Number(r.failed ?? 0),
+      queued: Number(r.queued ?? 0),
+      deliveryRate: total > 0 ? Math.round((delivered / total) * 1000) / 10 : 0,
+    };
+  });
+}
+
+export async function getSmsDlrTop(
+  windowMs: number = 30 * 24 * 60 * 60 * 1000,
+  opts: { order: "best" | "worst"; limit?: number; minSent?: number } = { order: "best" },
+): Promise<SmsDlrByEntityRow[]> {
+  const all = await getSmsDlrByEntity(windowMs, { limit: 500 });
+  const min = Math.max(1, opts.minSent ?? 5);
+  const eligible = all.filter((r) => r.total >= min);
+  const sorted = [...eligible].sort((a, b) =>
+    opts.order === "best" ? b.deliveryRate - a.deliveryRate : a.deliveryRate - b.deliveryRate,
+  );
+  return sorted.slice(0, Math.max(1, Math.min(opts.limit ?? 10, 50)));
 }

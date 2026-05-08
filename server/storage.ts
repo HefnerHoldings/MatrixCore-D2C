@@ -411,6 +411,11 @@ export class DatabaseStorage implements IStorage {
   removeSmsSuppression = system.removeSmsSuppression;
   getSmsDlrStatsByNumber = system.getSmsDlrStatsByNumber;
   getSmsDlrStatsByFlow = system.getSmsDlrStatsByFlow;
+  // Task #468 — engasjement og leveranse per artikkel/kampanje
+  getEmailEngagementByEntity = system.getEmailEngagementByEntity;
+  getEmailEngagementTop = system.getEmailEngagementTop;
+  getSmsDlrByEntity = system.getSmsDlrByEntity;
+  getSmsDlrTop = system.getSmsDlrTop;
   getEmailTemplates = system.getEmailTemplates;
   getEmailTemplateByType = system.getEmailTemplateByType;
   upsertEmailTemplate = system.upsertEmailTemplate;

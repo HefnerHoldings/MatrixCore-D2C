@@ -3508,6 +3508,10 @@ export function useCommunicationLog(opts?: {
   // Task #1146 — Filtrer rader som flush-jobben har gitt opp
   // (status='failed' AND retryCount >= 3). Speiler daily-alert-kriteriene.
   permanentlyFailed?: boolean;
+  // Task #468 — Engasjement-nivå-filter for utboks. "high" = e-post er
+  // åpnet/klikket (eller SMS er levert ifølge DLR). "low" = sendt men
+  // ikke åpnet (eller SMS feilet/ikke levert).
+  engagementLevel?: "high" | "low";
 }) {
   const params = new URLSearchParams();
   if (opts?.channel) params.set("channel", opts.channel);
@@ -3519,6 +3523,7 @@ export function useCommunicationLog(opts?: {
   if (opts?.limit) params.set("limit", String(opts.limit));
   if (opts?.offset) params.set("offset", String(opts.offset));
   if (opts?.permanentlyFailed) params.set("permanentlyFailed", "1");
+  if (opts?.engagementLevel) params.set("engagementLevel", opts.engagementLevel);
   const qs = params.toString();
   const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
   return useQuery<CommunicationLogResponse>({
@@ -3599,6 +3604,95 @@ export interface SmsDlrFlowRow {
 export function useSmsDlrByFlow(window: "7d" | "30d" = "30d") {
   const url = `/api/admin/sms-dlr/by-flow?window=${window}`;
   return useQuery<{ window: string; rows: SmsDlrFlowRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #468 — Engasjement og leveranse per artikkel/kampanje (per relatert
+// objekt). Driver "Per relatert objekt"-kortet og topp/bunn-listene i
+// Markedsføring → Utboks og SMS-flows.
+export interface EmailEngagementByEntityRow {
+  entityType: string;
+  entityId: string;
+  type: string;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  openRate: number;
+  clickRate: number;
+}
+
+export function useEmailEngagementByEntity(
+  window: "7d" | "30d" = "30d",
+  opts: { entityType?: string; limit?: number } = {},
+) {
+  const params = new URLSearchParams({ window });
+  if (opts.entityType) params.set("entityType", opts.entityType);
+  if (opts.limit) params.set("limit", String(opts.limit));
+  const url = `/api/admin/email-engagement/by-entity?${params.toString()}`;
+  return useQuery<{ window: string; rows: EmailEngagementByEntityRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useEmailEngagementTop(
+  order: "best" | "worst" = "best",
+  window: "7d" | "30d" = "30d",
+  opts: { limit?: number; minSent?: number } = {},
+) {
+  const params = new URLSearchParams({ window, order });
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.minSent) params.set("minSent", String(opts.minSent));
+  const url = `/api/admin/email-engagement/top?${params.toString()}`;
+  return useQuery<{ window: string; order: string; rows: EmailEngagementByEntityRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+export interface SmsDlrByEntityRow {
+  entityType: string;
+  entityId: string;
+  type: string;
+  total: number;
+  delivered: number;
+  failed: number;
+  queued: number;
+  deliveryRate: number;
+}
+
+export function useSmsDlrByEntity(
+  window: "7d" | "30d" = "30d",
+  opts: { entityType?: string; limit?: number } = {},
+) {
+  const params = new URLSearchParams({ window });
+  if (opts.entityType) params.set("entityType", opts.entityType);
+  if (opts.limit) params.set("limit", String(opts.limit));
+  const url = `/api/admin/sms-dlr/by-entity?${params.toString()}`;
+  return useQuery<{ window: string; rows: SmsDlrByEntityRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useSmsDlrTop(
+  order: "best" | "worst" = "best",
+  window: "7d" | "30d" = "30d",
+  opts: { limit?: number; minSent?: number } = {},
+) {
+  const params = new URLSearchParams({ window, order });
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.minSent) params.set("minSent", String(opts.minSent));
+  const url = `/api/admin/sms-dlr/top?${params.toString()}`;
+  return useQuery<{ window: string; order: string; rows: SmsDlrByEntityRow[] }>({
     queryKey: [url],
     queryFn: () => fetchJson(url),
     refetchInterval: 60_000,
