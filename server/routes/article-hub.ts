@@ -1145,6 +1145,86 @@ export function registerArticleHubRoutes(app: Express): void {
     }
   });
 
+  // Task #1291 — Rull tilbake en `novelty_auto_regen`-omskriving av
+  // intro/konklusjon. Henter audit-raden, bytter den AI-genererte
+  // intro/konklusjonen tilbake til originalen som ble snapshot-et i
+  // metadata, og logger en ny audit-rad slik at handlingen er sporbar.
+  app.post("/api/admin/article-hub/:articleId/novelty-auto-regen/:auditId/rollback", requireAdmin, async (req, res) => {
+    try {
+      const { articleId, auditId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      if (!isValidId(auditId)) return res.status(400).json({ error: "Ugyldig audit-ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const [auditRow] = await db.select().from(aiAuditLogs)
+        .where(and(eq(aiAuditLogs.id, auditId), eq(aiAuditLogs.articleId, articleId)))
+        .limit(1);
+      if (!auditRow) return res.status(404).json({ error: "Audit-rad ikke funnet" });
+      if (auditRow.action !== "novelty_auto_regen") {
+        return res.status(400).json({ error: "Audit-raden er ikke en novelty_auto_regen-hendelse" });
+      }
+
+      let meta: Record<string, unknown> = {};
+      try { meta = JSON.parse(auditRow.metadata || "{}"); } catch { meta = {}; }
+      const originalIntro = typeof meta.originalIntro === "string" ? meta.originalIntro : null;
+      const newIntro = typeof meta.newIntro === "string" ? meta.newIntro : null;
+      const originalConclusion = typeof meta.originalConclusion === "string" ? meta.originalConclusion : null;
+      const newConclusion = typeof meta.newConclusion === "string" ? meta.newConclusion : null;
+
+      if (!originalIntro && !originalConclusion) {
+        return res.status(409).json({ error: "Originalversjon ikke tilgjengelig — denne auto-omskrivingen ble logget før rollback-støtte" });
+      }
+
+      let updatedContent = article.content || "";
+      const restored: { intro: boolean; conclusion: boolean } = { intro: false, conclusion: false };
+      const conflicts: string[] = [];
+
+      if (originalIntro && newIntro) {
+        if (updatedContent.includes(newIntro)) {
+          updatedContent = updatedContent.replace(newIntro, originalIntro);
+          restored.intro = true;
+        } else {
+          conflicts.push("intro");
+        }
+      }
+      if (originalConclusion && newConclusion) {
+        if (updatedContent.includes(newConclusion)) {
+          updatedContent = updatedContent.replace(newConclusion, originalConclusion);
+          restored.conclusion = true;
+        } else {
+          conflicts.push("conclusion");
+        }
+      }
+
+      if (!restored.intro && !restored.conclusion) {
+        return res.status(409).json({
+          error: "AI-versjonen finnes ikke lenger i artikkelen — kan ikke rulles tilbake automatisk",
+          conflicts,
+        });
+      }
+
+      await db.update(articles).set({ content: updatedContent, updatedAt: new Date() }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "novelty_auto_regen_rollback",
+        userMessage: null,
+        aiResponse: `Rullet tilbake auto-omskriving (intro: ${restored.intro ? "ja" : "nei"}, konklusjon: ${restored.conclusion ? "ja" : "nei"})`,
+        suggestionType: "novelty",
+        suggestionPreview: `Rollback av audit ${auditId.slice(0, 8)}…`,
+        wasApplied: true,
+        metadata: JSON.stringify({ rolledBackAuditId: auditId, restored, conflicts }),
+      });
+
+      res.json({ success: true, restored, conflicts });
+    } catch (error) {
+      logger.error("ArticleHub", "Novelty auto-regen rollback error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke rulle tilbake auto-omskriving" });
+    }
+  });
+
   // Task #637 — novelty-rapport for artikkel (cached + force-refresh)
   app.get("/api/admin/article-hub/:articleId/novelty", requireAdmin, async (req, res) => {
     try {
