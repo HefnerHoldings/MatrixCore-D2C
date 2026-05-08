@@ -42,6 +42,23 @@ export const SYSTEM_SETTING_KEYS = {
   TRACKING_DEFAULT: "tracking_default",
   CREDIT_RULES: "credit_rules",
   FRAUD_POLICY: "fraud_policy",
+  // Task #1758 — Konfigurerbare terskler for fraud-score-bånd. Skjema:
+  // { reviewBandMin: number (default 61), finalBlockScore: number (default 91),
+  //   updatedAt: iso, updatedBy: string }. Leses av server/services/fraud-policy.ts
+  // og fungerer som single source of truth for `gateStatusForScoreAsync()` og
+  // for FINAL_BLOCK_SCORE-grensen i checkout-pipeline.
+  FRAUD_THRESHOLDS: "fraud_thresholds",
+  // Task #1758 — Admin-styrte regel-toggles vist i Svindel-senter. Skjema:
+  // { rules: Array<{ id: string, label: string, sub: string, enabled: boolean,
+  //   category: 'core' | 'vipps' | 'klarna' }>, updatedAt: iso, updatedBy: string }.
+  // Bemerk: faktisk pipeline-logikk per regel kommer i payment-adapter-arbeid;
+  // her lagrer vi admins valg så de ikke nullstilles mellom deploys.
+  FRAUD_RULES: "fraud_rules",
+  // Task #1758 — Per-front liste over hvilke tracking-kanaler som er underlagt
+  // firewall. Default = alle kanaler er gated. Skjema:
+  // { channels: { meta: boolean, google: boolean, tiktok: boolean, ga4: boolean },
+  //   autoDiscardAfterDays: number (default 14), updatedAt, updatedBy }.
+  TRACKING_FIREWALL_CHANNELS: "tracking_firewall_channels",
   ACCOUNTING_DEFAULT: "accounting_default",
   THREEPL_DEFAULT: "threepl_default",
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,

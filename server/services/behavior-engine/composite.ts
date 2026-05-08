@@ -17,10 +17,17 @@ export interface CompositeInput {
   signaturesScore: number;
 }
 
+// Task #1758 — Anomali-vekt fix. Tidligere brukte vi {0.40, 0.35, 0.10, 0.15}
+// med anomalyScore hardkodet til 0 — det betyr at 10 % av score-budsjettet
+// var dødt og alle composite-scorer ble systematisk for lave (~10 % skjev).
+// Inntil ekte z-score-anomali er på plass, normaliserer vi bort anomali-vekten
+// og fordeler den på de tre aktive lagene proporsjonalt med de gamle vektene.
+// Resultat: rules 0.40/(1-0.10)=0.444 → 0.45, supervised 0.35/0.90=0.388 → 0.40,
+// signatures 0.15/0.90=0.166 → 0.15. Sum = 1.00.
 export const DEFAULT_WEIGHTS = {
-  rules: 0.4,
-  supervised: 0.35,
-  anomaly: 0.1,
+  rules: 0.45,
+  supervised: 0.40,
+  anomaly: 0,
   signatures: 0.15,
 };
 

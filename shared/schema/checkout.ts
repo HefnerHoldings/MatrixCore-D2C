@@ -490,3 +490,40 @@ export const CREDIT_STATUSES = [
   "blacklisted",
 ] as const;
 export type CreditStatus = typeof CREDIT_STATUSES[number];
+
+// =====================================================================
+// fraud_decisions — audit-logg for ALLE manuelle admin-beslutninger på
+// fraud-held / pending_review-ordre. Hver Tillat / Avvis / Eskaler skriver
+// én rad så vi kan beregne falsk-positiv-rate, vise historikk per ordre,
+// og gi feedback til ML-treneren (via behavioral_profiles.manualLabel).
+// Task #1758.
+// =====================================================================
+export const FRAUD_DECISION_ACTIONS = ["approve", "reject", "escalate"] as const;
+export type FraudDecisionAction = typeof FRAUD_DECISION_ACTIONS[number];
+
+export const fraudDecisions = pgTable("fraud_decisions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").notNull(),
+  action: text("action").notNull(), // 'approve' | 'reject' | 'escalate'
+  // Score på handlings-tidspunkt — fryses så analyse av falsk-positiv-rate
+  // og terskel-tuning ikke kontamineres av senere re-scoring.
+  scoreAtTime: integer("score_at_time"),
+  oldGateStatus: text("old_gate_status"),
+  newGateStatus: text("new_gate_status"),
+  oldOrderStatus: text("old_order_status"),
+  newOrderStatus: text("new_order_status"),
+  reason: text("reason"),
+  adminId: text("admin_id").notNull(), // e-post / username — fail-soft til 'admin'
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("fraud_decisions_order_idx").on(table.orderId),
+  index("fraud_decisions_admin_idx").on(table.adminId),
+  index("fraud_decisions_created_idx").on(table.createdAt),
+]);
+
+export const insertFraudDecisionSchema = createInsertSchema(fraudDecisions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertFraudDecision = z.infer<typeof insertFraudDecisionSchema>;
+export type FraudDecisionRow = typeof fraudDecisions.$inferSelect;

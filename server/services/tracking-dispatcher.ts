@@ -189,34 +189,68 @@ export async function flushApprovedTracking(maxBatch = 50): Promise<{ fired: num
   return { fired, failed };
 }
 
-async function dispatchToProvider(eventKind: string, payload: Record<string, unknown>, originalEventTime: Date, orderId: string): Promise<void> {
-  // Bevisst lett-vekts: vi roper til eksisterende provider-funksjoner.
-  // T5/T8 kobler dispatcher direkte mot Stripe/Vipps når PSP-flyt er ferdig.
-  if (eventKind.startsWith("purchase_")) {
-    try {
-      const fbModule = await import("../facebook");
-      // Noter: payload her må allerede være FacebookEvent-formet av kalleren
-      // (delayed-conversion eller checkout-pipeline). Vi sender bare
-      // gjennom — gate-sjekken er allerede gjort.
-      await fbModule.sendAndLogFacebookEvent(payload as never, { orderId, isDelayed: true });
-    } catch (err) {
-      logger.warn("TrackingDispatcher", "FB provider call skipped/failed", {
-        eventKind,
-        orderId,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw err;
+async function dispatchToProvider(eventKind: string, payload: Record<string, unknown>, _originalEventTime: Date, orderId: string): Promise<void> {
+  // Task #1758 — Channel-gate: hvis admin har skrudd av kanalen i
+  // `tracking_firewall_channels`, hopp over provider-kallet helt — men
+  // marker som "fired" så vi ikke retry-er videre.
+  try {
+    const { getTrackingFirewallChannels } = await import("./fraud-policy");
+    const cfg = await getTrackingFirewallChannels();
+    const isMeta = eventKind === "purchase_capi" || eventKind === "purchase_pixel";
+    const isGoogle = eventKind === "purchase_gads";
+    const isTikTok = eventKind === "purchase_tiktok";
+    const isGa4 = eventKind === "purchase_ga4";
+    if ((isMeta && !cfg.channels.meta) || (isGoogle && !cfg.channels.google) ||
+        (isTikTok && !cfg.channels.tiktok) || (isGa4 && !cfg.channels.ga4)) {
+      logger.info("TrackingDispatcher", "channel disabled — skipping provider", { eventKind, orderId });
+      return;
     }
+  } catch (err) {
+    // Ikke fail hard hvis policy ikke kan leses — fallback til eldre adferd.
+    logger.warn("TrackingDispatcher", "channel-policy read failed (soft)", { error: err instanceof Error ? err.message : String(err) });
   }
-  // Andre kanaler kobles på i T5/T8.
+
+  // Task #1758 — provider-routing pr. event-kind. Tidligere ruteren sendte
+  // ALLE purchase_* gjennom Facebook-modulen, som ødela queued
+  // `purchase_gads`-flush etter admin-godkjenning.
+  if (eventKind === "purchase_capi" || eventKind === "purchase_pixel") {
+    const fbModule = await import("../facebook");
+    await fbModule.sendAndLogFacebookEvent(payload as never, { orderId, isDelayed: true });
+    return;
+  }
+  if (eventKind === "purchase_gads") {
+    const gads = await import("../google-ads");
+    if (!gads.isGoogleAdsConfigured()) return;
+    const r = await gads.uploadEnhancedConversion(payload as never);
+    if (!r.success) throw new Error(r.error || "gads_provider_error");
+    return;
+  }
+  // TikTok / GA4 server-side kobles på når egne moduler finnes.
+  logger.info("TrackingDispatcher", "no provider-handler for eventKind — silently dropping flush", { eventKind, orderId });
 }
 
 /**
  * Helper: sett gate-status basert på fraud-score-bånd. Brukes av
- * CheckoutPipeline rett før ordre-skriv.
+ * CheckoutPipeline rett før ordre-skriv. Task #1758: tar nå med
+ * konfigurerbare terskler — pipeline henter snapshot via
+ * `getFraudThresholds()` (server/services/fraud-policy.ts) og sender
+ * dem inn så hele pipeline-kjøringen bruker samme verdier.
  */
-export function gateStatusForScore(score: number): TrackingGateStatus {
-  if (score >= 91) return "rejected";
-  if (score >= 61) return "pending_review";
+export interface ResolvedThresholds {
+  reviewBandMin: number;
+  finalBlockScore: number;
+}
+
+const DEFAULT_THRESHOLDS: ResolvedThresholds = {
+  reviewBandMin: 61,
+  finalBlockScore: 91,
+};
+
+export function gateStatusForScore(
+  score: number,
+  thresholds: ResolvedThresholds = DEFAULT_THRESHOLDS,
+): TrackingGateStatus {
+  if (score >= thresholds.finalBlockScore) return "rejected";
+  if (score >= thresholds.reviewBandMin) return "pending_review";
   return "approved";
 }

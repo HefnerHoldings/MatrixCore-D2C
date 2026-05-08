@@ -255,16 +255,52 @@ export function registerTrackingRoutes(app: Express) {
               return res.json({ success: true, eventId: id, blocked: true });
             }
           }
-          // Task #448 — pass eventId (kan være undefined). trackPurchase
-          // genererer deterministisk event_id fra orderId når id mangler,
-          // slik at server-CAPI og pixel-side Purchase dedupes.
-          result = await trackPurchase(eventUrl, userData, value || 0, orderId || '', eventId);
+          // Task #1758 — Tracking-firewall: alle Purchase-events MÅ gå
+          // gjennom dispatcher.fire() som leser orders.tracking_gate_status.
+          // Vi resolver intern orderId (UUID) først; hvis ordren ikke finnes
+          // i admin-DB, faller vi tilbake til legacy direkte-kall (woo-only).
+          const { fire: dispatcherFire } = await import('../services/tracking-dispatcher');
+          let internalOrderId: string | null = null;
+          if (orderId) {
+            const wooOrder = await storage.getOrderByWooOrderId(orderId.toString());
+            const localOrder = wooOrder || await storage.getOrderById(orderId.toString());
+            internalOrderId = localOrder?.id ?? null;
+          }
 
-          if (isGoogleAdsConfigured() && orderId) {
-            try {
-              const googleOrder = await storage.getOrderById(orderId.toString()) || await storage.getOrderByWooOrderId(orderId.toString());
-              const googleResult = await uploadEnhancedConversion({
-                orderId: orderId.toString(),
+          if (internalOrderId) {
+            const fbPayload = {
+              eventName: 'Purchase' as const,
+              eventTime: Math.floor(Date.now() / 1000),
+              eventId: id,
+              eventSourceUrl: eventUrl,
+              actionSource: 'website' as const,
+              userData,
+              customData: { value: value || 0, currency: 'NOK', orderId: orderId?.toString() },
+            };
+            const fbOutcome = await dispatcherFire({
+              orderId: internalOrderId,
+              eventKind: 'purchase_capi',
+              payload: fbPayload as unknown as Record<string, unknown>,
+              providerCall: async () => {
+                const r = await trackPurchase(eventUrl, userData, value || 0, orderId?.toString() || '', id);
+                if (!r.success) throw new Error(r.error || 'fb_purchase_failed');
+              },
+            }).catch((err: unknown) => {
+              console.error(`[Tracking] dispatcher.fire failed for order ${orderId}:`, err);
+              return null;
+            });
+            if (fbOutcome?.status === 'queued') {
+              return res.json({ success: true, eventId: id, queued: true, reason: 'tracking_gate_pending_review' });
+            }
+            if (fbOutcome?.status === 'discarded') {
+              return res.json({ success: true, eventId: id, blocked: true, reason: 'tracking_gate_rejected' });
+            }
+            result = { success: fbOutcome?.status === 'fired' };
+
+            if (isGoogleAdsConfigured()) {
+              const googleOrder = await storage.getOrderById(internalOrderId);
+              const googlePayload = {
+                orderId: orderId?.toString() || internalOrderId,
                 orderValue: value || 0,
                 currency: 'NOK',
                 email: email || undefined,
@@ -272,14 +308,36 @@ export function registerTrackingRoutes(app: Express) {
                 firstName: firstName || undefined,
                 lastName: lastName || undefined,
                 gclid: googleOrder?.gclid || undefined,
+              };
+              await dispatcherFire({
+                orderId: internalOrderId,
+                eventKind: 'purchase_gads',
+                payload: googlePayload as unknown as Record<string, unknown>,
+                providerCall: async () => {
+                  const r = await uploadEnhancedConversion(googlePayload);
+                  if (!r.success) throw new Error(r.error || 'gads_failed');
+                },
+              }).catch((err: unknown) => {
+                console.error(`[Tracking] gads dispatcher.fire failed for order ${orderId}:`, err);
               });
-              if (googleResult.success) {
-                console.log(`[Tracking] Google Enhanced Conversion sent for order ${orderId}`);
-              } else {
-                console.error(`[Tracking] Google Enhanced Conversion failed for order ${orderId}: ${googleResult.error}`);
+            }
+          } else {
+            // Legacy: ingen intern ordre (woo-only) → behold gammel adferd.
+            result = await trackPurchase(eventUrl, userData, value || 0, orderId || '', eventId);
+            if (isGoogleAdsConfigured() && orderId) {
+              try {
+                await uploadEnhancedConversion({
+                  orderId: orderId.toString(),
+                  orderValue: value || 0,
+                  currency: 'NOK',
+                  email: email || undefined,
+                  phone: phone || undefined,
+                  firstName: firstName || undefined,
+                  lastName: lastName || undefined,
+                });
+              } catch (googleErr) {
+                console.error(`[Tracking] Google Enhanced Conversion error for order ${orderId}:`, googleErr);
               }
-            } catch (googleErr) {
-              console.error(`[Tracking] Google Enhanced Conversion error for order ${orderId}:`, googleErr);
             }
           }
 

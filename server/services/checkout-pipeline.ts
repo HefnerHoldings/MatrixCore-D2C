@@ -32,13 +32,16 @@ import { recordOrderAndEvaluate } from "./identity-graph";
 import { evaluateCredit } from "./credit-policy";
 import { hasValidBypass, consumeConfirmationToken } from "./sms-verification";
 import { gateStatusForScore } from "./tracking-dispatcher";
+import { getFraudThresholds } from "./fraud-policy";
 import { resolveCheckoutPolicy } from "../checkout/policy";
 import { normalizePhone, normalizeEmail } from "../checkout/normalize";
 import { logger } from "../logger";
 import { storage } from "../storage";
 
-const FINAL_BLOCK_SCORE = 91;
-const REVIEW_BAND_MIN = 61;
+// Task #1758 — terskler hentes nå fra `system_settings.fraud_thresholds` via
+// `getFraudThresholds()`. Snapshot tas én gang per pipeline-kjøring så alle
+// gates (FINAL_BLOCK_SCORE-grenen, REVIEW_BAND_MIN-grenen og dispatcher-
+// gate) bruker samme verdier. Defaults beholdes som fallback.
 const MIN_SUBMIT_MS = 3000;
 const RATE_LIMIT_IP_PER_MIN = 10;
 const RATE_LIMIT_PHONE_PER_HOUR = 5;
@@ -445,8 +448,11 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     }
   }
 
-  // 10) Fraud-blokk: score 91+
-  if (totalScore >= FINAL_BLOCK_SCORE) {
+  // 10) Fraud-blokk: score over admin-konfigurerbar `finalBlockScore`-terskel.
+  // Task #1758 — snapshot tas her så samme terskel-verdier brukes både for
+  // hard-blokk-grenen, review-grenen og dispatcher-gate.
+  const fraudThresholds = await getFraudThresholds();
+  if (totalScore >= fraudThresholds.finalBlockScore) {
     await logAttempt(input, ctx, "rate_limited", `fraud_block:${totalScore}`);
     // Tilby kun forskuddsbetalings-PSP-er som fallback
     return {
@@ -500,8 +506,8 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
   let finalOrderValue = input.orderAmount;
 
   // 11+12+13) Atomisk: opprett ordre, fingerprint, consents, identity-graf
-  const trackingGateStatus = gateStatusForScore(totalScore);
-  const orderStatus = totalScore >= REVIEW_BAND_MIN ? "review" : "pending";
+  const trackingGateStatus = gateStatusForScore(totalScore, fraudThresholds);
+  const orderStatus = totalScore >= fraudThresholds.reviewBandMin ? "review" : "pending";
 
   const orderInsert: InsertOrder = {
     firstName: input.firstName,

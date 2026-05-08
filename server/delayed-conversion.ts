@@ -2,6 +2,7 @@ import { storage } from './storage';
 import { sendAndLogFacebookEvent, generateEventId } from './facebook';
 import { uploadEnhancedConversion, isGoogleAdsConfigured } from './google-ads';
 import { closeHypothesisLoop } from './dropout-analyzer';
+import { fire as trackingDispatcherFire } from './services/tracking-dispatcher';
 
 const BLOCKED_STATUSES = ['cancelled', 'refunded', 'failed', 'fraud_held'];
 const FIRE_STATUSES = ['processing', 'completed'];
@@ -160,12 +161,22 @@ async function firePurchaseEvent(pending: {
   utmContent: string | null;
 }): Promise<{ fired: boolean; blocked: boolean; reason?: string }> {
   try {
-    const result = await sendAndLogFacebookEvent({
-      eventName: 'Purchase',
+    // Task #1758 — Tracking-firewall: ALL purchase-konvertering må passere
+    // gjennom TrackingDispatcher.fire() før den treffer Meta CAPI / Google
+    // Enhanced Conversions. Dispatcheren leser orders.tracking_gate_status:
+    //   approved        → kjører providerCall direkte (samme som før)
+    //   pending_review  → legger event i pending_tracking_queue (cron flusher
+    //                     når admin godkjenner)
+    //   rejected        → skriver til discarded_tracking_log, returnerer
+    //                     uten å treffe ad-plattformene
+    // Dette stenger hovedhullet hvor pipeline satte gate-status, men cron-en
+    // ignorerte den og fyrte uansett.
+    const facebookPayload = {
+      eventName: 'Purchase' as const,
       eventTime: Math.floor(Date.now() / 1000),
       eventId: pending.eventId,
       eventSourceUrl: pending.eventSourceUrl,
-      actionSource: 'website',
+      actionSource: 'website' as const,
       userData: {
         email: pending.email || undefined,
         phone: pending.phone || undefined,
@@ -192,11 +203,57 @@ async function firePurchaseEvent(pending: {
         utmTerm: pending.utmTerm || undefined,
         utmContent: pending.utmContent || undefined,
       },
-    }, {
-      orderId: pending.orderId || undefined,
-      wooOrderId: pending.wooOrderId || undefined,
-      isDelayed: true,
-    });
+    };
+
+    let result: { success: boolean; error?: string } = { success: false };
+    if (pending.orderId) {
+      let providerError: unknown = null;
+      const outcome = await trackingDispatcherFire({
+        orderId: pending.orderId,
+        eventKind: 'purchase_capi',
+        payload: facebookPayload as unknown as Record<string, unknown>,
+        providerCall: async () => {
+          const r = await sendAndLogFacebookEvent(facebookPayload, {
+            orderId: pending.orderId || undefined,
+            wooOrderId: pending.wooOrderId || undefined,
+            isDelayed: true,
+          });
+          if (!r.success) {
+            providerError = r.error || 'fb_unknown_error';
+            throw new Error(typeof providerError === 'string' ? providerError : 'fb_unknown_error');
+          }
+        },
+      }).catch((err: unknown) => {
+        providerError = err instanceof Error ? err.message : String(err);
+        return null;
+      });
+
+      if (outcome?.status === 'queued') {
+        await storage.updatePendingConversionStatus(pending.id, 'pending', { cancelReason: 'tracking_gate_pending_review' });
+        console.log(`[DelayedConversion] Meta Purchase QUEUED (tracking-firewall pending_review) for woo order ${pending.wooOrderId}`);
+        return { fired: false, blocked: true, reason: 'tracking_gate_pending_review' };
+      }
+      if (outcome?.status === 'discarded') {
+        await storage.updatePendingConversionStatus(pending.id, 'fraud_blocked', { cancelReason: 'tracking_gate_rejected' });
+        console.log(`[DelayedConversion] Meta Purchase DISCARDED (tracking-firewall rejected) for woo order ${pending.wooOrderId}`);
+        return { fired: false, blocked: true, reason: 'tracking_gate_rejected' };
+      }
+      if (outcome?.status === 'fired') {
+        result = { success: true };
+      } else if (providerError) {
+        result = { success: false, error: typeof providerError === 'string' ? providerError : 'fb_provider_error' };
+      } else {
+        result = { success: false, error: 'tracking_dispatcher_unknown_outcome' };
+      }
+    } else {
+      // Fallback: ingen intern orderId → ikke gjennom dispatcher (woo-only-flyt
+      // uten ordre-rad). Behold opprinnelig oppførsel for bakoverkompat.
+      result = await sendAndLogFacebookEvent(facebookPayload, {
+        orderId: pending.orderId || undefined,
+        wooOrderId: pending.wooOrderId || undefined,
+        isDelayed: true,
+      });
+    }
 
     if (result.success) {
       await storage.updatePendingConversionStatus(pending.id, 'fired');
@@ -212,7 +269,7 @@ async function firePurchaseEvent(pending: {
             const order = await storage.getOrderById(pending.orderId);
             gclid = order?.gclid || undefined;
           }
-          const googleResult = await uploadEnhancedConversion({
+          const googlePayload = {
             orderId: pending.wooOrderId || pending.orderId || '',
             orderValue: pending.orderValue,
             currency: pending.currency || 'NOK',
@@ -221,14 +278,33 @@ async function firePurchaseEvent(pending: {
             firstName: pending.firstName || undefined,
             lastName: pending.lastName || undefined,
             gclid,
-          });
-          if (googleResult.success) {
-            console.log(`[DelayedConversion] Google Enhanced Conversion sent for woo order ${pending.wooOrderId}`);
-          } else {
-            console.error(`[DelayedConversion] Google Enhanced Conversion failed for woo order ${pending.wooOrderId}: ${googleResult.error}`);
+          };
+          // Task #1758 — gate også Google Enhanced Conversions gjennom
+          // dispatcher. Hvis ordre er pending_review, fyrer vi ikke nå —
+          // cron flusher senere når admin godkjenner.
+          if (pending.orderId) {
+            await trackingDispatcherFire({
+              orderId: pending.orderId,
+              eventKind: 'purchase_gads',
+              payload: googlePayload as unknown as Record<string, unknown>,
+              providerCall: async () => {
+                const r = await uploadEnhancedConversion(googlePayload);
+                if (!r.success) throw new Error(r.error || 'gads_unknown_error');
+              },
+            }).then((outcome) => {
+              if (outcome.status === 'fired') {
+                console.log(`[DelayedConversion] Google Enhanced Conversion sent for woo order ${pending.wooOrderId}`);
+              } else if (outcome.status === 'queued') {
+                console.log(`[DelayedConversion] Google Enhanced Conversion QUEUED (pending_review) for woo order ${pending.wooOrderId}`);
+              } else if (outcome.status === 'discarded') {
+                console.log(`[DelayedConversion] Google Enhanced Conversion DISCARDED (rejected) for woo order ${pending.wooOrderId}`);
+              }
+            }).catch((err: unknown) => {
+              console.error(`[DelayedConversion] Google Enhanced Conversion error for woo order ${pending.wooOrderId}:`, err instanceof Error ? err.message : err);
+            });
           }
         } catch (googleErr) {
-          console.error(`[DelayedConversion] Google Enhanced Conversion error for woo order ${pending.wooOrderId}:`, googleErr);
+          console.error(`[DelayedConversion] Google Enhanced Conversion outer error for woo order ${pending.wooOrderId}:`, googleErr);
         }
       }
 
