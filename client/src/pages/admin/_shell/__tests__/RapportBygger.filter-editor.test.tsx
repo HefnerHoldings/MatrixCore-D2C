@@ -233,11 +233,29 @@ describe("RapportBygger — visuell filter-editor (Task #1331)", () => {
     };
     expect(body.name).toBe("Min rapport");
     expect(body.dataSource).toBe("orders");
+    // Task #1332 — payload-formatet er nå en kanonisk
+    // `filters.conditions[]`-liste med `{ key, op, value }`-objekter.
     // String-verdien skal ha blitt trimmet, number coerced til Number,
-    // date beholdt som ISO-streng.
-    expect(body.filters.wooStatus).toBe("completed");
-    expect(body.filters.minOrderValue).toBe(1500);
-    expect(body.filters.since).toBe("2026-04-01");
+    // date beholdt som ISO-streng. De gamle flate single-key-feltene
+    // (`filters.wooStatus`, `filters.minOrderValue`, `filters.since`)
+    // skal ikke lenger finnes på toppnivå.
+    const conditions = body.filters.conditions as Array<{
+      key: string;
+      op: string;
+      value: unknown;
+    }>;
+    expect(Array.isArray(conditions)).toBe(true);
+    expect(conditions).toEqual(
+      expect.arrayContaining([
+        { key: "wooStatus", op: "eq", value: "completed" },
+        { key: "minOrderValue", op: "gte", value: 1500 },
+        { key: "since", op: "gte", value: "2026-04-01" },
+      ]),
+    );
+    expect(conditions).toHaveLength(3);
+    expect(body.filters.wooStatus).toBeUndefined();
+    expect(body.filters.minOrderValue).toBeUndefined();
+    expect(body.filters.since).toBeUndefined();
   });
 
   it("enum-multi-select bygger en string-array i `filters` og sendes til preview", async () => {
@@ -263,8 +281,22 @@ describe("RapportBygger — visuell filter-editor (Task #1331)", () => {
       filters: Record<string, unknown>;
     };
     expect(body.dataSource).toBe("ai_pulse");
-    expect(Array.isArray(body.filters.severity)).toBe(true);
-    expect((body.filters.severity as string[]).sort()).toEqual(["alert", "warn"]);
+    // Task #1332 — enum-rader skrives nå inn i `filters.conditions[]`
+    // som `{ key, op: "in", value: string[] }`-objekter, ikke som en
+    // flat `filters.severity`-array.
+    const conditions = body.filters.conditions as Array<{
+      key: string;
+      op: string;
+      value: unknown;
+    }>;
+    expect(Array.isArray(conditions)).toBe(true);
+    expect(conditions).toHaveLength(1);
+    const severityCond = conditions.find((c) => c.key === "severity");
+    expect(severityCond).toBeDefined();
+    expect(severityCond?.op).toBe("in");
+    expect(Array.isArray(severityCond?.value)).toBe(true);
+    expect((severityCond?.value as string[]).slice().sort()).toEqual(["alert", "warn"]);
+    expect(body.filters.severity).toBeUndefined();
   });
 
   it("tomme filter-verdier ekskluderes helt fra payload (ikke filter)", async () => {
