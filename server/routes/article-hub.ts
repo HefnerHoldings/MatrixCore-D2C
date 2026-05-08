@@ -1608,6 +1608,110 @@ export function registerArticleHubRoutes(app: Express): void {
     }
   });
 
+  // Task #1783 — målrettet AI-fix av disposisjons-avvik. Tar imot diff-rader
+  // fra `OutlineDiffPanel` (missing/added/reordered) og kaller
+  // `generateArticleRefresh` med svakheter formulert kun rundt disposisjonen,
+  // slik at redaktøren slipper å regenerere hele artikkelen manuelt.
+  app.post("/api/admin/article-hub/:articleId/fix-outline", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const HeadingZ = z.object({
+        heading: z.string().min(1).max(500),
+        level: z.enum(["H2", "H3"]),
+      });
+      const BodyZ = z.object({
+        plannedOutline: z.array(HeadingZ).max(200),
+        missing: z.array(HeadingZ).max(200).optional(),
+        added: z.array(HeadingZ).max(200).optional(),
+        reordered: z.array(HeadingZ).max(200).optional(),
+      });
+      const parsed = BodyZ.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig diff-data", details: parsed.error.flatten() });
+      }
+      const { plannedOutline, missing = [], added = [], reordered = [] } = parsed.data;
+
+      if (missing.length === 0 && added.length === 0 && reordered.length === 0) {
+        return res.status(400).json({ error: "Ingen disposisjons-avvik å fikse" });
+      }
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const weaknesses: string[] = [];
+      if (missing.length > 0) {
+        weaknesses.push(
+          `Artikkelen mangler følgende planlagte seksjoner: ${missing.map(h => `${h.level} "${h.heading}"`).join("; ")}`,
+        );
+      }
+      if (added.length > 0) {
+        weaknesses.push(
+          `Artikkelen inneholder følgende uplanlagte seksjoner som bør fjernes eller integreres i nærliggende seksjoner: ${added.map(h => `${h.level} "${h.heading}"`).join("; ")}`,
+        );
+      }
+      if (reordered.length > 0) {
+        weaknesses.push(
+          `Følgende seksjoner har feil rekkefølge eller nivå sammenlignet med blueprinten: ${reordered.map(h => `${h.level} "${h.heading}"`).join("; ")}`,
+        );
+      }
+
+      const improvementSuggestions: string[] = [
+        "Behold artikkelens grunnleggende tema, vinkling og stemme — endre KUN disposisjonen",
+        "Følg den planlagte disposisjonen nøyaktig (samme overskrifter, samme rekkefølge, samme H2/H3-nivåer)",
+        `Planlagt disposisjon i riktig rekkefølge:\n${plannedOutline.map((h, i) => `${i + 1}. ${h.level} ${h.heading}`).join("\n")}`,
+        "Behold eksisterende seksjons-innhold når en planlagt overskrift allerede finnes — flytt heller blokken enn å skrive den om",
+        "Skriv nytt innhold for manglende seksjoner i samme stil og dybde som resten av artikkelen",
+      ];
+
+      const refreshed = await generateArticleRefresh({
+        existingTitle: article.title,
+        existingContent: article.content || "",
+        existingExcerpt: article.excerpt || "",
+        existingMetaTitle: article.metaTitle || "",
+        existingMetaDescription: article.metaDescription || "",
+        keywords: article.keywords || "",
+        weaknesses,
+        improvementSuggestions,
+      });
+
+      await db.update(articles).set({
+        title: refreshed.title,
+        content: refreshed.content,
+        excerpt: refreshed.excerpt,
+        metaTitle: refreshed.metaTitle,
+        metaDescription: refreshed.metaDescription,
+        shortAnswer: refreshed.shortAnswer || article.shortAnswer,
+        updatedAt: new Date(),
+      }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "fix_outline",
+        userMessage: weaknesses.join(" | "),
+        aiResponse: refreshed.title,
+        suggestionType: "outline",
+        suggestionPreview: refreshed.excerpt?.slice(0, 240) || null,
+        wasApplied: true,
+        metadata: JSON.stringify({
+          missing: missing.map(h => `${h.level} ${h.heading}`),
+          added: added.map(h => `${h.level} ${h.heading}`),
+          reordered: reordered.map(h => `${h.level} ${h.heading}`),
+        }),
+      });
+
+      res.json({
+        success: true,
+        title: refreshed.title,
+        fixed: { missing: missing.length, added: added.length, reordered: reordered.length },
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Fix outline error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke fikse disposisjonen" });
+    }
+  });
+
   app.post("/api/admin/article-hub/:articleId/variants", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;

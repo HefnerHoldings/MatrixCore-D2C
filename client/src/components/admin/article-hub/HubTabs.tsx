@@ -162,16 +162,57 @@ function buildOutlineDiff(
 function OutlineDiffPanel({
   planned,
   actual,
+  articleId,
 }: {
   planned: BlueprintOutlineSection[];
   actual: BlueprintOutlineSection[];
+  articleId: string;
 }) {
   const { t } = useTranslation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
   const diff = buildOutlineDiff(planned, actual);
   const missingCount = diff.filter(r => r.status === "missing").length;
   const addedCount = diff.filter(r => r.status === "added").length;
   const reorderedCount = diff.filter(r => r.status === "reordered").length;
   const matchCount = diff.filter(r => r.status === "match").length;
+  const totalDeviations = missingCount + addedCount + reorderedCount;
+
+  // Task #1783 — bygg request-payload med kun avvikende rader, slik at
+  // backend-prompten holdes liten og fokusert.
+  const fixOutlineMutation = useMutation({
+    mutationFn: async () => {
+      const missing = diff.filter(r => r.status === "missing" && r.planned).map(r => r.planned!);
+      const added = diff.filter(r => r.status === "added" && r.actual).map(r => r.actual!);
+      const reordered = diff.filter(r => r.status === "reordered" && r.planned).map(r => r.planned!);
+      return apiRequest<{ success: boolean; title: string; fixed: { missing: number; added: number; reordered: number } }>(
+        `/api/admin/article-hub/${articleId}/fix-outline`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plannedOutline: planned, missing, added, reordered }),
+        },
+      );
+    },
+    onSuccess: (result) => {
+      toast({
+        title: t("articleHub.outlineDiff.fixSuccessTitle", "Disposisjon fikset"),
+        description: t(
+          "articleHub.outlineDiff.fixSuccessDesc",
+          "AI rettet {{missing}} manglende, {{added}} uplanlagte og {{reordered}} feilplasserte seksjoner.",
+          { missing: result.fixed.missing, added: result.fixed.added, reordered: result.fixed.reordered },
+        ),
+      });
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+      queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
+    },
+    onError: (err) =>
+      toast({
+        title: t("articleHub.outlineDiff.fixFailedTitle", "Kunne ikke fikse disposisjonen"),
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
 
   const statusStyles: Record<DiffStatus, { row: string; badge: string; label: string }> = {
     match: {
@@ -218,6 +259,22 @@ function OutlineDiffPanel({
           <span className="px-1.5 py-0.5 border border-blue-200 bg-blue-50 text-blue-700" data-testid="badge-outline-reordered-count">
             {t("articleHub.outlineDiff.summaryReordered", "Rekkefølge: {{count}}", { count: reorderedCount })}
           </span>
+          {totalDeviations > 0 && (
+            <button
+              type="button"
+              onClick={() => fixOutlineMutation.mutate()}
+              disabled={fixOutlineMutation.isPending}
+              className="ml-2 px-2 py-1 bg-[#D4AF37] text-stone-900 hover:bg-[#C4A030] disabled:opacity-50 inline-flex items-center gap-1 text-[10px] uppercase tracking-wider"
+              data-testid="button-fix-outline"
+              title={t(
+                "articleHub.outlineDiff.fixTooltip",
+                "Be AI legge til manglende seksjoner, fjerne uplanlagte og rette rekkefølgen",
+              )}
+            >
+              {fixOutlineMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Wand2 size={10} />}
+              {t("articleHub.outlineDiff.fixButton", "Fiks avvik ({{count}})", { count: totalDeviations })}
+            </button>
+          )}
         </div>
       </div>
       <div className="overflow-x-auto">
@@ -301,7 +358,7 @@ export function ContentTab({
         </div>
       </div>
       {showOutlineDiff && (
-        <OutlineDiffPanel planned={blueprintOutline!} actual={actualHeadings} />
+        <OutlineDiffPanel planned={blueprintOutline!} actual={actualHeadings} articleId={article.id} />
       )}
     </div>
   );
