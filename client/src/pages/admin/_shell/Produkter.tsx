@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { AdminEmptyState } from "./_states";
 import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer";
@@ -132,6 +132,15 @@ export default function Produkter() {
     }
     return rows;
   }, [all, statusFilter, altFilter]);
+  // Task #357 — `?focus=<slug>` fra Salgs-dashbordet auto-åpner drawer for
+  // matchende produkt og scroller raden i view. Cleant opp etter første
+  // håndtering så reload ikke åpner igjen.
+  const [focusSlug, setFocusSlug] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("focus");
+  });
+  const handledFocusRef = useRef<string | null>(null);
+
   const sorted = useMemo(() => {
     const copy = [...filtered];
     if (sortMode === "updated") {
@@ -148,7 +157,16 @@ export default function Produkter() {
     }
     return copy;
   }, [filtered, sortMode]);
-  const visible = useMemo(() => sorted.slice(0, 8), [sorted]);
+  const visible = useMemo(() => {
+    const top = sorted.slice(0, 8);
+    if (focusSlug) {
+      const focused = sorted.find((p) => p.slug === focusSlug);
+      if (focused && !top.some((p) => p.id === focused.id)) {
+        return [focused, ...top];
+      }
+    }
+    return top;
+  }, [sorted, focusSlug]);
 
   const filterChips: { label: string; value: "all" | "active" | "draft" | "archived" }[] = [
     { label: "Alle", value: "all" },
@@ -175,6 +193,64 @@ export default function Produkter() {
   const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
+  // Task #357 — håndter `?focus=<slug>` så snart produktlisten er lastet:
+  // åpne drawer, scroll raden i view, og fjern `focus`/`from`/`name` fra
+  // URL-en (uten å rote med `?produkt=` som useOverlayParam eier).
+  useEffect(() => {
+    if (!focusSlug) return;
+    if (handledFocusRef.current === focusSlug) return;
+    if (productsQ.isLoading) return;
+    const target = all.find((p) => p.slug === focusSlug);
+    if (!target) {
+      if (productsQ.isSuccess) {
+        handledFocusRef.current = focusSlug;
+        if (typeof window !== "undefined") {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("focus");
+          url.searchParams.delete("from");
+          url.searchParams.delete("name");
+          window.history.replaceState(window.history.state, "", url.toString());
+        }
+        setFocusSlug(null);
+      }
+      return;
+    }
+    handledFocusRef.current = focusSlug;
+    // Rydd `?focus`/`from`/`name` FØR vi åpner drawer-en, slik at history-
+    // entry-en useOverlayParam pusher (?produkt=<id>) — og dens back-target
+    // — begge er rene. Ellers ville close kalt history.back() og dratt oss
+    // tilbake til en URL med ?focus=... som ville auto-åpnet drawer-en på
+    // nytt.
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("focus");
+      url.searchParams.delete("from");
+      url.searchParams.delete("name");
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+    setValgtProdukt(
+      {
+        id: target.id,
+        navn: target.name,
+        sku: target.slug,
+        pris: formatPrice(target.basePrice, target.currency),
+        lager: statusText(target.status),
+        initialer: initialsFor(target.name),
+        grad: gradientFor(target.slug),
+      },
+      target.id,
+    );
+    if (typeof window !== "undefined") {
+      requestAnimationFrame(() => {
+        const el = document.querySelector(`[data-testid="card-produkt-${target.id}"]`);
+        if (el && "scrollIntoView" in el) {
+          (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    }
+    setFocusSlug(null);
+  }, [focusSlug, productsQ.isLoading, productsQ.isSuccess, all, setValgtProdukt]);
 
   return (
     <>
