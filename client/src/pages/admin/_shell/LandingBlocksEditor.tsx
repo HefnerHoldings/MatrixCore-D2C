@@ -371,6 +371,39 @@ export function LandingBlocksEditor({ campaignId, slug }: { campaignId: string; 
     },
   });
 
+  // Task #1251 — Generer en signert utkast-preview-lenke som admin kan
+  // dele med kolleger/kunder før publisering. Tokenet bærer et snapshot
+  // av den ULAGREDE draft-tilstanden, så lenken viser eksakt det admin
+  // ser i editoren — uten å publisere først.
+  const [previewLink, setPreviewLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const previewMutation = useMutation({
+    mutationFn: async () =>
+      apiRequest<{ url: string; path: string; token: string; expiresAt: string; ttlSeconds: number }>(
+        `/api/admin/subscription-campaigns/${campaignId}/preview-token`,
+        { method: "POST", body: JSON.stringify({ blocks: stripDraft(draft) }) },
+      ),
+    onSuccess: async (data) => {
+      setPreviewLink({ url: data.url, expiresAt: data.expiresAt });
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(data.url);
+          toast({ title: "Forhåndsvisnings-lenke kopiert", description: `Utløper ${new Date(data.expiresAt).toLocaleString("nb-NO")}` });
+          return;
+        }
+      } catch {
+        // Ignorer clipboard-feil — vi viser lenken i UI uansett.
+      }
+      toast({ title: "Forhåndsvisnings-lenke generert", description: `Utløper ${new Date(data.expiresAt).toLocaleString("nb-NO")}` });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke generere forhåndsvisning",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
   function update(key: string, mut: (b: DraftBlock) => DraftBlock) {
     setDraft((cur) => cur.map((b) => (b._key === key ? mut(b) : b)));
     setDirty(true);
@@ -431,6 +464,16 @@ export function LandingBlocksEditor({ campaignId, slug }: { campaignId: string; 
           </button>
           <button
             type="button"
+            className="text-xs border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md px-3 py-1 disabled:opacity-50"
+            onClick={() => previewMutation.mutate()}
+            disabled={previewMutation.isPending || blocksQ.isLoading || draft.length === 0}
+            data-testid="button-blocks-share-preview"
+            title="Generer en signert lenke som rendrer ulagrede blokker"
+          >
+            {previewMutation.isPending ? "Genererer…" : "Del forhåndsvisning"}
+          </button>
+          <button
+            type="button"
             className="text-xs bg-slate-800 text-white rounded-md px-3 py-1 disabled:opacity-50"
             onClick={() => save.mutate()}
             disabled={save.isPending || blocksQ.isLoading || !dirty}
@@ -448,6 +491,47 @@ export function LandingBlocksEditor({ campaignId, slug }: { campaignId: string; 
           blocks={stripDraft(draft)}
           onClose={() => setFullPreviewOpen(false)}
         />
+      )}
+
+      {previewLink && (
+        <div
+          className="mb-3 border border-violet-200 bg-violet-50 rounded-md px-3 py-2 flex items-center gap-2"
+          data-testid="banner-preview-link"
+        >
+          <div className="text-[11px] text-violet-900 flex-1 min-w-0">
+            <div className="font-semibold">Forhåndsvisnings-lenke (utløper {new Date(previewLink.expiresAt).toLocaleString("nb-NO")})</div>
+            <a
+              href={previewLink.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block text-violet-700 underline truncate"
+              data-testid="link-preview-url"
+            >
+              {previewLink.url}
+            </a>
+          </div>
+          <button
+            type="button"
+            className="text-[11px] border border-violet-300 text-violet-800 hover:bg-violet-100 rounded px-2 py-0.5"
+            onClick={() => {
+              if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(previewLink.url).then(() => toast({ title: "Lenke kopiert" }));
+              }
+            }}
+            data-testid="button-preview-copy"
+          >
+            Kopier
+          </button>
+          <button
+            type="button"
+            className="text-[11px] text-violet-700 hover:text-violet-900 px-2"
+            onClick={() => setPreviewLink(null)}
+            aria-label="Lukk"
+            data-testid="button-preview-dismiss"
+          >
+            ×
+          </button>
+        </div>
       )}
 
       {blocksQ.isLoading ? (

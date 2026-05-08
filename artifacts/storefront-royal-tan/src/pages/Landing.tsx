@@ -77,13 +77,25 @@ export default function Landing() {
   const [error, setError] = useState<string | null>(null);
   const [preview] = useState<boolean>(() => isPreviewMode());
 
+  // Task #1251 — `?preview=<token>` (alt enn det magiske ordet `draft`)
+  // lar admin dele en signert utkast-lenke som rendrer ulagrede blokker
+  // i samme renderer som live-siden. `?preview=draft` er reservert for
+  // iframe-postMessage-flyten i Task #1270 over.
+  const previewToken = (() => {
+    if (typeof window === "undefined") return null;
+    const t = new URLSearchParams(window.location.search).get("preview");
+    if (!t || t.trim().length === 0) return null;
+    if (t === "draft") return null;
+    return t;
+  })();
+
   useEffect(() => {
     if (!slug) return;
     if (preview) return;
     setPage(null);
     setError(null);
     let cancelled = false;
-    sdk.getLandingPage(slug)
+    sdk.getLandingPage(slug, previewToken ? { previewToken } : undefined)
       .then((lp) => { if (!cancelled) setPage(lp); })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -91,7 +103,7 @@ export default function Landing() {
         setError(msg);
       });
     return () => { cancelled = true; };
-  }, [slug, preview]);
+  }, [slug, preview, previewToken]);
 
   // Task #1270 — Lytt etter draft-payload fra admin-editor og signaliser
   // klar til foreldre-vinduet. Vi godtar kun meldinger fra `window.parent`

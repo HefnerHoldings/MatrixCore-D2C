@@ -23,6 +23,8 @@ import { invalidateOrderCaches } from "../cache";
 import { db } from "../db";
 import { and, eq, inArray } from "drizzle-orm";
 import { orders, subscriptions } from "@shared/schema";
+import { createPreviewToken } from "../services/landing-preview-tokens";
+import { createAuditLog } from "../storage/system";
 
 const upsertSchema = z.object({
   name: z.string().min(1).max(200),
@@ -66,6 +68,18 @@ const blocksReplaceSchema = z.object({
       subscriber: z.record(z.string(), z.unknown()).nullable().optional(),
     }).optional().nullable(),
   })).max(50, "Maks 50 blokker per landings-side"),
+});
+
+// Task #1251 — Body for å generere en signert preview-lenke. `blocks`
+// er nøyaktig samme form som `blocksReplaceSchema` aksepterer på PUT,
+// så admin kan sende den ulagrede draft-tilstanden rett fra editoren.
+// `ttlSeconds` defaulter til 1 time, kan settes opp til 7 dager.
+const PREVIEW_TOKEN_DEFAULT_TTL_SECONDS = 60 * 60;
+const PREVIEW_TOKEN_MAX_TTL_SECONDS = 60 * 60 * 24 * 7;
+
+const previewTokenSchema = z.object({
+  blocks: blocksReplaceSchema.shape.blocks,
+  ttlSeconds: z.number().int().min(60).max(PREVIEW_TOKEN_MAX_TTL_SECONDS).optional(),
 });
 
 const testOrderSchema = z.object({
@@ -286,6 +300,81 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
         logger.error("SubCampaignBlocks", "Kunne ikke lagre blokker", { error: message, campaignId: existing.id });
         res.status(400).json({ error: message });
       }
+    }),
+  );
+
+  // -------------------------------------------------------------------
+  // Task #1251 — Generer en signert utkast-preview-lenke. Lar admin dele
+  // ulagret blokk-tilstand med kolleger/kunder før publisering.
+  // -------------------------------------------------------------------
+  app.post(
+    "/api/admin/subscription-campaigns/:id/preview-token",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const existing = await campaigns.getSubscriptionCampaign(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Campaign not found" });
+      const parsed = previewTokenSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
+      }
+      const ttlSeconds = parsed.data.ttlSeconds ?? PREVIEW_TOKEN_DEFAULT_TTL_SECONDS;
+      const snapshotBlocks = parsed.data.blocks.map((b, i) => ({
+        kind: b.kind,
+        position: typeof b.position === "number" ? b.position : i,
+        props: (b.props ?? {}) as Record<string, unknown>,
+        styling: (b.styling ?? null) as Record<string, unknown> | null,
+        propsBySegment: b.propsBySegment ?? null,
+      }));
+
+      const sessionAdmin = (req as { session?: { userId?: string } }).session;
+      const createdBy = sessionAdmin?.userId ?? "ukjent-admin";
+
+      const tokenRow = await createPreviewToken({
+        campaignId: existing.id,
+        campaignSlug: existing.slug,
+        snapshot: { blocks: snapshotBlocks },
+        createdBy,
+        ttlSeconds,
+      });
+
+      const storefrontPublicUrl = (process.env.STOREFRONT_PUBLIC_URL ?? "").replace(/\/+$/, "");
+      const path = `/landing/${encodeURIComponent(existing.slug)}?preview=${encodeURIComponent(tokenRow.token)}`;
+      const url = storefrontPublicUrl ? `${storefrontPublicUrl}${path}` : path;
+
+      try {
+        await createAuditLog({
+          adminUser: createdBy,
+          action: "subscription_campaign.preview_token_created",
+          entityType: "subscription_campaign",
+          entityId: existing.id,
+          details: {
+            campaignSlug: existing.slug,
+            blockCount: snapshotBlocks.length,
+            ttlSeconds,
+            expiresAt: tokenRow.expiresAt.toISOString(),
+            // Bevisst utelatt: full token / previewUrlPath. Audit-loggen kan ha
+            // bredere lese-tilgang enn token-utstederen, så vi logger kun et
+            // kort prefix for sporbarhet uten å eksponere bearer-tokenet.
+            tokenPrefix: tokenRow.token.slice(0, 8),
+          },
+          ipAddress: typeof req.ip === "string" ? req.ip : null,
+        });
+      } catch (err) {
+        // Ikke fail hele requesten hvis audit-loggen feiler — preview-
+        // tokenet er allerede opprettet og fungerer.
+        logger.warn("SubCampaignPreview", "Audit-logg feilet", {
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      res.json({
+        token: tokenRow.token,
+        url,
+        path,
+        slug: existing.slug,
+        expiresAt: tokenRow.expiresAt.toISOString(),
+        ttlSeconds,
+      });
     }),
   );
 

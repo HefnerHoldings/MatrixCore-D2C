@@ -69,6 +69,9 @@ import { STOREFRONT_FEATURE_CATALOG } from "@shared/schema";
 import { db } from "../db";
 import { eq, inArray } from "drizzle-orm";
 import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
+import { campaignLandingPages as campaignLandingPagesTable } from "@shared/schema";
+import { getSubscriptionCampaign } from "../storage/subscription-campaigns";
+import { consumePreviewToken } from "../services/landing-preview-tokens";
 import { productInventory } from "@shared/schema";
 import { products as productsTable } from "@shared/schema";
 import { orders as ordersTable } from "@shared/schema";
@@ -1102,8 +1105,63 @@ export function registerStorefrontV1Routes(app: Express): void {
   // termsText) og inkluderer tilknyttede `campaign_landing_pages`-URL-er
   // som `additionalUrls` i hero-props slik at fronten kan referere dem
   // uten å bryte blokk-strukturen.
+  //
+  // Task #1251 — `?preview=<token>` lar admin dele en signert utkast-
+  // lenke som rendrer ulagrede blokker i den ekte storefront-rendereren.
+  // Tokenet bærer et snapshot av blokkene; vi bypasser status-/gyldighets-
+  // sjekken slik at også inaktive eller ennå-ikke-aktive kampanjer kan
+  // forhåndsvises før publisering. Cache-Control settes til no-store
+  // for preview-responser så ingen mellomliggende cache holder på dem.
   app.get(`${base}/landing/:slug`, async (req, res) => {
     try {
+      const previewToken = typeof req.query.preview === "string" ? req.query.preview.trim() : "";
+      if (previewToken) {
+        const tokenRow = await consumePreviewToken(previewToken);
+        if (!tokenRow || tokenRow.campaignSlug !== req.params.slug) {
+          return notFound(res, "landing_preview_not_found");
+        }
+        const campaign = await getSubscriptionCampaign(tokenRow.campaignId);
+        if (!campaign) return notFound(res, "landing_page_not_found");
+        const urls = await db
+          .select()
+          .from(campaignLandingPagesTable)
+          .where(eq(campaignLandingPagesTable.campaignId, campaign.id));
+        const blocks = tokenRow.snapshot.blocks.length > 0
+          ? tokenRow.snapshot.blocks.map((row) => ({
+              kind: row.kind,
+              props: (row.props ?? {}) as Record<string, unknown>,
+              ...(row.styling ? { styling: row.styling as Record<string, unknown> } : {}),
+              ...(row.propsBySegment
+                ? { propsBySegment: row.propsBySegment as { returning?: Record<string, unknown> | null; subscriber?: Record<string, unknown> | null } }
+                : {}),
+            }))
+          : [
+              {
+                kind: "hero",
+                props: {
+                  title: campaign.heroTitle ?? campaign.name,
+                  subtitle: campaign.heroSubtitle ?? null,
+                  ctaLabel: campaign.ctaLabel ?? null,
+                  priceText: campaign.displayPriceText ?? null,
+                  cycleText: campaign.displayCycleText ?? null,
+                  terms: campaign.termsText ?? null,
+                  campaignSlug: campaign.slug,
+                  additionalUrls: urls.map((u) => ({ url: u.url, label: u.label, isDefault: u.isDefault })),
+                },
+              },
+            ];
+        res.set("Cache-Control", "no-store");
+        return ok(res, landingPageSchema, {
+          slug: campaign.slug,
+          title: campaign.heroTitle ?? campaign.name,
+          blocks,
+          seo: {
+            metaTitle: campaign.metaTitle ?? campaign.heroTitle ?? campaign.name,
+            metaDescription: campaign.metaDescription ?? campaign.heroSubtitle ?? campaign.description ?? null,
+            ogImage: campaign.ogImage ?? null,
+          },
+        });
+      }
       const lp = await storage.getStorefrontLandingPageBySlug(req.params.slug);
       if (!lp) return notFound(res, "landing_page_not_found");
       res.set("Cache-Control", "public, max-age=120, stale-while-revalidate=60");

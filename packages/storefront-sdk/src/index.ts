@@ -520,10 +520,14 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     // Multi-blokk landings-side bygd fra `subscription_campaigns` +
     // `campaign_landing_blocks`. Backend faller tilbake på en auto-
     // generert hero-blokk når det ikke finnes lagrede blokker.
-    getLandingPage: (slug: string) =>
-      get(
-        STOREFRONT_ROUTES.landingPage.path.replace(":slug", encodeURIComponent(slug)),
-        landingPage,
-      ),
+    // Task #1251 — `previewToken` lar admin dele en signert utkast-
+    // lenke som rendrer ulagrede blokker i samme storefront-renderer.
+    getLandingPage: (slug: string, opts?: { previewToken?: string }) => {
+      const path = STOREFRONT_ROUTES.landingPage.path.replace(":slug", encodeURIComponent(slug));
+      const qs = opts?.previewToken
+        ? `?preview=${encodeURIComponent(opts.previewToken)}`
+        : "";
+      return get(`${path}${qs}`, landingPage);
+    },
   };
 }
