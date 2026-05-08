@@ -211,6 +211,8 @@ function McpKlienterPanel() {
 
         <FrontCatalogCard fronts={fronts} />
 
+        <FrontAutoExposureCard fronts={fronts} />
+
         <ActionLogCard clientFilter={null} />
       </div>
 
@@ -292,6 +294,15 @@ function FrontCatalogCard({ fronts }: { fronts: FrontOption[] }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/mcp/fronts", frontId, "products"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/mcp/clients"] });
+      // Task #1197: nye produkter på fronten kan ha trigget en auto-eksponering-
+      // logg — refetch auto-exposures-listen umiddelbart i stedet for å vente
+      // på 30s-pollingen.
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.includes("/auto-exposures");
+        },
+      });
     },
   });
 
@@ -396,6 +407,107 @@ function FrontCatalogCard({ fronts }: { fronts: FrontOption[] }) {
           )}
         </div>
       </div>
+    </Card>
+  );
+}
+
+// =====================================================================
+// Front auto-eksponering — historikk over når nye produkter på en front
+// automatisk ble eksponert for MCP-klienter med tom allowlist (Task #1197).
+// =====================================================================
+interface AutoExposureRow {
+  id: string;
+  adminUser: string;
+  details: {
+    productId?: string;
+    productSlug?: string;
+    productName?: string;
+    clientCount?: number;
+    clients?: Array<{ id: string; name: string }>;
+  } | null;
+  createdAt: string;
+}
+
+function FrontAutoExposureCard({ fronts }: { fronts: FrontOption[] }) {
+  const [frontId, setFrontId] = useState(fronts[0]?.id ?? "");
+  useEffect(() => {
+    if (!frontId && fronts.length > 0) setFrontId(fronts[0].id);
+  }, [fronts, frontId]);
+
+  const url = frontId
+    ? `/api/admin/mcp/fronts/${encodeURIComponent(frontId)}/auto-exposures?limit=50`
+    : "";
+  const q = useQuery<{ ok: boolean; rows: AutoExposureRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    enabled: frontId.length > 0,
+    refetchInterval: 30_000,
+  });
+  const rows = q.data?.rows ?? [];
+
+  return (
+    <Card
+      title="Auto-eksponering — nye produkter på fronten"
+      subtitle="Når et produkt legges på fronten får MCP-klienter med tom allowlist (= hele frontens katalog) automatisk tilgang. Her ser du hvilke klienter som ble eksponert for hvilke produkter, og når."
+      action={
+        <label className="flex items-center gap-2 text-[12px]">
+          <span className="text-[11px] font-mono tracking-wider text-slate-500">FRONT</span>
+          <select
+            value={frontId}
+            onChange={(e) => setFrontId(e.target.value)}
+            className="text-sm border border-slate-300 rounded px-2 py-1.5"
+            data-testid="select-front-auto-exposure"
+          >
+            {fronts.length === 0 ? <option value="">Ingen fronter</option> : null}
+            {fronts.map((f) => (
+              <option key={f.id} value={f.id}>{f.name} ({f.slug})</option>
+            ))}
+          </select>
+        </label>
+      }
+    >
+      {q.isLoading ? (
+        <div className="text-sm text-slate-500 py-6 text-center">Laster…</div>
+      ) : rows.length === 0 ? (
+        <div className="text-sm text-slate-500 py-6 text-center" data-testid="text-mcp-auto-exposure-tom">
+          {"Ingen auto-eksponeringer registrert for denne fronten ennå."}
+        </div>
+      ) : (
+        <ul className="space-y-2" data-testid="list-mcp-auto-exposures">
+          {rows.map((r) => {
+            const d = r.details ?? {};
+            const clients = d.clients ?? [];
+            const count = d.clientCount ?? clients.length;
+            return (
+              <li
+                key={r.id}
+                className="border border-slate-200 rounded p-3 text-[12px] bg-cyan-50/40"
+                data-testid={`row-mcp-auto-exposure-${r.id}`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-mono tracking-wider text-cyan-700">
+                    {count} KLIENT{count === 1 ? "" : "ER"} FIKK AUTO-TILGANG
+                  </span>
+                  <span className="text-[11px] text-slate-500">{formatRelative(r.createdAt)}</span>
+                </div>
+                <div className="text-slate-700 mb-1">
+                  <span className="text-[10px] font-mono tracking-wider text-slate-500">PRODUKT: </span>
+                  <span className="font-mono text-[11px]" data-testid={`text-mcp-auto-product-${r.id}`}>
+                    {d.productSlug ?? d.productId ?? "—"}
+                  </span>
+                  {d.productName ? <span className="text-slate-600"> — {d.productName}</span> : null}
+                </div>
+                <div className="text-slate-700">
+                  <span className="text-[10px] font-mono tracking-wider text-slate-500">KLIENTER: </span>
+                  <span className="text-[11px]" data-testid={`text-mcp-auto-clients-${r.id}`}>
+                    {clients.length > 0 ? clients.map((c) => c.name).join(", ") : "—"}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </Card>
   );
 }
