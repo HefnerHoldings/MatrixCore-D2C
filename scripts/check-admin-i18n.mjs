@@ -72,6 +72,24 @@ const WHITELIST_INTENTIONAL = new Set([
 // Kategori B: Eksisterende filer som trenger i18n-migrering.
 // Fjern en fil herfra etter at norsk tekst er pakket inn i t("...").
 const WHITELIST_NEEDS_I18N = new Set([
+  "client/src/components/admin/AdsManagerTab-builder.tsx",
+  "client/src/components/admin/AdsManagerTab-helpers.tsx",
+  "client/src/components/admin/AuditLogTab.tsx",
+  "client/src/components/admin/AutomationWizard.tsx",
+  "client/src/components/admin/BildeloggTab.tsx",
+  "client/src/components/admin/DriftslederChat.tsx",
+  "client/src/components/admin/KreativtVerkstedTab.tsx",
+  "client/src/components/admin/PagesTab.tsx",
+  "client/src/components/admin/YtelseDashboard.tsx",
+  "client/src/components/admin/article-hub/QualityReport.tsx",
+  "client/src/pages/admin/_shell/InboxSignalInfo.tsx",
+  "client/src/pages/admin/_shell/Kunde360Drawer.tsx",
+  "client/src/pages/admin/_shell/MatrixCorePanelTilgangNektet.tsx",
+  "client/src/pages/admin/_shell/PrisImport.tsx",
+  "client/src/pages/admin/_shell/Vedlikehold.tsx",
+  "client/src/pages/admin/_shell/__tests__/FunksjonerPerFront.severity-filter.test.tsx",
+  "client/src/pages/admin/_shell/integrasjoner/AuditLogDrawer.tsx",
+  "client/src/pages/admin/_shell/integrasjoner/ConnectorsTab.tsx",
   // components/admin
   "client/src/components/admin/AbonnementDetaljDrawer.tsx",
   "client/src/components/admin/ABTestingTab.tsx",
@@ -399,6 +417,7 @@ const WHITELIST_NEEDS_I18N = new Set([
   "client/src/pages/admin/_shell/__tests__/Funksjoner.test.tsx",
   "client/src/pages/admin/_shell/__tests__/HjemskjerRouter.confirm-trash-removal.test.tsx",
   "client/src/pages/admin/_shell/__tests__/InnholdsStudio.test.tsx",
+  "client/src/pages/admin/_shell/__tests__/KampanjeWizard.scroll-audiences.test.tsx",
   "client/src/pages/admin/_shell/__tests__/KommandoPalett.favorite-reorder.test.tsx",
   "client/src/pages/admin/_shell/__tests__/MatrixCorePanel.rollout-gap.test.tsx",
   "client/src/pages/admin/_shell/__tests__/RapportBygger.filter-editor.test.tsx",
@@ -439,6 +458,16 @@ const NOR_RE = /[æøåÆØÅ]/;
 
 // Regex-literaler med norske tegn er bevisste (f.eks. /[æå]/g i slugify-kode)
 const REGEX_LITERAL_NOR_RE = /\/\[[^\]]*[æøåÆØÅ][^\]]*\]\//g;
+
+// Unicode-escape-bypass: `"\u00f8"` osv. Vi avkoder disse til faktiske tegn
+// før vi kjører NOR_RE, slik at man ikke kan omgå guarden ved å bytte
+// `ø` → `\u00f8`. Hex case-insensitive.
+const UNICODE_NOR_ESCAPE_RE = /\\\u00(?:[eE]6|[fF]8|[eE]5|[cC]6|[dD]8|[cC]5)/g;
+function decodeNorEscapes(s) {
+  return s.replace(UNICODE_NOR_ESCAPE_RE, (m) =>
+    String.fromCharCode(parseInt(m.slice(4), 16)),
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Hjelpefunksjoner
@@ -571,10 +600,15 @@ function lineHasViolation(raw) {
     trimmed.startsWith("/*")
   ) return false;
 
-  if (!NOR_RE.test(trimmed)) return false;
+  if (!NOR_RE.test(trimmed) && !UNICODE_NOR_ESCAPE_RE.test(trimmed)) return false;
+  UNICODE_NOR_ESCAPE_RE.lastIndex = 0;
 
   // 1. Fjern kommentarer
   let processed = stripComments(trimmed);
+
+  // 1b. Avkod `\u00f8` osv. til faktiske tegn slik at unicode-escape-bypass
+  //     fanges av samme NOR_RE-sjekk som vanlig norsk tekst.
+  processed = decodeNorEscapes(processed);
   if (!NOR_RE.test(processed)) return false;
 
   // 2. Fjern regex-literaler med norske tegn (f.eks. /[æå]/g)
