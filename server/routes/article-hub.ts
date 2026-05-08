@@ -14,6 +14,8 @@ import {
   topicClusters,
   auditLogs,
   users,
+  articleBlueprints,
+  type BlueprintOutlineSection,
 } from "@shared/schema";
 import { isValidId } from "./shared";
 import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/schema";
@@ -1020,6 +1022,25 @@ export function registerArticleHubRoutes(app: Express): void {
         };
       });
 
+      // Task #42 — Hent blueprintens disposisjon (planlagt H2/H3-skjelett)
+      // slik at Hub kan vise "Disposisjon vs. faktisk struktur" i Innhold-fanen.
+      let blueprintOutline: BlueprintOutlineSection[] | null = null;
+      try {
+        const [bp] = await db
+          .select({ outline: articleBlueprints.outline })
+          .from(articleBlueprints)
+          .where(eq(articleBlueprints.articleId, articleId))
+          .orderBy(desc(articleBlueprints.updatedAt))
+          .limit(1);
+        if (bp?.outline && Array.isArray(bp.outline) && bp.outline.length > 0) {
+          blueprintOutline = bp.outline;
+        }
+      } catch (outlineErr) {
+        logger.warn("ArticleHub", "Kunne ikke hente blueprint-outline", {
+          articleId, error: String(outlineErr),
+        });
+      }
+
       const viewCount = article.views ?? 0;
 
       const effective = {
@@ -1058,6 +1079,7 @@ export function registerArticleHubRoutes(app: Express): void {
         versions,
         viewCount,
         repushAuditLog,
+        blueprintOutline,
         defaults: {
           tone: settings?.defaultTone || null,
           targetAudience: settings?.defaultAudience || null,

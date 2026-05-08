@@ -94,19 +94,215 @@ interface Variant {
   angle: string;
 }
 
-export function ContentTab({ article }: { article: ArticleData }) {
-  const html = processWidgets(sanitizeHtml(article.content));
+export interface BlueprintOutlineSection {
+  heading: string;
+  level: "H2" | "H3";
+}
+
+function extractActualHeadings(html: string): BlueprintOutlineSection[] {
+  if (!html) return [];
+  const out: BlueprintOutlineSection[] = [];
+  const re = /<(h2|h3)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const level = m[1].toUpperCase() as "H2" | "H3";
+    const heading = m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    if (heading) out.push({ heading, level });
+  }
+  return out;
+}
+
+function normalizeHeading(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+type DiffStatus = "match" | "missing" | "added" | "reordered";
+
+interface DiffRow {
+  index: number;
+  planned: BlueprintOutlineSection | null;
+  actual: BlueprintOutlineSection | null;
+  status: DiffStatus;
+}
+
+function buildOutlineDiff(
+  planned: BlueprintOutlineSection[],
+  actual: BlueprintOutlineSection[],
+): DiffRow[] {
+  const rows: DiffRow[] = [];
+  const actualNorm = actual.map(a => normalizeHeading(a.heading));
+  const usedActual = new Set<number>();
+
+  planned.forEach((p, pIdx) => {
+    const pNorm = normalizeHeading(p.heading);
+    const matchIdx = actualNorm.findIndex((a, i) => !usedActual.has(i) && a === pNorm);
+    if (matchIdx === -1) {
+      rows.push({ index: pIdx, planned: p, actual: null, status: "missing" });
+    } else {
+      usedActual.add(matchIdx);
+      const reordered = matchIdx !== pIdx || actual[matchIdx].level !== p.level;
+      rows.push({
+        index: pIdx,
+        planned: p,
+        actual: actual[matchIdx],
+        status: reordered ? "reordered" : "match",
+      });
+    }
+  });
+
+  actual.forEach((a, aIdx) => {
+    if (!usedActual.has(aIdx)) {
+      rows.push({ index: planned.length + aIdx, planned: null, actual: a, status: "added" });
+    }
+  });
+
+  return rows;
+}
+
+function OutlineDiffPanel({
+  planned,
+  actual,
+}: {
+  planned: BlueprintOutlineSection[];
+  actual: BlueprintOutlineSection[];
+}) {
+  const { t } = useTranslation();
+  const diff = buildOutlineDiff(planned, actual);
+  const missingCount = diff.filter(r => r.status === "missing").length;
+  const addedCount = diff.filter(r => r.status === "added").length;
+  const reorderedCount = diff.filter(r => r.status === "reordered").length;
+  const matchCount = diff.filter(r => r.status === "match").length;
+
+  const statusStyles: Record<DiffStatus, { row: string; badge: string; label: string }> = {
+    match: {
+      row: "bg-emerald-50/40",
+      badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      label: t("articleHub.outlineDiff.statusMatch", "Lik"),
+    },
+    missing: {
+      row: "bg-red-50/40",
+      badge: "bg-red-50 text-red-700 border-red-200",
+      label: t("articleHub.outlineDiff.statusMissing", "Mangler"),
+    },
+    added: {
+      row: "bg-amber-50/40",
+      badge: "bg-amber-50 text-amber-700 border-amber-200",
+      label: t("articleHub.outlineDiff.statusAdded", "Lagt til"),
+    },
+    reordered: {
+      row: "bg-blue-50/40",
+      badge: "bg-blue-50 text-blue-700 border-blue-200",
+      label: t("articleHub.outlineDiff.statusReordered", "Endret rekkefølge"),
+    },
+  };
+
   return (
-    <div className="bg-white border border-stone-200" data-testid="tab-innhold">
-      <div className="px-6 py-4 border-b border-stone-200">
-        <h2 className="text-2xl font-serif text-stone-900">{article.title}</h2>
-        {article.excerpt && (
-          <p className="text-sm text-stone-600 mt-2 leading-relaxed">{article.excerpt}</p>
-        )}
+    <div className="bg-white border border-stone-200" data-testid="panel-outline-diff">
+      <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <FileText size={14} className="text-stone-700" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">
+            {t("articleHub.outlineDiff.heading", "Disposisjon vs. faktisk struktur")}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider">
+          <span className="px-1.5 py-0.5 border border-emerald-200 bg-emerald-50 text-emerald-700" data-testid="badge-outline-match-count">
+            {t("articleHub.outlineDiff.summaryMatch", "Lik: {{count}}", { count: matchCount })}
+          </span>
+          <span className="px-1.5 py-0.5 border border-red-200 bg-red-50 text-red-700" data-testid="badge-outline-missing-count">
+            {t("articleHub.outlineDiff.summaryMissing", "Mangler: {{count}}", { count: missingCount })}
+          </span>
+          <span className="px-1.5 py-0.5 border border-amber-200 bg-amber-50 text-amber-700" data-testid="badge-outline-added-count">
+            {t("articleHub.outlineDiff.summaryAdded", "Lagt til: {{count}}", { count: addedCount })}
+          </span>
+          <span className="px-1.5 py-0.5 border border-blue-200 bg-blue-50 text-blue-700" data-testid="badge-outline-reordered-count">
+            {t("articleHub.outlineDiff.summaryReordered", "Rekkefølge: {{count}}", { count: reorderedCount })}
+          </span>
+        </div>
       </div>
-      <div className="px-6 py-6 max-h-[calc(100vh-220px)] overflow-y-auto">
-        <article className={ARTICLE_PROSE_CLASSES} dangerouslySetInnerHTML={{ __html: html }} />
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-[10px] uppercase tracking-wider text-stone-500 border-b border-stone-200">
+              <th className="px-4 py-2 w-10">#</th>
+              <th className="px-4 py-2">{t("articleHub.outlineDiff.colPlanned", "Planlagt (blueprint)")}</th>
+              <th className="px-4 py-2">{t("articleHub.outlineDiff.colActual", "Faktisk (artikkel)")}</th>
+              <th className="px-4 py-2 w-32">{t("articleHub.outlineDiff.colStatus", "Status")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {diff.map((row, i) => {
+              const s = statusStyles[row.status];
+              return (
+                <tr
+                  key={i}
+                  className={`border-b border-stone-100 last:border-b-0 ${s.row}`}
+                  data-testid={`row-outline-diff-${i}`}
+                >
+                  <td className="px-4 py-2 text-stone-400 align-top">{i + 1}</td>
+                  <td className="px-4 py-2 align-top">
+                    {row.planned ? (
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-stone-400 mr-2">{row.planned.level}</span>
+                        <span className="text-stone-800">{row.planned.heading}</span>
+                      </div>
+                    ) : (
+                      <span className="text-stone-300 italic">{t("articleHub.outlineDiff.emptyPlanned", "— ikke planlagt —")}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 align-top">
+                    {row.actual ? (
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-stone-400 mr-2">{row.actual.level}</span>
+                        <span className="text-stone-800">{row.actual.heading}</span>
+                      </div>
+                    ) : (
+                      <span className="text-stone-300 italic">{t("articleHub.outlineDiff.emptyActual", "— ikke skrevet —")}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 align-top">
+                    <span className={`inline-block px-1.5 py-0.5 border text-[10px] uppercase tracking-wider ${s.badge}`} data-testid={`badge-outline-status-${i}`}>
+                      {s.label}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
+    </div>
+  );
+}
+
+export function ContentTab({
+  article,
+  blueprintOutline,
+}: {
+  article: ArticleData;
+  blueprintOutline?: BlueprintOutlineSection[] | null;
+}) {
+  const html = processWidgets(sanitizeHtml(article.content));
+  const actualHeadings = blueprintOutline && blueprintOutline.length > 0
+    ? extractActualHeadings(article.content || "")
+    : [];
+  const showOutlineDiff = !!blueprintOutline && blueprintOutline.length > 0;
+  return (
+    <div className="space-y-4" data-testid="tab-innhold">
+      <div className="bg-white border border-stone-200">
+        <div className="px-6 py-4 border-b border-stone-200">
+          <h2 className="text-2xl font-serif text-stone-900">{article.title}</h2>
+          {article.excerpt && (
+            <p className="text-sm text-stone-600 mt-2 leading-relaxed">{article.excerpt}</p>
+          )}
+        </div>
+        <div className="px-6 py-6 max-h-[calc(100vh-220px)] overflow-y-auto">
+          <article className={ARTICLE_PROSE_CLASSES} dangerouslySetInnerHTML={{ __html: html }} />
+        </div>
+      </div>
+      {showOutlineDiff && (
+        <OutlineDiffPanel planned={blueprintOutline!} actual={actualHeadings} />
+      )}
     </div>
   );
 }

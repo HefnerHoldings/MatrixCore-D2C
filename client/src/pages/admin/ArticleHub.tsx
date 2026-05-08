@@ -13,6 +13,7 @@ import {
   TAB_CONFIG,
   type HubTab,
   ContentTab,
+  type BlueprintOutlineSection,
   ImagesTab,
   SeoTab,
   SourcesTab,
@@ -34,6 +35,7 @@ interface HubData {
   auditLogs: any[];
   versions: any[];
   repushAuditLog?: RepushAuditLogEntry[];
+  blueprintOutline?: BlueprintOutlineSection[] | null;
   effective: {
     tone: string | null;
     targetAudience: string | null;
@@ -445,7 +447,7 @@ export default function ArticleHub() {
 
       <div className="flex">
         <main className="flex-1 p-6 min-w-0">
-          {activeTab === "innhold" && <ContentTab article={article} />}
+          {activeTab === "innhold" && <ContentTab article={article} blueprintOutline={hub.blueprintOutline ?? null} />}
           {activeTab === "bilder" && <ImagesTab article={article} />}
           {activeTab === "seo" && <SeoTab article={article} />}
           {activeTab === "kilder" && <SourcesTab article={article} />}
