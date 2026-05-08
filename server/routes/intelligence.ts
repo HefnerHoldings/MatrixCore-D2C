@@ -2778,31 +2778,46 @@ Siste ordrer: ${JSON.stringify(orderSummary)}`;
       let subject = rawSubject;
       let htmlContent = rawHtml;
 
-      // Optional template-driven email (with token interpolation from customer data)
-      if (templateType && (!subject || !htmlContent)) {
-        const { getDefaultTemplate, interpolateTemplate } = await import("../email-templates-defaults");
+      const { getDefaultTemplate, interpolateTemplate } = await import("../email-templates-defaults");
+
+      // Pull last-order context once so we can interpolate {{firstName}}, {{lastOrderId}},
+      // {{lastOrderValue}} etc. on the server regardless of whether the admin chose
+      // a template or wrote a custom message. Task #11.
+      const lastOrder = (await storage.getOrdersByCustomerId(customer.id))[0];
+      const orderIdValue = lastOrder?.wooOrderId || lastOrder?.id || "";
+      const orderValueRaw = lastOrder?.orderValue ? String(lastOrder.orderValue) : "";
+      const vars: Record<string, string> = {
+        firstName: customer.firstName || "kunde",
+        lastName: customer.lastName || "",
+        email: customer.email || "",
+        phone: customer.phone,
+        orderId: orderIdValue,
+        lastOrderId: orderIdValue,
+        orderValue: orderValueRaw,
+        lastOrderValue: orderValueRaw,
+        orderStatus: lastOrder?.status || "",
+      };
+
+      // Optional template-driven email — fill in subject/html from stored template
+      // when the client did not provide them.
+      if (templateType && templateType !== "__custom__") {
         const def = getDefaultTemplate(templateType);
         if (!def) return res.status(400).json({ error: `Ukjent maltype: ${templateType}` });
-        const dbTemplate = await storage.getEmailTemplateByType(templateType);
-        const tplSubject = dbTemplate?.subject ?? def.subject;
-        const tplHtml = dbTemplate?.htmlContent ?? def.htmlContent;
-        const lastOrder = (await storage.getOrdersByCustomerId(customer.id))[0];
-        const vars: Record<string, string> = {
-          firstName: customer.firstName || "kunde",
-          lastName: customer.lastName || "",
-          email: customer.email || "",
-          phone: customer.phone,
-          orderId: lastOrder?.wooOrderId || lastOrder?.id || "",
-          orderValue: String(lastOrder?.orderValue || ""),
-          orderStatus: lastOrder?.status || "",
-        };
-        subject = subject || interpolateTemplate(tplSubject, vars);
-        htmlContent = htmlContent || interpolateTemplate(tplHtml, vars);
+        if (!subject || !htmlContent) {
+          const dbTemplate = await storage.getEmailTemplateByType(templateType);
+          subject = subject || (dbTemplate?.subject ?? def.subject);
+          htmlContent = htmlContent || (dbTemplate?.htmlContent ?? def.htmlContent);
+        }
       }
 
       if (!subject || !htmlContent) {
         return res.status(400).json({ error: "Emne og innhold er påkrevd" });
       }
+
+      // Always interpolate so tokens left behind by the client (e.g. {{firstName}})
+      // are resolved consistently before the message leaves the server.
+      subject = interpolateTemplate(subject, vars);
+      htmlContent = interpolateTemplate(htmlContent, vars);
 
       const { Resend } = await import("resend");
       const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
