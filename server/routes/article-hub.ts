@@ -199,6 +199,113 @@ export type PipelineChangeMarker = {
   summary: string;
 };
 
+// Task #1784 — Aggregert oversikt over hvor godt AI-en faktisk fulgte
+// blueprint-disposisjonen på tvers av artikler. Per-artikkel-diffen vises
+// allerede i Innhold-fanen (OutlineDiffPanel), men redaksjonen trenger et
+// klynge-/kategori-vidt bilde for å fange systematiske prompt-svakheter.
+export type OutlineArticleMatch = {
+  articleId: string;
+  title: string;
+  slug: string;
+  plannedCount: number;
+  matchedCount: number;
+  missingCount: number;
+  /** 0..1 — andel planlagte H2/H3-overskrifter AI-en faktisk skrev. */
+  matchRate: number;
+};
+
+export type OutlineStats = {
+  articlesWithBlueprint: number;
+  /** Vektet snitt-match-rate (per artikkel, ikke per overskrift) avrundet
+   *  til tre desimaler. Null når ingen artikler i utvalget har blueprint. */
+  avgMatchRate: number | null;
+  totalPlanned: number;
+  totalMatched: number;
+  totalMissing: number;
+  /** Inntil 10 artikler med flest manglende seksjoner. Sortert primært
+   *  etter `missingCount` desc, sekundært etter `matchRate` asc slik at
+   *  artikler med høy andel avvik kommer først ved likt antall. */
+  topMissing: OutlineArticleMatch[];
+};
+
+function normalizeHeading(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+export function extractActualHeadings(html: string): Array<{ heading: string; level: "H2" | "H3" }> {
+  if (!html) return [];
+  const out: Array<{ heading: string; level: "H2" | "H3" }> = [];
+  const re = /<(h2|h3)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const level = m[1].toUpperCase() as "H2" | "H3";
+    const heading = m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    if (heading) out.push({ heading, level });
+  }
+  return out;
+}
+
+/** Speiler `buildOutlineDiff` i `HubTabs.tsx` (klient-siden) men returnerer
+ *  bare aggregerte tellinger — ikke per-rad-diffen. Match = en planlagt
+ *  overskrift som finnes (case/whitespace-insensitivt) blant artikkelens
+ *  faktiske H2/H3. Hvert faktisk match brukes maks én gang. */
+export function computeOutlineMatch(
+  planned: BlueprintOutlineSection[],
+  actual: Array<{ heading: string; level: "H2" | "H3" }>,
+): { plannedCount: number; matchedCount: number; missingCount: number } {
+  const actualNorm = actual.map((a) => normalizeHeading(a.heading));
+  const used = new Set<number>();
+  let matched = 0;
+  for (const p of planned) {
+    const pn = normalizeHeading(p.heading);
+    const idx = actualNorm.findIndex((a, i) => !used.has(i) && a === pn);
+    if (idx !== -1) {
+      used.add(idx);
+      matched += 1;
+    }
+  }
+  return {
+    plannedCount: planned.length,
+    matchedCount: matched,
+    missingCount: planned.length - matched,
+  };
+}
+
+export function aggregateOutlineStats(items: OutlineArticleMatch[]): OutlineStats {
+  if (items.length === 0) {
+    return {
+      articlesWithBlueprint: 0,
+      avgMatchRate: null,
+      totalPlanned: 0,
+      totalMatched: 0,
+      totalMissing: 0,
+      topMissing: [],
+    };
+  }
+  let totalPlanned = 0;
+  let totalMatched = 0;
+  let totalMissing = 0;
+  let sumRate = 0;
+  for (const it of items) {
+    totalPlanned += it.plannedCount;
+    totalMatched += it.matchedCount;
+    totalMissing += it.missingCount;
+    sumRate += it.matchRate;
+  }
+  const topMissing = items
+    .filter((i) => i.missingCount > 0)
+    .sort((a, b) => (b.missingCount - a.missingCount) || (a.matchRate - b.matchRate))
+    .slice(0, 10);
+  return {
+    articlesWithBlueprint: items.length,
+    avgMatchRate: Math.round((sumRate / items.length) * 1000) / 1000,
+    totalPlanned,
+    totalMatched,
+    totalMissing,
+    topMissing,
+  };
+}
+
 export type QualityStatsResponse = {
   filters: QualityStatsFilters;
   articlesAnalyzed: number;
@@ -229,6 +336,10 @@ export type QualityStatsResponse = {
     totalInjected: number;
     topTypes: Array<{ widgetType: string; suggested: number; injected: number }>;
   };
+  /** Task #1784 — Aggregert disposisjons-treffprosent for artikler i
+   *  utvalget som har en blueprint med `outline`. Tom shape (0/0/null/[])
+   *  når ingen artikler i utvalget har blueprint. */
+  outline: OutlineStats;
 };
 
 // Task #649 — pure helper: byggvinduet for den daglige novelty-tidsserien.
@@ -308,6 +419,7 @@ export function aggregateQualityStats(
   filters: QualityStatsFilters,
   now: Date = new Date(),
   pipelineChanges: Array<{ changedAt: Date | string | null; summary: string | null }> = [],
+  outlineItems: OutlineArticleMatch[] = [],
 ): QualityStatsResponse {
   const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
   let scoreSum = 0;
@@ -422,6 +534,7 @@ export function aggregateQualityStats(
       totalInjected,
       topTypes,
     },
+    outline: aggregateOutlineStats(outlineItems),
   };
 }
 
@@ -515,6 +628,9 @@ export function registerArticleHubRoutes(app: Express): void {
       const rows = await db
         .select({
           id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          content: articles.content,
           updatedAt: articles.updatedAt,
           noveltyReport: articles.noveltyReport,
           widgetSuggestions: articles.widgetSuggestions,
@@ -522,6 +638,55 @@ export function registerArticleHubRoutes(app: Express): void {
         .from(articles)
         .where(and(...conditions))
         .limit(2000);
+
+      // Task #1784 — Hent siste blueprint per artikkel i utvalget og bygg
+      // outline-match-statistikk. Vi bruker bare den nyeste blueprintens
+      // outline (samme valg som ArticleHub-detalj-endepunktet) slik at
+      // diff-beregningen matcher det redaksjonen ser i Innhold-fanen.
+      const articleIdsForOutline = rows.map((r) => r.id);
+      const outlineItems: OutlineArticleMatch[] = [];
+      if (articleIdsForOutline.length > 0) {
+        const blueprintRows = await db
+          .select({
+            articleId: articleBlueprints.articleId,
+            outline: articleBlueprints.outline,
+            updatedAt: articleBlueprints.updatedAt,
+          })
+          .from(articleBlueprints)
+          .where(inArray(articleBlueprints.articleId, articleIdsForOutline));
+
+        const latestByArticle = new Map<string, BlueprintOutlineSection[]>();
+        const latestUpdatedAt = new Map<string, number>();
+        for (const bp of blueprintRows) {
+          if (!bp.articleId) continue;
+          if (!Array.isArray(bp.outline) || bp.outline.length === 0) continue;
+          const ts = bp.updatedAt instanceof Date ? bp.updatedAt.getTime() : 0;
+          const prev = latestUpdatedAt.get(bp.articleId) ?? -1;
+          if (ts >= prev) {
+            latestUpdatedAt.set(bp.articleId, ts);
+            latestByArticle.set(bp.articleId, bp.outline);
+          }
+        }
+
+        for (const r of rows) {
+          const planned = latestByArticle.get(r.id);
+          if (!planned || planned.length === 0) continue;
+          const actual = extractActualHeadings(r.content || "");
+          const m = computeOutlineMatch(planned, actual);
+          outlineItems.push({
+            articleId: r.id,
+            title: r.title,
+            slug: r.slug,
+            plannedCount: m.plannedCount,
+            matchedCount: m.matchedCount,
+            missingCount: m.missingCount,
+            matchRate:
+              m.plannedCount > 0
+                ? Math.round((m.matchedCount / m.plannedCount) * 1000) / 1000
+                : 0,
+          });
+        }
+      }
 
       res.json(aggregateQualityStats(
         rows.map(r => ({
@@ -533,6 +698,7 @@ export function registerArticleHubRoutes(app: Express): void {
         filters,
         new Date(),
         pipelineChangeRows,
+        outlineItems,
       ));
     } catch (error) {
       logger.error("ArticleHub", "Quality stats error", { error: String(error) });

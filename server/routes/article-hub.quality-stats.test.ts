@@ -14,9 +14,13 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   aggregateQualityStats,
+  aggregateOutlineStats,
   buildClusterArticleIds,
   buildNoveltyWindow,
   buildPipelineChangeMarkers,
+  computeOutlineMatch,
+  extractActualHeadings,
+  type OutlineArticleMatch,
   type QualityStatsRow,
   type QualityStatsFilters,
 } from "./article-hub";
@@ -559,4 +563,115 @@ test("aggregateQualityStats: pipelineChanges inkluderes i responsen og er sorter
   assert.equal(result.pipelineChanges.length, 2);
   assert.equal(result.pipelineChanges[0].date, "2026-04-28");
   assert.equal(result.pipelineChanges[1].date, "2026-05-01");
+});
+
+// ---------------------------------------------------------------------------
+// Task #1784 — outline-treffprosent på tvers av artikler
+// ---------------------------------------------------------------------------
+
+test("extractActualHeadings: plukker ut H2/H3 i rekkefølge og hopper over tom tekst", () => {
+  const html =
+    "<p>intro</p><h2>Første</h2><p>tekst</p><h3>  Andre  </h3><h2></h2><h3>Tredje</h3>";
+  assert.deepEqual(extractActualHeadings(html), [
+    { heading: "Første", level: "H2" },
+    { heading: "Andre", level: "H3" },
+    { heading: "Tredje", level: "H3" },
+  ]);
+});
+
+test("computeOutlineMatch: case/whitespace-insensitivt og bruker hvert faktisk match maks én gang", () => {
+  const planned = [
+    { heading: "Hva er betakaroten?", level: "H2" as const },
+    { heading: "Dosering", level: "H2" as const },
+    { heading: "Bivirkninger", level: "H2" as const },
+  ];
+  const actual = [
+    { heading: "  hva er BETAKAROTEN?  ", level: "H2" as const },
+    { heading: "Dosering", level: "H2" as const },
+    { heading: "Dosering", level: "H3" as const }, // duplikat skal ikke matche andre planlagte
+  ];
+  const r = computeOutlineMatch(planned, actual);
+  assert.equal(r.plannedCount, 3);
+  assert.equal(r.matchedCount, 2, "kun to planlagte matcher selv om Dosering finnes to ganger");
+  assert.equal(r.missingCount, 1);
+});
+
+test("computeOutlineMatch: tom planned → 0/0/0", () => {
+  const r = computeOutlineMatch([], [{ heading: "X", level: "H2" }]);
+  assert.deepEqual(r, { plannedCount: 0, matchedCount: 0, missingCount: 0 });
+});
+
+test("aggregateOutlineStats: tomt sett → null avgMatchRate, 0 i alle teller", () => {
+  const r = aggregateOutlineStats([]);
+  assert.equal(r.articlesWithBlueprint, 0);
+  assert.equal(r.avgMatchRate, null);
+  assert.equal(r.totalPlanned, 0);
+  assert.equal(r.totalMatched, 0);
+  assert.equal(r.totalMissing, 0);
+  assert.deepEqual(r.topMissing, []);
+});
+
+test("aggregateOutlineStats: snitt-match-rate, totaler og topp-10 sortering", () => {
+  const items: OutlineArticleMatch[] = [
+    // 11 artikler — 10 med avvik + 1 perfekt — for å verifisere slice(0,10).
+    { articleId: "a1",  title: "A1",  slug: "a1",  plannedCount: 10, matchedCount: 2, missingCount: 8, matchRate: 0.2 },
+    { articleId: "a2",  title: "A2",  slug: "a2",  plannedCount: 10, matchedCount: 3, missingCount: 7, matchRate: 0.3 },
+    { articleId: "a3",  title: "A3",  slug: "a3",  plannedCount: 10, matchedCount: 4, missingCount: 6, matchRate: 0.4 },
+    { articleId: "a4",  title: "A4",  slug: "a4",  plannedCount: 10, matchedCount: 5, missingCount: 5, matchRate: 0.5 },
+    { articleId: "a5",  title: "A5",  slug: "a5",  plannedCount: 10, matchedCount: 6, missingCount: 4, matchRate: 0.6 },
+    { articleId: "a6",  title: "A6",  slug: "a6",  plannedCount: 10, matchedCount: 7, missingCount: 3, matchRate: 0.7 },
+    { articleId: "a7",  title: "A7",  slug: "a7",  plannedCount: 10, matchedCount: 8, missingCount: 2, matchRate: 0.8 },
+    { articleId: "a8",  title: "A8",  slug: "a8",  plannedCount: 10, matchedCount: 9, missingCount: 1, matchRate: 0.9 },
+    // To med likt missingCount=2 — den med lavere matchRate skal komme først.
+    { articleId: "a9",  title: "A9",  slug: "a9",  plannedCount:  4, matchedCount: 2, missingCount: 2, matchRate: 0.5 },
+    { articleId: "a10", title: "A10", slug: "a10", plannedCount: 20, matchedCount:18, missingCount: 2, matchRate: 0.9 },
+    // Perfekt — skal ikke vises i topMissing.
+    { articleId: "a11", title: "A11", slug: "a11", plannedCount:  5, matchedCount: 5, missingCount: 0, matchRate: 1.0 },
+  ];
+  const r = aggregateOutlineStats(items);
+
+  assert.equal(r.articlesWithBlueprint, 11);
+  assert.equal(r.totalPlanned, 10*8 + 4 + 20 + 5);
+  assert.equal(r.totalMatched, 2+3+4+5+6+7+8+9 + 2 + 18 + 5);
+  assert.equal(r.totalMissing, 8+7+6+5+4+3+2+1 + 2 + 2 + 0);
+
+  // Snitt = (0.2+0.3+0.4+0.5+0.6+0.7+0.8+0.9+0.5+0.9+1.0)/11 = 6.8/11 ≈ 0.618
+  assert.equal(r.avgMatchRate, 0.618);
+
+  assert.equal(r.topMissing.length, 10, "topp-10 — perfekt artikkel ekskludert");
+  assert.equal(r.topMissing[0].articleId, "a1", "flest mangler først");
+  assert.equal(r.topMissing[1].articleId, "a2");
+  // Likt missingCount=2 → lavere matchRate (0.5) før høyere (0.9)
+  const a9Index = r.topMissing.findIndex((x) => x.articleId === "a9");
+  const a10Index = r.topMissing.findIndex((x) => x.articleId === "a10");
+  assert.ok(a9Index !== -1 && a10Index !== -1);
+  assert.ok(a9Index < a10Index, "a9 (matchRate 0.5) skal komme før a10 (matchRate 0.9) ved likt missingCount");
+  assert.ok(!r.topMissing.some((x) => x.articleId === "a11"), "perfekt artikkel skal ikke være med");
+});
+
+test("aggregateQualityStats: outline-felt er tom shape når ingen outlineItems sendes inn", () => {
+  const result = aggregateQualityStats([], BASE_FILTERS);
+  assert.deepEqual(result.outline, {
+    articlesWithBlueprint: 0,
+    avgMatchRate: null,
+    totalPlanned: 0,
+    totalMatched: 0,
+    totalMissing: 0,
+    topMissing: [],
+  });
+});
+
+test("aggregateQualityStats: outline-felt fylles fra outlineItems-parameter", () => {
+  const outlineItems: OutlineArticleMatch[] = [
+    { articleId: "a1", title: "A1", slug: "a1", plannedCount: 4, matchedCount: 2, missingCount: 2, matchRate: 0.5 },
+    { articleId: "a2", title: "A2", slug: "a2", plannedCount: 4, matchedCount: 4, missingCount: 0, matchRate: 1.0 },
+  ];
+  const result = aggregateQualityStats([], BASE_FILTERS, new Date(), [], outlineItems);
+  assert.equal(result.outline.articlesWithBlueprint, 2);
+  assert.equal(result.outline.avgMatchRate, 0.75);
+  assert.equal(result.outline.totalPlanned, 8);
+  assert.equal(result.outline.totalMatched, 6);
+  assert.equal(result.outline.totalMissing, 2);
+  assert.equal(result.outline.topMissing.length, 1, "kun a1 har manglende seksjoner");
+  assert.equal(result.outline.topMissing[0].articleId, "a1");
 });
