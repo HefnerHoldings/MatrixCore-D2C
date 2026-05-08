@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
 export default function EpostMalerSide() {
+  const { t } = useTranslation();
   const search = useSearch();
   const initialType = useMemo(() => {
     const params = new URLSearchParams(search);
@@ -20,7 +21,7 @@ export default function EpostMalerSide() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "E-postmaler"]}
       pageTitle="E-postmaler"
-      pageSubtitle={"Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"}
+      pageSubtitle={t("epostMalerSide.pageSubtitle")}
       nav={matrixcoreNav("innst")}
       accent={accent}
     >

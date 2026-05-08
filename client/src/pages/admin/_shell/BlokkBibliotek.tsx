@@ -250,7 +250,7 @@ export default function BlokkBibliotek() {
         </div>
       </div>
 
-      <Card title="Alle blokk-typer" subtitle={"Klikk «Lag variant» for å opprette en kopi med justerte standardverdier"}>
+      <Card title="Alle blokk-typer" subtitle={t("blokkBibliotek.subtitleKlikkLagVariant")}>
         {blocksQ.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-blocks-loading">Henter…</div>}
         {blocksQ.isError && <div className="text-[12px] text-rose-600">Klarte ikke hente blokk-typer.</div>}
         {blocksQ.isSuccess && blocks.length === 0 && (

@@ -7190,7 +7190,8 @@
       "qualityGateInactive": "Quality Gate inaktiv",
       "qualityGateActiveHint": "AI evaluerer hvert bilde på 6 kriterier. Score under 70 trigger automatisk regenerering.",
       "qualityGateInactiveHint": "Bilder genereres uten kvalitetskontroll.",
-      "nextStep": "Neste: Vinkler"
+      "nextStep": "Neste: Vinkler",
+      "targetAudiencePlaceholder": "f.eks. Kvinner 25–55 som ønsker naturlig glød"
     },
     "angles": {
       "generating": "Genererer vinkler med AI…",
@@ -8391,7 +8392,8 @@
     "endreStandardverdierOgLagreSom": "Endre standardverdier og lagre som ny variant. Base-blokken er uendret.",
     "lagreVariant": "Lagre variant",
     "slett": "Slett",
-    "blockslengthBlokkTyperVariantslengthEgendefinerte": "{{blockslength}} blokk-typer · {{variantslength}} egendefinerte varianter · {{blocksfilterbbisActi}} aktive"
+    "blockslengthBlokkTyperVariantslengthEgendefinerte": "{{blockslength}} blokk-typer · {{variantslength}} egendefinerte varianter · {{blocksfilterbbisActi}} aktive",
+    "subtitleKlikkLagVariant": "Klikk «Lag variant» for å opprette en kopi med justerte standardverdier"
   },
   "blokkGalleri": {
     "soekOgFilter": "Søk og filter",
@@ -8570,7 +8572,8 @@
     "iNGENAktive": "INGEN AKTIVE",
     "ingenSiderErAktive": "Ingen sider er aktive",
     "rowslengthSiderAktiveAktiveMeddomene": "{{rowslength}} sider · {{aktive}} aktive · {{medDomene}} med URL · {{medType}} med type",
-    "lasterSider": "Laster sider …"
+    "lasterSider": "Laster sider …",
+    "pageSubtitle": "Sider, base-URLer og typer på tvers av markeder"
   },
   "driftsko": {
     "kjoeringLagtIKoePaa": "Kjøring lagt i kø på nytt",
@@ -8742,7 +8745,8 @@
     "meldAv": "Meld av"
   },
   "epostMalerSide": {
-    "redigerTransaksjonsOgVarselE": "Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"
+    "redigerTransaksjonsOgVarselE": "Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning",
+    "pageSubtitle": "Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"
   },
   "epostOutbox": {
     "liveKoeBouncerOgFeilede": "Live kø, bouncer og feilede e-poster — med retry og bulk-retry",
@@ -9077,7 +9081,8 @@
     "aKTIVEDesigns": "AKTIVE DESIGNS",
     "completedOrdersFullfoert": "{{count}} fullført",
     "rediger": "Rediger",
-    "slett": "Slett"
+    "slett": "Slett",
+    "searchPlaceholder": "Søk design…"
   },
   "gavekortAdministrasjon": {
     "utestaaendeSaldo": "Utestående saldo",
@@ -10034,7 +10039,8 @@
     "totalsdisputesAapneDisputer": "{{totalsdisputes}} åpne disputer",
     "kunder": "Kunder",
     "formatNoktotalsfailuFeilet": "{{formatNoktotalsfailu}} feilet",
-    "aktiveAbonnementer": "Aktive abonnementer"
+    "aktiveAbonnementer": "Aktive abonnementer",
+    "superAdminRoleRequired": "Du må ha super-admin-rolle for å se nettverks-oversikten."
   },
   "onboardingVeiviser": {
     "fyllInnBaadeDomeneOg": "Fyll inn både domene og admin-token før du tester.",
@@ -11357,7 +11363,8 @@
   },
   "connectorsTab": {
     "ingenConnectorsInstallertEnnaa": "Ingen connectors installert ennå.",
-    "lasterConnectors": "Laster connectors…"
+    "lasterConnectors": "Laster connectors…",
+    "noConnectorsYet": "Ingen connectors installert ennå."
   },
   "failurePayloadModal": {
     "naavaerendeSourcepath": "Nåværende sourcePath",
@@ -12788,7 +12795,8 @@
     "giNavnVelgBrukerSett": ", gi den et beskrivende navn (f.eks. «MatrixCore»), velg bruker, og sett"
   },
   "ytelseDashboard": {
-    "sEOScoringInnholdsanalyseTrafikkOg": "SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen."
+    "sEOScoringInnholdsanalyseTrafikkOg": "SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen.",
+    "intro": "SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen."
   },
   "qualityDashboardTab": {
     "hoeyLikhet": "Høy likhet",
@@ -13135,7 +13143,8 @@
   "auditLogDrawer": {
     "ingenAuditHendelserEnnaa": "Ingen audit-hendelser ennå",
     "alleHendelser": "Alle hendelser",
-    "lasterHistorikk": "Laster historikk…"
+    "lasterHistorikk": "Laster historikk…",
+    "noEventsYet": "Ingen audit-hendelser ennå"
   },
   "mappingEditor.test": {
     "aaVelgeShopifyPresetBytter": "å velge Shopify-preset bytter ut payload-textareaen og holder JSON gyldig",
@@ -13355,7 +13364,8 @@
     "mLModellenFlaggetMoensteret": "ML-modellen flagget mønsteret",
     "fantIngenAdferdsProfilFor": "Fant ingen adferds-profil for besøkende.",
     "treffPaaSigidsLengthKjent": "Treff på ${sigIds.length} kjent svindel-signatur{{sigIdslength1er}}",
-    "feilResstatus": "Feil ({{resstatus}})"
+    "feilResstatus": "Feil ({{resstatus}})",
+    "notFoundForVisitor": "Fant ingen adferds-profil for besøkende."
   },
   "bildeloggTab": {
     "aktivUtendoers": "Aktiv utendørs",
@@ -13588,7 +13598,8 @@
     "kontaktEnSuperadminForAa": "Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet.",
     "tilbakeTilAdmin": "↶ tilbake til admin",
     "tilbakeTilAdminComponentname": "Tilbake til admin · {{componentName}}",
-    "componentNameHarIngenDefaultEksport": "«{{componentName}}» har ingen default-eksport."
+    "componentNameHarIngenDefaultEksport": "«{{componentName}}» har ingen default-eksport.",
+    "kontaktSuperadminAktivere": "Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet."
   },
   "bundles": {
     "redigerBundle": "Rediger bundle",
@@ -13598,7 +13609,8 @@
     "aKTIVE": "AKTIVE",
     "bundlesLengthBundleSkuer": "{{count}} bundle-SKU-er",
     "ingenEnnaa": "Ingen ennå",
-    "rediger": "Rediger"
+    "rediger": "Rediger",
+    "ingenEnna": "Ingen ennå"
   },
   "gdprSaker": {
     "trukketTilbake": "Trukket tilbake",
@@ -13666,7 +13678,8 @@
   },
   "inboxSignalInfo": {
     "aapneForslag": "Åpne forslag →",
-    "visKildeInfo": "Vis kilde-info"
+    "visKildeInfo": "Vis kilde-info",
+    "openSuggestion": "Åpne forslag →"
   },
   "matrixCorePanelTilgangNektet": {
     "tilbakeTilSentralpanel": "Tilbake til Sentralpanel →",
@@ -13694,7 +13707,8 @@
     "wordmarkRuleMoerk": "WordmarkRule · Mørk"
   },
   "driftslederChat": {
-    "spoerMegOmInnholdsplanleggingStrategi": "Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg."
+    "spoerMegOmInnholdsplanleggingStrategi": "Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg.",
+    "askMeAbout": "Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg."
   },
   "innstillingerTab": {
     "tjenesterApiNoeklerOgWebhooks": "Tjenester, API-nøkler og webhooks administreres nå sentralt under",
@@ -13795,5 +13809,15 @@
     "slippFilerHer": "Slipp filer her eller klikk for å bla",
     "draForAFlytte": "Dra for å flytte",
     "markedsforing": "Markedsføring"
+  },
+  "malgruppeSegmentDetalj": {
+    "editRule": "Rediger regel",
+    "syncNow": "↻ Sync nå"
+  },
+  "matrixCoreTilgangNektet": {
+    "askAdmin": "Spør administrator hvis du trenger tilgang."
+  },
+  "mediebibliotekFeil": {
+    "retryAgain": "Prøv på nytt ↻"
   }
 }

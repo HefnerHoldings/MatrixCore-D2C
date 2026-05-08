@@ -154,7 +154,7 @@ export function BehaviorScoreWhyPopover({
         // Ikke cache "ikke funnet" — la neste åpning prøve på nytt i tilfelle
         // profilen ble persistert i mellomtiden (scheduler kjører kontinuerlig).
         setBreakdown(null);
-        setError("Fant ingen adferds-profil for besøkende.");
+        setError(t("behaviorScoreWhyPopover.notFoundForVisitor"));
       } else {
         setBreakdown(profile.last_score_breakdown ?? null);
         setLoadedFor(visitorId);

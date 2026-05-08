@@ -28,6 +28,7 @@ function copySourceLabel(g?: string): { label: string; cls: string } {
 }
 
 export function InboxSignalInfoButton({ signal }: { signal: InboxSignalInfoData }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -97,7 +98,7 @@ export function InboxSignalInfoButton({ signal }: { signal: InboxSignalInfoData 
                 className="ml-2 inline-block text-[11px] font-mono text-blue-600 hover:underline"
                 data-testid={`link-signal-suggestion-${signal.id}`}
               >
-                {"Åpne forslag →"}
+                {t("inboxSignalInfo.openSuggestion")}
               </a>
             </div>
           ) : (

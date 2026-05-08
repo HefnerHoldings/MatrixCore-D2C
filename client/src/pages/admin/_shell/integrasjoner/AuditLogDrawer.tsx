@@ -43,6 +43,7 @@ export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
   connectorLabel: string;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<string>("all");
   const activeGroup = AUDIT_FILTER_GROUPS.find((g) => g.value === filter) ?? AUDIT_FILTER_GROUPS[0];
@@ -91,7 +92,7 @@ export function AuditLogDrawer({ connectorId, connectorLabel, onClose }: {
             </div>
             <div data-testid={`text-audit-summary-${connectorId}`} style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>
               {total === 0
-                ? "Ingen audit-hendelser ennå"
+                ? t("auditLogDrawer.noEventsYet")
                 : `Viser ${showFrom}–${showTo} av ${total}`}
             </div>
           </div>

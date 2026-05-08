@@ -12,6 +12,7 @@ const tilgangsroller: { rolle: string; beskrivelse: string }[] = [
 ];
 
 export default function MatrixCorePanelTilgangNektet() {
+  const { t } = useTranslation();
   const { user } = useAdminMe();
   const innloggetNavn = user?.name ?? "—";
   const innloggetRolle = user?.role ?? "—";
@@ -52,7 +53,7 @@ export default function MatrixCorePanelTilgangNektet() {
           </div>
 
           <div className="mt-5 pt-5 border-t border-slate-200 text-[12px] text-slate-500" data-testid="text-kontakt-info">
-            {"Spør administrator hvis du trenger tilgang."}
+            {t("matrixCoreTilgangNektet.askAdmin")}
           </div>
         </div>
       </div>

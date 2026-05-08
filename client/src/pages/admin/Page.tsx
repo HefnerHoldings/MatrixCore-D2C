@@ -163,6 +163,7 @@ interface AdminPageRendererProps {
  * NerveShell-context providers and the segment-overlay host.
  */
 function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRendererProps) {
+  const { t } = useTranslation();
   const { user } = useAdminMe();
   // Task #783 — Server-side gate: hvis siden er katalogisert og av for
   // denne brukeren, render "ikke aktivert"-panel istedet for komponenten.
@@ -201,7 +202,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           </p>
           <p className="mt-3 text-sm">
             «{featureKey}» {t("page.erIkkeSkruddPaa")}
-            {"Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet."}
+            {t("page.kontaktSuperadminAktivere")}
           </p>
           <Link
             href="/admin"

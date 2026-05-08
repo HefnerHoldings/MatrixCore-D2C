@@ -64,7 +64,7 @@ export default function DomenerLokaler() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Domener & lokaler"]}
       pageTitle="Domener & lokaler"
-      pageSubtitle={"Sider, base-URLer og typer på tvers av markeder"}
+      pageSubtitle={t("domenerLokaler.pageSubtitle")}
       nav={matrixcoreNav("dom-lok")}
       accent={accent}
       headerActions={

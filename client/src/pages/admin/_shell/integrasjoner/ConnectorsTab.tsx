@@ -50,6 +50,7 @@ export function ConnectorsTab({
   grouped, installedQ, availableQ, selectedConnectorId, setSelectedConnectorId,
   installM, selectedRow, selectedAvailable, healthByConnector, healthError,
 }: ConnectorsTabProps) {
+  const { t } = useTranslation();
   return (
     <>
       {availableQ.isError ? <ErrorBanner detail="Kunne ikke laste connector-katalog." /> : null}
@@ -69,7 +70,7 @@ export function ConnectorsTab({
             />
           ))}
           {(installedQ.data?.installed ?? []).length === 0 ? (
-            <span style={{ opacity: 0.6 }}>{"Ingen connectors installert ennå."}</span>
+            <span style={{ opacity: 0.6 }}>{t("connectorsTab.noConnectorsYet")}</span>
           ) : null}
         </div>
       </Card>

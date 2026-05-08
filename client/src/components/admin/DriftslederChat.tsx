@@ -26,6 +26,7 @@ interface ContextSummary {
 }
 
 export function DriftslederChat() {
+  const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -239,7 +240,7 @@ export function DriftslederChat() {
             <Activity size={32} className="text-stone-300 mx-auto mb-3" />
             <p className="text-sm text-stone-500 mb-1">Driftsleder</p>
             <p className="text-xs text-stone-400 max-w-[280px] mx-auto">
-              {"Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg."}
+              {t("driftslederChat.askMeAbout")}
             </p>
           </div>
         )}
