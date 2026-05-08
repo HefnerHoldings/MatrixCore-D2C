@@ -524,6 +524,68 @@ export const DEFAULT_FRONT_LOW_STOCK_ALERT: FrontLowStockAlert = {
   excludedSkus: [],
 };
 
+// Task #284 — Facade-spesifikk takkesides-konfig.
+//
+// Lagres i `fronts.brandingExtra.confirmationContent` (JSONB), slik at
+// hver facade kan overstyre takkesidens ramme-innhold (hero-bilde, FAQ,
+// kryss-salgs-produkter og frakt-/betalings-logoer) uten ny migrasjon
+// eller ny build. Storefront-takkesiden bruker default-rammen sin når
+// dette feltet ikke er satt — slik at Royal Tan-flyten er visuelt
+// uendret inntil admin legger inn en konfig.
+export const frontConfirmationFaqItemSchema = z.object({
+  question: z.string().min(1).max(240),
+  answer: z.string().min(1).max(2000),
+});
+export type FrontConfirmationFaqItem = z.infer<typeof frontConfirmationFaqItemSchema>;
+
+export const frontConfirmationLogoSchema = z.object({
+  url: z.string().min(1).max(2048),
+  alt: z.string().max(160).default(""),
+});
+export type FrontConfirmationLogo = z.infer<typeof frontConfirmationLogoSchema>;
+
+export const frontConfirmationCrossSellSchema = z.object({
+  productSlug: z.string().min(1).max(160),
+  name: z.string().min(1).max(200),
+  imageUrl: z.string().min(1).max(2048).nullable().default(null),
+  href: z.string().min(1).max(2048).nullable().default(null),
+});
+export type FrontConfirmationCrossSell = z.infer<typeof frontConfirmationCrossSellSchema>;
+
+export const frontConfirmationContentSchema = z.object({
+  hero: z
+    .object({
+      imageUrl: z.string().min(1).max(2048).nullable().default(null),
+      title: z.string().max(200).nullable().default(null),
+      subtitle: z.string().max(400).nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+  faq: z.array(frontConfirmationFaqItemSchema).max(20).default([]),
+  crossSell: z.array(frontConfirmationCrossSellSchema).max(12).default([]),
+  paymentLogos: z.array(frontConfirmationLogoSchema).max(20).default([]),
+  shippingLogos: z.array(frontConfirmationLogoSchema).max(20).default([]),
+});
+export type FrontConfirmationContent = z.infer<typeof frontConfirmationContentSchema>;
+
+export const EMPTY_FRONT_CONFIRMATION_CONTENT: FrontConfirmationContent = {
+  hero: null,
+  faq: [],
+  crossSell: [],
+  paymentLogos: [],
+  shippingLogos: [],
+};
+
+export function readFrontConfirmationContent(
+  brandingExtra: unknown,
+): FrontConfirmationContent | null {
+  if (!brandingExtra || typeof brandingExtra !== "object") return null;
+  const raw = (brandingExtra as Record<string, unknown>).confirmationContent;
+  if (!raw) return null;
+  const parsed = frontConfirmationContentSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 export const insertFrontSchema = createInsertSchema(fronts).omit({
   id: true,
   createdAt: true,

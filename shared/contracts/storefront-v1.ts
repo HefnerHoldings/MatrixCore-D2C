@@ -455,6 +455,62 @@ export const orderConfirmationResponse = z.object({
   // Task #767 — same-order-add-forslag (0–N varer kunden kan slå på
   // samme faktura uten ny kasse). Tom liste betyr ingen forslag.
   recommendations: z.array(orderRecommendation).default([]),
+  // Task #284 — fronten ordren tilhører. Lar takkesiden tilpasse
+  // branding (navn, primærfarge, logo, hjem-lenke) per facade slik at
+  // en ordre fra en annen front enn den lokalt-rendrede storefront-
+  // appen får riktig visning i stedet for hardkodet Royal Tan-ramme.
+  // `confirmationContent` er valgfri facade-driven konfig som styrer
+  // hero-bilde, FAQ-seksjon, kryss-salgs-produkter og frakt-/betalings-
+  // logoer på selve takkesiden. Lagres i `fronts.brandingExtra.
+  // confirmationContent` (JSONB) — ingen DDL nødvendig.
+  front: z
+    .object({
+      id: uuid,
+      slug: slug,
+      name: z.string(),
+      domain: z.string().nullable().optional(),
+      primaryColor: z.string().nullable().optional(),
+      logoUrl: z.string().nullable().optional(),
+      confirmationContent: z
+        .object({
+          hero: z
+            .object({
+              imageUrl: z.string().nullable().optional(),
+              title: z.string().nullable().optional(),
+              subtitle: z.string().nullable().optional(),
+            })
+            .nullable()
+            .optional(),
+          faq: z
+            .array(
+              z.object({
+                question: z.string(),
+                answer: z.string(),
+              }),
+            )
+            .default([]),
+          crossSell: z
+            .array(
+              z.object({
+                productSlug: z.string(),
+                name: z.string(),
+                imageUrl: z.string().nullable().optional(),
+                href: z.string().nullable().optional(),
+              }),
+            )
+            .default([]),
+          paymentLogos: z
+            .array(z.object({ url: z.string(), alt: z.string().default("") }))
+            .default([]),
+          shippingLogos: z
+            .array(z.object({ url: z.string(), alt: z.string().default("") }))
+            .default([]),
+        })
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
 });
 export type OrderConfirmationResponse = z.infer<typeof orderConfirmationResponse>;
 

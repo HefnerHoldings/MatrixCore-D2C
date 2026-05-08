@@ -729,6 +729,54 @@ async function buildOrderConfirmationPayload(
     }
   })();
 
+  // Task #284 — slå opp fronten ordren tilhører slik at takkesiden kan
+  // tilpasse branding (navn, primærfarge, logo, hjem-lenke) OG facade-
+  // driven ramme-innhold (hero, FAQ, kryss-salg, frakt-/betalings-logoer
+  // — fra `brandingExtra.confirmationContent`). Best-effort: hvis ordren
+  // mangler frontId eller fronten er slettet returnerer vi ikke feltet,
+  // og takkesiden faller tilbake til lokal storefront-ramme.
+  const frontPart = await (async () => {
+    const frontId = (order as { frontId?: string | null }).frontId ?? null;
+    if (!frontId) return {};
+    try {
+      const rows = await db
+        .select({
+          id: frontsTable.id,
+          slug: frontsTable.slug,
+          name: frontsTable.name,
+          domain: frontsTable.domain,
+          primaryColor: frontsTable.primaryColor,
+          logoUrl: frontsTable.logoUrl,
+          brandingExtra: frontsTable.brandingExtra,
+        })
+        .from(frontsTable)
+        .where(eq(frontsTable.id, frontId))
+        .limit(1);
+      const f = rows[0];
+      if (!f) return {};
+      const { readFrontConfirmationContent } = await import("@shared/schema/fronts");
+      const confirmationContent = readFrontConfirmationContent(f.brandingExtra);
+      return {
+        front: {
+          id: f.id,
+          slug: f.slug,
+          name: f.name,
+          domain: f.domain ?? null,
+          primaryColor: f.primaryColor ?? null,
+          logoUrl: f.logoUrl ?? null,
+          confirmationContent: confirmationContent ?? null,
+        },
+      };
+    } catch (err) {
+      logger.warn("StorefrontV1", "Kunne ikke hente front for ordrebekreftelse", {
+        orderId: order.id,
+        frontId,
+        error: String(err),
+      });
+      return {};
+    }
+  })();
+
   return {
     orderId: order.id,
     orderNumber: order.wooOrderId ?? order.id,
@@ -757,6 +805,7 @@ async function buildOrderConfirmationPayload(
     ...loyaltyPart,
     canAddLines: isOrderEditableForAddLine(order.status ?? "pending"),
     recommendations,
+    ...frontPart,
   };
 }
 
