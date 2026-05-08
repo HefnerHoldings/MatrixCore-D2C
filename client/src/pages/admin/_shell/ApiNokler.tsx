@@ -125,7 +125,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       ? "Klarte ikke hente API-nøkler fra serveren."
       : rows.length === 0
         ? "Ingen API-nøkler registrert i systemet."
-        : t("apiNokler:totalsAktiveAktiveNoeklerTotals", { totalsutlopende: totals.utlopende });
+        : t("apiNokler.totalsAktiveAktiveNoeklerTotals", { totalsutlopende: totals.utlopende });
 
   const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
   if (error) {
@@ -147,7 +147,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       aiItems.push({
         tone: "kritisk",
         label: "UTLØPER SNART",
-        text: t("apiNokler:totalsUtlopendeNoekkelTotalsutlopende1lerUtloeper", { totalsutlopende1ler: totals.utlopende === 1 ? "" : "ler" }),
+        text: t("apiNokler.totalsUtlopendeNoekkelTotalsutlopende1lerUtloeper", { totalsutlopende1ler: totals.utlopende === 1 ? "" : "ler" }),
         sub: "Roter eller forny nøklene før utløpsdato for å unngå avbrudd.",
       });
     }
@@ -155,7 +155,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       aiItems.push({
         tone: "advarsel",
         label: "ROTASJON",
-        text: t("apiNokler:totalsOveralderNoekkelTotalsoveralder1lerEr", { totalsoverAlder1ler: totals.overAlder === 1 ? "" : "ler" }),
+        text: t("apiNokler.totalsOveralderNoekkelTotalsoveralder1lerEr", { totalsoverAlder1ler: totals.overAlder === 1 ? "" : "ler" }),
         sub: "Anbefalt rotasjon hver 90. dag. Rotér sekvensielt for å unngå nedetid.",
       });
     }
@@ -190,7 +190,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       )}
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={"AKTIVE NØKLER"} value={isLoading ? "…" : String(totals.aktive)} sub={t("apiNokler:avTotalsTotalt", { total: totals.total })} icon="◈" />
+        <KpiCard accent={accent} label={"AKTIVE NØKLER"} value={isLoading ? "…" : String(totals.aktive)} sub={t("apiNokler.avTotalsTotalt", { total: totals.total })} icon="◈" />
         <KpiCard accent={accent} label="OVER 90 DG"         value={isLoading ? "…" : String(totals.overAlder)} sub={"bør roteres"} deltaTone={totals.overAlder > 0 ? "down" : "up"} icon="↻" />
         <KpiCard accent={accent} label={"UTLØPER <30 DG"}     value={isLoading ? "…" : String(totals.utlopende)} sub="krever oppmerksomhet" deltaTone={totals.utlopende > 0 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label="DEAKTIVERTE"        value={isLoading ? "…" : String(totals.total - totals.aktive)} sub="ikke i bruk" icon="◌" />
@@ -208,7 +208,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
                 ? "Kunne ikke laste data."
                 : rows.length === 0
                   ? "Ingen nøkler registrert."
-                  : t("apiNokler:rowslengthNoeklerSortertSomMottatt", { rowslength: rows.length })
+                  : t("apiNokler.rowslengthNoeklerSortertSomMottatt", { rowslength: rows.length })
           }
           className="col-span-12"
           action={

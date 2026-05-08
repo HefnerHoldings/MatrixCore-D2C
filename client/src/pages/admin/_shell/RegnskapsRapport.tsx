@@ -268,7 +268,7 @@ export default function RegnskapsRapport() {
                     } disabled:opacity-50`}
                     data-testid={`btn-generate-${fmt}`}
                   >
-                    {busy === fmt ? "..." : fmt === "json" ? "Forhåndsvis (JSON)" : t("regnskapsRapport:lastNed", { format: fmt.toUpperCase() })}
+                    {busy === fmt ? "..." : fmt === "json" ? "Forhåndsvis (JSON)" : t("regnskapsRapport.lastNed", { format: fmt.toUpperCase() })}
                   </button>
                 ))}
               </div>

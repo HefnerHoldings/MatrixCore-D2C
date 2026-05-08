@@ -31,7 +31,7 @@ interface BackupSummary {
 
 const KIND_LABEL: Record<string, string> = {
   orders: "Ordre",
-  customers: t("backup:kunder"),
+  customers: t("backup.kunder"),
   accounting: "Regnskap",
 };
 const KIND_DESCR: Record<string, string> = {

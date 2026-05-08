@@ -112,7 +112,7 @@ export default function Aktivitet() {
     aiInsights.push({
       tone: "mulighet",
       label: "OPPSUMMERING",
-      text: t("aktivitet:countsOkFullfoerteCountsInfo", { countswarn: counts.warn }),
+      text: t("aktivitet.countsOkFullfoerteCountsInfo", { countswarn: counts.warn }),
       sub: `Viser ${enriched.length} siste hendelser fra Nettbutikk- og Innhold-hub.`,
     });
   }

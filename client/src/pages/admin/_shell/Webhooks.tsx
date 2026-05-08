@@ -91,7 +91,7 @@ export function WebhooksPanel({ embedded = false }: { embedded?: boolean } = {})
       ? "Klarte ikke hente webhooks fra serveren."
       : rows.length === 0
         ? "Ingen webhooks registrert i systemet."
-        : t("webhooks:totalsaktiveAktiveEndepunkterTotalsplatformerPlatt", { totalsaktive: totals.aktive, totalsplatformer: totals.platformer, totalsfeilede: totals.feilede });
+        : t("webhooks.totalsaktiveAktiveEndepunkterTotalsplatformerPlatt", { totalsaktive: totals.aktive, totalsplatformer: totals.platformer, totalsfeilede: totals.feilede });
 
   return (
     <>
@@ -178,7 +178,7 @@ function WebhooksPanelBody({
       aiItems.push({
         tone: "advarsel",
         label: "FEILER",
-        text: t("webhooks:totalsfeiledeWebhookTotalsfeilede1SHar", { totalsfeilede: totals.feilede, totalsfeilede1__s: totals.feilede === 1 ? "" : "s" }),
+        text: t("webhooks.totalsfeiledeWebhookTotalsfeilede1SHar", { totalsfeilede: totals.feilede, totalsfeilede1__s: totals.feilede === 1 ? "" : "s" }),
         sub: "Sjekk endepunkts-signatur og at mottakeren svarer 2xx innen 5 sekunder.",
       });
     }
@@ -186,7 +186,7 @@ function WebhooksPanelBody({
       aiItems.push({
         tone: "kritisk",
         label: "NEDE",
-        text: t("webhooks:statsBucketsdownWebhookStatsbucketsdown1ErNede", { statsBucketsdown: statsBuckets.down, statsBucketsdown1_er: statsBuckets.down === 1 ? " er" : "s er" }),
+        text: t("webhooks.statsBucketsdownWebhookStatsbucketsdown1ErNede", { statsBucketsdown: statsBuckets.down, statsBucketsdown1_er: statsBuckets.down === 1 ? " er" : "s er" }),
         sub: "Backoff er aktivt — undersøk og reaktiver manuelt når årsaken er løst.",
       });
     }
@@ -229,7 +229,7 @@ function WebhooksPanelBody({
                 ? "Kunne ikke laste data."
                 : rows.length === 0
                   ? "Ingen endepunkter registrert."
-                  : t("webhooks:rowslengthRegistrerteEndepunkterSortertEtter", { rowslength: rows.length })
+                  : t("webhooks.rowslengthRegistrerteEndepunkterSortertEtter", { rowslength: rows.length })
           }
           className="col-span-12"
           action={

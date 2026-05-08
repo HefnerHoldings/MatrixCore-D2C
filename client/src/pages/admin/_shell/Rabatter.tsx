@@ -98,13 +98,13 @@ export default function Rabatter() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Rabatt-koder</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-rabatt-summary">
-          {codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter:codeslengthKoderAktiveantallAktiveTotalbruk", { codeslength: codes.length, aktiveAntall: aktiveAntall, totalBruk: totalBruk })}
+          {codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter.codeslengthKoderAktiveantallAktiveTotalbruk", { codeslength: codes.length, aktiveAntall: aktiveAntall, totalBruk: totalBruk })}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE KODER"          value={String(aktiveAntall)} sub={t("rabatter:avCodesLengthTotalt", { total: codes.length })} delta={codesQuery.isLoading ? "henter…" : "live"} deltaTone="neutral" icon="%" />
-        <KpiCard accent={accent} label="ORDRE 30d"             value={stats ? String(stats.totalOrders) : "—"} sub={t("rabatter:basisForMaaling")} delta={stats ? t("rabatter:completedFullfoert", { count: stats.completedOrders }) : t("rabatter:henter")} deltaTone="up" icon="◎" />
+        <KpiCard accent={accent} label="AKTIVE KODER"          value={String(aktiveAntall)} sub={t("rabatter.avCodesLengthTotalt", { total: codes.length })} delta={codesQuery.isLoading ? "henter…" : "live"} deltaTone="neutral" icon="%" />
+        <KpiCard accent={accent} label="ORDRE 30d"             value={stats ? String(stats.totalOrders) : "—"} sub={t("rabatter.basisForMaaling")} delta={stats ? t("rabatter.completedFullfoert", { count: stats.completedOrders }) : t("rabatter.henter")} deltaTone="up" icon="◎" />
         <KpiCard accent={accent} label="OMSETNING 30d"         value={stats ? `${Math.round(stats.totalRevenue / 1000)}k` : "—"} sub="NOK · alle ordre" delta="ref-tall" deltaTone="neutral" icon="$" />
         <KpiCard accent={accent} label={"INNLØSNINGER"}          value={String(totalBruk)} sub={"alle koder · all-time"} delta="rå-tall" deltaTone="neutral" icon="↗" />
       </div>
@@ -112,7 +112,7 @@ export default function Rabatter() {
       <AiInsightRow
         items={[
           { tone: "advarsel", label: "STATUS",
-            text: codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter:aktiveAntallAktiveKoderKlareFor", { aktiveAntall: aktiveAntall }),
+            text: codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter.aktiveAntallAktiveKoderKlareFor", { aktiveAntall: aktiveAntall }),
             sub: "Bruk «+ Ny kode» for å sette opp en ny kupong.",
             onClick: () => setVisSkaper(true), testId: "ai-rabatt-0" },
           { tone: "mulighet", label: "POTENSIAL",

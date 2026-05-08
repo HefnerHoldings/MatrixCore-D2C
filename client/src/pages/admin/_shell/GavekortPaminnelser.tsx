@@ -171,7 +171,7 @@ export default function GavekortPaminnelser() {
           <div className="mt-2 text-[11px] text-slate-500" data-testid="text-thresholds-parsed">
             {thresholds.length === 0
               ? "Ingen gyldige terskler — påminnelser vil ikke sendes for denne fronten."
-              : t("gavekortPaminnelser:aktiveThresholdssortabbajoDagerFoerUtloep", { thresholdssortabbajo: thresholds.sort((a, b) => b - a).join(", ") })}
+              : t("gavekortPaminnelser.aktiveThresholdssortabbajoDagerFoerUtloep", { thresholdssortabbajo: thresholds.sort((a, b) => b - a).join(", ") })}
           </div>
         </Card>
 

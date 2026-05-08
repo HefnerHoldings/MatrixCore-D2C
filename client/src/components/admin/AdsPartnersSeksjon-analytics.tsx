@@ -249,7 +249,7 @@ export function AIAnalyse() {
   if (topCampaigns.length > 0) {
     actionItems.push({
       type: "increase",
-      text: t("adsPartnersSeksjonAnalytics:topCampaigns0nameHarHoeyesteKonverteringsrateVurde", { topCampaigns0name: topCampaigns[0].name }),
+      text: t("adsPartnersSeksjonAnalytics.topCampaigns0nameHarHoeyesteKonverteringsrateVurde", { topCampaigns0name: topCampaigns[0].name }),
       priority: "high",
     });
   }
@@ -267,7 +267,7 @@ export function AIAnalyse() {
   if (lowPerformers.length > 0) {
     actionItems.push({
       type: "pause",
-      text: t("adsPartnersSeksjonAnalytics:lowPerformerslengthKampanjeRHarUnder", { lowPerformerslength: lowPerformers.length }),
+      text: t("adsPartnersSeksjonAnalytics.lowPerformerslengthKampanjeRHarUnder", { lowPerformerslength: lowPerformers.length }),
       priority: "high",
     });
   }
@@ -302,7 +302,7 @@ export function AIAnalyse() {
               <>
                 <p className="text-xs text-stone-600 leading-relaxed mb-3">
                   {"Din partnerannonsering viser en samlet ROAS på"} <strong>{roas.toFixed(1)}x</strong> {"med en konverteringsrate på"} <strong>{convRate.toFixed(1)}%</strong>.
-                  {t("adsPartnersSeksjonAnalytics:totaltHarPartnerne", { revenue: formatKr(totalRevenue), conversions: totalConversions, campaigns: campaigns.length })}
+                  {t("adsPartnersSeksjonAnalytics.totaltHarPartnerne", { revenue: formatKr(totalRevenue), conversions: totalConversions, campaigns: campaigns.length })}
                 </p>
                 <div className="flex items-center gap-4 text-[10px] text-stone-500">
                   <span>{campaigns.reduce((s, c) => s + c.variantCount, 0)} annonse-varianter</span>

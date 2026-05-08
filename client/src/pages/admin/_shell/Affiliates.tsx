@@ -419,7 +419,7 @@ function CommissionsCard({
           className="text-sm bg-emerald-700 hover:bg-emerald-800 disabled:bg-stone-300 text-white px-4 py-2 rounded-md"
           data-testid="button-create-payout"
         >
-          {create.isPending ? "Lager…" : t("affiliates:lagUtbetalingForPeriodOpencount", { period: period, openCount: openCount })}
+          {create.isPending ? "Lager…" : t("affiliates.lagUtbetalingForPeriodOpencount", { period: period, openCount: openCount })}
         </button>
       </div>
 

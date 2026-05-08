@@ -465,7 +465,7 @@ export function KeywordsTab() {
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
                   <ShieldCheck size={18} className="text-stone-500" />
-                  {t("keywordsTab:venterPaaGodkjenning", { count: pendingKeywords.length })}
+                  {t("keywordsTab.venterPaaGodkjenning", { count: pendingKeywords.length })}
                 </h3>
                 <Button
                   size="sm"
@@ -540,7 +540,7 @@ export function KeywordsTab() {
             <div className="bg-white border border-stone-200 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-[#1C1C1C]">
-                  {t("keywordsTab:godkjenteSoekeord", { count: approvedKeywords.length })}
+                  {t("keywordsTab.godkjenteSoekeord", { count: approvedKeywords.length })}
                 </h3>
                 <span className="text-xs text-stone-500">Tilgjengelig for autopilot</span>
               </div>
@@ -592,7 +592,7 @@ export function KeywordsTab() {
 
             <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4">
-                {t("keywordsTab:brukteSoekeord", { count: usedKeywords.length })}
+                {t("keywordsTab.brukteSoekeord", { count: usedKeywords.length })}
               </h3>
               
               {usedKeywords.length > 0 ? (

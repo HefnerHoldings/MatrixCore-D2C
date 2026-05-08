@@ -223,10 +223,10 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
           prompt = `Skriv et avsnitt om: ${aiPrompt}`;
           break;
         case "improve":
-          prompt = t("pageStudio:forbedreDenneTekstenGjoerDen", { contentsubstring0500: content.substring(0, 500) });
+          prompt = t("pageStudio.forbedreDenneTekstenGjoerDen", { contentsubstring0500: content.substring(0, 500) });
           break;
         case "shorter":
-          prompt = t("pageStudio:gjoerDenneTekstenKortereOg", { contentsubstring0500: content.substring(0, 500) });
+          prompt = t("pageStudio.gjoerDenneTekstenKortereOg", { contentsubstring0500: content.substring(0, 500) });
           break;
         case "longer":
           prompt = `Utvid denne teksten med mer detaljer: ${content.substring(0, 500)}`;

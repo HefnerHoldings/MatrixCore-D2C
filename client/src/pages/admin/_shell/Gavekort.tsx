@@ -122,10 +122,10 @@ export default function Gavekort() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="DESIGNS"        value={designsQ.isSuccess ? String(total) : "—"} sub={t("gavekort:activeCountAktive", { activeCount: activeCount })} icon="◈" />
+        <KpiCard accent={accent} label="DESIGNS"        value={designsQ.isSuccess ? String(total) : "—"} sub={t("gavekort.activeCountAktive", { activeCount: activeCount })} icon="◈" />
         <KpiCard accent={accent} label="STANDARD"       value={designs.find((d) => d.isDefault)?.name?.slice(0, 12) ?? "—"} sub="standard ved utstedelse" icon="★" />
         <KpiCard accent={accent} label={"AKTIVE DESIGNS"} value={String(activeCount)} sub="i bruk" icon="✓" />
-        <KpiCard accent={accent} label="ORDRE 30d"      value={stats ? String(stats.totalOrders) : "—"} sub={stats ? t("gavekort:completedOrdersFullfoert", { count: stats.completedOrders }) : "—"} icon="↗" />
+        <KpiCard accent={accent} label="ORDRE 30d"      value={stats ? String(stats.totalOrders) : "—"} sub={stats ? t("gavekort.completedOrdersFullfoert", { count: stats.completedOrders }) : "—"} icon="↗" />
       </div>
 
       <AiInsightRow

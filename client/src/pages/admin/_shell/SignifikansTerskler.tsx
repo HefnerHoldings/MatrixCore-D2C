@@ -209,7 +209,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Per-front overstyringer"
-          subtitle={t("signifikansTerskler:fronterSomHarEgenTerskel", { frontStatsdays30: frontStats?.days ?? 30 })}
+          subtitle={t("signifikansTerskler.fronterSomHarEgenTerskel", { frontStatsdays30: frontStats?.days ?? 30 })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-overrides">
@@ -279,7 +279,7 @@ function ThresholdsCard() {
                               onClick={() => mutation.mutate({ clearFrontId: row.frontId })}
                               disabled={mutation.isPending}
                               className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                              title={t("signifikansTerskler:fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT })}
+                              title={t("signifikansTerskler.fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT })}
                               data-testid={`btn-clear-${row.frontId}`}
                             >
                               Bruk globalt
@@ -301,7 +301,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Fronter uten overstyring (bruker global-terskel)"
-          subtitle={t("signifikansTerskler:aktiveFronterSomFallerTilbake", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT, frontStatsdays30: frontStats?.days ?? 30 })}
+          subtitle={t("signifikansTerskler.aktiveFronterSomFallerTilbake", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT, frontStatsdays30: frontStats?.days ?? 30 })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-without-overrides">
@@ -458,7 +458,7 @@ function ThresholdEditor({
           className="text-[11px] text-rose-600"
           data-testid={`text-invalid-${testIdPrefix}`}
         >
-          {t("signifikansTerskler:maaVaereHeltall", { lo: MIN_VIEWS_LO, hi: MIN_VIEWS_HI.toLocaleString("nb-NO") })}
+          {t("signifikansTerskler.maaVaereHeltall", { lo: MIN_VIEWS_LO, hi: MIN_VIEWS_HI.toLocaleString("nb-NO") })}
         </span>
       )}
     </div>
@@ -561,7 +561,7 @@ function SuggestThresholdButton({
       onClick={() => onApply(suggested)}
       disabled={isSaving}
       className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40"
-      title={t("signifikansTerskler:settOverstyringTilFmtnumsuggestedMedian", { fmtNumsuggested: fmtNum(suggested) })}
+      title={t("signifikansTerskler.settOverstyringTilFmtnumsuggestedMedian", { fmtNumsuggested: fmtNum(suggested) })}
       data-testid={`btn-suggest-${testIdPrefix}`}
     >
       Sett {fmtNum(suggested)}
@@ -641,7 +641,7 @@ function AddOverrideForm({
           className="text-[11px] text-rose-600 self-center"
           data-testid="text-add-invalid"
         >
-          {t("signifikansTerskler:minNMaaVaere", { lo: MIN_VIEWS_LO, hi: MIN_VIEWS_HI.toLocaleString("nb-NO") })}
+          {t("signifikansTerskler.minNMaaVaere", { lo: MIN_VIEWS_LO, hi: MIN_VIEWS_HI.toLocaleString("nb-NO") })}
         </span>
       )}
     </div>

@@ -277,9 +277,9 @@ function NoveltyBar({ percentages, counts }: { percentages: { green: number; yel
   return (
     <div className="space-y-3" data-testid="novelty-distribution">
       <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
-        <div className="bg-emerald-500" style={{ width: `${percentages.green}%` }} title={t("kvalitetsDashboard:groenn2", { percentagesgree: percentages.green })} data-testid="bar-green" />
+        <div className="bg-emerald-500" style={{ width: `${percentages.green}%` }} title={t("kvalitetsDashboard.groenn2", { percentagesgree: percentages.green })} data-testid="bar-green" />
         <div className="bg-amber-400" style={{ width: `${percentages.yellow}%` }} title={`Gul: ${percentages.yellow}%`} data-testid="bar-yellow" />
-        <div className="bg-rose-500" style={{ width: `${percentages.red}%` }} title={t("kvalitetsDashboard:roed2", { percentagesred: percentages.red })} data-testid="bar-red" />
+        <div className="bg-rose-500" style={{ width: `${percentages.red}%` }} title={t("kvalitetsDashboard.roed2", { percentagesred: percentages.red })} data-testid="bar-red" />
       </div>
       <div className="grid grid-cols-3 gap-3">
         <div className="border border-emerald-100 bg-emerald-50/40 rounded-md p-3" data-testid="cell-green">
@@ -588,7 +588,7 @@ export default function KvalitetsDashboard() {
           <div className="py-8 text-center" data-testid="empty-timeseries">
             <div className="text-sm text-slate-700 font-medium">{"Ingen rapporter i valgt periode."}</div>
             <div className="text-[12px] text-slate-500 mt-1">
-              {t("kvalitetsDashboard:ingenRapporterBeskrivelse", { days })}
+              {t("kvalitetsDashboard.ingenRapporterBeskrivelse", { days })}
             </div>
           </div>
         )}

@@ -53,7 +53,7 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
                       <div className="flex items-center gap-3">
                         <span className={`text-[12px] tabular-nums font-semibold ${r.ferdig ? "text-emerald-600" : "text-slate-700"}`} data-testid={`pct-${i}`}>{r.pct} %</span>
                         {!r.ferdig && (
-                          <button className="text-[11px] text-slate-500 hover:text-slate-800 hover:underline" data-testid={ t("_BulkOpplasterOverlay:btnAvbrytFilI", { i: i })}>{"Avbryt"}</button>
+                          <button className="text-[11px] text-slate-500 hover:text-slate-800 hover:underline" data-testid={ t("_BulkOpplasterOverlay.btnAvbrytFilI", { i: i })}>{"Avbryt"}</button>
                         )}
                       </div>
                     </div>

@@ -723,7 +723,7 @@ function NodeInspector({
       )}
 
       {type === "action" && !action && (
-        <div className="text-[11px] text-rose-700">{t("workflowBygger:ukjentAction", { key: data.actionKey })}</div>
+        <div className="text-[11px] text-rose-700">{t("workflowBygger.ukjentAction", { key: data.actionKey })}</div>
       )}
 
       <div>

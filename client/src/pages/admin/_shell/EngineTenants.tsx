@@ -282,7 +282,7 @@ function EngineTenantDrawer({
         } else if (code === "not_found") {
           setPickupError("Ingen ventende nøkkel. Generer en ny nedenfor.");
         } else {
-          setPickupError( t("engineTenants:kunneIkkeHenteNoekkelCode", { code: code }));
+          setPickupError( t("engineTenants.kunneIkkeHenteNoekkelCode", { code: code }));
         }
       } finally {
         setPickupBusy(false);

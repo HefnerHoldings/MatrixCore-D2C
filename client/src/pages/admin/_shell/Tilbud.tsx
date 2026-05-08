@@ -79,7 +79,7 @@ export default function Tilbud() {
     const r = await fetch(`/api/admin/sales/offers/${id}/send`, { method: "POST", credentials: "include" });
     const j = await r.json().catch(() => ({}));
     if (r.ok) {
-      setFeedback({ kind: "ok", msg: t("tilbud:sendtLinkJpublicurlGenerere", { jpublicUrl__generere: j.publicUrl ?? "(genereres)" })});
+      setFeedback({ kind: "ok", msg: t("tilbud.sendtLinkJpublicurlGenerere", { jpublicUrl__generere: j.publicUrl ?? "(genereres)" })});
       await load();
     } else {
       setFeedback({ kind: "err", msg: j.error ?? "Feil" });
@@ -116,7 +116,7 @@ export default function Tilbud() {
         <KpiCard label="Utkast" value={String(stats.drafts)} accent={accent} testId="kpi-drafts" />
         <KpiCard label={"Sendt"} value={String(stats.sent)} accent={accent} testId="kpi-sent" />
         <KpiCard label="Akseptert" value={String(stats.accepted)} accent={ACCENTS.green ?? accent} testId="kpi-accepted" />
-        <KpiCard label={t("tilbud:aapenVerdi")} value={`kr ${formatNok(stats.valueOpen)}`} accent={accent} testId="kpi-open-value" />
+        <KpiCard label={t("tilbud.aapenVerdi")} value={`kr ${formatNok(stats.valueOpen)}`} accent={accent} testId="kpi-open-value" />
       </div>
 
       <Card title="Tilbud" subtitle={loading ? "Laster…" : `${rows.length} rader`}>

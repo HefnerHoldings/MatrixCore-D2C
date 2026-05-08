@@ -190,7 +190,7 @@ export function PlansSubTab() {
               {"Klarte ikke hente liste over artikler som venter på godkjenning"}
             </p>
             <p className="text-[11px] text-red-700 mt-0.5 truncate" data-testid="text-action-items-error-detail">
-              {actionItemsErrorMsg}. {t("contentPlanTabPlans:listenKanVaereUfullstendig")}
+              {actionItemsErrorMsg}. {t("contentPlanTabPlans.listenKanVaereUfullstendig")}
             </p>
           </div>
           <button

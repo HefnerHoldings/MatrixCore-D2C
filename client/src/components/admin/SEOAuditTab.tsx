@@ -816,7 +816,7 @@ function GSCDashboard() {
           {syncMutation.isSuccess && (
             <div className="mt-2 text-xs text-[#D4AF37] flex items-center gap-1" data-testid="gsc-sync-success">
               <CheckCircle2 size={12} />
-              {t("sEOAuditTab:synkFullfoert", { count: syncMutation.data?.keywordsSaved || 0 })}
+              {t("sEOAuditTab.synkFullfoert", { count: syncMutation.data?.keywordsSaved || 0 })}
             </div>
           )}
           {submitSitemapsMutation.isSuccess && submitSitemapsMutation.data && (

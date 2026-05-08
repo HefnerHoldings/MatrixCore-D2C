@@ -558,7 +558,7 @@ export default function KommandoPalett() {
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/10 text-[10px] text-white/40">
             <div className="flex items-center gap-3">
               <span><kbd className="font-mono">↑↓</kbd> naviger</span>
-              <span><kbd className="font-mono">↵</kbd> {t("kommandoPalett:velg")}</span>
+              <span><kbd className="font-mono">↵</kbd> {t("kommandoPalett.velg")}</span>
               <span><kbd className="font-mono">esc</kbd> lukk</span>
             </div>
             <span className="font-mono tracking-wider text-white/50">matrixCORE</span>

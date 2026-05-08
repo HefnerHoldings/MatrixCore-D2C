@@ -257,7 +257,7 @@ export function CrossChannelWizard({ onClose, onSent }: { onClose: () => void; o
                 </div>
                 {preview.unreached > 0 && (
                   <div className="text-[11px] text-amber-600 border-t border-slate-100 pt-2">
-                    {t("crossChannelWizard:mottakereIkkeNaad", { count: preview.unreached })}
+                    {t("crossChannelWizard.mottakereIkkeNaad", { count: preview.unreached })}
                   </div>
                 )}
               </div>

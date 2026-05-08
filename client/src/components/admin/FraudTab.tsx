@@ -259,7 +259,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
         <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
           <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
             <AlertTriangle size={15} className="text-stone-500" />
-            {t("fraudTab:hoeyRisikoOrdrer")} ({filteredOrders.length})
+            {t("fraudTab.hoeyRisikoOrdrer")} ({filteredOrders.length})
           </h3>
           <div className="flex border border-stone-200 divide-x divide-stone-200 print:hidden">
             {([
@@ -458,8 +458,8 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
                   </div>
                   <div className="text-xs text-stone-500 mt-1">
                     {profile.details && <span className="mr-3">{profile.details}</span>}
-                    <span>{t("fraudTab:opprettet")}: {formatDate(profile.createdAt)}</span>
-                    {profile.expiresAt && <span className="ml-3">{t("fraudTab:utloeper")}: {formatDate(profile.expiresAt)}</span>}
+                    <span>{t("fraudTab.opprettet")}: {formatDate(profile.createdAt)}</span>
+                    {profile.expiresAt && <span className="ml-3">{t("fraudTab.utloeper")}: {formatDate(profile.expiresAt)}</span>}
                   </div>
                 </div>
                 <Button

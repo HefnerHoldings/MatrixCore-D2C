@@ -241,7 +241,7 @@ export default function Lager() {
   const lagerKoblingDelta = syncQ.isLoading
     ? "henter…"
     : sync && sync.failuresLast24h > 0
-    ? t("lager:syncfailuresLast24hFeilSiste24t", { syncfailuresLast24h: sync.failuresLast24h })
+    ? t("lager.syncfailuresLast24hFeilSiste24t", { syncfailuresLast24h: sync.failuresLast24h })
     : sync?.connected
     ? "OK"
     : "kobling pågår";
@@ -283,7 +283,7 @@ export default function Lager() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Lager</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {stats ? t("lager:statsTotalProdukterIKatalog", { count: stats.total }) : "Henter katalog…"}
+          {stats ? t("lager.statsTotalProdukterIKatalog", { count: stats.total }) : "Henter katalog…"}
         </div>
       </div>
 
@@ -330,7 +330,7 @@ export default function Lager() {
                     className={`border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100 ${r.status === "archived" ? "bg-rose-50/40" : ""}`}
                     onClick={activate}
                     {...rowKeyboardProps(activate)}
-                    aria-label={t("lager:aapneSku", { rslug: r.slug })}
+                    aria-label={t("lager.aapneSku", { rslug: r.slug })}
                     data-testid={`row-lager-${r.slug}`}
                   >
                     <td className="py-2.5 font-medium text-slate-800">
@@ -347,7 +347,7 @@ export default function Lager() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); activate(); }}
                         className={`text-[11px] ${accent.text} font-medium hover:underline`}
-                        data-testid={ t("lager:btnVisRslug", { rslug: r.slug })}
+                        data-testid={ t("lager.btnVisRslug", { rslug: r.slug })}
                       >
                         Vis →
                       </button>
@@ -541,7 +541,7 @@ export default function Lager() {
 
       <Card
         title="Lager pr. lokasjon"
-        subtitle={matrix ? t("lager:matrixRowsLengthSkuEr", { matrixwarehousesleng: matrix.warehouses.length }) : "Henter…"}
+        subtitle={matrix ? t("lager.matrixRowsLengthSkuEr", { matrixwarehousesleng: matrix.warehouses.length }) : "Henter…"}
         className="col-span-12"
         action={
           <button
@@ -591,7 +591,7 @@ export default function Lager() {
         )}
       </Card>
 
-      <Card title={"Lager-overføringer"} subtitle={transfersQ.data ? t("lager:transfersLengthOverfoeringer", { count: transfersQ.data.transfers.length }) : "Henter…"} className="col-span-12">
+      <Card title={"Lager-overføringer"} subtitle={transfersQ.data ? t("lager.transfersLengthOverfoeringer", { count: transfersQ.data.transfers.length }) : "Henter…"} className="col-span-12">
         {transfersQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-transfers-loading">Henter…</div>}
         {transfersQ.data && transfersQ.data.transfers.length === 0 && (
           <AdminEmptyState />

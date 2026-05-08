@@ -121,7 +121,7 @@ export function OverviewSection({ onOpenWizard, currentPhase, intelligence, fixi
                     className="shrink-0 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors disabled:opacity-50"
                     data-testid={`button-fix-${w.type}`}
                   >
-                    {fixingType === w.type ? t("contentSettingsTabSections:fikserArtikler", { count: w.affectedArticles }) : t("contentSettingsTabSections:fiksNaa")}
+                    {fixingType === w.type ? t("contentSettingsTabSections.fikserArtikler", { count: w.affectedArticles }) : t("contentSettingsTabSections.fiksNaa")}
                   </button>
                 </div>
               </div>
@@ -366,7 +366,7 @@ export function ScheduleSection({
           <div className="mt-3 bg-stone-50 border border-stone-200 rounded-none p-3 flex gap-2" data-testid="warning-auto-approve">
             <span className="text-stone-400 text-sm">⚠</span>
             <p className="text-xs text-stone-700">
-              <strong>{t("contentSettingsTabSections:advarsel")}:</strong> {t("contentSettingsTabSections:autoApproveAdvarsel")}
+              <strong>{t("contentSettingsTabSections.advarsel")}:</strong> {t("contentSettingsTabSections.autoApproveAdvarsel")}
             </p>
           </div>
         )}

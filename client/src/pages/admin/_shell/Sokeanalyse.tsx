@@ -176,7 +176,7 @@ export default function Sokeanalyse() {
         </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
           {data
-            ? t("sokeanalyse:dataTotalsUniquequeriesUnikeSoek", { formatPctdatatotalsc: formatPct(data.totals.ctr) })
+            ? t("sokeanalyse.dataTotalsUniquequeriesUnikeSoek", { formatPctdatatotalsc: formatPct(data.totals.ctr) })
             : "Henter søke-data…"}
         </div>
 
@@ -222,7 +222,7 @@ export default function Sokeanalyse() {
         <div className="grid grid-cols-12 gap-4 mt-4">
           <Card
             title={"Topp-spørringer"}
-            subtitle={data ? t("sokeanalyse:dataTopQueriesLengthSpoerringer", { count: data.topQueries.length }) : "—"}
+            subtitle={data ? t("sokeanalyse.dataTopQueriesLengthSpoerringer", { count: data.topQueries.length }) : "—"}
             className="col-span-7"
           >
             {reportQ.isLoading && <StateNote testId="state-search-loading">{"Henter søke-data…"}</StateNote>}
@@ -317,7 +317,7 @@ export default function Sokeanalyse() {
             title={"Søk uten klikk"}
             subtitle={
               data && data.zeroClickQueries.length > 0
-                ? t("sokeanalyse:datazeroClickQueriesSpoerringerHvorIngenKlikket", { datazeroClickQueries: data.zeroClickQueries.length })
+                ? t("sokeanalyse.datazeroClickQueriesSpoerringerHvorIngenKlikket", { datazeroClickQueries: data.zeroClickQueries.length })
                 : "Ingen no-click-spørringer i perioden"
             }
             className="col-span-12"

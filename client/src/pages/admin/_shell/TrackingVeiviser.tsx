@@ -275,7 +275,7 @@ export function TrackingVeiviser() {
                               const trend = it.recentTests.slice(0, 5).slice().reverse();
                               const oldest = trend[0];
                               const titleText =
-                                t("trackingVeiviser:sisteTrendLengthTestkjoeringer", { trendLength: trend.length }) + " " +
+                                t("trackingVeiviser.sisteTrendLengthTestkjoeringer", { trendLength: trend.length }) + " " +
                                 `Eldste: ${formatRelative(oldest.createdAt)}.`;
                               return (
                                 <span
@@ -340,7 +340,7 @@ export function TrackingVeiviser() {
                         >
                           <div className="flex items-center justify-between gap-2 mb-2">
                             <p className="text-xs font-medium text-amber-900">
-                              {"Mangler"} {missing.length === 1 ? "nøkkel" : t("trackingVeiviser:missinglengthNoekler", { missinglength: missing.length })} —
+                              {"Mangler"} {missing.length === 1 ? "nøkkel" : t("trackingVeiviser.missinglengthNoekler", { missinglength: missing.length })} —
                               legg til i Replit Secrets:
                             </p>
                             {missing.length > 1 && (
@@ -465,7 +465,7 @@ export function TrackingVeiviser() {
                         >
                           <div className="flex items-center justify-between gap-2 mb-1.5">
                             <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                              {t("trackingVeiviser:sisteItRecentTestsLengthTestkjoeringer", { count: it.recentTests.length })}
+                              {t("trackingVeiviser.sisteItRecentTestsLengthTestkjoeringer", { count: it.recentTests.length })}
                             </p>
                             <button
                               type="button"
@@ -491,7 +491,7 @@ export function TrackingVeiviser() {
                               className="text-[11px] text-slate-500 italic"
                               data-testid={`test-history-empty-${it.slug}`}
                             >
-                              {t("trackingVeiviser:ingenFeilIDeSiste", { count: it.recentTests.length })}
+                              {t("trackingVeiviser.ingenFeilIDeSiste", { count: it.recentTests.length })}
                             </p>
                           ) : (
                           <ul className="space-y-1">

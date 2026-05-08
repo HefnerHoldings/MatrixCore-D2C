@@ -74,7 +74,7 @@ export default function Malgrupper() {
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Målgrupper"]}
       pageTitle={"Målgrupper"}
-      pageSubtitle={isReady ? t("malgrupper:segmenterLengthRfmSegmenterFraKundeStats", { count: segmenter.length, total: totals.total.toLocaleString("nb-NO") }) : "RFM-baserte målgrupper"}
+      pageSubtitle={isReady ? t("malgrupper.segmenterLengthRfmSegmenterFraKundeStats", { count: segmenter.length, total: totals.total.toLocaleString("nb-NO") }) : "RFM-baserte målgrupper"}
       nav={markedNav("malg")}
       accent={accent}
       headerActions={
@@ -91,7 +91,7 @@ export default function Malgrupper() {
           {isError && "Kunne ikke hente kunde-stats."}
           {isReady && (
             <>
-              {t("malgrupper:totalsKunderFordeltPaSegmenter", { total: totals.total.toLocaleString("nb-NO"), count: segmenter.length, champions: totals.champions, loyal: totals.loyal })}
+              {t("malgrupper.totalsKunderFordeltPaSegmenter", { total: totals.total.toLocaleString("nb-NO"), count: segmenter.length, champions: totals.champions, loyal: totals.loyal })}
             </>
           )}
         </div>
@@ -119,8 +119,8 @@ export default function Malgrupper() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.atRisk > 0 ? "advarsel" : "mulighet", label: "I FARE", text: t("malgrupper:totalsatRiskKunderErIRfm", { totalsatRisk: totals.atRisk }), sub: totals.atRisk > 0 ? "Vurder vinn-tilbake-flow eller rabatt-kampanje for å reaktivere." : "Ingen kunder identifisert som i risiko nå." },
-            { tone: totals.blocked > 0 ? "kritisk" : "mulighet", label: "BLOKKERT", text: t("malgrupper:totalsblockedKunderErBlokkertEller", { totalsblocked: totals.blocked }), sub: totals.blocked > 0 ? "Disse må holdes utenfor markedsføring-flows og lookalike-modeller." : "Ingen blokkerte kunder i basen." },
+            { tone: totals.atRisk > 0 ? "advarsel" : "mulighet", label: "I FARE", text: t("malgrupper.totalsatRiskKunderErIRfm", { totalsatRisk: totals.atRisk }), sub: totals.atRisk > 0 ? "Vurder vinn-tilbake-flow eller rabatt-kampanje for å reaktivere." : "Ingen kunder identifisert som i risiko nå." },
+            { tone: totals.blocked > 0 ? "kritisk" : "mulighet", label: "BLOKKERT", text: t("malgrupper.totalsblockedKunderErBlokkertEller", { totalsblocked: totals.blocked }), sub: totals.blocked > 0 ? "Disse må holdes utenfor markedsføring-flows og lookalike-modeller." : "Ingen blokkerte kunder i basen." },
           ]}
         />
       ) : (

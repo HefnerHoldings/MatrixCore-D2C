@@ -567,7 +567,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   {detalj.svakheter.length === 0
                     ? "Ingen svakheter funnet."
-                    : t("artikkelEditorFullskjerm:detaljsvakheterlengtDetaljsvakheterlengtFunnetGjen", { detaljsvakheterlengt: detalj.svakheter.length, detaljsvakheterlengt: detalj.svakheter.length === 1 ? "punkt" : "punkter" })}
+                    : t("artikkelEditorFullskjerm.detaljsvakheterlengtDetaljsvakheterlengtFunnetGjen", { detaljsvakheterlengt: detalj.svakheter.length, detaljsvakheterlengt: detalj.svakheter.length === 1 ? "punkt" : "punkter" })}
                 </div>
               </div>
             </div>

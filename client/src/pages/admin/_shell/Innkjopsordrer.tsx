@@ -383,7 +383,7 @@ export default function Innkjopsordrer() {
           <KpiCard accent={accent} label="MOTTATT" value={String(counts.received)} sub={"fullført"} delta="" deltaTone="up" icon="✓" />
         </div>
 
-        <Card title={"Alle innkjøpsordrer"} subtitle={orders.length ? t("innkjopsordrer:ordersLengthOrdrer", { count: orders.length }) : "Ingen ordrer ennå"} className="col-span-12">
+        <Card title={"Alle innkjøpsordrer"} subtitle={orders.length ? t("innkjopsordrer.ordersLengthOrdrer", { count: orders.length }) : "Ingen ordrer ennå"} className="col-span-12">
           {frontOptions.length > 0 && (
             <div className="flex items-center gap-2 px-3 pt-1 pb-3 text-xs text-slate-500">
               <span>Front:</span>
@@ -435,7 +435,7 @@ export default function Innkjopsordrer() {
                         {o.status === "draft" && (
                           <>
                             <button className={`${accent.text} hover:underline`} onClick={() => sendMut.mutate(o.id)} data-testid={`btn-send-${o.poNumber}`}>Send</button>
-                            <button className="text-rose-600 hover:underline" onClick={() => cancelMut.mutate(o.id)} data-testid={ t("innkjopsordrer:btnAvbrytOponumber", { opoNumber: o.poNumber })}>{"Avbryt"}</button>
+                            <button className="text-rose-600 hover:underline" onClick={() => cancelMut.mutate(o.id)} data-testid={ t("innkjopsordrer.btnAvbrytOponumber", { opoNumber: o.poNumber })}>{"Avbryt"}</button>
                           </>
                         )}
                         {(o.status === "sent" || o.status === "partially_received") && (

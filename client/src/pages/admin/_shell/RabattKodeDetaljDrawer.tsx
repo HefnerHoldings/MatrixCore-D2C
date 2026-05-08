@@ -187,7 +187,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
             <button
               type="button"
               onClick={() => {
-                if (confirm( t("rabattKodeDetaljDrawer:slettRabattkodenRecordcode", { recordcode: record.code }))) deleteMutation.mutate();
+                if (confirm( t("rabattKodeDetaljDrawer.slettRabattkodenRecordcode", { recordcode: record.code }))) deleteMutation.mutate();
               }}
               disabled={deleteMutation.isPending}
               className="text-sm border border-rose-200 text-rose-700 rounded-md px-3 py-1.5 hover:bg-rose-50 disabled:opacity-50"

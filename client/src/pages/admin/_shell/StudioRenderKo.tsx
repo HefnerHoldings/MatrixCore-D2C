@@ -135,7 +135,7 @@ export function StudioRenderKoContent({
       { id: job.id },
       {
         onSuccess: () => {
-          toast({ title: "Render-jobb startet på nytt", description: t("studioRenderKo:jobbShortidjobidErLagtI", { shortIdjobid: shortId(job.id) }) });
+          toast({ title: "Render-jobb startet på nytt", description: t("studioRenderKo.jobbShortidjobidErLagtI", { shortIdjobid: shortId(job.id) }) });
           if (openJob?.id === job.id) setOpenJob(null);
         },
         onError: (err) => toast({ title: "Retry feilet", description: err.message, variant: "destructive" }),
@@ -183,7 +183,7 @@ export function StudioRenderKoContent({
             {isError && "Kunne ikke hente render-status."}
             {!isLoading && !isError && queueData && (
               <>
-                {t("studioRenderKo:queueDataStatusSummary", { active: queueData.active, pending: queueData.pending, completed: queueData.completed24h, failed: queueData.failed24h })}
+                {t("studioRenderKo.queueDataStatusSummary", { active: queueData.active, pending: queueData.pending, completed: queueData.completed24h, failed: queueData.failed24h })}
               </>
             )}
           </div>
@@ -195,7 +195,7 @@ export function StudioRenderKoContent({
             accent={accent}
             label={"AKTIVE NÅ"}
             value={queueData ? String(queueData.active) : isError ? "—" : "…"}
-            sub={queueData ? t("studioRenderKo:processingKjoererIBakgrunn", { count: queueData.processing }) : "henter …"}
+            sub={queueData ? t("studioRenderKo.processingKjoererIBakgrunn", { count: queueData.processing }) : "henter …"}
             delta={queueData && queueData.active > 0 ? "live" : "rolig"}
             deltaTone={queueData && queueData.active > 0 ? "up" : "neutral"}
             icon="↻"
@@ -204,7 +204,7 @@ export function StudioRenderKoContent({
             accent={accent}
             label="VENTER"
             value={queueData ? String(queueData.pending) : isError ? "—" : "…"}
-            sub={queueData ? t("studioRenderKo:queueDepthIInternKoe", { count: queueData.queueDepth }) : "henter …"}
+            sub={queueData ? t("studioRenderKo.queueDepthIInternKoe", { count: queueData.queueDepth }) : "henter …"}
             delta={queueData && queueData.pending > 0 ? "i kø" : "tom"}
             deltaTone="neutral"
             icon="⌛"

@@ -148,7 +148,7 @@ function NoveltyDistribution({
         <div
           className="bg-emerald-500"
           style={{ width: `${percentages.green}%` }}
-          title={t("qualityDashboardTab:groenn", { percentagesgree: percentages.green })}
+          title={t("qualityDashboardTab.groenn", { percentagesgree: percentages.green })}
           data-testid="hub-bar-green"
         />
         <div
@@ -160,7 +160,7 @@ function NoveltyDistribution({
         <div
           className="bg-rose-500"
           style={{ width: `${percentages.red}%` }}
-          title={t("qualityDashboardTab:roed", { percentagesred: percentages.red })}
+          title={t("qualityDashboardTab.roed", { percentagesred: percentages.red })}
           data-testid="hub-bar-red"
         />
       </div>
@@ -671,7 +671,7 @@ export function QualityDashboardTab({ articleId, articleClusterId, articleCatego
             <KpiTile
               label="Auto-omskriving"
               value={autoRegenLabel}
-              sub={autoRegenPct !== null ? t("qualityDashboardTab:autoRegenPctVellykket", { pct: autoRegenPct }) : "vellykkede / forsøk"}
+              sub={autoRegenPct !== null ? t("qualityDashboardTab.autoRegenPctVellykket", { pct: autoRegenPct }) : "vellykkede / forsøk"}
               testId="hub-kpi-autoregen"
             />
             <KpiTile
@@ -892,7 +892,7 @@ function WidgetArticlesDrawer({
                 className="text-[11px] text-stone-500"
                 data-testid="hub-drill-summary"
               >
-                {t("qualityDashboardTab:articlesLengthArtiklerInjectedCountSuggestedOnly", { total: articles.length, injected: injectedCount, suggested: suggestedOnly })}
+                {t("qualityDashboardTab.articlesLengthArtiklerInjectedCountSuggestedOnly", { total: articles.length, injected: injectedCount, suggested: suggestedOnly })}
               </div>
               <ul className="divide-y divide-stone-200 border border-stone-200">
                 {articles.map((a) => {

@@ -120,7 +120,7 @@ export default function KampanjeDetalj() {
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Kampanjer", kortTittel]}
       pageTitle={tittel}
-      pageSubtitle={isReadyMain ? t("kampanjeDetalj:kampanjePaaKanalFormatdatocampaignst", { formatDatocampaignst: formatDato(campaign?.startDate ?? null) }) : isLoadingMain ? "Laster kampanje …" : isErrorMain ? "Kampanje-data feilet" : "Ingen kampanje funnet"}
+      pageSubtitle={isReadyMain ? t("kampanjeDetalj.kampanjePaaKanalFormatdatocampaignst", { formatDatocampaignst: formatDato(campaign?.startDate ?? null) }) : isLoadingMain ? "Laster kampanje …" : isErrorMain ? "Kampanje-data feilet" : "Ingen kampanje funnet"}
       nav={markedNav("kamp")}
       accent={accent}
       headerActions={
@@ -167,7 +167,7 @@ export default function KampanjeDetalj() {
         <AiInsightRow
           items={[
             { tone: variantList[0] && (Number(variantList[0].roas.replace(/[^0-9.]/g, "")) || 0) >= 3 ? "mulighet" : "advarsel", label: "ANBEFALING", text: variantList[0] ? `«${variantList[0].n}» har ${variantList[0].roas} ROAS` : "Ingen varianter med ROAS-data", sub: variantList[0] ? `${formatNok(variantList[0].revenue)} kr inntekt fra kr ${formatNok(variantList[0].spend)} spend.` : "Sjekk konverteringssporing.", testId: "ai-insight-anbefaling" },
-            { tone: variantList.some((v) => v.status === "crit") ? "advarsel" : "mulighet", label: variantList.some((v) => v.status === "crit") ? "ADVARSEL" : "INFO", text: variantList.some((v) => v.status === "crit") ? t("kampanjeDetalj:varianterHarRoasUnder", { count: variantList.filter((v) => v.status === "crit").length }) : "Alle varianter holder over 1,5x ROAS", sub: variantList.some((v) => v.status === "crit") ? "Vurder å pause eller bytte ut underpresenterende kreative." : "Fortsett å overvåke daglig spend mot budsjett.", testId: "ai-insight-advarsel" },
+            { tone: variantList.some((v) => v.status === "crit") ? "advarsel" : "mulighet", label: variantList.some((v) => v.status === "crit") ? "ADVARSEL" : "INFO", text: variantList.some((v) => v.status === "crit") ? t("kampanjeDetalj.varianterHarRoasUnder", { count: variantList.filter((v) => v.status === "crit").length }) : "Alle varianter holder over 1,5x ROAS", sub: variantList.some((v) => v.status === "crit") ? "Vurder å pause eller bytte ut underpresenterende kreative." : "Fortsett å overvåke daglig spend mot budsjett.", testId: "ai-insight-advarsel" },
           ]}
         />
       ) : (

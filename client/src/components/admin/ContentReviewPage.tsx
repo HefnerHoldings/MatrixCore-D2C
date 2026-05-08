@@ -392,7 +392,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
         method: "POST",
         body: JSON.stringify({
           content: reviewData.article.content,
-          instructions: t("contentReviewPage:forbedreDenneArtikkelenBasertPaa", { instructions: instructions }),
+          instructions: t("contentReviewPage.forbedreDenneArtikkelenBasertPaa", { instructions: instructions }),
         }),
       });
 
@@ -793,7 +793,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <div className="bg-white border border-stone-200 p-6" data-testid="panel-score-suggestions">
                 <h3 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-2">
                   <AlertTriangle size={14} className="text-stone-400" />
-                  {t("contentReviewPage:forbedringsomraader", { count: issues.length })}
+                  {t("contentReviewPage.forbedringsomraader", { count: issues.length })}
                 </h3>
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {issues

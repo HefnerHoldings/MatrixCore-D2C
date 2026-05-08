@@ -80,7 +80,7 @@ export default function Attribusjon() {
           {attribution.isError && "Kunne ikke hente attribusjons-data."}
           {attribution.isSuccess && (
             <>
-              {t("attribusjon:konverteringerFordeltPaaKanaler", { orders: totalLastTouchOrders, channels: (attribution.data!.lastTouch ?? []).length })}
+              {t("attribusjon.konverteringerFordeltPaaKanaler", { orders: totalLastTouchOrders, channels: (attribution.data!.lastTouch ?? []).length })}
               {" · "}kr {formatNok(totalLastTouchRevenue)} {"attribuert omsetning."}
             </>
           )}
@@ -110,7 +110,7 @@ export default function Attribusjon() {
         <AiInsightRow
           items={[
             { tone: "mulighet", label: "INNSIKT", text: topLastTouch ? `${topLastTouch.source} dominerer siste-klikk med ${totalLastTouchRevenue > 0 ? Math.round((topLastTouch.revenue / totalLastTouchRevenue) * 100) : 0}% av omsetningen` : "Ingen siste-klikk-konverteringer i perioden", sub: topLastTouch ? `Total siste-klikk-omsetning kr ${formatNok(totalLastTouchRevenue)}.` : "Sjekk at konverteringssporing er aktiv." },
-            { tone: "advarsel", label: "FØRSTE VS SISTE", text: topFirstTouch && topLastTouch && topFirstTouch.source !== topLastTouch.source ? t("attribusjon:foersteVsSisteKlikk", { first: topFirstTouch.source, last: topLastTouch.source }) : "Første- og siste-klikk-topper er like", sub: timeRows[0] ? t("attribusjon:snittTidTilKonvertering", { source: timeRows[0].source, varighet: formatVarighet(timeRows[0].avgSeconds) }) : "Ikke nok data for tids-analyse." },
+            { tone: "advarsel", label: "FØRSTE VS SISTE", text: topFirstTouch && topLastTouch && topFirstTouch.source !== topLastTouch.source ? t("attribusjon.foersteVsSisteKlikk", { first: topFirstTouch.source, last: topLastTouch.source }) : "Første- og siste-klikk-topper er like", sub: timeRows[0] ? t("attribusjon.snittTidTilKonvertering", { source: timeRows[0].source, varighet: formatVarighet(timeRows[0].avgSeconds) }) : "Ikke nok data for tids-analyse." },
           ]}
         />
       ) : (

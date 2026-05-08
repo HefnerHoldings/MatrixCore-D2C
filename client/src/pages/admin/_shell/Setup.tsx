@@ -335,7 +335,7 @@ export default function Setup() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Setup", ...(activeStep ? [activeStep.label] : [])]}
       pageTitle="Setup-wizard"
-      pageSubtitle={activeStep ? t("setup:stegAvTotalt", { n: health.data!.steps.findIndex((s) => s.id === activeStep.id) + 1, total: health.data!.totalSteps, label: activeStep.label }) : t("setup:sjekklisteForFronter")}
+      pageSubtitle={activeStep ? t("setup.stegAvTotalt", { n: health.data!.steps.findIndex((s) => s.id === activeStep.id) + 1, total: health.data!.totalSteps, label: activeStep.label }) : t("setup.sjekklisteForFronter")}
       nav={matrixcoreNav("setup")}
       accent={accent}
       headerActions={
@@ -369,7 +369,7 @@ export default function Setup() {
                 <div className="text-sm text-slate-600">
                   {summary?.requiredOutstanding === 0
                     ? "Alle påkrevde steg er fullført. Du kan opprette nye fronter."
-                    : t("setup:summaryRequiredoutsPaakrevdESteg", { summary_requiredOuts: summary?.requiredOutstanding })}
+                    : t("setup.summaryRequiredoutsPaakrevdESteg", { summary_requiredOuts: summary?.requiredOutstanding })}
                 </div>
                 {health.data.platformMode && (
                   <div className="text-[12px] text-slate-500">Plattform-modus: <span className="font-mono text-slate-700">{health.data.platformMode}</span></div>

@@ -168,7 +168,7 @@ export function ProductionWizard({
       : recs.categories?.performance?.slice(0, 4).map(c => c.name) || [];
     if (topics.length > 0) update("focusTopics", topics.join(", "));
     markWand(0);
-    toast({ title: "AI fylte inn kjerneord", description: t("productionWizard:keywordsLengthSoekeordOgTopicslength", { topicslength: topics.length }) });
+    toast({ title: "AI fylte inn kjerneord", description: t("productionWizard.keywordsLengthSoekeordOgTopicslength", { topicslength: topics.length }) });
   }, [recs, update, markWand, toast]);
 
   const applyScheduleWand = useCallback(() => {

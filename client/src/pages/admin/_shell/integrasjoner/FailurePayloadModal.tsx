@@ -77,7 +77,7 @@ export function FailurePayloadModal({
       qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings/health`] });
       onClose();
     },
-    onError: (err) => setActionError( t("failurePayloadModal:kunneIkkeLagreErraserrormessage", { errasErrormessage: (err as Error).message })),
+    onError: (err) => setActionError( t("failurePayloadModal.kunneIkkeLagreErraserrormessage", { errasErrormessage: (err as Error).message })),
   });
 
   async function copyPath() {
@@ -107,7 +107,7 @@ export function FailurePayloadModal({
     if (pickedPath === "$" || pickedPath.length === 0) return "— velg felt i treet —";
     if (liveQ.isLoading) return "evaluerer…";
     if (!liveQ.data) return "";
-    if (!liveQ.data.ok) return  t("failurePayloadModal:feilLiveqdataerrorUkje", { liveQdataerror__ukje: liveQ.data.error ?? "ukjent" });
+    if (!liveQ.data.ok) return  t("failurePayloadModal.feilLiveqdataerrorUkje", { liveQdataerror__ukje: liveQ.data.error ?? "ukjent" });
     const v = liveQ.data.value;
     if (v === undefined) return "undefined";
     if (v === null) return "null";

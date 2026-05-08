@@ -355,7 +355,7 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
   return (
     <NerveShell
       hub="marked"
-      title={t("undersokelseBygger:undersoekelse", { surveytitle: survey.title })}
+      title={t("undersokelseBygger.undersoekelse", { surveytitle: survey.title })}
       subtitle={`${survey.status} · slug ${survey.slug}`}
       accent={accent}
       navSections={markedNav("undersokelse-bygger")}
@@ -839,7 +839,7 @@ function AiSuggestFlowModal({
             <div className="text-[12px] bg-stone-50 border border-stone-200 p-2" data-testid="text-ai-rationale">{result.rationale}</div>
           ) : null}
           <div className="text-[12px]">
-            <div className="font-medium mb-1">{t("undersokelseBygger:forhaandsvisning", { nodes: result.graph.nodes.length, edges: result.graph.edges.length })}</div>
+            <div className="font-medium mb-1">{t("undersokelseBygger.forhaandsvisning", { nodes: result.graph.nodes.length, edges: result.graph.edges.length })}</div>
             <ul className="list-disc pl-5 space-y-0.5 max-h-56 overflow-y-auto">
               {result.graph.nodes.map((n, i) => (
                 <li key={i} className="text-[11px]" data-testid={`text-ai-flow-node-${i}`}>

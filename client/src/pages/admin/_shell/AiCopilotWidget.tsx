@@ -245,7 +245,7 @@ export function AiCopilotWidget() {
       if (f.kind === "number") {
         const n = Number(raw);
         if (!Number.isFinite(n)) {
-          return { error: t("aiCopilotWidget:fnameMaaVaereEtTall", { fname: f.name })};
+          return { error: t("aiCopilotWidget.fnameMaaVaereEtTall", { fname: f.name })};
         }
         overrides[f.name] = n;
       } else if (f.kind === "string-array") {
@@ -356,7 +356,7 @@ export function AiCopilotWidget() {
             ANBEFALTE HANDLINGER
           </div>
           <div className="text-base font-semibold text-slate-900 mt-0.5">
-            {t("aiCopilotWidget:aiCopilotForeslaerHandlinger", { count: suggestions.length })}
+            {t("aiCopilotWidget.aiCopilotForeslaerHandlinger", { count: suggestions.length })}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             Hver handling er reversibel innen 24 timer og logges i audit-loggen.
@@ -600,7 +600,7 @@ export function AiCopilotWidget() {
                     <div className="font-medium" data-testid="text-preview-count">
                       {preview.count === 0
                         ? "Vil ikke påvirke noen rader"
-                        : t("aiCopilotWidget:vilPaavirkePreviewCountPreviewcount1radrade", { previewcount1radrade: preview.count === 1 ? "rad" : "rader" })}
+                        : t("aiCopilotWidget.vilPaavirkePreviewCountPreviewcount1radrade", { previewcount1radrade: preview.count === 1 ? "rad" : "rader" })}
                     </div>
                     {preview.warning && (
                       <div className="mt-0.5">{preview.warning}</div>

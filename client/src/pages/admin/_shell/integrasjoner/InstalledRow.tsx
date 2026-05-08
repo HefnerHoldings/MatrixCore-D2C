@@ -45,7 +45,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
         if (scanned === 0) {
           setFeedback({ ok: true, text: "Ingen legacy-rader funnet for denne integrasjonen — den er allerede ren." });
         } else if (f > 0) {
-          setFeedback({ ok: false, text: t("installedRow:mMigrertAAlleredeI", { m: m, a: a, f: f })});
+          setFeedback({ ok: false, text: t("installedRow.mMigrertAAlleredeI", { m: m, a: a, f: f })});
         } else {
           setFeedback({ ok: true, text: `${m} migrert, ${a} allerede i hvelv.` });
         }
@@ -92,7 +92,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
         {showVaultBadge ? (
           <span
             data-testid={`badge-vault-${row.id}`}
-            title={t("installedRow:allePaakrevdeHemmeligheter", { vaultvaultedKey: vault!.vaultedKeys.join(", ") })}
+            title={t("installedRow.allePaakrevdeHemmeligheter", { vaultvaultedKey: vault!.vaultedKeys.join(", ") })}
             style={{
               fontSize: 11, padding: "2px 8px", borderRadius: 10,
               border: "1px solid #2d5e4a", background: "#143a2e", color: "#a3e0c7",

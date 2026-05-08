@@ -575,7 +575,7 @@ function TilfredshetWidget() {
               className="text-amber-700 hover:underline"
               data-testid="link-tilfredshet-pending"
             >
-              {t("hjemskjermRouter:qDataPendingApprovalsVenterPaaGodkjenning", { count: q.data?.pendingApprovals ?? 0 })}
+              {t("hjemskjermRouter.qDataPendingApprovalsVenterPaaGodkjenning", { count: q.data?.pendingApprovals ?? 0 })}
             </Link>
           </div>
         </div>
@@ -737,7 +737,7 @@ function TrashDropZone({ visible, label }: { visible: boolean; label: string }) 
       aria-label={"Slipp her for å fjerne widget"}
     >
       <span className="mr-2" aria-hidden>🗑</span>
-      {isOver ? t("hjemskjermRouter:slippForAaFjerneLabel", { label: label }) : "Dra hit for å fjerne"}
+      {isOver ? t("hjemskjermRouter.slippForAaFjerneLabel", { label: label }) : "Dra hit for å fjerne"}
     </div>
   );
 }
@@ -1262,7 +1262,7 @@ export default function HjemskjermRouter() {
             <div className="flex items-center justify-between gap-3">
               <span>
                 <span className="font-mono mr-2">⋮⋮</span>
-                {t("hjemskjermRouter:draWidgets", { saveContext: scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm" })}
+                {t("hjemskjermRouter.draWidgets", { saveContext: scope === "role" ? "som rolle-default for alle med samme rolle" : "som din personlige hjemskjerm" })}
               </span>
               <div className="flex items-center gap-2">
                 {dirty && (

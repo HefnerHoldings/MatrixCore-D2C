@@ -107,7 +107,7 @@ export default function FeatureFlags() {
       return fetchJson<{ key: string; enabled: boolean }>(`/api/admin/feature-flags/eval?${params.toString()}`);
     },
     onSuccess: (r) => setEvalResult(r.enabled ? "PÅ for dette subjektet" : "AV for dette subjektet"),
-    onError: (e: Error) => setEvalResult( t("featureFlags:feilEmessage", { emessage: e.message })),
+    onError: (e: Error) => setEvalResult( t("featureFlags.feilEmessage", { emessage: e.message })),
   });
 
   return (

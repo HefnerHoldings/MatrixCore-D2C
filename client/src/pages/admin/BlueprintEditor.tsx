@@ -703,7 +703,7 @@ export default function BlueprintEditor() {
           </Section>
 
           {/* Interne lenker */}
-          <Section title={t("blueprintEditor:foreslaatteInterneLenker")} icon={<Link2 size={14} />} subtitle={t("blueprintEditor:avLenkerValgt", { approved: links.filter(l => l.approved).length, total: links.length })}>
+          <Section title={t("blueprintEditor.foreslaatteInterneLenker")} icon={<Link2 size={14} />} subtitle={t("blueprintEditor.avLenkerValgt", { approved: links.filter(l => l.approved).length, total: links.length })}>
             <div className="space-y-1.5">
               {links.length === 0 && <div className="text-xs text-stone-500 italic">{"Ingen relevante interne lenker funnet ennå."}</div>}
               {links.map((l, i) => (

@@ -358,7 +358,7 @@ export function StrategyDialog({
                         <span className="text-[9px] px-1.5 py-0.5 bg-stone-50 text-stone-400 ml-auto">{action.timeframe}</span>
                       </div>
                       <p className="text-[11px] text-stone-500">{action.description}</p>
-                      <p className="text-[10px] text-stone-400 mt-1">{t("dashboardTabDialogs:paavirker")}: {action.impact}</p>
+                      <p className="text-[10px] text-stone-400 mt-1">{t("dashboardTabDialogs.paavirker")}: {action.impact}</p>
                     </div>
                   ))}
                 </div>
