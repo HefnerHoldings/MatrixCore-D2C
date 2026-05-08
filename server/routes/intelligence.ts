@@ -326,18 +326,29 @@ export function registerIntelligenceRoutes(app: Express) {
       // admin-tabellen kan vise et thumbnail uten å åpne drawer per rad.
       // Vi henter primærbilde først; hvis ingen er markert primær brukes
       // bildet med lavest sortOrder (jf. fallback i drawer/storefront).
+      // Task #1702 — i samme batch teller vi `imageCount` og
+      // `missingAltCount` (bilder uten alt-tekst, dvs. NULL eller bare
+      // whitespace) slik at produktlisten kan vise alt-tekst-gjeld og
+      // tilby filter/kvikk-batch uten å åpne hvert produkt.
       let imageMap = new Map<string, string>();
+      const imageCountMap = new Map<string, number>();
+      const missingAltCountMap = new Map<string, number>();
       if (rows.length > 0) {
         const ids = rows.map((r) => r.id);
         const imageRows = await db.select({
           productId: productImages.productId,
           url: productImages.url,
+          alt: productImages.alt,
           isPrimary: productImages.isPrimary,
           sortOrder: productImages.sortOrder,
         }).from(productImages).where(inArray(productImages.productId, ids));
         // Velg primær først, ellers laveste sortOrder, ellers første treff.
         const grouped = new Map<string, { url: string; isPrimary: boolean; sortOrder: number }>();
         for (const img of imageRows) {
+          imageCountMap.set(img.productId, (imageCountMap.get(img.productId) ?? 0) + 1);
+          if (!img.alt || img.alt.trim().length === 0) {
+            missingAltCountMap.set(img.productId, (missingAltCountMap.get(img.productId) ?? 0) + 1);
+          }
           const cur = grouped.get(img.productId);
           if (!cur) {
             grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
@@ -352,7 +363,12 @@ export function registerIntelligenceRoutes(app: Express) {
         imageMap = new Map(Array.from(grouped.entries()).map(([k, v]) => [k, v.url]));
       }
 
-      const enriched = rows.map((r) => ({ ...r, primaryImageUrl: imageMap.get(r.id) ?? null }));
+      const enriched = rows.map((r) => ({
+        ...r,
+        primaryImageUrl: imageMap.get(r.id) ?? null,
+        imageCount: imageCountMap.get(r.id) ?? 0,
+        missingAltCount: missingAltCountMap.get(r.id) ?? 0,
+      }));
       res.json(enriched);
     } catch (error) {
       console.error("Get products error:", error);

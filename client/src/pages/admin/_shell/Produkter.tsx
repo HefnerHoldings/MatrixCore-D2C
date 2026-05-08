@@ -3,7 +3,8 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACC
 import { AdminEmptyState } from "./_states";
 import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { useProducts, useProductStats, formatRelative, type ProductRow } from "@/hooks/useAdminApi";
+import { useProducts, useProductStats, formatRelative, useGenerateMissingProductAlts, type ProductRow } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
@@ -60,6 +61,7 @@ function formatPrice(basePrice: number | null | undefined, currency: string | nu
 }
 
 type SortMode = "updated" | "price-asc" | "price-desc";
+type AltFilter = "all" | "missing";
 
 function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
   return (
@@ -75,12 +77,55 @@ export default function Produkter() {
   const all = productsQ.data || [];
   const stats = statsQ.data;
   const [sortMode, setSortMode] = useState<SortMode>("updated");
+  // Task #1702 — filter "kun produkter med manglende alt-tekst" lar
+  // admin prioritere alt-tekst-gjelden uten å bla gjennom hele katalogen.
+  const [altFilter, setAltFilter] = useState<AltFilter>("all");
+  const { toast } = useToast();
+  const generateAlts = useGenerateMissingProductAlts();
+  // Task #1702 — pr.-produkt pending-state slik at flere kvikk-batcher
+  // kan kjøre samtidig uten å skjule fremdriften for hver enkelt rad.
+  const [batchPending, setBatchPending] = useState<Record<string, boolean>>({});
+
+  const totalMissingAlt = useMemo(
+    () => all.reduce((sum, p) => sum + (p.missingAltCount ?? 0), 0),
+    [all],
+  );
+
+  async function handleQuickBatch(productId: string, productName: string, missing: number) {
+    if (batchPending[productId]) return;
+    setBatchPending((prev) => ({ ...prev, [productId]: true }));
+    try {
+      const result = await generateAlts.mutateAsync({ productId });
+      const desc = `${result.done} oppdatert${result.failed > 0 ? `, ${result.failed} feilet` : ""} av ${result.total} bilder.`;
+      toast({
+        title: `Alt-tekst-batch fullført for ${productName}`,
+        description: desc,
+        variant: result.failed > 0 && result.done === 0 ? "destructive" : undefined,
+      });
+    } catch (err) {
+      toast({
+        title: `Kunne ikke generere alt-tekst for ${productName}`,
+        description: err instanceof Error ? err.message : `Prøv igjen senere (${missing} bilder gjenstår).`,
+        variant: "destructive",
+      });
+    } finally {
+      setBatchPending((prev) => {
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+    }
+  }
 
   // Task #1101 — sortering på pris. Produkter uten basePrice plasseres
   // alltid sist (uavhengig av retning) slik at den importerte katalogen
   // er sammenligningsbar.
+  const filtered = useMemo(
+    () => (altFilter === "missing" ? all.filter((p) => (p.missingAltCount ?? 0) > 0) : all),
+    [all, altFilter],
+  );
   const sorted = useMemo(() => {
-    const copy = [...all];
+    const copy = [...filtered];
     if (sortMode === "updated") {
       copy.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
     } else {
@@ -94,7 +139,7 @@ export default function Produkter() {
       });
     }
     return copy;
-  }, [all, sortMode]);
+  }, [filtered, sortMode]);
   const visible = useMemo(() => sorted.slice(0, 8), [sorted]);
 
   const filterChips: { label: string; active?: boolean }[] = [
@@ -103,6 +148,11 @@ export default function Produkter() {
     { label: "Utkast" },
     { label: "Utgått" },
   ];
+
+  const productsMissingAlt = useMemo(
+    () => all.filter((p) => (p.missingAltCount ?? 0) > 0).length,
+    [all],
+  );
 
   const recentlyUpdated = useMemo(() => {
     const sorted = [...all].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -183,6 +233,37 @@ export default function Produkter() {
                 </button>
               ))}
             </div>
+            {/* Task #1702 — kvikk-filter "kun produkter som mangler
+                alt-tekst" lar admin prioritere ryddingen. Disabled når
+                hele katalogen er ferdig så toggle ikke lurer brukeren. */}
+            <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
+              <button
+                type="button"
+                onClick={() => setAltFilter((m) => (m === "missing" ? "all" : "missing"))}
+                disabled={productsMissingAlt === 0 && altFilter === "all"}
+                className={`text-[11px] px-2.5 py-1 rounded-full border flex items-center gap-1 ${
+                  altFilter === "missing"
+                    ? "bg-amber-100 text-amber-800 border-amber-300"
+                    : "border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent"
+                }`}
+                data-testid="chip-filter-missing-alt"
+                title={
+                  productsMissingAlt === 0
+                    ? "Alle produkter har alt-tekst på alle bilder"
+                    : `${productsMissingAlt} produkter med totalt ${totalMissingAlt} bilder uten alt-tekst`
+                }
+              >
+                <span>Mangler alt-tekst</span>
+                {productsMissingAlt > 0 && (
+                  <span
+                    className="text-[10px] bg-amber-500 text-white rounded-full px-1.5 py-px font-semibold"
+                    data-testid="badge-missing-alt-products-count"
+                  >
+                    {productsMissingAlt}
+                  </span>
+                )}
+              </button>
+            </div>
             <div className="flex items-center gap-1 ml-1 pl-2 border-l border-slate-200">
               <span className="text-[10px] uppercase tracking-wide text-slate-400 mr-1">Sortér</span>
               {([
@@ -214,12 +295,31 @@ export default function Produkter() {
             {visible.map((p) => {
               const init = initialsFor(p.name);
               const grad = gradientFor(p.slug);
+              const missingAlt = p.missingAltCount ?? 0;
+              const totalImages = p.imageCount ?? 0;
+              const pending = batchPending[p.id] === true;
+              const openDrawer = () =>
+                setValgtProdukt(
+                  { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: init, grad },
+                  p.id,
+                );
               return (
-                <button
+                // Task #1702 — endret fra <button> til <div role="button">
+                // for å kunne nøste en kvikk-handlings-knapp inni kortet
+                // uten å bryte HTML-validering (button-i-button er
+                // ulovlig). Tastatur-aktivering bevart via Enter/Space.
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => setValgtProdukt({ id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: init, grad }, p.id)}
-                  className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 transition bg-white"
+                  role="button"
+                  tabIndex={0}
+                  onClick={openDrawer}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openDrawer();
+                    }
+                  }}
+                  className="relative text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 transition bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-300"
                   data-testid={`card-produkt-${p.id}`}
                 >
                   <div className={`relative w-full aspect-square rounded-md bg-gradient-to-br ${grad} grid place-items-center mb-3 overflow-hidden`}>
@@ -242,6 +342,18 @@ export default function Produkter() {
                         </span>
                       </>
                     )}
+                    {/* Task #1702 — alt-tekst-gjeld vises som badge på
+                        produktbildet slik at admin ser hvilke produkter
+                        som trenger rydding uten å åpne dem. */}
+                    {missingAlt > 0 && (
+                      <span
+                        className="absolute top-1 left-1 text-[9px] uppercase tracking-wider bg-amber-500 text-white rounded px-1.5 py-0.5 font-semibold pointer-events-none shadow-sm"
+                        data-testid={`badge-missing-alt-${p.id}`}
+                        title={`${missingAlt} av ${totalImages} bilder mangler alt-tekst`}
+                      >
+                        {missingAlt} mangler alt
+                      </span>
+                    )}
                   </div>
                   <div className="font-medium text-sm text-slate-800 truncate">{p.name}</div>
                   <div className="text-[10px] text-slate-400 mt-0.5">slug: {p.slug}</div>
@@ -255,7 +367,26 @@ export default function Produkter() {
                     <div className="text-[11px] text-slate-500">{formatRelative(p.updatedAt)}</div>
                     <StatusPill tone={statusTone(p.status)}>{statusText(p.status)}</StatusPill>
                   </div>
-                </button>
+                  {/* Task #1702 — kvikk-handling: trigger batch-generering
+                      av alt-tekst direkte fra listen uten å åpne drawer.
+                      stopPropagation hindrer at klikket åpner produktet. */}
+                  {missingAlt > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleQuickBatch(p.id, p.name, missingAlt);
+                      }}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      disabled={pending}
+                      className="mt-2 w-full text-[11px] bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded px-2 py-1 font-medium disabled:opacity-60 disabled:cursor-progress"
+                      data-testid={`button-generate-missing-alts-${p.id}`}
+                      title={`Generer alt-tekst for ${missingAlt} bilder uten å åpne produktet`}
+                    >
+                      {pending ? "Genererer …" : `Generer alle som mangler (${missingAlt})`}
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>

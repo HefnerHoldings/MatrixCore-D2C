@@ -96,6 +96,12 @@ export interface ProductRow {
   // vise thumbnails uten å åpne drawer per rad. Null når produktet ikke
   // har bilder ennå (UI faller tilbake til gradient-plassholder).
   primaryImageUrl?: string | null;
+  // Task #1702 — admin-product-list-endepunktet beriker hver rad med
+  // antall bilder + antall som mangler alt-tekst slik at produktlisten
+  // kan vise alt-tekst-gjeld og tilby filter/kvikk-batch uten å åpne
+  // hvert produkt for å lese tilstanden ut av ProductImagesPanel.
+  imageCount?: number;
+  missingAltCount?: number;
 }
 
 export interface ProductStats {
@@ -219,6 +225,63 @@ export function useUpdateProductImageAlt(productId: string) {
       return res.json();
     },
     onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+// Task #1702 — kvikk-batch fra produktlisten: hent suggest-alt og
+// PATCH-lagre for hvert bilde som mangler alt-tekst, uten å åpne
+// produktet. Speiler logikken i `ProductImagesPanel.handleGenerate
+// MissingAlts` slik at admin kan rydde alt-tekst-gjelden direkte fra
+// katalog-griden.
+export function useGenerateMissingProductAlts() {
+  const qc = useQueryClient();
+  return useMutation<
+    { productId: string; total: number; done: number; failed: number },
+    Error,
+    { productId: string }
+  >({
+    mutationFn: async ({ productId }) => {
+      const list = await fetchJson<{ images: { id: string; alt: string | null }[] }>(
+        `/api/admin/products/${encodeURIComponent(productId)}/images`,
+      );
+      const missing = (list.images ?? []).filter(
+        (img) => !img.alt || img.alt.trim().length === 0,
+      );
+      let done = 0;
+      let failed = 0;
+      for (const img of missing) {
+        try {
+          const res = await apiRequest(
+            "POST",
+            `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}/suggest-alt`,
+          );
+          const data = (await res.json()) as { alt?: string };
+          const alt = (data?.alt ?? "").trim();
+          if (!alt) {
+            failed++;
+            continue;
+          }
+          await apiRequest(
+            "PATCH",
+            `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}`,
+            { alt },
+          );
+          done++;
+        } catch {
+          failed++;
+        }
+      }
+      return { productId, total: missing.length, done, failed };
+    },
+    onSuccess: ({ productId }) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/products/${productId}/images`] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products"] });
+      qc.invalidateQueries({
+        predicate: (q) =>
+          typeof q.queryKey?.[0] === "string" &&
+          (q.queryKey[0] as string).startsWith("/api/admin/products"),
+      });
+    },
   });
 }
 
