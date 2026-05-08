@@ -3540,6 +3540,79 @@ export function useAdminReviewStats() {
   });
 }
 
+// Task #1843 — inline review-moderering fra ProduktDetaljDrawer.
+// Optimistisk patch på `/api/admin/products/:productId/extended` så raden
+// flytter status umiddelbart, før vi invaliderer for å hente ferskt fra server.
+export function useApproveProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<unknown, Error, string, { previous: ProductExtended | undefined }>({
+    mutationFn: async (reviewId: string) => {
+      const res = await apiRequest("POST", `/api/admin/reviews/${reviewId}/approve`);
+      return res.json();
+    },
+    onMutate: async (reviewId) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.map((r) => (r.id === reviewId ? { ...r, status: "approved" } : r)),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _reviewId, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
+export function useRejectProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<unknown, Error, { id: string; reason?: string }, { previous: ProductExtended | undefined }>({
+    mutationFn: async ({ id, reason }) => {
+      const res = await apiRequest("POST", `/api/admin/reviews/${id}/reject`, { reason: reason || "Ikke godkjent" });
+      return res.json();
+    },
+    onMutate: async ({ id }) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.map((r) => (r.id === id ? { ...r, status: "rejected" } : r)),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
 export interface CommunicationLogRow {
   id: string;
   channel: string;

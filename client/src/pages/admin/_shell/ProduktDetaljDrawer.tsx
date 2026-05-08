@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getProduktDrawerData } from "./drawerData";
 import { ProductImagesPanel } from "@/components/admin/ProductImagesPanel";
-import { useProductDetail, useProductExtended, type ProductDetailImage } from "@/hooks/useAdminApi";
+import { useProductDetail, useProductExtended, useApproveProductReviewInline, useRejectProductReviewInline, type ProductDetailImage } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 
@@ -300,7 +300,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           )}
 
           {tab === "anmeldelser" && (
-            <AnmeldelserPanel ext={ext} loading={extQ.isLoading} error={extQ.error} hasReal={!!realProductId} />
+            <AnmeldelserPanel ext={ext} loading={extQ.isLoading} error={extQ.error} hasReal={!!realProductId} productId={realProductId} />
           )}
 
           {tab === "ytelse" && (
@@ -610,7 +610,9 @@ function LagerPanel({ ext, loading, error, hasReal }: { ext: ReturnType<typeof u
   );
 }
 
-function AnmeldelserPanel({ ext, loading, error, hasReal }: { ext: ReturnType<typeof useProductExtended>["data"]; loading: boolean; error: unknown; hasReal: boolean }) {
+function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: ReturnType<typeof useProductExtended>["data"]; loading: boolean; error: unknown; hasReal: boolean; productId: string | null }) {
+  const approveM = useApproveProductReviewInline(productId);
+  const rejectM = useRejectProductReviewInline(productId);
   if (!hasReal) {
     return (
       <section data-testid="panel-anmeldelser">
@@ -621,6 +623,7 @@ function AnmeldelserPanel({ ext, loading, error, hasReal }: { ext: ReturnType<ty
   }
   const rows = ext?.reviews ?? [];
   const snitt = rows.length === 0 ? null : rows.reduce((s, r) => s + r.rating, 0) / rows.length;
+  const pendingId = approveM.isPending ? (approveM.variables as string | undefined) : rejectM.isPending ? (rejectM.variables as { id: string } | undefined)?.id : undefined;
   return (
     <section data-testid="panel-anmeldelser" className="space-y-3">
       <div className="flex items-center justify-between">
@@ -634,22 +637,48 @@ function AnmeldelserPanel({ ext, loading, error, hasReal }: { ext: ReturnType<ty
       <PanelStatus loading={loading} error={error} empty={!loading && !error && rows.length === 0} emptyText="Ingen anmeldelser er knyttet til dette produktet ennå." testId="anmeldelser" />
       {rows.length > 0 && (
         <ul className="space-y-2">
-          {rows.map((r, i) => (
-            <li key={r.id} className="border border-slate-200 rounded-md p-3" data-testid={`row-anmeldelse-${i}`}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-amber-500 tabular-nums text-[12px]" data-testid={`anmeldelse-rating-${i}`}>{"★".repeat(r.rating)}<span className="text-slate-300">{"★".repeat(Math.max(0, 5 - r.rating))}</span></span>
-                  <span className="text-[12px] font-medium text-slate-800 truncate">{r.title}</span>
+          {rows.map((r, i) => {
+            const isPending = r.status === "pending";
+            const busy = pendingId === r.id;
+            return (
+              <li key={r.id} className="border border-slate-200 rounded-md p-3" data-testid={`row-anmeldelse-${i}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-amber-500 tabular-nums text-[12px]" data-testid={`anmeldelse-rating-${i}`}>{"★".repeat(r.rating)}<span className="text-slate-300">{"★".repeat(Math.max(0, 5 - r.rating))}</span></span>
+                    <span className="text-[12px] font-medium text-slate-800 truncate">{r.title}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {r.verifiedPurchase && <StatusPill tone="ok">Verifisert</StatusPill>}
+                    <StatusPill tone={r.status === "approved" ? "ok" : r.status === "rejected" ? "crit" : "warn"}>{r.status}</StatusPill>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {r.verifiedPurchase && <StatusPill tone="ok">Verifisert</StatusPill>}
-                  <StatusPill tone={r.status === "approved" ? "ok" : r.status === "rejected" ? "crit" : "warn"}>{r.status}</StatusPill>
-                </div>
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{r.customerName} · {formatDateShort(r.ts)}</div>
-              <p className="text-[12px] text-slate-700 mt-1.5 leading-snug">{r.content}</p>
-            </li>
-          ))}
+                <div className="text-[11px] text-slate-500 mt-0.5">{r.customerName} · {formatDateShort(r.ts)}</div>
+                <p className="text-[12px] text-slate-700 mt-1.5 leading-snug">{r.content}</p>
+                {isPending && (
+                  <div className="flex items-center justify-end gap-2 mt-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => approveM.mutate(r.id)}
+                      className="text-[11px] px-2.5 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                      data-testid={`btn-godkjenn-anmeldelse-${i}`}
+                    >
+                      {busy && approveM.isPending ? "Godkjenner…" : "Godkjenn"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => rejectM.mutate({ id: r.id })}
+                      className="text-[11px] px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                      data-testid={`btn-avvis-anmeldelse-${i}`}
+                    >
+                      {busy && rejectM.isPending ? "Avviser…" : "Avvis"}
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
