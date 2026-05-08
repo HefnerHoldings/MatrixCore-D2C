@@ -215,6 +215,7 @@ export function registerCampaignPageRoutes(app: Express) {
           conversions: campaignPages.conversions,
           viewsBySegment: campaignPages.viewsBySegment,
           conversionsBySegment: campaignPages.conversionsBySegment,
+          conversionsBySegmentAttribution: campaignPages.conversionsBySegmentAttribution,
           directConversions: campaignPages.directConversions,
           indirectConversions: campaignPages.indirectConversions,
           updatedAt: campaignPages.updatedAt,
@@ -245,6 +246,8 @@ export function registerCampaignPageRoutes(app: Express) {
       for (const s of segments) {
         headers.push(`Visn ${segLabel[s]}`);
         headers.push(`Konv ${segLabel[s]}`);
+        headers.push(`Direkte konv ${segLabel[s]}`);
+        headers.push(`Indirekte konv ${segLabel[s]}`);
         headers.push(`CVR ${segLabel[s]} (%)`);
       }
 
@@ -264,6 +267,10 @@ export function registerCampaignPageRoutes(app: Express) {
       for (const r of rows) {
         const v = (r.viewsBySegment ?? {}) as Record<string, number | null | undefined>;
         const c = (r.conversionsBySegment ?? {}) as Record<string, number | null | undefined>;
+        const a = (r.conversionsBySegmentAttribution ?? {}) as Record<
+          string,
+          { direct?: number | null; indirect?: number | null } | null | undefined
+        >;
         const cells: (string | number)[] = [
           r.title ?? "",
           r.slug ?? "",
@@ -279,10 +286,13 @@ export function registerCampaignPageRoutes(app: Express) {
           const sc = Number(c[s]) || 0;
           if (sv === 0) {
             // Tomme segmenter -> tomme celler (speiler "—" i UI).
-            cells.push("", "", "");
+            cells.push("", "", "", "", "");
           } else {
+            const segAttr = a[s] ?? null;
+            const direct = Number(segAttr?.direct) || 0;
+            const indirect = Number(segAttr?.indirect) || 0;
             const cvrPct = (sc / sv) * 100;
-            cells.push(sv, sc, cvrPct.toFixed(1).replace(".", ","));
+            cells.push(sv, sc, direct, indirect, cvrPct.toFixed(1).replace(".", ","));
           }
         }
         lines.push(cells.map(csvCell).join(";"));
