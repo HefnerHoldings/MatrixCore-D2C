@@ -1627,12 +1627,17 @@ export function registerArticleHubRoutes(app: Express): void {
         missing: z.array(HeadingZ).max(200).optional(),
         added: z.array(HeadingZ).max(200).optional(),
         reordered: z.array(HeadingZ).max(200).optional(),
+        preview: z.boolean().optional(),
       });
       const parsed = BodyZ.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: "Ugyldig diff-data", details: parsed.error.flatten() });
       }
       const { plannedOutline, missing = [], added = [], reordered = [] } = parsed.data;
+      // Task #1848 — `?preview=true` (eller `preview: true` i body) returnerer
+      // det AI-foreslåtte resultatet UTEN å skrive over artikkelen, slik at
+      // redaktøren kan inspisere og godkjenne/forkaste forslaget først.
+      const previewMode = parsed.data.preview === true || req.query?.preview === "true";
 
       if (missing.length === 0 && added.length === 0 && reordered.length === 0) {
         return res.status(400).json({ error: "Ingen disposisjons-avvik å fikse" });
@@ -1684,6 +1689,48 @@ export function registerArticleHubRoutes(app: Express): void {
       const fixUsage = refreshed.usage ?? { inputTokens: 0, outputTokens: 0 };
       const fixCostNok = estimateCostNok(fixUsage);
 
+      const fixedCounts = { missing: missing.length, added: added.length, reordered: reordered.length };
+      const auditMetadata = {
+        missing: missing.map(h => `${h.level} ${h.heading}`),
+        added: added.map(h => `${h.level} ${h.heading}`),
+        reordered: reordered.map(h => `${h.level} ${h.heading}`),
+      };
+
+      if (previewMode) {
+        await db.insert(aiAuditLogs).values({
+          articleId,
+          action: "fix_outline_preview",
+          userMessage: weaknesses.join(" | "),
+          aiResponse: refreshed.title,
+          suggestionType: "outline",
+          suggestionPreview: refreshed.excerpt?.slice(0, 240) || null,
+          wasApplied: false,
+          metadata: JSON.stringify({ ...auditMetadata, preview: true }),
+        });
+
+        return res.json({
+          success: true,
+          preview: true,
+          fixed: fixedCounts,
+          current: {
+            title: article.title,
+            content: article.content || "",
+            excerpt: article.excerpt || "",
+            metaTitle: article.metaTitle || "",
+            metaDescription: article.metaDescription || "",
+            shortAnswer: article.shortAnswer || "",
+          },
+          proposed: {
+            title: refreshed.title,
+            content: refreshed.content,
+            excerpt: refreshed.excerpt,
+            metaTitle: refreshed.metaTitle,
+            metaDescription: refreshed.metaDescription,
+            shortAnswer: refreshed.shortAnswer || "",
+          },
+        });
+      }
+
       await db.update(articles).set({
         title: refreshed.title,
         content: refreshed.content,
@@ -1703,9 +1750,7 @@ export function registerArticleHubRoutes(app: Express): void {
         suggestionPreview: refreshed.excerpt?.slice(0, 240) || null,
         wasApplied: true,
         metadata: JSON.stringify({
-          missing: missing.map(h => `${h.level} ${h.heading}`),
-          added: added.map(h => `${h.level} ${h.heading}`),
-          reordered: reordered.map(h => `${h.level} ${h.heading}`),
+          ...auditMetadata,
           usage: fixUsage,
           durationMs: fixDurationMs,
           costNok: fixCostNok,
@@ -1715,13 +1760,119 @@ export function registerArticleHubRoutes(app: Express): void {
       res.json({
         success: true,
         title: refreshed.title,
-        fixed: { missing: missing.length, added: added.length, reordered: reordered.length },
+        fixed: fixedCounts,
         costNok: fixCostNok,
         durationMs: fixDurationMs,
       });
     } catch (error) {
       logger.error("ArticleHub", "Fix outline error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke fikse disposisjonen" });
+    }
+  });
+
+  // Task #1848 — Anvend et tidligere forhåndsvist fix-outline-forslag.
+  // Klienten sender det allerede AI-genererte innholdet tilbake (fra preview-
+  // responsen) slik at vi unngår en ny AI-runde og garanterer at det redaktøren
+  // godkjente er det som faktisk skrives til artikkelen.
+  app.post("/api/admin/article-hub/:articleId/fix-outline/apply", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const BodyZ = z.object({
+        proposed: z.object({
+          title: z.string().min(1).max(500),
+          content: z.string(),
+          excerpt: z.string(),
+          metaTitle: z.string(),
+          metaDescription: z.string(),
+          shortAnswer: z.string().optional().default(""),
+        }),
+        fixed: z.object({
+          missing: z.number().int().nonnegative(),
+          added: z.number().int().nonnegative(),
+          reordered: z.number().int().nonnegative(),
+        }).optional(),
+      });
+      const parsed = BodyZ.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig forslag-data", details: parsed.error.flatten() });
+      }
+      const { proposed, fixed } = parsed.data;
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      await db.update(articles).set({
+        title: proposed.title,
+        content: proposed.content,
+        excerpt: proposed.excerpt,
+        metaTitle: proposed.metaTitle,
+        metaDescription: proposed.metaDescription,
+        shortAnswer: proposed.shortAnswer || article.shortAnswer,
+        updatedAt: new Date(),
+      }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "fix_outline",
+        userMessage: "Godkjent fra forhåndsvisning",
+        aiResponse: proposed.title,
+        suggestionType: "outline",
+        suggestionPreview: proposed.excerpt?.slice(0, 240) || null,
+        wasApplied: true,
+        metadata: JSON.stringify({ appliedFromPreview: true, fixed: fixed || null }),
+      });
+
+      res.json({ success: true, title: proposed.title, fixed: fixed || null });
+    } catch (error) {
+      logger.error("ArticleHub", "Fix outline apply error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke anvende forslaget" });
+    }
+  });
+
+  // Task #1848 — Logg at redaktøren forkastet et forhåndsvist fix-outline-
+  // forslag. Egen audit-rad (`fix_outline_discarded`, wasApplied=false) gjør
+  // det mulig å skille avvist AI-arbeid fra det som ble anvendt.
+  app.post("/api/admin/article-hub/:articleId/fix-outline/discard", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const BodyZ = z.object({
+        proposedTitle: z.string().max(500).optional(),
+        proposedExcerpt: z.string().max(2000).optional(),
+        fixed: z.object({
+          missing: z.number().int().nonnegative(),
+          added: z.number().int().nonnegative(),
+          reordered: z.number().int().nonnegative(),
+        }).optional(),
+        reason: z.string().max(500).optional(),
+      });
+      const parsed = BodyZ.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
+      }
+      const { proposedTitle, proposedExcerpt, fixed, reason } = parsed.data;
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "fix_outline_discarded",
+        userMessage: reason || "Forkastet fra forhåndsvisning",
+        aiResponse: proposedTitle || null,
+        suggestionType: "outline",
+        suggestionPreview: proposedExcerpt?.slice(0, 240) || null,
+        wasApplied: false,
+        metadata: JSON.stringify({ discarded: true, fixed: fixed || null }),
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      logger.error("ArticleHub", "Fix outline discard error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke logge avvisning" });
     }
   });
 

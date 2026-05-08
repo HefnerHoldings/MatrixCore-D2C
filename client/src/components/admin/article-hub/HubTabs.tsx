@@ -20,6 +20,8 @@ import {
   CheckCircle2,
   Eye,
   Gauge,
+  X,
+  Check,
 } from "lucide-react";
 
 export type HubTab =
@@ -208,6 +210,141 @@ function buildOutlineDiff(
   return rows;
 }
 
+// Task #1848 — Forhåndsvisning av AI-foreslått disposisjons-fiks. Viser
+// gjeldende vs foreslått tittel, ingress og innhold, med "Bruk endringen"
+// og "Avvis"-knapper. Brukes av `OutlineDiffPanel`.
+function OutlineFixPreviewDialog({
+  preview,
+  onApply,
+  onDiscard,
+  applying,
+  discarding,
+}: {
+  preview: {
+    fixed: { missing: number; added: number; reordered: number };
+    current: { title: string; content: string; excerpt: string; metaTitle: string; metaDescription: string; shortAnswer: string };
+    proposed: { title: string; content: string; excerpt: string; metaTitle: string; metaDescription: string; shortAnswer: string };
+  };
+  onApply: () => void;
+  onDiscard: () => void;
+  applying: boolean;
+  discarding: boolean;
+}) {
+  const { t } = useTranslation();
+  const busy = applying || discarding;
+  const currentHtml = processWidgets(sanitizeHtml(preview.current.content || ""));
+  const proposedHtml = processWidgets(sanitizeHtml(preview.proposed.content || ""));
+  const titleChanged = preview.current.title !== preview.proposed.title;
+  const excerptChanged = (preview.current.excerpt || "") !== (preview.proposed.excerpt || "");
+  const metaTitleChanged = (preview.current.metaTitle || "") !== (preview.proposed.metaTitle || "");
+  const metaDescChanged = (preview.current.metaDescription || "") !== (preview.proposed.metaDescription || "");
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-stone-900/60 flex items-center justify-center p-4"
+      data-testid="dialog-outline-fix-preview"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="bg-white border border-stone-300 shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div className="px-5 py-3 border-b border-stone-200 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Eye size={14} className="text-stone-700" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">
+              {t("articleHub.outlineDiff.previewHeading", "Forhåndsvis AI-fiks før den lagres")}
+            </span>
+            <span className="text-[10px] uppercase tracking-wider text-stone-500">
+              {t("articleHub.outlineDiff.previewFixedSummary", "{{missing}} mangler · {{added}} uplanlagte · {{reordered}} rekkefølge", {
+                missing: preview.fixed.missing,
+                added: preview.fixed.added,
+                reordered: preview.fixed.reordered,
+              })}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onDiscard}
+              disabled={busy}
+              className="px-3 py-1.5 border border-stone-300 bg-white hover:bg-stone-50 disabled:opacity-50 inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-stone-700"
+              data-testid="button-discard-outline-fix"
+            >
+              {discarding ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+              {t("articleHub.outlineDiff.discardButton", "Avvis")}
+            </button>
+            <button
+              type="button"
+              onClick={onApply}
+              disabled={busy}
+              className="px-3 py-1.5 bg-[#D4AF37] hover:bg-[#C4A030] disabled:opacity-50 inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-stone-900"
+              data-testid="button-apply-outline-fix"
+            >
+              {applying ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+              {t("articleHub.outlineDiff.applyButton", "Bruk endringen")}
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-0 divide-x divide-stone-200">
+            {[
+              { side: "current" as const, label: t("articleHub.outlineDiff.previewCurrent", "Nåværende artikkel"), data: preview.current, html: currentHtml },
+              { side: "proposed" as const, label: t("articleHub.outlineDiff.previewProposed", "AI-forslag"), data: preview.proposed, html: proposedHtml },
+            ].map(col => (
+              <div key={col.side} className="p-5 space-y-3" data-testid={`preview-side-${col.side}`}>
+                <div className="text-[10px] uppercase tracking-wider text-stone-500">{col.label}</div>
+                <div>
+                  <div className={`text-xs uppercase tracking-wider mb-1 ${titleChanged ? "text-amber-700" : "text-stone-400"}`}>
+                    {t("articleHub.outlineDiff.previewTitle", "Tittel")}
+                  </div>
+                  <h3 className="text-lg font-serif text-stone-900" data-testid={`preview-title-${col.side}`}>{col.data.title}</h3>
+                </div>
+                {col.data.excerpt && (
+                  <div>
+                    <div className={`text-xs uppercase tracking-wider mb-1 ${excerptChanged ? "text-amber-700" : "text-stone-400"}`}>
+                      {t("articleHub.outlineDiff.previewExcerpt", "Ingress")}
+                    </div>
+                    <p className="text-sm text-stone-700 leading-relaxed" data-testid={`preview-excerpt-${col.side}`}>{col.data.excerpt}</p>
+                  </div>
+                )}
+                {(col.data.metaTitle || col.data.metaDescription) && (
+                  <div className="space-y-1">
+                    {col.data.metaTitle && (
+                      <div>
+                        <div className={`text-[10px] uppercase tracking-wider ${metaTitleChanged ? "text-amber-700" : "text-stone-400"}`}>
+                          {t("articleHub.outlineDiff.previewMetaTitle", "Meta-tittel")}
+                        </div>
+                        <div className="text-xs text-stone-600" data-testid={`preview-meta-title-${col.side}`}>{col.data.metaTitle}</div>
+                      </div>
+                    )}
+                    {col.data.metaDescription && (
+                      <div>
+                        <div className={`text-[10px] uppercase tracking-wider ${metaDescChanged ? "text-amber-700" : "text-stone-400"}`}>
+                          {t("articleHub.outlineDiff.previewMetaDescription", "Meta-beskrivelse")}
+                        </div>
+                        <div className="text-xs text-stone-600" data-testid={`preview-meta-desc-${col.side}`}>{col.data.metaDescription}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div>
+                  <div className="text-xs uppercase tracking-wider text-stone-400 mb-1">
+                    {t("articleHub.outlineDiff.previewBody", "Innhold")}
+                  </div>
+                  <article
+                    className={`${ARTICLE_PROSE_CLASSES} max-h-[55vh] overflow-y-auto border border-stone-200 p-4 bg-stone-50/30`}
+                    dangerouslySetInnerHTML={{ __html: col.html }}
+                    data-testid={`preview-body-${col.side}`}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function OutlineDiffPanel({
   planned,
   actual,
@@ -227,33 +364,45 @@ function OutlineDiffPanel({
   const matchCount = diff.filter(r => r.status === "match").length;
   const totalDeviations = missingCount + addedCount + reorderedCount;
 
-  // Task #1783 — bygg request-payload med kun avvikende rader, slik at
-  // backend-prompten holdes liten og fokusert.
+  // Task #1848 — forhåndsvisnings-state. Etter `fixOutlineMutation` har
+  // returnert et preview-resultat, lagrer vi forslaget her og viser en
+  // dialog med "Bruk endringen" og "Avvis"-knapper. Først ved godkjenning
+  // skrives det til DB-en.
+  type OutlineProposal = {
+    title: string;
+    content: string;
+    excerpt: string;
+    metaTitle: string;
+    metaDescription: string;
+    shortAnswer: string;
+  };
+  type OutlinePreviewResult = {
+    success: boolean;
+    preview: true;
+    fixed: { missing: number; added: number; reordered: number };
+    current: OutlineProposal;
+    proposed: OutlineProposal;
+  };
+  const [preview, setPreview] = useState<OutlinePreviewResult | null>(null);
+
+  // Task #1783 / #1848 — bygg request-payload med kun avvikende rader, og
+  // ber alltid om preview først slik at redaktøren kan godkjenne/avvise.
   const fixOutlineMutation = useMutation({
     mutationFn: async () => {
       const missing = diff.filter(r => r.status === "missing" && r.planned).map(r => r.planned!);
       const added = diff.filter(r => r.status === "added" && r.actual).map(r => r.actual!);
       const reordered = diff.filter(r => r.status === "reordered" && r.planned).map(r => r.planned!);
-      return apiRequest<{ success: boolean; title: string; fixed: { missing: number; added: number; reordered: number } }>(
+      return apiRequest<OutlinePreviewResult>(
         `/api/admin/article-hub/${articleId}/fix-outline`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plannedOutline: planned, missing, added, reordered }),
+          body: JSON.stringify({ plannedOutline: planned, missing, added, reordered, preview: true }),
         },
       );
     },
     onSuccess: (result) => {
-      toast({
-        title: t("articleHub.outlineDiff.fixSuccessTitle", "Disposisjon fikset"),
-        description: t(
-          "articleHub.outlineDiff.fixSuccessDesc",
-          "AI rettet {{missing}} manglende, {{added}} uplanlagte og {{reordered}} feilplasserte seksjoner.",
-          { missing: result.fixed.missing, added: result.fixed.added, reordered: result.fixed.reordered },
-        ),
-      });
-      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
-      queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
+      setPreview(result);
     },
     onError: (err) =>
       toast({
@@ -261,6 +410,77 @@ function OutlineDiffPanel({
         description: String(err),
         variant: "destructive",
       }),
+  });
+
+  const applyMutation = useMutation({
+    mutationFn: async () => {
+      if (!preview) throw new Error("Ingen forhåndsvisning");
+      return apiRequest<{ success: boolean; title: string }>(
+        `/api/admin/article-hub/${articleId}/fix-outline/apply`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ proposed: preview.proposed, fixed: preview.fixed }),
+        },
+      );
+    },
+    onSuccess: () => {
+      const f = preview?.fixed ?? { missing: 0, added: 0, reordered: 0 };
+      toast({
+        title: t("articleHub.outlineDiff.fixSuccessTitle", "Disposisjon fikset"),
+        description: t(
+          "articleHub.outlineDiff.fixSuccessDesc",
+          "AI rettet {{missing}} manglende, {{added}} uplanlagte og {{reordered}} feilplasserte seksjoner.",
+          { missing: f.missing, added: f.added, reordered: f.reordered },
+        ),
+      });
+      setPreview(null);
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+      queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
+    },
+    onError: (err) =>
+      toast({
+        title: t("articleHub.outlineDiff.applyFailedTitle", "Kunne ikke anvende forslaget"),
+        description: String(err),
+        variant: "destructive",
+      }),
+  });
+
+  const discardMutation = useMutation({
+    mutationFn: async () => {
+      if (!preview) return { success: true };
+      return apiRequest<{ success: boolean }>(
+        `/api/admin/article-hub/${articleId}/fix-outline/discard`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            proposedTitle: preview.proposed.title,
+            proposedExcerpt: preview.proposed.excerpt,
+            fixed: preview.fixed,
+          }),
+        },
+      );
+    },
+    onSuccess: () => {
+      toast({
+        title: t("articleHub.outlineDiff.discardedTitle", "Forslag forkastet"),
+        description: t(
+          "articleHub.outlineDiff.discardedDesc",
+          "AI-forslaget ble ikke skrevet til artikkelen. Avvisningen er logget.",
+        ),
+      });
+      setPreview(null);
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+    },
+    onError: (err) => {
+      toast({
+        title: t("articleHub.outlineDiff.discardFailedTitle", "Kunne ikke logge avvisning"),
+        description: String(err),
+        variant: "destructive",
+      });
+      setPreview(null);
+    },
   });
 
   const statusStyles: Record<DiffStatus, { row: string; badge: string; label: string }> = {
@@ -312,12 +532,12 @@ function OutlineDiffPanel({
             <button
               type="button"
               onClick={() => fixOutlineMutation.mutate()}
-              disabled={fixOutlineMutation.isPending}
+              disabled={fixOutlineMutation.isPending || !!preview}
               className="ml-2 px-2 py-1 bg-[#D4AF37] text-stone-900 hover:bg-[#C4A030] disabled:opacity-50 inline-flex items-center gap-1 text-[10px] uppercase tracking-wider"
               data-testid="button-fix-outline"
               title={t(
                 "articleHub.outlineDiff.fixTooltip",
-                "Be AI legge til manglende seksjoner, fjerne uplanlagte og rette rekkefølgen",
+                "Be AI foreslå en disposisjon-fiks. Du får forhåndsvise før det skrives til artikkelen.",
               )}
             >
               {fixOutlineMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Wand2 size={10} />}
@@ -326,6 +546,15 @@ function OutlineDiffPanel({
           )}
         </div>
       </div>
+      {preview && (
+        <OutlineFixPreviewDialog
+          preview={preview}
+          onApply={() => applyMutation.mutate()}
+          onDiscard={() => discardMutation.mutate()}
+          applying={applyMutation.isPending}
+          discarding={discardMutation.isPending}
+        />
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
