@@ -633,6 +633,228 @@ export function registerIntelligenceRoutes(app: Express) {
   });
 
   // ------------------------------------------------------------------
+  // Task #192 — Utvidet produkt-detaljdata for fanene Varianter, Lager,
+  // Anmeldelser og Ytelse i ProduktDetaljDrawer. Returnerer ekte data
+  // fra productInventory + stockPerWarehouse (varianter/lager),
+  // productReviews (anmeldelser) og order_items aggregert per dag og
+  // per `engine`/kanal (ytelse 30/90d). Hvert datasett er best-effort:
+  // tabeller som mangler i miljøet faller tilbake til tomme lister i
+  // stedet for å krasje hele responsen.
+  // ------------------------------------------------------------------
+  app.get("/api/admin/products/:id/extended", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+
+      let product = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+      if (!product && isUuid) {
+        product = (await db.select().from(products).where(eq(products.id, idRaw)).limit(1))[0];
+      }
+      if (!product) {
+        return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+      }
+
+      // --- Varianter: alle inventory-rader knyttet til produktet ---
+      let variants: Array<{
+        id: string;
+        sku: string;
+        productName: string;
+        stockQuantity: number;
+        lowStockThreshold: number;
+        stockStatus: string;
+        manageStock: boolean;
+        priceOre: number | null;
+      }> = [];
+      try {
+        const rows = await db.select({
+          id: productInventory.id,
+          sku: productInventory.sku,
+          productName: productInventory.productName,
+          stockQuantity: productInventory.stockQuantity,
+          lowStockThreshold: productInventory.lowStockThreshold,
+          stockStatus: productInventory.stockStatus,
+          manageStock: productInventory.manageStock,
+          priceOre: productInventory.priceOre,
+        }).from(productInventory)
+          .where(eq(productInventory.productId, product.id))
+          .orderBy(productInventory.sku);
+        variants = rows.map(r => ({
+          id: r.id,
+          sku: r.sku,
+          productName: r.productName,
+          stockQuantity: Number(r.stockQuantity ?? 0),
+          lowStockThreshold: Number(r.lowStockThreshold ?? 0),
+          stockStatus: r.stockStatus,
+          manageStock: !!r.manageStock,
+          priceOre: r.priceOre === null || r.priceOre === undefined ? null : Number(r.priceOre),
+        }));
+      } catch (e) {
+        variants = [];
+      }
+
+      // --- Lager: stock per warehouse for hver SKU + low-stock-flagg ---
+      const skus = variants.map(v => v.sku);
+      let inventoryBreakdown: Array<{
+        sku: string;
+        warehouseCode: string;
+        warehouseName: string;
+        quantity: number;
+        reserved: number;
+        updatedAt: string;
+        lowStock: boolean;
+      }> = [];
+      if (skus.length > 0) {
+        try {
+          const rows = await db.select({
+            sku: stockPerWarehouse.sku,
+            warehouseCode: warehouses.code,
+            warehouseName: warehouses.name,
+            quantity: stockPerWarehouse.quantity,
+            reserved: stockPerWarehouse.reserved,
+            updatedAt: stockPerWarehouse.updatedAt,
+          }).from(stockPerWarehouse)
+            .innerJoin(warehouses, eq(warehouses.id, stockPerWarehouse.warehouseId))
+            .where(inArray(stockPerWarehouse.sku, skus))
+            .orderBy(stockPerWarehouse.sku, warehouses.code);
+          const thresholdBySku = new Map(variants.map(v => [v.sku, v.lowStockThreshold]));
+          inventoryBreakdown = rows.map(r => {
+            const t = thresholdBySku.get(r.sku) ?? 0;
+            const qty = Number(r.quantity ?? 0);
+            return {
+              sku: r.sku,
+              warehouseCode: r.warehouseCode,
+              warehouseName: r.warehouseName,
+              quantity: qty,
+              reserved: Number(r.reserved ?? 0),
+              updatedAt: r.updatedAt ? r.updatedAt.toISOString() : new Date(0).toISOString(),
+              lowStock: t > 0 && qty <= t,
+            };
+          });
+        } catch (e) {
+          inventoryBreakdown = [];
+        }
+      }
+
+      // --- Anmeldelser: per produktSlug ---
+      let reviews: Array<{
+        id: string;
+        ts: string;
+        customerName: string;
+        rating: number;
+        title: string;
+        content: string;
+        status: string;
+        verifiedPurchase: boolean;
+      }> = [];
+      try {
+        const rows = await db.select({
+          id: productReviews.id,
+          ts: productReviews.createdAt,
+          customerName: productReviews.customerName,
+          rating: productReviews.rating,
+          title: productReviews.title,
+          content: productReviews.content,
+          status: productReviews.status,
+          verifiedPurchase: productReviews.verifiedPurchase,
+        }).from(productReviews)
+          .where(eq(productReviews.productSlug, product.slug))
+          .orderBy(desc(productReviews.createdAt))
+          .limit(50);
+        reviews = rows.map(r => ({
+          id: r.id,
+          ts: r.ts ? r.ts.toISOString() : new Date(0).toISOString(),
+          customerName: r.customerName,
+          rating: Number(r.rating ?? 0),
+          title: r.title,
+          content: r.content,
+          status: r.status ?? "pending",
+          verifiedPurchase: !!r.verifiedPurchase,
+        }));
+      } catch (e) {
+        reviews = [];
+      }
+
+      // --- Ytelse: salg per dag (30 + 90), kanalsplit per `engine` ---
+      const excluded = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
+      const matchClauses = [eq(orderItems.productId, product.id), eq(orderItems.productSlug, product.slug)];
+      if (skus.length > 0) matchClauses.push(inArray(orderItems.sku, skus));
+      const matchExpr = or(...matchClauses)!;
+      const statusExpr = sql`(${orders.status} IS NULL OR ${orders.status} NOT IN (${sql.join(excluded.map(s => sql`${s}`), sql`, `)}))`;
+
+      async function dailySeries(days: number) {
+        const since = new Date();
+        since.setDate(since.getDate() - days);
+        try {
+          const rows = await db.select({
+            day: sql<string>`to_char(date_trunc('day', ${orders.createdAt}), 'YYYY-MM-DD')`,
+            units: sql<number>`COALESCE(SUM(${orderItems.quantity}), 0)::int`,
+            revenue: sql<number>`COALESCE(SUM(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::int`,
+          })
+            .from(orderItems)
+            .innerJoin(orders, eq(orders.id, orderItems.orderId))
+            .where(and(gte(orders.createdAt, since), statusExpr, matchExpr))
+            .groupBy(sql`date_trunc('day', ${orders.createdAt})`)
+            .orderBy(sql`date_trunc('day', ${orders.createdAt})`);
+          return rows.map(r => ({ day: r.day, units: Number(r.units ?? 0), revenue: Number(r.revenue ?? 0) }));
+        } catch {
+          return [] as Array<{ day: string; units: number; revenue: number }>;
+        }
+      }
+      const [daily30, daily90] = await Promise.all([dailySeries(30), dailySeries(90)]);
+
+      let channels: Array<{ key: string; label: string; units: number; revenue: number; orders: number }> = [];
+      try {
+        const since = new Date();
+        since.setDate(since.getDate() - 90);
+        const rows = await db.select({
+          engine: orders.engine,
+          units: sql<number>`COALESCE(SUM(${orderItems.quantity}), 0)::int`,
+          revenue: sql<number>`COALESCE(SUM(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::int`,
+          orderCount: sql<number>`COUNT(DISTINCT ${orders.id})::int`,
+        })
+          .from(orderItems)
+          .innerJoin(orders, eq(orders.id, orderItems.orderId))
+          .where(and(gte(orders.createdAt, since), statusExpr, matchExpr))
+          .groupBy(orders.engine);
+        const engineLabel: Record<string, string> = {
+          woo: "WooCommerce",
+          internal: "Royal Tan (intern)",
+          manual: "Manuell",
+        };
+        channels = rows.map(r => {
+          const key = (r.engine || "ukjent") as string;
+          return {
+            key,
+            label: engineLabel[key] ?? key,
+            units: Number(r.units ?? 0),
+            revenue: Number(r.revenue ?? 0),
+            orders: Number(r.orderCount ?? 0),
+          };
+        });
+      } catch {
+        channels = [];
+      }
+
+      res.json({
+        productId: product.id,
+        slug: product.slug,
+        variants,
+        inventoryBreakdown,
+        reviews,
+        performance: {
+          daily30,
+          daily90,
+          channels,
+        },
+      });
+    } catch (error) {
+      console.error("Get product extended detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente utvidet produktdata" });
+    }
+  });
+
+  // ------------------------------------------------------------------
   // Task #621 — Admin: produktbilder (CRUD).
   // ------------------------------------------------------------------
   // Disse endepunktene lar admin laste opp/markere/slette produktbilder.

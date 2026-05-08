@@ -419,6 +419,61 @@ export class ProductDetailError extends Error {
   }
 }
 
+export interface ProductExtendedVariant {
+  id: string;
+  sku: string;
+  productName: string;
+  stockQuantity: number;
+  lowStockThreshold: number;
+  stockStatus: string;
+  manageStock: boolean;
+  priceOre: number | null;
+}
+
+export interface ProductExtendedInventoryRow {
+  sku: string;
+  warehouseCode: string;
+  warehouseName: string;
+  quantity: number;
+  reserved: number;
+  updatedAt: string;
+  lowStock: boolean;
+}
+
+export interface ProductExtendedReview {
+  id: string;
+  ts: string;
+  customerName: string;
+  rating: number;
+  title: string;
+  content: string;
+  status: string;
+  verifiedPurchase: boolean;
+}
+
+export interface ProductExtendedPerformance {
+  daily30: Array<{ day: string; units: number; revenue: number }>;
+  daily90: Array<{ day: string; units: number; revenue: number }>;
+  channels: Array<{ key: string; label: string; units: number; revenue: number; orders: number }>;
+}
+
+export interface ProductExtended {
+  productId: string;
+  slug: string;
+  variants: ProductExtendedVariant[];
+  inventoryBreakdown: ProductExtendedInventoryRow[];
+  reviews: ProductExtendedReview[];
+  performance: ProductExtendedPerformance;
+}
+
+export function useProductExtended(id: string | null | undefined) {
+  return useQuery<ProductExtended>({
+    queryKey: [`/api/admin/products/${id}/extended`],
+    queryFn: () => fetchJson<ProductExtended>(`/api/admin/products/${encodeURIComponent(id!)}/extended`),
+    enabled: Boolean(id),
+  });
+}
+
 export function useProductDetail(id: string | null | undefined) {
   return useQuery<ProductDetail>({
     queryKey: [`/api/admin/products/${id}`],
