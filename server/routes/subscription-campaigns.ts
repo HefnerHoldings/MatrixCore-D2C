@@ -229,6 +229,23 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
   }));
 
   // -------------------------------------------------------------------
+  // Task #1270 — Konfig for full-bredde-forhåndsvisning. Returnerer
+  // kampanje-slug + storefront public URL slik at admin-editoren kan
+  // åpne `<storefront>/landing/<slug>?preview=draft` i en iframe og
+  // sende ulagrede blokker via postMessage.
+  // -------------------------------------------------------------------
+  app.get(
+    "/api/admin/subscription-campaigns/:id/preview-config",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const existing = await campaigns.getSubscriptionCampaign(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Campaign not found" });
+      const storefrontUrl = (process.env.STOREFRONT_PUBLIC_URL ?? "").trim() || null;
+      res.json({ slug: existing.slug, storefrontUrl });
+    }),
+  );
+
+  // -------------------------------------------------------------------
   // Task #623 — Landings-side-blokker (admin-authoring).
   // -------------------------------------------------------------------
   app.get(

@@ -734,7 +734,7 @@ function CampaignForm({
       </div>
 
       {selected && !creating && (
-        <LandingBlocksEditor campaignId={selected.id} />
+        <LandingBlocksEditor campaignId={selected.id} slug={selected.slug} />
       )}
 
       <div className="mt-4">
