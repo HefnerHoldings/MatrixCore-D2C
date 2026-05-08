@@ -293,6 +293,45 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     assert.deepEqual(parsed.data.rating, { average: 4.8, count: 33 });
   });
 
+  // Task #1431 — kontrakten må propagere `kind` og `posterUrl` (og
+  // `frameCount` for spin360) for hvert galleri-element. En regresjon
+  // her ville fått fronten til å falle tilbake til ren `<img>` for
+  // video/spin360, eller miste poster-thumbnailen i thumb-stripen.
+  it("GET /products/:slug returnerer kind og posterUrl for video/spin360 i galleriet", async () => {
+    setStorage("getStorefrontProductBySlug", async (slug: string) => ({
+      id: "44444444-4444-4444-4444-444444444444",
+      slug,
+      name: "Royal Tan",
+      description: null,
+      status: "active",
+      priceMinor: 49900,
+      comparePriceMinor: null,
+      inStock: true,
+      imageUrl: "https://cdn.test/hero.jpg",
+      imageAlt: "Hero",
+      gallery: [
+        { url: "https://cdn.test/hero.jpg", alt: "Hero", kind: "image", posterUrl: null, frameCount: null },
+        { url: "https://cdn.test/clip.mp4", alt: "Klipp", kind: "video", posterUrl: "https://cdn.test/clip-poster.jpg", frameCount: null },
+        { url: "https://cdn.test/spin.jpg", alt: "Spin", kind: "spin360", posterUrl: "https://cdn.test/spin-poster.jpg", frameCount: 36 },
+      ],
+      rating: null,
+    } as unknown as Awaited<ReturnType<typeof storage.getStorefrontProductBySlug>>));
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/products/royal-tan`);
+    assert.equal(res.status, 200);
+    const parsed = productSchema.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.equal(parsed.data.gallery.length, 3);
+    const [g0, g1, g2] = parsed.data.gallery;
+    assert.equal(g0.kind, "image");
+    assert.equal(g0.posterUrl ?? null, null);
+    assert.equal(g1.kind, "video");
+    assert.equal(g1.posterUrl, "https://cdn.test/clip-poster.jpg");
+    assert.equal(g2.kind, "spin360");
+    assert.equal(g2.posterUrl, "https://cdn.test/spin-poster.jpg");
+    assert.equal(g2.frameCount, 36);
+  });
+
   // ---- /landing/:slug ---------------------------------------------
 
   it("GET /landing/:slug gir 404 når kampanjen ikke finnes", async () => {
