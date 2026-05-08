@@ -289,8 +289,18 @@ async function loadFrontRecipients(
 }
 
 /** Pure helper: bygger e-post-HTML for en lavlager-rapport. Eksportert
- *  for test-formål. */
-export function renderLowStockEmail(report: FrontLowStockReport): { subject: string; html: string } {
+ *  for test-formål.
+ *
+ *  Task #1720: Hvis fronten har konfigurert `excludedSkus` (Task #1475),
+ *  rendres en liten "Ekskludert"-fotnote nederst i mailen slik at
+ *  mottakeren ser hvilke SKU-er som bevisst er holdt utenfor — uten
+ *  fotnoten er det umulig å skille mellom "alt er fint" og "en
+ *  utfasings-SKU er ekskludert".
+ */
+export function renderLowStockEmail(
+  report: FrontLowStockReport,
+  options: { excludedSkus?: string[] } = {},
+): { subject: string; html: string } {
   const baseUrl = (process.env.PUBLIC_BASE_URL || "https://betakaroten.plus").replace(/\/+$/, "");
   const dateLabel = new Intl.DateTimeFormat("nb-NO", {
     timeZone: "Europe/Oslo", day: "2-digit", month: "long", year: "numeric",
@@ -304,6 +314,18 @@ export function renderLowStockEmail(report: FrontLowStockReport): { subject: str
       <td style="padding:6px 8px;text-align:right;color:#a8a29e;font-size:12px">≤ ${s.threshold}</td>
     </tr>
   `).join("");
+
+  const normalizedExcluded = Array.from(
+    new Set((options.excludedSkus ?? []).map((s) => (s ?? "").trim()).filter(Boolean)),
+  );
+  const excludedSection = normalizedExcluded.length === 0
+    ? ""
+    : `
+    <div style="margin-top:16px;padding:10px 12px;background:#0c0a09;border:1px solid #292524;font-size:11px;color:#a8a29e">
+      <div style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#78716c;margin-bottom:4px">Ekskludert</div>
+      <div style="color:#d6d3d1;font-family:monospace;font-size:11px;line-height:1.6">${normalizedExcluded.map((s) => escapeHtml(s)).join(", ")}</div>
+      <div style="margin-top:6px;font-size:10px;color:#78716c">Disse SKU-ene er bevisst holdt utenfor varselet. Juster lista i <a href="${escapeHtml(baseUrl)}/admin/lager" style="color:#D4AF37;text-decoration:none">Lager-fanen</a>.</div>
+    </div>`;
 
   const subject = `[MatrixCORE] Lavt lager · ${escapeHtml(report.frontName)} · ${report.lowSkus.length} SKU`;
   const html = `<!doctype html>
@@ -323,7 +345,7 @@ export function renderLowStockEmail(report: FrontLowStockReport): { subject: str
     </table>
     <p style="margin:16px 0 0 0;color:#a8a29e;font-size:11px">
       Bestill påfyll fra <a href="${escapeHtml(baseUrl)}/admin/lager" style="color:#D4AF37;text-decoration:none">Lager-konsollen</a>.
-    </p>
+    </p>${excludedSection}
     <hr style="border:none;border-top:1px solid #292524;margin:24px 0 12px 0" />
     <div style="font-size:10px;color:#78716c">MatrixCORE · automatisk lavt-lager-varsel pr. front. Lager uten front-tilhørighet rapporteres til default-fronten.</div>
   </div>
@@ -483,7 +505,7 @@ export async function processLowStockReport(): Promise<LowStockReportResult> {
         frontName: front.name,
         isDefault,
         lowSkus,
-      });
+      }, { excludedSkus: lowStockCfg.excludedSkus ?? [] });
 
       const sendGenericEmail = sendEmailOverride
         ?? (await import("../email")).sendGenericEmail;

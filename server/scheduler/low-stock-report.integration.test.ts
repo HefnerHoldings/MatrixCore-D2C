@@ -188,14 +188,17 @@ async function seedFront(opts: {
   }
 
   const slug = `front-${opts.suffix}-${RUN_ID}`;
-  const [front] = await db.insert(fronts).values({
+  const insertValues: Record<string, unknown> = {
     slug,
     name: opts.name,
     companyProfileId,
     isDefault: opts.isDefault,
     isActive: true,
-    ...(opts.alertSettings ? { alertSettings: opts.alertSettings } : {}),
-  }).returning();
+  };
+  if (opts.alertSettings !== undefined) {
+    insertValues.alertSettings = opts.alertSettings;
+  }
+  const [front] = await db.insert(fronts).values(insertValues as never).returning();
 
   return { id: front.id, name: front.name, slug, isDefault: opts.isDefault, contactEmail };
 }
@@ -554,8 +557,47 @@ test("excludedSkus filtrerer ut spesifikke SKU-er fra lavt-lager-rapporten (Task
     html.includes(skuKept),
     "Den ikke-ekskluderte SKU-en MÅ være med i rapporten (negativ kontroll)",
   );
+  // Task #1720: ekskludert SKU skal IKKE vises i SKU-TABELLEN, men
+  // skal nå nevnes i "Ekskludert"-fotnoten i e-post-HTML-en. Bruk
+  // tabellrad-markøren som regresjonsvakt for `excludedClause` i
+  // `loadLowStockForFront` (den tidligere assertet `!includes(...)`-
+  // sjekken ville nå fanget feil pga. fotnoten).
   assert.ok(
-    !html.includes(skuExcluded),
-    "Ekskludert SKU skal IKKE forekomme i e-post-HTML — regresjonsvakt for excludedClause i loadLowStockForFront",
+    !html.includes(`<td style="padding:6px 8px;color:#fafaf9;font-family:monospace;font-size:12px">${skuExcluded}</td>`),
+    "Ekskludert SKU skal IKKE vises som rad i SKU-tabellen — regresjonsvakt for excludedClause i loadLowStockForFront",
   );
+  // Task #1720: fotnoten skal vises når `excludedSkus` er ikke-tom,
+  // og selve SKU-en skal nevnes der.
+  assert.ok(/Ekskludert/.test(html), "E-posten skal inneholde 'Ekskludert'-fotnoten");
+  assert.ok(html.includes(skuExcluded), "Den ekskluderte SKU-en skal nevnes i fotnoten");
+});
+
+// ===========================================================================
+// 6. Task #1720 — Ingen ekskluderte SKU-er ⇒ ingen fotnote (regresjonsvakt
+//    mot at fotnoten lekker inn på fronter som ikke har konfigurert noen
+//    eksklusjoner).
+// ===========================================================================
+test("Uten konfigurerte excludedSkus rendres ingen 'Ekskludert'-fotnote", async () => {
+  __setLowStockReportOsloClockOverride(osloClockForToday());
+
+  const front = await seedFront({
+    suffix: "noexcl",
+    name: "Front No Excl",
+    isDefault: true,
+    withContactEmail: true,
+  });
+  await seedWarehouseWithStock({
+    suffix: "noexcl",
+    frontId: front.id,
+    sku: `SKU-NX-${RUN_ID}`,
+    qty: 1,
+    threshold: 5,
+  });
+
+  await processLowStockReport();
+
+  const sent = captured.filter((e) => e.frontId === front.id);
+  assert.equal(sent.length, 1, "Forventet én e-post for fronten");
+  const html = sent[0].html ?? "";
+  assert.ok(!/Ekskludert/.test(html), "Fotnoten skal IKKE vises når excludedSkus er tom");
 });
