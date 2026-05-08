@@ -174,6 +174,7 @@ async function seedFront(opts: {
   name: string;
   isDefault: boolean;
   withContactEmail: boolean;
+  alertSettings?: Record<string, unknown>;
 }): Promise<SeededFront> {
   let companyProfileId: string | null = null;
   let contactEmail: string | null = null;
@@ -193,6 +194,7 @@ async function seedFront(opts: {
     companyProfileId,
     isDefault: opts.isDefault,
     isActive: true,
+    ...(opts.alertSettings ? { alertSettings: opts.alertSettings } : {}),
   }).returning();
 
   return { id: front.id, name: front.name, slug, isDefault: opts.isDefault, contactEmail };
@@ -491,4 +493,69 @@ test("Idempotens: to kjøringer samme Oslo-dato sender kun én e-post pr. front"
     const completed = rows.filter((r) => r.status === "completed");
     assert.equal(completed.length, 1, `Forventet nøyaktig én completed run for ${f.name}, fikk ${completed.length}`);
   }
+});
+
+// ===========================================================================
+// 5. Task #1721 — `excludedSkus` på fronten skal filtrere SKU-er ut av
+//    aggregatet i `loadLowStockForFront`. Regresjonsvakt: hvis noen senere
+//    refaktorerer SQL-spørringen og fjerner `excludedClause`, skal denne
+//    testen tryne. Vi seedeer to lavt-lager-SKU-er på samme front,
+//    ekskluderer den ene via `alertSettings.lowStock.excludedSkus`, og
+//    verifiserer at e-post-HTML-en NEVNER den ikke-ekskluderte men IKKE
+//    den ekskluderte SKU-en.
+// ===========================================================================
+test("excludedSkus filtrerer ut spesifikke SKU-er fra lavt-lager-rapporten (Task #1475/#1721)", async () => {
+  __setLowStockReportOsloClockOverride(osloClockForToday());
+
+  const skuExcluded = `SKU-EXCL-${RUN_ID}`;
+  const skuKept = `SKU-KEPT-${RUN_ID}`;
+
+  const front = await seedFront({
+    suffix: "excl",
+    name: "Front Excl",
+    isDefault: false,
+    withContactEmail: true,
+    alertSettings: {
+      lowStock: {
+        frequency: "daily",
+        osloHour: 6,
+        weeklyDay: 1,
+        minThresholdOverride: null,
+        excludedSkus: [skuExcluded],
+      },
+    },
+  });
+
+  // Begge SKU-er er under terskel (qty=0, threshold=5).
+  await seedWarehouseWithStock({
+    suffix: "excl-out",
+    frontId: front.id,
+    sku: skuExcluded,
+    qty: 0,
+    threshold: 5,
+    productName: "Utfasings-SKU",
+  });
+  await seedWarehouseWithStock({
+    suffix: "excl-keep",
+    frontId: front.id,
+    sku: skuKept,
+    qty: 0,
+    threshold: 5,
+    productName: "Aktiv SKU",
+  });
+
+  await processLowStockReport();
+
+  const sent = captured.filter((e) => e.frontId === front.id);
+  assert.ok(sent.length >= 1, "Forventet minst én e-post sendt for fronten");
+
+  const html = sent[0].html ?? "";
+  assert.ok(
+    html.includes(skuKept),
+    "Den ikke-ekskluderte SKU-en MÅ være med i rapporten (negativ kontroll)",
+  );
+  assert.ok(
+    !html.includes(skuExcluded),
+    "Ekskludert SKU skal IKKE forekomme i e-post-HTML — regresjonsvakt for excludedClause i loadLowStockForFront",
+  );
 });
