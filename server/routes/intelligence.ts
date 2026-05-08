@@ -289,6 +289,10 @@ export function registerIntelligenceRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
       const search = String(req.query.search ?? "").trim();
+      // Task #1424 — `missingImage=true` filtrerer katalogen til kun
+      // produkter uten bilder slik at admin kan jobbe seg gjennom
+      // etterslepet av bildeløse produkter uten å skumme hele listen.
+      const missingImage = String(req.query.missingImage ?? "").toLowerCase() === "true";
       // Task #958 — inkluder primær-bilde-URL i listen så Produkter-grid-en
       // kan vise ekte produktbilder i stedet for gradient-plassholdere
       // uten N+1-kall mot /images-routen. Vi velger primær-flagget først,
@@ -315,11 +319,26 @@ export function registerIntelligenceRoutes(app: Express) {
         currency: products.currency,
         primaryImageUrl,
       }).from(products);
-      const rows = search.length > 0
-        ? await baseQuery.where(or(
+      // Task #1424 — `missingImage`-filteret bruker NOT EXISTS mot
+      // `productImages` slik at vi treffer eksakt det samme datagrunnlaget
+      // som badge-en "Mangler bilde" i grid-en (rad uten primaryImageUrl).
+      const missingImageCond = sql`NOT EXISTS (
+        SELECT 1 FROM ${productImages}
+        WHERE ${productImages.productId} = ${products.id}
+      )`;
+      const searchCond = search.length > 0
+        ? or(
             sql`${products.name} ILIKE ${"%" + search + "%"}`,
             sql`${products.slug} ILIKE ${"%" + search + "%"}`,
-          )).orderBy(desc(products.updatedAt)).limit(limit)
+          )
+        : undefined;
+      const whereCond = missingImage && searchCond
+        ? and(searchCond, missingImageCond)
+        : missingImage
+          ? missingImageCond
+          : searchCond;
+      const rows = whereCond
+        ? await baseQuery.where(whereCond).orderBy(desc(products.updatedAt)).limit(limit)
         : await baseQuery.orderBy(desc(products.updatedAt)).limit(limit);
 
       // Task #949 — Beriker hver produktrad med `primaryImageUrl` slik at
@@ -383,12 +402,18 @@ export function registerIntelligenceRoutes(app: Express) {
         active: sql<number>`count(*) filter (where ${products.status} = 'active')`,
         draft: sql<number>`count(*) filter (where ${products.status} = 'draft')`,
         archived: sql<number>`count(*) filter (where ${products.status} = 'archived')`,
+        // Task #1424 — antall produkter uten noe bilde, brukt som teller
+        // på "Mangler bilde"-filterchipet i Produkter-katalogen.
+        missingImages: sql<number>`count(*) filter (where not exists (
+          select 1 from ${productImages} where ${productImages.productId} = ${products.id}
+        ))`,
       }).from(products);
       res.json({
         total: Number(agg?.total || 0),
         active: Number(agg?.active || 0),
         draft: Number(agg?.draft || 0),
         archived: Number(agg?.archived || 0),
+        missingImages: Number(agg?.missingImages || 0),
       });
     } catch (error) {
       console.error("Get product stats error:", error);

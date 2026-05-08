@@ -109,6 +109,9 @@ export interface ProductStats {
   active: number;
   draft: number;
   archived: number;
+  // Task #1424 — antall produkter uten bilder, brukt som teller på
+  // "Mangler bilde"-filterchipet i Produkter-katalogen.
+  missingImages: number;
 }
 
 export function useCustomerStats() {
@@ -149,9 +152,13 @@ export function useOrders(opts?: { limit?: number }) {
   });
 }
 
-export function useProducts(opts?: { limit?: number }) {
+export function useProducts(opts?: { limit?: number; missingImage?: boolean }) {
   const params = new URLSearchParams();
   if (opts?.limit) params.set("limit", String(opts.limit));
+  // Task #1424 — `missingImage=true` gjør at backend returnerer kun
+  // produkter uten bilder, slik at admin raskt kan jobbe seg gjennom
+  // etterslepet uten å skumme hele katalogen.
+  if (opts?.missingImage) params.set("missingImage", "true");
   const qs = params.toString();
   const url = `/api/admin/products${qs ? `?${qs}` : ""}`;
   return useQuery<ProductRow[]>({

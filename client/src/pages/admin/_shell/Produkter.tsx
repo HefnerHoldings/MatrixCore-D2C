@@ -71,7 +71,11 @@ function StateNote({ children, testId }: { children: React.ReactNode; testId: st
 
 export default function Produkter() {
   const { t } = useTranslation();
-  const productsQ = useProducts({ limit: 100 });
+  const [missingImageOnly, setMissingImageOnly] = useState(false);
+  // Task #1424 — Sender `missingImage`-flagget til hook-en så backend
+  // returnerer kun bildeløse produkter (kan være flere enn de første 100
+  // ved overskridende katalog). Telleren leses fra `stats.missingImages`.
+  const productsQ = useProducts({ limit: 100, missingImage: missingImageOnly });
   const statsQ = useProductStats();
 
   const all = productsQ.data || [];
@@ -232,6 +236,26 @@ export default function Produkter() {
                   {c.label}
                 </button>
               ))}
+              {/* Task #1424 — Filterchip for produkter uten bilder med
+                  teller fra `stats.missingImages`. Toggler refetch via
+                  `missingImage`-query-paramet på `/api/admin/products`. */}
+              <button
+                type="button"
+                onClick={() => setMissingImageOnly((v) => !v)}
+                className={`text-[11px] px-2.5 py-1 rounded-full border inline-flex items-center gap-1 ${missingImageOnly ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid="chip-missing-image"
+                aria-pressed={missingImageOnly}
+              >
+                <span>Mangler bilde</span>
+                {stats && (
+                  <span
+                    className={`text-[10px] tabular-nums px-1 rounded ${missingImageOnly ? "bg-white/60" : "bg-slate-100 text-slate-600"}`}
+                    data-testid="count-missing-image"
+                  >
+                    {stats.missingImages}
+                  </span>
+                )}
+              </button>
             </div>
             {/* Task #1702 — kvikk-filter "kun produkter som mangler
                 alt-tekst" lar admin prioritere ryddingen. Disabled når
