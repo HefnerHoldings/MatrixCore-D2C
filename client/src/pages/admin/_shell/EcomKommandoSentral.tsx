@@ -533,8 +533,16 @@ export default function EcomKommandoSentral() {
       }
     >
       <div>
+        {frontTitle && (
+          <div
+            className="text-[10px] font-mono uppercase tracking-[0.15em] text-slate-500 mb-1"
+            data-testid="text-page-front"
+          >
+            {frontTitle}
+          </div>
+        )}
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
-          {frontTitle}
+          Nettbutikk – kommandosentral
         </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
           {todayB ? `${todayB.orders} ordre i dag — ${formatOreAsKr(todayB.revenue)} kr i omsetning. Snitt ${formatOreAsKr(aov)} kr/ordre.` : "Henter dagens tall…"}
