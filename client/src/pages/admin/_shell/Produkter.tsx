@@ -78,6 +78,8 @@ export default function Produkter() {
   // Task #1702 — filter "kun produkter med manglende alt-tekst" lar
   // admin prioritere alt-tekst-gjelden uten å bla gjennom hele katalogen.
   const [altFilter, setAltFilter] = useState<AltFilter>("all");
+  // Task #1171 — status-chip-filter (Alle/Aktive/Utkast/Utgått).
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "draft" | "archived">("all");
   const { toast } = useToast();
   const generateAlts = useGenerateMissingProductAlts();
   // Task #1702 — pr.-produkt pending-state slik at flere kvikk-batcher
@@ -118,10 +120,18 @@ export default function Produkter() {
   // Task #1101 — sortering på pris. Produkter uten basePrice plasseres
   // alltid sist (uavhengig av retning) slik at den importerte katalogen
   // er sammenligningsbar.
-  const filtered = useMemo(
-    () => (altFilter === "missing" ? all.filter((p) => (p.missingAltCount ?? 0) > 0) : all),
-    [all, altFilter],
-  );
+  // Task #1171 + #1702 — kombinerer status-filter (Alle/Aktive/Utkast/Utgått)
+  // og alt-tekst-mangel-filter i samme pipeline (AND).
+  const filtered = useMemo(() => {
+    let rows: ProductRow[] = all;
+    if (statusFilter !== "all") {
+      rows = rows.filter((p) => p.status === statusFilter);
+    }
+    if (altFilter === "missing") {
+      rows = rows.filter((p) => (p.missingAltCount ?? 0) > 0);
+    }
+    return rows;
+  }, [all, statusFilter, altFilter]);
   const sorted = useMemo(() => {
     const copy = [...filtered];
     if (sortMode === "updated") {
@@ -140,11 +150,11 @@ export default function Produkter() {
   }, [filtered, sortMode]);
   const visible = useMemo(() => sorted.slice(0, 8), [sorted]);
 
-  const filterChips: { label: string; active?: boolean }[] = [
-    { label: "Alle", active: true },
-    { label: "Aktive" },
-    { label: "Utkast" },
-    { label: "Utgått" },
+  const filterChips: { label: string; value: "all" | "active" | "draft" | "archived" }[] = [
+    { label: "Alle", value: "all" },
+    { label: "Aktive", value: "active" },
+    { label: "Utkast", value: "draft" },
+    { label: "Utgått", value: "archived" },
   ];
 
   const productsMissingAlt = useMemo(
@@ -153,9 +163,9 @@ export default function Produkter() {
   );
 
   const recentlyUpdated = useMemo(() => {
-    const sorted = [...all].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    const sorted = [...filtered].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
     return sorted.slice(0, 5);
-  }, [all]);
+  }, [filtered]);
 
   const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
     const p = all.find((x: ProductRow) => x.id === id);
@@ -209,7 +219,7 @@ export default function Produkter() {
         ]}
       />
 
-      <Card title="Katalog" subtitle={all.length ? `${visible.length} av ${all.length} produkter viste — bla videre eller filtrer` : "Henter…"} className="col-span-12"
+      <Card title="Katalog" subtitle={all.length ? (statusFilter === "all" ? `${visible.length} av ${all.length} produkter viste — bla videre eller filtrer` : `${visible.length} av ${filtered.length} viste (filter: ${filterChips.find(c => c.value === statusFilter)?.label})`) : "Henter…"} className="col-span-12"
         action={
           <div className="flex items-center gap-2">
             <div className="flex items-center border border-slate-200 rounded-md px-2 py-1 text-[11px] text-slate-500">
@@ -221,15 +231,22 @@ export default function Produkter() {
               />
             </div>
             <div className="flex gap-1.5">
-              {filterChips.map((c, i) => (
-                <button
-                  key={i}
-                  className={`text-[11px] px-2.5 py-1 rounded-full border ${c.active ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
-                  data-testid={`chip-status-${c.label.toLowerCase()}`}
-                >
-                  {c.label}
-                </button>
-              ))}
+              {/* Task #1171 — status-chip-filter (Alle/Aktive/Utkast/Utgått). */}
+              {filterChips.map((c) => {
+                const isActive = statusFilter === c.value;
+                return (
+                  <button
+                    key={c.value}
+                    type="button"
+                    onClick={() => setStatusFilter(c.value)}
+                    aria-pressed={isActive}
+                    className={`text-[11px] px-2.5 py-1 rounded-full border ${isActive ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                    data-testid={`chip-status-${c.label.toLowerCase()}`}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
               {/* Task #1424 — Filterchip for produkter uten bilder med
                   teller fra `stats.missingImages`. Toggler refetch via
                   `missingImage`-query-paramet på `/api/admin/products`. */}
