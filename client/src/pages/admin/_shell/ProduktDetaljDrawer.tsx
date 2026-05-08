@@ -615,6 +615,8 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
   const rejectM = useRejectProductReviewInline(productId);
   const deleteM = useDeleteProductReviewInline(productId);
   const [confirmSlettId, setConfirmSlettId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   if (!hasReal) {
     return (
       <section data-testid="panel-anmeldelser">
@@ -659,7 +661,7 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                 <div className="text-[11px] text-slate-500 mt-0.5">{r.customerName} · {formatDateShort(r.ts)}</div>
                 <p className="text-[12px] text-slate-700 mt-1.5 leading-snug">{r.content}</p>
                 <div className="flex items-center justify-end gap-2 mt-2">
-                  {isPending && (
+                  {isPending && rejectingId !== r.id && !showConfirm && (
                     <>
                       <button
                         type="button"
@@ -673,11 +675,11 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                       <button
                         type="button"
                         disabled={busy || slettBusy}
-                        onClick={() => rejectM.mutate({ id: r.id })}
+                        onClick={() => { setRejectingId(r.id); setRejectReason(""); }}
                         className="text-[11px] px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 disabled:opacity-50"
                         data-testid={`btn-avvis-anmeldelse-${i}`}
                       >
-                        {busy && rejectM.isPending ? "Avviser…" : "Avvis"}
+                        Avvis
                       </button>
                     </>
                   )}
@@ -703,7 +705,7 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                         Avbryt
                       </button>
                     </>
-                  ) : (
+                  ) : rejectingId !== r.id && (
                     <button
                       type="button"
                       disabled={busy || slettBusy}
@@ -715,6 +717,45 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                     </button>
                   )}
                 </div>
+                {isPending && rejectingId === r.id && (
+                  <div className="mt-2 space-y-2 border-t border-rose-100 pt-2" data-testid={`form-avvis-anmeldelse-${i}`}>
+                    <textarea
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="Begrunnelse for avvisning (valgfritt)…"
+                      rows={2}
+                      className="w-full text-[12px] px-2 py-1.5 border border-slate-200 rounded resize-y focus:outline-none focus:ring-1 focus:ring-rose-300"
+                      data-testid={`input-avvis-begrunnelse-${i}`}
+                      autoFocus
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { setRejectingId(null); setRejectReason(""); }}
+                        className="text-[11px] px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        data-testid={`btn-avbryt-avvis-${i}`}
+                      >
+                        Avbryt
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const reason = rejectReason.trim();
+                          rejectM.mutate(
+                            { id: r.id, reason: reason || undefined },
+                            { onSuccess: () => { setRejectingId(null); setRejectReason(""); } },
+                          );
+                        }}
+                        className="text-[11px] px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                        data-testid={`btn-bekreft-avvis-${i}`}
+                      >
+                        {busy && rejectM.isPending ? "Avviser…" : "Bekreft avvisning"}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </li>
             );
           })}
