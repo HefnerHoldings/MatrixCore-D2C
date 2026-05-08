@@ -1,6 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile } from "fs/promises";
+import { rm, readFile, writeFile, mkdir } from "fs/promises";
+import { execFileSync } from "child_process";
 import path from "path";
 
 // server deps to bundle to reduce openat(2) syscalls
@@ -122,6 +123,44 @@ async function buildStorefrontServer() {
   });
 }
 
+// Task #1437 — skriv ekte deploy-tid + commit-sha til `dist/build-info.json`
+// slik at `/api/admin/build-info` i produksjon kan vise nøyaktig
+// build/deploy-tidspunkt selv når git-historikken ikke er med i bundlen og
+// `dist/index.cjs` har en annen mtime enn faktisk build (f.eks. når
+// deployet kopierer artefakten flere ganger).
+async function writeBuildInfoArtifact() {
+  const buildTimestamp = (process.env.BUILD_TIMESTAMP || new Date().toISOString()).trim();
+
+  let commitSha: string | null = (process.env.BUILD_COMMIT_SHA || "").trim() || null;
+  if (!commitSha) {
+    try {
+      commitSha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 1500,
+      }).toString().trim() || null;
+    } catch {
+      commitSha = null;
+    }
+  }
+
+  let version: string | null = null;
+  try {
+    const pkg = JSON.parse(await readFile("package.json", "utf-8")) as { version?: unknown };
+    if (typeof pkg.version === "string" && pkg.version.trim()) version = pkg.version.trim();
+  } catch {
+    version = null;
+  }
+
+  const payload = JSON.stringify(
+    { buildTimestamp, commitSha, version },
+    null,
+    2,
+  );
+  await mkdir("dist", { recursive: true });
+  await writeFile(path.resolve("dist/build-info.json"), payload, "utf-8");
+  console.log(`wrote dist/build-info.json (buildTimestamp=${buildTimestamp}, commitSha=${commitSha ?? "n/a"})`);
+}
+
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
 
@@ -136,6 +175,8 @@ async function buildAll() {
   // - dist/index.cjs            → admin-deploymenten
   // - dist/storefront-royal-tan.cjs → Royal Tan-deploymenten (Task #539)
   await Promise.all([buildServer(), buildStorefrontServer()]);
+
+  await writeBuildInfoArtifact();
 }
 
 buildAll().catch((err) => {

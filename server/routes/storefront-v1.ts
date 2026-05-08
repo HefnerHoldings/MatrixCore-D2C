@@ -124,8 +124,11 @@ import {
 import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
+  STOREFRONT_ARTICLE_EVENT_NAMES,
+  storefrontArticleEvents,
 } from "@shared/schema";
 import { ensureStorefrontProductEventsTable } from "../services/storefront-product-events-ensure";
+import { ensureStorefrontArticleEventsTable } from "../services/storefront-article-events-ensure";
 import {
   referralSharePayloadResponse,
   referralMyCodeResponse,
@@ -726,6 +729,54 @@ async function buildOrderConfirmationPayload(
     }
   })();
 
+  // Task #284 — slå opp fronten ordren tilhører slik at takkesiden kan
+  // tilpasse branding (navn, primærfarge, logo, hjem-lenke) OG facade-
+  // driven ramme-innhold (hero, FAQ, kryss-salg, frakt-/betalings-logoer
+  // — fra `brandingExtra.confirmationContent`). Best-effort: hvis ordren
+  // mangler frontId eller fronten er slettet returnerer vi ikke feltet,
+  // og takkesiden faller tilbake til lokal storefront-ramme.
+  const frontPart = await (async () => {
+    const frontId = (order as { frontId?: string | null }).frontId ?? null;
+    if (!frontId) return {};
+    try {
+      const rows = await db
+        .select({
+          id: frontsTable.id,
+          slug: frontsTable.slug,
+          name: frontsTable.name,
+          domain: frontsTable.domain,
+          primaryColor: frontsTable.primaryColor,
+          logoUrl: frontsTable.logoUrl,
+          brandingExtra: frontsTable.brandingExtra,
+        })
+        .from(frontsTable)
+        .where(eq(frontsTable.id, frontId))
+        .limit(1);
+      const f = rows[0];
+      if (!f) return {};
+      const { readFrontConfirmationContent } = await import("@shared/schema/fronts");
+      const confirmationContent = readFrontConfirmationContent(f.brandingExtra);
+      return {
+        front: {
+          id: f.id,
+          slug: f.slug,
+          name: f.name,
+          domain: f.domain ?? null,
+          primaryColor: f.primaryColor ?? null,
+          logoUrl: f.logoUrl ?? null,
+          confirmationContent: confirmationContent ?? null,
+        },
+      };
+    } catch (err) {
+      logger.warn("StorefrontV1", "Kunne ikke hente front for ordrebekreftelse", {
+        orderId: order.id,
+        frontId,
+        error: String(err),
+      });
+      return {};
+    }
+  })();
+
   return {
     orderId: order.id,
     orderNumber: order.wooOrderId ?? order.id,
@@ -754,6 +805,7 @@ async function buildOrderConfirmationPayload(
     ...loyaltyPart,
     canAddLines: isOrderEditableForAddLine(order.status ?? "pending"),
     recommendations,
+    ...frontPart,
   };
 }
 
@@ -2410,6 +2462,51 @@ export function registerStorefrontV1Routes(app: Express): void {
         } catch (err) {
           // Aldri blokker beacon-klienter — logg og fortsett.
           logger.warn("StorefrontV1", "tracking/event product persist feilet", {
+            error: String(err),
+            eventName,
+          });
+        }
+      }
+
+      // Task #1514 — Persister artikkel-events (`view_article` /
+      // `view_article_scroll`) når payload har en `articleSlug`. Speiler
+      // produkt-events-mønsteret over for at innholds-teamet kan rangere
+      // artikler etter "lese-fullføring" og bouncer-flagget.
+      if ((STOREFRONT_ARTICLE_EVENT_NAMES as readonly string[]).includes(eventName)) {
+        try {
+          const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
+          const rawSlug = typeof payload.articleSlug === "string" ? payload.articleSlug.trim() : "";
+          // Samme threshold-prefiks-trick som `view_item_scroll` — lagrer
+          // `view_article_scroll_50` / `_90` så aggregatet kan telle uten
+          // å lese JSON-payload.
+          let storedEventName: string = eventName;
+          if (eventName === "view_article_scroll") {
+            const threshold = typeof payload.threshold === "number" ? payload.threshold : null;
+            if (threshold !== 50 && threshold !== 90) {
+              return res.status(204).end();
+            }
+            storedEventName = `view_article_scroll_${threshold}`;
+          }
+          if (rawSlug) {
+            const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+              ?? crypto
+                .createHash("sha256")
+                .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+                .digest("hex")
+                .slice(0, 32);
+            await ensureStorefrontArticleEventsTable();
+            await db.insert(storefrontArticleEvents).values({
+              frontId: frontIdOf(req),
+              eventName: storedEventName,
+              articleSlug: rawSlug,
+              sessionId: req.sessionID ?? null,
+              visitorHash,
+              customerId: parsed.data.customerId ?? null,
+            });
+          }
+        } catch (err) {
+          // Aldri blokker beacon-klienter — logg og fortsett.
+          logger.warn("StorefrontV1", "tracking/event article persist feilet", {
             error: String(err),
             eventName,
           });

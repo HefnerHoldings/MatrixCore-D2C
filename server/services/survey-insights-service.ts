@@ -652,10 +652,12 @@ export async function computeSurveyQuestionFeed(args: {
   frontId: string | null;
   weeks: number;
   commentLimit?: number;
+  productId?: string | null;
 }): Promise<SurveyQuestionFeedResult> {
   const { fronts } = await import("@shared/schema");
   const weeks = Math.max(1, Math.min(52, Math.round(args.weeks)));
   const commentLimit = Math.max(1, Math.min(500, args.commentLimit ?? 200));
+  const productId = args.productId ?? null;
 
   const now = new Date();
   const windowEnd = now;
@@ -663,15 +665,35 @@ export async function computeSurveyQuestionFeed(args: {
   const previousEnd = windowStart;
   const previousStart = new Date(previousEnd.getTime() - weeks * 7 * 24 * 60 * 60 * 1000);
 
-  // Hent alle responser i begge perioder, scoped på front hvis satt.
-  const respWhere = args.frontId
-    ? and(eq(surveyResponses.frontId, args.frontId), gte(surveyResponses.completedAt, previousStart))
-    : gte(surveyResponses.completedAt, previousStart);
-  const responses = await db
-    .select()
-    .from(surveyResponses)
-    .where(respWhere)
-    .orderBy(desc(surveyResponses.completedAt));
+  // Hent alle responser i begge perioder, scoped på front + (valgfritt)
+  // produkt. Produkt-filteret krever JOIN mot survey_invitations siden
+  // `survey_responses` selv ikke har en produkt-kolonne — produkt-tilhørighet
+  // bestemmes av invitasjonen som ble sendt ut.
+  type ResponseRow = typeof surveyResponses.$inferSelect;
+  let responses: ResponseRow[];
+  if (productId) {
+    const whereParts = [
+      eq(surveyInvitations.productId, productId),
+      gte(surveyResponses.completedAt, previousStart),
+    ];
+    if (args.frontId) whereParts.push(eq(surveyResponses.frontId, args.frontId));
+    const joined = await db
+      .select({ r: surveyResponses })
+      .from(surveyResponses)
+      .innerJoin(surveyInvitations, eq(surveyResponses.invitationId, surveyInvitations.id))
+      .where(and(...whereParts))
+      .orderBy(desc(surveyResponses.completedAt));
+    responses = joined.map((row) => row.r);
+  } else {
+    const respWhere = args.frontId
+      ? and(eq(surveyResponses.frontId, args.frontId), gte(surveyResponses.completedAt, previousStart))
+      : gte(surveyResponses.completedAt, previousStart);
+    responses = await db
+      .select()
+      .from(surveyResponses)
+      .where(respWhere)
+      .orderBy(desc(surveyResponses.completedAt));
+  }
 
   // Bygg spørsmåls-katalog fra alle versjoner som responsene refererer til.
   // Komposittnøkkel `${versionId}::${questionId}` slik at samme questionId
@@ -939,6 +961,7 @@ function windowConfig(window: SurveyTrendWindow): { bucket: SurveyTrendBucket; f
 export async function computeSurveyTrend(
   survey: Survey,
   window: SurveyTrendWindow = "3m",
+  questionId?: string,
 ): Promise<SurveyTrend> {
   const { bucket, from } = windowConfig(window);
   const now = new Date();
@@ -947,6 +970,10 @@ export async function computeSurveyTrend(
   const questionById = new Map<string, GraphNodeLike>(
     nodes.filter((n) => n.kind === "question").map((q) => [q.id, q] as const),
   );
+  // Task #1358 — Når et spesifikt spørsmål velges, filtrer all aggregering
+  // ned til kun det spørsmålet. NPS-linjen vises bare hvis valgt spørsmål
+  // er av typen `nps`; ellers tegnes kun snitt-linjen.
+  const filterQid = questionId && questionById.has(questionId) ? questionId : undefined;
 
   const responses = await db
     .select()
@@ -1005,6 +1032,7 @@ export async function computeSurveyTrend(
     if (!b) continue;
     const stars = asRecord(r.starScores);
     for (const [qid, raw] of Object.entries(stars)) {
+      if (filterQid && qid !== filterQid) continue;
       const v = parseNumeric(raw);
       if (v == null) continue;
       const q = questionById.get(qid);

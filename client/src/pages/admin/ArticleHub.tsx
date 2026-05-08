@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2, Network, Sparkles, Send } from "lucide-react";
+import { ArrowLeft, Loader2, Network, Sparkles, Send, History } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
 import { CrossFrontPublishDialog, CrossFrontSyncIndicator } from "@/components/admin/CrossFrontPublishDialog";
@@ -67,6 +67,92 @@ const STATUS_COLORS: Record<string, string> = {
   published: "bg-emerald-50 text-emerald-700 border-emerald-200",
   rejected: "bg-red-50 text-red-700 border-red-200",
 };
+
+interface RescheduleLogEntry {
+  id: string;
+  oldScheduledAt: string | null;
+  newScheduledAt: string;
+  source: string;
+  createdAt: string;
+  userId: string | null;
+  userName: string | null;
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("nb-NO", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function RescheduleHistoryPanel({ articleId }: { articleId: string | undefined }) {
+  const { t } = useTranslation();
+  const { data, isLoading } = useQuery<{ entries: RescheduleLogEntry[] }>({
+    queryKey: ["article-reschedule-log", articleId],
+    queryFn: () => apiRequest(`/api/admin/articles/${articleId}/reschedule-log`),
+    enabled: !!articleId,
+  });
+
+  const entries = data?.entries ?? [];
+
+  return (
+    <div className="border border-stone-200 bg-white p-3 w-[280px]" data-testid="panel-reschedule-history">
+      <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-stone-500 mb-2">
+        <History size={11} />
+        {t("articleHub.rescheduleHistory.title", "Omplanleggings-historikk")}
+      </div>
+      {isLoading ? (
+        <div className="text-[11px] text-stone-400">
+          {t("articleHub.rescheduleHistory.loading", "Laster…")}
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="text-[11px] text-stone-400" data-testid="text-reschedule-empty">
+          {t(
+            "articleHub.rescheduleHistory.empty",
+            "Artikkelen har aldri vært omplanlagt.",
+          )}
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {entries.map((e) => (
+            <li
+              key={e.id}
+              className="text-[11px] text-stone-700 border-b border-stone-100 last:border-b-0 pb-2 last:pb-0"
+              data-testid={`item-reschedule-${e.id}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-stone-900">
+                  {e.userName ||
+                    t("articleHub.rescheduleHistory.unknownUser", "Ukjent bruker")}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-stone-400">
+                  {e.source === "postpone"
+                    ? t("articleHub.rescheduleHistory.sourcePostpone", "Utsatt")
+                    : t("articleHub.rescheduleHistory.sourceReschedule", "Flyttet")}
+                </span>
+              </div>
+              <div className="text-stone-500 mt-0.5">
+                {formatDateTime(e.oldScheduledAt)}
+                <span className="mx-1 text-stone-400">→</span>
+                {formatDateTime(e.newScheduledAt)}
+              </div>
+              <div className="text-[10px] text-stone-400 mt-0.5">
+                {formatDateTime(e.createdAt)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function ArticleHub() {
   const { t } = useTranslation();
@@ -399,6 +485,8 @@ export default function ArticleHub() {
               auto-paused-skip-hendelser, slik at editoren ser hvorfor en
               re-push ble hoppet over. */}
           <RepushAuditLogPanel entries={hub.repushAuditLog ?? []} />
+          {/* Task #1192 — siste 5 omplanleggingene for artikkelen. */}
+          <RescheduleHistoryPanel articleId={articleId} />
           <ToolsSidepanel
             articleId={articleId}
             hasPlanItem={!!hub.planItem}

@@ -1157,3 +1157,26 @@ export const insertContentAutoFillRunSchema = createInsertSchema(contentAutoFill
 export type InsertContentAutoFillRun = z.infer<typeof insertContentAutoFillRunSchema>;
 export type ContentAutoFillRun = typeof contentAutoFillRuns.$inferSelect;
 
+
+// Task #1192 — Logg over alle omplanlegginger (drag-drop og POSTs til
+// /api/admin/content/upcoming/:id/reschedule og /postpone). Vises i
+// artikkel-hub-sidebaren slik at redaktørene ser hvem som flyttet
+// artikkelen, fra hvilket tidspunkt til hvilket og når.
+export const articleRescheduleLog = pgTable("article_reschedule_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").notNull(),
+  oldScheduledAt: timestamp("old_scheduled_at"),
+  newScheduledAt: timestamp("new_scheduled_at").notNull(),
+  userId: varchar("user_id"),
+  source: text("source").notNull().default("reschedule"), // reschedule | postpone
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("article_reschedule_log_article_idx").on(table.articleId, table.createdAt),
+]);
+
+export const insertArticleRescheduleLogSchema = createInsertSchema(articleRescheduleLog).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertArticleRescheduleLog = z.infer<typeof insertArticleRescheduleLogSchema>;
+export type ArticleRescheduleLog = typeof articleRescheduleLog.$inferSelect;

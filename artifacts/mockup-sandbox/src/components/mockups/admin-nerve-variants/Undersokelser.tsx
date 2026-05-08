@@ -390,7 +390,10 @@ export default function Undersokelser() {
   // Backend filtrerer på samme front + dato-vindu (weeks), beregner trend
   // mot forrige periode på server-siden, og leverer kunde-alias + rating
   // hentet fra samme respons.
-  const feedUrl = `/api/admin/surveys-question-feed?front=${encodeURIComponent(frontParam)}&weeks=${weeks}`;
+  // Task #1375 — produkt-filteret må også sendes til question-feed-endepunktet
+  // slik at "Snitt-score per spørsmål" og fritekst-kommentarene speiler det
+  // valgte produktet, ikke bare front-en.
+  const feedUrl = `/api/admin/surveys-question-feed?front=${encodeURIComponent(frontParam)}&weeks=${weeks}&product=${encodeURIComponent(productParam)}`;
   const { data: feedData, isLoading: feedLoading, error: feedError } = useQuery<QuestionFeedResponse>({
     queryKey: [feedUrl],
     queryFn: () => fetchJson<QuestionFeedResponse>(feedUrl),

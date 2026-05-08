@@ -30,6 +30,7 @@
 
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../logger";
+import { recordLegacySunsetHit } from "../services/legacy-sunset-telemetry";
 
 export interface DeprecationOptions {
   // Hvilken v1-rute klienten skal bruke i stedet (logges + Link-header).
@@ -113,6 +114,7 @@ export function legacyGone(opts: LegacyGoneOptions) {
     res.setHeader("Link", `<${opts.successor}>; rel="successor-version"`);
     res.setHeader("Cache-Control", "no-store");
     maybeLogWarn(req, opts.successor, true);
+    recordLegacySunsetHit(req.path);
     res.status(410).json({
       error: "endpoint_gone",
       message: `Dette endepunktet er fjernet. Bruk ${opts.successor} i stedet.`,
@@ -138,6 +140,7 @@ export function deprecationWarning(opts: DeprecationOptions) {
     // 200-respons fra før sunset.
     if (Date.now() >= sunsetDate.getTime()) {
       maybeLogWarn(req, opts.successor, true);
+      recordLegacySunsetHit(req.path);
       res.setHeader("Cache-Control", "no-store");
       res.status(410).json({
         error: "endpoint_sunset",

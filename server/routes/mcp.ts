@@ -1374,6 +1374,34 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
     res.json({ ok: true, rows });
   }));
 
+  // ---- Admin: auto-eksponering-historikk per front (Task #1197) ----
+  // Returnerer audit-rader med action `mcp_front_product.auto_exposed` for
+  // én gitt front, slik at admin enkelt ser hvilke produkter som ble lagt
+  // til fronten OG hvilke MCP-klienter som dermed automatisk fikk tilgang.
+  app.get("/api/admin/mcp/fronts/:frontId/auto-exposures", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const frontId = String(req.params.frontId);
+    if (!userCanAccessFront(req, frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const limit = Math.min(100, Math.max(1, parseInt((req.query.limit as string) || "20", 10)));
+    const rows = await db.select({
+      id: auditLogs.id,
+      adminUser: auditLogs.adminUser,
+      details: auditLogs.details,
+      createdAt: auditLogs.createdAt,
+    })
+      .from(auditLogs)
+      .where(and(
+        eq(auditLogs.entityType, "front"),
+        eq(auditLogs.entityId, frontId),
+        eq(auditLogs.action, "mcp_front_product.auto_exposed"),
+      ))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(limit);
+    res.json({ ok: true, rows });
+  }));
+
   // Produkter på en gitt front (autoritativt — allowlist må være ⊆ dette).
   app.get("/api/admin/mcp/fronts/:frontId/products", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
     const frontId = String(req.params.frontId);
@@ -1418,9 +1446,49 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
         return;
       }
     }
+    // Snapshot eksisterende front_products før replace, slik at vi kan
+    // beregne hvilke produkter som er NYE og dermed automatisk eksponeres
+    // for MCP-klienter med tom allowlist (Task #1197).
+    const beforeRows = await db
+      .select({ productId: frontProducts.productId })
+      .from(frontProducts)
+      .where(eq(frontProducts.frontId, frontId));
+    const beforeSet = new Set(beforeRows.map((r) => r.productId));
+    const addedIds = parsed.data.productIds.filter((pid) => !beforeSet.has(pid));
+
     await db.delete(frontProducts).where(eq(frontProducts.frontId, frontId));
     if (parsed.data.productIds.length > 0) {
       await db.insert(frontProducts).values(parsed.data.productIds.map((pid) => ({ frontId, productId: pid })));
+    }
+
+    // Auto-eksponering-audit (Task #1197): for hvert nylig tillagt produkt,
+    // logg hvilke aktive MCP-klienter som dermed automatisk får tilgang
+    // (klienter med tom allowedProductIds = "hele frontens katalog"). Dette
+    // gir admin et sporbart spor på når en agent-klient ble eksponert for
+    // et nytt produkt uten eksplisitt handling på klienten.
+    if (addedIds.length > 0) {
+      const activeClientsOnFront = await db
+        .select()
+        .from(mcpClients)
+        .where(and(eq(mcpClients.frontId, frontId), eq(mcpClients.isActive, true)));
+      const autoExposedClients = activeClientsOnFront
+        .filter((c) => ((c.allowedProductIds as string[] | null) ?? []).length === 0)
+        .map((c) => ({ id: c.id, name: c.displayName }));
+      if (autoExposedClients.length > 0) {
+        const addedProducts = await db
+          .select({ id: products.id, slug: products.slug, name: products.name })
+          .from(products)
+          .where(inArray(products.id, addedIds));
+        for (const p of addedProducts) {
+          await logAudit(req, "mcp_front_product.auto_exposed", "front", frontId, {
+            productId: p.id,
+            productSlug: p.slug,
+            productName: p.name,
+            clientCount: autoExposedClients.length,
+            clients: autoExposedClients,
+          });
+        }
+      }
     }
     // Trim klient-allowlister på denne fronten så de fortsatt er ⊆ ny katalog.
     // Hver berørt klient får én `mcp_client.allowlist_trimmed`-audit slik at

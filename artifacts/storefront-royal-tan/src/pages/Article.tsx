@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRoute, Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import type { Article as ArticleT } from "@matrixcore/storefront-sdk";
@@ -13,6 +13,15 @@ export default function Article() {
   const [article, setArticle] = useState<ArticleT | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Task #1514 — Scroll-engasjement-tracking. Speiler mønsteret fra
+  // storefront-template/Article.tsx, men royal-tan har ingen useTracking-
+  // hook — vi kaller `sdk.trackEvent` direkte (samme mønster som
+  // Bestill.tsx). `view_article` fyrer én gang per artikkel-mount;
+  // `view_article_scroll` fyrer på 50 % og 90 %, maksimalt én gang per
+  // terskel per mount.
+  const viewArticleSentForRef = useRef<string | null>(null);
+  const scrollSentForRef = useRef<{ key: string; thresholds: Set<number> } | null>(null);
+
   useEffect(() => {
     if (!slug) return;
     setArticle(null);
@@ -21,6 +30,78 @@ export default function Article() {
       .then(setArticle)
       .catch((e) => setError(String(e)));
   }, [slug]);
+
+  useEffect(() => {
+    if (!article || !slug) return;
+    if (article.slug !== slug) return;
+    const key = `${slug}|${article.id}`;
+    if (viewArticleSentForRef.current === key) return;
+    viewArticleSentForRef.current = key;
+    void sdk.trackEvent({
+      eventName: "view_article",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      payload: {
+        articleId: article.id,
+        articleSlug: article.slug,
+      },
+    }).catch(() => { /* tracking-feil skal aldri blokkere lesing */ });
+  }, [article, slug]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!article || !slug) return;
+    if (article.slug !== slug) return;
+    const key = `${slug}|${article.id}`;
+    if (scrollSentForRef.current?.key !== key) {
+      scrollSentForRef.current = { key, thresholds: new Set() };
+    }
+
+    const thresholds = [50, 90] as const;
+
+    function computeDepthPct(): number {
+      const doc = document.documentElement;
+      const body = document.body;
+      const scrollTop = window.scrollY || doc.scrollTop || body.scrollTop || 0;
+      const viewport = window.innerHeight || doc.clientHeight || 0;
+      const fullHeight = Math.max(
+        doc.scrollHeight,
+        body.scrollHeight,
+        doc.offsetHeight,
+        body.offsetHeight,
+      );
+      const scrollable = Math.max(fullHeight - viewport, 0);
+      if (scrollable <= 0) return -1;
+      const pct = ((scrollTop + viewport) / fullHeight) * 100;
+      return Math.min(100, Math.max(0, pct));
+    }
+
+    function check() {
+      const state = scrollSentForRef.current;
+      if (!state || state.key !== key) return;
+      const depth = computeDepthPct();
+      for (const t of thresholds) {
+        if (depth >= t && !state.thresholds.has(t)) {
+          state.thresholds.add(t);
+          void sdk.trackEvent({
+            eventName: "view_article_scroll",
+            url: window.location.pathname,
+            payload: {
+              articleId: article!.id,
+              articleSlug: article!.slug,
+              threshold: t,
+            },
+          }).catch(() => { /* stille feil — beacon */ });
+        }
+      }
+    }
+
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [article, slug]);
 
   if (error) {
     return (

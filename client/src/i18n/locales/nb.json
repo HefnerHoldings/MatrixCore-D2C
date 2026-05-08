@@ -211,6 +211,7 @@
       "languageStrings": "Språk-tekster",
       "significanceThresholds": "Signifikans-terskler",
       "lpDailyRetention": "LP-dag-retention",
+      "storefrontEventsRetention": "Storefront-event-retention",
       "marketplace": "Markedsplassen",
       "attribution": "Attribusjon",
       "seoLlmConversion": "SEO & LLM-konvertering",
@@ -761,6 +762,7 @@
         "labelHistoryHide": "Skjul historikk",
         "labelHistoryShow": "Vis historikk",
         "labelHistoryBy": "av",
+        "labelTimeline": "Tidslinje",
         "chips": {
           "fraud": "Svindel",
           "safe": "Trygg",
@@ -7080,73 +7082,23 @@
     "unknownError": "Ukjent feil"
   },
   "analyseDashboard": {
-    "heading": "Analyse",
-    "subtitle": "Trafikk, besøkere, konverteringer og sporingsdata — alt i sanntid.",
-    "advancedAnalysis": "Avansert analyse",
-    "visitorProfiles": "Besøkerprofiler",
-    "facebookTracking": "Facebook-sporing",
-    "visitors": "Besøkende",
-    "pageViews": "Sidevisninger",
-    "convRate": "Konv.rate",
-    "timeToPurchase": "Tid til kjøp",
-    "advancedAnalysisTitle": "Avansert analyse",
-    "advancedAnalysisDesc": "Kohorter, geografi, attribusjon og retensjon",
-    "visitorsTitle": "Besøkere",
-    "visitorsDesc": "Detaljerte besøkerprofiler med 38+ datapunkter",
-    "trackingTitle": "Sporing",
-    "trackingDesc": "Facebook CAPI-hendelser, suksessrate og datakvalitet",
-    "loadError": "Kunne ikke laste analyse-data",
-    "loadErrorDesc": "En eller flere dashboard-kilder feilet. Prøv igjen, eller sjekk backend-logger hvis problemet vedvarer.",
-    "tryAgain": "↻ Prøv igjen",
-    "cohorts": "Kohorter",
-    "cohortsValue": "Vis data",
-    "cohortsSub": "Ukentlig kilde-analyse",
-    "geography": "Geografi",
-    "geographyValue": "Vis kart",
-    "geographySub": "Regioner & byer",
-    "attribution": "Attribusjon",
-    "attributionValue": "Multi-touch",
-    "attributionSub": "Første/siste berøring",
-    "retention": "Retensjon",
-    "retentionValue": "Gjenkjøp",
-    "retentionSub": "Kundelojalitet",
-    "totalProfiles": "Totalt profiler",
-    "datapointsLabel": "38+ datapunkter",
-    "fingerprint": "Fingeravtrykk",
-    "fingerprintValue": "Aktiv",
-    "fingerprintSub": "Enhets- & nettleserdata",
-    "privacy": "Privatliv",
-    "privacyValue": "VPN & AdBlock",
-    "privacySub": "Deteksjon aktiv",
-    "eventsSent": "Hendelser sendt",
-    "eventsSentSub": "Siste 7 dager",
-    "successRate": "Suksessrate",
-    "successRateSub": "Facebook CAPI",
-    "emqScore": "EMQ Score",
-    "emqScoreSub": "Datakvalitet",
-    "eventTypes": "Hendelsestyper",
-    "eventTypesSub": "Unike hendelser",
-    "ga4Title": "Google Analytics",
-    "ga4NotConnectedDesc": "Koble til Google Search Console med Analytics-tilgang for å se GA4-data her. Gå til GSC-innstillinger og koble til på nytt for å aktivere.",
-    "ga4SelectProperty": "Google Analytics — Velg property",
-    "ga4SelectPropDesc": "Velg hvilken GA4-property du vil koble til dashboardet:",
-    "ga4LoadError": "Kunne ikke hente GA4-properties. Sjekk at GSC er koblet til med Analytics-tilgang.",
-    "ga4NoProperties": "Ingen GA4-properties funnet. Sjekk at kontoen har GA4-tilgang.",
-    "ga4SelectError": "Kunne ikke velge property. Prøv igjen.",
-    "ga4MetricsError": "Kunne ikke laste GA4-data. Sjekk at property er korrekt og at tilkoblingen fungerer.",
-    "ga4NoData": "Kunne ikke laste GA4-data. Sjekk tilkoblingen.",
-    "ga4ActiveUsers": "Aktive brukere",
-    "ga4Sessions": "Sesjoner",
-    "ga4BounceRate": "Bounce rate",
-    "ga4AvgSessionDuration": "Snitt sesjonstid",
-    "ga4PagesPerSession": "Sider/sesjon",
-    "ga4CompareTitle": "Sammenligning: Intern vs GA4",
-    "ga4Days7": "7 dager",
-    "ga4Days30": "30 dager",
-    "ga4Days90": "90 dager",
-    "ga4SyncTitle": "Synkroniser GA4-data",
-    "ga4Internal": "Intern:",
-    "ga4GA4": "GA4:"
+    "trafikkBesoekereKonverteringerOgSporings": "Trafikk, besøkere, konverteringer og sporingsdata — alt i sanntid.",
+    "foersteSisteBeroering": "Første/siste berøring",
+    "besoekere": "Besøkere",
+    "kunneIkkeVelgePropertyProev": "Kunne ikke velge property. Prøv igjen.",
+    "besoekerprofiler": "Besøkerprofiler",
+    "besoekende": "Besøkende",
+    "tidTilKjoep": "Tid til kjøp",
+    "gjenkjoep": "Gjenkjøp",
+    "detaljerteBesoekerprofilerMed38Datapunkt": "Detaljerte besøkerprofiler med 38+ datapunkter",
+    "aktiveBrukere": "Aktive brukere",
+    "enEllerFlereDashboardKilder": "En eller flere dashboard-kilder feilet. Prøv igjen, eller sjekk",
+    "proevIgjen": "↻ Prøv igjen",
+    "kobleTilGoogleSearchConsole": "Koble til Google Search Console med Analytics-tilgang for å se GA4-data her.",
+    "gaaTilGscInnstillingerOg": "Gå til GSC-innstillinger og koble til på nytt for å aktivere.",
+    "googleAnalyticsVelgProperty": "Google Analytics — Velg property",
+    "velgHvilkenGa4PropertyDu": "Velg hvilken GA4-property du vil koble til dashboardet:",
+    "hendelserSendt": "Hendelser sendt"
   },
   "autopilotPipeline": {
     "overview": "Oversikt",
@@ -7239,7 +7191,8 @@
       "qualityGateInactive": "Quality Gate inaktiv",
       "qualityGateActiveHint": "AI evaluerer hvert bilde på 6 kriterier. Score under 70 trigger automatisk regenerering.",
       "qualityGateInactiveHint": "Bilder genereres uten kvalitetskontroll.",
-      "nextStep": "Neste: Vinkler"
+      "nextStep": "Neste: Vinkler",
+      "targetAudiencePlaceholder": "f.eks. Kvinner 25–55 som ønsker naturlig glød"
     },
     "angles": {
       "generating": "Genererer vinkler med AI…",
@@ -7732,31 +7685,38 @@
     }
   },
   "lager": {
-    "drawer": {
-      "openFullPage": "Åpne full side ↗",
-      "close": "Lukk",
-      "stockAt": "Beholdning på {{location}}",
-      "ofMax": "av {{max}} maks",
-      "salesRate": "Salgshastighet",
-      "etaEmpty": "ETA tom",
-      "refillThreshold": "Påfyll-grense",
-      "pieces": "stk",
-      "historyTitle": "Lager-historikk · 30d",
-      "from": "Fra",
-      "to": "til",
-      "distributionTitle": "Lager-fordeling — {{total}} totalt",
-      "proposedPurchase": "Foreslått innkjøp",
-      "supplier": "Leverandør",
-      "quantity": "Antall",
-      "leadTime": "Ledetid",
-      "estimatedCost": "Estimert kostnad",
-      "purchaseHistory": "Innkjøps-historikk",
-      "critical": "Kritisk",
-      "sku": "SKU",
-      "warehouse": "Lager",
-      "moveFromWarehouse": "Flytt fra annet lager",
-      "orderNow": "+ Bestill nå"
-    }
+    "nyLagerOverfoering": "Ny lager-overføring",
+    "importerFraLeverandoer": "↧ Importer fra leverandør",
+    "uTGaaTT": "UTGÅTT",
+    "ingenProdukterIDatabasenEnnaa": "Ingen produkter i databasen ennå.",
+    "utgaatt": "Utgått",
+    "ingenProdukterEnnaa": "Ingen produkter ennå.",
+    "filtrerPaaFront": "Filtrer på front:",
+    "nyOverfoering": "+ Ny overføring",
+    "lagerOverfoeringer": "Lager-overføringer",
+    "denneSidenViserKunKatalog": "Denne siden viser kun katalog-metadata fra hovedappens products-tabell. Faktiske beholdninger (antall på lager, plassering, etterforsyning, leverandør-ledetid) hentes ikke ennå.",
+    "lagerdataKommerFraWoocommerceFor": "Lagerdata kommer fra WooCommerce. For å aktivere full lagervisning må vi koble en synkroniseringsjobb som henter",
+    "soekSkuEllerProdukt": "Søk SKU eller produkt…",
+    "toem": "Tøm",
+    "fraOgTilMaaVaere": "Fra og til må være ulike",
+    "akkuratNaa": "akkurat nå",
+    "koblingPaagaar": "kobling pågår",
+    "kreverOppfoelging": "krever oppfølging",
+    "lagerHentesFraWoocommerceSynkronisering": "Lager hentes fra WooCommerce — synkronisering ennå ikke aktivert i admin. Tall vises når koblingen er i drift.",
+    "loer": "Lør",
+    "soen": "Søn",
+    "avbryt": "Avbryt",
+    "lagrer": "Lagrer…",
+    "lagre": "Lagre",
+    "slikAtEnFrontMed": "slik at en front med høyere overstyring varsles tidligere.",
+    "aapneSku": "Åpne SKU {{rslug}}",
+    "opprettOverfoering": "Opprett overføring",
+    "matrixRowsLengthSkuEr": "${matrix.rows.length} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)",
+    "syncfailuresLast24hFeilSiste24t": "{{syncfailuresLast24h}} feil siste 24t",
+    "statsTotalProdukterIKatalog": "{{count}} produkter i katalogen — lokal lagerdata ikke tilgjengelig ennå (kobling til WooCommerce ventes)",
+    "henterKatalog": "Henter katalog…",
+    "transfersLengthOverfoeringer": "{{count}} overføringer",
+    "henter": "Henter…"
   },
   "articleStudioPanels": {
     "beskrivelseForSoekemotorer": "Beskrivelse for søkemotorer...",
@@ -8433,7 +8393,8 @@
     "endreStandardverdierOgLagreSom": "Endre standardverdier og lagre som ny variant. Base-blokken er uendret.",
     "lagreVariant": "Lagre variant",
     "slett": "Slett",
-    "blockslengthBlokkTyperVariantslengthEgendefinerte": "{{blockslength}} blokk-typer · {{variantslength}} egendefinerte varianter · {{blocksfilterbbisActi}} aktive"
+    "blockslengthBlokkTyperVariantslengthEgendefinerte": "{{blockslength}} blokk-typer · {{variantslength}} egendefinerte varianter · {{blocksfilterbbisActi}} aktive",
+    "subtitleKlikkLagVariant": "Klikk «Lag variant» for å opprette en kopi med justerte standardverdier"
   },
   "blokkGalleri": {
     "soekOgFilter": "Søk og filter",
@@ -8612,7 +8573,8 @@
     "iNGENAktive": "INGEN AKTIVE",
     "ingenSiderErAktive": "Ingen sider er aktive",
     "rowslengthSiderAktiveAktiveMeddomene": "{{rowslength}} sider · {{aktive}} aktive · {{medDomene}} med URL · {{medType}} med type",
-    "lasterSider": "Laster sider …"
+    "lasterSider": "Laster sider …",
+    "pageSubtitle": "Sider, base-URLer og typer på tvers av markeder"
   },
   "driftsko": {
     "kjoeringLagtIKoePaa": "Kjøring lagt i kø på nytt",
@@ -8784,7 +8746,8 @@
     "meldAv": "Meld av"
   },
   "epostMalerSide": {
-    "redigerTransaksjonsOgVarselE": "Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"
+    "redigerTransaksjonsOgVarselE": "Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning",
+    "pageSubtitle": "Rediger transaksjons- og varsel-e-poster med visuell editor og live forhåndsvisning"
   },
   "epostOutbox": {
     "liveKoeBouncerOgFeilede": "Live kø, bouncer og feilede e-poster — med retry og bulk-retry",
@@ -8875,8 +8838,7 @@
     "statsQdatasyncErrorsSyncFeilSiste24": "{{statsQdatasyncErrors}} sync-feil siste 24 timer (fra integrasjons-stats).",
     "countstotalFeilTotaltIngenKritiske": "{{countstotal}} feil totalt — ingen kritiske.",
     "fEILTotalt": "FEIL TOTALT",
-    "alleAlvorlighetsgrader": "alle alvorlighetsgrader",
-    "btnVisLoggEid": "btn-vis-logg-{{eid}}"
+    "alleAlvorlighetsgrader": "alle alvorlighetsgrader"
   },
   "fraudProfiles": {
     "compositeScorePerBesoekendeBekreft": "Composite-score per besøkende — bekreft svindel/trygg for å trene signaturmotoren.",
@@ -9120,7 +9082,8 @@
     "aKTIVEDesigns": "AKTIVE DESIGNS",
     "completedOrdersFullfoert": "{{count}} fullført",
     "rediger": "Rediger",
-    "slett": "Slett"
+    "slett": "Slett",
+    "searchPlaceholder": "Søk design…"
   },
   "gavekortAdministrasjon": {
     "utestaaendeSaldo": "Utestående saldo",
@@ -9422,7 +9385,6 @@
     "alleOrdrer": "alle ordrer",
     "ikkeSendt": "ikke sendt",
     "sendtDelvisMottatt": "sendt / delvis mottatt",
-    "btnAvbrytOponumber": "btn-avbryt-{{opoNumber}}",
     "ordersLengthOrdrer": "{{count}} ordrer",
     "ingenOrdrerEnnaa": "Ingen ordrer ennå",
     "alleInnkjopsordrer": "Alle innkjøpsordrer"
@@ -9641,41 +9603,6 @@
     "roed2": "Rød: {{percentagesred}}%",
     "ingenRapporterIValgtPeriode": "Ingen rapporter i valgt periode.",
     "ingenRapporterBeskrivelse": "Det er ikke registrert novelty-rapporter i de siste {{days}} dagene med gjeldende filter. Prøv å utvide tidsrommet eller fjerne filtrene."
-  },
-  "lager": {
-    "nyLagerOverfoering": "Ny lager-overføring",
-    "importerFraLeverandoer": "↧ Importer fra leverandør",
-    "uTGaaTT": "UTGÅTT",
-    "ingenProdukterIDatabasenEnnaa": "Ingen produkter i databasen ennå.",
-    "utgaatt": "Utgått",
-    "ingenProdukterEnnaa": "Ingen produkter ennå.",
-    "filtrerPaaFront": "Filtrer på front:",
-    "nyOverfoering": "+ Ny overføring",
-    "lagerOverfoeringer": "Lager-overføringer",
-    "denneSidenViserKunKatalog": "Denne siden viser kun katalog-metadata fra hovedappens products-tabell. Faktiske beholdninger (antall på lager, plassering, etterforsyning, leverandør-ledetid) hentes ikke ennå.",
-    "lagerdataKommerFraWoocommerceFor": "Lagerdata kommer fra WooCommerce. For å aktivere full lagervisning må vi koble en synkroniseringsjobb som henter",
-    "soekSkuEllerProdukt": "Søk SKU eller produkt…",
-    "toem": "Tøm",
-    "fraOgTilMaaVaere": "Fra og til må være ulike",
-    "akkuratNaa": "akkurat nå",
-    "koblingPaagaar": "kobling pågår",
-    "kreverOppfoelging": "krever oppfølging",
-    "lagerHentesFraWoocommerceSynkronisering": "Lager hentes fra WooCommerce — synkronisering ennå ikke aktivert i admin. Tall vises når koblingen er i drift.",
-    "loer": "Lør",
-    "soen": "Søn",
-    "avbryt": "Avbryt",
-    "lagrer": "Lagrer…",
-    "lagre": "Lagre",
-    "slikAtEnFrontMed": "slik at en front med høyere overstyring varsles tidligere.",
-    "aapneSku": "Åpne SKU {{rslug}}",
-    "opprettOverfoering": "Opprett overføring",
-    "matrixRowsLengthSkuEr": "${matrix.rows.length} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)",
-    "syncfailuresLast24hFeilSiste24t": "{{syncfailuresLast24h}} feil siste 24t",
-    "btnVisRslug": "btn-vis-{{rslug}}",
-    "statsTotalProdukterIKatalog": "{{count}} produkter i katalogen — lokal lagerdata ikke tilgjengelig ennå (kobling til WooCommerce ventes)",
-    "henterKatalog": "Henter katalog…",
-    "transfersLengthOverfoeringer": "{{count}} overføringer",
-    "henter": "Henter…"
   },
   "lagerDetaljDrawer": {
     "paafyllGrense": "Påfyll-grense",
@@ -10113,7 +10040,8 @@
     "totalsdisputesAapneDisputer": "{{totalsdisputes}} åpne disputer",
     "kunder": "Kunder",
     "formatNoktotalsfailuFeilet": "{{formatNoktotalsfailu}} feilet",
-    "aktiveAbonnementer": "Aktive abonnementer"
+    "aktiveAbonnementer": "Aktive abonnementer",
+    "superAdminRoleRequired": "Du må ha super-admin-rolle for å se nettverks-oversikten."
   },
   "onboardingVeiviser": {
     "fyllInnBaadeDomeneOg": "Fyll inn både domene og admin-token før du tester.",
@@ -10419,9 +10347,7 @@
     "fyllInnMinstNRegel": "Fyll inn minst én regel for å se hvor mange kunder som matcher.",
     "forhaandsvisning": "Forhåndsvisning",
     "ingenKunderMatcherRegleneJuster": "Ingen kunder matcher reglene. Juster terskler eller bytt operator.",
-    "avbryt": "Avbryt",
-    "btnSlettKlyngeKi": "btn-slett-klynge-{{ki}}",
-    "btnSlettRegelKiRi": "btn-slett-regel-{{ki}}-{{ri}}"
+    "avbryt": "Avbryt"
   },
   "seoRadar": {
     "sporedeSoekeordOgAiSynlighet": "Sporede søkeord og AI-synlighet — koblet til Search Console og AI-visibility-motoren.",
@@ -10820,7 +10746,38 @@
     "fakturaSvindelDeteksjon": "Faktura-svindel-deteksjon",
     "scoreOver50": "score ≥ 50",
     "reviewedSjekket": "{{count}} sjekket",
-    "aktiveOppfoeringer": "{{count}} aktive oppføringer"
+    "aktiveOppfoeringer": "{{count}} aktive oppføringer",
+    "tillat": "Tillat",
+    "avvis": "Avvis",
+    "eskaler": "Eskaler",
+    "tillattBekreftelse": "Tillatt — sporing fyres av neste tick",
+    "avvistBekreftelse": "Avvist — alle køede pixels forkastet",
+    "feilHandling": "Klarte ikke å oppdatere ordren: {{message}}",
+    "kpiKoeQueued": "I KØ (30 d)",
+    "kpiDiscarded": "FORKASTET (30 d)",
+    "kpiFalsePositive": "FALSK-POSITIV-RATE",
+    "kpiFiredOk": "FYRT (30 d)",
+    "sparklinePending": "Pending tracking-events siste 14 dager",
+    "bulkTillat": "Tillat valgte ({{count}})",
+    "bulkAvvis": "Avvis valgte ({{count}})",
+    "bulkVellykket": "{{count}} ordre oppdatert",
+    "filterStatus": "Filter status",
+    "filterEventKind": "Filter event-type",
+    "alle": "Alle",
+    "konfigurerTerskler": "Konfigurer terskler",
+    "tersklerLagret": "Terskler lagret",
+    "kanalerHeader": "Tracking-firewall-kanaler",
+    "tab_queued": "I kø",
+    "tab_discarded": "Forkastet",
+    "tab_fired": "Fyrt",
+    "tab_failed": "Feilet",
+    "nyRegel": "Ny svindel-regel",
+    "nyRegelLabelPrompt": "Navn på ny svindel-regel:",
+    "nyRegelBeskrivelsePrompt": "Beskrivelse (valgfritt):",
+    "autoDiscardHeader": "Auto-forkast gamle pending-events",
+    "autoDiscardLabel": "Aktiver auto-forkast",
+    "autoDiscardSub": "Pending events eldre enn {{days}} dager flyttes til discarded.",
+    "autoDiscardDager": "Etter dager"
   },
   "syncLogg": {
     "ingenSyncAktivitetEnnaa": "Ingen sync-aktivitet ennå",
@@ -11211,8 +11168,7 @@
   },
   "_BulkOpplasterOverlay": {
     "slippFilerHerEllerKlikk": "Slipp filer her eller klikk for å bla",
-    "avbryt": "Avbryt",
-    "btnAvbrytFilI": "btn-avbryt-fil-{{i}}"
+    "avbryt": "Avbryt"
   },
   "_IdentitetsGraf": {
     "klikkEnNodeForAa": "Klikk en node for å se delte kunder",
@@ -11261,6 +11217,18 @@
     "laastSkrevet": "Låst — skrevet av"
   },
   "_shell": {
+    "fraud": {
+      "tabDiscardedLog": "Forkastet (audit)",
+      "filterChannel": "Kanal",
+      "filterScoreBand": "Score-bånd",
+      "filterAgeDays": "Alder (dager)",
+      "filterFront": "Front",
+      "kolonneAarsak": "Årsak",
+      "kolonneRejectedBy": "Forkastet av",
+      "ingenForkastet": "Ingen forkastede events i perioden.",
+      "eskalerReasonPrompt": "Årsak for eskalering:",
+      "eskaler": "Eskaler"
+    },
     "gaaTilSetupWizard": "Gå til setup-wizard →",
     "home": {
       "kpiOmsetningTitle": "Omsetning i dag",
@@ -11396,7 +11364,8 @@
   },
   "connectorsTab": {
     "ingenConnectorsInstallertEnnaa": "Ingen connectors installert ennå.",
-    "lasterConnectors": "Laster connectors…"
+    "lasterConnectors": "Laster connectors…",
+    "noConnectorsYet": "Ingen connectors installert ennå."
   },
   "failurePayloadModal": {
     "naavaerendeSourcepath": "Nåværende sourcePath",
@@ -11671,25 +11640,6 @@
     "ingenOppsummeringGenerertEnnaa": "Ingen oppsummering generert ennå",
     "noeytral": "Nøytral",
     "kjoerFoersteSjekk": "Kjør første sjekk"
-  },
-  "analyseDashboard": {
-    "trafikkBesoekereKonverteringerOgSporings": "Trafikk, besøkere, konverteringer og sporingsdata — alt i sanntid.",
-    "foersteSisteBeroering": "Første/siste berøring",
-    "besoekere": "Besøkere",
-    "kunneIkkeVelgePropertyProev": "Kunne ikke velge property. Prøv igjen.",
-    "besoekerprofiler": "Besøkerprofiler",
-    "besoekende": "Besøkende",
-    "tidTilKjoep": "Tid til kjøp",
-    "gjenkjoep": "Gjenkjøp",
-    "detaljerteBesoekerprofilerMed38Datapunkt": "Detaljerte besøkerprofiler med 38+ datapunkter",
-    "aktiveBrukere": "Aktive brukere",
-    "enEllerFlereDashboardKilder": "En eller flere dashboard-kilder feilet. Prøv igjen, eller sjekk",
-    "proevIgjen": "↻ Prøv igjen",
-    "kobleTilGoogleSearchConsole": "Koble til Google Search Console med Analytics-tilgang for å se GA4-data her.",
-    "gaaTilGscInnstillingerOg": "Gå til GSC-innstillinger og koble til på nytt for å aktivere.",
-    "googleAnalyticsVelgProperty": "Google Analytics — Velg property",
-    "velgHvilkenGa4PropertyDu": "Velg hvilken GA4-property du vil koble til dashboardet:",
-    "hendelserSendt": "Hendelser sendt"
   },
   "articleFixTab": {
     "velgFikserDuVilAi": "Velg fikser du vil AI skal utføre:",
@@ -12846,7 +12796,8 @@
     "giNavnVelgBrukerSett": ", gi den et beskrivende navn (f.eks. «MatrixCore»), velg bruker, og sett"
   },
   "ytelseDashboard": {
-    "sEOScoringInnholdsanalyseTrafikkOg": "SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen."
+    "sEOScoringInnholdsanalyseTrafikkOg": "SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen.",
+    "intro": "SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen."
   },
   "qualityDashboardTab": {
     "hoeyLikhet": "Høy likhet",
@@ -13086,8 +13037,7 @@
     "generRNoeklerSaaAndre": "Generér nøkler så andre systemer kan hente data fra matrixCORE.",
     "kjoerer": "kjører",
     "kobleEnEksisterendeWoocommerceButikk": "Koble en eksisterende WooCommerce-butikk via REST-API. Synkroniser ordre, produkter og kunder.",
-    "sendSmsVarslerTilKunder": "Send SMS-varsler til kunder og admin (svindel-flagg, kritiske hendelser).",
-    "btnVelgKoblingItemid": "btn-velg-kobling-{{itemid}}"
+    "sendSmsVarslerTilKunder": "Send SMS-varsler til kunder og admin (svindel-flagg, kritiske hendelser)."
   },
   "kunde360Drawer": {
     "akkuratNaa": "akkurat nå",
@@ -13133,32 +13083,18 @@
     "hentSisteSporingsEventsFra": "Hent siste sporings-events fra transportør nå",
     "oppdaterSporingNaa": "Oppdater sporing nå",
     "kunneIkkeNaaTransportoerResperror": "Kunne ikke nå transportør ({{resperror}})",
-    "feil": "feil",
-    "btnAvbrytRedigerNotatI": "btn-avbryt-rediger-notat-{{i}}",
-    "btnLagreRedigerNotatI": "btn-lagre-rediger-notat-{{i}}",
-    "btnSlettNotatI": "btn-slett-notat-{{i}}",
-    "bekreftSlettNotatI": "bekreft-slett-notat-{{i}}",
-    "btnAvbrytSlettNotatI": "btn-avbryt-slett-notat-{{i}}",
-    "btnBekreftSlettNotatI": "btn-bekreft-slett-notat-{{i}}",
-    "btnAlleLid": "btn-alle-{{lid}}"
+    "feil": "feil"
   },
   "prislister": {
     "produktnavnOgPrisErPaakrevd": "Produktnavn og pris er påkrevd"
   },
   "refusjoner": {
     "klarnaNaa": "Klarna nå",
-    "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-ref-0\" },",
-    "btnVisRid": "btn-vis-{{rid}}"
+    "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-ref-0\" },"
   },
   "refusjonsWizard": {
     "velgAarsak": "Velg årsak",
-    "feilStoerrelse": "Feil størrelse",
-    "btnAvbrytRedigerKommentarI": "btn-avbryt-rediger-kommentar-{{i}}",
-    "btnLagreRedigerKommentarI": "btn-lagre-rediger-kommentar-{{i}}",
-    "btnSlettKommentarI": "btn-slett-kommentar-{{i}}",
-    "bekreftSlettKommentarI": "bekreft-slett-kommentar-{{i}}",
-    "btnAvbrytSlettKommentarI": "btn-avbryt-slett-kommentar-{{i}}",
-    "btnBekreftSlettKommentarI": "btn-bekreft-slett-kommentar-{{i}}"
+    "feilStoerrelse": "Feil størrelse"
   },
   "regnskapsKonnektor": {
     "uendretLaStaaTomt": "(uendret — la stå tomt)",
@@ -13208,7 +13144,8 @@
   "auditLogDrawer": {
     "ingenAuditHendelserEnnaa": "Ingen audit-hendelser ennå",
     "alleHendelser": "Alle hendelser",
-    "lasterHistorikk": "Laster historikk…"
+    "lasterHistorikk": "Laster historikk…",
+    "noEventsYet": "Ingen audit-hendelser ennå"
   },
   "mappingEditor.test": {
     "aaVelgeShopifyPresetBytter": "å velge Shopify-preset bytter ut payload-textareaen og holder JSON gyldig",
@@ -13428,7 +13365,8 @@
     "mLModellenFlaggetMoensteret": "ML-modellen flagget mønsteret",
     "fantIngenAdferdsProfilFor": "Fant ingen adferds-profil for besøkende.",
     "treffPaaSigidsLengthKjent": "Treff på ${sigIds.length} kjent svindel-signatur{{sigIdslength1er}}",
-    "feilResstatus": "Feil ({{resstatus}})"
+    "feilResstatus": "Feil ({{resstatus}})",
+    "notFoundForVisitor": "Fant ingen adferds-profil for besøkende."
   },
   "bildeloggTab": {
     "aktivUtendoers": "Aktiv utendørs",
@@ -13661,7 +13599,8 @@
     "kontaktEnSuperadminForAa": "Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet.",
     "tilbakeTilAdmin": "↶ tilbake til admin",
     "tilbakeTilAdminComponentname": "Tilbake til admin · {{componentName}}",
-    "componentNameHarIngenDefaultEksport": "«{{componentName}}» har ingen default-eksport."
+    "componentNameHarIngenDefaultEksport": "«{{componentName}}» har ingen default-eksport.",
+    "kontaktSuperadminAktivere": "Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet."
   },
   "bundles": {
     "redigerBundle": "Rediger bundle",
@@ -13671,7 +13610,8 @@
     "aKTIVE": "AKTIVE",
     "bundlesLengthBundleSkuer": "{{count}} bundle-SKU-er",
     "ingenEnnaa": "Ingen ennå",
-    "rediger": "Rediger"
+    "rediger": "Rediger",
+    "ingenEnna": "Ingen ennå"
   },
   "gdprSaker": {
     "trukketTilbake": "Trukket tilbake",
@@ -13739,7 +13679,8 @@
   },
   "inboxSignalInfo": {
     "aapneForslag": "Åpne forslag →",
-    "visKildeInfo": "Vis kilde-info"
+    "visKildeInfo": "Vis kilde-info",
+    "openSuggestion": "Åpne forslag →"
   },
   "matrixCorePanelTilgangNektet": {
     "tilbakeTilSentralpanel": "Tilbake til Sentralpanel →",
@@ -13767,7 +13708,8 @@
     "wordmarkRuleMoerk": "WordmarkRule · Mørk"
   },
   "driftslederChat": {
-    "spoerMegOmInnholdsplanleggingStrategi": "Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg."
+    "spoerMegOmInnholdsplanleggingStrategi": "Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg.",
+    "askMeAbout": "Spør meg om innholdsplanlegging, strategi, kalender-hull, ordrestatus, eller foreslå neste steg."
   },
   "innstillingerTab": {
     "tjenesterApiNoeklerOgWebhooks": "Tjenester, API-nøkler og webhooks administreres nå sentralt under",
@@ -13817,15 +13759,9 @@
     "brukPathAlleElementer": "Bruk {{path}}[*] (alle elementer)",
     "velgChildpath": "Velg {{childPath}}"
   },
-  "fakturaAbo": {
-    "rowFakturaI": "row-faktura-{{i}}"
-  },
-  "markedsPlassen": {
-    "rowKampanjeI": "row-kampanje-{{i}}"
-  },
-  "ordre": {
-    "btnVisOidslice08": "btn-vis-{{oidslice08}}"
-  },
+  "fakturaAbo": {},
+  "markedsPlassen": {},
+  "ordre": {},
   "prisImport": {
     "alleImporter": "alle importer",
     "avPreviewRowsTotalRader": "av {{total}} rader",
@@ -13874,5 +13810,15 @@
     "slippFilerHer": "Slipp filer her eller klikk for å bla",
     "draForAFlytte": "Dra for å flytte",
     "markedsforing": "Markedsføring"
+  },
+  "malgruppeSegmentDetalj": {
+    "editRule": "Rediger regel",
+    "syncNow": "↻ Sync nå"
+  },
+  "matrixCoreTilgangNektet": {
+    "askAdmin": "Spør administrator hvis du trenger tilgang."
+  },
+  "mediebibliotekFeil": {
+    "retryAgain": "Prøv på nytt ↻"
   }
 }

@@ -143,7 +143,7 @@ export default function Gavekort() {
 
       <Card title="Gavekort-design" subtitle={designsQ.isSuccess ? `${total} ${total === 1 ? "design" : "designs"}` : "—"} className="col-span-12"
         action={
-          <input type="text" placeholder={"Søk design…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          <input type="text" placeholder={t("gavekort.searchPlaceholder")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-blue-500" data-testid="input-search-design" />
         }
       >

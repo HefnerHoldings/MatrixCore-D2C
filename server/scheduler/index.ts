@@ -321,6 +321,9 @@ async function runHourlyTasks(): Promise<void> {
     // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
     // automation_runs, så å kalle den hver time er trygt.
     const { processConnectorWeeklyReport } = await import("./connector-weekly-report");
+    // Task #1758-fix — auto-discard av stale pending tracking-events
+    // (per-front + global konfig). Idempotent pr. rad.
+    const { processFraudAutoDiscard } = await import("./fraud-auto-discard");
     // Task #1127 — flusher AI-copilot-køede subscription_winback-rader
     // (communication_logs) og inkasso_notice-rader (invoice_reminders)
     // som mangler faktisk e-postutsending. Begge er idempotente.
@@ -333,6 +336,10 @@ async function runHourlyTasks(): Promise<void> {
     // en integrasjon plutselig går over til feilstatus. Egen intern
     // guard så vi ikke spammer ved hyppige tikk.
     const { processTrackingHealthWatch } = await import("./tracking-health-watch");
+    // Task #987 — varsler drift hvis legacy-endepunktene (`/api/order/create`,
+    // `/api/reviews`, `/api/consent`) fortsatt blir truffet etter at de ble
+    // hard 410 Gone. Throttlet til ett alert per sti per 24t.
+    const { processLegacySunsetWatch } = await import("./legacy-sunset-watch");
     // Task #941 — varsler drift når nyeste ECB-kurs er > 24t gammel
     // (eller helt mangler). Egen modul-state for throttling så vi ikke
     // spammer ved langvarige ECB-utfall. Kjøres sekvensielt ETTER
@@ -359,9 +366,11 @@ async function runHourlyTasks(): Promise<void> {
       processAutoAssignReview(),
       processTrackingHealthWatch(),
       processConnectorWeeklyReport(),
+      processFraudAutoDiscard(),
+      processLegacySunsetWatch(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

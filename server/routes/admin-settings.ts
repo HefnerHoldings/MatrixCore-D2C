@@ -13,21 +13,40 @@ import { execFileSync } from "child_process";
 import { readFileSync, statSync } from "fs";
 import path from "path";
 
-// Task #944 — Build-info for miljø-velgeren i admin-shell. Beregnes én gang
-// ved modul-load (verdien er konstant for hele prosess-levetiden) slik at
-// `/api/admin/build-info` blir en billig in-memory lookup. `version` leses
-// fra `package.json`; `lastDeployAt` faller tilbake i denne rekkefølgen:
-// (1) eksplisitt env-var (`BUILD_TIMESTAMP` / `DEPLOY_TIMESTAMP`),
-// (2) HEAD-commit fra git (cwd), (3) mtime på `dist/index.cjs` for
-// produksjons-bundlen, (4) prosess-start. `commitSha` settes om git er
-// tilgjengelig — brukes ikke i UI-et i dag, men logges for debug.
+// Task #944 / #1437 — Build-info for miljø-velgeren i admin-shell. Beregnes
+// én gang ved modul-load (verdien er konstant for hele prosess-levetiden)
+// slik at `/api/admin/build-info` blir en billig in-memory lookup.
+// `version` leses fra `package.json`; `lastDeployAt` faller tilbake i denne
+// rekkefølgen:
+//   (1) `dist/build-info.json` skrevet av `script/build.ts` — *eneste* kilde
+//       som er garantert nøyaktig i en deploy-bundle (ingen git-historikk,
+//       og `dist/index.cjs`-mtime kan endres av deploy-pipelinen)
+//   (2) eksplisitt env-var (`BUILD_TIMESTAMP` / `DEPLOY_TIMESTAMP`)
+//   (3) HEAD-commit fra git (cwd) — kun i dev/CI hvor `.git/` er tilgjengelig
+//   (4) mtime på `dist/index.cjs` for produksjons-bundlen
+//   (5) prosess-start
+// `commitSha` foretrekker også build-artefaktet over git/env.
 type BuildInfo = {
   version: string;
   lastDeployAt: string;
   commitSha: string | null;
-  source: "env" | "git" | "dist-mtime" | "process-start";
+  source: "build-artifact" | "env" | "git" | "dist-mtime" | "process-start";
 };
 let cachedBuildInfo: BuildInfo | null = null;
+
+function readBuildInfoArtifact(): { buildTimestamp?: string; commitSha?: string | null; version?: string } | null {
+  try {
+    const raw = readFileSync(path.resolve(process.cwd(), "dist/build-info.json"), "utf-8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const buildTimestamp = typeof parsed.buildTimestamp === "string" ? parsed.buildTimestamp : undefined;
+    const commitSha = typeof parsed.commitSha === "string" ? parsed.commitSha : null;
+    const version = typeof parsed.version === "string" ? parsed.version : undefined;
+    return { buildTimestamp, commitSha, version };
+  } catch {
+    return null;
+  }
+}
+
 function computeBuildInfo(): BuildInfo {
   let version = "0.0.0";
   try {
@@ -38,17 +57,36 @@ function computeBuildInfo(): BuildInfo {
     // beholder default
   }
 
-  let commitSha: string | null = null;
-  try {
-    commitSha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 1500,
-    }).toString().trim() || null;
-  } catch {
-    commitSha = null;
+  // Foretrekk build-artefakt for både version og commit-sha hvis det er
+  // tilgjengelig (typisk i produksjons-deploys hvor git ikke er med).
+  const artifact = readBuildInfoArtifact();
+  if (artifact?.version && artifact.version.trim()) version = artifact.version.trim();
+
+  let commitSha: string | null = artifact?.commitSha ?? null;
+  if (!commitSha) {
+    const envSha = (process.env.BUILD_COMMIT_SHA || "").trim();
+    if (envSha) commitSha = envSha;
+  }
+  if (!commitSha) {
+    try {
+      commitSha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 1500,
+      }).toString().trim() || null;
+    } catch {
+      commitSha = null;
+    }
   }
 
-  // 1) eksplisitt env-overstyring
+  // 1) build-artefakt skrevet av build-pipelinen (mest nøyaktig i prod)
+  if (artifact?.buildTimestamp) {
+    const d = new Date(artifact.buildTimestamp);
+    if (!Number.isNaN(d.getTime())) {
+      return { version, lastDeployAt: d.toISOString(), commitSha, source: "build-artifact" };
+    }
+  }
+
+  // 2) eksplisitt env-overstyring
   const envTs = (process.env.BUILD_TIMESTAMP || process.env.DEPLOY_TIMESTAMP || "").trim();
   if (envTs) {
     const d = new Date(envTs);
@@ -57,7 +95,7 @@ function computeBuildInfo(): BuildInfo {
     }
   }
 
-  // 2) git HEAD-commit-tid
+  // 3) git HEAD-commit-tid
   try {
     const iso = execFileSync("git", ["log", "-1", "--format=%cI"], {
       stdio: ["ignore", "pipe", "ignore"],
@@ -73,7 +111,7 @@ function computeBuildInfo(): BuildInfo {
     // fall through
   }
 
-  // 3) build-artefakt mtime (produksjon)
+  // 4) build-artefakt mtime (produksjon)
   try {
     const s = statSync(path.resolve(process.cwd(), "dist/index.cjs"));
     return { version, lastDeployAt: s.mtime.toISOString(), commitSha, source: "dist-mtime" };
@@ -81,7 +119,7 @@ function computeBuildInfo(): BuildInfo {
     // fall through
   }
 
-  // 4) prosess-start
+  // 5) prosess-start
   const startMs = Date.now() - Math.round(process.uptime() * 1000);
   return { version, lastDeployAt: new Date(startMs).toISOString(), commitSha, source: "process-start" };
 }

@@ -289,6 +289,10 @@ export function registerIntelligenceRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
       const search = String(req.query.search ?? "").trim();
+      // Task #1424 — `missingImage=true` filtrerer katalogen til kun
+      // produkter uten bilder slik at admin kan jobbe seg gjennom
+      // etterslepet av bildeløse produkter uten å skumme hele listen.
+      const missingImage = String(req.query.missingImage ?? "").toLowerCase() === "true";
       // Task #958 — inkluder primær-bilde-URL i listen så Produkter-grid-en
       // kan vise ekte produktbilder i stedet for gradient-plassholdere
       // uten N+1-kall mot /images-routen. Vi velger primær-flagget først,
@@ -315,29 +319,55 @@ export function registerIntelligenceRoutes(app: Express) {
         currency: products.currency,
         primaryImageUrl,
       }).from(products);
-      const rows = search.length > 0
-        ? await baseQuery.where(or(
+      // Task #1424 — `missingImage`-filteret bruker NOT EXISTS mot
+      // `productImages` slik at vi treffer eksakt det samme datagrunnlaget
+      // som badge-en "Mangler bilde" i grid-en (rad uten primaryImageUrl).
+      const missingImageCond = sql`NOT EXISTS (
+        SELECT 1 FROM ${productImages}
+        WHERE ${productImages.productId} = ${products.id}
+      )`;
+      const searchCond = search.length > 0
+        ? or(
             sql`${products.name} ILIKE ${"%" + search + "%"}`,
             sql`${products.slug} ILIKE ${"%" + search + "%"}`,
-          )).orderBy(desc(products.updatedAt)).limit(limit)
+          )
+        : undefined;
+      const whereCond = missingImage && searchCond
+        ? and(searchCond, missingImageCond)
+        : missingImage
+          ? missingImageCond
+          : searchCond;
+      const rows = whereCond
+        ? await baseQuery.where(whereCond).orderBy(desc(products.updatedAt)).limit(limit)
         : await baseQuery.orderBy(desc(products.updatedAt)).limit(limit);
 
       // Task #949 — Beriker hver produktrad med `primaryImageUrl` slik at
       // admin-tabellen kan vise et thumbnail uten å åpne drawer per rad.
       // Vi henter primærbilde først; hvis ingen er markert primær brukes
       // bildet med lavest sortOrder (jf. fallback i drawer/storefront).
+      // Task #1702 — i samme batch teller vi `imageCount` og
+      // `missingAltCount` (bilder uten alt-tekst, dvs. NULL eller bare
+      // whitespace) slik at produktlisten kan vise alt-tekst-gjeld og
+      // tilby filter/kvikk-batch uten å åpne hvert produkt.
       let imageMap = new Map<string, string>();
+      const imageCountMap = new Map<string, number>();
+      const missingAltCountMap = new Map<string, number>();
       if (rows.length > 0) {
         const ids = rows.map((r) => r.id);
         const imageRows = await db.select({
           productId: productImages.productId,
           url: productImages.url,
+          alt: productImages.alt,
           isPrimary: productImages.isPrimary,
           sortOrder: productImages.sortOrder,
         }).from(productImages).where(inArray(productImages.productId, ids));
         // Velg primær først, ellers laveste sortOrder, ellers første treff.
         const grouped = new Map<string, { url: string; isPrimary: boolean; sortOrder: number }>();
         for (const img of imageRows) {
+          imageCountMap.set(img.productId, (imageCountMap.get(img.productId) ?? 0) + 1);
+          if (!img.alt || img.alt.trim().length === 0) {
+            missingAltCountMap.set(img.productId, (missingAltCountMap.get(img.productId) ?? 0) + 1);
+          }
           const cur = grouped.get(img.productId);
           if (!cur) {
             grouped.set(img.productId, { url: img.url, isPrimary: img.isPrimary, sortOrder: img.sortOrder });
@@ -352,7 +382,12 @@ export function registerIntelligenceRoutes(app: Express) {
         imageMap = new Map(Array.from(grouped.entries()).map(([k, v]) => [k, v.url]));
       }
 
-      const enriched = rows.map((r) => ({ ...r, primaryImageUrl: imageMap.get(r.id) ?? null }));
+      const enriched = rows.map((r) => ({
+        ...r,
+        primaryImageUrl: imageMap.get(r.id) ?? null,
+        imageCount: imageCountMap.get(r.id) ?? 0,
+        missingAltCount: missingAltCountMap.get(r.id) ?? 0,
+      }));
       res.json(enriched);
     } catch (error) {
       console.error("Get products error:", error);
@@ -367,12 +402,18 @@ export function registerIntelligenceRoutes(app: Express) {
         active: sql<number>`count(*) filter (where ${products.status} = 'active')`,
         draft: sql<number>`count(*) filter (where ${products.status} = 'draft')`,
         archived: sql<number>`count(*) filter (where ${products.status} = 'archived')`,
+        // Task #1424 — antall produkter uten noe bilde, brukt som teller
+        // på "Mangler bilde"-filterchipet i Produkter-katalogen.
+        missingImages: sql<number>`count(*) filter (where not exists (
+          select 1 from ${productImages} where ${productImages.productId} = ${products.id}
+        ))`,
       }).from(products);
       res.json({
         total: Number(agg?.total || 0),
         active: Number(agg?.active || 0),
         draft: Number(agg?.draft || 0),
         archived: Number(agg?.archived || 0),
+        missingImages: Number(agg?.missingImages || 0),
       });
     } catch (error) {
       console.error("Get product stats error:", error);
@@ -1220,9 +1261,12 @@ export function registerIntelligenceRoutes(app: Express) {
           });
         } catch { return "—"; }
       };
+      // Task #183 — `unit_price`/`order_value` lagres som ØRE (Math.round(x*100)
+      // ved import — se store-import). Konverter til kroner før visning slik at
+      // line-sums ikke vises som "kr 34 900" for et 349 kr-produkt.
       const fmtBelop = (ore: number | null | undefined): string => {
         const v = Number(ore ?? 0);
-        return `kr ${v.toLocaleString("nb-NO")}`;
+        return `kr ${(v / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       };
 
       // Task #1561 — slå opp primær-bilde-URL per produkt slik at admin-
@@ -1243,6 +1287,11 @@ export function registerIntelligenceRoutes(app: Express) {
         sum: fmtBelop(it.quantity * it.unitPrice),
         // Task #1561 — primær-bilde-URL for produktet (null hvis ingen).
         bildeUrl: it.productId ? linjeImageMap.get(it.productId) ?? null : null,
+        // Task #183 — eksponer snapshot-SKU og pre-formatert enhetspris
+        // slik at multi-SKU/variabel-ordrer viser hva som faktisk ble kjøpt
+        // (ikke bare et antatt single-SKU-produkt).
+        sku: it.sku ?? null,
+        unitPrisFormatted: fmtBelop(it.unitPrice ?? 0),
       }));
 
       // -----------------------------------------------------------------
@@ -1354,6 +1403,21 @@ export function registerIntelligenceRoutes(app: Express) {
 
       tidslinje.sort((a, b) => a.sortKey - b.sortKey);
       const tidslinjeUt = tidslinje.map(({ sortKey: _ignore, ...rest }) => rest);
+
+      // Task #1713 — siste vellykkede sporings-poll: foretrekk nyeste
+      // shipment_tracking_events.createdAt (ekte poll-tidspunkt) og fall
+      // tilbake til shipments.updatedAt for shipments uten registrerte
+      // events. Dekker både automatiske batch-poller og manuell
+      // "Oppdater sporing nå"-knapp i drawer-en.
+      let lastPolledAt: Date | null = null;
+      for (const ev of trackingEvents) {
+        const c = ev.createdAt instanceof Date ? ev.createdAt : (ev.createdAt ? new Date(ev.createdAt) : null);
+        if (c && (!lastPolledAt || c > lastPolledAt)) lastPolledAt = c;
+      }
+      if (shipmentRow?.updatedAt) {
+        const u = shipmentRow.updatedAt instanceof Date ? shipmentRow.updatedAt : new Date(shipmentRow.updatedAt);
+        if (!lastPolledAt || u > lastPolledAt) lastPolledAt = u;
+      }
 
       const carrierLabel = (c: string | null | undefined): string => {
         if (!c) return "";
@@ -1496,6 +1560,7 @@ export function registerIntelligenceRoutes(app: Express) {
         adresse,
         kontakt,
         kursPaaOrdreDato,
+        lastPolledAt: lastPolledAt ? lastPolledAt.toISOString() : null,
         source: "db" as const,
       });
     } catch (error) {

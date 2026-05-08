@@ -155,6 +155,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [sentimentFilter, setSentimentFilter] = useState<string>("alle");
   const [trendWindow, setTrendWindow] = useState<TrendWindow>("3m");
+  const [trendQuestionId, setTrendQuestionId] = useState<string>("alle");
   const [trend, setTrend] = useState<TrendResponse | null>(null);
   const [loadingTrend, setLoadingTrend] = useState(false);
 
@@ -200,12 +201,31 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
     let cancelled = false;
     setLoadingTrend(true);
     setError(null);
-    api<TrendResponse>(`/api/admin/surveys/${selectedId}/insights/trend?window=${trendWindow}`)
+    const qs = new URLSearchParams({ window: trendWindow });
+    if (trendQuestionId && trendQuestionId !== "alle") qs.set("questionId", trendQuestionId);
+    api<TrendResponse>(`/api/admin/surveys/${selectedId}/insights/trend?${qs.toString()}`)
       .then((d) => !cancelled && setTrend(d))
       .catch((e) => !cancelled && setError(String(e)))
       .finally(() => !cancelled && setLoadingTrend(false));
     return () => { cancelled = true; };
-  }, [selectedId, trendWindow]);
+  }, [selectedId, trendWindow, trendQuestionId]);
+
+  // Task #1358 — Hvis valgt spørsmål forsvinner (bytte av undersøkelse),
+  // tilbakestill til "alle" så ikke kurven blir tom.
+  useEffect(() => {
+    if (trendQuestionId === "alle") return;
+    if (!insights) return;
+    if (!insights.perQuestion.some((q) => q.id === trendQuestionId)) {
+      setTrendQuestionId("alle");
+    }
+  }, [insights, trendQuestionId]);
+
+  const trendQuestion = useMemo(
+    () => insights?.perQuestion.find((q) => q.id === trendQuestionId) ?? null,
+    [insights, trendQuestionId],
+  );
+  const trendShowsNps = trendQuestionId === "alle" || trendQuestion?.type === "nps";
+  const trendShowsAvg = trendQuestionId === "alle" || (trendQuestion != null && trendQuestion.type !== "nps");
 
   const filteredFreeText = useMemo(() => {
     if (!insights) return [];
@@ -319,8 +339,22 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
           <Card
             title="NPS- og snitt-trend over tid"
             action={
-              <div className="flex items-center gap-2">
-                {trend && trend.npsDelta != null && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  className="border border-slate-300 rounded px-2 py-1 text-[11px] bg-white"
+                  value={trendQuestionId}
+                  onChange={(e) => setTrendQuestionId(e.target.value)}
+                  data-testid="select-trend-question"
+                  aria-label="Velg spørsmål / kategori for trend"
+                >
+                  <option value="alle">Alle spørsmål</option>
+                  {insights.perQuestion.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {q.type === "nps" ? "NPS · " : ""}{q.text.length > 60 ? q.text.slice(0, 57) + "…" : q.text}
+                    </option>
+                  ))}
+                </select>
+                {trend && trendShowsNps && trend.npsDelta != null && (
                   <span
                     className={`text-[12px] font-medium ${trend.npsDelta >= 0 ? "text-emerald-600" : "text-rose-600"}`}
                     data-testid="text-trend-nps-delta"
@@ -328,7 +362,7 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
                     NPS {trend.npsDelta >= 0 ? "▲" : "▼"} {Math.abs(trend.npsDelta)}
                   </span>
                 )}
-                {trend && trend.averageDelta != null && (
+                {trend && trendShowsAvg && trend.averageDelta != null && (
                   <span
                     className={`text-[12px] font-medium ${trend.averageDelta >= 0 ? "text-emerald-600" : "text-rose-600"}`}
                     data-testid="text-trend-avg-delta"
@@ -392,8 +426,8 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
                     });
                     return parts.join(" ");
                   }
-                  const npsPath = buildPath((p) => p.nps, yNps);
-                  const avgPath = buildPath((p) => p.averageOverall, yAvg);
+                  const npsPath = trendShowsNps ? buildPath((p) => p.nps, yNps) : "";
+                  const avgPath = trendShowsAvg ? buildPath((p) => p.averageOverall, yAvg) : "";
                   const zeroY = yNps(0);
                   // Vis et utvalg av x-akse-etiketter (max 8) for å unngå overlap.
                   const labelStride = Math.max(1, Math.ceil(points.length / 8));
@@ -409,12 +443,12 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
                       {avgPath && <path d={avgPath} fill="none" stroke={avgColor} strokeWidth="2" strokeDasharray="4 3" />}
                       {points.map((p, i) => (
                         <g key={`pt-${p.periodStart}`}>
-                          {p.nps != null && (
+                          {trendShowsNps && p.nps != null && (
                             <circle cx={xOf(i)} cy={yNps(p.nps)} r={3} fill={npsColor}>
                               <title>{`${p.periodLabel}: NPS ${p.nps} (n=${p.responses})`}</title>
                             </circle>
                           )}
-                          {p.averageOverall != null && (
+                          {trendShowsAvg && p.averageOverall != null && (
                             <circle cx={xOf(i)} cy={yAvg(p.averageOverall)} r={3} fill={avgColor}>
                               <title>{`${p.periodLabel}: Snitt ${p.averageOverall.toFixed(2)} (n=${p.starResponses})`}</title>
                             </circle>
@@ -430,15 +464,20 @@ export default function TilfredshetsUndersokelse(): JSX.Element {
                   );
                 })()}
                 <div className="flex items-center gap-4 text-[11px] text-slate-600 mt-1">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="inline-block w-3 h-[2px]" style={{ background: accent.hex ?? "#ec4899" }} />
-                    NPS (venstre, –20 til +60)
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="inline-block w-3 h-[2px] border-t border-dashed" style={{ borderColor: "#0ea5e9" }} />
-                    Snitt overall (1–5)
-                  </span>
+                  {trendShowsNps && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="inline-block w-3 h-[2px]" style={{ background: accent.hex ?? "#ec4899" }} />
+                      NPS (venstre, –20 til +60)
+                    </span>
+                  )}
+                  {trendShowsAvg && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="inline-block w-3 h-[2px] border-t border-dashed" style={{ borderColor: "#0ea5e9" }} />
+                      {trendQuestion ? "Snitt for valgt spørsmål (1–5)" : "Snitt overall (1–5)"}
+                    </span>
+                  )}
                   <span className="text-slate-400 ml-auto">
+                    {trendQuestion ? `Filtrert: ${trendQuestion.text.length > 40 ? trendQuestion.text.slice(0, 37) + "…" : trendQuestion.text} · ` : ""}
                     {trend.bucket === "week" ? "Ukentlige bøtter" : "Månedlige bøtter"} · {trend.points.length} perioder
                   </span>
                 </div>

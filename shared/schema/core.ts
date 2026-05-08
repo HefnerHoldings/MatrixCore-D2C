@@ -166,6 +166,13 @@ export const articles = pgTable("articles", {
   // pushes for denne kilden uavhengig av per-kopi `autoRepush`-flagg.
   // Default false — opt-in via knapp i CrossFrontSyncIndicator.
   autoRepushPaused: boolean("auto_repush_paused").default(false).notNull(),
+  // Task #34 — Per-artikkel-overstyring av Bilde-AI 2.0.
+  // NULL = følg global pipeline-innstilling (default). true/false = tving
+  // motoren på/av kun for denne artikkelen, uavhengig av global bryter.
+  // `useVisualEngineV2VariantsOverride` gjelder kun når override = true;
+  // NULL = bruk globalt antall varianter.
+  useVisualEngineV2Override: boolean("use_visual_engine_v2_override"),
+  visualEngineV2VariantsOverride: integer("visual_engine_v2_variants_override"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),

@@ -4,6 +4,7 @@ import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
+import { RatesFreshness } from "@/components/RatesFreshness";
 import { useI18n } from "@/lib/i18n";
 import type { OrderConfirmationResponse, OrderRecommendation } from "@matrixcore/storefront-sdk";
 
@@ -169,8 +170,13 @@ function SameOrderUpsell({
         background: "#fafaf8",
       }}
     >
-      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>
-        Legg til i samme ordre
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap", marginBottom: 4 }}>
+        <div style={{ fontSize: 14, fontWeight: 600 }}>
+          Legg til i samme ordre
+        </div>
+        {/* Task #1415 — "Kurs sist oppdatert"-trust-signal også på
+            same-order-upsell-kortene. Skjules på base-valuta. */}
+        <RatesFreshness testIdSuffix="upsell" style={{ fontSize: 11 }} />
       </div>
       <div style={{ fontSize: 12, color: "#666", marginBottom: 12 }}>
         Disse går rett på samme faktura — ingen ny kasse, ingen nye fraktgebyr.

@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { useEscClose } from "./_shell";
 
 import { useTranslation } from "react-i18next";
@@ -34,8 +35,68 @@ const info = [
   { ikon: "◐", tittel: "Målgruppe-pakke følger",      tekst: "VIP-kunder + Lookalike 1 % blir foreslått i steg 3." },
 ];
 
+type Forslag = {
+  id: string;
+  segmentKey: string;
+  rolle: "inkluder" | "ekskluder";
+  navn: string;
+  storrelse: string;
+  beskrivelse: string;
+  synk: string;
+};
+
+const malgruppeForslag: Forslag[] = [
+  {
+    id: "engasjerte-produktlesere",
+    segmentKey: "scroll_engaged_product_readers_50",
+    rolle: "inkluder",
+    navn: "Engasjerte produktlesere",
+    storrelse: "≈ 4 820 brukere",
+    beskrivelse: "Har scrollet ≥ 50 % på en produktside siste 30 dager — varmt retargeting-publikum.",
+    synk: "Synkes til Meta Custom Audience + Google Customer Match",
+  },
+  {
+    id: "dyptlesende-interesserte",
+    segmentKey: "scroll_deep_readers_90",
+    rolle: "inkluder",
+    navn: "Dyptlesende interesserte",
+    storrelse: "≈ 1 240 brukere",
+    beskrivelse: "Har scrollet ≥ 90 % — leste hele produktsiden uten å konvertere.",
+    synk: "Synkes til Meta Custom Audience + Google Customer Match",
+  },
+  {
+    id: "glansere",
+    segmentKey: "scroll_skimmers_under_25",
+    rolle: "ekskluder",
+    navn: "Glansere",
+    storrelse: "≈ 12 600 brukere",
+    beskrivelse: "Forlot produktsiden før scroll-dybde 25 % — lav intensjon, ekskluderes for å spare budsjett.",
+    synk: "Sendes som ekskluderingsliste til Meta + Google",
+  },
+];
+
+const SCROLL_DOC_PATH = "/docs/architecture/scroll-engagement-signal.md";
+
 export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
+  const [valgteSegmenter, setValgteSegmenter] = useState<Record<string, boolean>>(
+    () => Object.fromEntries(malgruppeForslag.map((f) => [f.segmentKey, true])),
+  );
+
+  const valgtePayload = useMemo(() => {
+    const inkluder: string[] = [];
+    const ekskluder: string[] = [];
+    for (const f of malgruppeForslag) {
+      if (!valgteSegmenter[f.segmentKey]) continue;
+      if (f.rolle === "inkluder") inkluder.push(f.segmentKey);
+      else ekskluder.push(f.segmentKey);
+    }
+    return { inkluder, ekskluder };
+  }, [valgteSegmenter]);
+
+  const togglerSegment = (segmentKey: string) =>
+    setValgteSegmenter((prev) => ({ ...prev, [segmentKey]: !prev[segmentKey] }));
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-kampanje-wizard">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-kampanje-wizard" />
@@ -80,6 +141,98 @@ export function KampanjeWizardOverlay({ onClose }: { onClose: () => void }) {
                   <div className="text-[11px] text-slate-500 mt-1 leading-snug">{i.tekst}</div>
                 </div>
               ))}
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white" data-testid="seksjon-malgruppe-forslag">
+              <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-slate-100">
+                <div>
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">Foreslåtte målgrupper</div>
+                  <div className="text-sm font-semibold text-slate-900 mt-0.5">Scroll-engasjement på produktside</div>
+                  <div className="text-[12px] text-slate-500 mt-0.5">
+                    Forslagene under er forhåndsvalgt og synkes automatisk til Meta &amp; Google når kampanjen publiseres.
+                  </div>
+                </div>
+                <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5 whitespace-nowrap" data-testid="badge-nytt-signal">
+                  Nytt signal
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {malgruppeForslag.map((f) => {
+                  const erInkl = f.rolle === "inkluder";
+                  const erValgt = !!valgteSegmenter[f.segmentKey];
+                  return (
+                    <label
+                      key={f.id}
+                      className="flex items-start gap-3 px-4 py-3 hover:bg-slate-50 cursor-pointer"
+                      data-testid={`forslag-${f.id}`}
+                      data-segment-key={f.segmentKey}
+                      data-rolle={f.rolle}
+                      data-valgt={erValgt ? "true" : "false"}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={erValgt}
+                        onChange={() => togglerSegment(f.segmentKey)}
+                        className="mt-1 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                        data-testid={`checkbox-${f.id}`}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-slate-900">{f.navn}</span>
+                          <span
+                            className={`text-[10px] font-semibold rounded-full px-2 py-0.5 border ${
+                              erInkl
+                                ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                                : "text-rose-700 bg-rose-50 border-rose-200"
+                            }`}
+                            data-testid={`pill-rolle-${f.id}`}
+                          >
+                            {erInkl ? "Inkluder" : "Ekskluder"}
+                          </span>
+                          <span className="text-[11px] text-slate-500">{f.storrelse}</span>
+                        </div>
+                        <div className="text-[12px] text-slate-600 mt-1 leading-snug">{f.beskrivelse}</div>
+                        <div className="text-[11px] text-slate-400 mt-1">{f.synk}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60 rounded-b-lg" data-testid="hjelpetekst-scroll">
+                <div className="flex items-start gap-2">
+                  <span className="text-base text-slate-500 leading-none mt-0.5">ⓘ</span>
+                  <div className="text-[12px] text-slate-600 leading-snug">
+                    <span className="font-semibold text-slate-800">Hva er scroll-engasjement?</span>{" "}
+                    Vi måler hvor langt en bruker scroller på produktsiden. Brukere som leser ≥ 50 % regnes som
+                    varme retargeting-kandidater, mens de som forlater før 25 % filtreres ut for å unngå bortkastet
+                    annonse-budsjett.{" "}
+                    <a
+                      href={SCROLL_DOC_PATH}
+                      className="text-slate-900 underline underline-offset-2 hover:text-slate-700"
+                      data-testid="lenke-scroll-doks"
+                    >
+                      Les hele dokumentasjonen →
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="px-4 py-2 border-t border-slate-100 bg-white rounded-b-lg flex items-center justify-between gap-3"
+                data-testid="oppsummering-malgruppe"
+                data-inkluder={valgtePayload.inkluder.join(",")}
+                data-ekskluder={valgtePayload.ekskluder.join(",")}
+              >
+                <div className="text-[11px] text-slate-500">
+                  <span className="font-semibold text-slate-700">{valgtePayload.inkluder.length}</span> inkluder ·{" "}
+                  <span className="font-semibold text-slate-700">{valgtePayload.ekskluder.length}</span> ekskluder
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Lagres i kampanjens målgruppe-payload (steg 3) → Meta &amp; Google sync.
+                </div>
+              </div>
             </div>
           </div>
 

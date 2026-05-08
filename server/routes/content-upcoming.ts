@@ -18,7 +18,8 @@
 import type { Express } from "express";
 import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
-import { articles, contentPlanItems, contentPlans } from "@shared/schema";
+import { articles, contentPlanItems, contentPlans, articleRescheduleLog, users } from "@shared/schema";
+import { desc } from "drizzle-orm";
 import { db } from "../db";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
@@ -197,6 +198,18 @@ export function registerContentUpcomingRoutes(app: Express) {
       const base = article.scheduledAt ? new Date(article.scheduledAt) : new Date();
       const next = new Date(base.getTime() + hours * 60 * 60 * 1000);
       await storage.updateArticle(article.id, { scheduledAt: next });
+      // Task #1192 — logg utsettelsen så artikkel-historikken kan vise hvem som flyttet den.
+      try {
+        await db.insert(articleRescheduleLog).values({
+          articleId: article.id,
+          oldScheduledAt: article.scheduledAt ? new Date(article.scheduledAt) : null,
+          newScheduledAt: next,
+          userId: req.session.userId ?? null,
+          source: "postpone",
+        });
+      } catch (err) {
+        logger.warn("ContentUpcoming", `postpone log failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
       res.json({ success: true, scheduledAt: next.toISOString() });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -237,7 +250,20 @@ export function registerContentUpcomingRoutes(app: Express) {
       if (next.getTime() > horizonMs) {
         return res.status(400).json({ error: "Kan ikke flytte utenfor 24-timers vinduet" });
       }
+      const previousScheduledAt = article.scheduledAt ? new Date(article.scheduledAt) : null;
       await storage.updateArticle(article.id, { scheduledAt: next });
+      // Task #1192 — logg drag-and-drop-omplanleggingen.
+      try {
+        await db.insert(articleRescheduleLog).values({
+          articleId: article.id,
+          oldScheduledAt: previousScheduledAt,
+          newScheduledAt: next,
+          userId: req.session.userId ?? null,
+          source: "reschedule",
+        });
+      } catch (err) {
+        logger.warn("ContentUpcoming", `reschedule log failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
       res.json({ success: true, scheduledAt: next.toISOString() });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -303,6 +329,44 @@ export function registerContentUpcomingRoutes(app: Express) {
        }
      },
    );
+
+  // Task #1192 — siste 5 omplanleggingene for en artikkel. Brukes i artikkel-
+  // hub-sidebaren for å vise hvem som flyttet artikkelen og når.
+  app.get("/api/admin/articles/:articleId/reschedule-log", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select({
+          id: articleRescheduleLog.id,
+          oldScheduledAt: articleRescheduleLog.oldScheduledAt,
+          newScheduledAt: articleRescheduleLog.newScheduledAt,
+          source: articleRescheduleLog.source,
+          createdAt: articleRescheduleLog.createdAt,
+          userId: articleRescheduleLog.userId,
+          userDisplayName: users.displayName,
+          userUsername: users.username,
+        })
+        .from(articleRescheduleLog)
+        .leftJoin(users, eq(users.id, articleRescheduleLog.userId))
+        .where(eq(articleRescheduleLog.articleId, req.params.articleId))
+        .orderBy(desc(articleRescheduleLog.createdAt))
+        .limit(5);
+      res.json({
+        entries: rows.map((r) => ({
+          id: r.id,
+          oldScheduledAt: r.oldScheduledAt ? r.oldScheduledAt.toISOString() : null,
+          newScheduledAt: r.newScheduledAt.toISOString(),
+          source: r.source,
+          createdAt: r.createdAt.toISOString(),
+          userId: r.userId,
+          userName: r.userDisplayName || r.userUsername || null,
+        })),
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("ContentUpcoming", `reschedule-log failed: ${msg}`);
+      res.status(500).json({ error: "Kunne ikke hente omplanleggingshistorikk" });
+    }
+  });
 
   app.post("/api/admin/content/upcoming/:articleId/assign-source-research", requireAdmin, async (req, res) => {
     try {

@@ -7,6 +7,7 @@ import {
   type ContentPipelineRow, type AutomationRunRow,
   useAutopilotConfig, useUpdateAutopilotConfig, useTriggerAutopilot, useAutopilotRuns,
   useScheduleRunsRecent,
+  useArticleScrollEngagement,
   formatDateTimeNb,
 } from "@/hooks/useAdminApi";
 
@@ -431,7 +432,128 @@ export default function InnholdsAutomatikk() {
         )}
       </Card>
 
+      <ArticleScrollEngagementCard />
+
       <PipelineDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} />
     </NerveShell>
+  );
+}
+
+// Task #1514 — Scroll-engasjement per artikkel. Speiler "Scroll-
+// engasjement per produkt"-panelet i NettbutikkRapport, men kjører mot
+// `view_article*`-events. Bouncer-flagget gjenbrukes for tidlig avhopp
+// (under 30 % nådde 50 % og minst 20 visninger), slik at innholds-teamet
+// kan rangere artikler etter "lese-fullføring" og oppdatere de som
+// mister leseren tidlig.
+function ArticleScrollEngagementCard() {
+  const scrollQ = useArticleScrollEngagement({ days: 30 });
+  const fmtPct = (n: number | null) => (n == null ? "—" : `${(n * 100).toFixed(1)} %`);
+  return (
+    <Card
+      title="Scroll-engasjement per artikkel"
+      subtitle="Andel av artikkel-besøk som leste til 50 % og 90 % siste 30 dager"
+    >
+      {scrollQ.isLoading && (
+        <StateNote testId="state-article-scroll-loading">Henter scroll-engasjement…</StateNote>
+      )}
+      {scrollQ.isError && (
+        <StateNote testId="state-article-scroll-error" tone="warn">
+          Feil: {(scrollQ.error as Error).message}
+        </StateNote>
+      )}
+      {scrollQ.isSuccess && (scrollQ.data?.rows.length ?? 0) === 0 && (
+        <StateNote testId="state-article-scroll-empty">
+          Ingen scroll-events registrert ennå. Tallene fylles etter hvert som lesere ruller forbi 50 % og 90 % av en artikkel-side (storefront <code>view_article_scroll</code>).
+        </StateNote>
+      )}
+      {scrollQ.data && scrollQ.data.rows.length > 0 && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4" data-testid="row-article-scroll-totals">
+            <KpiCard
+              accent={accent}
+              label="Totale visninger"
+              value={scrollQ.data.totalViews.toLocaleString("nb-NO")}
+              sub="Sum view_article"
+              testId="kpi-article-scroll-views"
+            />
+            <KpiCard
+              accent={accent}
+              label="Nådde 50 %"
+              value={scrollQ.data.totalScroll50.toLocaleString("nb-NO")}
+              sub={
+                scrollQ.data.totalViews > 0
+                  ? `${((scrollQ.data.totalScroll50 / scrollQ.data.totalViews) * 100).toFixed(1)} % av visninger`
+                  : "—"
+              }
+              testId="kpi-article-scroll-50"
+            />
+            <KpiCard
+              accent={accent}
+              label="Nådde 90 %"
+              value={scrollQ.data.totalScroll90.toLocaleString("nb-NO")}
+              sub={
+                scrollQ.data.totalViews > 0
+                  ? `${((scrollQ.data.totalScroll90 / scrollQ.data.totalViews) * 100).toFixed(1)} % av visninger`
+                  : "—"
+              }
+              testId="kpi-article-scroll-90"
+            />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Artikkel</th>
+                  <th className="text-right">Visninger</th>
+                  <th className="text-right">50 %</th>
+                  <th className="text-right">90 %</th>
+                  <th className="text-right">Andel 50 %</th>
+                  <th className="text-right">Andel 90 %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scrollQ.data.rows.map((r) => {
+                  const bouncing =
+                    r.scroll50Rate != null && r.views >= 20 && r.scroll50Rate < 0.3;
+                  return (
+                    <tr
+                      key={r.articleSlug}
+                      className="border-b border-slate-50 last:border-0"
+                      data-testid={`row-article-scroll-${r.articleSlug}`}
+                    >
+                      <td className="py-2.5">
+                        <div className="font-medium text-slate-800 flex items-center gap-2" data-testid={`text-article-scroll-name-${r.articleSlug}`}>
+                          {r.articleTitle}
+                          {bouncing && <StatusPill tone="warn">Bouncer tidlig</StatusPill>}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono">{r.articleSlug}</div>
+                      </td>
+                      <td className="text-right tabular-nums" data-testid={`text-article-scroll-views-${r.articleSlug}`}>
+                        {r.views.toLocaleString("nb-NO")}
+                      </td>
+                      <td className="text-right tabular-nums" data-testid={`text-article-scroll-50-${r.articleSlug}`}>
+                        {r.scroll50.toLocaleString("nb-NO")}
+                      </td>
+                      <td className="text-right tabular-nums" data-testid={`text-article-scroll-90-${r.articleSlug}`}>
+                        {r.scroll90.toLocaleString("nb-NO")}
+                      </td>
+                      <td className="text-right tabular-nums text-slate-600" data-testid={`text-article-scroll-50-rate-${r.articleSlug}`}>
+                        {fmtPct(r.scroll50Rate)}
+                      </td>
+                      <td className="text-right tabular-nums text-slate-700 font-semibold" data-testid={`text-article-scroll-90-rate-${r.articleSlug}`}>
+                        {fmtPct(r.scroll90Rate)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[11px] text-slate-400 mt-3">
+            Scroll-events kommer fra storefront (<code>view_article_scroll</code>) og fyres maksimalt én gang per terskel per artikkel-besøk. Tallene oppdateres hvert minutt.
+          </p>
+        </>
+      )}
+    </Card>
   );
 }

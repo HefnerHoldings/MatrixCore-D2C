@@ -96,6 +96,12 @@ export interface ProductRow {
   // vise thumbnails uten å åpne drawer per rad. Null når produktet ikke
   // har bilder ennå (UI faller tilbake til gradient-plassholder).
   primaryImageUrl?: string | null;
+  // Task #1702 — admin-product-list-endepunktet beriker hver rad med
+  // antall bilder + antall som mangler alt-tekst slik at produktlisten
+  // kan vise alt-tekst-gjeld og tilby filter/kvikk-batch uten å åpne
+  // hvert produkt for å lese tilstanden ut av ProductImagesPanel.
+  imageCount?: number;
+  missingAltCount?: number;
 }
 
 export interface ProductStats {
@@ -103,6 +109,9 @@ export interface ProductStats {
   active: number;
   draft: number;
   archived: number;
+  // Task #1424 — antall produkter uten bilder, brukt som teller på
+  // "Mangler bilde"-filterchipet i Produkter-katalogen.
+  missingImages: number;
 }
 
 export function useCustomerStats() {
@@ -143,9 +152,13 @@ export function useOrders(opts?: { limit?: number }) {
   });
 }
 
-export function useProducts(opts?: { limit?: number }) {
+export function useProducts(opts?: { limit?: number; missingImage?: boolean }) {
   const params = new URLSearchParams();
   if (opts?.limit) params.set("limit", String(opts.limit));
+  // Task #1424 — `missingImage=true` gjør at backend returnerer kun
+  // produkter uten bilder, slik at admin raskt kan jobbe seg gjennom
+  // etterslepet uten å skumme hele katalogen.
+  if (opts?.missingImage) params.set("missingImage", "true");
   const qs = params.toString();
   const url = `/api/admin/products${qs ? `?${qs}` : ""}`;
   return useQuery<ProductRow[]>({
@@ -219,6 +232,63 @@ export function useUpdateProductImageAlt(productId: string) {
       return res.json();
     },
     onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+// Task #1702 — kvikk-batch fra produktlisten: hent suggest-alt og
+// PATCH-lagre for hvert bilde som mangler alt-tekst, uten å åpne
+// produktet. Speiler logikken i `ProductImagesPanel.handleGenerate
+// MissingAlts` slik at admin kan rydde alt-tekst-gjelden direkte fra
+// katalog-griden.
+export function useGenerateMissingProductAlts() {
+  const qc = useQueryClient();
+  return useMutation<
+    { productId: string; total: number; done: number; failed: number },
+    Error,
+    { productId: string }
+  >({
+    mutationFn: async ({ productId }) => {
+      const list = await fetchJson<{ images: { id: string; alt: string | null }[] }>(
+        `/api/admin/products/${encodeURIComponent(productId)}/images`,
+      );
+      const missing = (list.images ?? []).filter(
+        (img) => !img.alt || img.alt.trim().length === 0,
+      );
+      let done = 0;
+      let failed = 0;
+      for (const img of missing) {
+        try {
+          const res = await apiRequest(
+            "POST",
+            `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}/suggest-alt`,
+          );
+          const data = (await res.json()) as { alt?: string };
+          const alt = (data?.alt ?? "").trim();
+          if (!alt) {
+            failed++;
+            continue;
+          }
+          await apiRequest(
+            "PATCH",
+            `/api/admin/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(img.id)}`,
+            { alt },
+          );
+          done++;
+        } catch {
+          failed++;
+        }
+      }
+      return { productId, total: missing.length, done, failed };
+    },
+    onSuccess: ({ productId }) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/products/${productId}/images`] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products"] });
+      qc.invalidateQueries({
+        predicate: (q) =>
+          typeof q.queryKey?.[0] === "string" &&
+          (q.queryKey[0] as string).startsWith("/api/admin/products"),
+      });
+    },
   });
 }
 
@@ -534,6 +604,44 @@ export function useProductScrollEngagement(opts: {
   });
 }
 
+// Task #1514 — Scroll-engasjement per artikkel. Speiler
+// `useProductScrollEngagement`, men aggregerer over `view_article*`-events
+// for at innholds-teamet kan rangere artikler etter "lese-fullføring".
+export interface ArticleScrollRow {
+  articleSlug: string;
+  articleTitle: string;
+  views: number;
+  scroll50: number;
+  scroll90: number;
+  scroll50Rate: number | null;
+  scroll90Rate: number | null;
+}
+
+export interface ArticleScrollResponse {
+  days: number;
+  totalViews: number;
+  totalScroll50: number;
+  totalScroll90: number;
+  rows: ArticleScrollRow[];
+}
+
+export function useArticleScrollEngagement(opts: {
+  days?: number;
+  from?: string;
+  to?: string;
+} = {}) {
+  const params = new URLSearchParams();
+  if (opts.from) params.set("from", opts.from);
+  if (opts.to) params.set("to", opts.to);
+  if (!opts.from && !opts.to) params.set("days", String(opts.days ?? 30));
+  const url = `/api/analytics/article-scroll-engagement?${params.toString()}`;
+  return useQuery<ArticleScrollResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ArticleScrollResponse>(url),
+    refetchInterval: 60_000,
+  });
+}
+
 export interface InventoryAlert {
   productId: string;
   productName: string;
@@ -759,8 +867,56 @@ export interface ContentVolumePoint {
   published: number;
 }
 
-export function useContentVolume(months: number = 12) {
-  const url = `/api/admin/content/analytics/volume?months=${months}`;
+// Task #407 — Felles tidsvindu-velger for Innholds-studio-grafene.
+export type ContentWindowKey = "7d" | "30d" | "90d" | "12mnd";
+
+export function contentWindowToVolumeQuery(windowKey: ContentWindowKey): string {
+  switch (windowKey) {
+    case "7d":
+      return "days=7";
+    case "30d":
+      return "days=30";
+    case "90d":
+      return "days=90";
+    case "12mnd":
+    default:
+      return "months=12";
+  }
+}
+
+export function contentWindowToDays(windowKey: ContentWindowKey): number {
+  switch (windowKey) {
+    case "7d":
+      return 7;
+    case "30d":
+      return 30;
+    case "90d":
+      return 90;
+    case "12mnd":
+    default:
+      return 365;
+  }
+}
+
+export function contentWindowLabel(windowKey: ContentWindowKey): string {
+  switch (windowKey) {
+    case "7d":
+      return "siste 7 dager";
+    case "30d":
+      return "siste 30 dager";
+    case "90d":
+      return "siste 90 dager";
+    case "12mnd":
+    default:
+      return "siste 12 mnd";
+  }
+}
+
+export function useContentVolume(arg: number | ContentWindowKey = 12) {
+  const query = typeof arg === "string"
+    ? contentWindowToVolumeQuery(arg)
+    : `months=${arg}`;
+  const url = `/api/admin/content/analytics/volume?${query}`;
   return useQuery<ContentVolumePoint[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ContentVolumePoint[]>(url),
@@ -781,14 +937,18 @@ export function useContentTypes() {
 }
 
 export interface ContentPublishedThisWeekRow {
-  day: "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
+  // Task #407 — `day` er nå en fri etikett-streng (ukedag-kode for 7d-vinduer,
+  // "DD.MM" for daglig/ukentlig bucketing, kort månedsnavn for >90d).
+  day: string;
   count: number;
 }
 
-export function useContentPublishedThisWeek() {
+export function useContentPublishedThisWeek(windowKey?: ContentWindowKey) {
+  const days = windowKey ? contentWindowToDays(windowKey) : 7;
+  const url = `/api/admin/content/analytics/published-this-week?days=${days}`;
   return useQuery<ContentPublishedThisWeekRow[]>({
-    queryKey: ["/api/admin/content/analytics/published-this-week"],
-    queryFn: () => fetchJson<ContentPublishedThisWeekRow[]>("/api/admin/content/analytics/published-this-week"),
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentPublishedThisWeekRow[]>(url),
   });
 }
 
@@ -801,8 +961,9 @@ export interface ContentTopPerformer {
   conversions7d: number;
 }
 
-export function useContentTopPerformers(limit: number = 5) {
-  const url = `/api/admin/content/analytics/top-performers?limit=${limit}`;
+export function useContentTopPerformers(limit: number = 5, windowKey?: ContentWindowKey) {
+  const days = windowKey ? contentWindowToDays(windowKey) : 7;
+  const url = `/api/admin/content/analytics/top-performers?limit=${limit}&days=${days}`;
   return useQuery<ContentTopPerformer[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ContentTopPerformer[]>(url),
@@ -3781,6 +3942,7 @@ export interface PendingTrackingRow {
   lastName: string | null;
   frontId: string | null;
   orderValue: number | null;
+  orderStatus: string | null;
 }
 export function usePendingTracking(filters?: { channel?: string; status?: string; ageHours?: number; scoreBand?: "low" | "mid" | "high" | "" }) {
   const params = new URLSearchParams();
@@ -3797,6 +3959,48 @@ export function usePendingTracking(filters?: { channel?: string; status?: string
   });
 }
 
+// Alternativ tynnere DTO + hook for SvindelSenter-tabellen.
+export interface TrackingQueueRow {
+  id: string;
+  orderId: string;
+  eventKind: string;
+  status: string;
+  attempts: number | null;
+  lastError: string | null;
+  createdAt: string;
+  originalEventTime: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  orderValue: number | null;
+  fraudScore: number | null;
+  gateStatus: string | null;
+  orderStatus: string | null;
+}
+
+export function useTrackingQueue(opts?: {
+  status?: string; eventKind?: string; channel?: string;
+  scoreMin?: number; scoreMax?: number; ageDaysMax?: number;
+  frontId?: string; limit?: number;
+}) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.eventKind) params.set("eventKind", opts.eventKind);
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.scoreMin != null) params.set("scoreMin", String(opts.scoreMin));
+  if (opts?.scoreMax != null) params.set("scoreMax", String(opts.scoreMax));
+  if (opts?.ageDaysMax != null) params.set("ageDaysMax", String(opts.ageDaysMax));
+  if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/pending-tracking${qs ? `?${qs}` : ""}`;
+  return useQuery<{ ok: boolean; queue: TrackingQueueRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ ok: boolean; queue: TrackingQueueRow[] }>(url),
+    refetchInterval: 30_000,
+  });
+}
+
+// Task #1758-fix — true audit-feed fra discarded_tracking_log
 export interface DiscardedTrackingRow {
   id: string;
   orderId: string;
@@ -3805,51 +4009,109 @@ export interface DiscardedTrackingRow {
   rejectedBy: string | null;
   createdAt: string;
   fraudScore: number | null;
+  frontId: string | null;
   firstName: string | null;
   lastName: string | null;
-  orderValue: number | null;
 }
-export function useDiscardedTracking(days = 7) {
-  const url = `/api/admin/discarded-tracking?days=${days}`;
+export function useDiscardedTracking(opts?: {
+  eventKind?: string; reason?: string; channel?: string;
+  frontId?: string; ageDaysMax?: number; limit?: number;
+}) {
+  const params = new URLSearchParams();
+  if (opts?.eventKind) params.set("eventKind", opts.eventKind);
+  if (opts?.reason) params.set("reason", opts.reason);
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.ageDaysMax != null) params.set("ageDaysMax", String(opts.ageDaysMax));
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/discarded-tracking${qs ? `?${qs}` : ""}`;
   return useQuery<{ ok: boolean; log: DiscardedTrackingRow[] }>({
     queryKey: [url],
-    queryFn: () => fetchJson(url),
-  });
-}
-
-export interface FraudKpis {
-  queued: number;
-  discarded7d: number;
-  decisions30d: { approves: number; rejects: number; escalates: number };
-  fraudHeld30d: number;
-  falsePositiveRatePct: number;
-}
-export function useFraudFirewallKpis() {
-  return useQuery<{ ok: boolean; kpis: FraudKpis; sparkline: Array<{ date: string; discarded: number; queued: number }> }>({
-    queryKey: ["/api/admin/fraud-firewall/kpis"],
-    queryFn: () => fetchJson("/api/admin/fraud-firewall/kpis"),
+    queryFn: () => fetchJson<{ ok: boolean; log: DiscardedTrackingRow[] }>(url),
     refetchInterval: 60_000,
   });
 }
 
-export type FraudDecisionAction = "approve" | "reject" | "escalate";
-export function useFraudDecision() {
-  const qc = useQueryClient();
-  return useMutation<unknown, Error, { orderId: string; action: FraudDecisionAction; reason?: string }>({
-    mutationFn: async ({ orderId, action, reason }) => {
-      const res = await apiRequest("POST", `/api/admin/orders/${orderId}/fraud-decision`, { action, reason });
-      return res.json();
+// Task #1758-fix — per-rad approve/reject for pending tracking-queue.
+// Treffer eksisterende /api/admin/orders/:id/tracking/{approve,reject}.
+export function useTrackingRowAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orderId: string; action: "approve" | "reject"; reason?: string }) => {
+      const path = input.action === "approve"
+        ? `/api/admin/orders/${input.orderId}/tracking/approve`
+        : `/api/admin/orders/${input.orderId}/tracking/reject`;
+      const res = await apiRequest("POST", path, input.action === "reject" ? { reason: input.reason ?? "manual_reject" } : {});
+      return res.json() as Promise<{ ok: boolean }>;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ predicate: (q) => {
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/pending-tracking") });
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/discarded-tracking") });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/fraud/kpi"] });
+    },
+  });
+}
+
+export function useTrackingBulkAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orderIds: string[]; action: "approve" | "reject"; reason?: string }) => {
+      const res = await apiRequest("POST", "/api/admin/pending-tracking/bulk", input);
+      return res.json() as Promise<{ ok: boolean; count: number }>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/pending-tracking") });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/fraud/kpi"] });
+    },
+  });
+}
+
+// Per-rad approve/reject for pending-tracking-tabellen.
+export function useTrackingRowAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orderId: string; action: "approve" | "reject"; reason?: string }) => {
+      const res = await apiRequest("POST", `/api/admin/orders/${input.orderId}/tracking/${input.action}`, { reason: input.reason });
+      return res.json() as Promise<{ ok: boolean }>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => {
         const k = String(q.queryKey[0] ?? "");
         return k.startsWith("/api/admin/pending-tracking")
           || k.startsWith("/api/admin/discarded-tracking")
-          || k.startsWith("/api/admin/fraud/high-risk-orders")
-          || k.startsWith("/api/admin/fraud-firewall/kpis")
-          || k === "/api/orders"
-          || k === "/api/orders/stats";
+          || k.startsWith("/api/admin/fraud");
       }});
+    },
+  });
+}
+
+export interface FraudConfigDto {
+  thresholds: { reviewBandMin: number; finalBlockScore: number; gateApprovedMax: number; gatePendingReviewMax: number };
+  rules: Array<{ id: string; label: string; description: string; isActive: boolean; order: number }>;
+  channels: { meta_capi: boolean; google_ec: boolean; tiktok_capi: boolean; ga4: boolean };
+  autoDiscard: { enabled: boolean; afterDays: number };
+  frontId?: string | null;
+}
+
+export function useFraudConfig(frontId?: string | null) {
+  const url = frontId ? `/api/admin/fraud/config?frontId=${encodeURIComponent(frontId)}` : "/api/admin/fraud/config";
+  return useQuery<{ ok: boolean } & FraudConfigDto>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ ok: boolean } & FraudConfigDto>(url),
+  });
+}
+
+export function useUpdateFraudConfig(frontId?: string | null) {
+  const queryClient = useQueryClient();
+  const url = frontId ? `/api/admin/fraud/config?frontId=${encodeURIComponent(frontId)}` : "/api/admin/fraud/config";
+  return useMutation({
+    mutationFn: async (input: Partial<FraudConfigDto>) => {
+      const res = await apiRequest("PUT", url, input);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/fraud/config") });
     },
   });
 }
@@ -3872,6 +4134,7 @@ export function useFraudDecisionsBulk() {
     },
   });
 }
+
 
 // Task #396 — Ventende-promoteringer-oversikt for adferds-signaturer.
 export interface PendingPromotionMatch {
@@ -4442,6 +4705,10 @@ export interface OrderDetailLine {
   sum: string;
   /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
   bildeUrl?: string | null;
+  /** Task #183 — snapshot-SKU fra order_items (null hvis ikke registrert). */
+  sku?: string | null;
+  /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
+  unitPrisFormatted?: string | null;
 }
 export interface OrderDetailTimeStep {
   tid: string;
@@ -4486,6 +4753,10 @@ export interface OrderDetail {
   kontakt: OrderDetailContact;
   /** Task #1438 — kurs aktiv på ordrens createdAt (orderCurrency → displayCurrency). */
   kursPaaOrdreDato?: OrderDetailRateAtDate | null;
+  /** Task #1713 — ISO-tidspunkt for siste vellykkede sporings-poll
+   * (nyeste shipment_tracking_events.createdAt, fallback shipments.updatedAt).
+   * null hvis ordren ikke har en aktiv shipment med tracking ennå. */
+  lastPolledAt?: string | null;
   source: "db";
 }
 

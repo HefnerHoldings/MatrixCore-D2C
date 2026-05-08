@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Mail, MessageSquare, CheckCircle, XCircle, Clock, Search, X, Eye } from "lucide-react";
+import { Mail, MessageSquare, CheckCircle, XCircle, Clock, Search, X, Eye, ShieldAlert } from "lucide-react";
 
 import { useTranslation } from "react-i18next";
 interface CommunicationLog {
@@ -153,6 +153,7 @@ export function KommunikasjonsloggTab() {
           <option value="">Alle statuser</option>
           <option value="sent">Sendt</option>
           <option value="failed">Feilet</option>
+          <option value="blocked_dev">Blokkert (dev)</option>
         </select>
         <input
           data-testid="input-date-from"
@@ -198,7 +199,7 @@ export function KommunikasjonsloggTab() {
             {logs.map(log => (
               <tr
                 key={log.id}
-                className="border-b border-stone-800/50 hover:bg-stone-800/30 transition-colors"
+                className={`border-b border-stone-800/50 hover:bg-stone-800/30 transition-colors ${log.status === "blocked_dev" ? "bg-amber-950/20" : ""}`}
                 data-testid={`row-comm-log-${log.id}`}
               >
                 <td className="px-3 py-2 text-stone-400 whitespace-nowrap text-xs">{formatDate(log.createdAt)}</td>
@@ -219,6 +220,14 @@ export function KommunikasjonsloggTab() {
                 <td className="px-3 py-2">
                   {log.status === "sent" ? (
                     <span className="inline-flex items-center gap-1 text-xs text-emerald-400"><CheckCircle className="w-3 h-3" /> Sendt</span>
+                  ) : log.status === "blocked_dev" ? (
+                    <span
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-medium text-amber-300 bg-amber-500/15 border border-amber-500/30 rounded"
+                      title={"Ikke sendt — blokkert i utviklingsmiljø"}
+                      data-testid={`badge-blocked-dev-${log.id}`}
+                    >
+                      <ShieldAlert className="w-3 h-3" /> Blokkert (dev)
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-xs text-red-400" title={log.errorMessage || ""}><XCircle className="w-3 h-3" /> Feilet</span>
                   )}
@@ -314,7 +323,7 @@ function LogDetailModal({ log, isLoading, onClose }: { log?: CommunicationLog; i
               <DetailRow label="Type" value={TYPE_LABELS[log.type] || log.type} />
               <DetailRow label="Mottaker" value={`${log.recipientName || ""} ${log.recipientAddress}`} />
               <DetailRow label="Avsender" value={log.senderAddress || "—"} />
-              <DetailRow label="Status" value={log.status === "sent" ? "Sendt" : "Feilet"} />
+              <DetailRow label="Status" value={log.status === "sent" ? "Sendt" : log.status === "blocked_dev" ? "Blokkert (dev)" : "Feilet"} />
               <DetailRow label="Tidspunkt" value={formatDate(log.createdAt)} />
               {log.relatedEntityType && <DetailRow label="Relatert type" value={log.relatedEntityType} />}
               {log.relatedEntityId && <DetailRow label="Relatert ID" value={log.relatedEntityId} />}

@@ -42,6 +42,7 @@ const platformBg: Record<string, string> = { M: "#0668E1", G: "#4285F4", K: "#FF
 const platformLabel: Record<string, string> = { M: "Meta", G: "Google", K: "Klaviyo" };
 
 export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: MalgruppeSegmentRecord }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const r = record ?? standardRecord;
   return (
@@ -82,7 +83,7 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-edit-segment">{"Rediger regel"}</button>
-          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-sync-segment">{"↻ Sync nå"}</button>
+          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-sync-segment">{t("malgruppeSegmentDetalj.syncNow")}</button>
         </div>
       </div>
     </div>

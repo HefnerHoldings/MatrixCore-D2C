@@ -19,6 +19,15 @@ import {
   processLpDailyPrune,
   lpDailyRetentionInputSchema,
 } from "../scheduler/lp-daily-prune";
+import {
+  getStorefrontProductEventsRetentionSettings,
+  updateStorefrontProductEventsRetentionSettings,
+  getStorefrontProductEventsPruneLastRun,
+  getStorefrontProductEventsPruneLastSuccessAt,
+  STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS,
+  processStorefrontProductEventsPrune,
+  storefrontProductEventsRetentionInputSchema,
+} from "../scheduler/storefront-product-events-prune";
 import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
@@ -215,6 +224,7 @@ export function registerCampaignPageRoutes(app: Express) {
           conversions: campaignPages.conversions,
           viewsBySegment: campaignPages.viewsBySegment,
           conversionsBySegment: campaignPages.conversionsBySegment,
+          conversionsBySegmentAttribution: campaignPages.conversionsBySegmentAttribution,
           directConversions: campaignPages.directConversions,
           indirectConversions: campaignPages.indirectConversions,
           updatedAt: campaignPages.updatedAt,
@@ -245,6 +255,8 @@ export function registerCampaignPageRoutes(app: Express) {
       for (const s of segments) {
         headers.push(`Visn ${segLabel[s]}`);
         headers.push(`Konv ${segLabel[s]}`);
+        headers.push(`Direkte konv ${segLabel[s]}`);
+        headers.push(`Indirekte konv ${segLabel[s]}`);
         headers.push(`CVR ${segLabel[s]} (%)`);
       }
 
@@ -264,6 +276,10 @@ export function registerCampaignPageRoutes(app: Express) {
       for (const r of rows) {
         const v = (r.viewsBySegment ?? {}) as Record<string, number | null | undefined>;
         const c = (r.conversionsBySegment ?? {}) as Record<string, number | null | undefined>;
+        const a = (r.conversionsBySegmentAttribution ?? {}) as Record<
+          string,
+          { direct?: number | null; indirect?: number | null } | null | undefined
+        >;
         const cells: (string | number)[] = [
           r.title ?? "",
           r.slug ?? "",
@@ -279,10 +295,13 @@ export function registerCampaignPageRoutes(app: Express) {
           const sc = Number(c[s]) || 0;
           if (sv === 0) {
             // Tomme segmenter -> tomme celler (speiler "—" i UI).
-            cells.push("", "", "");
+            cells.push("", "", "", "", "");
           } else {
+            const segAttr = a[s] ?? null;
+            const direct = Number(segAttr?.direct) || 0;
+            const indirect = Number(segAttr?.indirect) || 0;
             const cvrPct = (sc / sv) * 100;
-            cells.push(sv, sc, cvrPct.toFixed(1).replace(".", ","));
+            cells.push(sv, sc, direct, indirect, cvrPct.toFixed(1).replace(".", ","));
           }
         }
         lines.push(cells.map(csvCell).join(";"));
@@ -939,7 +958,14 @@ export function registerCampaignPageRoutes(app: Express) {
       // klienter som ikke trenger det (kun signifikans-terskler-flaten
       // bruker det i dag).
       const includeStats = req.query.includeStats !== "0";
-      const stats = includeStats ? await getFrontViewStats(30) : null;
+      // Task #1564 — superadmin kan velge tidsvindu (7/30/90) for
+      // visningsstatistikken. Default er 30 dager (uendret oppførsel for
+      // klienter som ikke sender param). Ugyldige verdier faller tilbake
+      // til 30 i stedet for å feile request-en.
+      const ALLOWED_STATS_DAYS = [7, 30, 90] as const;
+      const rawDays = Number(req.query.statsDays);
+      const statsDays = (ALLOWED_STATS_DAYS as readonly number[]).includes(rawDays) ? rawDays : 30;
+      const stats = includeStats ? await getFrontViewStats(statsDays) : null;
       res.json({ ...cfg, resolved, sessionFrontId: frontId, frontStats: stats });
     } catch (error) {
       logger.error("CampaignPages", "Hente landing-page-significance feilet", { error: String(error) });
@@ -1045,6 +1071,92 @@ export function registerCampaignPageRoutes(app: Express) {
     }
   });
 
+  // ---------------------------------------------------------------------
+  // Task #1719 — Hent + oppdater retention-konfig for
+  // `storefront_product_events_prune`-jobben (hvor lenge
+  // `storefront_product_events` skal ta vare på event-rader). Lese-
+  // endepunktet er åpent for alle admins (lese-modus uten edit-tilgang);
+  // skriving og manuell trigger er begrenset til superadmin (frontId
+  // IS NULL). Last-run-card hentes fra `automation_runs`
+  // (kind='storefront_product_events_prune').
+  // ---------------------------------------------------------------------
+  app.get("/api/admin/storefront-product-events-retention", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await getStorefrontProductEventsRetentionSettings();
+      const lastRun = await getStorefrontProductEventsPruneLastRun();
+      const lastSuccessAt = await getStorefrontProductEventsPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente storefront-product-events-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  app.put("/api/admin/storefront-product-events-retention", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre retention" });
+      }
+      const parsed = storefrontProductEventsRetentionInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig konfig", issues: parsed.error.flatten() });
+      }
+      const next = await updateStorefrontProductEventsRetentionSettings(parsed.data, u.email ?? userId);
+      await logAudit(req, "storefront_product_events_retention_update", "system_settings", "storefront_product_events_retention", { next });
+      const lastRun = await getStorefrontProductEventsPruneLastRun();
+      const lastSuccessAt = await getStorefrontProductEventsPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings: next,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(STOREFRONT_PRODUCT_EVENTS_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Oppdatere storefront-product-events-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
+    }
+  });
+
+  app.post("/api/admin/storefront-product-events-retention/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre prune manuelt" });
+      }
+      const result = await processStorefrontProductEventsPrune();
+      await logAudit(req, "storefront_product_events_retention_run_now", "system_settings", "storefront_product_events_retention", { result });
+      const lastRun = await getStorefrontProductEventsPruneLastRun();
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Prune-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "storefront-product-events-retention run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.patch("/api/admin/landing-page-significance", requireAdmin, async (req, res) => {
     try {
       const userId = req.session?.userId;
@@ -1064,7 +1176,12 @@ export function registerCampaignPageRoutes(app: Express) {
       const resolved = resolveMinViews(next, frontId);
       // Task #1556 — Returner frontStats også fra PATCH slik at klienten
       // ikke mister stats-kolonnene mens den venter på re-fetch.
-      const stats = await getFrontViewStats(30);
+      // Task #1564 — respekter valgt tidsvindu (7/30/90) slik at PATCH-
+      // svaret matcher det klienten viser.
+      const ALLOWED_STATS_DAYS = [7, 30, 90] as const;
+      const rawDays = Number(req.query.statsDays);
+      const statsDays = (ALLOWED_STATS_DAYS as readonly number[]).includes(rawDays) ? rawDays : 30;
+      const stats = await getFrontViewStats(statsDays);
       res.json({ ...next, resolved, sessionFrontId: frontId, frontStats: stats });
     } catch (error) {
       logger.error("CampaignPages", "Oppdatere landing-page-significance feilet", { error: String(error) });

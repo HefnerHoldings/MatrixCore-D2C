@@ -15,7 +15,7 @@
 // som backend (`blocksReplaceSchema` i `subscription-campaigns.ts`)
 // forventer, så endepunktet er uendret.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
@@ -298,12 +298,20 @@ function asArray(v: unknown): Props[] {
 
 // ---------------- Hovedkomponent -----------------
 
-export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
+export function LandingBlocksEditor({ campaignId, slug }: { campaignId: string; slug?: string }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const blocksQ = useQuery<{ blocks: LandingBlock[] }>({
     queryKey: ["admin", "subscription-campaign-blocks", campaignId],
     queryFn: () => apiRequest(`/api/admin/subscription-campaigns/${campaignId}/blocks`),
+  });
+
+  // Task #1270 — Konfig for full-bredde-forhåndsvisning. Henter
+  // storefront-URL + kanonisk slug så vi kan iframe-e rett inn på
+  // `<storefront>/landing/<slug>?preview=draft`.
+  const previewConfigQ = useQuery<{ slug: string; storefrontUrl: string | null }>({
+    queryKey: ["admin", "subscription-campaign-preview-config", campaignId],
+    queryFn: () => apiRequest(`/api/admin/subscription-campaigns/${campaignId}/preview-config`),
   });
 
   const [draft, setDraft] = useState<DraftBlock[]>([]);
@@ -313,6 +321,9 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
   // Task #1523 — Forhåndsvisning kan veksle mellom Standard / Returnerende /
   // Abonnent for å se hvordan hver variant rendres på siden.
   const [previewSegment, setPreviewSegment] = useState<SegmentKey>("anonymous");
+  // Task #1270 — Full-bredde-forhåndsvisning som iframe-modal. Åpnes
+  // bare når admin klikker "Åpne forhåndsvisning".
+  const [fullPreviewOpen, setFullPreviewOpen] = useState(false);
 
   // Synk fra server første gang og når vi reload-er listen.
   useEffect(() => {
@@ -399,6 +410,16 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
           {dirty && <span className="text-[11px] text-amber-600" data-testid="text-blocks-dirty">Ulagrede endringer</span>}
           <button
             type="button"
+            className="text-xs border border-slate-200 rounded-md px-3 py-1 hover:bg-slate-50 disabled:opacity-50"
+            onClick={() => setFullPreviewOpen(true)}
+            disabled={blocksQ.isLoading || draft.length === 0}
+            title={draft.length === 0 ? "Legg til minst én blokk for å forhåndsvise" : "Åpne ekte storefront-visning av utkastet i full bredde"}
+            data-testid="button-blocks-open-preview"
+          >
+            {"Åpne forhåndsvisning"}
+          </button>
+          <button
+            type="button"
             className="text-xs bg-slate-800 text-white rounded-md px-3 py-1 disabled:opacity-50"
             onClick={() => save.mutate()}
             disabled={save.isPending || blocksQ.isLoading || !dirty}
@@ -408,6 +429,15 @@ export function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
           </button>
         </div>
       </div>
+
+      {fullPreviewOpen && (
+        <FullWidthPreviewModal
+          slug={previewConfigQ.data?.slug ?? slug ?? ""}
+          storefrontUrl={previewConfigQ.data?.storefrontUrl ?? null}
+          blocks={stripDraft(draft)}
+          onClose={() => setFullPreviewOpen(false)}
+        />
+      )}
 
       {blocksQ.isLoading ? (
         <div className="text-xs text-slate-500" data-testid="status-blocks-loading">Laster blokker…</div>
@@ -1027,4 +1057,161 @@ function PreviewBlock({ block, index, segment }: { block: DraftBlock; index: num
     default:
       return null;
   }
+}
+
+// ---------------- Task #1270 — Full-bredde-forhåndsvisning -----------------
+//
+// Modal som åpner `<storefrontUrl>/landing/<slug>?preview=draft` i en
+// iframe og sender ulagrede blokker via postMessage. Bruker samme
+// renderer som produksjon (`LandingBlocks` i storefront-koden), så det
+// er ingen drift mellom denne forhåndsvisningen og virkelig side. Hvis
+// `STOREFRONT_PUBLIC_URL` ikke er satt server-side faller vi tilbake til
+// relativ URL (samme origin) — fungerer for lokal utvikling.
+
+function FullWidthPreviewModal({
+  slug,
+  storefrontUrl,
+  blocks,
+  onClose,
+}: {
+  slug: string;
+  storefrontUrl: string | null;
+  blocks: LandingBlock[];
+  onClose: () => void;
+}) {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeUrl = useMemo(() => {
+    if (!slug) return null;
+    const base = (storefrontUrl ?? "").trim().replace(/\/$/, "");
+    const path = `/landing/${encodeURIComponent(slug)}?preview=draft&t=${Date.now()}`;
+    return base ? `${base}${path}` : path;
+  }, [slug, storefrontUrl]);
+
+  // Origin vi forventer at storefront-iframen sender meldinger fra. Hvis
+  // STOREFRONT_PUBLIC_URL ikke er satt og iframen kjører på samme origin
+  // som admin, faller vi tilbake til `window.location.origin`.
+  const targetOrigin = useMemo(() => {
+    try {
+      if (storefrontUrl && storefrontUrl.trim()) return new URL(storefrontUrl).origin;
+    } catch {
+      /* fallthrough */
+    }
+    if (typeof window !== "undefined") return window.location.origin;
+    return "*";
+  }, [storefrontUrl]);
+
+  // Bygg en LandingPage-payload som matcher storefront-kontrakten.
+  const previewPage = useMemo(() => ({
+    slug,
+    title: slug,
+    blocks: blocks.map((b) => ({
+      kind: b.kind,
+      props: (b.props ?? {}) as Record<string, unknown>,
+      styling: (b.styling ?? undefined) as Record<string, unknown> | undefined,
+      propsBySegment: b.propsBySegment
+        ? {
+            returning: b.propsBySegment.returning ?? null,
+            subscriber: b.propsBySegment.subscriber ?? null,
+          }
+        : undefined,
+    })),
+    seo: { metaTitle: null, metaDescription: null, ogImage: null },
+  }), [blocks, slug]);
+
+  // Send payload til iframen så snart den signaliserer at den er klar
+  // (eller på `onLoad` som fallback). Vi sender bare til iframens egen
+  // contentWindow og bruker forventet target-origin slik at meldingen
+  // ikke leveres til en annen side hvis iframen har navigert bort.
+  function send(target: Window | null) {
+    if (!target) return;
+    try {
+      target.postMessage({ type: "rt-landing-preview-payload", page: previewPage }, targetOrigin);
+    } catch {
+      /* cross-origin iframen kan kaste — postMessage gjør jobben uansett */
+    }
+  }
+
+  useEffect(() => {
+    function onMessage(ev: MessageEvent) {
+      // Ignorer meldinger som ikke kommer fra iframen vi viser, og fra
+      // origin-er vi ikke forventer (når vi har en konkret storefront-URL).
+      const iframeWin = iframeRef.current?.contentWindow ?? null;
+      if (iframeWin && ev.source !== iframeWin) return;
+      if (targetOrigin !== "*" && ev.origin !== targetOrigin) return;
+      const data = ev.data as { type?: unknown } | null;
+      if (!data || data.type !== "rt-landing-preview-ready") return;
+      send(ev.source as Window | null);
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [previewPage, targetOrigin]);
+
+  // Lukk på Escape.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/70 flex flex-col"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Full-bredde forhåndsvisning av landingssiden"
+      data-testid="modal-blocks-full-preview"
+    >
+      <div className="flex items-center justify-between gap-3 px-4 py-2 bg-white border-b border-slate-200">
+        <div className="flex flex-col">
+          <div className="text-sm font-semibold text-slate-800">Forhåndsvisning av utkast</div>
+          <div className="text-[11px] text-slate-500" data-testid="text-preview-url">
+            {iframeUrl ?? "Mangler slug — kan ikke forhåndsvise."}
+            {!storefrontUrl && iframeUrl && (
+              <span className="ml-2 text-amber-600">{"(STOREFRONT_PUBLIC_URL ikke satt — viser via samme origin)"}</span>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {iframeUrl && (
+            <a
+              href={iframeUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-xs border border-slate-200 rounded-md px-3 py-1 hover:bg-slate-50"
+              data-testid="link-preview-open-tab"
+            >
+              {"Åpne i ny fane"}
+            </a>
+          )}
+          <button
+            type="button"
+            className="text-xs bg-slate-800 text-white rounded-md px-3 py-1"
+            onClick={onClose}
+            data-testid="button-preview-close"
+          >
+            {"Lukk"}
+          </button>
+        </div>
+      </div>
+      <div className="flex-1 bg-white">
+        {iframeUrl ? (
+          <iframe
+            key={iframeUrl}
+            ref={iframeRef}
+            src={iframeUrl}
+            title="Forhåndsvisning"
+            className="w-full h-full border-0"
+            onLoad={(e) => send((e.currentTarget as HTMLIFrameElement).contentWindow)}
+            data-testid="iframe-preview-landing"
+          />
+        ) : (
+          <div className="p-6 text-sm text-slate-500" data-testid="text-preview-no-slug">
+            {"Mangler slug — kan ikke åpne forhåndsvisning."}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

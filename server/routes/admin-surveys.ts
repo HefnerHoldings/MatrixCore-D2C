@@ -332,7 +332,11 @@ export function registerAdminSurveysRoutes(app: Express): void {
       if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
       const raw = String(req.query.window ?? "3m");
       const window: SurveyTrendWindow = raw === "4w" || raw === "12m" ? raw : "3m";
-      const trend = await computeSurveyTrend(survey, window);
+      // Task #1358 — Valgfri `questionId` filtrerer trenden ned til ett
+      // spørsmål/kategori. "alle" / tom verdi gir samlet trend som før.
+      const qidRaw = typeof req.query.questionId === "string" ? req.query.questionId.trim() : "";
+      const questionId = qidRaw && qidRaw !== "alle" ? qidRaw : undefined;
+      const trend = await computeSurveyTrend(survey, window, questionId);
       res.json(trend);
     } catch (e) {
       logger.error(TAG, "insights trend failed", { e: String(e) });

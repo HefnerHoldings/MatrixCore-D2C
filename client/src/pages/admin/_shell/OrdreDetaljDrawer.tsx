@@ -63,6 +63,12 @@ export type Linje = {
   /** Task #1092 — enhetspris i øre (brukes i refusjons-modal). */
   unitPriceOre?: number;
   sum: string;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  bildeUrl?: string | null;
+  /** Task #183 — snapshot-SKU fra order_items (null hvis ikke registrert). */
+  sku?: string | null;
+  /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
+  unitPrisFormatted?: string | null;
 };
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean; kind?: "internal" | "carrier"; kilde?: string };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
@@ -417,6 +423,9 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           antall: l.antall,
           unitPriceOre: l.unitPriceOre,
           sum: l.sum,
+          bildeUrl: l.bildeUrl ?? null,
+          sku: l.sku ?? null,
+          unitPrisFormatted: l.unitPrisFormatted ?? null,
         })),
         tidslinje: detailQ.data!.tidslinje,
         // Notater hentes/lagres separat via loadOrderNotes/saveOrderNotes;
@@ -556,15 +565,75 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     tone: "ok" | "info" | "feil";
     tekst: string;
   } | null>(null);
+  // Task #1713 — lokal override av lastPolledAt etter manuell poll, slik at
+  // "Sist hentet for X min siden"-indikatoren oppdateres umiddelbart uten å
+  // måtte vente på at TanStack-invalideringen returnerer ny ordre-detalj.
+  const [manuellPolledAt, setManuellPolledAt] = useState<string | null>(null);
   useEffect(() => {
     setTrackingMelding(null);
+    setManuellPolledAt(null);
   }, [r.id]);
+  // "Tikk" hvert 30. sekund slik at relativ-tid reflekterer at det går tid
+  // selv om bruker holder drawer-en åpen.
+  const [, setNuTikk] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setNuTikk((n) => n + 1), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  // Vis nyeste av manuell og server-rapportert poll. Bruker vi ren `??`
+  // får manuell override permanent forrang, og en automatisk batch-poll som
+  // skjer etter manuell poll vil ikke bli reflektert. Maks-valg sikrer at
+  // server-data alltid kan ta over når den er ferskere.
+  const sistPolledIso = (() => {
+    const a = manuellPolledAt ? Date.parse(manuellPolledAt) : NaN;
+    const b = detailQ.data?.lastPolledAt ? Date.parse(detailQ.data.lastPolledAt) : NaN;
+    const aOk = Number.isFinite(a);
+    const bOk = Number.isFinite(b);
+    if (aOk && bOk) return a >= b ? manuellPolledAt! : detailQ.data!.lastPolledAt!;
+    if (aOk) return manuellPolledAt!;
+    if (bOk) return detailQ.data!.lastPolledAt!;
+    return null;
+  })();
+  const sistPolledTekst = (() => {
+    if (!sistPolledIso) return null;
+    const ts = Date.parse(sistPolledIso);
+    if (!Number.isFinite(ts)) return null;
+    const diffMs = Date.now() - ts;
+    if (diffMs < 0) return "Sist hentet nå nettopp";
+    const sek = Math.floor(diffMs / 1000);
+    if (sek < 45) return "Sist hentet nå nettopp";
+    const min = Math.floor(sek / 60);
+    if (min < 60) return `Sist hentet for ${min} min siden`;
+    const tim = Math.floor(min / 60);
+    if (tim < 24) return `Sist hentet for ${tim} ${tim === 1 ? "time" : "timer"} siden`;
+    const dgn = Math.floor(tim / 24);
+    return `Sist hentet for ${dgn} ${dgn === 1 ? "dag" : "dager"} siden`;
+  })();
+  const sistPolledAbsolutt = (() => {
+    if (!sistPolledIso) return null;
+    const d = new Date(sistPolledIso);
+    if (Number.isNaN(d.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat("nb-NO", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(d);
+    } catch {
+      return d.toISOString();
+    }
+  })();
   const trackingKnappAktiv = !!r.dbId && !erDemoData && carrierSteg.length > 0 && !refreshTracking.isPending;
   const oppdaterSporing = async () => {
     if (!r.dbId) return;
     setTrackingMelding(null);
     try {
       const resp = await refreshTracking.mutateAsync();
+      // Task #1713 — selv om carrier-API-et feilet (resp.ok=false) har vi
+      // gjort et reelt poll-forsøk; vi flytter likevel ikke "Sist hentet"-
+      // stempelet siden det skal speile vellykkede poller. Sett bare ved ok.
+      if (resp.ok && resp.polledAt) {
+        setManuellPolledAt(resp.polledAt);
+      }
       if (!resp.ok) {
         setTrackingMelding({
           tone: "feil",
@@ -700,11 +769,24 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                     <div className="flex items-center gap-3 min-w-0">
                       <ProductThumb url={l.bildeUrl} name={l.navn} fallbackKey={l.navn} size="w-10 h-10" testIdPrefix="linje" testIdSuffix={String(i)} />
                       <div className="min-w-0">
-                        <div className="text-sm text-slate-800 truncate">{l.navn}</div>
-                        <div className="text-[11px] text-slate-500">{t("orders.detail.lines.qtyUnit", { count: l.antall })}</div>
+                        <div className="text-sm text-slate-800 truncate" data-testid={`text-linje-navn-${i}`}>{l.navn}</div>
+                        {/* Task #183 — SKU og enhetspris pr. linje slik at admin/CS ser
+                            den eksakte produktmiksen (variabler/multi-SKU), ikke bare
+                            navnet og linjetotalen. */}
+                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
+                          <span data-testid={`text-linje-antall-${i}`}>{t("orders.detail.lines.qtyUnit", { count: l.antall })}</span>
+                          {l.sku && (
+                            <span className="font-mono text-slate-400" data-testid={`text-linje-sku-${i}`}>SKU {l.sku}</span>
+                          )}
+                          {l.unitPrisFormatted && (
+                            <span className="tabular-nums text-slate-500" data-testid={`text-linje-enhetspris-${i}`}>
+                              {l.unitPrisFormatted} / stk
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <div className="text-sm font-semibold tabular-nums shrink-0">{l.sum}</div>
+                    <div className="text-sm font-semibold tabular-nums shrink-0" data-testid={`text-linje-sum-${i}`}>{l.sum}</div>
                   </li>
                 ))
               )}
@@ -719,7 +801,25 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 <div className="flex justify-between mt-1">
                   <span className="text-slate-500">{t("orders.detail.payment.sum")}</span>
                   <span className="font-semibold tabular-nums" data-testid="text-belop">
-                    {r.belop ?? "kr 1 890"}
+                    {/* Task #183 — når vi har ekte order_items fra DB, beregner vi
+                        sum-fra-linjer (qty × unitPriceOre) i stedet for å vise
+                        orders.order_value-snapshotet fra rad-info. Det fanger
+                        opp variabler/multi-SKU-ordrer der totalbeløpet alene
+                        ikke avslører produktmiksen. */}
+                    {(() => {
+                      // Task #183 — bruk linjedata-summen når vi har ekte
+                      // order_items (også for kr 0-ordrer slik som rene
+                      // gavekort-/kampanje-ordrer). Faller tilbake til
+                      // ordre-totalen fra rad-info når linjer mangler.
+                      if (erEkteData && detalj.linjer.length > 0) {
+                        const sumOre = detalj.linjer.reduce(
+                          (acc, l) => acc + (l.unitPriceOre ?? 0) * l.antall,
+                          0,
+                        );
+                        return `kr ${(sumOre / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                      }
+                      return r.belop ?? "kr 1 890";
+                    })()}
                     <span className="ml-1 text-[11px] font-normal text-slate-500" data-testid="text-belop-valuta">
                       {(r.valuta ?? "NOK").toUpperCase()}
                     </span>
@@ -868,6 +968,19 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                         {refreshTracking.isPending ? "Henter…" : "Oppdater sporing nå"}
                       </button>
                     </div>
+                    {sistPolledTekst && (
+                      <div
+                        className="mb-1 ml-2 text-[11px] font-normal normal-case text-slate-500"
+                        title={
+                          sistPolledAbsolutt
+                            ? `Dekker både automatiske og manuelle sporings-poller. Siste poll: ${sistPolledAbsolutt}.`
+                            : "Dekker både automatiske og manuelle sporings-poller."
+                        }
+                        data-testid="text-tracking-last-polled"
+                      >
+                        {sistPolledTekst}
+                      </div>
+                    )}
                     {trackingMelding && (
                       <div
                         className={`mb-2 ml-2 text-[11px] ${
@@ -943,7 +1056,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                               type="button"
                               onClick={avbrytRediger}
                               className="text-[12px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
-                              data-testid={ t("ordreDetaljDrawer.btnAvbrytRedigerNotatI", { i: i })}
+                              data-testid={`btn-avbryt-rediger-notat-${i}`}
                             >
                               {t("orders.detail.notes.cancel")}
                             </button>
@@ -952,7 +1065,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                               onClick={() => lagreRediger(id)}
                               disabled={redigerUtkast.trim().length === 0}
                               className="text-[12px] bg-slate-900 text-white rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
-                              data-testid={ t("ordreDetaljDrawer.btnLagreRedigerNotatI", { i: i })}
+                              data-testid={`btn-lagre-rediger-notat-${i}`}
                             >
                               {t("orders.detail.notes.saveEdit")}
                             </button>
@@ -985,7 +1098,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   type="button"
                                   onClick={() => setBekreftSlett(id)}
                                   className="text-[11px] text-rose-600 hover:text-rose-800 hover:underline"
-                                  data-testid={ t("ordreDetaljDrawer.btnSlettNotatI", { i: i })}
+                                  data-testid={`btn-slett-notat-${i}`}
                                 >
                                   {t("orders.detail.notes.delete")}
                                 </button>
@@ -996,14 +1109,14 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                             )}
                           </div>
                           {erBekreft && (
-                            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={ t("ordreDetaljDrawer.bekreftSlettNotatI", { i: i })}>
+                            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={`bekreft-slett-notat-${i}`}>
                               <span>{t("orders.detail.notes.confirmDelete")}</span>
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => setBekreftSlett(null)}
                                   className="text-[12px] border border-rose-200 rounded px-2 py-1 hover:bg-rose-100"
-                                  data-testid={ t("ordreDetaljDrawer.btnAvbrytSlettNotatI", { i: i })}
+                                  data-testid={`btn-avbryt-slett-notat-${i}`}
                                 >
                                   {t("orders.detail.notes.cancel")}
                                 </button>
@@ -1011,7 +1124,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   type="button"
                                   onClick={() => slettNotat(id)}
                                   className="text-[12px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700"
-                                  data-testid={ t("ordreDetaljDrawer.btnBekreftSlettNotatI", { i: i })}
+                                  data-testid={`btn-bekreft-slett-notat-${i}`}
                                 >
                                   {t("orders.detail.notes.delete")}
                                 </button>
@@ -1284,7 +1397,7 @@ function RefusjonModal({
                           type="button"
                           onClick={() => settAntall(l.id, l.antall, String(l.antall))}
                           className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline ml-1"
-                          data-testid={ t("ordreDetaljDrawer.btnAlleLid", { lid: l.id })}
+                          data-testid={`btn-alle-${l.id}`}
                         >
                           {t("orders.refundModal.all")}
                         </button>

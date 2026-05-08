@@ -133,7 +133,7 @@ export default function NetworkAdmin() {
         <Card>
           <div className="px-4 py-6 text-center" data-testid="text-network-no-access">
             <div className="text-[12px] text-zinc-300 font-medium mb-1">Kun for super-admin</div>
-            <div className="text-[11px] text-zinc-500">{"Du må ha super-admin-rolle for å se nettverks-oversikten."}</div>
+            <div className="text-[11px] text-zinc-500">{t("networkAdmin.superAdminRoleRequired")}</div>
           </div>
         </Card>
       )}

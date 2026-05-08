@@ -21,7 +21,7 @@ import {
   sendLoginCodeSMS,
   sendCustomerPortalActionSMS,
 } from "../sms";
-import { sendCustomerPortalEmail } from "../email";
+import { sendCustomerPortalEmail, sendGiftCardReceiptEmail } from "../email";
 import { logger } from "../logger";
 
 function normalizePhoneInput(raw: string): string | null {
@@ -1862,58 +1862,108 @@ export function registerCustomerPortalRoutes(app: Express) {
   // på Min side, slik at eksporten matcher det kunden ser på skjermen.
   // PDF-en gjenbruker pdfkit-mønsteret fra faktura-PDF-ene
   // (`server/services/billing/pdf.ts`).
+  // Task #1717 — felles datalasting for både nedlasting og e-post-versjonen
+  // av gavekort-kvitteringen. Returnerer alt som trengs for å bygge CSV/PDF
+  // (inkl. firma-profil og maskert kode), eller en {error, status} hvis
+  // kortet ikke finnes / ikke tilhører den innloggede kunden.
+  const loadGiftCardReceiptContext = async (
+    giftCardId: string,
+    customerId: string,
+  ): Promise<
+    | { ok: true; data: {
+        cust: { id: string; email: string | null; firstName: string | null; lastName: string | null };
+        card: Awaited<ReturnType<typeof import("../services/gift-card-balance-service").getGiftCardOwnedByCustomer>>;
+        receiptCard: import("../services/gift-card-receipt").ReceiptCard;
+        receiptTxs: import("../services/gift-card-receipt").ReceiptTransaction[];
+        company: import("@shared/schema").CompanyProfile | null;
+        baseFilename: string;
+        receipt: typeof import("../services/gift-card-receipt");
+      }}
+    | { ok: false; status: number; error: string }
+  > => {
+    const [cust] = await db
+      .select({ id: customers.id, email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
+      .from(customers)
+      .where(eq(customers.id, customerId))
+      .limit(1);
+    if (!cust) return { ok: false, status: 404, error: "Bruker finnes ikke" };
+
+    const svc = await import("../services/gift-card-balance-service");
+    const card = await svc.getGiftCardOwnedByCustomer(giftCardId, customerId, cust.email ?? null);
+    if (!card) return { ok: false, status: 404, error: "Fant ikke gavekortet" };
+
+    const txs = await svc.listTransactionsForCard(card.id);
+    const orderIds = Array.from(new Set(txs.map((t) => t.orderId).filter((x): x is string => !!x)));
+    const orderRefs = new Map<string, string>();
+    if (orderIds.length > 0) {
+      const rows = await db
+        .select({ id: orders.id, wooOrderId: orders.wooOrderId })
+        .from(orders)
+        .where(inArray(orders.id, orderIds));
+      for (const r of rows) {
+        orderRefs.set(r.id, r.wooOrderId ?? r.id);
+      }
+    }
+
+    const receiptTxs = txs.map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      amountOre: t.amountOre,
+      balanceAfterOre: t.balanceAfterOre,
+      orderRef: t.orderId ? (orderRefs.get(t.orderId) ?? t.orderId) : null,
+      note: t.note,
+      createdAt: t.createdAt,
+    }));
+
+    const receiptCard = {
+      id: card.id,
+      code: card.code,
+      initialBalanceOre: card.initialBalanceOre,
+      currentBalanceOre: card.currentBalanceOre,
+      status: card.status,
+      issuedAt: card.createdAt,
+      expiresAt: card.expiresAt,
+    };
+
+    const { fronts, companyProfiles } = await import("@shared/schema");
+    let company: typeof companyProfiles.$inferSelect | null = null;
+    const cardFrontIds = (card.frontIds as string[] | null) ?? [];
+    const probeFrontId = card.issuedFrontId ?? cardFrontIds[0] ?? null;
+    if (probeFrontId) {
+      const [front] = await db.select().from(fronts).where(eq(fronts.id, probeFrontId)).limit(1);
+      if (front?.companyProfileId) {
+        const [c] = await db
+          .select()
+          .from(companyProfiles)
+          .where(eq(companyProfiles.id, front.companyProfileId))
+          .limit(1);
+        if (c) company = c;
+      }
+    }
+    if (!company) {
+      const [def] = await db.select().from(companyProfiles).where(eq(companyProfiles.isDefault, true)).limit(1);
+      if (def) company = def;
+      else {
+        const [any] = await db.select().from(companyProfiles).limit(1);
+        if (any) company = any;
+      }
+    }
+
+    const receipt = await import("../services/gift-card-receipt");
+    const safeCode = receipt.maskFilenameToken(card.code);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const baseFilename = `gavekort-${safeCode}-${dateStamp}`;
+
+    return { ok: true, data: { cust, card, receiptCard, receiptTxs, company, baseFilename, receipt } };
+  };
+
   const giftCardUsageDownload = async (req: Request, res: Response, format: "csv" | "pdf") => {
     try {
       const giftCardId = String(req.params.id);
       const customerId = req.session.customerId!;
-      const [cust] = await db
-        .select({ id: customers.id, email: customers.email, firstName: customers.firstName, lastName: customers.lastName })
-        .from(customers)
-        .where(eq(customers.id, customerId))
-        .limit(1);
-      if (!cust) return res.status(404).json({ error: "Bruker finnes ikke" });
-
-      const svc = await import("../services/gift-card-balance-service");
-      const card = await svc.getGiftCardOwnedByCustomer(giftCardId, customerId, cust.email ?? null);
-      if (!card) return res.status(404).json({ error: "Fant ikke gavekortet" });
-
-      const txs = await svc.listTransactionsForCard(card.id);
-      const orderIds = Array.from(new Set(txs.map((t) => t.orderId).filter((x): x is string => !!x)));
-      const orderRefs = new Map<string, string>();
-      if (orderIds.length > 0) {
-        const rows = await db
-          .select({ id: orders.id, wooOrderId: orders.wooOrderId })
-          .from(orders)
-          .where(inArray(orders.id, orderIds));
-        for (const r of rows) {
-          orderRefs.set(r.id, r.wooOrderId ?? r.id);
-        }
-      }
-
-      const receiptTxs = txs.map((t) => ({
-        id: t.id,
-        kind: t.kind,
-        amountOre: t.amountOre,
-        balanceAfterOre: t.balanceAfterOre,
-        orderRef: t.orderId ? (orderRefs.get(t.orderId) ?? t.orderId) : null,
-        note: t.note,
-        createdAt: t.createdAt,
-      }));
-
-      const receiptCard = {
-        id: card.id,
-        code: card.code,
-        initialBalanceOre: card.initialBalanceOre,
-        currentBalanceOre: card.currentBalanceOre,
-        status: card.status,
-        issuedAt: card.createdAt,
-        expiresAt: card.expiresAt,
-      };
-
-      const receipt = await import("../services/gift-card-receipt");
-      const safeCode = receipt.maskFilenameToken(card.code);
-      const dateStamp = new Date().toISOString().slice(0, 10);
-      const baseFilename = `gavekort-${safeCode}-${dateStamp}`;
+      const ctx = await loadGiftCardReceiptContext(giftCardId, customerId);
+      if (!ctx.ok) return res.status(ctx.status).json({ error: ctx.error });
+      const { cust, receiptCard, receiptTxs, company, baseFilename, receipt } = ctx.data;
 
       if (format === "csv") {
         const csv = receipt.buildGiftCardReceiptCsv(receiptCard, receiptTxs);
@@ -1923,31 +1973,6 @@ export function registerCustomerPortalRoutes(app: Express) {
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader("Content-Disposition", `attachment; filename="${baseFilename}.csv"`);
         return res.send(body);
-      }
-
-      // PDF-vei: hent firma-info via front-koblingen (eller default).
-      const { fronts, companyProfiles } = await import("@shared/schema");
-      let company: typeof companyProfiles.$inferSelect | null = null;
-      const cardFrontIds = (card.frontIds as string[] | null) ?? [];
-      const probeFrontId = card.issuedFrontId ?? cardFrontIds[0] ?? null;
-      if (probeFrontId) {
-        const [front] = await db.select().from(fronts).where(eq(fronts.id, probeFrontId)).limit(1);
-        if (front?.companyProfileId) {
-          const [c] = await db
-            .select()
-            .from(companyProfiles)
-            .where(eq(companyProfiles.id, front.companyProfileId))
-            .limit(1);
-          if (c) company = c;
-        }
-      }
-      if (!company) {
-        const [def] = await db.select().from(companyProfiles).where(eq(companyProfiles.isDefault, true)).limit(1);
-        if (def) company = def;
-        else {
-          const [any] = await db.select().from(companyProfiles).limit(1);
-          if (any) company = any;
-        }
       }
 
       const customerName = [cust.firstName, cust.lastName].filter(Boolean).join(" ").trim() || null;
@@ -1965,6 +1990,70 @@ export function registerCustomerPortalRoutes(app: Express) {
       return res.status(500).json({ error: "Kunne ikke generere kvittering" });
     }
   };
+
+  // Task #1717 — send PDF-kvitteringen rett til kundens registrerte
+  // e-post (samme PDF-bygger som /usage.pdf-nedlastingen). Vi bruker
+  // alltid den lagrede e-posten i `customers`-raden — ikke en input fra
+  // klienten — slik at noen ikke kan misbruke ruten til å sende kvittering
+  // til vilkårlige adresser. Avviser hvis kunden ikke har en e-post.
+  const giftCardUsageEmail = async (req: Request, res: Response) => {
+    try {
+      const giftCardId = String(req.params.id);
+      const customerId = req.session.customerId!;
+      const ctx = await loadGiftCardReceiptContext(giftCardId, customerId);
+      if (!ctx.ok) return res.status(ctx.status).json({ error: ctx.error });
+      const { cust, card, receiptCard, receiptTxs, company, baseFilename, receipt } = ctx.data;
+
+      if (!cust.email) {
+        return res.status(400).json({ error: "Du må ha en registrert e-postadresse for å motta kvitteringen." });
+      }
+
+      const customerName = [cust.firstName, cust.lastName].filter(Boolean).join(" ").trim() || null;
+      const pdf = await receipt.buildGiftCardReceiptPdf({
+        card: receiptCard,
+        txs: receiptTxs,
+        company,
+        customer: { name: customerName, email: cust.email },
+      });
+
+      const { maskCode } = await import("../services/gift-card-balance-service");
+      const fmtKr = (ore: number) =>
+        `kr ${(ore / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+      const result = await sendGiftCardReceiptEmail({
+        to: cust.email,
+        recipientName: customerName ?? undefined,
+        pdf,
+        pdfFilename: `${baseFilename}.pdf`,
+        variables: {
+          firstName: cust.firstName?.trim() || "kunde",
+          maskedCode: maskCode(card!.code),
+          currentBalanceFormatted: fmtKr(receiptCard.currentBalanceOre),
+          initialBalanceFormatted: fmtKr(receiptCard.initialBalanceOre),
+          txCount: String(receiptTxs.length),
+          minSideUrl: process.env.STOREFRONT_PUBLIC_URL
+            ? `${process.env.STOREFRONT_PUBLIC_URL.replace(/\/$/, "")}/min-side`
+            : "https://betakaroten.plus/min-side",
+        },
+        relatedEntityType: "gift_card",
+        relatedEntityId: card!.id,
+        metadata: { source: "customer_portal", giftCardId: card!.id },
+      });
+
+      if (!result.ok) {
+        logger.error(
+          "CustomerPortal",
+          `gift-card receipt email failed for card ${card!.id}: ${result.error ?? "unknown"}`,
+        );
+        return res.status(502).json({ error: "Kunne ikke sende kvitteringen akkurat nå. Prøv igjen senere." });
+      }
+
+      return res.json({ ok: true, sentTo: cust.email });
+    } catch (err) {
+      logger.error("CustomerPortal", `gift-card usage email failed: ${(err as Error).message}`);
+      return res.status(500).json({ error: "Kunne ikke sende kvitteringen" });
+    }
+  };
   app.get(
     "/api/customer-portal/gift-cards/:id/usage.csv",
     requireCustomerSession,
@@ -1974,6 +2063,12 @@ export function registerCustomerPortalRoutes(app: Express) {
     "/api/customer-portal/gift-cards/:id/usage.pdf",
     requireCustomerSession,
     (req, res) => giftCardUsageDownload(req, res, "pdf"),
+  );
+  // Task #1717 — send PDF-kvitteringen til kundens registrerte e-post.
+  app.post(
+    "/api/customer-portal/gift-cards/:id/usage/email",
+    requireCustomerSession,
+    giftCardUsageEmail,
   );
 
   // Mine tilbud (åpne survey-tilbud / UGC / intervju).

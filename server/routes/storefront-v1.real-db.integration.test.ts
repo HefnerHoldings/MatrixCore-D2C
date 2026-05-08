@@ -50,6 +50,7 @@ import {
   frontFeatureFlagEvents,
   products as productsTable,
   productInventory,
+  productImages,
 } from "@shared/schema";
 import { registerStorefrontV1Routes } from "./storefront-v1";
 import { registerOrderRoutes } from "./orders";
@@ -58,6 +59,7 @@ import { registerQuizFunnelReportRoutes } from "./quiz-funnel-report";
 import {
   STOREFRONT_API_BASE,
   checkoutSubmitResponse,
+  product as productSchema,
 } from "@shared/contracts/storefront-v1";
 import {
   setFrontFeature,
@@ -956,5 +958,166 @@ describe("Task #840 — Quiz-konverterings-trakt ende-til-ende", { skip: SKIP },
     // Den innløste koden skal dukke opp i recent-listen.
     const recentForOurCode = json.recent.find((r) => r.discountCode === issuedCode);
     assert.ok(recentForOurCode, "den innløste koden skulle vært i recent-listen");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #1431 — GET /products/:slug ende-til-ende mot ekte Postgres med
+// seedet video/spin360-galleri.
+// ---------------------------------------------------------------------------
+//
+// `storefront-v1.stubs.test.ts` dekker kontrakts-mappingen ved å stubbe
+// `storage.getStorefrontProductBySlug`. Det tester at ROUTEN forwarder
+// `kind`/`posterUrl`/`frameCount` videre, men IKKE at SQL-stien faktisk
+// leser kolonnene `media_kind`, `poster_url`, `media_frame_count` fra
+// `product_images`-tabellen. En kolonne-rename eller en `select(...)` som
+// glemmer disse feltene i `fetchProductImages` ville sluppet rett gjennom
+// stub-testen.
+//
+// Denne testen booter samme prod-stack (`registerStorefrontV1Routes`),
+// seeder ett produkt med tre bilde-rader (image + video + spin360),
+// invaliderer storefront-list-cachen og henter `/products/:slug` —
+// deretter assertes det at responsen matcher kontrakten OG at hvert
+// galleri-element har riktig `kind`/`posterUrl`/`frameCount`.
+
+describe("Task #1431 — GET /products/:slug returnerer kind/posterUrl mot ekte Postgres", { skip: SKIP }, () => {
+  const productIdsToClean: string[] = [];
+  const inventoryIdsToClean: string[] = [];
+  const imageIdsToClean: string[] = [];
+
+  const seededSlug = `media-test-${RUN_ID}`;
+  const seededSku = `MEDIA-${RUN_ID}`;
+  const PRICE_ORE = 49900;
+
+  const HERO_URL = "https://cdn.test/media-hero.jpg";
+  const VIDEO_URL = "https://cdn.test/media-clip.mp4";
+  const VIDEO_POSTER = "https://cdn.test/media-clip-poster.jpg";
+  const SPIN_URL = "https://cdn.test/media-spin.jpg";
+  const SPIN_POSTER = "https://cdn.test/media-spin-poster.jpg";
+
+  before(async () => {
+    const [p] = await db
+      .insert(productsTable)
+      .values({
+        name: "Media-galleri E2E-produkt",
+        slug: seededSlug,
+        status: "active",
+      })
+      .returning({ id: productsTable.id });
+    const productId = p!.id;
+    productIdsToClean.push(productId);
+
+    const [inv] = await db
+      .insert(productInventory)
+      .values({
+        sku: seededSku,
+        productId,
+        productName: "Media-galleri E2E-produkt",
+        stockQuantity: 100,
+        priceOre: PRICE_ORE,
+      })
+      .returning({ id: productInventory.id });
+    inventoryIdsToClean.push(inv!.id);
+
+    // Seed tre galleri-rader. Kolonne-mappingen er det vi tester:
+    // `media_kind` → `kind`, `poster_url` → `posterUrl`,
+    // `media_frame_count` → `frameCount`.
+    const insertedImages = await db
+      .insert(productImages)
+      .values([
+        {
+          productId,
+          url: HERO_URL,
+          alt: "Hero",
+          isPrimary: true,
+          sortOrder: 0,
+          mediaKind: "image",
+          posterUrl: null,
+          mediaFrameCount: null,
+        },
+        {
+          productId,
+          url: VIDEO_URL,
+          alt: "Klipp",
+          isPrimary: false,
+          sortOrder: 1,
+          mediaKind: "video",
+          posterUrl: VIDEO_POSTER,
+          mediaFrameCount: null,
+        },
+        {
+          productId,
+          url: SPIN_URL,
+          alt: "Spin",
+          isPrimary: false,
+          sortOrder: 2,
+          mediaKind: "spin360",
+          posterUrl: SPIN_POSTER,
+          mediaFrameCount: 36,
+        },
+      ])
+      .returning({ id: productImages.id });
+    for (const row of insertedImages) imageIdsToClean.push(row.id);
+
+    // Cachen i `getStorefrontProductBySlug` deler ikke key med
+    // `/products`-listen — slug-pathen treffer DB direkte — men vi
+    // invaliderer for sikkerhets skyld så samtidige test-kjøringer
+    // ikke ser stale data.
+    const { invalidateStorefrontProductsCache } = await import("../storage/storefront");
+    invalidateStorefrontProductsCache();
+  });
+
+  after(async () => {
+    if (imageIdsToClean.length > 0) {
+      try { await db.delete(productImages).where(inArray(productImages.id, imageIdsToClean)); } catch { /* */ }
+    }
+    if (inventoryIdsToClean.length > 0) {
+      try { await db.delete(productInventory).where(inArray(productInventory.id, inventoryIdsToClean)); } catch { /* */ }
+    }
+    if (productIdsToClean.length > 0) {
+      try { await db.delete(productsTable).where(inArray(productsTable.id, productIdsToClean)); } catch { /* */ }
+    }
+  });
+
+  it("returnerer galleri med kind=image|video|spin360, riktig posterUrl og frameCount", async () => {
+    const app = makeApp();
+    const res = await request(app, "GET", `${STOREFRONT_API_BASE}/products/${seededSlug}`);
+    assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
+
+    const parsed = productSchema.safeParse(res.body);
+    assert.ok(
+      parsed.success,
+      parsed.success ? "" : `Respons brøt kontrakt: ${JSON.stringify(parsed.error.issues)}`,
+    );
+    const data = parsed.data;
+    assert.equal(data.slug, seededSlug);
+    assert.equal(data.gallery.length, 3, "skulle returnert alle tre galleri-elementer");
+
+    // Sorteringen er primær først, deretter sortOrder.
+    const byUrl = new Map(data.gallery.map((g) => [g.url, g]));
+    const heroEntry = byUrl.get(HERO_URL);
+    const videoEntry = byUrl.get(VIDEO_URL);
+    const spinEntry = byUrl.get(SPIN_URL);
+
+    assert.ok(heroEntry, "hero-bildet skulle vært med i galleriet");
+    assert.equal(heroEntry!.kind, "image");
+    assert.equal(heroEntry!.posterUrl ?? null, null);
+
+    assert.ok(videoEntry, "video-elementet skulle vært med i galleriet");
+    assert.equal(videoEntry!.kind, "video", "kolonnen media_kind=video skulle mappet til kind=video");
+    assert.equal(
+      videoEntry!.posterUrl,
+      VIDEO_POSTER,
+      "kolonnen poster_url skulle mappet til posterUrl",
+    );
+
+    assert.ok(spinEntry, "spin360-elementet skulle vært med i galleriet");
+    assert.equal(spinEntry!.kind, "spin360");
+    assert.equal(spinEntry!.posterUrl, SPIN_POSTER);
+    assert.equal(
+      spinEntry!.frameCount,
+      36,
+      "kolonnen media_frame_count skulle mappet til frameCount for spin360",
+    );
   });
 });

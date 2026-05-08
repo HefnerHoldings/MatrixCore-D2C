@@ -328,8 +328,21 @@ export function registerOrderRoutes(app: Express) {
         ))
         .orderBy(desc(emailOutbox.updatedAt))
         .limit(1);
+      // Task #1713 — siste vellykkede sporings-poll: nyeste
+      // shipment_tracking_events.createdAt, fall tilbake til
+      // shipments.updatedAt for shipments uten registrerte events.
+      let lastPolledAt: Date | null = null;
+      for (const ev of events) {
+        const c = ev.createdAt instanceof Date ? ev.createdAt : (ev.createdAt ? new Date(ev.createdAt as unknown as string) : null);
+        if (c && (!lastPolledAt || c > lastPolledAt)) lastPolledAt = c;
+      }
+      if (ship?.updatedAt) {
+        const u = ship.updatedAt instanceof Date ? ship.updatedAt : new Date(ship.updatedAt as unknown as string);
+        if (!lastPolledAt || u > lastPolledAt) lastPolledAt = u;
+      }
       res.json({
         shipment: ship,
+        lastPolledAt: lastPolledAt ? lastPolledAt.toISOString() : null,
         trackingUrl: ship?.carrier && ship.trackingNumber
           ? shippingService.buildTrackingUrl(ship.carrier as "postnord" | "bring", ship.trackingNumber)
           : null,

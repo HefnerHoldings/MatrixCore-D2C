@@ -43,14 +43,43 @@ function applySeo(seo: LandingPage["seo"]): () => void {
   };
 }
 
+// Task #1270 — Når URL inneholder `?preview=draft`, skal siden ikke
+// hente fra SDK. I stedet poster den `rt-landing-preview-ready` til
+// `window.parent` og venter på `rt-landing-preview-payload` med
+// ulagrede blokker fra admin-editoren. Dette lar admin se ekte
+// storefront-rendering av utkastet uten å publisere.
+function isPreviewMode(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return new URLSearchParams(window.location.search).get("preview") === "draft";
+  } catch {
+    return false;
+  }
+}
+
+interface PreviewPayloadMessage {
+  type: "rt-landing-preview-payload";
+  page: LandingPage;
+}
+
+function isPreviewPayload(m: unknown): m is PreviewPayloadMessage {
+  if (!m || typeof m !== "object") return false;
+  const obj = m as Record<string, unknown>;
+  if (obj.type !== "rt-landing-preview-payload") return false;
+  const page = obj.page as Record<string, unknown> | undefined;
+  return !!page && Array.isArray((page as { blocks?: unknown }).blocks);
+}
+
 export default function Landing() {
   const [match, params] = useRoute<{ slug: string }>("/landing/:slug");
   const slug = match ? params?.slug ?? null : null;
   const [page, setPage] = useState<LandingPage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preview] = useState<boolean>(() => isPreviewMode());
 
   useEffect(() => {
     if (!slug) return;
+    if (preview) return;
     setPage(null);
     setError(null);
     let cancelled = false;
@@ -62,7 +91,37 @@ export default function Landing() {
         setError(msg);
       });
     return () => { cancelled = true; };
-  }, [slug]);
+  }, [slug, preview]);
+
+  // Task #1270 — Lytt etter draft-payload fra admin-editor og signaliser
+  // klar til foreldre-vinduet. Vi godtar kun meldinger fra `window.parent`
+  // (samme iframe som lastet siden) og foretrekker `document.referrer`
+  // som mål-origin når den finnes — slik at payloaden ikke kan plantes
+  // av andre vinduer eller dokumenter.
+  useEffect(() => {
+    if (!preview) return;
+    let parentOrigin = "*";
+    try {
+      const ref = document.referrer ? new URL(document.referrer).origin : "";
+      if (ref && ref !== "null") parentOrigin = ref;
+    } catch {
+      /* behold "*" */
+    }
+    function onMessage(ev: MessageEvent) {
+      if (ev.source !== window.parent) return;
+      if (parentOrigin !== "*" && ev.origin !== parentOrigin) return;
+      if (!isPreviewPayload(ev.data)) return;
+      setPage(ev.data.page);
+      setError(null);
+    }
+    window.addEventListener("message", onMessage);
+    try {
+      window.parent?.postMessage({ type: "rt-landing-preview-ready" }, parentOrigin);
+    } catch {
+      /* ignore — kan skje hvis siden er åpnet utenfor iframe */
+    }
+    return () => window.removeEventListener("message", onMessage);
+  }, [preview]);
 
   useEffect(() => {
     if (!page) return;
@@ -82,7 +141,11 @@ export default function Landing() {
     );
   }
   if (!page) {
-    return <div className="rt-card" data-testid="status-landing-loading">Laster landings-side …</div>;
+    return (
+      <div className="rt-card" data-testid="status-landing-loading">
+        {preview ? "Venter på utkast fra editor …" : "Laster landings-side …"}
+      </div>
+    );
   }
   return (
     <div data-testid={`page-landing-${page.slug}`}>

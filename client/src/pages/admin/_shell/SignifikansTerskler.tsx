@@ -25,6 +25,12 @@ const MIN_VIEWS_LO = 10;
 const MIN_VIEWS_HI = 100_000;
 const MIN_VIEWS_DEFAULT = 100;
 
+// Task #1564 — Tidsvindu superadmin kan velge for visningsstatistikken.
+// Server validerer mot samme liste; ugyldige verdier faller tilbake til 30.
+const STATS_DAYS_OPTIONS = [7, 30, 90] as const;
+type StatsDays = (typeof STATS_DAYS_OPTIONS)[number];
+const STATS_DAYS_DEFAULT: StatsDays = 30;
+
 type FrontSegmentStats = {
   p50: number;
   p90: number;
@@ -91,6 +97,49 @@ export default function SignifikansTerskler() {
   );
 }
 
+function StatsDaysSelector({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: StatsDays;
+  onChange: (next: StatsDays) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className="flex items-center gap-2 text-[12px]"
+      data-testid="group-stats-days"
+    >
+      <span className="text-slate-600">Tidsvindu for visningsstatistikk:</span>
+      <div className="inline-flex rounded border border-slate-200 overflow-hidden">
+        {STATS_DAYS_OPTIONS.map((opt) => {
+          const active = opt === value;
+          return (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => onChange(opt)}
+              disabled={disabled || active}
+              className={[
+                "px-3 py-1 text-[12px] font-mono uppercase tracking-wider transition-colors",
+                active
+                  ? "bg-violet-600 text-white"
+                  : "bg-white text-slate-700 hover:bg-slate-50",
+                "disabled:cursor-default",
+              ].join(" ")}
+              data-testid={`btn-stats-days-${opt}`}
+              aria-pressed={active}
+            >
+              {opt} dager
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ThresholdsCard() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -98,9 +147,17 @@ function ThresholdsCard() {
   const adminMe = useAdminMe();
   const isSuperadmin = adminMe.user?.frontId === null;
 
+  // Task #1564 — superadmin velger 7/30/90 dager. Vinduet inngår i
+  // queryKey slik at React Query cacher per periode, og sendes som
+  // `?statsDays=` til både GET og PATCH slik at PATCH-svaret matcher.
+  const [statsDays, setStatsDays] = useState<StatsDays>(STATS_DAYS_DEFAULT);
+
   const cfgQ = useQuery<LandingPageSignificanceConfig>({
-    queryKey: ["admin", "landing-page-significance"] as const,
-    queryFn: () => fetchJson<LandingPageSignificanceConfig>("/api/admin/landing-page-significance"),
+    queryKey: ["admin", "landing-page-significance", statsDays] as const,
+    queryFn: () =>
+      fetchJson<LandingPageSignificanceConfig>(
+        `/api/admin/landing-page-significance?statsDays=${statsDays}`,
+      ),
   });
 
   const frontsQ = useQuery<FrontLite[]>({
@@ -110,11 +167,15 @@ function ThresholdsCard() {
 
   const mutation = useMutation<LandingPageSignificanceConfig, Error, SignificancePatch>({
     mutationFn: async (patch) => {
-      const res = await apiRequest("PATCH", "/api/admin/landing-page-significance", patch);
+      const res = await apiRequest(
+        "PATCH",
+        `/api/admin/landing-page-significance?statsDays=${statsDays}`,
+        patch,
+      );
       return (await res.json()) as LandingPageSignificanceConfig;
     },
     onSuccess: (next) => {
-      qc.setQueryData(["admin", "landing-page-significance"], next);
+      qc.setQueryData(["admin", "landing-page-significance", statsDays], next);
       qc.invalidateQueries({ queryKey: ["admin", "landing-page-significance"] });
     },
     onError: (err) => {
@@ -161,6 +222,8 @@ function ThresholdsCard() {
     ? new Date(cfg.updatedAt).toLocaleString("nb-NO")
     : "Aldri (bruker default)";
 
+  const effectiveDays = frontStats?.days ?? statsDays;
+
   return (
     <>
       {!isSuperadmin && (
@@ -171,6 +234,19 @@ function ThresholdsCard() {
           {"Bare superadmin kan endre terskler. Du ser nåværende verdier i lese-modus."}
         </div>
       )}
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <StatsDaysSelector
+          value={statsDays}
+          onChange={setStatsDays}
+          disabled={cfgQ.isFetching || mutation.isPending}
+        />
+        {cfgQ.isFetching && (
+          <span className="text-[11px] text-slate-400" data-testid="text-stats-loading">
+            Laster statistikk…
+          </span>
+        )}
+      </div>
 
       <Card
         title="Global terskel"
@@ -209,7 +285,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Per-front overstyringer"
-          subtitle={t("signifikansTerskler.fronterSomHarEgenTerskel", { frontStatsdays30: frontStats?.days ?? 30 })}
+          subtitle={t("signifikansTerskler.fronterSomHarEgenTerskel", { frontStatsdays30: effectiveDays })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-overrides">
@@ -223,7 +299,12 @@ function ThresholdsCard() {
                     <th className="px-3 py-2 text-left font-medium">Front</th>
                     <th className="px-3 py-2 text-left font-medium">Slug / id</th>
                     <th className="px-3 py-2 text-left font-medium">Min N</th>
-                    <th className="px-3 py-2 text-left font-medium" title={"Median (p50) og p90 av visninger pr segment de siste 30 dagene, beregnet pr landings-side på denne fronten."}>Visn p50 / p90 pr segment (30d)</th>
+                    <th
+                      className="px-3 py-2 text-left font-medium"
+                      title={`Median (p50) og p90 av visninger pr segment de siste ${effectiveDays} dagene, beregnet pr landings-side på denne fronten.`}
+                    >
+                      Visn p50 / p90 pr segment ({effectiveDays}d)
+                    </th>
                     <th className="px-3 py-2 text-right font-medium">Handlinger</th>
                   </tr>
                 </thead>
@@ -270,6 +351,7 @@ function ThresholdsCard() {
                             stats={row.stats}
                             minViews={row.minViews}
                             testIdPrefix={`override-${row.frontId}`}
+                            days={effectiveDays}
                           />
                         </td>
                         <td className="px-3 py-2 text-right">
@@ -301,7 +383,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Fronter uten overstyring (bruker global-terskel)"
-          subtitle={t("signifikansTerskler.aktiveFronterSomFallerTilbake", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT, frontStatsdays30: frontStats?.days ?? 30 })}
+          subtitle={t("signifikansTerskler.aktiveFronterSomFallerTilbake", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT, frontStatsdays30: effectiveDays })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-without-overrides">
@@ -318,7 +400,7 @@ function ThresholdsCard() {
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">Front</th>
                     <th className="px-3 py-2 text-left font-medium">Slug / id</th>
-                    <th className="px-3 py-2 text-left font-medium">Visn p50 / p90 pr segment (30d)</th>
+                    <th className="px-3 py-2 text-left font-medium">Visn p50 / p90 pr segment ({effectiveDays}d)</th>
                     {isSuperadmin && (
                       <th className="px-3 py-2 text-right font-medium">Handlinger</th>
                     )}
@@ -340,6 +422,7 @@ function ThresholdsCard() {
                             stats={stats}
                             minViews={cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT}
                             testIdPrefix={`no-override-${f.id}`}
+                            days={effectiveDays}
                           />
                         </td>
                         {isSuperadmin && (
@@ -469,10 +552,12 @@ function SegmentStatsCells({
   stats,
   minViews,
   testIdPrefix,
+  days,
 }: {
   stats: FrontStatsEntry | null;
   minViews: number;
   testIdPrefix: string;
+  days: number;
 }) {
   if (!stats || stats.totalPages === 0) {
     return (
@@ -480,7 +565,7 @@ function SegmentStatsCells({
         className="text-[11px] text-slate-400"
         data-testid={`stats-empty-${testIdPrefix}`}
       >
-        Ingen visninger siste 30d
+        Ingen visninger siste {days}d
       </span>
     );
   }

@@ -1245,6 +1245,78 @@ export function ProductImagesPanel({ productId }: { productId: string }) {
                         ? "Disse artiklene/sidene bruker bildet:"
                         : "Disse artiklene/sidene bruker bildet. Velg et erstatningsbilde under for å bytte alle referansene automatisk, eller la feltet stå tomt for å slette uten erstatning (referansene blir da døde lenker)."}
                     </div>
+                    {/* Task #1687 — Forhåndsvis hvor mange rader som faktisk
+                        endres før admin bekrefter. Tellingen er per-entitet
+                        og avledes direkte fra usage-listen (én usage per
+                        rad som vil bli oppdatert i artikler/sider/blokker). */}
+                    {usageDialog.usages.length > 0 && (() => {
+                      const counts = usageDialog.usages.reduce(
+                        (acc, u) => {
+                          if (u.entityType === "article") acc.articles += 1;
+                          else if (u.entityType === "campaign_page") acc.pages += 1;
+                          else if (u.entityType === "campaign_landing_block") acc.blocks += 1;
+                          else acc.other += 1;
+                          return acc;
+                        },
+                        { articles: 0, pages: 0, blocks: 0, other: 0 },
+                      );
+                      const parts: string[] = [];
+                      if (counts.articles > 0) {
+                        parts.push(
+                          `${counts.articles} ${counts.articles === 1 ? "artikkel" : "artikler"}`,
+                        );
+                      }
+                      if (counts.pages > 0) {
+                        parts.push(
+                          `${counts.pages} ${counts.pages === 1 ? "kampanjeside" : "kampanjesider"}`,
+                        );
+                      }
+                      if (counts.blocks > 0) {
+                        parts.push(
+                          `${counts.blocks} ${counts.blocks === 1 ? "landingsblokk" : "landingsblokker"}`,
+                        );
+                      }
+                      if (counts.other > 0) {
+                        parts.push(
+                          `${counts.other} ${counts.other === 1 ? "annen referanse" : "andre referanser"}`,
+                        );
+                      }
+                      const total = usageDialog.usages.length;
+                      const isDelete = usageDialog.mode === "delete";
+                      const willReplace = isDelete && usageDialog.replaceWithImageId;
+                      const verb = !isDelete
+                        ? "Oppsummering"
+                        : willReplace
+                          ? `Dette vil oppdatere ${total} ${total === 1 ? "rad" : "rader"}`
+                          : `Dette vil etterlate ${total} ${total === 1 ? "død referanse" : "døde referanser"}`;
+                      return (
+                        <div
+                          className={`text-[12px] rounded px-2 py-1.5 border ${
+                            !isDelete
+                              ? "bg-slate-50 border-slate-200 text-slate-700"
+                              : willReplace
+                                ? "bg-sky-50 border-sky-200 text-sky-900"
+                                : "bg-amber-50 border-amber-200 text-amber-900"
+                          }`}
+                          data-testid="text-usage-summary"
+                        >
+                          <strong>{verb}:</strong>{" "}
+                          <span data-testid="text-usage-summary-counts">
+                            {parts.join(", ")}
+                          </span>
+                          {isDelete && willReplace && (
+                            <>
+                              {" "}<span className="text-slate-600">(URL-en byttes i samme transaksjon)</span>
+                            </>
+                          )}
+                          {isDelete && !willReplace && (
+                            <>
+                              {" "}<span className="text-slate-600">(velg et erstatningsbilde over for å bytte i stedet)</span>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {usageDialog.mode === "delete" && (() => {
                       const others = localOrder.filter((img) => img.id !== usageDialog.imageId);
                       if (others.length === 0) {

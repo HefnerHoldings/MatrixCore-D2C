@@ -86,9 +86,9 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "2": {
     avsnitt: [
-      "[AI-utkast] Bronze Glow Drops er en konsentrert dråpe-formulering som blandes inn i din vanlige fuktighetskrem.",
-      "[AI-utkast] Bruksanvisning: 2–4 dråper i én pumpe krem, masser inn jevnt over ansiktet. Vask hender umiddelbart.",
-      "[AI-utkast] Resultat sees etter 3–4 timer og varer i 4–6 dager. Bygg gradvis ved å øke dråpe-mengde dag for dag.",
+      "Bronze Glow Drops er en konsentrert dråpe-formulering som blandes inn i din vanlige fuktighetskrem.",
+      "Bruksanvisning: 2–4 dråper i én pumpe krem, masser inn jevnt over ansiktet. Vask hender umiddelbart.",
+      "Resultat sees etter 3–4 timer og varer i 4–6 dager. Bygg gradvis ved å øke dråpe-mengde dag for dag.",
       "! Trenger menneskelig review: faktasjekk at «4–6 dager» stemmer med produktdata-arkene fra labb.",
     ],
     kvalitetScore: 64, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
@@ -116,9 +116,9 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "4": {
     avsnitt: [
-      "[Utkast] Solskin Oil og Tinted Moisturizer er begge populære, men løser ulike behov.",
-      "[Utkast] Solskin Oil: tynn, glir lett, gir glød — ideelt for kveldsbruk eller etter dusj.",
-      "[Utkast] Tinted Moisturizer: dekkende, fuktig, jevner ut hudtonen — bedre som dagskrem under makeup.",
+      "Solskin Oil og Tinted Moisturizer er begge populære, men løser ulike behov.",
+      "Solskin Oil: tynn, glir lett, gir glød — ideelt for kveldsbruk eller etter dusj.",
+      "Tinted Moisturizer: dekkende, fuktig, jevner ut hudtonen — bedre som dagskrem under makeup.",
     ],
     kvalitetScore: 58, kvalitetTone: "warn", kvalitetTekst: "Trenger fullføring",
     svakheter: [
@@ -131,7 +131,7 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "5": {
     avsnitt: [
-      "[Planlagt — publiseres 03 mai 2026] Sommer-kampanjen «Bronze Glow 2026» går live samtidig med produkt-relansering.",
+      "Sommer-kampanjen «Bronze Glow 2026» går live samtidig med produkt-relansering.",
       "Hero-budskap: «Bygg fargen — slik proffene gjør det.»",
       "Tilbud: kjøp 2 Bronze Glow Drops, få After-Sun Balm 50 ml gratis. Gjelder t.o.m. 31 mai.",
       "Ressurser: hero-bilde levert av studio 28 apr, video-snutt klar 30 apr.",
@@ -145,9 +145,9 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "6": {
     avsnitt: [
-      "[AI-utkast] Self-Tan Mousse Light gir naturlig glød og bygges trygt opp dag for dag.",
-      "[AI-utkast] Aktive ingredienser: DHA 4 %, aloe vera, vitamin E.",
-      "[AI-utkast] Påføring: bruk Tan Application Mitt for jevn dekning. Vent 4 timer før dusj.",
+      "Self-Tan Mousse Light gir naturlig glød og bygges trygt opp dag for dag.",
+      "Aktive ingredienser: DHA 4 %, aloe vera, vitamin E.",
+      "Påføring: bruk Tan Application Mitt for jevn dekning. Vent 4 timer før dusj.",
       "! Trenger menneskelig review: faktasjekk DHA-prosent mot ferdig produkt.",
     ],
     kvalitetScore: 70, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
@@ -187,9 +187,9 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "9": {
     avsnitt: [
-      "[Utkast] Mineralfilter (sink, titanium) virker fysisk — de reflekterer UV-stråling.",
-      "[Utkast] Kjemiske filtre absorberer UV og omdanner til varme.",
-      "[Utkast] Mineralfilter er trygt for korallrev, gravide og barn fra 6 mnd.",
+      "Mineralfilter (sink, titanium) virker fysisk — de reflekterer UV-stråling.",
+      "Kjemiske filtre absorberer UV og omdanner til varme.",
+      "Mineralfilter er trygt for korallrev, gravide og barn fra 6 mnd.",
     ],
     kvalitetScore: 60, kvalitetTone: "warn", kvalitetTekst: "Trenger fullføring",
     svakheter: [
@@ -202,7 +202,7 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "10": {
     avsnitt: [
-      "[AI-generert, publisert] En komplett guide til hud, sol og selvbruning — fra mai til september.",
+      "En komplett guide til hud, sol og selvbruning — fra mai til september.",
       "Mai: forberedelse — eksfoliering, fukt og første lag selvbruning. Bygg fargen i lave doser.",
       "Juni–juli: vedlikehold — SPF50 daglig, After-Sun Balm hver kveld, Bronze Glow Drops 2x i uka.",
       "August–september: utfasing — la huden roe seg, gjør comeback med Tan Maintainer Drops.",
@@ -216,9 +216,9 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
   },
   "11": {
     avsnitt: [
-      "[Til review] Tinted Moisturizer er hverdagskremen som dekker, fukter og gir farge.",
-      "[Til review] Bygg fargen lett ved å applisere før solkrem — eller alene som «no-makeup makeup».",
-      "[Til review] Tre nyanser: Light, Medium, Bronze. Velg ett trinn lysere enn naturlig hudtone for jevn dekning.",
+      "Tinted Moisturizer er hverdagskremen som dekker, fukter og gir farge.",
+      "Bygg fargen lett ved å applisere før solkrem — eller alene som «no-makeup makeup».",
+      "Tre nyanser: Light, Medium, Bronze. Velg ett trinn lysere enn naturlig hudtone for jevn dekning.",
     ],
     kvalitetScore: 72, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
     svakheter: [
@@ -292,12 +292,21 @@ function ordTeller(avsnitt: string[]): number {
 
 // Filtrerer "TODO"-strenger fra fixture-avsnitt så de ikke lekker til UI.
 const TODO_RE = /\bTODO[:\s]/i;
+// Status-markører som tidligere stod inne i brødteksten — disse er metadata,
+// ikke innhold, og strippes som defense-in-depth selv om fixture-data er ryddet.
+const STATUS_MARKER_RE = /^\s*\[(?:Utkast|AI-utkast|Til review|Planlagt[^\]]*|AI-generert[^\]]*)\]\s*/i;
 function sanitizeFixtureAvsnitt(avsnitt: string[]): string[] {
-  return avsnitt.filter((line) => !TODO_RE.test(line));
+  return avsnitt
+    .filter((line) => !TODO_RE.test(line))
+    .map((line) => line.replace(STATUS_MARKER_RE, ""))
+    .filter((line) => line.trim().length > 0);
 }
 function sanitizeFixtureDetalj(d: ArtikkelDetalj): ArtikkelDetalj {
   const cleaned = sanitizeFixtureAvsnitt(d.avsnitt);
-  if (cleaned.length === d.avsnitt.length) return d;
+  const unchanged =
+    cleaned.length === d.avsnitt.length &&
+    cleaned.every((line, idx) => line === d.avsnitt[idx]);
+  if (unchanged) return d;
   return { ...d, avsnitt: cleaned };
 }
 

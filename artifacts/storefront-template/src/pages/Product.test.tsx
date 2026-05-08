@@ -242,6 +242,49 @@ describe("<Product /> — galleri", () => {
       screen.queryByTestId("thumbs-product-test-vare"),
     ).not.toBeInTheDocument();
   });
+
+  // Task #1431 — verifiserer at galleriet rendrer riktig element-type
+  // for video/spin360, og at thumbs-stripen får ▶-overlay og 360°-badge.
+  // En regresjon der vi falt tilbake til <img> for video, eller mistet
+  // badge-en, ble tidligere ikke fanget av eksisterende tester.
+  it("rendrer <video> for kind=\"video\" og spin360-container for kind=\"spin360\", med ▶-overlay og 360°-badge i thumbs", async () => {
+    const productWithMixedMedia = {
+      ...sampleProduct,
+      imageUrl: "https://cdn.test/img-1.jpg",
+      imageAlt: "Front",
+      gallery: [
+        { url: "https://cdn.test/img-1.jpg", alt: "Front", kind: "image" as const, posterUrl: null },
+        { url: "https://cdn.test/clip.mp4", alt: "Klipp", kind: "video" as const, posterUrl: "https://cdn.test/clip-poster.jpg" },
+        { url: "https://cdn.test/spin.jpg", alt: "Spin", kind: "spin360" as const, posterUrl: "https://cdn.test/spin-poster.jpg", frameCount: 36 },
+      ],
+    };
+    getProductMock.mockResolvedValue(productWithMixedMedia);
+
+    renderAt("/produkt/test-vare");
+
+    // Default-aktivt media er bilde — bytt til video-thumb (idx=1).
+    await screen.findByTestId("thumbs-product-test-vare");
+
+    // ▶-overlay på video-thumb og 360°-badge på spin360-thumb.
+    expect(screen.getByTestId("badge-video-test-vare-1")).toBeInTheDocument();
+    expect(screen.getByTestId("badge-spin360-test-vare-2")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("button-thumb-test-vare-1"));
+    await waitFor(() => {
+      const video = screen.getByTestId("video-product-test-vare") as HTMLVideoElement;
+      expect(video.tagName).toBe("VIDEO");
+      expect(video.getAttribute("poster")).toBe("https://cdn.test/clip-poster.jpg");
+    });
+    // <img> fallback skal ikke lenger være på scenen for video-kind.
+    expect(screen.queryByTestId("img-product-test-vare")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("button-thumb-test-vare-2"));
+    await waitFor(() => {
+      expect(screen.getByTestId("spin360-product-test-vare")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("video-product-test-vare")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("img-product-test-vare")).not.toBeInTheDocument();
+  });
 });
 
 // Task #971 — abonnement-vs-engangs-veksler.
