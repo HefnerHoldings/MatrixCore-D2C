@@ -435,7 +435,7 @@ export default function Innkjopsordrer() {
                         {o.status === "draft" && (
                           <>
                             <button className={`${accent.text} hover:underline`} onClick={() => sendMut.mutate(o.id)} data-testid={`btn-send-${o.poNumber}`}>Send</button>
-                            <button className="text-rose-600 hover:underline" onClick={() => cancelMut.mutate(o.id)} data-testid={ t("innkjopsordrer.btnAvbrytOponumber", { opoNumber: o.poNumber })}>{"Avbryt"}</button>
+                            <button className="text-rose-600 hover:underline" onClick={() => cancelMut.mutate(o.id)} data-testid={`btn-avbryt-${o.poNumber}`}>{"Avbryt"}</button>
                           </>
                         )}
                         {(o.status === "sent" || o.status === "partially_received") && (

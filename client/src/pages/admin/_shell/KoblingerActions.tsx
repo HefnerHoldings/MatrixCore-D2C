@@ -342,7 +342,7 @@ export function NyKoblingDialog({
                 onMouseLeave={(e) => {
                   e.currentTarget.style.background = "rgba(255,255,255,0.02)";
                 }}
-                data-testid={ t("koblingerActions.btnVelgKoblingItemid", { itemid: item.id })}
+                data-testid={`btn-velg-kobling-${item.id}`}
               >
                 <div className="flex items-start justify-between gap-2 mb-1.5">
                   <div className="text-[13px] font-semibold text-zinc-100 leading-tight">{item.navn}</div>

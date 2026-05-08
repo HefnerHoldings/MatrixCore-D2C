@@ -833,7 +833,7 @@ export default function Ordre() {
                         )}
                         {columns.has("handling") && (
                           <td className="text-right">
-                            <button onClick={(e) => { e.stopPropagation(); activate(); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={ t("ordre.btnVisOidslice08", { oidslice08: o.id.slice(0, 8) })}>{t("orders.show")}</button>
+                            <button onClick={(e) => { e.stopPropagation(); activate(); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.slice(0, 8)}`}>{t("orders.show")}</button>
                           </td>
                         )}
                       </tr>

@@ -406,7 +406,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                         <button
                           onClick={() => removeCluster(ki)}
                           className="text-[11px] text-slate-400 hover:text-rose-600"
-                          data-testid={ t("segmentBygger.btnSlettKlyngeKi", { ki: ki })}
+                          data-testid={`btn-slett-klynge-${ki}`}
                         >
                           {"Slett klynge"}
                         </button>
@@ -458,7 +458,7 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                               <button
                                 onClick={() => removeClause(ki, ri)}
                                 className="text-[11px] text-slate-400 hover:text-rose-600 px-2"
-                                data-testid={ t("segmentBygger.btnSlettRegelKiRi", { ki: ki, ri: ri })}
+                                data-testid={`btn-slett-regel-${ki}-${ri}`}
                                 aria-label={"Slett regel"}
                               >
                                 {"Slett"}

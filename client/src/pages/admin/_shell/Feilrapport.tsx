@@ -363,7 +363,7 @@ export default function Feilrapport() {
                           </button>
                           <button
                             className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
-                            data-testid={ t("feilrapport.btnVisLoggEid", { eid: e.id })}
+                            data-testid={`btn-vis-logg-${e.id}`}
                           >
                             ▤ Vis full logg
                           </button>

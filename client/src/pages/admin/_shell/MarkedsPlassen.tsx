@@ -259,7 +259,7 @@ export default function MarkedsPlassen() {
                       key={r.id}
                       className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60"
                       onClick={() => setValgtKampanje(resolveKampanje(r.id) ?? { kode: r.id, navn: r.name, kanal: r.platform }, r.id)}
-                      data-testid={ t("markedsPlassen.rowKampanjeI", { i: i })}
+                      data-testid={`row-kampanje-${i}`}
                     >
                       <td className="py-2.5 font-medium text-slate-800">
                         <span>{r.name}</span>

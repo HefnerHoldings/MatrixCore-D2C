@@ -347,7 +347,7 @@ export default function Lager() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); activate(); }}
                         className={`text-[11px] ${accent.text} font-medium hover:underline`}
-                        data-testid={ t("lager.btnVisRslug", { rslug: r.slug })}
+                        data-testid={`btn-vis-${r.slug}`}
                       >
                         Vis →
                       </button>
