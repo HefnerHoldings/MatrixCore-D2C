@@ -8426,6 +8426,13 @@
     "klarteIkkeAaHenteCache": "Failed to fetch cache statistics.",
     "dataClearedOppfoeringErFjernet": "${data.cleared} entry(ies) removed from {{titletoLowerCase}} cache."
   },
+  "storefrontV1Failures": {
+    "subtitle": "Each row is a structured `storefront_v1.write_failed` log line on the server.",
+    "errorLoading": "Could not load the failure log.",
+    "reason": "Reason",
+    "refreshing": "Refreshing…",
+    "refreshNow": "Refresh now"
+  },
   "checkoutMigrasjon": {
     "endringenTrerIKraftUmiddelbart": "The change takes effect immediately for new checkout sessions.",
     "paaKustom": "On Kustom",

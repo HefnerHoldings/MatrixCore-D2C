@@ -8430,6 +8430,13 @@
     "klarteIkkeAaHenteCache": "Klarte ikke å hente cache-statistikk.",
     "dataClearedOppfoeringErFjernet": "${data.cleared} oppføring(er) fjernet fra {{titletoLowerCase}}-cachen."
   },
+  "storefrontV1Failures": {
+    "subtitle": "Hver rad tilsvarer en strukturert `storefront_v1.write_failed`-logglinje på serveren.",
+    "errorLoading": "Klarte ikke å hente feil-loggen.",
+    "reason": "Årsak",
+    "refreshing": "Oppdaterer…",
+    "refreshNow": "Oppdater nå"
+  },
   "checkoutMigrasjon": {
     "endringenTrerIKraftUmiddelbart": "Endringen trer i kraft umiddelbart for nye checkout-økter.",
     "paaKustom": "På Kustom",

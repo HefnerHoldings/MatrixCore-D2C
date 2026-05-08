@@ -25,6 +25,7 @@ import { storage } from "../storage";
 import { handleStorefrontOrderCreate } from "./orders";
 import { handleStorefrontReviewSubmit } from "./reviews";
 import { recordConsent } from "../services/consent-log";
+import { recordStorefrontV1WriteFailure } from "../services/storefront-v1-failures";
 import { logger } from "../logger";
 import { recordLegacyForward } from "../services/legacy-forwarding-telemetry";
 import { requireFrontFeature } from "../middleware/storefront-feature";
@@ -1511,13 +1512,37 @@ export function registerStorefrontV1Routes(app: Express): void {
       verificationToken: v.verificationToken ?? null,
     };
 
-    const legacy = await callExtractedHandler(__testInternals.orderHandler, req, legacyBody);
+    let legacy: { status: number; body: unknown };
+    try {
+      legacy = await callExtractedHandler(__testInternals.orderHandler, req, legacyBody);
+    } catch (err) {
+      logger.error("StorefrontV1", "checkout/submit kastet", { error: String(err) });
+      void recordStorefrontV1WriteFailure({
+        route: "POST /api/storefront/v1/checkout/submit",
+        frontSlug: frontSlugOf(req),
+        httpStatus: 500,
+        err,
+      });
+      return res.status(500).json({ error: "checkout_failed" });
+    }
 
     if (legacy.status >= 400 || !legacy.body || typeof legacy.body !== "object") {
       const body = (legacy.body && typeof legacy.body === "object")
         ? legacy.body as Record<string, unknown>
         : { error: "checkout_failed" };
-      return res.status(legacy.status >= 400 ? legacy.status : 500).json(body);
+      const finalStatus = legacy.status >= 400 ? legacy.status : 500;
+      // Task #590 — registrer skrivefeil i admin-flaten når
+      // legacy-ordrehandleren returnerer 5xx (eller mangler body).
+      if (finalStatus >= 500) {
+        void recordStorefrontV1WriteFailure({
+          route: "POST /api/storefront/v1/checkout/submit",
+          frontSlug: frontSlugOf(req),
+          httpStatus: finalStatus,
+          err: legacy.body,
+          reason: "checkout_persist_failed",
+        });
+      }
+      return res.status(finalStatus).json(body);
     }
 
     const lb = legacy.body as {
@@ -1533,6 +1558,12 @@ export function registerStorefrontV1Routes(app: Express): void {
     };
     if (!lb.localOrderId) {
       logger.error("StorefrontV1", "checkout/submit: legacy returnerte ingen localOrderId", { body: lb });
+      void recordStorefrontV1WriteFailure({
+        route: "POST /api/storefront/v1/checkout/submit",
+        frontSlug: frontSlugOf(req),
+        httpStatus: 500,
+        reason: "missing_local_order_id",
+      });
       return res.status(500).json({ error: "internal_error", message: "Order id mangler i legacy-respons" });
     }
 
@@ -2182,7 +2213,31 @@ export function registerStorefrontV1Routes(app: Express): void {
       // handler-en) direkte. Legacy-URL-en finnes ikke lenger som rute (den er
       // 410-mountet i `server/routes.ts`); v1 bruker funksjonen som er
       // eksportert fra reviews.ts uten å gå gjennom callLegacy.
-      const legacy = await callExtractedHandler(__testInternals.reviewHandler, req, legacyBody);
+      let legacy: { status: number; body: unknown };
+      try {
+        legacy = await callExtractedHandler(__testInternals.reviewHandler, req, legacyBody);
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /reviews kastet", { error: String(err) });
+        void recordStorefrontV1WriteFailure({
+          route: "POST /api/storefront/v1/reviews",
+          frontSlug: frontSlugOf(req),
+          httpStatus: 500,
+          err,
+        });
+        res.status(500).json({ error: "internal_error" });
+        return;
+      }
+      // Task #590 — registrer skrivefeil i admin-flaten når den
+      // forwardede legacy-handleren returnerer en server-feil.
+      if (legacy.status >= 500) {
+        void recordStorefrontV1WriteFailure({
+          route: "POST /api/storefront/v1/reviews",
+          frontSlug: frontSlugOf(req),
+          httpStatus: legacy.status,
+          err: legacy.body,
+          reason: "review_persist_failed",
+        });
+      }
       res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );
@@ -2310,6 +2365,13 @@ export function registerStorefrontV1Routes(app: Express): void {
       res.status(201).json({ id: result.id, kind: v.kind, granted: v.granted });
     } catch (err) {
       logger.error("StorefrontV1", "consent: insert feilet", { error: String(err) });
+      void recordStorefrontV1WriteFailure({
+        route: "POST /api/storefront/v1/consent",
+        frontSlug: frontSlugOf(req),
+        httpStatus: 500,
+        err,
+        reason: "consent_persist_failed",
+      });
       res.status(500).json({ error: "consent_persist_failed" });
     }
   });
