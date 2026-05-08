@@ -1489,10 +1489,15 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
   });
 
   // Task #874 — Per-spørsmål-snitt + fritekst-feed for admin-Undersokelser-siden.
-  // Query: ?front=<slug|all>&weeks=<1-52>
+  // Query: ?front=<slug|all>&weeks=<1-52>&product=<slug|id|all>
   // Front-scope:
   //   - Superadmin (uten frontId i session) kan be om "all" eller en spesifikk slug.
   //   - Andre admin-roller låses til sin egen frontId (uavhengig av query-param).
+  // Task #1375 — valgfritt produkt-filter (slug eller id). Filtrerer både
+  // per-spørsmål-snitt og fritekst-feed til responser hvor invitasjonen er
+  // knyttet til et bestemt produkt/SKU. Samme front-scope-hardening som
+  // weekly-aggregate: produktet må eksistere innenfor admin-ens effektive
+  // front-scope, ellers returneres tomt resultat uten å lekke metadata.
   app.get("/api/admin/surveys-question-feed", requireAdmin, async (req: Request, res: Response) => {
     try {
       await ensureSurveyTables();
@@ -1500,6 +1505,8 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       const weeks = Math.max(1, Math.min(52, Number(req.query.weeks) || 8));
       const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
       const wantsAll = requestedFront === "" || requestedFront === "all" || requestedFront === "alle";
+      const requestedProduct = typeof req.query.product === "string" ? req.query.product.trim() : "";
+      const wantsAllProducts = requestedProduct === "" || requestedProduct === "all" || requestedProduct === "alle";
 
       let frontIdFilter: string | null = null;
       let frontSlug: string | null = null;
@@ -1508,6 +1515,7 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         if (!session.frontId) {
           return res.json({
             front: null, frontSlug: null, weeks,
+            product: null, productSlug: null, productName: null,
             windowStart: null, windowEnd: null, previousStart: null, previousEnd: null,
             questions: [], comments: [],
           });
@@ -1520,6 +1528,7 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         if (!f) {
           return res.json({
             front: null, frontSlug: requestedFront, weeks,
+            product: null, productSlug: null, productName: null,
             windowStart: null, windowEnd: null, previousStart: null, previousEnd: null,
             questions: [], comments: [],
           });
@@ -1531,11 +1540,54 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
         frontSlug = f.slug;
       }
 
-      const result = await computeSurveyQuestionFeed({ frontId: frontIdFilter, weeks });
+      let productIdFilter: string | null = null;
+      let productSlug: string | null = null;
+      let productName: string | null = null;
+      if (!wantsAllProducts) {
+        const scopeFilter = frontIdFilter
+          ? sql`AND si.front_id = ${frontIdFilter}`
+          : sql``;
+        const lookup = await db.execute(sql`
+          SELECT p.id AS id, p.slug AS slug, p.name AS name
+            FROM products p
+           WHERE (p.slug = ${requestedProduct} OR p.id = ${requestedProduct})
+             AND EXISTS (
+               SELECT 1 FROM survey_invitations si
+                WHERE si.product_id = p.id
+                  ${scopeFilter}
+             )
+           LIMIT 1
+        `);
+        const row = ((lookup as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [])[0];
+        if (!row) {
+          return res.json({
+            front: frontIdFilter,
+            frontSlug,
+            weeks,
+            product: null,
+            productSlug: null,
+            productName: null,
+            windowStart: null, windowEnd: null, previousStart: null, previousEnd: null,
+            questions: [], comments: [],
+          });
+        }
+        productIdFilter = String(row.id);
+        productSlug = String(row.slug);
+        productName = String(row.name);
+      }
+
+      const result = await computeSurveyQuestionFeed({
+        frontId: frontIdFilter,
+        weeks,
+        productId: productIdFilter,
+      });
       res.json({
         front: frontIdFilter,
         frontSlug,
         weeks,
+        product: productIdFilter,
+        productSlug,
+        productName,
         windowStart: result.windowStart,
         windowEnd: result.windowEnd,
         previousStart: result.previousStart,

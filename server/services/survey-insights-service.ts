@@ -652,10 +652,12 @@ export async function computeSurveyQuestionFeed(args: {
   frontId: string | null;
   weeks: number;
   commentLimit?: number;
+  productId?: string | null;
 }): Promise<SurveyQuestionFeedResult> {
   const { fronts } = await import("@shared/schema");
   const weeks = Math.max(1, Math.min(52, Math.round(args.weeks)));
   const commentLimit = Math.max(1, Math.min(500, args.commentLimit ?? 200));
+  const productId = args.productId ?? null;
 
   const now = new Date();
   const windowEnd = now;
@@ -663,15 +665,35 @@ export async function computeSurveyQuestionFeed(args: {
   const previousEnd = windowStart;
   const previousStart = new Date(previousEnd.getTime() - weeks * 7 * 24 * 60 * 60 * 1000);
 
-  // Hent alle responser i begge perioder, scoped på front hvis satt.
-  const respWhere = args.frontId
-    ? and(eq(surveyResponses.frontId, args.frontId), gte(surveyResponses.completedAt, previousStart))
-    : gte(surveyResponses.completedAt, previousStart);
-  const responses = await db
-    .select()
-    .from(surveyResponses)
-    .where(respWhere)
-    .orderBy(desc(surveyResponses.completedAt));
+  // Hent alle responser i begge perioder, scoped på front + (valgfritt)
+  // produkt. Produkt-filteret krever JOIN mot survey_invitations siden
+  // `survey_responses` selv ikke har en produkt-kolonne — produkt-tilhørighet
+  // bestemmes av invitasjonen som ble sendt ut.
+  type ResponseRow = typeof surveyResponses.$inferSelect;
+  let responses: ResponseRow[];
+  if (productId) {
+    const whereParts = [
+      eq(surveyInvitations.productId, productId),
+      gte(surveyResponses.completedAt, previousStart),
+    ];
+    if (args.frontId) whereParts.push(eq(surveyResponses.frontId, args.frontId));
+    const joined = await db
+      .select({ r: surveyResponses })
+      .from(surveyResponses)
+      .innerJoin(surveyInvitations, eq(surveyResponses.invitationId, surveyInvitations.id))
+      .where(and(...whereParts))
+      .orderBy(desc(surveyResponses.completedAt));
+    responses = joined.map((row) => row.r);
+  } else {
+    const respWhere = args.frontId
+      ? and(eq(surveyResponses.frontId, args.frontId), gte(surveyResponses.completedAt, previousStart))
+      : gte(surveyResponses.completedAt, previousStart);
+    responses = await db
+      .select()
+      .from(surveyResponses)
+      .where(respWhere)
+      .orderBy(desc(surveyResponses.completedAt));
+  }
 
   // Bygg spørsmåls-katalog fra alle versjoner som responsene refererer til.
   // Komposittnøkkel `${versionId}::${questionId}` slik at samme questionId
