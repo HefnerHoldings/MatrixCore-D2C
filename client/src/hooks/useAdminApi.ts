@@ -4588,6 +4588,10 @@ export interface OrderDetail {
   kontakt: OrderDetailContact;
   /** Task #1438 — kurs aktiv på ordrens createdAt (orderCurrency → displayCurrency). */
   kursPaaOrdreDato?: OrderDetailRateAtDate | null;
+  /** Task #1713 — ISO-tidspunkt for siste vellykkede sporings-poll
+   * (nyeste shipment_tracking_events.createdAt, fallback shipments.updatedAt).
+   * null hvis ordren ikke har en aktiv shipment med tracking ennå. */
+  lastPolledAt?: string | null;
   source: "db";
 }
 

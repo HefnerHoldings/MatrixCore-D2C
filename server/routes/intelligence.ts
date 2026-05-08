@@ -1355,6 +1355,21 @@ export function registerIntelligenceRoutes(app: Express) {
       tidslinje.sort((a, b) => a.sortKey - b.sortKey);
       const tidslinjeUt = tidslinje.map(({ sortKey: _ignore, ...rest }) => rest);
 
+      // Task #1713 — siste vellykkede sporings-poll: foretrekk nyeste
+      // shipment_tracking_events.createdAt (ekte poll-tidspunkt) og fall
+      // tilbake til shipments.updatedAt for shipments uten registrerte
+      // events. Dekker både automatiske batch-poller og manuell
+      // "Oppdater sporing nå"-knapp i drawer-en.
+      let lastPolledAt: Date | null = null;
+      for (const ev of trackingEvents) {
+        const c = ev.createdAt instanceof Date ? ev.createdAt : (ev.createdAt ? new Date(ev.createdAt) : null);
+        if (c && (!lastPolledAt || c > lastPolledAt)) lastPolledAt = c;
+      }
+      if (shipmentRow?.updatedAt) {
+        const u = shipmentRow.updatedAt instanceof Date ? shipmentRow.updatedAt : new Date(shipmentRow.updatedAt);
+        if (!lastPolledAt || u > lastPolledAt) lastPolledAt = u;
+      }
+
       const carrierLabel = (c: string | null | undefined): string => {
         if (!c) return "";
         const k = c.toLowerCase();
@@ -1496,6 +1511,7 @@ export function registerIntelligenceRoutes(app: Express) {
         adresse,
         kontakt,
         kursPaaOrdreDato,
+        lastPolledAt: lastPolledAt ? lastPolledAt.toISOString() : null,
         source: "db" as const,
       });
     } catch (error) {

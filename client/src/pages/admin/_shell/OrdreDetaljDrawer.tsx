@@ -556,15 +556,75 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     tone: "ok" | "info" | "feil";
     tekst: string;
   } | null>(null);
+  // Task #1713 — lokal override av lastPolledAt etter manuell poll, slik at
+  // "Sist hentet for X min siden"-indikatoren oppdateres umiddelbart uten å
+  // måtte vente på at TanStack-invalideringen returnerer ny ordre-detalj.
+  const [manuellPolledAt, setManuellPolledAt] = useState<string | null>(null);
   useEffect(() => {
     setTrackingMelding(null);
+    setManuellPolledAt(null);
   }, [r.id]);
+  // "Tikk" hvert 30. sekund slik at relativ-tid reflekterer at det går tid
+  // selv om bruker holder drawer-en åpen.
+  const [, setNuTikk] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setNuTikk((n) => n + 1), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  // Vis nyeste av manuell og server-rapportert poll. Bruker vi ren `??`
+  // får manuell override permanent forrang, og en automatisk batch-poll som
+  // skjer etter manuell poll vil ikke bli reflektert. Maks-valg sikrer at
+  // server-data alltid kan ta over når den er ferskere.
+  const sistPolledIso = (() => {
+    const a = manuellPolledAt ? Date.parse(manuellPolledAt) : NaN;
+    const b = detailQ.data?.lastPolledAt ? Date.parse(detailQ.data.lastPolledAt) : NaN;
+    const aOk = Number.isFinite(a);
+    const bOk = Number.isFinite(b);
+    if (aOk && bOk) return a >= b ? manuellPolledAt! : detailQ.data!.lastPolledAt!;
+    if (aOk) return manuellPolledAt!;
+    if (bOk) return detailQ.data!.lastPolledAt!;
+    return null;
+  })();
+  const sistPolledTekst = (() => {
+    if (!sistPolledIso) return null;
+    const ts = Date.parse(sistPolledIso);
+    if (!Number.isFinite(ts)) return null;
+    const diffMs = Date.now() - ts;
+    if (diffMs < 0) return "Sist hentet nå nettopp";
+    const sek = Math.floor(diffMs / 1000);
+    if (sek < 45) return "Sist hentet nå nettopp";
+    const min = Math.floor(sek / 60);
+    if (min < 60) return `Sist hentet for ${min} min siden`;
+    const tim = Math.floor(min / 60);
+    if (tim < 24) return `Sist hentet for ${tim} ${tim === 1 ? "time" : "timer"} siden`;
+    const dgn = Math.floor(tim / 24);
+    return `Sist hentet for ${dgn} ${dgn === 1 ? "dag" : "dager"} siden`;
+  })();
+  const sistPolledAbsolutt = (() => {
+    if (!sistPolledIso) return null;
+    const d = new Date(sistPolledIso);
+    if (Number.isNaN(d.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat("nb-NO", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(d);
+    } catch {
+      return d.toISOString();
+    }
+  })();
   const trackingKnappAktiv = !!r.dbId && !erDemoData && carrierSteg.length > 0 && !refreshTracking.isPending;
   const oppdaterSporing = async () => {
     if (!r.dbId) return;
     setTrackingMelding(null);
     try {
       const resp = await refreshTracking.mutateAsync();
+      // Task #1713 — selv om carrier-API-et feilet (resp.ok=false) har vi
+      // gjort et reelt poll-forsøk; vi flytter likevel ikke "Sist hentet"-
+      // stempelet siden det skal speile vellykkede poller. Sett bare ved ok.
+      if (resp.ok && resp.polledAt) {
+        setManuellPolledAt(resp.polledAt);
+      }
       if (!resp.ok) {
         setTrackingMelding({
           tone: "feil",
@@ -868,6 +928,19 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                         {refreshTracking.isPending ? "Henter…" : "Oppdater sporing nå"}
                       </button>
                     </div>
+                    {sistPolledTekst && (
+                      <div
+                        className="mb-1 ml-2 text-[11px] font-normal normal-case text-slate-500"
+                        title={
+                          sistPolledAbsolutt
+                            ? `Dekker både automatiske og manuelle sporings-poller. Siste poll: ${sistPolledAbsolutt}.`
+                            : "Dekker både automatiske og manuelle sporings-poller."
+                        }
+                        data-testid="text-tracking-last-polled"
+                      >
+                        {sistPolledTekst}
+                      </div>
+                    )}
                     {trackingMelding && (
                       <div
                         className={`mb-2 ml-2 text-[11px] ${
