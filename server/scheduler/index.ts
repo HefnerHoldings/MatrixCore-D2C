@@ -321,6 +321,9 @@ async function runHourlyTasks(): Promise<void> {
     // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
     // automation_runs, så å kalle den hver time er trygt.
     const { processConnectorWeeklyReport } = await import("./connector-weekly-report");
+    // Task #1758-fix — auto-discard av stale pending tracking-events
+    // (per-front + global konfig). Idempotent pr. rad.
+    const { processFraudAutoDiscard } = await import("./fraud-auto-discard");
     // Task #1127 — flusher AI-copilot-køede subscription_winback-rader
     // (communication_logs) og inkasso_notice-rader (invoice_reminders)
     // som mangler faktisk e-postutsending. Begge er idempotente.
@@ -359,9 +362,10 @@ async function runHourlyTasks(): Promise<void> {
       processAutoAssignReview(),
       processTrackingHealthWatch(),
       processConnectorWeeklyReport(),
+      processFraudAutoDiscard(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

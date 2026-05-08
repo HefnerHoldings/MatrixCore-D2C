@@ -363,6 +363,38 @@ export const insertAnalystLabelSchema = createInsertSchema(analystLabels).omit({
   id: true,
   labeledAt: true,
 });
+
+// =====================================================================
+// Task #1758 — fraud_decisions: audit-logg over admin-beslutninger på
+// fraud_held / pending_review-ordre. Mater også behavioral_label-feedback
+// for ML-retraining (via analyst_labels-speilet i POST-endepunktet).
+// =====================================================================
+export const FRAUD_DECISION_ACTIONS = ["approve", "reject", "escalate"] as const;
+export type FraudDecisionAction = typeof FRAUD_DECISION_ACTIONS[number];
+
+export const fraudDecisions = pgTable("fraud_decisions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID),
+  orderId: varchar("order_id").notNull(),
+  adminId: text("admin_id").notNull(),
+  action: text("action").notNull(),
+  oldStatus: text("old_status"),
+  newStatus: text("new_status"),
+  reason: text("reason"),
+  scoreAtTime: integer("score_at_time"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("fraud_decisions_order_idx").on(table.orderId),
+  index("fraud_decisions_action_idx").on(table.action),
+  index("fraud_decisions_created_idx").on(table.createdAt),
+]);
+
+export const insertFraudDecisionSchema = createInsertSchema(fraudDecisions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertFraudDecision = z.infer<typeof insertFraudDecisionSchema>;
+export type FraudDecision = typeof fraudDecisions.$inferSelect;
 export type InsertAnalystLabel = z.infer<typeof insertAnalystLabelSchema>;
 export type AnalystLabel = typeof analystLabels.$inferSelect;
 

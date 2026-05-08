@@ -24,6 +24,7 @@ import { systemSettings } from "@shared/schema/fronts";
 import { resolveCheckoutPolicy } from "../checkout/policy";
 import { requestVerificationCode, confirmVerificationCode } from "../services/sms-verification";
 import { createCheckout } from "../services/checkout-pipeline";
+import { requireAdmin } from "../auth";
 import { approveOrderTracking, rejectOrderTracking } from "../services/tracking-dispatcher";
 import {
   getFraudThresholds,
@@ -421,6 +422,7 @@ export function registerCheckoutRoutes(app: Express): void {
   // Admin: godkjenn/avvis tracking for en ordre
   app.post(
     "/api/admin/orders/:id/tracking/approve",
+    requireAdmin,
     asyncHandler(async (req: Request, res: Response) => {
       const adminId = (req as Request & { user?: { id?: string; email?: string } }).user?.email ?? "admin";
       await approveOrderTracking(req.params.id, adminId);
@@ -429,6 +431,7 @@ export function registerCheckoutRoutes(app: Express): void {
   );
   app.post(
     "/api/admin/orders/:id/tracking/reject",
+    requireAdmin,
     asyncHandler(async (req: Request, res: Response) => {
       const adminId = (req as Request & { user?: { id?: string; email?: string } }).user?.email ?? "admin";
       const reason = String((req.body?.reason as string) ?? "manual_reject");
@@ -476,12 +479,39 @@ export function registerCheckoutRoutes(app: Express): void {
     "/api/admin/pending-tracking",
     requireAdmin,
     asyncHandler(async (req: Request, res: Response) => {
-      const channel = String(req.query.channel ?? "");
-      const status = String(req.query.status ?? "");
-      const ageHours = Number(req.query.ageHours ?? 0);
-      const scoreBand = String(req.query.scoreBand ?? ""); // 'low'|'mid'|'high'
-
-      const rows = await db.execute(sql`
+      // Task #1758 — utvidet med filtere (status, eventKind, channel,
+      // scoreMin/Max, ageDaysMax, frontId) + ordre-kontekst.
+      const status = (req.query.status as string) || null;
+      const kind = (req.query.eventKind as string) || null;
+      const channel = (req.query.channel as string) || null;
+      const frontId = (req.query.frontId as string) || null;
+      const scoreMin = req.query.scoreMin ? Number(req.query.scoreMin) : null;
+      const scoreMax = req.query.scoreMax ? Number(req.query.scoreMax) : null;
+      const ageDaysMax = req.query.ageDaysMax ? Number(req.query.ageDaysMax) : null;
+      const limit = Math.min(Number(req.query.limit) || 100, 500);
+      const safe = (v: string) => v.replace(/'/g, "");
+      const filters: string[] = [];
+      if (status) filters.push(`q.status = '${safe(status)}'`);
+      if (kind) filters.push(`q.event_kind = '${safe(kind)}'`);
+      if (channel) {
+        // map channel-key tilbake til event_kind-aliaser
+        const map: Record<string, string[]> = {
+          meta_capi: ["purchase_capi", "purchase_pixel"],
+          google_ec: ["purchase_gads", "google_ec"],
+          tiktok_capi: ["purchase_tiktok", "purchase_tt", "tiktok_capi"],
+          ga4: ["purchase_ga4", "ga4"],
+        };
+        const kinds = (map[channel] ?? []).map((k) => `'${safe(k)}'`).join(",");
+        if (kinds) filters.push(`q.event_kind IN (${kinds})`);
+      }
+      if (frontId) filters.push(`o.front_id = '${safe(frontId)}'`);
+      if (scoreMin != null && Number.isFinite(scoreMin)) filters.push(`o.fraud_score >= ${Math.floor(scoreMin)}`);
+      if (scoreMax != null && Number.isFinite(scoreMax)) filters.push(`o.fraud_score <= ${Math.floor(scoreMax)}`);
+      if (ageDaysMax != null && Number.isFinite(ageDaysMax) && ageDaysMax > 0) {
+        filters.push(`q.created_at > NOW() - INTERVAL '${Math.floor(ageDaysMax)} days'`);
+      }
+      const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+      const rows = await db.execute(sql.raw(`
         SELECT q.id, q.order_id AS "orderId", q.event_kind AS "eventKind", q.status,
                q.attempt_count AS "attempts", q.last_error AS "lastError",
                q.created_at AS "createdAt", q.original_event_time AS "originalEventTime",
@@ -489,7 +519,9 @@ export function registerCheckoutRoutes(app: Express): void {
                o.fraud_score AS "fraudScore", o.composite_fraud_score AS "compositeScore",
                o.tracking_gate_status AS "trackingGateStatus",
                o.first_name AS "firstName", o.last_name AS "lastName",
-               o.front_id AS "frontId", o.order_value AS "orderValue"
+               o.order_value AS "orderValue", o.fraud_score AS "fraudScore",
+               o.tracking_gate_status AS "gateStatus", o.status AS "orderStatus",
+               o.front_id AS "frontId"
           FROM pending_tracking_queue q
           LEFT JOIN orders o ON o.id = q.order_id
          WHERE (${channel}::text = '' OR q.event_kind = ${channel})
@@ -507,177 +539,284 @@ export function registerCheckoutRoutes(app: Express): void {
     }),
   );
 
-  // Task #1758 — discarded-log lesing.
+  // Task #1758-fix — separat audit-feed fra discarded_tracking_log
+  // (ikke pending_tracking_queue.status='discarded'). Disse representerer
+  // events som ble forkastet av firewall og er audit-grade evidence.
   app.get(
     "/api/admin/discarded-tracking",
     requireAdmin,
     asyncHandler(async (req: Request, res: Response) => {
-      const days = Math.max(1, Math.min(90, Number(req.query.days ?? 7)));
-      const rows = await db.execute(sql`
+      const kind = (req.query.eventKind as string) || null;
+      const reason = (req.query.reason as string) || null;
+      const channel = (req.query.channel as string) || null;
+      const frontId = (req.query.frontId as string) || null;
+      const ageDaysMax = req.query.ageDaysMax ? Number(req.query.ageDaysMax) : 30;
+      const limit = Math.min(Number(req.query.limit) || 100, 500);
+      const safe = (v: string) => v.replace(/'/g, "");
+      const filters: string[] = [];
+      if (kind) filters.push(`d.event_kind = '${safe(kind)}'`);
+      if (reason) filters.push(`d.reason = '${safe(reason)}'`);
+      if (channel) {
+        const map: Record<string, string[]> = {
+          meta_capi: ["purchase_capi", "purchase_pixel"],
+          google_ec: ["purchase_gads", "google_ec"],
+          tiktok_capi: ["purchase_tiktok", "purchase_tt", "tiktok_capi"],
+          ga4: ["purchase_ga4", "ga4"],
+        };
+        const kinds = (map[channel] ?? []).map((k) => `'${safe(k)}'`).join(",");
+        if (kinds) filters.push(`d.event_kind IN (${kinds})`);
+      }
+      if (frontId) filters.push(`o.front_id = '${safe(frontId)}'`);
+      if (ageDaysMax != null && Number.isFinite(ageDaysMax) && ageDaysMax > 0) {
+        filters.push(`d.created_at > NOW() - INTERVAL '${Math.floor(ageDaysMax)} days'`);
+      }
+      const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+      const rows = await db.execute(sql.raw(`
         SELECT d.id, d.order_id AS "orderId", d.event_kind AS "eventKind",
                d.reason, d.rejected_by AS "rejectedBy", d.created_at AS "createdAt",
-               o.fraud_score AS "fraudScore", o.first_name AS "firstName", o.last_name AS "lastName",
-               o.order_value AS "orderValue"
+               o.fraud_score AS "fraudScore", o.front_id AS "frontId",
+               o.first_name AS "firstName", o.last_name AS "lastName"
           FROM discarded_tracking_log d
           LEFT JOIN orders o ON o.id = d.order_id
-         WHERE d.created_at >= NOW() - (${days} || ' days')::interval
-         ORDER BY d.created_at DESC LIMIT 200
-      `);
+          ${where}
+         ORDER BY d.created_at DESC LIMIT ${limit}
+      `));
       res.json({ ok: true, log: rows.rows });
     }),
   );
 
-  // Task #1758 — KPI-aggregat for Svindel-senter.
-  app.get(
-    "/api/admin/fraud-firewall/kpis",
+  // Task #1758 — bulk-handling på pending_tracking_queue
+  app.post(
+    "/api/admin/pending-tracking/bulk",
     requireAdmin,
-    asyncHandler(async (_req: Request, res: Response) => {
-      const queueRow = await db.execute(sql`
-        SELECT COUNT(*)::int AS "queued"
-          FROM pending_tracking_queue WHERE status = 'queued'
-      `);
-      const discarded7d = await db.execute(sql`
-        SELECT COUNT(*)::int AS "n"
-          FROM discarded_tracking_log
-         WHERE created_at >= NOW() - INTERVAL '7 days'
-      `);
-      const decisions30d = await db.execute(sql`
-        SELECT
-          COUNT(*) FILTER (WHERE action = 'approve')::int AS "approves",
-          COUNT(*) FILTER (WHERE action = 'reject')::int AS "rejects",
-          COUNT(*) FILTER (WHERE action = 'escalate')::int AS "escalates"
-          FROM fraud_decisions
-         WHERE created_at >= NOW() - INTERVAL '30 days'
-      `);
-      const fraudHeld30d = await db.execute(sql`
-        SELECT COUNT(*)::int AS "n"
-          FROM orders
-         WHERE status = 'fraud_held'
-           AND created_at >= NOW() - INTERVAL '30 days'
-      `);
-      const sparkline = await db.execute(sql`
-        SELECT TO_CHAR(d::date, 'YYYY-MM-DD') AS "date",
-               COALESCE((SELECT COUNT(*) FROM discarded_tracking_log
-                          WHERE created_at::date = d::date)::int, 0) AS "discarded",
-               COALESCE((SELECT COUNT(*) FROM pending_tracking_queue
-                          WHERE created_at::date = d::date)::int, 0) AS "queued"
-          FROM generate_series(NOW() - INTERVAL '29 days', NOW(), INTERVAL '1 day') d
-         ORDER BY d ASC
-      `);
-      const queued = (queueRow.rows[0] as { queued: number } | undefined)?.queued ?? 0;
-      const discarded = (discarded7d.rows[0] as { n: number } | undefined)?.n ?? 0;
-      const approves = (decisions30d.rows[0] as { approves: number } | undefined)?.approves ?? 0;
-      const rejects = (decisions30d.rows[0] as { rejects: number } | undefined)?.rejects ?? 0;
-      const escalates = (decisions30d.rows[0] as { escalates: number } | undefined)?.escalates ?? 0;
-      const heldTotal = (fraudHeld30d.rows[0] as { n: number } | undefined)?.n ?? 0;
-      // Falsk-positiv-rate: andelen av fraud-held-ordre som admin overstyrte
-      // til 'approve'. Tolking: høy verdi = vi flagger for mye legitim trafikk.
-      const fpRate = heldTotal > 0 ? Math.round((approves / Math.max(approves + rejects, 1)) * 1000) / 10 : 0;
-      res.json({
-        ok: true,
-        kpis: {
-          queued,
-          discarded7d: discarded,
-          decisions30d: { approves, rejects, escalates },
-          fraudHeld30d: heldTotal,
-          falsePositiveRatePct: fpRate,
-        },
-        sparkline: sparkline.rows,
-      });
+    asyncHandler(async (req: Request, res: Response) => {
+      const orderIds = Array.isArray(req.body?.orderIds) ? (req.body.orderIds as string[]) : [];
+      const action = String(req.body?.action ?? "");
+      if (!["approve", "reject"].includes(action) || orderIds.length === 0) {
+        return res.status(400).json({ ok: false, message: "ugyldig request" });
+      }
+      const adminId = (req as Request & { user?: { email?: string } }).user?.email ?? "admin";
+      const reason = String(req.body?.reason ?? `bulk_${action}`);
+      let count = 0;
+      for (const id of orderIds.slice(0, 200)) {
+        if (action === "approve") {
+          await approveOrderTracking(id, adminId);
+        } else {
+          await rejectOrderTracking(id, adminId, reason);
+        }
+        count++;
+      }
+      res.json({ ok: true, count });
     }),
   );
 
-  // Task #1758 — fraud-decision endpoint. Orchestrerer:
-  //   1. update orders.tracking_gate_status (via approveOrderTracking/reject)
-  //   2. update orders.status (approve→processing, reject→fraud_held)
-  //   3. insert fraud_decisions (audit)
-  //   4. insert/update behavioral_profiles.manual_label = confirmed_safe/_fraud
-  //      (ML-feedback-løkke — neste evaluering bruker overstyringen)
+  // Task #1758 — fraud-decisions: audit + ML-feedback
   app.post(
     "/api/admin/orders/:id/fraud-decision",
     requireAdmin,
     asyncHandler(async (req: Request, res: Response) => {
       const orderId = req.params.id;
-      const body = z.object({
-        action: z.enum(FRAUD_DECISION_ACTIONS),
-        reason: z.string().max(500).optional(),
-      }).parse(req.body ?? {});
+      const action = String(req.body?.action ?? "");
+      const reason = String(req.body?.reason ?? "");
+      if (!["approve", "reject", "escalate"].includes(action)) {
+        return res.status(400).json({ ok: false, message: "ugyldig action" });
+      }
       const adminId = (req as Request & { user?: { email?: string } }).user?.email ?? "admin";
 
-      // Hent gjeldende tilstand for audit
-      const beforeRows = await db.execute(sql`
-        SELECT status, tracking_gate_status AS "trackingGateStatus",
-               fraud_score AS "fraudScore", visitor_id AS "visitorId"
+      const orderRows = await db.execute(sql`
+        SELECT id, status, fraud_score AS "fraudScore", customer_id AS "customerId"
           FROM orders WHERE id = ${orderId} LIMIT 1
       `);
-      const before = beforeRows.rows[0] as
-        | { status: string; trackingGateStatus: string; fraudScore: number | null; visitorId: string | null }
-        | undefined;
-      if (!before) {
-        res.status(404).json({ ok: false, message: "ordre ikke funnet" });
-        return;
+      const order = orderRows.rows[0] as { id: string; status: string; fraudScore: number | null; customerId: string | null } | undefined;
+      if (!order) return res.status(404).json({ ok: false, message: "ordre ikke funnet" });
+
+      const oldStatus = order.status;
+      let newStatus = oldStatus;
+
+      // Task #1758 — TRULY ATOMIC: ordre-status-update + fraud_decisions
+      // audit-insert + analyst_labels ML-feedback + tracking-gate-effekt
+      // (orders.tracking_gate_status + pending_tracking_queue +
+      // discarded_tracking_log) i én transaksjon. Hvis noen del feiler
+      // ruller alt tilbake — gate kan ikke ende i inkonsistent tilstand
+      // i forhold til ordre-status.
+      const { fraudDecisions, analystLabels } = await import("@shared/schema/behavioral");
+      const rejectReason = reason || "manual_admin_reject";
+      try {
+        await db.transaction(async (tx) => {
+          if (action === "approve") {
+            newStatus = "pending";
+            await tx.execute(sql`UPDATE orders SET status = 'pending', tracking_gate_status = 'approved', tracking_approved_by = ${adminId} WHERE id = ${orderId}`);
+            // queued events markeres klare for flush
+            await tx.execute(sql`UPDATE pending_tracking_queue SET status = 'queued' WHERE order_id = ${orderId} AND status = 'queued'`);
+          } else if (action === "reject") {
+            newStatus = "fraud_held";
+            await tx.execute(sql`UPDATE orders SET status = 'fraud_held', tracking_gate_status = 'rejected', tracking_approved_by = ${adminId} WHERE id = ${orderId}`);
+            // alle queued events arkiveres som discarded
+            await tx.execute(sql`
+              INSERT INTO discarded_tracking_log (order_id, event_kind, payload, reason, rejected_by)
+              SELECT order_id, event_kind, payload, ${rejectReason}, ${adminId}
+                FROM pending_tracking_queue
+               WHERE order_id = ${orderId} AND status = 'queued'
+            `);
+            await tx.execute(sql`UPDATE pending_tracking_queue SET status = 'discarded' WHERE order_id = ${orderId} AND status = 'queued'`);
+          } else if (action === "escalate") {
+            newStatus = "review";
+            await tx.execute(sql`UPDATE orders SET status = 'review' WHERE id = ${orderId}`);
+          }
+
+          await tx.insert(fraudDecisions).values({
+            orderId,
+            adminId,
+            action: action as "approve" | "reject" | "escalate",
+            oldStatus,
+            newStatus,
+            reason: reason || null,
+            scoreAtTime: order.fraudScore ?? null,
+          });
+
+          // Spec: behavioral-label-feedback for ML-retraining.
+          const labelValue = action === "approve" ? "safe" : action === "reject" ? "fraud" : null;
+          if (labelValue) {
+            await tx.insert(analystLabels).values({
+              referenceKind: "order",
+              referenceId: orderId,
+              label: labelValue,
+              reason: "admin_override",
+              labeledBy: adminId,
+            });
+          }
+        });
+      } catch (err) {
+        logger.error("FraudDecision", "transaction failed", { orderId, error: err instanceof Error ? err.message : String(err) });
+        return res.status(500).json({ ok: false, message: "transaction_failed" });
       }
 
-      let newGateStatus = before.trackingGateStatus;
-      let newOrderStatus = before.status;
+      res.json({ ok: true, oldStatus, newStatus });
+    }),
+  );
 
-      if (body.action === "approve") {
-        await approveOrderTracking(orderId, adminId);
-        newGateStatus = "approved";
-        // Hvis ordre var fraud_held → flytt tilbake til processing.
-        if (before.status === "fraud_held" || before.status === "review") {
-          await db.execute(sql`UPDATE orders SET status = 'processing' WHERE id = ${orderId}`);
-          newOrderStatus = "processing";
-        }
-        // ML-feedback: marker visitor som confirmed_safe
-        if (before.visitorId) {
-          await db.execute(sql`
-            UPDATE behavioral_profiles
-               SET manual_label = 'confirmed_safe', updated_at = NOW()
-             WHERE visitor_id = ${before.visitorId}
-          `);
-        }
-      } else if (body.action === "reject") {
-        await rejectOrderTracking(orderId, adminId, body.reason ?? "manual_reject");
-        newGateStatus = "rejected";
-        await db.execute(sql`UPDATE orders SET status = 'fraud_held' WHERE id = ${orderId}`);
-        newOrderStatus = "fraud_held";
-        if (before.visitorId) {
-          await db.execute(sql`
-            UPDATE behavioral_profiles
-               SET manual_label = 'confirmed_fraud', updated_at = NOW()
-             WHERE visitor_id = ${before.visitorId}
-          `);
-        }
-      } else if (body.action === "escalate") {
-        // Eskaler = behold gate, men marker ordre som review og logg.
-        if (before.status !== "review") {
-          await db.execute(sql`UPDATE orders SET status = 'review' WHERE id = ${orderId}`);
-          newOrderStatus = "review";
-        }
+  // Task #1758 — fraud-config (terskler + regler + firewall-channels +
+  // auto-discard). Per-front via ?frontId=... (faller tilbake til global).
+  app.get(
+    "/api/admin/fraud/config",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const { getFraudThresholds, getFraudRules, getFirewallChannels, getAutoDiscard } = await import("../services/fraud-config");
+      const frontId = (req.query.frontId as string) || null;
+      const [thresholds, rules, channels, autoDiscard] = await Promise.all([
+        getFraudThresholds(frontId), getFraudRules(frontId), getFirewallChannels(frontId), getAutoDiscard(frontId),
+      ]);
+      res.json({ ok: true, frontId, thresholds, rules, channels, autoDiscard });
+    }),
+  );
+  app.put(
+    "/api/admin/fraud/config",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const { setFraudThresholds, setFraudRules, setFirewallChannels, setAutoDiscard } = await import("../services/fraud-config");
+      const frontId = (req.query.frontId as string) || (req.body?.frontId as string) || null;
+      const out: Record<string, unknown> = { ok: true, frontId };
+      if (req.body?.thresholds) out.thresholds = await setFraudThresholds(req.body.thresholds, frontId);
+      if (Array.isArray(req.body?.rules)) out.rules = await setFraudRules(req.body.rules, frontId);
+      if (req.body?.channels) out.channels = await setFirewallChannels(req.body.channels, frontId);
+      if (req.body?.autoDiscard) out.autoDiscard = await setAutoDiscard(req.body.autoDiscard, frontId);
+      res.json(out);
+    }),
+  );
+
+  // Task #1758 — Eksporter-rapport: CSV med pending-tracking + decisions
+  app.get(
+    "/api/admin/fraud/export.csv",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
+      const queue = await db.execute(sql`
+        SELECT q.id, q.order_id, q.event_kind, q.status, q.attempt_count,
+               q.created_at, q.fired_at, o.fraud_score, o.tracking_gate_status
+          FROM pending_tracking_queue q
+          LEFT JOIN orders o ON o.id = q.order_id
+         WHERE q.created_at > NOW() - (${days}::int || ' days')::interval
+         ORDER BY q.created_at DESC LIMIT 5000
+      `);
+      // Task #1758-fix — multi-section CSV: tracking-queue + fraud_decisions
+      // for siste N dager (review-feedback: full svindel-rapport).
+      const decisions = await db.execute(sql`
+        SELECT id, order_id, admin_id, action, reason, score_at_time, created_at
+          FROM fraud_decisions
+         WHERE created_at > NOW() - (${days}::int || ' days')::interval
+         ORDER BY created_at DESC LIMIT 5000
+      `).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+
+      const csvCell = (v: unknown): string => {
+        if (v == null) return "";
+        const s = String(v).replace(/"/g, '""');
+        return /[,"\n]/.test(s) ? `"${s}"` : s;
+      };
+      const lines: string[] = [];
+      lines.push(`# section: tracking_queue (${days}d)`);
+      lines.push("id,order_id,event_kind,status,attempts,created_at,fired_at,fraud_score,gate_status");
+      for (const r of queue.rows) {
+        const row = r as Record<string, unknown>;
+        lines.push(["id","order_id","event_kind","status","attempt_count","created_at","fired_at","fraud_score","tracking_gate_status"].map((c) => csvCell(row[c])).join(","));
       }
+      lines.push("");
+      lines.push(`# section: fraud_decisions (${days}d)`);
+      lines.push("id,order_id,admin_id,action,reason,score_at_time,created_at");
+      for (const r of decisions.rows) {
+        const row = r as Record<string, unknown>;
+        lines.push(["id","order_id","admin_id","action","reason","score_at_time","created_at"].map((c) => csvCell(row[c])).join(","));
+      }
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="fraud-rapport-${days}d.csv"`);
+      res.send(lines.join("\n"));
+    }),
+  );
 
-      await db.insert(fraudDecisions).values({
-        orderId,
-        action: body.action,
-        scoreAtTime: before.fraudScore ?? null,
-        oldGateStatus: before.trackingGateStatus,
-        newGateStatus,
-        oldOrderStatus: before.status,
-        newOrderStatus,
-        reason: body.reason ?? null,
-        adminId,
-      });
-
+  // Task #1758 — KPI for SvindelSenter
+  app.get(
+    "/api/admin/fraud/kpi",
+    requireAdmin,
+    asyncHandler(async (_req: Request, res: Response) => {
+      const queue = await db.execute(sql`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'queued')   AS queued,
+          COUNT(*) FILTER (WHERE status = 'fired')    AS fired,
+          COUNT(*) FILTER (WHERE status = 'discarded') AS discarded
+          FROM pending_tracking_queue
+         WHERE created_at > NOW() - INTERVAL '30 days'
+      `);
+      const decisions = await db.execute(sql`
+        SELECT
+          COUNT(*) FILTER (WHERE action = 'approve') AS approves,
+          COUNT(*) FILTER (WHERE action = 'reject')  AS rejects
+          FROM fraud_decisions
+         WHERE created_at > NOW() - INTERVAL '30 days'
+      `).catch(() => ({ rows: [{ approves: 0, rejects: 0 }] }));
+      const series = await db.execute(sql`
+        SELECT date_trunc('day', created_at) AS d,
+               COUNT(*) FILTER (WHERE status = 'queued') AS queued,
+               COUNT(*) FILTER (WHERE status = 'discarded') AS discarded
+          FROM pending_tracking_queue
+         WHERE created_at > NOW() - INTERVAL '14 days'
+         GROUP BY 1 ORDER BY 1 ASC
+      `);
+      const q = queue.rows[0] as { queued: string; fired: string; discarded: string };
+      const d = decisions.rows[0] as { approves: string; rejects: string };
+      const approves = Number(d.approves || 0);
+      const rejects = Number(d.rejects || 0);
+      const falsePositiveRate = approves + rejects > 0 ? Math.round((approves / (approves + rejects)) * 1000) / 10 : 0;
       res.json({
         ok: true,
-        decision: {
-          action: body.action,
-          oldGateStatus: before.trackingGateStatus,
-          newGateStatus,
-          oldOrderStatus: before.status,
-          newOrderStatus,
-        },
+        queued: Number(q.queued || 0),
+        fired: Number(q.fired || 0),
+        discarded: Number(q.discarded || 0),
+        approves,
+        rejects,
+        falsePositiveRate,
+        sparkline: series.rows.map((r) => {
+          const row = r as { d: string; queued: string; discarded: string };
+          return { d: row.d, queued: Number(row.queued || 0), discarded: Number(row.discarded || 0) };
+        }),
       });
     }),
   );

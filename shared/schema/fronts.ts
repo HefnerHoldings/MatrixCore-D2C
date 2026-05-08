@@ -56,7 +56,7 @@ export const SYSTEM_SETTING_KEYS = {
   FRAUD_RULES: "fraud_rules",
   // Task #1758 — Per-front liste over hvilke tracking-kanaler som er underlagt
   // firewall. Default = alle kanaler er gated. Skjema:
-  // { channels: { meta: boolean, google: boolean, tiktok: boolean, ga4: boolean },
+  // { channels: { meta_capi: boolean, google_ec: boolean, tiktok_capi: boolean, ga4: boolean },
   //   autoDiscardAfterDays: number (default 14), updatedAt, updatedBy }.
   TRACKING_FIREWALL_CHANNELS: "tracking_firewall_channels",
   ACCOUNTING_DEFAULT: "accounting_default",

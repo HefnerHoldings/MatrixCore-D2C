@@ -448,10 +448,16 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     }
   }
 
-  // 10) Fraud-blokk: score over admin-konfigurerbar `finalBlockScore`-terskel.
-  // Task #1758 — snapshot tas her så samme terskel-verdier brukes både for
-  // hard-blokk-grenen, review-grenen og dispatcher-gate.
-  const fraudThresholds = await getFraudThresholds();
+  // 10) Fraud-blokk: score over finalBlockScore
+  // Task #1758 — terskler hentes fra system_settings (Svindel-senter > tuning).
+  // Task #1758-fix — per-front terskler: pass ordrens frontId så admin
+  // sin per-front-tuning faktisk slår inn på enforcement-pathen.
+  const fraudThresholds = await getFraudThresholds(input.frontId ?? null).catch(() => ({
+    reviewBandMin: DEFAULT_REVIEW_BAND_MIN,
+    finalBlockScore: DEFAULT_FINAL_BLOCK_SCORE,
+    gateApprovedMax: 60,
+    gatePendingReviewMax: 90,
+  }));
   if (totalScore >= fraudThresholds.finalBlockScore) {
     await logAttempt(input, ctx, "rate_limited", `fraud_block:${totalScore}`);
     // Tilby kun forskuddsbetalings-PSP-er som fallback

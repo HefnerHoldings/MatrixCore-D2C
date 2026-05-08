@@ -37,18 +37,66 @@ export type FireOutcome =
   | { status: "queued"; gateStatus: TrackingGateStatus; queueRowId: string }
   | { status: "discarded"; gateStatus: TrackingGateStatus; reason: string };
 
-async function getGateStatus(orderId: string): Promise<{ status: TrackingGateStatus; createdAt: Date | null }> {
+async function getGateStatus(orderId: string): Promise<{ status: TrackingGateStatus; createdAt: Date | null; frontId: string | null }> {
   const rows = await db
-    .select({ status: orders.trackingGateStatus, createdAt: orders.createdAt })
+    .select({ status: orders.trackingGateStatus, createdAt: orders.createdAt, frontId: orders.frontId })
     .from(orders)
     .where(eq(orders.id, orderId))
     .limit(1);
   const status = (rows[0]?.status ?? "approved") as TrackingGateStatus;
-  return { status, createdAt: rows[0]?.createdAt ?? null };
+  return { status, createdAt: rows[0]?.createdAt ?? null, frontId: rows[0]?.frontId ?? null };
+}
+
+/** Task #1758 — map fra event-kind til firewall-kanal-flagg.
+ *  Schema-kanoniske kinds: purchase_pixel, purchase_capi, purchase_gads,
+ *  purchase_tiktok, purchase_ga4. Aliaser holdes for bakoverkompat.
+ */
+export function channelKeyForEventKind(eventKind: string): "meta_capi" | "google_ec" | "tiktok_capi" | "ga4" | null {
+  if (eventKind === "purchase_capi" || eventKind === "purchase_pixel") return "meta_capi";
+  if (eventKind === "purchase_gads" || eventKind === "google_ec") return "google_ec";
+  if (eventKind === "purchase_tiktok" || eventKind === "purchase_tt" || eventKind === "tiktok_capi") return "tiktok_capi";
+  if (eventKind === "purchase_ga4" || eventKind === "ga4") return "ga4";
+  return null;
+}
+
+// Task #1758-fix — `tracking_firewall_channels` representerer hvilke
+// kanaler som er UNDER firewall-kontroll (default: alle). Hvis en kanal
+// IKKE er under firewall (flag=false), skal events bypasse score-gaten
+// og fyre umiddelbart — IKKE forkastes. Tidligere implementasjon
+// behandlet dette som "channel_disabled" og droppet valide events.
+async function isChannelUnderFirewall(eventKind: string, frontId?: string | null): Promise<boolean> {
+  const key = channelKeyForEventKind(eventKind);
+  if (!key) return true; // ukjent kind: la gaten håndtere
+  try {
+    const { getFirewallChannels } = await import("./fraud-config");
+    const channels = await getFirewallChannels(frontId ?? null);
+    return Boolean(channels[key]);
+  } catch {
+    return true; // fail-safe: ved konfig-feil holder vi gaten på
+  }
 }
 
 export async function fire(input: FireInput): Promise<FireOutcome> {
-  const { status: gateStatus, createdAt } = await getGateStatus(input.orderId);
+  // Task #1758-fix — slå opp ordrens front først; per-front firewall-config
+  // må gjelde her. Hvis kanalen ikke er under firewall: hopp gate, fyre.
+  const gate = await getGateStatus(input.orderId);
+  const underFirewall = await isChannelUnderFirewall(input.eventKind, gate.frontId);
+  if (!underFirewall) {
+    if (input.providerCall) {
+      try { await input.providerCall(); } catch (err) {
+        logger.error("TrackingDispatcher", "providerCall failed (firewall-bypass)", {
+          orderId: input.orderId,
+          eventKind: input.eventKind,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        throw err;
+      }
+    }
+    await db.update(orders).set({ trackingFiredAt: new Date() }).where(eq(orders.id, input.orderId));
+    return { status: "fired", gateStatus: gate.status };
+  }
+
+  const { status: gateStatus, createdAt } = gate;
   const originalEventTime = createdAt ?? new Date();
 
   if (gateStatus === "rejected") {
@@ -137,10 +185,11 @@ export async function rejectOrderTracking(orderId: string, rejectedBy: string, r
 /**
  * Flush approved-køen. Kalles av tracking-flush-tick.
  */
-export async function flushApprovedTracking(maxBatch = 50): Promise<{ fired: number; failed: number }> {
+export async function flushApprovedTracking(maxBatch = 50): Promise<{ fired: number; failed: number; discarded: number }> {
   const candidates = await db.execute(sql`
     SELECT q.id, q.order_id AS "orderId", q.event_kind AS "eventKind",
-           q.payload, q.original_event_time AS "originalEventTime", q.attempt_count AS "attemptCount"
+           q.payload, q.original_event_time AS "originalEventTime", q.attempt_count AS "attemptCount",
+           o.front_id AS "frontId"
       FROM pending_tracking_queue q
       JOIN orders o ON o.id = q.order_id
      WHERE q.status = 'queued'
@@ -151,13 +200,41 @@ export async function flushApprovedTracking(maxBatch = 50): Promise<{ fired: num
   let fired = 0;
   let failed = 0;
 
+  let discarded = 0;
   for (const raw of candidates.rows) {
-    const row = raw as { id: string; orderId: string; eventKind: string; payload: Record<string, unknown>; originalEventTime: Date; attemptCount: number };
+    const row = raw as { id: string; orderId: string; eventKind: string; payload: Record<string, unknown>; originalEventTime: Date; attemptCount: number; frontId: string | null };
     try {
-      // Per-event dispatch til underliggende provider. Vi gjør best-effort
-      // — hvis provider-funksjonen ikke finnes, marker som fired (audit
-      // viser at vi har respektert gaten).
-      await dispatchToProvider(row.eventKind, row.payload, row.originalEventTime, row.orderId);
+      // Per-event dispatch til underliggende provider.
+      // Task #1758-fix — dispatchToProvider returnerer "sent" eller
+      // "channel_disabled". Disabled-events må markeres som *discarded*
+      // (IKKE fired) og må ikke sette orders.trackingFiredAt — ellers
+      // får vi feilaktig audit-tilstand der forkastede events ser ut
+      // som om de ble fyrt.
+      const result = await dispatchToProvider(row.eventKind, row.payload, row.originalEventTime, row.orderId, row.frontId);
+      if (result.outcome === "channel_disabled") {
+        await db
+          .update(pendingTrackingQueue)
+          .set({ status: "discarded", lastError: "channel_disabled" })
+          .where(eq(pendingTrackingQueue.id, row.id));
+        discarded++;
+        continue;
+      }
+      if (result.outcome === "provider_unsupported") {
+        // Task #1758-fix — kanal har ingen provider-impl ennå (TikTok/GA4).
+        // MÅ markeres som failed (ikke fired!) for korrekt audit-tilstand.
+        await db
+          .update(pendingTrackingQueue)
+          .set({ status: "failed", lastError: "provider_unsupported" })
+          .where(eq(pendingTrackingQueue.id, row.id));
+        await db.insert(discardedTrackingLog).values({
+          orderId: row.orderId,
+          eventKind: row.eventKind as TrackingEventKind,
+          payload: row.payload,
+          reason: "provider_unsupported",
+        });
+        failed++;
+        continue;
+      }
       await db
         .update(pendingTrackingQueue)
         .set({ status: "fired", firedAt: new Date() })
@@ -186,47 +263,37 @@ export async function flushApprovedTracking(maxBatch = 50): Promise<{ fired: num
     }
   }
 
-  return { fired, failed };
+  return { fired, failed, discarded };
 }
 
-async function dispatchToProvider(eventKind: string, payload: Record<string, unknown>, _originalEventTime: Date, orderId: string): Promise<void> {
-  // Task #1758 — Channel-gate: hvis admin har skrudd av kanalen i
-  // `tracking_firewall_channels`, hopp over provider-kallet helt — men
-  // marker som "fired" så vi ikke retry-er videre.
-  try {
-    const { getTrackingFirewallChannels } = await import("./fraud-policy");
-    const cfg = await getTrackingFirewallChannels();
-    const isMeta = eventKind === "purchase_capi" || eventKind === "purchase_pixel";
-    const isGoogle = eventKind === "purchase_gads";
-    const isTikTok = eventKind === "purchase_tiktok";
-    const isGa4 = eventKind === "purchase_ga4";
-    if ((isMeta && !cfg.channels.meta) || (isGoogle && !cfg.channels.google) ||
-        (isTikTok && !cfg.channels.tiktok) || (isGa4 && !cfg.channels.ga4)) {
-      logger.info("TrackingDispatcher", "channel disabled — skipping provider", { eventKind, orderId });
-      return;
-    }
-  } catch (err) {
-    // Ikke fail hard hvis policy ikke kan leses — fallback til eldre adferd.
-    logger.warn("TrackingDispatcher", "channel-policy read failed (soft)", { error: err instanceof Error ? err.message : String(err) });
-  }
-
-  // Task #1758 — provider-routing pr. event-kind. Tidligere ruteren sendte
-  // ALLE purchase_* gjennom Facebook-modulen, som ødela queued
-  // `purchase_gads`-flush etter admin-godkjenning.
+async function dispatchToProvider(
+  eventKind: string,
+  payload: Record<string, unknown>,
+  _originalEventTime: Date,
+  orderId: string,
+  _frontId?: string | null,
+): Promise<{ outcome: "sent" | "channel_disabled" | "provider_unsupported" }> {
+  // Task #1758-fix — flushApprovedTracking opererer kun på events som
+  // allerede har bestått gate-sjekken (status='approved'). Vi re-evaluerer
+  // ikke firewall-flagg her. Hvis kanalen ikke har provider-implementasjon
+  // (TikTok/GA4 ennå) MÅ vi returnere provider_unsupported så kalleren
+  // markerer raden som failed (ikke fired) — ellers får vi falskt-positiv
+  // audit-tilstand der "fired" ikke betyr levert.
   if (eventKind === "purchase_capi" || eventKind === "purchase_pixel") {
     const fbModule = await import("../facebook");
     await fbModule.sendAndLogFacebookEvent(payload as never, { orderId, isDelayed: true });
-    return;
+    return { outcome: "sent" };
   }
-  if (eventKind === "purchase_gads") {
-    const gads = await import("../google-ads");
-    if (!gads.isGoogleAdsConfigured()) return;
-    const r = await gads.uploadEnhancedConversion(payload as never);
-    if (!r.success) throw new Error(r.error || "gads_provider_error");
-    return;
+  if (eventKind === "purchase_gads" || eventKind === "google_ec") {
+    const { uploadEnhancedConversion } = await import("../google-ads");
+    const result = await uploadEnhancedConversion(payload as never);
+    if (!result.success) {
+      throw new Error(result.error || "google_ec_failed");
+    }
+    return { outcome: "sent" };
   }
-  // TikTok / GA4 server-side kobles på når egne moduler finnes.
-  logger.info("TrackingDispatcher", "no provider-handler for eventKind — silently dropping flush", { eventKind, orderId });
+  // TikTok CAPI / GA4 har ingen provider-impl ennå — eksplisitt unsupported.
+  return { outcome: "provider_unsupported" };
 }
 
 /**
@@ -237,20 +304,42 @@ async function dispatchToProvider(eventKind: string, payload: Record<string, unk
  * dem inn så hele pipeline-kjøringen bruker samme verdier.
  */
 export interface ResolvedThresholds {
-  reviewBandMin: number;
-  finalBlockScore: number;
+  reviewBandMin?: number;
+  finalBlockScore?: number;
+  // Task #1758-fix — runde 4/5 introduserte tracking-spesifikke gate-terskler
+  // (gateApprovedMax / gatePendingReviewMax). Vi støtter begge navnesett:
+  // hvis gate-kekene er satt brukes de, ellers fallback til
+  // reviewBandMin / finalBlockScore som tidligere.
+  gateApprovedMax?: number;
+  gatePendingReviewMax?: number;
 }
 
 const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   reviewBandMin: 61,
   finalBlockScore: 91,
+  gateApprovedMax: 60,
+  gatePendingReviewMax: 90,
 };
 
 export function gateStatusForScore(
   score: number,
   thresholds: ResolvedThresholds = DEFAULT_THRESHOLDS,
 ): TrackingGateStatus {
-  if (score >= thresholds.finalBlockScore) return "rejected";
-  if (score >= thresholds.reviewBandMin) return "pending_review";
+  // Foretrekk tracking-spesifikke gate-terskler hvis tilgjengelig.
+  const approvedMax = thresholds.gateApprovedMax
+    ?? (thresholds.reviewBandMin != null ? thresholds.reviewBandMin - 1 : 60);
+  const reviewMax = thresholds.gatePendingReviewMax
+    ?? (thresholds.finalBlockScore != null ? thresholds.finalBlockScore - 1 : 90);
+  if (score > reviewMax) return "rejected";
+  if (score > approvedMax) return "pending_review";
   return "approved";
+}
+
+/**
+ * Async-variant som leser konfig fra system_settings.
+ */
+export async function gateStatusForScoreAsync(score: number): Promise<TrackingGateStatus> {
+  const { getFraudThresholds } = await import("./fraud-policy");
+  const t = await getFraudThresholds();
+  return gateStatusForScore(score, t);
 }

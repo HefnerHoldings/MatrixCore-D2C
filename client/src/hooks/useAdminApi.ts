@@ -3781,6 +3781,7 @@ export interface PendingTrackingRow {
   lastName: string | null;
   frontId: string | null;
   orderValue: number | null;
+  orderStatus: string | null;
 }
 export function usePendingTracking(filters?: { channel?: string; status?: string; ageHours?: number; scoreBand?: "low" | "mid" | "high" | "" }) {
   const params = new URLSearchParams();
@@ -3797,6 +3798,48 @@ export function usePendingTracking(filters?: { channel?: string; status?: string
   });
 }
 
+// Alternativ tynnere DTO + hook for SvindelSenter-tabellen.
+export interface TrackingQueueRow {
+  id: string;
+  orderId: string;
+  eventKind: string;
+  status: string;
+  attempts: number | null;
+  lastError: string | null;
+  createdAt: string;
+  originalEventTime: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  orderValue: number | null;
+  fraudScore: number | null;
+  gateStatus: string | null;
+  orderStatus: string | null;
+}
+
+export function useTrackingQueue(opts?: {
+  status?: string; eventKind?: string; channel?: string;
+  scoreMin?: number; scoreMax?: number; ageDaysMax?: number;
+  frontId?: string; limit?: number;
+}) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.eventKind) params.set("eventKind", opts.eventKind);
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.scoreMin != null) params.set("scoreMin", String(opts.scoreMin));
+  if (opts?.scoreMax != null) params.set("scoreMax", String(opts.scoreMax));
+  if (opts?.ageDaysMax != null) params.set("ageDaysMax", String(opts.ageDaysMax));
+  if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/pending-tracking${qs ? `?${qs}` : ""}`;
+  return useQuery<{ ok: boolean; queue: TrackingQueueRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ ok: boolean; queue: TrackingQueueRow[] }>(url),
+    refetchInterval: 30_000,
+  });
+}
+
+// Task #1758-fix — true audit-feed fra discarded_tracking_log
 export interface DiscardedTrackingRow {
   id: string;
   orderId: string;
@@ -3805,51 +3848,109 @@ export interface DiscardedTrackingRow {
   rejectedBy: string | null;
   createdAt: string;
   fraudScore: number | null;
+  frontId: string | null;
   firstName: string | null;
   lastName: string | null;
-  orderValue: number | null;
 }
-export function useDiscardedTracking(days = 7) {
-  const url = `/api/admin/discarded-tracking?days=${days}`;
+export function useDiscardedTracking(opts?: {
+  eventKind?: string; reason?: string; channel?: string;
+  frontId?: string; ageDaysMax?: number; limit?: number;
+}) {
+  const params = new URLSearchParams();
+  if (opts?.eventKind) params.set("eventKind", opts.eventKind);
+  if (opts?.reason) params.set("reason", opts.reason);
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.ageDaysMax != null) params.set("ageDaysMax", String(opts.ageDaysMax));
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/discarded-tracking${qs ? `?${qs}` : ""}`;
   return useQuery<{ ok: boolean; log: DiscardedTrackingRow[] }>({
     queryKey: [url],
-    queryFn: () => fetchJson(url),
-  });
-}
-
-export interface FraudKpis {
-  queued: number;
-  discarded7d: number;
-  decisions30d: { approves: number; rejects: number; escalates: number };
-  fraudHeld30d: number;
-  falsePositiveRatePct: number;
-}
-export function useFraudFirewallKpis() {
-  return useQuery<{ ok: boolean; kpis: FraudKpis; sparkline: Array<{ date: string; discarded: number; queued: number }> }>({
-    queryKey: ["/api/admin/fraud-firewall/kpis"],
-    queryFn: () => fetchJson("/api/admin/fraud-firewall/kpis"),
+    queryFn: () => fetchJson<{ ok: boolean; log: DiscardedTrackingRow[] }>(url),
     refetchInterval: 60_000,
   });
 }
 
-export type FraudDecisionAction = "approve" | "reject" | "escalate";
-export function useFraudDecision() {
-  const qc = useQueryClient();
-  return useMutation<unknown, Error, { orderId: string; action: FraudDecisionAction; reason?: string }>({
-    mutationFn: async ({ orderId, action, reason }) => {
-      const res = await apiRequest("POST", `/api/admin/orders/${orderId}/fraud-decision`, { action, reason });
-      return res.json();
+// Task #1758-fix — per-rad approve/reject for pending tracking-queue.
+// Treffer eksisterende /api/admin/orders/:id/tracking/{approve,reject}.
+export function useTrackingRowAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orderId: string; action: "approve" | "reject"; reason?: string }) => {
+      const path = input.action === "approve"
+        ? `/api/admin/orders/${input.orderId}/tracking/approve`
+        : `/api/admin/orders/${input.orderId}/tracking/reject`;
+      const res = await apiRequest("POST", path, input.action === "reject" ? { reason: input.reason ?? "manual_reject" } : {});
+      return res.json() as Promise<{ ok: boolean }>;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ predicate: (q) => {
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/pending-tracking") });
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/discarded-tracking") });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/fraud/kpi"] });
+    },
+  });
+}
+
+export function useTrackingBulkAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orderIds: string[]; action: "approve" | "reject"; reason?: string }) => {
+      const res = await apiRequest("POST", "/api/admin/pending-tracking/bulk", input);
+      return res.json() as Promise<{ ok: boolean; count: number }>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/pending-tracking") });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/fraud/kpi"] });
+    },
+  });
+}
+
+// Per-rad approve/reject for pending-tracking-tabellen.
+export function useTrackingRowAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orderId: string; action: "approve" | "reject"; reason?: string }) => {
+      const res = await apiRequest("POST", `/api/admin/orders/${input.orderId}/tracking/${input.action}`, { reason: input.reason });
+      return res.json() as Promise<{ ok: boolean }>;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => {
         const k = String(q.queryKey[0] ?? "");
         return k.startsWith("/api/admin/pending-tracking")
           || k.startsWith("/api/admin/discarded-tracking")
-          || k.startsWith("/api/admin/fraud/high-risk-orders")
-          || k.startsWith("/api/admin/fraud-firewall/kpis")
-          || k === "/api/orders"
-          || k === "/api/orders/stats";
+          || k.startsWith("/api/admin/fraud");
       }});
+    },
+  });
+}
+
+export interface FraudConfigDto {
+  thresholds: { reviewBandMin: number; finalBlockScore: number; gateApprovedMax: number; gatePendingReviewMax: number };
+  rules: Array<{ id: string; label: string; description: string; isActive: boolean; order: number }>;
+  channels: { meta_capi: boolean; google_ec: boolean; tiktok_capi: boolean; ga4: boolean };
+  autoDiscard: { enabled: boolean; afterDays: number };
+  frontId?: string | null;
+}
+
+export function useFraudConfig(frontId?: string | null) {
+  const url = frontId ? `/api/admin/fraud/config?frontId=${encodeURIComponent(frontId)}` : "/api/admin/fraud/config";
+  return useQuery<{ ok: boolean } & FraudConfigDto>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ ok: boolean } & FraudConfigDto>(url),
+  });
+}
+
+export function useUpdateFraudConfig(frontId?: string | null) {
+  const queryClient = useQueryClient();
+  const url = frontId ? `/api/admin/fraud/config?frontId=${encodeURIComponent(frontId)}` : "/api/admin/fraud/config";
+  return useMutation({
+    mutationFn: async (input: Partial<FraudConfigDto>) => {
+      const res = await apiRequest("PUT", url, input);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/fraud/config") });
     },
   });
 }
@@ -3872,6 +3973,7 @@ export function useFraudDecisionsBulk() {
     },
   });
 }
+
 
 // Task #396 — Ventende-promoteringer-oversikt for adferds-signaturer.
 export interface PendingPromotionMatch {

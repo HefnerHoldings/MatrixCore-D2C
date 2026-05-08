@@ -2,24 +2,10 @@ import { useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
 import {
-  useFraudHighRisk,
-  useFraudProfiles,
-  useOrders,
-  useOrderStats,
-  formatOreAsKr,
-  formatRelative,
-  useFraudThresholds,
-  useUpdateFraudThresholds,
-  useFraudRules,
-  useToggleFraudRule,
-  useTrackingFirewallChannels,
-  useUpdateTrackingFirewallChannels,
-  usePendingTracking,
-  useDiscardedTracking,
-  useFraudFirewallKpis,
-  useFraudDecision,
-  useFraudDecisionsBulk,
-  type FraudRuleEntry,
+  useFraudHighRisk, useFraudProfiles, useOrders, useOrderStats,
+  formatNok, formatOreAsKr, formatRelative,
+  useFraudDecision, useTrackingQueue, useTrackingBulkAction, useTrackingRowAction, useFraudConfig, useUpdateFraudConfig, useFraudKpi, useDiscardedTracking,
+  type FraudOrder, type OrderRow,
 } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -162,12 +148,30 @@ export default function SvindelSenter() {
       headerActions={
         <>
           <a
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             href="/api/admin/fraud/export.csv?days=30"
-            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 inline-block"
             data-testid="btn-export-rapport"
+            download
           >
-            ⊕ Eksporter rapport
+            {"⊕ Eksporter rapport"}
           </a>
+          <button
+            type="button"
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+            data-testid="btn-ny-regel"
+            onClick={() => {
+              if (!configQ.isSuccess) return;
+              const label = window.prompt(t("svindelSenter.nyRegelLabelPrompt"));
+              if (!label) return;
+              const description = window.prompt(t("svindelSenter.nyRegelBeskrivelsePrompt")) || "";
+              const id = `custom_${Date.now()}`;
+              const order = configQ.data.rules.length;
+              const rules = [...configQ.data.rules, { id, label, description, isActive: true, order }];
+              updateConfigMut.mutate({ rules });
+            }}
+          >
+            + {t("svindelSenter.nyRegel")}
+          </button>
         </>
       }
     >
@@ -187,6 +191,28 @@ export default function SvindelSenter() {
         <KpiCard accent={accent} label="FRAUD_HELD 30d" value={kpis ? String(kpis.fraudHeld30d) : (ordersQ.isSuccess ? String(fraudHeldOrders.length) : "—")} sub="venter manuell" delta={kpis ? `FP-rate ${kpis.falsePositiveRatePct}%` : "—"} deltaTone="neutral" icon="$" />
         <KpiCard accent={accent} label="ADMIN-VEDTAK 30d" value={kpis ? String(kpis.decisions30d.approves + kpis.decisions30d.rejects + kpis.decisions30d.escalates) : "—"} sub={kpis ? `${kpis.decisions30d.approves} tillat · ${kpis.decisions30d.rejects} avvis` : "—"} delta={kpis ? `${kpis.decisions30d.escalates} eskalert` : "—"} deltaTone="neutral" icon="◇" />
       </div>
+
+      {kpiQ.isSuccess && kpiQ.data.sparkline.length > 0 && (
+        <Card title={t("svindelSenter.sparklinePending")} subtitle="queued vs discarded · 14 d" className="col-span-12">
+          <LineChart
+            series={kpiQ.data.sparkline.map((p) => p.queued)}
+            previousSeries={kpiQ.data.sparkline.map((p) => p.discarded)}
+            labels={kpiQ.data.sparkline.map((p) => new Date(p.d).toLocaleDateString("no-NO", { day: "2-digit", month: "2-digit" }))}
+            color={accent.hex}
+            previousColor="#f43f5e"
+            height={80}
+          />
+        </Card>
+      )}
+
+      {actionMsg && (
+        <div
+          className={`text-[12px] px-3 py-2 rounded ${actionMsg.kind === "ok" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
+          data-testid="state-action-msg"
+        >
+          {actionMsg.text}
+        </div>
+      )}
 
       <AiInsightRow
         items={[
@@ -359,19 +385,24 @@ export default function SvindelSenter() {
                     <td className="text-right font-semibold tabular-nums">{formatOreAsKr(Number(o.orderValue || 0))}</td>
                     <td className="pl-3 text-[11px] tabular-nums" style={{ color: scoreColor(o.fraudScore || 0) }}>{o.fraudScore ?? "—"}</td>
                     <td className="pl-3 text-[12px] text-slate-500">{formatRelative(o.createdAt)}</td>
-                    <td className="text-right whitespace-nowrap">
-                      <button
-                        className="text-[11px] text-emerald-600 font-medium hover:underline mr-2 disabled:opacity-50"
-                        data-testid={`btn-held-tillat-${o.id}`}
-                        disabled={decision.isPending}
-                        onClick={handleDecision(o.id, "approve")}
-                      >Tillat</button>
-                      <button
-                        className="text-[11px] text-rose-600 font-medium hover:underline disabled:opacity-50"
-                        data-testid={`btn-held-avvis-${o.id}`}
-                        disabled={decision.isPending}
-                        onClick={handleDecision(o.id, "reject")}
-                      >Avvis</button>
+                    <td className="text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="text-[11px] text-amber-700 font-medium hover:underline"
+                          data-testid={`btn-eskaler-${o.id}`}
+                          disabled={decisionMut.isPending}
+                          onClick={async () => {
+                            const reason = window.prompt(t("_shell.fraud.eskalerReasonPrompt")) || "manual_escalate";
+                            try { await decisionMut.mutateAsync({ orderId: o.id, action: "escalate", reason }); } catch {}
+                          }}
+                        >{t("_shell.fraud.eskaler")}</button>
+                        <a
+                          className={`text-[11px] ${accent.text} font-medium hover:underline`}
+                          href={`/admin/ordre/${o.id}`}
+                          data-testid={`btn-bestrid-${o.id}`}
+                        >Vis →</a>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -415,19 +446,76 @@ function ThresholdEditor() {
             />
             <div className="text-[10px] text-slate-500 mt-1">Score ≥ dette → ordre i status `review`, tracking-event holdes tilbake</div>
           </div>
-          <div>
-            <label className="text-[11px] uppercase tracking-wider text-slate-600 font-semibold">Hard-blokk fra</label>
-            <input
-              type="number" min={2} max={100} value={block}
-              onChange={(e) => setBlock(Number(e.target.value))}
-              className="w-full mt-1 px-2 py-1 text-sm border border-slate-200 rounded"
-              data-testid="input-final-block-score"
-            />
-            <div className="text-[10px] text-slate-500 mt-1">Score ≥ dette → checkout avvises, kun forskudd-PSP tilbys</div>
-          </div>
-          {!valid && (
-            <div className="text-[11px] text-rose-600" data-testid="text-thresholds-invalid">
-              Hard-blokk må være større enn review-bånd og innenfor 1–100.
+          {configQ.isSuccess && (
+            <div className="mt-3 pt-3 border-t border-slate-100">
+              {/* Task #1758-fix — terskler-editor (gateApprovedMax / gatePendingReviewMax / reviewBandMin / finalBlockScore) */}
+              <div className="text-[10px] uppercase text-slate-500 mb-2">{t("svindelSenter.konfigurerTerskler")}</div>
+              <div className="grid grid-cols-2 gap-2 mb-3">
+                {([
+                  ["gateApprovedMax", "≤ approved"],
+                  ["gatePendingReviewMax", "≤ pending_review"],
+                  ["reviewBandMin", "review_band_min"],
+                  ["finalBlockScore", "final_block_score"],
+                ] as const).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-[11px] text-slate-600">
+                    <span className="w-32 truncate">{label}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      defaultValue={configQ.data.thresholds[key] ?? 0}
+                      className="border border-slate-200 rounded px-1.5 py-0.5 w-16 text-[11px]"
+                      data-testid={`input-threshold-${key}`}
+                      onBlur={(e) => {
+                        const next = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                        if (next !== (configQ.data.thresholds[key] ?? 0)) {
+                          updateConfigMut.mutate({ thresholds: { ...configQ.data.thresholds, [key]: next } });
+                        }
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="text-[10px] uppercase text-slate-500 mb-2">{t("svindelSenter.kanalerHeader")}</div>
+              {(["meta_capi", "google_ec", "tiktok_capi", "ga4"] as const).map((k) => (
+                <ToggleRow
+                  key={k}
+                  label={k}
+                  sub=""
+                  on={configQ.data.channels[k]}
+                  testId={`kanal-${k}`}
+                  disabled={updateConfigMut.isPending}
+                  onToggle={(next) => updateConfigMut.mutate({ channels: { ...configQ.data.channels, [k]: next } })}
+                />
+              ))}
+              <div className="mt-3 pt-3 border-t border-slate-100">
+                <div className="text-[10px] uppercase text-slate-500 mb-2">{t("svindelSenter.autoDiscardHeader")}</div>
+                <ToggleRow
+                  label={t("svindelSenter.autoDiscardLabel")}
+                  sub={t("svindelSenter.autoDiscardSub", { days: configQ.data.autoDiscard?.afterDays ?? 7 })}
+                  on={Boolean(configQ.data.autoDiscard?.enabled)}
+                  testId="auto-discard"
+                  disabled={updateConfigMut.isPending}
+                  onToggle={(next) => updateConfigMut.mutate({ autoDiscard: { enabled: next, afterDays: configQ.data.autoDiscard?.afterDays ?? 7 } })}
+                />
+                <div className="flex items-center gap-2 mt-2">
+                  <label className="text-[11px] text-slate-500">{t("svindelSenter.autoDiscardDager")}:</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    defaultValue={configQ.data.autoDiscard?.afterDays ?? 7}
+                    className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5 w-16"
+                    data-testid="input-auto-discard-days"
+                    onBlur={(e) => {
+                      const days = Math.max(1, Math.min(365, Number(e.target.value) || 7));
+                      if (days !== (configQ.data.autoDiscard?.afterDays ?? 7)) {
+                        updateConfigMut.mutate({ autoDiscard: { enabled: Boolean(configQ.data.autoDiscard?.enabled), afterDays: days } });
+                      }
+                    }}
+                  />
+                </div>
+              </div>
             </div>
           )}
           <div className="flex items-center justify-between gap-2 pt-1">
@@ -522,10 +610,46 @@ function FraudRulesSection() {
 }
 
 function TrackingFirewallSection() {
-  const [tab, setTab] = useState<"queue" | "discarded">("queue");
-  const [channel, setChannel] = useState<string>("");
-  const [scoreBand, setScoreBand] = useState<"" | "low" | "mid" | "high">("");
+  const { t } = useTranslation();
+  // Task #1758 — egne tabs: queued, fired, failed (queue-status) +
+  // discarded_log (separat audit-feed fra discarded_tracking_log).
+  const [tab, setTab] = useState<"queued" | "fired" | "failed" | "discarded_log">("queued");
+  const [kindFilter, setKindFilter] = useState<string>("");
+  const [channelFilter, setChannelFilter] = useState<string>("");
+  const [scoreBand, setScoreBand] = useState<string>("");
+  const [ageDays, setAgeDays] = useState<string>("");
+  const [frontFilter, setFrontFilter] = useState<string>("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  // Task #1758-fix — score-bånd matcher spec: 61–75 / 76–90 / 91+
+  const scoreRange: { min?: number; max?: number } =
+    scoreBand === "61_75" ? { min: 61, max: 75 } :
+    scoreBand === "76_90" ? { min: 76, max: 90 } :
+    scoreBand === "91_plus" ? { min: 91 } : {};
+  const rowMut = useTrackingRowAction();
+  const queueQ = useTrackingQueue({
+    status: tab === "discarded_log" ? undefined : tab,
+    eventKind: kindFilter || undefined,
+    channel: channelFilter || undefined,
+    scoreMin: scoreRange.min,
+    scoreMax: scoreRange.max,
+    ageDaysMax: ageDays ? Number(ageDays) : undefined,
+    frontId: frontFilter || undefined,
+    limit: 100,
+  });
+  const discardedLogQ = useDiscardedTracking({
+    eventKind: kindFilter || undefined,
+    channel: channelFilter || undefined,
+    frontId: frontFilter || undefined,
+    ageDaysMax: ageDays ? Number(ageDays) : 30,
+    limit: 100,
+  });
+  const bulkMut = useTrackingBulkAction();
+  const blacklistQ = useQuery<{ ok: boolean; entries: Array<{ id: string; phone: string; reason: string | null; addedBy: string | null; createdAt: string }> }>({
+    queryKey: ["/api/admin/phone-blacklist"],
+  });
+  const queue = queueQ.data?.queue ?? [];
+  const entries = blacklistQ.data?.entries ?? [];
 
   const queueQ = usePendingTracking({ channel, scoreBand });
   const discardedQ = useDiscardedTracking(7);
@@ -557,24 +681,69 @@ function TrackingFirewallSection() {
     });
   };
 
+  const selectedOrderIds = useMemo(() => {
+    const orderSet = new Set<string>();
+    for (const q of queue) if (selected.has(q.id)) orderSet.add(q.orderId);
+    return Array.from(orderSet);
+  }, [queue, selected]);
+
+  const runBulk = async (action: "approve" | "reject") => {
+    if (selectedOrderIds.length === 0) return;
+    try {
+      const r = await bulkMut.mutateAsync({ orderIds: selectedOrderIds, action });
+      setBulkMsg(t("svindelSenter.bulkVellykket", { count: r.count }));
+      setSelected(new Set());
+    } catch (err) {
+      setBulkMsg(t("svindelSenter.feilHandling", { message: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+
   return (
     <div className="grid grid-cols-12 gap-4 mt-4" data-testid="section-tracking-firewall">
-      <Card
-        title="Tracking-firewall"
-        subtitle="Ordre med trackingGateStatus = pending — ingen pixels før admin godkjenner"
-        className="col-span-8"
-      >
-        <div className="flex items-center gap-2 mb-3 border-b border-slate-100 pb-2">
-          <button
-            className={`text-[12px] px-3 py-1 rounded ${tab === "queue" ? `${accent.bg} text-white` : "bg-slate-100 text-slate-600"}`}
-            onClick={() => setTab("queue")}
-            data-testid="tab-firewall-queue"
-          >I kø ({queue.length})</button>
-          <button
-            className={`text-[12px] px-3 py-1 rounded ${tab === "discarded" ? `${accent.bg} text-white` : "bg-slate-100 text-slate-600"}`}
-            onClick={() => setTab("discarded")}
-            data-testid="tab-firewall-discarded"
-          >Forkastet 7d ({discarded.length})</button>
+      <Card title={t("svindelSenter.trackingFirewallPendingKoe")} subtitle={"Ordre med trackingGateStatus = pending — ingen pixels før admin godkjenner"} className="col-span-7">
+        <div className="flex items-center gap-1 mb-3 border-b border-slate-100" data-testid="tabs-tracking">
+          {(["queued", "discarded_log", "fired", "failed"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => { setTab(id); setSelected(new Set()); }}
+              className={`text-[11px] px-2 py-1 -mb-px border-b-2 ${tab === id ? `${accent.text} border-current font-semibold` : "border-transparent text-slate-500 hover:text-slate-700"}`}
+              data-testid={`tab-tracking-${id}`}
+            >
+              {id === "discarded_log" ? t("_shell.fraud.tabDiscardedLog") : t(`svindelSenter.tab_${id}`)}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <label className="text-[11px] text-slate-500 ml-2">{t("svindelSenter.filterEventKind")}:</label>
+          <select
+            value={kindFilter}
+            onChange={(e) => setKindFilter(e.target.value)}
+            className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5"
+            data-testid="select-tracking-kind"
+          >
+            <option value="">{t("svindelSenter.alle")}</option>
+            {eventKinds.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+          <label className="text-[11px] text-slate-500">{t("_shell.fraud.filterChannel")}:</label>
+          <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5" data-testid="select-tracking-channel">
+            <option value="">{t("svindelSenter.alle")}</option>
+            <option value="meta_capi">meta_capi</option>
+            <option value="google_ec">google_ec</option>
+            <option value="tiktok_capi">tiktok_capi</option>
+            <option value="ga4">ga4</option>
+          </select>
+          <label className="text-[11px] text-slate-500">{t("_shell.fraud.filterScoreBand")}:</label>
+          <select value={scoreBand} onChange={(e) => setScoreBand(e.target.value)} className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5" data-testid="select-tracking-score-band">
+            <option value="">{t("svindelSenter.alle")}</option>
+            <option value="61_75">61–75</option>
+            <option value="76_90">76–90</option>
+            <option value="91_plus">91+</option>
+          </select>
+          <label className="text-[11px] text-slate-500">{t("_shell.fraud.filterAgeDays")}:</label>
+          <input type="number" min={1} max={365} value={ageDays} onChange={(e) => setAgeDays(e.target.value)} placeholder={t("svindelSenter.alle")} className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5 w-16" data-testid="input-tracking-age-days" />
+          <label className="text-[11px] text-slate-500">{t("_shell.fraud.filterFront")}:</label>
+          <input type="text" value={frontFilter} onChange={(e) => setFrontFilter(e.target.value)} placeholder={t("svindelSenter.alle")} className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5 w-28" data-testid="input-tracking-front" />
           <div className="ml-auto flex items-center gap-2">
             <select
               value={channel} onChange={(e) => setChannel(e.target.value)}
@@ -671,42 +840,101 @@ function TrackingFirewallSection() {
             </div>
           </>
         )}
-
-        {tab === "discarded" && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px]">
+        <div className="overflow-x-auto">
+          {tab === "discarded_log" ? (
+            <table className="w-full text-[12px]" data-testid="table-discarded-log">
               <thead className="text-[10px] uppercase text-slate-500">
                 <tr>
                   <th className="text-left py-1">Ordre</th>
-                  <th className="text-left py-1">Kunde</th>
                   <th className="text-left py-1">Event</th>
-                  <th className="text-left py-1">Score</th>
-                  <th className="text-left py-1">Årsak</th>
-                  <th className="text-left py-1">Av</th>
-                  <th className="text-left py-1">Tid</th>
+                  <th className="text-left py-1">{t("_shell.fraud.kolonneAarsak")}</th>
+                  <th className="text-left py-1">{t("_shell.fraud.kolonneRejectedBy")}</th>
+                  <th className="text-right py-1">Tid</th>
+                  <th className="text-right py-1"></th>
                 </tr>
               </thead>
               <tbody>
-                {discardedQ.isLoading && <tr><td colSpan={7} className="py-2 text-center text-slate-500">Henter…</td></tr>}
-                {discardedQ.isSuccess && discarded.length === 0 && <tr><td colSpan={7} className="py-3 text-center text-slate-400">Ingen forkastede events siste 7d.</td></tr>}
-                {discarded.slice(0, 30).map((d) => {
-                  const score = d.fraudScore ?? 0;
-                  return (
-                    <tr key={d.id} className="border-t border-slate-100" data-testid={`row-discarded-${d.id}`}>
-                      <td className="py-1.5 font-mono text-[11px] text-slate-600">{d.orderId.slice(0, 8)}</td>
-                      <td className="py-1.5 text-slate-800">{ordreLabel(d)}</td>
-                      <td className="py-1.5">{d.eventKind}</td>
-                      <td className="py-1.5 tabular-nums" style={{ color: scoreColor(score) }}>{d.fraudScore ?? "—"}</td>
-                      <td className="py-1.5 text-slate-600">{d.reason || "—"}</td>
-                      <td className="py-1.5 text-slate-500 text-[11px]">{d.rejectedBy || "—"}</td>
-                      <td className="py-1.5 text-slate-500">{formatRelative(d.createdAt)}</td>
-                    </tr>
-                  );
-                })}
+                {(discardedLogQ.data?.log ?? []).slice(0, 50).map((d) => (
+                  <tr key={d.id} className="border-t border-slate-100" data-testid={`row-discarded-${d.id}`}>
+                    <td className="py-1.5 font-mono text-[11px] text-slate-600">{d.orderId.slice(0, 8)}</td>
+                    <td className="py-1.5">{d.eventKind}</td>
+                    <td className="py-1.5 text-slate-700">{d.reason ?? "—"}</td>
+                    <td className="py-1.5 text-slate-600">{d.rejectedBy ?? "—"}</td>
+                    <td className="py-1.5 text-right text-[11px] text-slate-500">{formatRelative(d.createdAt)}</td>
+                    <td className="py-1.5 text-right">
+                      <a className={`text-[11px] ${accent.text} hover:underline`} href={`/admin/ordre/${d.orderId}`} data-testid={`btn-view-discarded-${d.id}`}>Vis →</a>
+                    </td>
+                  </tr>
+                ))}
+                {(discardedLogQ.data?.log ?? []).length === 0 && (
+                  <tr><td colSpan={6} className="py-3 text-slate-400 text-center" data-testid="state-discarded-empty">{t("_shell.fraud.ingenForkastet")}</td></tr>
+                )}
               </tbody>
             </table>
-          </div>
-        )}
+          ) : (
+          <table className="w-full text-[12px]">
+            <thead className="text-[10px] uppercase text-slate-500">
+              <tr>
+                <th className="text-left py-1 w-6"></th>
+                <th className="text-left py-1">Ordre</th>
+                <th className="text-left py-1">Event</th>
+                <th className="text-left py-1">Status</th>
+                <th className="text-right py-1">{t("svindelSenter.forsoek")}</th>
+                <th className="text-right py-1"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {queue.slice(0, 50).map((q) => (
+                <tr key={q.id} className="border-t border-slate-100" data-testid={`row-tracking-${q.id}`}>
+                  <td className="py-1.5">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(q.id)}
+                      onChange={(e) => {
+                        const next = new Set(selected);
+                        if (e.target.checked) next.add(q.id); else next.delete(q.id);
+                        setSelected(next);
+                      }}
+                      data-testid={`check-tracking-${q.id}`}
+                    />
+                  </td>
+                  <td className="py-1.5 font-mono text-[11px] text-slate-600">{q.orderId.slice(0, 8)}</td>
+                  <td className="py-1.5">{q.eventKind}</td>
+                  <td className="py-1.5">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${q.status === "fired" ? "bg-emerald-50 text-emerald-700" : q.status === "discarded" ? "bg-rose-50 text-rose-700" : q.status === "failed" ? "bg-rose-100 text-rose-800" : "bg-amber-50 text-amber-700"}`}>{q.status}</span>
+                  </td>
+                  <td className="py-1.5 text-right text-slate-600">{q.attempts}</td>
+                  <td className="py-1.5 text-right">
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="text-[11px] text-emerald-700 hover:underline disabled:opacity-50"
+                        disabled={rowMut.isPending}
+                        onClick={() => rowMut.mutate({ orderId: q.orderId, action: "approve" })}
+                        data-testid={`btn-approve-tracking-${q.id}`}
+                      >{t("svindelSenter.tillat")}</button>
+                      <button
+                        type="button"
+                        className="text-[11px] text-rose-700 hover:underline disabled:opacity-50"
+                        disabled={rowMut.isPending}
+                        onClick={() => {
+                          const reason = window.prompt(t("_shell.fraud.eskalerReasonPrompt")) || "manual_reject";
+                          rowMut.mutate({ orderId: q.orderId, action: "reject", reason });
+                        }}
+                        data-testid={`btn-reject-tracking-${q.id}`}
+                      >{t("svindelSenter.avvis")}</button>
+                      <a className={`text-[11px] ${accent.text} hover:underline`} href={`/admin/ordre/${q.orderId}`} data-testid={`btn-view-tracking-${q.id}`}>Vis →</a>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {queue.length === 0 && (
+                <tr><td colSpan={6} className="py-3 text-slate-400 text-center" data-testid="state-tracking-empty">{t("svindelSenter.ingenOrdrerIKoe")}</td></tr>
+              )}
+            </tbody>
+          </table>
+          )}
+        </div>
       </Card>
 
       <Card title="Firewall-kanaler" subtitle="Hvilke tracking-kanaler som er underlagt gate" className="col-span-4">
