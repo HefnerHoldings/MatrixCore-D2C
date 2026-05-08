@@ -653,7 +653,7 @@ function ProfilerTab() {
             <div className="text-[12px] text-slate-600 mt-1">{p.description}</div>
             <div className="text-[11px] text-slate-500 mt-2">{p.summary}</div>
             <div className="text-[10px] text-slate-400 mt-2">
-              {t("funksjoner:togglesOgScoper", { toggles: p.toggles.length, scopes: new Set(p.toggles.map((tog) => tog.scope)).size })}
+              {t("funksjoner.togglesOgScoper", { toggles: p.toggles.length, scopes: new Set(p.toggles.map((tog) => tog.scope)).size })}
             </div>
             <div className="mt-3 flex justify-end">
               <button
@@ -661,7 +661,7 @@ function ProfilerTab() {
                 onClick={() => {
                   if (
                     window.confirm(
-  t("funksjoner:anvendeProfilenPlabelDetteSkriver", { plabel: p.label, ptoggleslength: p.toggles.length }),
+  t("funksjoner.anvendeProfilenPlabelDetteSkriver", { plabel: p.label, ptoggleslength: p.toggles.length }),
                     )
                   ) {
                     applyMutation.mutate(p.id);
