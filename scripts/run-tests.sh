@@ -24,6 +24,29 @@ cd "$REPO_ROOT"
 
 OVERALL_EXIT=0
 
+# Guard: integrasjonstestene skriver ekte rader (ordre, kunder, gavekort,
+# nyhetsbrev osv.) til den DB-en `DATABASE_URL` peker på. Kjør de derfor
+# ALDRI mot dev/prod-DB-en — bare mot en DB som er eksplisitt merket som
+# test. Aksepterte markører i DB-navnet: `test`, `_test`, `ci`, `vitest`.
+# Override (på eget ansvar) med ALLOW_TEST_AGAINST_NON_TEST_DB=1.
+if [ -n "${DATABASE_URL:-}" ] && [ "${ALLOW_TEST_AGAINST_NON_TEST_DB:-0}" != "1" ]; then
+  DB_NAME="$(printf '%s' "$DATABASE_URL" | sed -E 's#^[^?]*/([^/?]+)(\?.*)?$#\1#')"
+  case "$DB_NAME" in
+    *test*|*_test*|*ci*|*vitest*) ;;
+    *)
+      echo "::: AVBRUTT: DATABASE_URL peker på en DB ('$DB_NAME') som ikke ser ut som"
+      echo "::: en test-DB. Integrasjonstestene skriver Ola-ordre, customer-fallback-kunder,"
+      echo "::: nyhetsbrev-stubs osv. og vil forurense dev-DB-en."
+      echo ":::"
+      echo "::: Løsning:"
+      echo ":::   1. Provisjon en egen test-DB og sett DATABASE_URL til den"
+      echo ":::      (DB-navnet må inneholde 'test', '_test', 'ci' eller 'vitest'), eller"
+      echo ":::   2. kjør med ALLOW_TEST_AGAINST_NON_TEST_DB=1 hvis du VET hva du gjør."
+      exit 2
+      ;;
+  esac
+fi
+
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "DATABASE_URL not set — skipping schema-sync pre-step. Tests that need DB will skip themselves."
 elif [ "${SKIP_DB_SYNC:-0}" = "1" ]; then
