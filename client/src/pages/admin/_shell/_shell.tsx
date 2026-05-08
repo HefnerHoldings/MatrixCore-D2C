@@ -556,6 +556,54 @@ function SetupBanner() {
   );
 }
 
+// Task #1742 — Dev-modus-banner: vises øverst i admin-skjallet når
+// serveren rapporterer at BLOCK_OUTBOUND_COMMS er aktivt, slik at admin
+// vet at e-post/SMS/push ikke faktisk sendes selv om logikken kjører
+// gjennom. Lukkes per session via sessionStorage så den ikke spammer
+// hver navigasjon, men kommer tilbake ved ny innlogging / ny fane.
+interface EnvFlagsResponse { blockOutboundComms: boolean }
+function DevModeBanner() {
+  const [flags, setFlags] = useState<EnvFlagsResponse | null>(null);
+  const [dismissed, setDismissed] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return sessionStorage.getItem("dev-mode-banner-dismissed") === "1";
+  });
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/env-flags", { credentials: "include" });
+        if (!res.ok) return;
+        const data: EnvFlagsResponse = await res.json();
+        if (!cancelled) setFlags(data);
+      } catch {
+        // stille — banneret er ikke kritisk
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  if (dismissed) return null;
+  if (!flags?.blockOutboundComms) return null;
+  return (
+    <div
+      className="px-8 py-2 bg-amber-100 border-b border-amber-300 flex items-center gap-3 text-[13px] text-amber-900"
+      data-testid="banner-dev-mode"
+      role="status"
+    >
+      <span aria-hidden>⚠</span>
+      <span className="font-semibold uppercase tracking-wider text-[11px]">Dev-modus</span>
+      <span className="text-amber-900">Utgående e-post, SMS og push er blokkert</span>
+      <button
+        type="button"
+        onClick={() => { sessionStorage.setItem("dev-mode-banner-dismissed", "1"); setDismissed(true); }}
+        className="ml-auto text-amber-700 hover:text-amber-900 px-1"
+        aria-label="Lukk dev-modus-banner"
+        data-testid="btn-dismiss-dev-mode-banner"
+      >×</button>
+    </div>
+  );
+}
+
 // Task #1660 — IDs som etter konsolideringen lever som faner på en delt
 // "huvud"-side. F.eks. når brukeren er på /admin/matrixcore/workflows
 // skal sidebaren markere "Automatisering"-raden (id `auto`) som aktiv.
@@ -2775,6 +2823,9 @@ export function NerveShell({
             </div>
           )}
         </header>
+
+        {/* Dev-modus — vises kun når BLOCK_OUTBOUND_COMMS er aktivt (Task #1742) */}
+        <DevModeBanner />
 
         {/* Setup-status — vises kun når påkrevde steg gjenstår (Task #222) */}
         <SetupBanner />
