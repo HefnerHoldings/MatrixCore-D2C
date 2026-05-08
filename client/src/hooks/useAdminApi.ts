@@ -3578,6 +3578,41 @@ export function useApproveProductReviewInline(productId: string | null | undefin
   });
 }
 
+export function useDeleteProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<unknown, Error, string, { previous: ProductExtended | undefined }>({
+    mutationFn: async (reviewId) => {
+      const res = await apiRequest("DELETE", `/api/admin/reviews/${reviewId}`);
+      return res.json().catch(() => ({}));
+    },
+    onMutate: async (reviewId) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.filter((r) => r.id !== reviewId),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
 export function useRejectProductReviewInline(productId: string | null | undefined) {
   const queryClient = useQueryClient();
   const extendedKey = [`/api/admin/products/${productId}/extended`];

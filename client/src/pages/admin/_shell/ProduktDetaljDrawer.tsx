@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getProduktDrawerData } from "./drawerData";
 import { ProductImagesPanel } from "@/components/admin/ProductImagesPanel";
-import { useProductDetail, useProductExtended, useApproveProductReviewInline, useRejectProductReviewInline, type ProductDetailImage } from "@/hooks/useAdminApi";
+import { useProductDetail, useProductExtended, useApproveProductReviewInline, useRejectProductReviewInline, useDeleteProductReviewInline, type ProductDetailImage } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 
@@ -613,6 +613,8 @@ function LagerPanel({ ext, loading, error, hasReal }: { ext: ReturnType<typeof u
 function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: ReturnType<typeof useProductExtended>["data"]; loading: boolean; error: unknown; hasReal: boolean; productId: string | null }) {
   const approveM = useApproveProductReviewInline(productId);
   const rejectM = useRejectProductReviewInline(productId);
+  const deleteM = useDeleteProductReviewInline(productId);
+  const [confirmSlettId, setConfirmSlettId] = useState<string | null>(null);
   if (!hasReal) {
     return (
       <section data-testid="panel-anmeldelser">
@@ -640,6 +642,8 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
           {rows.map((r, i) => {
             const isPending = r.status === "pending";
             const busy = pendingId === r.id;
+            const slettBusy = deleteM.isPending && (deleteM.variables as string | undefined) === r.id;
+            const showConfirm = confirmSlettId === r.id;
             return (
               <li key={r.id} className="border border-slate-200 rounded-md p-3" data-testid={`row-anmeldelse-${i}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -654,28 +658,63 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">{r.customerName} · {formatDateShort(r.ts)}</div>
                 <p className="text-[12px] text-slate-700 mt-1.5 leading-snug">{r.content}</p>
-                {isPending && (
-                  <div className="flex items-center justify-end gap-2 mt-2">
+                <div className="flex items-center justify-end gap-2 mt-2">
+                  {isPending && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy || slettBusy}
+                        onClick={() => approveM.mutate(r.id)}
+                        className="text-[11px] px-2.5 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                        data-testid={`btn-godkjenn-anmeldelse-${i}`}
+                      >
+                        {busy && approveM.isPending ? "Godkjenner…" : "Godkjenn"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || slettBusy}
+                        onClick={() => rejectM.mutate({ id: r.id })}
+                        className="text-[11px] px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                        data-testid={`btn-avvis-anmeldelse-${i}`}
+                      >
+                        {busy && rejectM.isPending ? "Avviser…" : "Avvis"}
+                      </button>
+                    </>
+                  )}
+                  {showConfirm ? (
+                    <>
+                      <span className="text-[11px] text-rose-700">Slette permanent?</span>
+                      <button
+                        type="button"
+                        disabled={slettBusy}
+                        onClick={() => { setConfirmSlettId(null); deleteM.mutate(r.id); }}
+                        className="text-[11px] px-2.5 py-1 rounded border border-rose-300 bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50"
+                        data-testid={`btn-bekreft-slett-anmeldelse-${i}`}
+                      >
+                        {slettBusy ? "Sletter…" : "Ja, slett"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={slettBusy}
+                        onClick={() => setConfirmSlettId(null)}
+                        className="text-[11px] px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        data-testid={`btn-avbryt-slett-anmeldelse-${i}`}
+                      >
+                        Avbryt
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => approveM.mutate(r.id)}
-                      className="text-[11px] px-2.5 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-                      data-testid={`btn-godkjenn-anmeldelse-${i}`}
+                      disabled={busy || slettBusy}
+                      onClick={() => setConfirmSlettId(r.id)}
+                      className="text-[11px] px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 disabled:opacity-50"
+                      data-testid={`btn-slett-anmeldelse-${i}`}
                     >
-                      {busy && approveM.isPending ? "Godkjenner…" : "Godkjenn"}
+                      Slett
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => rejectM.mutate({ id: r.id })}
-                      className="text-[11px] px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 disabled:opacity-50"
-                      data-testid={`btn-avvis-anmeldelse-${i}`}
-                    >
-                      {busy && rejectM.isPending ? "Avviser…" : "Avvis"}
-                    </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </li>
             );
           })}
