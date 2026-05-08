@@ -543,7 +543,7 @@ function SetupBanner() {
     <div className="px-8 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-3 text-[13px] text-amber-900" data-testid="banner-setup">
       <span aria-hidden>⚠</span>
       <span className="font-medium">Setup ufullstendig</span>
-      <span className="text-amber-800">{t("_shell:stegGjenstaar", { outstanding: health.requiredOutstanding, done: health.totalDone, total: health.totalSteps })}</span>
+      <span className="text-amber-800">{t("_shell.stegGjenstaar", { outstanding: health.requiredOutstanding, done: health.totalDone, total: health.totalSteps })}</span>
       <a href="/admin/matrixcore/setup" className="ml-auto underline font-medium" data-testid="link-banner-setup">{"Gå til setup-wizard →"}</a>
       <button
         type="button"
@@ -1668,7 +1668,7 @@ export function NerveShell({
             data-testid="btn-workspace"
             aria-haspopup="menu"
             aria-expanded={workspaceOpen}
-            aria-label={t("_shell:byttSideEllerButikkNaa", { workspacename: workspace.name })}
+            aria-label={t("_shell.byttSideEllerButikkNaa", { workspacename: workspace.name })}
           >
             <div className="relative shrink-0 ml-0.5">
               <div
@@ -2053,7 +2053,7 @@ export function NerveShell({
               data-testid="btn-env-switcher"
               aria-haspopup="menu"
               aria-expanded={envOpen}
-              aria-label={t("_shell:byttMiljoeNaa", { envlabel: env.label })}
+              aria-label={t("_shell.byttMiljoeNaa", { envlabel: env.label })}
             >
               <span className="relative flex w-1.5 h-1.5">
                 <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: env.color }} />
@@ -2415,7 +2415,7 @@ export function NerveShell({
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title={t("_shell:liveerrorReasonKlartTalletKanVaereUtdatert", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
+                              title={t("_shell.liveerrorReasonKlartTalletKanVaereUtdatert", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
                               role="img"
                               aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"
@@ -2982,7 +2982,7 @@ export function NerveShell({
             <div className="border-t border-white/5 px-4 py-2.5 flex items-center justify-between text-[10px] font-mono text-zinc-500 tracking-wider">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↑↓</kbd> naviger</span>
-                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↵</kbd> {t("_shell:velg")}</span>
+                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↵</kbd> {t("_shell.velg")}</span>
                 <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>esc</kbd> lukk</span>
               </div>
               <span className="tracking-[0.2em] text-zinc-600">matrixCORE</span>
