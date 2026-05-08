@@ -736,6 +736,133 @@ export function registerIntelligenceRoutes(app: Express) {
         }
       }
 
+      // --- Task #1842: Lager-bevegelser + rekonstruert historikk ---
+      // Vi bruker `stock_adjustments` som kanonisk movement-tabell —
+      // den har allerede (sku, warehouseId, delta, reason, reference,
+      // createdAt) som task-spec ber om. PO-mottak, transfers, manuelle
+      // justeringer og refunds skriver allerede dit; ordre-flyten har
+      // nettopp blitt instrumentert i `inventory-service.ts`.
+      let recentMovements: Array<{
+        id: string;
+        ts: string;
+        sku: string;
+        delta: number;
+        reason: string;
+        reference: string | null;
+        notes: string | null;
+        warehouseCode: string | null;
+        warehouseName: string | null;
+        performedBy: string | null;
+      }> = [];
+      let stockHistory: Array<{ day: string; total: number }> = [];
+      if (skus.length > 0) {
+        try {
+          const movementRows = await db.execute<{
+            id: string;
+            createdAt: Date;
+            sku: string;
+            delta: number;
+            reason: string;
+            reference: string | null;
+            notes: string | null;
+            warehouseCode: string | null;
+            warehouseName: string | null;
+            performedBy: string | null;
+          }>(sql`
+            -- Task #1842: spec ber om "siste 30 bevegelser per SKU".
+            -- Window-funksjonen ROW_NUMBER() partisjonerer per SKU så
+            -- en travel SKU ikke spiser opp budsjettet til en stille
+            -- SKU. Med typisk 1–2 SKU-er per produkt blir resultatet
+            -- ≤ 60 rader, som er trygt for én admin-spørring.
+            SELECT id, "createdAt" AS "createdAt", sku, delta, reason,
+                   reference, notes, "performedBy" AS "performedBy",
+                   "warehouseCode" AS "warehouseCode",
+                   "warehouseName" AS "warehouseName"
+            FROM (
+              SELECT sa.id AS id,
+                     sa.created_at AS "createdAt",
+                     sa.sku AS sku,
+                     sa.delta AS delta,
+                     sa.reason AS reason,
+                     sa.reference AS reference,
+                     sa.notes AS notes,
+                     sa.performed_by AS "performedBy",
+                     w.code AS "warehouseCode",
+                     w.name AS "warehouseName",
+                     ROW_NUMBER() OVER (PARTITION BY sa.sku ORDER BY sa.created_at DESC) AS rn
+              FROM stock_adjustments sa
+              LEFT JOIN warehouses w ON w.id = sa.warehouse_id
+              WHERE sa.sku = ANY(${skus})
+            ) ranked
+            WHERE rn <= 30
+            ORDER BY "createdAt" DESC
+          `);
+          recentMovements = (movementRows.rows as unknown as Array<{
+            id: string; createdAt: Date | string; sku: string; delta: number;
+            reason: string; reference: string | null; notes: string | null;
+            warehouseCode: string | null; warehouseName: string | null;
+            performedBy: string | null;
+          }>).map(r => ({
+            id: r.id,
+            ts: r.createdAt instanceof Date ? r.createdAt.toISOString() : new Date(r.createdAt).toISOString(),
+            sku: r.sku,
+            delta: Number(r.delta),
+            reason: r.reason,
+            reference: r.reference,
+            notes: r.notes,
+            warehouseCode: r.warehouseCode,
+            warehouseName: r.warehouseName,
+            performedBy: r.performedBy,
+          }));
+        } catch {
+          recentMovements = [];
+        }
+
+        // Rekonstruert historikk: dagens totale beholdning per SKU
+        // (summert over varianter) er kjent fra product_inventory.
+        // For hver dag T i siste 90 dager: total_T = current − Σ(deltas
+        // med created_at > T_end_of_day). Daglig serie genereres ved
+        // å aggregere deltas per dag og rulle baklengs fra dagens total.
+        try {
+          const currentTotal = variants.reduce((s, v) => s + (v.stockQuantity ?? 0), 0);
+          const since = new Date();
+          since.setDate(since.getDate() - 90);
+          since.setHours(0, 0, 0, 0);
+          const deltaRows = await db.execute<{ day: string; delta: number }>(sql`
+            SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS "day",
+                   COALESCE(SUM(delta), 0)::int AS "delta"
+            FROM stock_adjustments
+            WHERE sku = ANY(${skus}) AND created_at >= ${since}
+            GROUP BY date_trunc('day', created_at)
+            ORDER BY date_trunc('day', created_at)
+          `);
+          const dailyDelta = new Map(
+            (deltaRows.rows as unknown as Array<{ day: string; delta: number }>)
+              .map(r => [r.day, Number(r.delta ?? 0)]),
+          );
+          // Bygg per-dag sluttstand baklengs fra i dag.
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          const days: Array<{ day: string; total: number }> = [];
+          let runningTotal = currentTotal;
+          for (let i = 0; i < 90; i++) {
+            const d = new Date(today);
+            d.setDate(today.getDate() - i);
+            const key = d.toISOString().slice(0, 10);
+            // Sluttstand for dag d = runningTotal etter at vi har trukket
+            // bevegelser som skjedde dagen ETTER (de er allerede subtrahert
+            // når vi flyttet bakover). For dagens dato (i=0) = currentTotal.
+            days.push({ day: key, total: Math.max(0, runningTotal) });
+            // Flytt baklengs: total ved slutten av forrige dag = nåværende
+            // total minus summen av bevegelser registrert i dag.
+            runningTotal -= dailyDelta.get(key) ?? 0;
+          }
+          stockHistory = days.reverse();
+        } catch {
+          stockHistory = [];
+        }
+      }
+
       // --- Anmeldelser: per produktSlug ---
       let reviews: Array<{
         id: string;
@@ -841,6 +968,8 @@ export function registerIntelligenceRoutes(app: Express) {
         slug: product.slug,
         variants,
         inventoryBreakdown,
+        recentMovements,
+        stockHistory,
         reviews,
         performance: {
           daily30,

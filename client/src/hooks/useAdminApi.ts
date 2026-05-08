@@ -457,11 +457,26 @@ export interface ProductExtendedPerformance {
   channels: Array<{ key: string; label: string; units: number; revenue: number; orders: number }>;
 }
 
+export interface ProductExtendedMovement {
+  id: string;
+  ts: string;
+  sku: string;
+  delta: number;
+  reason: string;
+  reference: string | null;
+  notes: string | null;
+  warehouseCode: string | null;
+  warehouseName: string | null;
+  performedBy: string | null;
+}
+
 export interface ProductExtended {
   productId: string;
   slug: string;
   variants: ProductExtendedVariant[];
   inventoryBreakdown: ProductExtendedInventoryRow[];
+  recentMovements: ProductExtendedMovement[];
+  stockHistory: Array<{ day: string; total: number }>;
   reviews: ProductExtendedReview[];
   performance: ProductExtendedPerformance;
 }

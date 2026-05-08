@@ -23,6 +23,7 @@ import { eq, sql } from "drizzle-orm";
 import { orders, orderItems, type OrderItem } from "@shared/schema/orders";
 import { paymentEvents } from "@shared/schema/fronts";
 import { productInventory, systemSettings } from "@shared/schema";
+import { stockAdjustments } from "@shared/schema/inventory-ext";
 import { logger } from "../logger";
 
 const TAG = "InventoryService";
@@ -408,6 +409,30 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
           orderId, sku, newStock, threshold: row.lowStockThreshold, productInventoryId: row.id,
         });
       }
+      // Task #1842 — logg ordre-bevegelsen til stock_adjustments så
+      // produkt-detalj kan vise faktiske lagerendringer over tid.
+      // warehouseId=null fordi ordre-decrement opererer på den globale
+      // product_inventory-totalen og ikke vet hvilken lokasjon plukket
+      // varen. reason='order' med reference=orderId så raden kan kobles
+      // tilbake til ordren. Beste-innsats: feiler ikke ordreflyten hvis
+      // skrivingen feiler.
+      if (applied > 0) {
+        try {
+          await db.insert(stockAdjustments).values({
+            warehouseId: null,
+            sku,
+            delta: -applied,
+            reason: "order",
+            reference: orderId,
+            notes: oversell ? "oversell_clamped" : null,
+            performedBy: "system:order",
+          });
+        } catch (logErr) {
+          logger.error(TAG, `stock_adjustments insert failed (decrement)`, {
+            orderId, sku, error: String(logErr),
+          });
+        }
+      }
     } catch (err: unknown) {
       logger.error(TAG, `decrement failed for sku=${sku}`, { orderId, error: String(err) });
     }
@@ -476,6 +501,23 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
         newStock: Number(row.stockQuantity), oversell: false,
         belowThreshold: false,
       });
+      // Task #1842 — logg restore-bevegelsen (positiv delta) så
+      // refund/kreditering vises på produktets historikk-tidslinje.
+      try {
+        await db.insert(stockAdjustments).values({
+          warehouseId: null,
+          sku,
+          delta: qty,
+          reason: "order_restore",
+          reference: orderId,
+          notes: null,
+          performedBy: "system:order",
+        });
+      } catch (logErr) {
+        logger.error(TAG, `stock_adjustments insert failed (restore)`, {
+          orderId, sku, error: String(logErr),
+        });
+      }
     } catch (err: unknown) {
       logger.error(TAG, `restore failed for sku=${sku}`, { orderId, error: String(err) });
     }

@@ -452,7 +452,26 @@ function VarianterPanel({ ext, loading, error, fallback, hasReal }: { ext: Retur
   );
 }
 
+// Task #1842 — menneskelige etiketter for movement-årsaker fra
+// stock_adjustments. Holdes i synk med `reason`-strengene som skrives
+// fra inventory-service (order/order_restore), inventory-v2 (po_receipt,
+// transfer_in/out, transfer_cancel_reverse, manual) og admin-refunds
+// (return). Ukjente verdier vises rått så vi ikke skjuler nye reasons.
+const MOVEMENT_REASON_LABEL: Record<string, string> = {
+  order: "Ordre",
+  order_restore: "Refundert",
+  return: "Retur",
+  po_receipt: "Mottak (PO)",
+  transfer_in: "Inn (overføring)",
+  transfer_out: "Ut (overføring)",
+  transfer_cancel_reverse: "Overføring kansellert",
+  manual: "Manuell justering",
+  count: "Telling",
+  damage: "Svinn/skade",
+};
+
 function LagerPanel({ ext, loading, error, hasReal }: { ext: ReturnType<typeof useProductExtended>["data"]; loading: boolean; error: unknown; hasReal: boolean }) {
+  const [vindu, setVindu] = useState<30 | 90>(30);
   if (!hasReal) {
     return (
       <section data-testid="panel-lager">
@@ -464,6 +483,10 @@ function LagerPanel({ ext, loading, error, hasReal }: { ext: ReturnType<typeof u
   const rows = ext?.inventoryBreakdown ?? [];
   const lavt = rows.filter(r => r.lowStock);
   const lavtSkus = new Set(lavt.map(r => r.sku)).size;
+  const movements = ext?.recentMovements ?? [];
+  const fullHistory = ext?.stockHistory ?? [];
+  const historySlice = fullHistory.slice(-vindu);
+  const series = historySlice.map(h => h.total);
   return (
     <section data-testid="panel-lager" className="space-y-3">
       <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Lager · {rows.length} lokasjon{rows.length === 1 ? "" : "er"}</div>
@@ -497,6 +520,92 @@ function LagerPanel({ ext, loading, error, hasReal }: { ext: ReturnType<typeof u
           </tbody>
         </table>
       )}
+
+      {/* Task #1842 — beholdning over tid, rekonstruert fra stock_adjustments */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase">Beholdning over tid</div>
+          <div className="flex gap-1">
+            {([30, 90] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setVindu(v)}
+                className={`text-[11px] px-2 py-0.5 rounded-full border ${vindu === v ? "bg-blue-50 text-blue-700 border-transparent" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid={`btn-lager-vindu-${v}`}
+              >
+                {v}d
+              </button>
+            ))}
+          </div>
+        </div>
+        {series.length > 0 ? (
+          <div className="rounded-md border border-slate-200 p-3 space-y-2" data-testid="lager-historikk-graf">
+            <Sparkline data={series} color="#0ea5e9" height={56} />
+            <div className="grid grid-cols-3 gap-2 text-[11px]">
+              <div>
+                <div className="text-slate-500 uppercase tracking-wider text-[9px]">Start</div>
+                <div className="text-sm font-semibold tabular-nums text-slate-800" data-testid="lager-historikk-start">{(series[0] ?? 0).toLocaleString("nb-NO")}</div>
+              </div>
+              <div>
+                <div className="text-slate-500 uppercase tracking-wider text-[9px]">I dag</div>
+                <div className="text-sm font-semibold tabular-nums text-slate-800" data-testid="lager-historikk-naa">{(series[series.length - 1] ?? 0).toLocaleString("nb-NO")}</div>
+              </div>
+              <div>
+                <div className="text-slate-500 uppercase tracking-wider text-[9px]">Endring</div>
+                <div
+                  className={`text-sm font-semibold tabular-nums ${(series[series.length - 1] ?? 0) - (series[0] ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"}`}
+                  data-testid="lager-historikk-endring"
+                >
+                  {((series[series.length - 1] ?? 0) - (series[0] ?? 0) >= 0 ? "+" : "")}{((series[series.length - 1] ?? 0) - (series[0] ?? 0)).toLocaleString("nb-NO")}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="text-[12px] text-slate-500 px-3 py-3 bg-slate-50 border border-slate-100 rounded" data-testid="lager-historikk-tom">
+            Ingen lagerbevegelser registrert i valgt vindu — historikken kan rekonstrueres så snart ordre, mottak eller justeringer bokføres.
+          </div>
+        )}
+      </div>
+
+      {/* Task #1842 — siste 30 lagerbevegelser fra stock_adjustments */}
+      <div className="space-y-2">
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase">Siste bevegelser · {movements.length}</div>
+        {movements.length === 0 ? (
+          <div className="text-[12px] text-slate-500 px-3 py-3 bg-slate-50 border border-slate-100 rounded" data-testid="lager-bevegelser-tom">
+            Ingen bevegelser registrert ennå.
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md" data-testid="lager-bevegelser-liste">
+            {movements.map((m, i) => {
+              const positiv = m.delta >= 0;
+              const label = MOVEMENT_REASON_LABEL[m.reason] ?? m.reason;
+              return (
+                <li key={m.id} className="flex items-start justify-between gap-3 px-3 py-2" data-testid={`row-bevegelse-${i}`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[12px] font-medium text-slate-800">{label}</span>
+                      <span className="font-mono text-[10px] text-slate-500">{m.sku}</span>
+                      {m.warehouseName && (
+                        <span className="text-[10px] text-slate-500">· {m.warehouseName}</span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {formatDateShort(m.ts)}
+                      {m.reference ? <> · ref <span className="font-mono">{m.reference.slice(0, 8)}</span></> : null}
+                      {m.notes ? <> · {m.notes}</> : null}
+                    </div>
+                  </div>
+                  <div className={`text-sm font-semibold tabular-nums shrink-0 ${positiv ? "text-emerald-600" : "text-rose-600"}`} data-testid={`bevegelse-delta-${i}`}>
+                    {positiv ? "+" : ""}{m.delta.toLocaleString("nb-NO")}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
