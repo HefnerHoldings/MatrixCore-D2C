@@ -804,42 +804,42 @@ function IssuesInboxWidget({
   const rows: IssueRow[] = [
     {
       id: "failed-payments",
-      label: "Mislykte abo-betalinger",
+      label: t("_shell:home.issuesRowFailedPaymentsLabel"),
       count: failedPayments,
       tone: failedPayments > 0 ? "crit" : "info",
-      hint: "Manuell capture eller ny innkrevings-runde",
+      hint: t("_shell:home.issuesRowFailedPaymentsHint"),
       navId: "abo",
     },
     {
       id: "sla-risk",
-      label: "Ordre med SLA-risiko",
+      label: t("_shell:home.issuesRowSlaLabel"),
       count: slaAtRisk,
       tone: slaAtRisk > 0 ? "warn" : "info",
-      hint: "Frist innen 24 timer",
+      hint: t("_shell:home.issuesRowSlaHint"),
       navId: "ordre",
     },
     {
       id: "oos",
-      label: "Ute av lager",
+      label: t("_shell:home.issuesRowOosLabel"),
       count: oosCount,
       tone: oosCount > 0 ? "crit" : "info",
-      hint: lowCount > 0 ? `${lowCount} flere er lav-på-lager` : "Hastebestilling kan være nødvendig",
+      hint: lowCount > 0 ? t("_shell:home.issuesRowOosHintMore", { count: lowCount }) : t("_shell:home.issuesRowOosHintUrgent"),
       navId: "lager",
     },
     {
       id: "refunds",
-      label: "Refusjons-saker",
+      label: t("_shell:home.issuesRowRefundsLabel"),
       count: refundsOpen,
       tone: refundsOpen > 0 ? "warn" : "info",
-      hint: "Ferske saker som venter behandling",
+      hint: t("_shell:home.issuesRowRefundsHint"),
       navId: "ordre",
     },
     {
       id: "drift",
-      label: "Drift-varsler",
+      label: t("_shell:home.issuesRowDriftLabel"),
       count: driftAlerts,
       tone: driftAlerts > 0 ? "crit" : "info",
-      hint: "Køer, integrasjoner og webhooks",
+      hint: t("_shell:home.issuesRowDriftHint"),
       navId: "drift",
     },
   ];
@@ -850,18 +850,18 @@ function IssuesInboxWidget({
 
   return (
     <Card
-      title="Det som krever handling i dag"
-      subtitle={total === 0 ? "Ingen åpne gjøremål akkurat nå." : t("ecomKommandoSentral:totalAapneSakTotal1erPaa", { total1er: total === 1 ? "" : "er" })}
+      title={t("_shell:home.issuesInboxTitle")}
+      subtitle={total === 0 ? t("_shell:home.issuesInboxNoneOpen") : (total === 1 ? t("_shell:home.issuesInboxOpenSubtitleOne") : t("_shell:home.issuesInboxOpenSubtitle", { count: total }))}
       action={
         <span className={`text-[10px] font-mono tracking-wider ${total === 0 ? "text-emerald-600" : "text-amber-600"}`} data-testid="text-issues-total">
-          {total === 0 ? "● ALT KLART" : t("ecomKommandoSentral:totalIKoe", { total: total })}
+          {total === 0 ? t("_shell:home.issuesInboxAllClear") : t("_shell:home.issuesInboxInQueue", { count: total })}
         </span>
       }
     >
       {atRiskQ.isLoading || invQ.isLoading ? (
-        <StateNote testId="state-issues-loading">{"Henter dagens gjøremål…"}</StateNote>
+        <StateNote testId="state-issues-loading">{t("_shell:home.issuesInboxLoading")}</StateNote>
       ) : total === 0 ? (
-        <StateNote testId="state-issues-empty">{"Ingen kritiske saker å håndtere i dag — gå direkte til neste prioritet."}</StateNote>
+        <StateNote testId="state-issues-empty">{t("_shell:home.issuesInboxEmpty")}</StateNote>
       ) : (
         <ul className="divide-y divide-slate-100">
           {visibleRows.map((row) => {
@@ -893,13 +893,13 @@ function IssuesInboxWidget({
       )}
       <div className="mt-4 pt-3 border-t border-slate-100">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">AI-prioritert</span>
+          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">{t("_shell:home.aiPrioritertLabel")}</span>
           <a
             href="/admin/nettbutikk/smart-inboks"
             className="text-[10px] font-mono text-blue-600 hover:underline"
             data-testid="link-smart-inbox-show-all"
           >
-            Vis alle →
+            {t("_shell:home.visAlleLink")}
           </a>
         </div>
         <SmartInboxSection frontId={frontId} limit={5} />
@@ -924,20 +924,21 @@ interface InboxSignalDto {
   snoozedUntil: string | null;
 }
 
-function severityLabel(s: InboxSeverity): { label: string; cls: string } {
+function severityLabel(s: InboxSeverity, t: (k: string) => string): { label: string; cls: string } {
   switch (s) {
     case "crit":
-      return { label: "Kritisk", cls: "text-rose-700 bg-rose-50 border-rose-200" };
+      return { label: t("_shell:home.severityCrit"), cls: "text-rose-700 bg-rose-50 border-rose-200" };
     case "action_needed":
-      return { label: "Krever handling", cls: "text-amber-700 bg-amber-50 border-amber-200" };
+      return { label: t("_shell:home.severityAction"), cls: "text-amber-700 bg-amber-50 border-amber-200" };
     case "warn":
-      return { label: "Advarsel", cls: "text-amber-600 bg-amber-50 border-amber-200" };
+      return { label: t("_shell:home.severityWarn"), cls: "text-amber-600 bg-amber-50 border-amber-200" };
     default:
-      return { label: "Info", cls: "text-slate-600 bg-slate-50 border-slate-200" };
+      return { label: t("_shell:home.severityInfo"), cls: "text-slate-600 bg-slate-50 border-slate-200" };
   }
 }
 
 export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | null; limit?: number }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const queryKey = ["/api/admin/inbox/signals", frontId ?? "all", limit];
   const [confirmSignal, setConfirmSignal] = useState<InboxSignalDto | null>(null);
@@ -997,7 +998,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
   // AI-prioritert-feltet likevel vise minst 3 forslag (anomalier,
   // prognose, lager osv.) slik at admin alltid har neste-skritt.
   const proactiveQ = useProactiveInsights();
-  if (q.isLoading) return <StateNote testId="state-smart-inbox-loading">Henter AI-signaler…</StateNote>;
+  if (q.isLoading) return <StateNote testId="state-smart-inbox-loading">{t("_shell:home.inboxLoadingSignals")}</StateNote>;
   if (signals.length === 0) {
     // API returnerer { items: [...] } — pakk ut riktig felt før bruk.
     const items = proactiveQ.data?.items ?? [];
@@ -1028,7 +1029,7 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
   return (
     <ul className="divide-y divide-slate-100" data-testid="list-smart-inbox">
       {signals.map((s) => {
-        const sev = severityLabel(s.severity);
+        const sev = severityLabel(s.severity, t);
         return (
           <li key={s.id} className="py-3 -mx-2 px-2" data-testid={`row-signal-${s.id}`}>
             <div className="flex items-start justify-between gap-3">
