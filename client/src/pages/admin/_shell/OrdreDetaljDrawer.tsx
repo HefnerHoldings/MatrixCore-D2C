@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 import { useEscClose } from "./_shell";
 import { ProductThumb } from "./_thumb";
+import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 import { useAdminMe } from "@/hooks/useAdminMe";
@@ -406,6 +408,16 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     }),
     [],
   );
+  // Task #1600 — Produkt-drawer kan åpnes fra linje-thumbnail. Vi har bare
+  // navnet fra OrderDetailLine, så vi bruker det både som id og sku.
+  const linjeNavn = useMemo(() => {
+    return new Set((detailQ.data?.linjer ?? []).map((l) => l.navn).filter(Boolean));
+  }, [detailQ.data]);
+  const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
+    if (!linjeNavn.has(id)) return null;
+    return buildProduktRecord({ id, navn: id, sku: id });
+  }, [linjeNavn]);
+  const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const erEkteData = !!r.dbId && detailQ.isSuccess && !!detailQ.data;
   const erIkkeFunnet = detailQ.error instanceof OrderNotFoundError;
   // Demo-fallback aktiveres KUN i de to scenariene over.
@@ -767,7 +779,15 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 detalj.linjer.map((l, i) => (
                   <li key={i} className="flex items-center justify-between px-3 py-2.5 gap-3" data-testid={`row-linje-${i}`}>
                     <div className="flex items-center gap-3 min-w-0">
-                      <ProductThumb url={l.bildeUrl} name={l.navn} fallbackKey={l.navn} size="w-10 h-10" testIdPrefix="linje" testIdSuffix={String(i)} />
+                      <ProductThumb
+                        url={l.bildeUrl}
+                        name={l.navn}
+                        fallbackKey={l.navn}
+                        size="w-10 h-10"
+                        testIdPrefix="linje"
+                        testIdSuffix={String(i)}
+                        onActivate={() => setValgtProdukt(buildProduktRecord({ id: l.navn, navn: l.navn, sku: l.navn }), l.navn)}
+                      />
                       <div className="min-w-0">
                         <div className="text-sm text-slate-800 truncate" data-testid={`text-linje-navn-${i}`}>{l.navn}</div>
                         {/* Task #183 — SKU og enhetspris pr. linje slik at admin/CS ser
@@ -1207,6 +1227,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           />
         )}
       </div>
+      {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
     </div>
   );
 }

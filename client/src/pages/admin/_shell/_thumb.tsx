@@ -38,6 +38,12 @@ export interface ProductThumbProps {
   size?: string;
   testIdPrefix?: string;
   testIdSuffix?: string;
+  // Task #1600 — Når satt blir thumbnailen klikkbar (åpner produkt-drawer).
+  // Wrappes da i en `<button>` slik at Enter/Space funker som forventet,
+  // og klikket stopper propagation så rad-onClick ikke trigges samtidig.
+  onActivate?: () => void;
+  /** Aria-label for aktiverings-knappen. Default "Vis produkt {name}". */
+  activateLabel?: string;
 }
 
 export function ProductThumb({
@@ -47,20 +53,19 @@ export function ProductThumb({
   size = "w-8 h-8",
   testIdPrefix = "thumb",
   testIdSuffix,
+  onActivate,
+  activateLabel,
 }: ProductThumbProps): JSX.Element {
   const sfx = testIdSuffix ? `-${testIdSuffix}` : "";
-  if (url) {
-    return (
-      <img
-        src={url}
-        alt={name ?? ""}
-        loading="lazy"
-        className={`${size} rounded object-cover border border-slate-100 shrink-0`}
-        data-testid={`img-${testIdPrefix}${sfx}`}
-      />
-    );
-  }
-  return (
+  const visual = url ? (
+    <img
+      src={url}
+      alt={name ?? ""}
+      loading="lazy"
+      className={`${size} rounded object-cover border border-slate-100 shrink-0`}
+      data-testid={`img-${testIdPrefix}${sfx}`}
+    />
+  ) : (
     <div
       className={`${size} rounded bg-gradient-to-br ${gradientForKey(fallbackKey ?? name)} grid place-items-center shrink-0`}
       data-testid={`placeholder-${testIdPrefix}${sfx}`}
@@ -68,5 +73,28 @@ export function ProductThumb({
     >
       <span className="text-white text-[9px] font-bold tracking-tight">{initialsFor(name)}</span>
     </div>
+  );
+
+  if (!onActivate) return visual;
+
+  const label = activateLabel ?? (name ? `Vis produkt ${name}` : "Vis produkt");
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onActivate();
+      }}
+      onKeyDown={(e) => {
+        // Stopp Enter/Space fra å boble opp til rad-handlere
+        if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+      }}
+      className="rounded shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hover:opacity-90 transition"
+      aria-label={label}
+      title={label}
+      data-testid={`btn-thumb-${testIdPrefix}${sfx}`}
+    >
+      {visual}
+    </button>
   );
 }

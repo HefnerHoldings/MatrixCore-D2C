@@ -110,6 +110,54 @@ export type ProduktRecord = {
   currency: string | null;
 };
 
+// Task #1600 — Hjelper for å bygge en ProduktRecord fra de minimums-feltene
+// som finnes i ordre-, lager- og innkjøps-listene (når brukeren klikker
+// produkt-thumbnailen). Gradient og initialer regnes deterministisk fra
+// nøkkelen (sku/slug/navn) slik at samme produkt alltid får samme farge.
+const PRODUKT_GRADIENTS = [
+  "from-amber-200 to-amber-500",
+  "from-orange-200 to-orange-600",
+  "from-rose-200 to-rose-500",
+  "from-yellow-200 to-yellow-500",
+  "from-sky-200 to-sky-500",
+  "from-amber-100 to-rose-400",
+  "from-amber-300 to-amber-700",
+  "from-slate-200 to-slate-500",
+] as const;
+function produktGradient(key: string): string {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return PRODUKT_GRADIENTS[h % PRODUKT_GRADIENTS.length];
+}
+function produktInitialer(navn: string): string {
+  const parts = navn.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "P";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+export function buildProduktRecord(opts: {
+  id: string;
+  navn: string;
+  sku: string;
+  pris?: string;
+  lager?: string;
+  basePrice?: number | null;
+  currency?: string | null;
+}): ProduktRecord {
+  const key = opts.sku || opts.id || opts.navn;
+  return {
+    id: opts.id,
+    navn: opts.navn,
+    sku: opts.sku,
+    pris: opts.pris ?? "—",
+    lager: opts.lager ?? "—",
+    initialer: produktInitialer(opts.navn),
+    grad: produktGradient(key),
+    basePrice: opts.basePrice ?? null,
+    currency: opts.currency ?? null,
+  };
+}
+
 const standardRecord: ProduktRecord = {
   id: "p1",
   navn: "Self-Tan Mousse Light",

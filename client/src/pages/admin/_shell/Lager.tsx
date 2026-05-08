@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
+import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
@@ -279,6 +280,18 @@ export default function Lager() {
     return { sku: p.slug, produkt: p.name, beholdning: 0, maks: 0, lager: "Oslo" as const, hastighet: "—", eta: "—", kritisk: p.status === "archived" };
   }, [all]);
   const [valgtLager, setValgtLager] = useOverlayParam<LagerRecord>("lager", resolveLager);
+  // Task #1600 — Produkt-drawer åpnes når brukeren klikker thumbnailen i
+  // katalog-tabellen eller matrise-tabellen. Resolve søker først i katalog
+  // (slug), så i matrise (sku) slik at deep-linking fra begge tabellene
+  // fungerer ved sideoppfrisking.
+  const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
+    const p = all.find((x) => x.slug === id);
+    if (p) return buildProduktRecord({ id: p.slug, navn: p.name, sku: p.slug });
+    const m = matrix?.rows.find((r) => r.sku === id);
+    if (m) return buildProduktRecord({ id: m.sku, navn: m.productName, sku: m.sku });
+    return null;
+  }, [all, matrix]);
+  const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
@@ -356,7 +369,14 @@ export default function Lager() {
                   >
                     <td className="py-2.5 font-medium text-slate-800">
                       <div className="flex items-center gap-2">
-                        <ProductThumb url={r.primaryImageUrl} name={r.name} fallbackKey={r.slug} testIdPrefix="lager" testIdSuffix={r.slug} />
+                        <ProductThumb
+                          url={r.primaryImageUrl}
+                          name={r.name}
+                          fallbackKey={r.slug}
+                          testIdPrefix="lager"
+                          testIdSuffix={r.slug}
+                          onActivate={() => setValgtProdukt(buildProduktRecord({ id: r.slug, navn: r.name, sku: r.slug }), r.slug)}
+                        />
                         <span>{r.name}</span>
                       </div>
                     </td>
@@ -598,7 +618,14 @@ export default function Lager() {
                     <td className="py-2 font-mono text-xs">{r.sku}</td>
                     <td className="font-medium text-slate-800">
                       <div className="flex items-center gap-2">
-                        <ProductThumb url={r.primaryImageUrl} name={r.productName} fallbackKey={r.sku} testIdPrefix="matrix" testIdSuffix={r.sku} />
+                        <ProductThumb
+                          url={r.primaryImageUrl}
+                          name={r.productName}
+                          fallbackKey={r.sku}
+                          testIdPrefix="matrix"
+                          testIdSuffix={r.sku}
+                          onActivate={() => setValgtProdukt(buildProduktRecord({ id: r.sku, navn: r.productName, sku: r.sku }), r.sku)}
+                        />
                         <span>{r.productName}</span>
                       </div>
                     </td>
@@ -666,6 +693,7 @@ export default function Lager() {
       </Card>
     </NerveShell>
     {valgtLager && <LagerDetaljDrawerOverlay record={valgtLager} onClose={() => setValgtLager(null)} />}
+    {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
     {showTransfer && (
       <NyTransferOverlay
         warehouses={warehousesForOverlay}

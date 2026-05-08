@@ -4,12 +4,14 @@
 // (status: sent), motta varer (delvis eller fullt — som oppdaterer lager
 // via /receipts) og laste ned PDF.
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { AdminEmptyState } from "./_states";
 import { ProductThumb } from "./_thumb";
+import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
@@ -202,6 +204,14 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
   });
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Task #1600 — Klikkbar produkt-thumbnail i mottak-modalen åpner produkt-
+  // drawer over modalen. Resolve søker i PO-linjene basert på sku.
+  const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
+    const l = po.lines.find((x) => x.sku === id);
+    if (!l) return null;
+    return buildProduktRecord({ id: l.sku, navn: l.productName, sku: l.sku });
+  }, [po.lines]);
+  const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
 
   const submit = async () => {
     setError(null);
@@ -245,7 +255,14 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
                 <td className="py-2 font-mono text-xs">{l.sku}</td>
                 <td>
                   <div className="flex items-center gap-2">
-                    <ProductThumb url={l.primaryImageUrl} name={l.productName} fallbackKey={l.sku} testIdPrefix="po-line" testIdSuffix={l.id} />
+                    <ProductThumb
+                      url={l.primaryImageUrl}
+                      name={l.productName}
+                      fallbackKey={l.sku}
+                      testIdPrefix="po-line"
+                      testIdSuffix={l.id}
+                      onActivate={() => setValgtProdukt(buildProduktRecord({ id: l.sku, navn: l.productName, sku: l.sku }), l.sku)}
+                    />
                     <span>{l.productName}</span>
                   </div>
                 </td>
@@ -267,6 +284,7 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
           <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-bekreft-mottak">{"Bekreft mottak"}</button>
         </div>
       </div>
+      {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
     </div>
   );
 }
