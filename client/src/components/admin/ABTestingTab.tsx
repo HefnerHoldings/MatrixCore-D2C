@@ -247,7 +247,7 @@ export function ABTestingTab({ onBack }: ABTestingTabProps = {}) {
       <Dialog open={showNewDialog} onOpenChange={setShowNewDialog}>
         <DialogContent className="max-w-lg" data-testid="dialog-new-test">
           <DialogHeader>
-            <DialogTitle>{t("aBTestingTab:opprettNyAbTest")}</DialogTitle>
+            <DialogTitle>{t("aBTestingTab.opprettNyAbTest")}</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {

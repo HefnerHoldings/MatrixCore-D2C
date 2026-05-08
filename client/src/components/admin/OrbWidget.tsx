@@ -673,7 +673,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
     if (def.category === "navigation" && def.navTab) {
       onNavigate?.(def.navTab);
-      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: t("orbWidget:navigererTil", { label: def.label.replace(/^Gå til /, "") }) }]);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: t("orbWidget.navigererTil", { label: def.label.replace(/^Gå til /, "") }) }]);
       return true;
     }
 

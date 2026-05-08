@@ -538,7 +538,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
                         if (name === "Feilrate") {
                           const p = item?.payload;
                           return [
-  t("driftDashboard:valuePFailed0P", { value: value, p_failed__0: p?.failed ?? 0, p_total__0: p?.total ?? 0 }),
+  t("driftDashboard.valuePFailed0P", { value: value, p_failed__0: p?.failed ?? 0, p_total__0: p?.total ?? 0 }),
                             "Feilrate",
                           ];
                         }
@@ -654,7 +654,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
             <div className="border border-stone-100 bg-stone-50/50 px-3 py-2 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs">
                 <Eye size={12} className="text-stone-500" />
-                <span className="text-stone-600 font-medium">{t("driftDashboard:ordrerVenterPaaGjennomgang", { count: fraudStats.held })}</span>
+                <span className="text-stone-600 font-medium">{t("driftDashboard.ordrerVenterPaaGjennomgang", { count: fraudStats.held })}</span>
               </div>
               <button
                 onClick={() => onExpand("svindel")}

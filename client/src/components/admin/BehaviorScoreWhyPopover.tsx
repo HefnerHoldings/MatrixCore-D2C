@@ -147,7 +147,7 @@ export function BehaviorScoreWhyPopover({
       const res = await fetch(`/api/admin/behavioral/profiles?${params.toString()}`, {
         credentials: "include",
       });
-      if (!res.ok) throw new Error( t("behaviorScoreWhyPopover:feilResstatus", { resstatus: res.status }));
+      if (!res.ok) throw new Error( t("behaviorScoreWhyPopover.feilResstatus", { resstatus: res.status }));
       const json = (await res.json()) as ProfilesResponse;
       const profile = json.profiles?.[0];
       if (!profile) {
@@ -227,7 +227,7 @@ export function BehaviorScoreWhyPopover({
 
           {!loading && !error && signals.length > 0 && (
             <div className="text-[11px] text-stone-500 -mt-1">
-              {t("behaviorScoreWhyPopover:tallTilHoeyre")}
+              {t("behaviorScoreWhyPopover.tallTilHoeyre")}
             </div>
           )}
 

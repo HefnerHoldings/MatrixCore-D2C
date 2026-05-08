@@ -363,7 +363,7 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
                 <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> {"ROAS er under 1x. Vurder å pause svake varianter."}</li>
               )}
               {kpis.cpa > 0 && c.goalType === "conversions" && c.goalValue && kpis.cpa > c.goalValue && (
-                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> {t("kampanjeHub:cpaOverMaal", { goal: fmtKr(c.goalValue) })}</li>
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> {t("kampanjeHub.cpaOverMaal", { goal: fmtKr(c.goalValue) })}</li>
               )}
               {(data.variants?.length || 0) === 0 && (
                 <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> {"Ingen aktive annonsevarianter ennå."}</li>

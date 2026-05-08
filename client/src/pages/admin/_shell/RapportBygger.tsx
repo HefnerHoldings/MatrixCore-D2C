@@ -718,7 +718,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500" data-testid="text-columns-summary">
                   {selectedColumns.length === 0
-                    ? t("rapportBygger:ingenValgBrukerDefaultManifestrowdefaultco", { manifestRowdefaultCo: manifestRow.defaultColumns.join(", ") })
+                    ? t("rapportBygger.ingenValgBrukerDefaultManifestrowdefaultco", { manifestRowdefaultCo: manifestRow.defaultColumns.join(", ") })
                     : `${selectedColumns.length} kolonner valgt`}
                 </div>
                 {/* Task #675 — rekkefølge-liste. Drawer-en viser kolonnene i
@@ -901,7 +901,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                     )}
                     {!def && (
                       <div className="text-[11px] text-amber-700" data-testid={`text-filter-unknown-${idx}`}>
-                        {t("rapportBygger:rowKeyErIkkeEtGyldigFilter", { key: row.key })}
+                        {t("rapportBygger.rowKeyErIkkeEtGyldigFilter", { key: row.key })}
                       </div>
                     )}
                     {errMsg && (
@@ -959,7 +959,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-numeric-filter-summary-${nf.key}`}>
                   {!isSet
-                    ? t("rapportBygger:ingenTerskelViserAlleNflabeltolowercase", { nflabeltoLowerCase: nf.label.toLowerCase() })
+                    ? t("rapportBygger.ingenTerskelViserAlleNflabeltolowercase", { nflabeltoLowerCase: nf.label.toLowerCase() })
                     : `Filter: ${cur.min !== "" ? `≥ ${cur.min}` : "uten min"} ${cur.max !== "" ? `og ≤ ${cur.max}` : "og uten max"}`}
                 </div>
               </div>
@@ -1123,7 +1123,7 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
       {preview.format === "pdf" && preview.pdfBase64 && (
         <div className="space-y-2">
           <div className="text-[12px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2">
-            {t("rapportBygger:pdfForhaandsvisningErGenerert", { sampleSize: preview.sampleSize, columns: preview.columns.length })}
+            {t("rapportBygger.pdfForhaandsvisningErGenerert", { sampleSize: preview.sampleSize, columns: preview.columns.length })}
           </div>
           <div className="flex gap-2">
             <a
@@ -1201,7 +1201,7 @@ export default function RapportBygger() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/report-definitions"] });
 
   const onDelete = async (r: ReportDefinitionRow) => {
-    if (!confirm( t("rapportBygger:sletteRapportRname", { rname: r.name }))) return;
+    if (!confirm( t("rapportBygger.sletteRapportRname", { rname: r.name }))) return;
     await adminModulesApi.deleteReportDefinition(r.id);
     refresh();
   };
@@ -1224,7 +1224,7 @@ export default function RapportBygger() {
         </div>
       </div>
 
-      <Card title={"Mine planlagte rapporter"} subtitle={reportsQ.isSuccess ? t("rapportBygger:totalRapportDefinisjoner", { total }) : "Henter…"}
+      <Card title={"Mine planlagte rapporter"} subtitle={reportsQ.isSuccess ? t("rapportBygger.totalRapportDefinisjoner", { total }) : "Henter…"}
         action={
           <input type="text" placeholder={"Søk rapport…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-report" />

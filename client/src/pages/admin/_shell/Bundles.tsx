@@ -262,7 +262,7 @@ export default function Bundles() {
           <KpiCard accent={accent} label="KOMPONENTER" value={String(counts.components)} sub="totalt antall" delta="" deltaTone="neutral" icon="≡" />
         </div>
 
-        <Card title="Alle bundles" subtitle={bundles.length ? t("bundles:bundlesLengthBundleSkuer", { count: bundles.length }) : "Ingen ennå"} className="col-span-12">
+        <Card title="Alle bundles" subtitle={bundles.length ? t("bundles.bundlesLengthBundleSkuer", { count: bundles.length }) : "Ingen ennå"} className="col-span-12">
           {bundlesQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-bundles-loading">Henter…</div>}
           {bundlesQ.error && <div className="text-sm text-rose-700 px-3 py-2" data-testid="state-bundles-error">Kunne ikke hente: {(bundlesQ.error as Error).message}</div>}
           {!bundlesQ.isLoading && bundles.length === 0 && (

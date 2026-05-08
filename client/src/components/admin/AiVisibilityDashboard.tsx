@@ -556,9 +556,9 @@ export default function AiVisibilityDashboard({ onBack }: { onBack?: () => void 
                         )}
                         <div className="flex items-center gap-3 mt-1.5">
                           <span className="text-[10px] text-stone-400">{mention.domain}</span>
-                          <span className="text-[10px] text-stone-400">{t("aiVisibilityDashboard:soek")}: &ldquo;{mention.brandVariant}&rdquo;</span>
+                          <span className="text-[10px] text-stone-400">{t("aiVisibilityDashboard.soek")}: &ldquo;{mention.brandVariant}&rdquo;</span>
                           <a href={mention.url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-stone-400 hover:text-stone-600 inline-flex items-center gap-0.5">
-                            <ExternalLink size={9} /> {t("aiVisibilityDashboard:aapne")}
+                            <ExternalLink size={9} /> {t("aiVisibilityDashboard.aapne")}
                           </a>
                         </div>
                       </div>

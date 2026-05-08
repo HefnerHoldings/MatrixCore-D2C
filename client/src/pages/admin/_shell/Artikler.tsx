@@ -124,7 +124,7 @@ export default function Artikler() {
     if (!stats) return ["Alle (—)", "Publisert (—)", "Utkast (—)", "Til review (—)", "AI-generert (—)"];
     const ai = allArticles.filter((a) => a.aiQualityScore !== null && a.aiQualityScore !== undefined).length;
     return [
-  t("artikler:alleStatstotalarticles", { statstotalArticles: stats.totalArticles }),
+  t("artikler.alleStatstotalarticles", { statstotalArticles: stats.totalArticles }),
       `Publisert (${stats.published})`,
       `Utkast (${stats.drafts})`,
       `Til review (${stats.needsReview})`,
@@ -159,7 +159,7 @@ export default function Artikler() {
       items.push({
         tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
         label: "REVIEW-KØ",
-        text: t("artikler:statsneedsReviewArtiklerVenterPaaReview", { statsneedsReview: stats.needsReview }),
+        text: t("artikler.statsneedsReviewArtiklerVenterPaaReview", { statsneedsReview: stats.needsReview }),
         sub: "Tildel for å unngå SLA-brudd.",
         onClick: goto("review"),
         testId: "ai-artikler-0",
@@ -169,7 +169,7 @@ export default function Artikler() {
       items.push({
         tone: "mulighet",
         label: "AI-KØ",
-        text: t("artikler:statsqueuedArtiklerGenereresNaa", { statsqueued: stats.queued }),
+        text: t("artikler.statsqueuedArtiklerGenereresNaa", { statsqueued: stats.queued }),
         sub: "Sjekk Innholds-automatikk for status og estimater.",
         onClick: goto("auto"),
         testId: "ai-artikler-1",
@@ -221,7 +221,7 @@ export default function Artikler() {
       <div className="grid grid-cols-12 gap-4">
       <Card
         title={meta.pageTitle}
-        subtitle={t("artikler:viserVisiblerowslengthAvAllarticleslengthSortert", { visibleRowslength: visibleRows.length, allArticleslength: allArticles.length })}
+        subtitle={t("artikler.viserVisiblerowslengthAvAllarticleslengthSortert", { visibleRowslength: visibleRows.length, allArticleslength: allArticles.length })}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">

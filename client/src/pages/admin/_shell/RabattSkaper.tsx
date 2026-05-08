@@ -443,7 +443,7 @@ export function RabattSkaperOverlay({
             <div className="border border-amber-200 bg-amber-50/60 rounded-md p-3" data-testid="card-forhandsvisning">
               <div className="text-[10px] tracking-wider text-amber-700 uppercase font-semibold mb-1">{"Forhåndsvisning"}</div>
               <div className="text-[13px] text-slate-800">
-                {t("rabattSkaper:annaFaar")} <span className="font-semibold tabular-nums text-emerald-700">-kr {previewDiscount()}</span> {"på en ordre på"} <span className="font-semibold tabular-nums">kr 690</span>
+                {t("rabattSkaper.annaFaar")} <span className="font-semibold tabular-nums text-emerald-700">-kr {previewDiscount()}</span> {"på en ordre på"} <span className="font-semibold tabular-nums">kr 690</span>
                 {state.minOrderValue && Number(state.minOrderValue) > 690 ? (
                   <span className="text-rose-600"> · krav om min. kr {state.minOrderValue} ikke oppfylt</span>
                 ) : null}

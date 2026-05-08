@@ -143,7 +143,7 @@ export function PayloadBlock({
         {preview}
         {isLarge ? (
           <span data-testid={`payload-truncated-marker-${testId}`} style={{ display: "block", marginTop: 6, opacity: 0.6, fontStyle: "italic" }}>
-            {t("payloadBlock:trunkertVed", { chars: PREVIEW_CHARS.toLocaleString("nb-NO"), bytes: formatBytes(bytes) })}
+            {t("payloadBlock.trunkertVed", { chars: PREVIEW_CHARS.toLocaleString("nb-NO"), bytes: formatBytes(bytes) })}
           </span>
         ) : null}
       </pre>

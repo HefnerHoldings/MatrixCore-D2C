@@ -299,7 +299,7 @@ export function AIStrategistSection() {
                         })}
                       </p>
                       <span className="text-[10px] text-stone-400">
-                        {t("aIStrategistSection:nyeOppforinger", { count: log.newKnowledgeEntries })}
+                        {t("aIStrategistSection.nyeOppforinger", { count: log.newKnowledgeEntries })}
                       </span>
                     </div>
 

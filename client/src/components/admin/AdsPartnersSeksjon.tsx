@@ -7,7 +7,7 @@ export function AdsPartnersSeksjon({ initialSection }: AdsPartnersSeksjonProps) 
   const { t } = useTranslation();
   const resolveSection = (s?: string): AdsPartnersSection => {
     if (!s) return "oversikt";
-    return sectionMap[s] ?? t("adsPartnersSeksjon:oversikt");
+    return sectionMap[s] ?? t("adsPartnersSeksjon.oversikt");
   };
 
   const [activeSection, setActiveSection] = useState<AdsPartnersSection>(resolveSection(initialSection));

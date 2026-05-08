@@ -129,7 +129,7 @@ export default function KildeDetalj() {
       { tone: warnCount === 0 ? ("mulighet" as const) : ("advarsel" as const), label: warnCount === 0 ? "OK" : "ADVARSEL",
         text: warnCount === 0 ? "Alle sjekker er OK" : `${warnCount} sjekker krever oppmerksomhet`,
         sub: warnCount === 0 ? "Tilkoblingen er stabil." : "Vurder å re-syncher eller kontakte drift." },
-      { tone: "mulighet" as const, label: "OPPETID", text: t("kildeDetalj:okCountCheckslengthSjekkerGroenne", { okCount: okCount, checkslength: checks.length }), sub: t("kildeDetalj:sjekkeneOppdateres") },
+      { tone: "mulighet" as const, label: "OPPETID", text: t("kildeDetalj.okCountCheckslengthSjekkerGroenne", { okCount: okCount, checkslength: checks.length }), sub: t("kildeDetalj.sjekkeneOppdateres") },
     ];
   }, [healthQ.isSuccess, checks.length, okCount, warnCount]);
 

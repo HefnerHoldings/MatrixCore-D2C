@@ -84,7 +84,7 @@ export default function InkassoOversikt() {
       if (!res.ok) throw new Error(j?.error ?? "Feil");
       setFeedback({
         kind: "ok",
-        msg: t("inkassoOversikt:inkassoTickJReminders0", { jhandoffs0: j.handoffs ?? 0 }),
+        msg: t("inkassoOversikt.inkassoTickJReminders0", { jhandoffs0: j.handoffs ?? 0 }),
       });
       await load();
     } catch (e) {
@@ -191,7 +191,7 @@ export default function InkassoOversikt() {
 
       <FinalFailedSmsCard />
 
-      <Card title={"Forfalte fakturaer"} subtitle={t("inkassoOversikt:sumUtestaaendeFormatnokstatssumore", { formatNokstatssumOre: formatNok(stats.sumOre / 100) })} className="mt-4">
+      <Card title={"Forfalte fakturaer"} subtitle={t("inkassoOversikt.sumUtestaaendeFormatnokstatssumore", { formatNokstatssumOre: formatNok(stats.sumOre / 100) })} className="mt-4">
         {loading ? (
           <div className="text-[12px] text-slate-500 py-4">Laster…</div>
         ) : filtered.length === 0 ? (
@@ -215,7 +215,7 @@ export default function InkassoOversikt() {
                         {r.customerName ?? "—"} · {r.customerPhone ?? "—"}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        {t("inkassoOversikt:forfallFmtDateRDueAt", { date: fmtDate(r.dueAt) })} · {"sist purring"}: {r.lastReminderKind ? `${r.lastReminderKind} (${fmtDate(r.lastReminderAt)})` : "ingen ennå"}
+                        {t("inkassoOversikt.forfallFmtDateRDueAt", { date: fmtDate(r.dueAt) })} · {"sist purring"}: {r.lastReminderKind ? `${r.lastReminderKind} (${fmtDate(r.lastReminderAt)})` : "ingen ennå"}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -257,7 +257,7 @@ function FinalFailedInkassoCard() {
       await requeue.mutateAsync({ id: row.id });
       setFeedback({
         kind: "ok",
-        msg: t("inkassoOversikt:reTriggetInkassoVarselFor", { rowinvoiceNumberrowi: row.invoiceNumber ?? row.invoiceId.slice(0, 8) }),
+        msg: t("inkassoOversikt.reTriggetInkassoVarselFor", { rowinvoiceNumberrowi: row.invoiceNumber ?? row.invoiceId.slice(0, 8) }),
       });
     } catch (e) {
       setFeedback({
@@ -275,7 +275,7 @@ function FinalFailedInkassoCard() {
       subtitle={
         list.isLoading
           ? "Henter rader …"
-          : t("inkassoOversikt:itemslengthRaderHvorFlushJobben", { itemslength: items.length })
+          : t("inkassoOversikt.itemslengthRaderHvorFlushJobben", { itemslength: items.length })
       }
       className="mt-4"
     >
@@ -324,10 +324,10 @@ function FinalFailedInkassoCard() {
                       </span>
                       <span
                         className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                        title={t("inkassoOversikt:gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
+                        title={t("inkassoOversikt.gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
                         data-testid={`badge-final-failed-${row.id}`}
                       >
-                        ⛔ {t("inkassoOversikt:gittOppEtterRetryCountForsok", { count: row.retryCount })}
+                        ⛔ {t("inkassoOversikt.gittOppEtterRetryCountForsok", { count: row.retryCount })}
                       </span>
                       <StatusPill tone="crit">Inkassoloven §9</StatusPill>
                     </div>
@@ -402,7 +402,7 @@ function FinalFailedSmsCard() {
       await requeue.mutateAsync({ id: row.id });
       setFeedback({
         kind: "ok",
-        msg: t("inkassoOversikt:reTriggetSmsPurringFor", { rowinvoiceNumberrowi: row.invoiceNumber ?? row.invoiceId.slice(0, 8) }),
+        msg: t("inkassoOversikt.reTriggetSmsPurringFor", { rowinvoiceNumberrowi: row.invoiceNumber ?? row.invoiceId.slice(0, 8) }),
       });
     } catch (e) {
       setFeedback({
@@ -420,7 +420,7 @@ function FinalFailedSmsCard() {
       subtitle={
         list.isLoading
           ? "Henter rader …"
-          : t("inkassoOversikt:itemslengthRaderHvorFlushJobben2", { itemslength: items.length })
+          : t("inkassoOversikt.itemslengthRaderHvorFlushJobben2", { itemslength: items.length })
       }
       className="mt-4"
     >
@@ -469,10 +469,10 @@ function FinalFailedSmsCard() {
                       </span>
                       <span
                         className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                        title={t("inkassoOversikt:gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
+                        title={t("inkassoOversikt.gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
                         data-testid={`badge-sms-final-failed-${row.id}`}
                       >
-                        ⛔ {t("inkassoOversikt:gittOppEtterRetryCountForsok", { count: row.retryCount })}
+                        ⛔ {t("inkassoOversikt.gittOppEtterRetryCountForsok", { count: row.retryCount })}
                       </span>
                       <StatusPill tone="warn">SMS-purring</StatusPill>
                     </div>

@@ -95,7 +95,7 @@ export default function Mediebibliotek() {
   }, [all, typeFilter]);
 
   const typeChips = [
-    { label: t("mediebibliotek:alleStatstotal", { statstotal: stats.total }), slug: "alle" },
+    { label: t("mediebibliotek.alleStatstotal", { statstotal: stats.total }), slug: "alle" },
     { label: `Bilder ${stats.bilder}`, slug: "bilder" },
     { label: `Videoer ${stats.videoer}`, slug: "videoer" },
     { label: `Vektor ${stats.vektor}`, slug: "vektor" },

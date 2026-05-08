@@ -126,7 +126,7 @@ function CacheCard({
       qc.invalidateQueries({ queryKey: [endpoint] });
       toast({
         title: "Cache tømt",
-        description: t("cacheStatistikk:dataClearedOppfoeringErFjernet", { titletoLowerCase: title.toLowerCase() }),
+        description: t("cacheStatistikk.dataClearedOppfoeringErFjernet", { titletoLowerCase: title.toLowerCase() }),
       });
     },
     onError: (err) => {

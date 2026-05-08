@@ -70,7 +70,7 @@ export function DriftsoversiktPage() {
         className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800"
         data-testid="button-back-marketing"
       >
-        <ArrowLeft size={14} /> {t("driftsoversiktPage:tilbakeTilMarkedsforing")}
+        <ArrowLeft size={14} /> {t("driftsoversiktPage.tilbakeTilMarkedsforing")}
       </button>
 
       <div className="bg-white border border-stone-200 p-5">

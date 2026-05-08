@@ -105,7 +105,7 @@ export function OrderExpandedDetail({
                 className="text-xs text-stone-600 hover:text-stone-800 flex items-center gap-1 transition-colors"
                 data-testid={`link-visitors-${order.id}`}
               >
-                <Globe size={11} /> {t("fraudTabDetail:visBesoekerprofil")}
+                <Globe size={11} /> {t("fraudTabDetail.visBesoekerprofil")}
               </button>
             </>
           )}
@@ -353,7 +353,7 @@ export function OrderExpandedDetail({
               <span className={`text-sm font-bold ${(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).color}`}>
                 {(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).label}
               </span>
-              <span className={ t("fraudTabDetail:textXsFontSemiboldPx", { recConfigassessmentr: (recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color })}>
+              <span className={ t("fraudTabDetail.textXsFontSemiboldPx", { recConfigassessmentr: (recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color })}>
                 {(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).label}
               </span>
             </div>

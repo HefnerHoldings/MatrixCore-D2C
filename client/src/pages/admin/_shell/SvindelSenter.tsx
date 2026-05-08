@@ -166,13 +166,13 @@ export default function SvindelSenter() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Svindel-senter</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {fraudQ.isSuccess
-            ? t("svindelSenter:fraudLengthHoeyRisikoOrdre", { profileslength: profiles.length })
+            ? t("svindelSenter.fraudLengthHoeyRisikoOrdre", { profileslength: profiles.length })
             : "Henter risiko-data…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={"HØY-RISIKO-ORDRE"} value={fraudQ.isSuccess ? String(fraud.length) : "—"} sub={"score ≥ 50"} delta={t("svindelSenter:reviewedSjekket", { count: reviewed })} deltaTone="up" icon="◔" />
+        <KpiCard accent={accent} label={"HØY-RISIKO-ORDRE"} value={fraudQ.isSuccess ? String(fraud.length) : "—"} sub={"score ≥ 50"} delta={t("svindelSenter.reviewedSjekket", { count: reviewed })} deltaTone="up" icon="◔" />
         <KpiCard accent={accent} label="BLOKKERT 7d" value={ordersQ.isSuccess ? String(blocked7d) : "—"} sub="cancelled/failed/fraud_held" delta={stats ? `${stats.cancelledOrders} 30d` : "—"} deltaTone="down" icon="!" />
         <KpiCard accent={accent} label="RISIKO-PROFILER" value={profilesQ.isSuccess ? String(profiles.length) : "—"} sub="aktive regler" delta={profiles.length > 0 ? `${profiles.filter((p) => p.isActive).length} aktiv` : "—"} deltaTone="neutral" icon="◇" />
         <KpiCard accent={accent} label="FRAUD_HELD-ORDRE" value={ordersQ.isSuccess ? String(fraudHeldOrders.length) : "—"} sub="venter manuell" delta="utvalg" deltaTone="neutral" icon="$" />
@@ -196,7 +196,7 @@ export default function SvindelSenter() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Risiko-kø" subtitle={t("svindelSenter:fraudlengthHoeyRisikoOrdreSortert", { fraudlength: fraud.length })} className="col-span-7">
+        <Card title="Risiko-kø" subtitle={t("svindelSenter.fraudlengthHoeyRisikoOrdreSortert", { fraudlength: fraud.length })} className="col-span-7">
           {fraudQ.isLoading && <StateNote testId="state-fraud-loading">Henter risiko-data…</StateNote>}
           {fraudQ.isError && <StateNote testId="state-fraud-error" tone="warn">Feil: {(fraudQ.error as Error).message}</StateNote>}
           {fraudQ.isSuccess && fraud.length === 0 && <StateNote testId="state-fraud-empty">Ingen ordre over score-terskel.</StateNote>}
@@ -434,7 +434,7 @@ function TrackingFirewallSection() {
         </div>
       </Card>
       <Card title="Telefon-svarteliste" subtitle="Numre som blokkeres globalt under checkout" className="col-span-5">
-        <div className="text-[11px] text-slate-500 mb-2" data-testid="text-blacklist-count">{t("svindelSenter:aktiveOppfoeringer", { count: entries.length })}</div>
+        <div className="text-[11px] text-slate-500 mb-2" data-testid="text-blacklist-count">{t("svindelSenter.aktiveOppfoeringer", { count: entries.length })}</div>
         <div className="overflow-x-auto max-h-[260px]">
           <table className="w-full text-[12px]">
             <thead className="text-[10px] uppercase text-slate-500">

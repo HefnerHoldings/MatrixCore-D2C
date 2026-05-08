@@ -271,7 +271,7 @@ export function WebhookIntegrationPanel() {
                     <code className="text-[10px] text-stone-500 font-mono">{k.keyPrefix}</code>
                   </div>
                   <div className="flex items-center gap-3 mt-0.5 text-[10px] text-stone-500">
-                    <span>{t("marketingTabSections:foresporsler", { count: k.requestCount })}</span>
+                    <span>{t("marketingTabSections.foresporsler", { count: k.requestCount })}</span>
                     {k.lastUsedAt && <span>Sist brukt: {format(new Date(k.lastUsedAt), "d. MMM HH:mm", { locale: nb })}</span>}
                     <span>Opprettet: {format(new Date(k.createdAt), "d. MMM yyyy", { locale: nb })}</span>
                   </div>

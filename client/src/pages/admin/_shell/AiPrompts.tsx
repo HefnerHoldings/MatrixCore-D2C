@@ -43,7 +43,7 @@ interface StatsResponse { key: string; days: number; stats: {
 } }
 
 function fmtOre(ore: number): string {
-  if (ore < 100) return  t("aiPrompts:oreOere", { ore: ore });
+  if (ore < 100) return  t("aiPrompts.oreOere", { ore: ore });
   return `${(ore / 100).toFixed(2)} kr`;
 }
 

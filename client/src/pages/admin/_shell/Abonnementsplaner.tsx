@@ -344,7 +344,7 @@ export default function Abonnementsplaner() {
     if (activeCount > 0) {
       toast({
         title: "Kan ikke slette plan",
-        description: t("abonnementsplaner:activeCountAktiveAbonnementBrukerDenne", { activeCount: activeCount }),
+        description: t("abonnementsplaner.activeCountAktiveAbonnementBrukerDenne", { activeCount: activeCount }),
         variant: "destructive",
       });
       return;
@@ -593,7 +593,7 @@ function PlanEditor({
     <div className="space-y-4">
       <Card
         title={creating ? "Ny plan" : `Rediger plan: ${form.name || "(uten navn)"}`}
-        subtitle={creating ? "Definer grunninfo, pris-faser og lojalitetsnivåer" : t("abonnementsplaner:activeSubscriptionsCAktiveAbonnementBrukerDenne", { activeSubscriptionsC: activeSubscriptionsCount })}
+        subtitle={creating ? "Definer grunninfo, pris-faser og lojalitetsnivåer" : t("abonnementsplaner.activeSubscriptionsCAktiveAbonnementBrukerDenne", { activeSubscriptionsC: activeSubscriptionsCount })}
         action={
           <div className="flex gap-2">
             <button
@@ -1006,7 +1006,7 @@ function PlanEditor({
             <div className="text-sm text-slate-700" data-testid="text-delete-warning">
               {activeSubscriptionsCount > 0 ? (
                 <span className="text-amber-700">
-                  {t("abonnementsplaner:kanIkkeSlette", { count: activeSubscriptionsCount })}
+                  {t("abonnementsplaner.kanIkkeSlette", { count: activeSubscriptionsCount })}
                 </span>
               ) : (
                 <span>Ingen aktive abonnement bruker planen — den kan trygt slettes.</span>

@@ -434,10 +434,10 @@ export function AiMemoryTab() {
                             href="/admin?seksjon=automatisering&autopilot=oversikt#siste-kjoring"
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors w-fit"
                             data-testid={`badge-run-source-${rule.id}`}
-                            title={t("aiMemoryTab:fraKjoering", { rulesourceId: rule.sourceId })}
+                            title={t("aiMemoryTab.fraKjoering", { rulesourceId: rule.sourceId })}
                           >
                             <Zap size={9} />
-                            {t("aiMemoryTab:fraKjoeringNr", { id: shortRunId(rule.sourceId) })}
+                            {t("aiMemoryTab.fraKjoeringNr", { id: shortRunId(rule.sourceId) })}
                           </a>
                         )}
                       </div>

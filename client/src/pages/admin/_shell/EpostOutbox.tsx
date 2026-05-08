@@ -139,7 +139,7 @@ export default function EpostOutbox() {
     setBulkResult(null);
     const target = (statusFilter === "bouncing" ? "bouncing" : "failed") as "failed" | "bouncing";
     const res = await bulkRetry.mutateAsync({ status: target, channel: "email", limit: 100 });
-    setBulkResult( t("epostOutbox:resSucceededResAttemptedSendt", { resfailed: res.failed }));
+    setBulkResult( t("epostOutbox.resSucceededResAttemptedSendt", { resfailed: res.failed }));
   };
 
   // Task #1150 — Re-trigg alle "gitt opp"-rader i ett kall (resetter
@@ -167,7 +167,7 @@ export default function EpostOutbox() {
     setBulkResult(
       res.updated === 0
         ? "Ingen permanent-feilede rader å re-trigge."
-        : t("epostOutbox:resupdatedRadResupdated1ErRe", { resupdated: res.updated, resupdated1__er: res.updated === 1 ? "" : "er" }),
+        : t("epostOutbox.resupdatedRadResupdated1ErRe", { resupdated: res.updated, resupdated1__er: res.updated === 1 ? "" : "er" }),
     );
   };
 
@@ -422,10 +422,10 @@ export default function EpostOutbox() {
                           {isFinalFailed && (
                             <span
                               className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                              title={t("epostOutbox:gittOppEtterRetrycountForsoek", { retryCount: retryCount })}
+                              title={t("epostOutbox.gittOppEtterRetrycountForsoek", { retryCount: retryCount })}
                               data-testid={`badge-final-failed-${row.id}`}
                             >
-                              ⛔ {t("epostOutbox:gittOppEtterForsoek", { count: retryCount })}
+                              ⛔ {t("epostOutbox.gittOppEtterForsoek", { count: retryCount })}
                             </span>
                           )}
                         </div>

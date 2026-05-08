@@ -319,7 +319,7 @@ function ImportDiffPreview({
           disabled={isPending || totalChanges === 0}
           className="px-3 py-1 bg-violet-700 hover:bg-violet-600 rounded text-xs disabled:opacity-40"
         >
-          {isPending ? "Importerer …" : totalChanges === 0 ? "Ingen endringer" : t("sprak:bekreftTotalchangesEndringer", { totalChanges: totalChanges })}
+          {isPending ? "Importerer …" : totalChanges === 0 ? "Ingen endringer" : t("sprak.bekreftTotalchangesEndringer", { totalChanges: totalChanges })}
         </button>
       </div>
     </div>
@@ -481,7 +481,7 @@ function StringsEditor({
     setAiError(null);
     const sourceText = sourceDefaults[key] ?? defaults[key] ?? "";
     if (!sourceText) {
-      setAiError( t("sprak:ingenKildeTekstForKey", { key: key, sourceLocale: sourceLocale }));
+      setAiError( t("sprak.ingenKildeTekstForKey", { key: key, sourceLocale: sourceLocale }));
       return;
     }
     setSuggestingKey(key);
@@ -801,7 +801,7 @@ function StringsEditor({
               {(lastCall.inputTokens + lastCall.outputTokens).toLocaleString("nb-NO")} tokens
             </span>
             {lastCall.provider && <> · {lastCall.provider}</>}
-            {lastCall.items > 1 && <> · {lastCall.items} {t("sprak:noekler")}</>}
+            {lastCall.items > 1 && <> · {lastCall.items} {t("sprak.noekler")}</>}
           </div>
         )}
       </div>
@@ -815,7 +815,7 @@ function StringsEditor({
           className="flex-1 min-w-[200px] bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm"
         />
         <span className="text-xs text-zinc-500" data-testid="text-count">
-          {filtered.length} / {allKeys.length} {t("sprak:noekler")}
+          {filtered.length} / {allKeys.length} {t("sprak.noekler")}
         </span>
         <button
           type="button"
@@ -854,10 +854,10 @@ function StringsEditor({
           data-testid="button-suggest-all-empty"
           disabled={bulkSuggesting || suggestingKey !== null}
           onClick={() => suggestAllEmpty(allKeys)}
-          title={t("sprak:brukerAiTilAaOversette", { sourceLocale: sourceLocale })}
+          title={t("sprak.brukerAiTilAaOversette", { sourceLocale: sourceLocale })}
           className="px-3 py-1 bg-violet-800/60 hover:bg-violet-700 rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {bulkSuggesting ? "Foreslår …" : t("sprak:foreslaaAlleTommeSourcelocaleLocale", { locale: locale })}
+          {bulkSuggesting ? "Foreslår …" : t("sprak.foreslaaAlleTommeSourcelocaleLocale", { locale: locale })}
         </button>
       </div>
       {aiError && (
@@ -942,7 +942,7 @@ function StringsEditor({
                         !(sourceDefaults[key] ?? defaults[key])
                       }
                       onClick={() => suggestOne(key)}
-                      title={t("sprak:foreslaaAiOversettelseFra", { sourceLocale: sourceLocale })}
+                      title={t("sprak.foreslaaAiOversettelseFra", { sourceLocale: sourceLocale })}
                       className="mr-2 px-2 py-1 text-xs text-violet-300 hover:text-violet-100 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {suggestingKey === key ? "Foreslår …" : "Foreslå"}

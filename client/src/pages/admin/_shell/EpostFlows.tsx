@@ -131,8 +131,8 @@ export default function EpostFlows() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: tilpassedeCount > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassedeCount > 0 ? t("epostFlows:tilpassedeCountAvFlowsLengthMalerErTilpasset", { count: tilpassedeCount, total: flows.length }) : "Ingen maler er tilpasset ennå", sub: tilpassedeCount > 0 ? "Tilpassede maler har historisk høyere åpningsrate." : "Tilpass minst velkomst-serien for å øke engasjement." },
-            { tone: aktiveCount > 0 ? "mulighet" : "kritisk", label: "AKTIVITET", text: aktiveCount > 0 ? t("epostFlows:aktiveCountMalerErAktive", { count: aktiveCount }) : "Ingen aktive maler — kunder får ingen automatiserte e-poster", sub: stats.isSuccess ? t("epostFlows:marketingStatsRapporterer", { count: stats.data.activeEmailFlows }) : "Sjekk at flows er aktivert i e-post-tjenesten." },
+            { tone: tilpassedeCount > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassedeCount > 0 ? t("epostFlows.tilpassedeCountAvFlowsLengthMalerErTilpasset", { count: tilpassedeCount, total: flows.length }) : "Ingen maler er tilpasset ennå", sub: tilpassedeCount > 0 ? "Tilpassede maler har historisk høyere åpningsrate." : "Tilpass minst velkomst-serien for å øke engasjement." },
+            { tone: aktiveCount > 0 ? "mulighet" : "kritisk", label: "AKTIVITET", text: aktiveCount > 0 ? t("epostFlows.aktiveCountMalerErAktive", { count: aktiveCount }) : "Ingen aktive maler — kunder får ingen automatiserte e-poster", sub: stats.isSuccess ? t("epostFlows.marketingStatsRapporterer", { count: stats.data.activeEmailFlows }) : "Sjekk at flows er aktivert i e-post-tjenesten." },
           ]}
         />
       ) : (
@@ -264,7 +264,7 @@ export default function EpostFlows() {
             )
           )}
           <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            {t("epostFlows:totaltFlowsLengthMalerVariablerPaaTvers", { total: flows.length, vars: variableCounts.reduce((s, n) => s + n, 0) })}
+            {t("epostFlows.totaltFlowsLengthMalerVariablerPaaTvers", { total: flows.length, vars: variableCounts.reduce((s, n) => s + n, 0) })}
           </div>
         </Card>
       </div>

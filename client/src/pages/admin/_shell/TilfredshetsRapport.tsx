@@ -1030,7 +1030,7 @@ function SammenlignPanel({
     >
       <div className="space-y-3" data-testid="compare-panel">
         <div>
-          <div className="text-[11px] uppercase text-slate-400 mb-1">{t("tilfredshetsRapport:velgUndersoekelser", { count: selectedIds.length })}</div>
+          <div className="text-[11px] uppercase text-slate-400 mb-1">{t("tilfredshetsRapport.velgUndersoekelser", { count: selectedIds.length })}</div>
           <div className="flex flex-wrap gap-1.5" data-testid="compare-survey-checkboxes">
             {surveys.map((s) => {
               const isSel = selectedIds.includes(s.id);

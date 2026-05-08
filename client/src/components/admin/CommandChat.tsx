@@ -193,7 +193,7 @@ export function CommandChat({
     onError: (error) => {
       setMessages((prev) => [...prev, {
         role: "assistant",
-        content: t("commandChat:beklagerDetOppstoEnFeil", { errormessage: error.message }),
+        content: t("commandChat.beklagerDetOppstoEnFeil", { errormessage: error.message }),
       }]);
     },
   });
@@ -549,7 +549,7 @@ function ChatBody({
     };
     return (
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
-        <p className="text-xs text-stone-500 font-medium mb-2">{t("commandChat:tilgjengeligeVerktoy", { count: tools.length })}</p>
+        <p className="text-xs text-stone-500 font-medium mb-2">{t("commandChat.tilgjengeligeVerktoy", { count: tools.length })}</p>
         {tools.map((t) => (
           <button
             key={t.name}

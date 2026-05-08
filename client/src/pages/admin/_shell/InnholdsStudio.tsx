@@ -149,7 +149,7 @@ function AutoPublishPill({ jobs }: { jobs: { name: string; lastRunAt: string | n
       : "bg-emerald-50 text-emerald-700";
   const dot = isError ? "bg-rose-500" : stale ? "bg-amber-500" : "bg-emerald-500 animate-pulse";
   const label = isError
-    ? t("innholdsStudio:autoPublishFeilForJobageminutes", { jobageMinutes__0: job.ageMinutes ?? 0 })
+    ? t("innholdsStudio.autoPublishFeilForJobageminutes", { jobageMinutes__0: job.ageMinutes ?? 0 })
     : `Auto-publish: ok for ${job.ageMinutes ?? 0} min siden`;
   return (
     <span
@@ -183,7 +183,7 @@ function AiTodayStripe({
     );
   }
   return (
-    <Card title="AI har gjort i dag" subtitle={t("innholdsStudio:itemslengthUtfoerteCoPilotHandlinger", { itemslength: items.length })}>
+    <Card title="AI har gjort i dag" subtitle={t("innholdsStudio.itemslengthUtfoerteCoPilotHandlinger", { itemslength: items.length })}>
       <ul className="space-y-2" data-testid="list-ai-today">
         {items.map((it) => (
           <li
@@ -214,7 +214,7 @@ function AiTodayStripe({
               >
                 {pendingRevertId === it.id
                   ? "Ruller tilbake…"
-                  : t("innholdsStudio:rullTilbakeFormatrevertwindowit", { formatRevertWindowit: formatRevertWindow(it.revertWindowRemainingMs) })}
+                  : t("innholdsStudio.rullTilbakeFormatrevertwindowit", { formatRevertWindowit: formatRevertWindow(it.revertWindowRemainingMs) })}
               </button>
             ) : (
               <StatusPill tone={it.status === "reverted" ? "neutral" : "info"}>
@@ -904,7 +904,7 @@ export default function InnholdsStudio() {
             items.push({
               tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
               label: "REVIEW-KØ",
-              text: t("innholdsStudio:statsneedsReviewElementerVenterPaaReview", { statsneedsReview: stats.needsReview }),
+              text: t("innholdsStudio.statsneedsReviewElementerVenterPaaReview", { statsneedsReview: stats.needsReview }),
               sub: "Auto-tildeling kjører hver time. Dekker vakuum mens du sover.",
               onClick: goto("review"),
               testId: "ai-insight-review",
@@ -916,8 +916,8 @@ export default function InnholdsStudio() {
               label: "SIST PUBLISERT",
               text: stats.lastPublished.title,
               sub: stats.lastPublished.publishedAt
-                ? t("innholdsStudio:publisertFormatrelativeStatsLastpublishedPublished", { statslastPublishedsl: stats.lastPublished.slug })
-                : t("innholdsStudio:publisertPaaStatslastpublishedsl", { statslastPublishedsl: stats.lastPublished.slug }),
+                ? t("innholdsStudio.publisertFormatrelativeStatsLastpublishedPublished", { statslastPublishedsl: stats.lastPublished.slug })
+                : t("innholdsStudio.publisertPaaStatslastpublishedsl", { statslastPublishedsl: stats.lastPublished.slug }),
               onClick: goto("art"),
               testId: "ai-insight-sist",
             });
@@ -929,7 +929,7 @@ export default function InnholdsStudio() {
             items.push({
               tone: anomaly?.anomaly ? "kritisk" : "mulighet",
               label: "AI-KØ",
-              text: t("innholdsStudio:statsqueuedElementerIAiGenereringskoe", { statsqueued: stats.queued }),
+              text: t("innholdsStudio.statsqueuedElementerIAiGenereringskoe", { statsqueued: stats.queued }),
               sub,
               onClick: goto("auto"),
               testId: "ai-insight-ai-ko",
@@ -972,7 +972,7 @@ export default function InnholdsStudio() {
         </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-studio-sub">
           {statsQ.isSuccess && stats
-            ? t("innholdsStudio:statsTotalArticlesArtiklerTotalt", { totalArticles: stats.totalArticles, published: stats.published, drafts: stats.drafts, needsReview: stats.needsReview, queued: stats.queued })
+            ? t("innholdsStudio.statsTotalArticlesArtiklerTotalt", { totalArticles: stats.totalArticles, published: stats.published, drafts: stats.drafts, needsReview: stats.needsReview, queued: stats.queued })
             : "Henter innholds-statistikk…"}
         </div>
         {autoFillTodayQ.isSuccess && (
@@ -1119,7 +1119,7 @@ export default function InnholdsStudio() {
         />
       )}
       {upcomingError && (
-        <ErrorNote testId="state-upcoming-action-error" message={ t("innholdsStudio:handlingFeiletUpcomingerror", { upcomingError: upcomingError })} />
+        <ErrorNote testId="state-upcoming-action-error" message={ t("innholdsStudio.handlingFeiletUpcomingerror", { upcomingError: upcomingError })} />
       )}
 
       {/* AI har gjort i dag */}
@@ -1133,7 +1133,7 @@ export default function InnholdsStudio() {
         <AiTodayStripe items={aiActivity} onRevert={(it) => revertMut.mutate(it)} pendingRevertId={pendingRevertId} />
       )}
       {revertError && (
-        <ErrorNote testId="state-revert-error" message={ t("innholdsStudio:tilbakerullingFeiletReverterror", { revertError: revertError })} />
+        <ErrorNote testId="state-revert-error" message={ t("innholdsStudio.tilbakerullingFeiletReverterror", { revertError: revertError })} />
       )}
 
       <Card

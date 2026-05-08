@@ -658,7 +658,7 @@ export default function LandingsBygger() {
   const canvasTitle = activePage ? `Sidekanvas — ${activePage.title}` : "Sidekanvas";
   const canvasSubtitle = pageQ.isSuccess
     ? sections.length > 0
-      ? t("landingsBygger:sectionslengthBlokkerKlikkForAa", { sectionslength: sections.length })
+      ? t("landingsBygger.sectionslengthBlokkerKlikkForAa", { sectionslength: sections.length })
       : "Ingen blokker ennå"
     : "Velg en landingsside";
 
@@ -1915,7 +1915,7 @@ function SegmentReportCard({
               </div>
               <div className="text-[11px] text-slate-500">
                 {conversionAttribution.total > 0
-                  ? t("landingsBygger:mathroundconversionAUtmLandingsSidePaa", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
+                  ? t("landingsBygger.mathroundconversionAUtmLandingsSidePaa", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
                   : "utm/landings-side på checkout"}
               </div>
             </div>
@@ -2049,7 +2049,7 @@ function SegmentReportCard({
                   const indirectN = Number(indirect) || 0;
                   const hasAttrSplit = directN + indirectN > 0;
                   const attrTitle = hasAttrSplit
-                    ? t("landingsBygger:direkteFmtDirectnUtmLandings", { fmtindirectN: fmt(indirectN) })
+                    ? t("landingsBygger.direkteFmtDirectnUtmLandings", { fmtindirectN: fmt(indirectN) })
                     : undefined;
                   const attrLine = hasAttrSplit ? (
                     <div
@@ -2361,9 +2361,9 @@ function SignificanceThresholdField({
     && parsed <= MIN_VIEWS_FOR_SIGNIFICANCE_LIMIT_HI;
   const isDirty = validNumber && parsed !== resolved;
   const scopeLabel = sessionFrontId ? "denne fronten" : "globalt";
-  const titleText = `${t("landingsBygger:minVisningerPrSegment", { scopeLabel })}. ${
+  const titleText = `${t("landingsBygger.minVisningerPrSegment", { scopeLabel })}. ${
     hasFrontOverride
-      ? t("landingsBygger:overstyringSattForDenneFronten", { cfg_globalMinViews__: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })
+      ? t("landingsBygger.overstyringSattForDenneFronten", { cfg_globalMinViews__: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })
       : "Bruker plattform-globalt om ingen front-overstyring er satt."
   }`;
   return (
@@ -2402,7 +2402,7 @@ function SignificanceThresholdField({
           onClick={onClearFrontOverride}
           disabled={isSaving}
           className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-40"
-          title={t("landingsBygger:fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })}
+          title={t("landingsBygger.fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })}
           data-testid="btn-clear-significance-front-override"
         >
           Bruk globalt

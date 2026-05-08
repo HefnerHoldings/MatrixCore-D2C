@@ -323,7 +323,7 @@ function EditableListField({ label, items, onChange }: { label: string; items: s
             type="text"
             value={newItem}
             onChange={(e) => setNewItem(e.target.value)}
-            placeholder={ t("kreativIntelligensTab:nyLabeltolowercase", { labeltoLowerCase: label.toLowerCase() })}
+            placeholder={ t("kreativIntelligensTab.nyLabeltolowercase", { labeltoLowerCase: label.toLowerCase() })}
             className="flex-1 text-xs px-2 py-1 border border-stone-200 bg-stone-50 text-stone-600 placeholder:text-stone-400 focus:border-[#D4AF37] focus:outline-none"
             onKeyDown={(e) => {
               if (e.key === "Enter" && newItem.trim()) {

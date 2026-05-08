@@ -323,7 +323,7 @@ export default function StoreImports() {
       </div>
 
       <div className="mt-4">
-        <Card title="Import-jobber" subtitle={t("storeImports:totalJobbErTotaltEtter", { total: total, fromIdx: fromIdx, toIdx: toIdx })}>
+        <Card title="Import-jobber" subtitle={t("storeImports.totalJobbErTotaltEtter", { total: total, fromIdx: fromIdx, toIdx: toIdx })}>
           <div className="overflow-x-auto -mx-4">
             <table className="w-full text-sm">
               <thead className="text-[11px] tracking-wider text-slate-500 uppercase">
@@ -629,7 +629,7 @@ function ProgressTable({ progress }: { progress: StoreImportProgress | null | un
             <tr className="border-t border-slate-200 bg-slate-50">
               <td className="px-3 py-1.5 text-slate-600">{"Retry-forsøk"}</td>
               <td className="px-3 py-1.5 text-right tabular-nums" colSpan={2}>
-                {t("storeImports:bergetAvForsoek", { recovered: p.retriesRecovered ?? 0, attempted: p.retriesAttempted ?? 0 })}
+                {t("storeImports.bergetAvForsoek", { recovered: p.retriesRecovered ?? 0, attempted: p.retriesAttempted ?? 0 })}
               </td>
             </tr>
           )}

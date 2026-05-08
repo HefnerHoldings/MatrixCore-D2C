@@ -209,11 +209,11 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
   } else if (totals.live === 0) {
     aiItems.push({ tone: "advarsel", label: "KUN TEST", text: "Alle Klarna-kontoer er i playground.", sub: "Bytt til live-region før lansering." });
   } else {
-    aiItems.push({ tone: "mulighet", label: "AKTIV", text: t("klarnaBetalinger:totalsLiveLiveKontoerTarImotKlarna", { count: totals.live }), sub: "Husk: Klarna har ikke recurring — abonnement må kjøre via Stripe eller Vipps." });
+    aiItems.push({ tone: "mulighet", label: "AKTIV", text: t("klarnaBetalinger.totalsLiveLiveKontoerTarImotKlarna", { count: totals.live }), sub: "Husk: Klarna har ikke recurring — abonnement må kjøre via Stripe eller Vipps." });
   }
   if (payments.some((p) => p.status === "failed" || p.status === "psp_failed")) {
     const n = payments.filter((p) => p.status === "failed" || p.status === "psp_failed").length;
-    aiItems.push({ tone: "kritisk", label: "AVSLAG", text: t("klarnaBetalinger:nAvslaatteKlarnaBestillingN1er", { n1er: n === 1 ? "" : "er" }), sub: "Sjekk fraud_status; mest vanlig årsak er fraud-rejection." });
+    aiItems.push({ tone: "kritisk", label: "AVSLAG", text: t("klarnaBetalinger.nAvslaatteKlarnaBestillingN1er", { n1er: n === 1 ? "" : "er" }), sub: "Sjekk fraud_status; mest vanlig årsak er fraud-rejection." });
   }
 
   return (
@@ -385,7 +385,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Klarna-kontoer"
-          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : t("klarnaBetalinger:providersLengthKontoer", { count: providers.length })}
+          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : t("klarnaBetalinger.providersLengthKontoer", { count: providers.length })}
           className="col-span-12"
         >
           {providersQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster …</div>}
@@ -475,7 +475,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
 
         <Card
           title="Siste transaksjoner"
-          subtitle={paymentsQ.isLoading ? "Laster …" : t("klarnaBetalinger:paymentslengthOrdrePaymentslength1SortertNyest", { paymentslength: payments.length, paymentslength1__: payments.length === 1 ? "" : "" })}
+          subtitle={paymentsQ.isLoading ? "Laster …" : t("klarnaBetalinger.paymentslengthOrdrePaymentslength1SortertNyest", { paymentslength: payments.length, paymentslength1__: payments.length === 1 ? "" : "" })}
           className="col-span-12"
         >
           {paymentsQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster transaksjoner …</div>}

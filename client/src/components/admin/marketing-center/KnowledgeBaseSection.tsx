@@ -515,7 +515,7 @@ export function KnowledgeBaseSection() {
           Eksporter JSON
         </Button>
         <span className="text-[10px] text-stone-400 ml-auto">
-          {t("knowledgeBaseSection:oppforinger", { count: filteredEntries.length })}
+          {t("knowledgeBaseSection.oppforinger", { count: filteredEntries.length })}
         </span>
       </div>
 

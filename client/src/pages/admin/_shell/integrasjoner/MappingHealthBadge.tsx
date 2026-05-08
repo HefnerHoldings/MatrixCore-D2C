@@ -64,11 +64,11 @@ export function MappingHealthBadge({
   if (health.failureExample) {
     const fe = health.failureExample;
     tooltipParts.push("");
-    tooltipParts.push( t("mappingHealthBadge:eksempelPaaWebhookSomFeilet", { fecreatedAt: fe.createdAt }));
+    tooltipParts.push( t("mappingHealthBadge.eksempelPaaWebhookSomFeilet", { fecreatedAt: fe.createdAt }));
     if (fe.eventType) tooltipParts.push(`  event-type: ${fe.eventType}`);
     tooltipParts.push(
       fe.reason === "error"
-        ? t("mappingHealthBadge:feilFeerrormessageUkje", { feerrorMessage__ukje: fe.errorMessage ?? "ukjent" })
+        ? t("mappingHealthBadge.feilFeerrormessageUkje", { feerrorMessage__ukje: fe.errorMessage ?? "ukjent" })
         : "  regelen returnerte undefined for denne payloaden",
     );
     tooltipParts.push(`  payload: ${fe.payloadPreview}`);

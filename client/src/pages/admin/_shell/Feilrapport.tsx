@@ -123,8 +123,8 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: cls.kategori,
-        melding: t("feilrapport:rsyncTypeFeilet", { rsyncType: r.syncType }),
-        detalj: r.errors ?? t("feilrapport:syncMedStatusRstatusIngen", { rstatus: r.status }),
+        melding: t("feilrapport.rsyncTypeFeilet", { rsyncType: r.syncType }),
+        detalj: r.errors ?? t("feilrapport.syncMedStatusRstatusIngen", { rstatus: r.status }),
         severity: cls.severity,
       });
     }
@@ -141,7 +141,7 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: cls.kategori,
-        melding: r.errorMessage ? r.errorMessage.slice(0, 80) : t("feilrapport:webhookFraRplatformUkjentFeilet", { rplatform__ukjent: r.platform ?? "ukjent" }),
+        melding: r.errorMessage ? r.errorMessage.slice(0, 80) : t("feilrapport.webhookFraRplatformUkjentFeilet", { rplatform__ukjent: r.platform ?? "ukjent" }),
         detalj: r.errorMessage ?? `Status: ${r.status}`,
         severity: cls.severity,
       });
@@ -159,8 +159,8 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: "kobling",
-        melding: c.errorMessage ? c.errorMessage.slice(0, 80) : t("feilrapport:errsFeiledeForsoekPaaRad", { errs: errs }),
-        detalj: c.errorMessage ?? t("feilrapport:statusCstatusUkjentErrsFeilede", { cstatus__ukjent: c.status ?? "ukjent", errs: errs }),
+        melding: c.errorMessage ? c.errorMessage.slice(0, 80) : t("feilrapport.errsFeiledeForsoekPaaRad", { errs: errs }),
+        detalj: c.errorMessage ?? t("feilrapport.statusCstatusUkjentErrsFeilede", { cstatus__ukjent: c.status ?? "ukjent", errs: errs }),
         severity: sev,
       });
     }
@@ -186,7 +186,7 @@ export default function Feilrapport() {
   const error = wooQ.error || wbQ.error || connQ.error;
 
   const sevFilters: { id: SeverityFilter; label: string }[] = [
-    { id: "alle", label: t("feilrapport:alleCountstotal", { countstotal: counts.total })},
+    { id: "alle", label: t("feilrapport.alleCountstotal", { countstotal: counts.total })},
     { id: "kritisk", label: `Kritiske (${counts.kritisk})` },
     { id: "varsel", label: `Varsler (${counts.varsel})` },
     { id: "info", label: "Info" },
@@ -212,7 +212,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "kritisk",
         label: "KRITISK",
-        text: t("feilrapport:countskritiskKritiskeFeilKreverOppmerksomhet", { countskritisk: counts.kritisk }),
+        text: t("feilrapport.countskritiskKritiskeFeilKreverOppmerksomhet", { countskritisk: counts.kritisk }),
         sub: "Auth-, webhook- og koblings-feil vises øverst.",
       });
     }
@@ -220,7 +220,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "advarsel",
         label: "INTEGRASJONS-STATS",
-        text: t("feilrapport:statsQdatasyncErrorsSyncFeilSiste24", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
+        text: t("feilrapport.statsQdatasyncErrorsSyncFeilSiste24", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
         sub: "Tallet kan inkludere mer enn det som vises i tabellen under.",
       });
     }
@@ -228,7 +228,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "advarsel",
         label: "OPPSUMMERING",
-        text: t("feilrapport:countstotalFeilTotaltIngenKritiske", { countstotal: counts.total }),
+        text: t("feilrapport.countstotalFeilTotaltIngenKritiske", { countstotal: counts.total }),
         sub: "Behandle varsler i prioritert rekkefølge for å unngå at de eskalerer.",
       });
     }
@@ -274,7 +274,7 @@ export default function Feilrapport() {
       </Card>
 
       <Card
-        title={t("feilrapport:feilFilteredlength", { filteredlength: filtered.length })}
+        title={t("feilrapport.feilFilteredlength", { filteredlength: filtered.length })}
         action={
           <div className="flex gap-2 items-center">
             <button
@@ -363,7 +363,7 @@ export default function Feilrapport() {
                           </button>
                           <button
                             className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
-                            data-testid={ t("feilrapport:btnVisLoggEid", { eid: e.id })}
+                            data-testid={ t("feilrapport.btnVisLoggEid", { eid: e.id })}
                           >
                             ▤ Vis full logg
                           </button>

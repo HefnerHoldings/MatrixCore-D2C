@@ -192,7 +192,7 @@ function ArticleRow({
                               )}
                               {status === "running" && (
                                 <span className="text-xs text-stone-500 flex items-center gap-1">
-                                  <Loader2 size={11} className="animate-spin" /> {t("articleFixTab:kjoerer")}
+                                  <Loader2 size={11} className="animate-spin" /> {t("articleFixTab.kjoerer")}
                                 </span>
                               )}
                               {status === "done" && (

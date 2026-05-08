@@ -426,7 +426,7 @@ export function PartnereTab() {
                 </button>
                 <button
                   onClick={() => {
-                    if (confirm( t("partnereTab:slettPartnerPname", { pname: p.name }))) {
+                    if (confirm( t("partnereTab.slettPartnerPname", { pname: p.name }))) {
                       deleteMutation.mutate(p.id);
                     }
                   }}

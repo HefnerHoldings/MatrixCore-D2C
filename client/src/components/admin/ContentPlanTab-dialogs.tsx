@@ -160,7 +160,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                         )}
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
-                        {slot.estimatedVolume && <span className="text-xs text-stone-500">{slot.estimatedVolume.toLocaleString("nb-NO")} {t("contentPlanTabDialogs:soekPerMaaned")}</span>}
+                        {slot.estimatedVolume && <span className="text-xs text-stone-500">{slot.estimatedVolume.toLocaleString("nb-NO")} {t("contentPlanTabDialogs.soekPerMaaned")}</span>}
                         {bulkExpandedSlot === slot.date ? <ChevronUp size={14} className="text-stone-400" /> : <ChevronDown size={14} className="text-stone-400" />}
                       </div>
                     </button>
@@ -216,7 +216,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                 data-testid="button-bulk-save"
               >
                 {bulkSaving ? <RefreshCw size={14} className="animate-spin" /> : <Calendar size={14} />}
-                {bulkSaving ? "Lagrer plan..." : t("contentPlanTabDialogs:lagreBulkpreviewslotslengArtikkelslots", { bulkPreviewSlotsleng: bulkPreviewSlots.length })}
+                {bulkSaving ? "Lagrer plan..." : t("contentPlanTabDialogs.lagreBulkpreviewslotslengArtikkelslots", { bulkPreviewSlotsleng: bulkPreviewSlots.length })}
               </button>
               <button
                 onClick={() => setBulkPreviewSlots(null)}

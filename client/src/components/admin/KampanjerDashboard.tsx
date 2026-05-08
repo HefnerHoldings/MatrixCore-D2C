@@ -829,7 +829,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-900 text-white hover:bg-stone-700 transition-colors"
                     data-testid="button-ql-go-to-analysis"
                   >
-                    <BarChart3 size={12} /> {t("kampanjerDashboard:gaaTilKampanjeanalyse")}
+                    <BarChart3 size={12} /> {t("kampanjerDashboard.gaaTilKampanjeanalyse")}
                   </button>
                   <button
                     onClick={closeQuickLaunch}

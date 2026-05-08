@@ -128,7 +128,7 @@ export function KeywordRevenueSection() {
           </table>
         </div>
         {keywords.length > 20 && (
-          <p className="text-xs text-stone-400 text-center">{t("contentAnalyticsTabSections:viserTopp20Av", { count: keywords.length })}</p>
+          <p className="text-xs text-stone-400 text-center">{t("contentAnalyticsTabSections.viserTopp20Av", { count: keywords.length })}</p>
         )}
       </div>
     </div>

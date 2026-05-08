@@ -167,9 +167,9 @@ export function IntelligenceDashboard() {
         <div className="border border-stone-200 bg-stone-50 p-4" data-testid="analysis-summary">
           <p className="text-sm text-stone-700">{analysis.summary}</p>
           <div className="flex gap-6 mt-3 text-xs text-stone-500">
-            <span>{t("intelligenceDashboard:varianterAnalysert", { count: analysis.variantsAnalyzed })}</span>
-            <span>{t("intelligenceDashboard:vinnendeMonster", { count: analysis.winningPatterns.length })}</span>
-            <span>{t("intelligenceDashboard:tapendeMonster", { count: analysis.losingPatterns.length })}</span>
+            <span>{t("intelligenceDashboard.varianterAnalysert", { count: analysis.variantsAnalyzed })}</span>
+            <span>{t("intelligenceDashboard.vinnendeMonster", { count: analysis.winningPatterns.length })}</span>
+            <span>{t("intelligenceDashboard.tapendeMonster", { count: analysis.losingPatterns.length })}</span>
             <span>{playbooks.length} playbooks</span>
           </div>
         </div>

@@ -140,11 +140,11 @@ export default function FraudProfiles() {
         const reason = j?.reason ?? `HTTP ${res.status}`;
         setFeedback({ kind: "err", msg: `Trening hoppet over: ${reason}` });
       } else {
-        setFeedback({ kind: "ok", msg: t("fraudProfiles:modellVJVersionTrent", { fmtPctjmetricsprecis: fmtPct(j.metrics?.precision) }) });
+        setFeedback({ kind: "ok", msg: t("fraudProfiles.modellVJVersionTrent", { fmtPctjmetricsprecis: fmtPct(j.metrics?.precision) }) });
         await loadModel();
       }
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudProfiles:feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudProfiles.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setTraining(false);
     }
@@ -220,7 +220,7 @@ export default function FraudProfiles() {
       await load();
       setSelected(null);
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudProfiles:feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudProfiles.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setActing(null);
     }
@@ -270,7 +270,7 @@ export default function FraudProfiles() {
                 </>
               ) : (
                 <div className="text-slate-600" data-testid="text-model-empty">
-                  {t("fraudProfiles:ingenModellTrentEnnaa", { needed: Math.max(0, model.minLabelsRequired - model.labelCount.total), current: model.labelCount.total, required: model.minLabelsRequired })}
+                  {t("fraudProfiles.ingenModellTrentEnnaa", { needed: Math.max(0, model.minLabelsRequired - model.labelCount.total), current: model.labelCount.total, required: model.minLabelsRequired })}
                 </div>
               )}
               <div className="ml-auto flex items-center gap-2">
@@ -285,7 +285,7 @@ export default function FraudProfiles() {
                   disabled={training || model.labelCount.total < model.minLabelsRequired}
                   className="px-3 py-1.5 text-[13px] rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
                   data-testid="button-train-model"
-                  title={model.labelCount.total < model.minLabelsRequired ? t("fraudProfiles:kreverEtiketter", { count: model.minLabelsRequired }) : "Tren modellen på nytt nå"}
+                  title={model.labelCount.total < model.minLabelsRequired ? t("fraudProfiles.kreverEtiketter", { count: model.minLabelsRequired }) : "Tren modellen på nytt nå"}
                 >
                   {training ? "Trener…" : model.hasModel ? "Tren på nytt" : "Tren modell"}
                 </button>

@@ -308,7 +308,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                       data-testid={`btn-navigate-${nav.tab}`}
                     >
                       <ArrowRight size={12} />
-                      {t("kapteinChat:gaaTil")} {nav.tab}{nav.expandedView ? ` → ${nav.expandedView}` : ""}
+                      {t("kapteinChat.gaaTil")} {nav.tab}{nav.expandedView ? ` → ${nav.expandedView}` : ""}
                     </button>
                   ))}
                 </div>
@@ -334,7 +334,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                             className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#D4AF37] text-black hover:bg-[#C4A030] transition-colors"
                             data-testid={`button-approve-${i}-${ai}`}
                           >
-                            <Check size={12} /> {t("kapteinChat:utfoer")}
+                            <Check size={12} /> {t("kapteinChat.utfoer")}
                           </button>
                           <button
                             onClick={() => handleConfirmAction(i, ai, false)}

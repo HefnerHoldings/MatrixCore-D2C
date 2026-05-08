@@ -88,7 +88,7 @@ export default function DomenerLokaler() {
         <div className="text-sm text-slate-500 mt-0.5">
           {sites.isLoading
             ? "Laster sider …"
-            : t("domenerLokaler:rowslengthSiderAktiveAktiveMeddomene", { rowslength: rows.length, aktive: aktive, medDomene: medDomene, medType: medType })}
+            : t("domenerLokaler.rowslengthSiderAktiveAktiveMeddomene", { rowslength: rows.length, aktive: aktive, medDomene: medDomene, medType: medType })}
         </div>
       </div>
 

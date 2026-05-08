@@ -105,7 +105,7 @@ export default function Anmeldelser() {
             }`}
             data-testid="btn-filter-flagged"
           >
-            ◐ {filter === "flagged" ? t("anmeldelser:viserFlaggede", { count: flagged.length }) : "Filter på flagg"}
+            ◐ {filter === "flagged" ? t("anmeldelser.viserFlaggede", { count: flagged.length }) : "Filter på flagg"}
           </button>
           <button
             type="button"
@@ -137,7 +137,7 @@ export default function Anmeldelser() {
         items={[
           {
             tone: stats && stats.averageRating >= 4 ? "mulighet" : "advarsel", label: "RATING",
-            text: stats ? t("anmeldelser:snittRatingStatsAverageratingPaa", { statsapprovedReviews: stats.approvedReviews }) : "Henter rating…",
+            text: stats ? t("anmeldelser.snittRatingStatsAverageratingPaa", { statsapprovedReviews: stats.approvedReviews }) : "Henter rating…",
             sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Vurder å løfte topp-anmeldelser til produktsidene.",
             onClick: goto("prod"), testId: "ai-anm-0",
           },
@@ -157,7 +157,7 @@ export default function Anmeldelser() {
             filter === "flagged"
               ? `${flagged.length} flaggede anmeldelser`
               : pending.length > 0
-                ? t("anmeldelser:pendinglengthVenterAvgjoerelse", { pendinglength: pending.length })
+                ? t("anmeldelser.pendinglengthVenterAvgjoerelse", { pendinglength: pending.length })
                 : "Alle behandlet"
           }
           className="col-span-8"
@@ -182,7 +182,7 @@ export default function Anmeldelser() {
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
-                    aria-label={t("anmeldelser:aapneAnmeldelseFra", { navn: navn })}
+                    aria-label={t("anmeldelser.aapneAnmeldelseFra", { navn: navn })}
                     data-testid={`review-card-${r.id}`}
                   >
                     <div className="flex items-start justify-between gap-3 mb-2">

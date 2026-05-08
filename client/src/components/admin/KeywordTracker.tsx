@@ -379,7 +379,7 @@ export function KeywordTracker() {
 
       {syncMutation.isSuccess && syncMutation.data && (
         <div className="bg-stone-50 border border-stone-200 p-3 text-sm text-stone-800" data-testid="sync-result">
-          {t("keywordTracker:synkFullfoert", { collected: syncMutation.data.collected, updated: syncMutation.data.updated })}
+          {t("keywordTracker.synkFullfoert", { collected: syncMutation.data.collected, updated: syncMutation.data.updated })}
           {syncMutation.data.errors?.length > 0 && (
             <span className="text-stone-500 ml-2">({syncMutation.data.errors.length} feil)</span>
           )}

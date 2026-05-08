@@ -164,7 +164,7 @@ export function InternalLinksOverview() {
         <div className="border border-stone-200 bg-stone-50">
           <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
             <ArrowRight size={14} className="text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview:ingenUtgaaendeLenker")} ({data.noOutgoingLinks.length})</span>
+            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview.ingenUtgaaendeLenker")} ({data.noOutgoingLinks.length})</span>
           </div>
           <div className="divide-y divide-amber-100">
             {data.noOutgoingLinks.slice(0, 8).map(page => (
@@ -195,7 +195,7 @@ export function InternalLinksOverview() {
         <div className="border border-stone-200 bg-stone-50">
           <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
             <ArrowRight size={14} className="text-stone-500" />
-            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview:faaUtgaaendeLenker")} ({data.lowOutgoingLinks.length})</span>
+            <span className="text-sm font-medium text-stone-600">{t("internalLinksOverview.faaUtgaaendeLenker")} ({data.lowOutgoingLinks.length})</span>
           </div>
           <div className="divide-y divide-yellow-100">
             {data.lowOutgoingLinks.slice(0, 8).map(page => (

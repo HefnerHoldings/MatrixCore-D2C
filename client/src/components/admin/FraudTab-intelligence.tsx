@@ -216,7 +216,7 @@ export function CustomerIntelligencePanel() {
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <AlertTriangle size={10} /> {t("fraudTabIntelligence:hoeyrisiko")}
+            <AlertTriangle size={10} /> {t("fraudTabIntelligence.hoeyrisiko")}
           </div>
           <p className={`text-xl font-bold mt-0.5 ${(stats?.highRisk || 0) > 0 ? "text-stone-500" : "text-stone-900"}`}>{stats?.highRisk || 0}</p>
         </div>

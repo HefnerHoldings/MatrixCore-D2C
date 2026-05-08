@@ -139,12 +139,12 @@ export default function Produkter() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{"Produkter"}</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {stats ? t("produkter:statsSummary", { total: stats.total, active: stats.active, draft: stats.draft, archived: stats.archived }) : "Henter statistikk…"}
+          {stats ? t("produkter.statsSummary", { total: stats.total, active: stats.active, draft: stats.draft, archived: stats.archived }) : "Henter statistikk…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={"Produkter"} value={stats ? String(stats.total) : "—"} sub={"i katalogen"} delta={stats ? t("produkter:activePublisert", { count: stats.active }) : "henter…"} deltaTone={stats ? "up" : "neutral"} icon="▣" />
+        <KpiCard accent={accent} label={"Produkter"} value={stats ? String(stats.total) : "—"} sub={"i katalogen"} delta={stats ? t("produkter.activePublisert", { count: stats.active }) : "henter…"} deltaTone={stats ? "up" : "neutral"} icon="▣" />
         <KpiCard accent={accent} label="AKTIVE" value={stats ? String(stats.active) : "—"} sub="publisert" delta={stats && stats.total ? `${Math.round((stats.active / stats.total) * 100)}% av katalog` : ""} deltaTone="up" icon="●" />
         <KpiCard accent={accent} label="UTKAST" value={stats ? String(stats.draft) : "—"} sub="venter publisering" delta={stats && stats.draft > 0 ? "krever oppfølging" : "ingen utkast"} deltaTone={stats && stats.draft > 0 ? "neutral" : "up"} icon="✎" />
         <KpiCard accent={accent} label={"UTGÅTT"} value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "arkivert" : "ingen arkiverte"} deltaTone="neutral" icon="◯" />

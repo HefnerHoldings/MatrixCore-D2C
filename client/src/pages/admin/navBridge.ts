@@ -39,15 +39,12 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
   _global: {
     // matrixcore-rail på sub-sider
     start: { kind: "root" },
-    sok: { kind: "hubPage", hub: "matrixcore", page: "sok" },
-    varsler: { kind: "hubPage", hub: "matrixcore", page: "varsler" },
     // hub-snarveier (samme mål som top-hub-stripen)
     "hub-nett": { kind: "hub", hub: "nettbutikk" },
     "hub-innhold": { kind: "hub", hub: "innhold" },
     "hub-marked": { kind: "hub", hub: "marked" },
     "hub-kobl": { kind: "hub", hub: "koblinger" },
     // admin-seksjonen
-    team: { kind: "hubPage", hub: "matrixcore", page: "team" },
     innst: { kind: "hubPage", hub: "matrixcore", page: "innst" },
     // tilbake til matrixcore
     core: { kind: "root" },
@@ -66,47 +63,19 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // oversikt
     aktivitet: { kind: "hubPage", hub: "matrixcore", page: "aktivitet" },
     driftsko: { kind: "hubPage", hub: "matrixcore", page: "driftsko" },
-    // Drift-konsoll-seksjonen (Task #454/#716).
-    "feature-flags":     { kind: "hubPage", hub: "matrixcore", page: "feature-flags" },
-    "status-incidenter": { kind: "hubPage", hub: "matrixcore", page: "status-incidenter" },
-    jobber:              { kind: "hubPage", hub: "matrixcore", page: "jobber" },
-    nattrapporter:       { kind: "hubPage", hub: "matrixcore", page: "nattrapporter" },
     // organisasjon & sikkerhet
     "org-profil": { kind: "hubPage", hub: "matrixcore", page: "org-profil" },
-    "dom-lok": { kind: "hubPage", hub: "matrixcore", page: "dom-lok" },
-    sso: { kind: "hubPage", hub: "matrixcore", page: "sso" },
-    "ai-pol": { kind: "hubPage", hub: "matrixcore", page: "ai-pol" },
-    audit: { kind: "hubPage", hub: "matrixcore", page: "audit" },
-    "fakt-abo": { kind: "hubPage", hub: "matrixcore", page: "fakt-abo" },
     // Task #607 — synliggjorte nav-items i MatrixCore → ORGANISASJON.
     // Brandbook + (superadmin-gjemte) Network-admin og Plattform-fakturering
     // ruter til kanoniske hub-sider. Synlighet styres i `_shell.tsx` via
     // `requiresSuperAdmin`-filter; navBridge gir bare URL-mapping.
     brandbook: { kind: "hubPage", hub: "matrixcore", page: "brandbook" },
-    // Task #609 — Merkevare-seksjon: AI-stemme + Annonse-DNA er de andre to
-    // flatene under MERKEVARE (Brandbook over). Hver er en hub-page i
-    // MatrixCore slik at sidebar-klikk router korrekt.
-    "ai-stemme": { kind: "hubPage", hub: "matrixcore", page: "ai-stemme" },
-    "annonse-dna": { kind: "hubPage", hub: "matrixcore", page: "annonse-dna" },
     network: { kind: "hubPage", hub: "matrixcore", page: "network" },
     "plattform-fakturering": { kind: "hubPage", hub: "matrixcore", page: "plattform-fakturering" },
-    // Task #730 — sidebar-lenker som tidligere ikke navigerte. Sidene er
-    // alle registrert i HUB_ROUTES.matrixcore.pages — bare bridge-mappingen
-    // manglet, så klikk i sidebaren havnet i tomrommet.
-    "regnskap-rapport": { kind: "hubPage", hub: "matrixcore", page: "regnskap-rapport" },
-    autobygger: { kind: "hubPage", hub: "matrixcore", page: "autobygger" },
-    workflows: { kind: "hubPage", hub: "matrixcore", page: "workflows" },
-    gdpr: { kind: "hubPage", hub: "matrixcore", page: "gdpr" },
-    backup: { kind: "hubPage", hub: "matrixcore", page: "backup" },
-    "innboks-makroer": { kind: "hubPage", hub: "matrixcore", page: "innboks-makroer" },
-    kunnskapsbase: { kind: "hubPage", hub: "matrixcore", page: "kunnskapsbase" },
     setup: { kind: "hubPage", hub: "matrixcore", page: "setup" },
     fronts: { kind: "hubPage", hub: "matrixcore", page: "fronts" },
     temaer: { kind: "hubPage", hub: "matrixcore", page: "temaer" },
-    "funksjoner-per-front": { kind: "hubPage", hub: "matrixcore", page: "funksjoner-per-front" },
     funksjoner: { kind: "hubPage", hub: "matrixcore", page: "funksjoner" },
-    // Task #819 — Hjemskjerm-oppsett (rolle-basert hjemskjerm-editor).
-    "hjemskjerm-oppsett": { kind: "hubPage", hub: "matrixcore", page: "hjemskjerm-oppsett" },
   },
   nettbutikk: {
     puls: { kind: "hub", hub: "nettbutikk" },
@@ -300,11 +269,6 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     "hub-kobl",
     // "Tilbake til MatrixCore"-snarvei fra matrixcore-rail.
     "core",
-    // Task #1754 — Topp-stripe-snarveier (Søk, Varsler, Team-bytter) som
-    // ligger i NerveShell-headeren, ikke i noen `*Nav()`-bygger. Bridge-
-    // mappingen brukes av ⌘K-paletten og av click-handlers i headeren som
-    // emitter id-en gjennom `useAdminNavSelect`.
-    "sok", "varsler", "team",
   ],
   matrixcore: [
     // MatrixCore-startside hub-tiles. `MatrixCorePanel` ruter selve
@@ -312,18 +276,6 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     // bridge-mappingen beholdes for click-handlers/snarveier som fortsatt
     // emitter disse via `useNerveNavSelect(id, "matrixcore")`.
     "puls", "kunder", "abo", "plass", "studio",
-    // Task #1754 — Drift-konsoll- og IA-konsoliderte sidebar-rader fjernet
-    // i Task #1660. Sidene består og er nådd via ⌘K-paletten / direkte
-    // URL (alle ruter er fortsatt registrert i HUB_ROUTES.matrixcore.pages).
-    // Bridge-mappingen beholdes som dyp-lenkings-alias slik at varsler,
-    // dashbord-snarveier og eksterne lenker som emitter disse id-ene
-    // fortsatt navigerer riktig.
-    "feature-flags", "status-incidenter", "jobber", "nattrapporter",
-    "dom-lok", "sso", "ai-pol", "audit", "fakt-abo",
-    "ai-stemme", "annonse-dna",
-    "regnskap-rapport", "autobygger", "workflows", "gdpr", "backup",
-    "innboks-makroer", "kunnskapsbase",
-    "funksjoner-per-front", "hjemskjerm-oppsett",
   ],
   nettbutikk: [
     // `review` er et alias for `anm` (Anmeldelser) — beholdes som dyp-

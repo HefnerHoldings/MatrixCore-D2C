@@ -460,7 +460,7 @@ export function StudioOverview() {
             className="text-xs px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] font-medium hover:bg-[#C4A030] transition-colors"
             data-testid="button-create-first-campaign-overview"
           >
-            <Plus size={12} className="inline mr-1" />{t("adCreativeStudioTabOverview:opprettFoersteKampanje")}
+            <Plus size={12} className="inline mr-1" />{t("adCreativeStudioTabOverview.opprettFoersteKampanje")}
           </button>
         </div>
       ) : (

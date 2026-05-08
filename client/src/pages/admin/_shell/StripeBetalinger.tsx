@@ -244,11 +244,11 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
   } else if (totals.live === 0) {
     aiItems.push({ tone: "advarsel", label: "KUN TEST", text: "Alle Stripe-konfigurasjoner er i testmodus.", sub: "Bytt til live-modus før lansering for å ta imot ekte betalinger." });
   } else {
-    aiItems.push({ tone: "mulighet", label: "AKTIV", text: t("stripeBetalinger:totalsLiveLiveKontoerTarImotBetaling", { count: totals.live }), sub: "Webhook-leveranser overvåkes via koblinger > webhooks." });
+    aiItems.push({ tone: "mulighet", label: "AKTIV", text: t("stripeBetalinger.totalsLiveLiveKontoerTarImotBetaling", { count: totals.live }), sub: "Webhook-leveranser overvåkes via koblinger > webhooks." });
   }
   if (payments.some((p) => p.status === "failed" || p.status === "psp_failed")) {
     const n = payments.filter((p) => p.status === "failed" || p.status === "psp_failed").length;
-    aiItems.push({ tone: "kritisk", label: "MISLYKKEDE", text: t("stripeBetalinger:nMislykkededeBetalingerDeSiste50", { n }), sub: "Sjekk feilkoder i tabellen under for mønster." });
+    aiItems.push({ tone: "kritisk", label: "MISLYKKEDE", text: t("stripeBetalinger.nMislykkededeBetalingerDeSiste50", { n }), sub: "Sjekk feilkoder i tabellen under for mønster." });
   }
 
   return (
@@ -401,7 +401,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Stripe-kontoer"
-          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : t("stripeBetalinger:providersLengthKontoerFronterMedFallback", { count: providers.length })}
+          subtitle={providers.length === 0 ? "Ingen kontoer konfigurert ennå." : t("stripeBetalinger.providersLengthKontoerFronterMedFallback", { count: providers.length })}
           className="col-span-12"
         >
           {providersQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster …</div>}
@@ -489,7 +489,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
 
         <Card
           title="Siste transaksjoner"
-          subtitle={paymentsQ.isLoading ? "Laster …" : t("stripeBetalinger:paymentslengthBetalingPaymentslength1ErSortert", { paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
+          subtitle={paymentsQ.isLoading ? "Laster …" : t("stripeBetalinger.paymentslengthBetalingPaymentslength1ErSortert", { paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
           className="col-span-12"
         >
           {paymentsQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster transaksjoner …</div>}

@@ -437,7 +437,7 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
                     }),
                   });
                   if (!r.ok) {
-                    setError( t("frontProvisioningWizard:kunneIkkeOppretteStandardlagerAwaitrtext", { awaitrtext: await r.text() }));
+                    setError( t("frontProvisioningWizard.kunneIkkeOppretteStandardlagerAwaitrtext", { awaitrtext: await r.text() }));
                     return;
                   }
                 }
@@ -890,7 +890,7 @@ function DomainStep(props: {
         ? `Sjekker ${poll.domain} …`
         : countdown !== null
           ? `Neste sjekk om ${countdown}s · ${elapsedSec}s siden start`
-          : t("frontProvisioningWizard:venterPaaNesteSjekkElapsedsec", { elapsedSec: elapsedSec });
+          : t("frontProvisioningWizard.venterPaaNesteSjekkElapsedsec", { elapsedSec: elapsedSec });
       return { tone: "pending", label: "Venter på DNS", sublabel: sub };
     }
     if (!verifyResult) return { tone: "neutral", label: "Ikke verifisert" };
@@ -1401,10 +1401,10 @@ function ImportStep(props: {
       if (j.ok) {
         setTestMsg(`OK — ${j.storeName ?? "tilkobling verifisert"}${j.wcVersion ? ` (WC ${j.wcVersion})` : ""}`);
       } else {
-        setTestMsg( t("frontProvisioningWizard:feilJmessageUkjentfeil", { jmessage__ukjentfeil: j.message ?? "ukjent feil" }));
+        setTestMsg( t("frontProvisioningWizard.feilJmessageUkjentfeil", { jmessage__ukjentfeil: j.message ?? "ukjent feil" }));
       }
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard:feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -1420,14 +1420,14 @@ function ImportStep(props: {
         preview?: ImportPreview; cacheId?: string; sourceUrl?: string; storeName?: string;
       };
       if (!j.ok) {
-        setTestMsg( t("frontProvisioningWizard:feilJmessageKunneikkeh", { jmessage__kunneikkeh: j.message ?? "kunne ikke hente preview" }));
+        setTestMsg( t("frontProvisioningWizard.feilJmessageKunneikkeh", { jmessage__kunneikkeh: j.message ?? "kunne ikke hente preview" }));
         return;
       }
       setPreview(j.preview ?? null);
       setPreviewCacheId(j.cacheId ?? null);
       setTestMsg(`Klar for import${j.storeName ? ` — ${j.storeName}` : ""}.`);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard:feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -1449,7 +1449,7 @@ function ImportStep(props: {
       // Forhåndsfyll cache for å unngå tom 1. render.
       qc.setQueryData(["/api/admin/store-import/jobs", j.id], j);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard:feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -1462,7 +1462,7 @@ function ImportStep(props: {
       const j = await r.json() as StoreImportJobView;
       qc.setQueryData(["/api/admin/store-import/jobs", activeJobId], j);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard:feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     }
   }
 
@@ -1473,7 +1473,7 @@ function ImportStep(props: {
       const j = await r.json() as StoreImportJobView;
       qc.setQueryData(["/api/admin/store-import/jobs", activeJobId], j);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard:feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     }
   }
 
@@ -1695,7 +1695,7 @@ function ImportJobView(props: {
           </div>
           <div className="text-sm text-slate-800 mt-0.5" data-testid="text-import-job-status">
             Status: <span className="font-mono">{job.status}</span>
-            {job.attempts > 1 && <span className="ml-2 text-[11px] text-slate-500">{t("frontProvisioningWizard:forsoekNr", { n: job.attempts })}</span>}
+            {job.attempts > 1 && <span className="ml-2 text-[11px] text-slate-500">{t("frontProvisioningWizard.forsoekNr", { n: job.attempts })}</span>}
           </div>
         </div>
         <div className="text-right">

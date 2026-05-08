@@ -345,7 +345,7 @@ export function UsersTab() {
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    onClick={() => { if (confirm( t("usersTab:erDuSikkerPaaAt", { udisplayNameuemail: u.displayName || u.email }))) deleteUser.mutate(u.id); }}
+                                    onClick={() => { if (confirm( t("usersTab.erDuSikkerPaaAt", { udisplayNameuemail: u.displayName || u.email }))) deleteUser.mutate(u.id); }}
                                     className="text-stone-500 hover:text-stone-500"
                                     data-testid={`button-delete-user-${u.id}`}
                                   >

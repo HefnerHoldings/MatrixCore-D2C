@@ -373,7 +373,7 @@ export function LLMRapportPage() {
                           <div className="w-full h-2 bg-stone-100 overflow-hidden">
                             <div className="h-full transition-all duration-700" style={{ width: `${mc.rate}%`, backgroundColor: mc.rate >= 60 ? "#D4AF37" : mc.rate >= 30 ? "#78716c" : "#57534e" }} />
                           </div>
-                          <p className="text-[10px] text-stone-400 mt-1.5">{t("lLMRapportPage:mcCitedAvMcTotalSoekeordSitert", { cited: mc.cited, total: mc.total })}</p>
+                          <p className="text-[10px] text-stone-400 mt-1.5">{t("lLMRapportPage.mcCitedAvMcTotalSoekeordSitert", { cited: mc.cited, total: mc.total })}</p>
                         </div>
                       );
                     })}
@@ -550,7 +550,7 @@ export function LLMRapportPage() {
               <button onClick={() => toggle("images")} className="w-full flex items-center justify-between px-6 py-4 hover:bg-stone-50 transition-colors" data-testid="button-toggle-llm-images">
                 <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
                   <Image size={16} className="text-stone-500" />
-                  {t("lLMRapportPage:bildesokSynlighet", { count: data.imageSearchData.length })}
+                  {t("lLMRapportPage.bildesokSynlighet", { count: data.imageSearchData.length })}
                 </h3>
                 {expandedSection.images ? <ChevronUp size={16} className="text-stone-400" /> : <ChevronDown size={16} className="text-stone-400" />}
               </button>
