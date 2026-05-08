@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getProduktDrawerData } from "./drawerData";
 import { ProductImagesPanel } from "@/components/admin/ProductImagesPanel";
-import { useProductDetail, useProductExtended, useApproveProductReviewInline, useRejectProductReviewInline, useDeleteProductReviewInline, type ProductDetailImage } from "@/hooks/useAdminApi";
+import { useProductDetail, useProductExtended, useApproveProductReviewInline, useRejectProductReviewInline, useDeleteProductReviewInline, useUpdateProductReviewInline, type ProductDetailImage } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 
@@ -614,9 +614,14 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
   const approveM = useApproveProductReviewInline(productId);
   const rejectM = useRejectProductReviewInline(productId);
   const deleteM = useDeleteProductReviewInline(productId);
+  const updateM = useUpdateProductReviewInline(productId);
   const [confirmSlettId, setConfirmSlettId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
+  const [editRating, setEditRating] = useState(5);
   if (!hasReal) {
     return (
       <section data-testid="panel-anmeldelser">
@@ -646,6 +651,8 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
             const busy = pendingId === r.id;
             const slettBusy = deleteM.isPending && (deleteM.variables as string | undefined) === r.id;
             const showConfirm = confirmSlettId === r.id;
+            const isEditing = editId === r.id;
+            const editBusy = updateM.isPending && (updateM.variables as { id: string } | undefined)?.id === r.id;
             return (
               <li key={r.id} className="border border-slate-200 rounded-md p-3" data-testid={`row-anmeldelse-${i}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -659,9 +666,95 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                   </div>
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">{r.customerName} · {formatDateShort(r.ts)}</div>
-                <p className="text-[12px] text-slate-700 mt-1.5 leading-snug">{r.content}</p>
+                {isEditing ? (
+                  <div className="mt-2 space-y-2" data-testid={`form-rediger-anmeldelse-${i}`}>
+                    <div className="flex items-center gap-2">
+                      <label className="text-[10px] uppercase tracking-wider text-slate-500">Rating</label>
+                      <div className="flex gap-0.5">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            disabled={editBusy}
+                            onClick={() => setEditRating(n)}
+                            className={`text-[14px] leading-none px-0.5 ${n <= editRating ? "text-amber-500" : "text-slate-300"} disabled:opacity-50`}
+                            data-testid={`btn-edit-rating-${i}-${n}`}
+                            aria-label={`Sett rating ${n}`}
+                          >
+                            ★
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={editTitle}
+                      disabled={editBusy}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 focus:outline-none focus:border-blue-400 disabled:opacity-50"
+                      placeholder="Tittel"
+                      data-testid={`input-edit-anmeldelse-tittel-${i}`}
+                    />
+                    <textarea
+                      value={editContent}
+                      disabled={editBusy}
+                      onChange={(e) => setEditContent(e.target.value)}
+                      rows={3}
+                      className="w-full text-[12px] border border-slate-200 rounded px-2 py-1 focus:outline-none focus:border-blue-400 disabled:opacity-50 leading-snug"
+                      placeholder="Anmeldelsestekst"
+                      data-testid={`textarea-edit-anmeldelse-${i}`}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-slate-700 mt-1.5 leading-snug">{r.content}</p>
+                )}
                 <div className="flex items-center justify-end gap-2 mt-2">
-                  {isPending && rejectingId !== r.id && !showConfirm && (
+                  {isEditing ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={editBusy || !editTitle.trim() || !editContent.trim()}
+                        onClick={() => {
+                          updateM.mutate(
+                            { id: r.id, title: editTitle.trim(), content: editContent.trim(), rating: editRating },
+                            { onSuccess: () => setEditId(null) },
+                          );
+                        }}
+                        className="text-[11px] px-2.5 py-1 rounded border border-blue-300 bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                        data-testid={`btn-lagre-anmeldelse-${i}`}
+                      >
+                        {editBusy ? "Lagrer…" : "Lagre"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={editBusy}
+                        onClick={() => setEditId(null)}
+                        className="text-[11px] px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        data-testid={`btn-avbryt-rediger-anmeldelse-${i}`}
+                      >
+                        Avbryt
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || slettBusy || rejectingId === r.id}
+                      onClick={() => {
+                        setEditId(r.id);
+                        setEditTitle(r.title);
+                        setEditContent(r.content);
+                        setEditRating(r.rating);
+                        setConfirmSlettId(null);
+                        setRejectingId(null);
+                        setRejectReason("");
+                      }}
+                      className="text-[11px] px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      data-testid={`btn-rediger-anmeldelse-${i}`}
+                    >
+                      Rediger
+                    </button>
+                  )}
+                  {!isEditing && isPending && rejectingId !== r.id && !showConfirm && (
                     <>
                       <button
                         type="button"
@@ -683,7 +776,7 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                       </button>
                     </>
                   )}
-                  {showConfirm ? (
+                  {!isEditing && showConfirm ? (
                     <>
                       <span className="text-[11px] text-rose-700">Slette permanent?</span>
                       <button
@@ -705,7 +798,7 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                         Avbryt
                       </button>
                     </>
-                  ) : rejectingId !== r.id && (
+                  ) : !isEditing && rejectingId !== r.id ? (
                     <button
                       type="button"
                       disabled={busy || slettBusy}
@@ -715,7 +808,7 @@ function AnmeldelserPanel({ ext, loading, error, hasReal, productId }: { ext: Re
                     >
                       Slett
                     </button>
-                  )}
+                  ) : null}
                 </div>
                 {isPending && rejectingId === r.id && (
                   <div className="mt-2 space-y-2 border-t border-rose-100 pt-2" data-testid={`form-avvis-anmeldelse-${i}`}>

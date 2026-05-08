@@ -3613,6 +3613,49 @@ export function useDeleteProductReviewInline(productId: string | null | undefine
   });
 }
 
+// Task #1859 — inline-redigering av review-tekst (tittel/innhold/rating)
+// fra ProduktDetaljDrawer. Bruker eksisterende PUT /api/admin/reviews/:id
+// og optimistisk patch på samme `extended`-key som approve/reject/delete.
+export function useUpdateProductReviewInline(productId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const extendedKey = [`/api/admin/products/${productId}/extended`];
+  return useMutation<
+    unknown,
+    Error,
+    { id: string; title: string; content: string; rating: number },
+    { previous: ProductExtended | undefined }
+  >({
+    mutationFn: async ({ id, title, content, rating }) => {
+      const res = await apiRequest("PUT", `/api/admin/reviews/${id}`, { title, content, rating });
+      return res.json();
+    },
+    onMutate: async ({ id, title, content, rating }) => {
+      if (!productId) return { previous: undefined };
+      await queryClient.cancelQueries({ queryKey: extendedKey });
+      const previous = queryClient.getQueryData<ProductExtended>(extendedKey);
+      if (previous) {
+        queryClient.setQueryData<ProductExtended>(extendedKey, {
+          ...previous,
+          reviews: previous.reviews.map((r) => (r.id === id ? { ...r, title, content, rating } : r)),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(extendedKey, ctx.previous);
+    },
+    onSettled: () => {
+      if (productId) queryClient.invalidateQueries({ queryKey: extendedKey });
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/admin/reviews");
+        },
+      });
+    },
+  });
+}
+
 export function useRejectProductReviewInline(productId: string | null | undefined) {
   const queryClient = useQueryClient();
   const extendedKey = [`/api/admin/products/${productId}/extended`];
