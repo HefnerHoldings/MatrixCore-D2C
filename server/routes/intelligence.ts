@@ -1261,9 +1261,12 @@ export function registerIntelligenceRoutes(app: Express) {
           });
         } catch { return "—"; }
       };
+      // Task #183 — `unit_price`/`order_value` lagres som ØRE (Math.round(x*100)
+      // ved import — se store-import). Konverter til kroner før visning slik at
+      // line-sums ikke vises som "kr 34 900" for et 349 kr-produkt.
       const fmtBelop = (ore: number | null | undefined): string => {
         const v = Number(ore ?? 0);
-        return `kr ${v.toLocaleString("nb-NO")}`;
+        return `kr ${(v / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       };
 
       // Task #1561 — slå opp primær-bilde-URL per produkt slik at admin-
@@ -1284,6 +1287,11 @@ export function registerIntelligenceRoutes(app: Express) {
         sum: fmtBelop(it.quantity * it.unitPrice),
         // Task #1561 — primær-bilde-URL for produktet (null hvis ingen).
         bildeUrl: it.productId ? linjeImageMap.get(it.productId) ?? null : null,
+        // Task #183 — eksponer snapshot-SKU og pre-formatert enhetspris
+        // slik at multi-SKU/variabel-ordrer viser hva som faktisk ble kjøpt
+        // (ikke bare et antatt single-SKU-produkt).
+        sku: it.sku ?? null,
+        unitPrisFormatted: fmtBelop(it.unitPrice ?? 0),
       }));
 
       // -----------------------------------------------------------------

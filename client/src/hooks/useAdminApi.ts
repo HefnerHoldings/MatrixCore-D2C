@@ -4652,6 +4652,10 @@ export interface OrderDetailLine {
   sum: string;
   /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
   bildeUrl?: string | null;
+  /** Task #183 — snapshot-SKU fra order_items (null hvis ikke registrert). */
+  sku?: string | null;
+  /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
+  unitPrisFormatted?: string | null;
 }
 export interface OrderDetailTimeStep {
   tid: string;

@@ -63,6 +63,12 @@ export type Linje = {
   /** Task #1092 — enhetspris i øre (brukes i refusjons-modal). */
   unitPriceOre?: number;
   sum: string;
+  /** Task #1561 — primær-bilde-URL for produktet (null hvis ingen). */
+  bildeUrl?: string | null;
+  /** Task #183 — snapshot-SKU fra order_items (null hvis ikke registrert). */
+  sku?: string | null;
+  /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
+  unitPrisFormatted?: string | null;
 };
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean; kind?: "internal" | "carrier"; kilde?: string };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
@@ -417,6 +423,9 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           antall: l.antall,
           unitPriceOre: l.unitPriceOre,
           sum: l.sum,
+          bildeUrl: l.bildeUrl ?? null,
+          sku: l.sku ?? null,
+          unitPrisFormatted: l.unitPrisFormatted ?? null,
         })),
         tidslinje: detailQ.data!.tidslinje,
         // Notater hentes/lagres separat via loadOrderNotes/saveOrderNotes;
@@ -760,11 +769,24 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                     <div className="flex items-center gap-3 min-w-0">
                       <ProductThumb url={l.bildeUrl} name={l.navn} fallbackKey={l.navn} size="w-10 h-10" testIdPrefix="linje" testIdSuffix={String(i)} />
                       <div className="min-w-0">
-                        <div className="text-sm text-slate-800 truncate">{l.navn}</div>
-                        <div className="text-[11px] text-slate-500">{t("orders.detail.lines.qtyUnit", { count: l.antall })}</div>
+                        <div className="text-sm text-slate-800 truncate" data-testid={`text-linje-navn-${i}`}>{l.navn}</div>
+                        {/* Task #183 — SKU og enhetspris pr. linje slik at admin/CS ser
+                            den eksakte produktmiksen (variabler/multi-SKU), ikke bare
+                            navnet og linjetotalen. */}
+                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
+                          <span data-testid={`text-linje-antall-${i}`}>{t("orders.detail.lines.qtyUnit", { count: l.antall })}</span>
+                          {l.sku && (
+                            <span className="font-mono text-slate-400" data-testid={`text-linje-sku-${i}`}>SKU {l.sku}</span>
+                          )}
+                          {l.unitPrisFormatted && (
+                            <span className="tabular-nums text-slate-500" data-testid={`text-linje-enhetspris-${i}`}>
+                              {l.unitPrisFormatted} / stk
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <div className="text-sm font-semibold tabular-nums shrink-0">{l.sum}</div>
+                    <div className="text-sm font-semibold tabular-nums shrink-0" data-testid={`text-linje-sum-${i}`}>{l.sum}</div>
                   </li>
                 ))
               )}
@@ -779,7 +801,25 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 <div className="flex justify-between mt-1">
                   <span className="text-slate-500">{t("orders.detail.payment.sum")}</span>
                   <span className="font-semibold tabular-nums" data-testid="text-belop">
-                    {r.belop ?? "kr 1 890"}
+                    {/* Task #183 — når vi har ekte order_items fra DB, beregner vi
+                        sum-fra-linjer (qty × unitPriceOre) i stedet for å vise
+                        orders.order_value-snapshotet fra rad-info. Det fanger
+                        opp variabler/multi-SKU-ordrer der totalbeløpet alene
+                        ikke avslører produktmiksen. */}
+                    {(() => {
+                      // Task #183 — bruk linjedata-summen når vi har ekte
+                      // order_items (også for kr 0-ordrer slik som rene
+                      // gavekort-/kampanje-ordrer). Faller tilbake til
+                      // ordre-totalen fra rad-info når linjer mangler.
+                      if (erEkteData && detalj.linjer.length > 0) {
+                        const sumOre = detalj.linjer.reduce(
+                          (acc, l) => acc + (l.unitPriceOre ?? 0) * l.antall,
+                          0,
+                        );
+                        return `kr ${(sumOre / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                      }
+                      return r.belop ?? "kr 1 890";
+                    })()}
                     <span className="ml-1 text-[11px] font-normal text-slate-500" data-testid="text-belop-valuta">
                       {(r.valuta ?? "NOK").toUpperCase()}
                     </span>
