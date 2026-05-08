@@ -958,7 +958,14 @@ export function registerCampaignPageRoutes(app: Express) {
       // klienter som ikke trenger det (kun signifikans-terskler-flaten
       // bruker det i dag).
       const includeStats = req.query.includeStats !== "0";
-      const stats = includeStats ? await getFrontViewStats(30) : null;
+      // Task #1564 — superadmin kan velge tidsvindu (7/30/90) for
+      // visningsstatistikken. Default er 30 dager (uendret oppførsel for
+      // klienter som ikke sender param). Ugyldige verdier faller tilbake
+      // til 30 i stedet for å feile request-en.
+      const ALLOWED_STATS_DAYS = [7, 30, 90] as const;
+      const rawDays = Number(req.query.statsDays);
+      const statsDays = (ALLOWED_STATS_DAYS as readonly number[]).includes(rawDays) ? rawDays : 30;
+      const stats = includeStats ? await getFrontViewStats(statsDays) : null;
       res.json({ ...cfg, resolved, sessionFrontId: frontId, frontStats: stats });
     } catch (error) {
       logger.error("CampaignPages", "Hente landing-page-significance feilet", { error: String(error) });
@@ -1169,7 +1176,12 @@ export function registerCampaignPageRoutes(app: Express) {
       const resolved = resolveMinViews(next, frontId);
       // Task #1556 — Returner frontStats også fra PATCH slik at klienten
       // ikke mister stats-kolonnene mens den venter på re-fetch.
-      const stats = await getFrontViewStats(30);
+      // Task #1564 — respekter valgt tidsvindu (7/30/90) slik at PATCH-
+      // svaret matcher det klienten viser.
+      const ALLOWED_STATS_DAYS = [7, 30, 90] as const;
+      const rawDays = Number(req.query.statsDays);
+      const statsDays = (ALLOWED_STATS_DAYS as readonly number[]).includes(rawDays) ? rawDays : 30;
+      const stats = await getFrontViewStats(statsDays);
       res.json({ ...next, resolved, sessionFrontId: frontId, frontStats: stats });
     } catch (error) {
       logger.error("CampaignPages", "Oppdatere landing-page-significance feilet", { error: String(error) });
