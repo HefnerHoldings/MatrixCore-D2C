@@ -6,7 +6,7 @@ Royal Tan is a luxury e-commerce platform in Norway for subscription-based beta-
 
 - **Run Dev Server**: `npm run dev`
 - **Build**: `npm run build`
-- **Typecheck**: `npm run typecheck` (alias for `tsc --noEmit`) eller `npm run check` (typecheck + alle lints: null-safe-mockups, admin-i18n, no-format-nok)
+- **Typecheck**: `npm run typecheck` (alias for `tsc -b` mot prosjekt-referanser i `tsconfig.json` — splitter shared/server/client/storefront-template, parallelliserer, og bruker tsbuildinfo i `node_modules/.cache/tsc/` for inkrementelle runder < 30 s) eller `npm run check` (typecheck + alle lints: null-safe-mockups, admin-i18n, no-format-nok). Kald første-build kan ta 2-3 min totalt; etter det er warm-cache run < 30 s.
 - **Database Push**: `npm run db:push -- --force` (use `--force` to bypass interactive prompts; `scripts/db-push-noninteractive.sh` handles this for automation)
 - **Environment Variables**:
     - `POSTGRES_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`
