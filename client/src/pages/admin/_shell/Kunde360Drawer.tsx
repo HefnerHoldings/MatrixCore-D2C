@@ -4,7 +4,7 @@ import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 import IdentitetsGraf from "./_IdentitetsGraf";
-import { formatNok, formatOreAsKr, useCustomerJourney, type JourneySession, type JourneySignal } from "@/hooks/useAdminApi";
+import { formatCurrency, useCustomerJourney, type JourneySession, type JourneySignal } from "@/hooks/useAdminApi";
 
 // Task #227 (T7) — utvidet Kunde-360: 5 nye faner + identitets-graf + saksmappe-eksport.
 // Reise-fanen ble lagt til etterpå (Task #1 sammendrag) for å vise ekte
@@ -317,7 +317,7 @@ function ReisePanel({ customerId }: { customerId: string }) {
           {/* KPI-strip — gir et raskt overblikk over kundens digitale fotavtrykk */}
           <section>
             <div className="grid grid-cols-4 gap-2">
-              <ReisePanelKpi label={tr("customers.drawer.journey.kpiOrders")} value={String(data.summary.totalOrders)} sub={`kr ${formatOreAsKr(data.summary.totalRevenue)}`} />
+              <ReisePanelKpi label={tr("customers.drawer.journey.kpiOrders")} value={String(data.summary.totalOrders)} sub={`${formatCurrency(data.summary.totalRevenue)}`} />
               <ReisePanelKpi label={tr("customers.drawer.journey.kpiSessions")} value={String(data.sessions.length)} sub={tr("customers.drawer.journey.visitorIds", { count: data.summary.visitorIdCount })} />
               <ReisePanelKpi label={tr("customers.drawer.journey.kpiTouchpoints")} value={String(data.touchpoints.length)} sub={tr("customers.drawer.journey.last100")} />
               <ReisePanelKpi
@@ -1069,8 +1069,8 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold tabular-nums">{formatNok((row.outstanding ?? 0) / 100)}</div>
-                      <div className="text-[10px] text-slate-500">{t("customers.drawer.ledger.of")} {formatNok((row.amount ?? 0) / 100)}</div>
+                      <div className="text-sm font-semibold tabular-nums">{formatCurrency(row.outstanding ?? 0, (row as { currency?: string | null }).currency)}</div>
+                      <div className="text-[10px] text-slate-500">{t("customers.drawer.ledger.of")} {formatCurrency(row.amount ?? 0, (row as { currency?: string | null }).currency)}</div>
                     </div>
                   </li>
                 ))}

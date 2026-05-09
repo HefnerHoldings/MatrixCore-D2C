@@ -96,9 +96,7 @@ export type OrdreDetalj = {
 const STANDARD_RECORD: OrdreRecord = {
   id: "#RT-10847",
   kunde: "—",
-  tid: "24 apr 2026 — 14:23",
-  belop: "kr 1 890",
-  status: "Betalt",
+  status: "—",
   initialer: "—",
 };
 

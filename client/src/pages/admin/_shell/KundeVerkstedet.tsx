@@ -4,7 +4,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, StatusPi
 import { Kunde360DrawerOverlay, KundeRecord } from "./Kunde360Drawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { ErrorBanner, describeError } from "./_states";
-import { useCustomerStats, useCustomers, useOrderStats, customerName, customerInitials, formatNok, formatOreAsKr, formatRelative, rowKeyboardProps, type CustomerRow } from "@/hooks/useAdminApi";
+import { useCustomerStats, useCustomers, useOrderStats, customerName, customerInitials, formatCurrency, formatRelative, rowKeyboardProps, type CustomerRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 
@@ -179,7 +179,7 @@ export default function KundeVerkstedet() {
           onClick={goto("loyal")} testId="kpi-nye-kunder" />
         <KpiCard accent={accent} label={t("customers.kpi.vip")} value={stats ? String(stats.champions) : "—"} sub={t("customers.kpi.vipSub")} delta={stats && stats.total ? t("customers.kpi.vipDelta", { percent: Math.round((stats.champions / stats.total) * 100) }) : ""} deltaTone="up" icon="★"
           onClick={goto("loyal")} testId="kpi-vip" />
-        <KpiCard accent={accent} label={t("customers.kpi.openOrders")} value={oStats ? String(oStats.pendingOrders) : "—"} sub={oStats ? t("customers.kpi.openOrdersSub", { count: oStats.completedOrders }) : t("customers.kpi.fetching")} delta={oStats ? t("customers.kpi.openOrdersDelta", { amount: formatOreAsKr(oStats.pendingRevenue) }) : ""} deltaTone={oStats && oStats.pendingOrders > 0 ? "up" : "neutral"} icon="▤"
+        <KpiCard accent={accent} label={t("customers.kpi.openOrders")} value={oStats ? String(oStats.pendingOrders) : "—"} sub={oStats ? t("customers.kpi.openOrdersSub", { count: oStats.completedOrders }) : t("customers.kpi.fetching")} delta={oStats ? t("customers.kpi.openOrdersDelta", { amount: formatCurrency(oStats.pendingRevenue) }) : ""} deltaTone={oStats && oStats.pendingOrders > 0 ? "up" : "neutral"} icon="▤"
           onClick={goto("ordre")} testId="kpi-aapne-ordre" />
       </div>
 
@@ -238,8 +238,8 @@ export default function KundeVerkstedet() {
                       </td>
                       <td><StatusPill tone={rfmRowTone(r)}>{segmentLabel(r.rfmSegment)}</StatusPill></td>
                       <td className="text-right tabular-nums">{r.totalOrders}</td>
-                      <td className="text-right font-semibold tabular-nums">{formatOreAsKr(r.totalRevenue)}</td>
-                      <td className="text-right tabular-nums text-slate-500">{aov ? formatOreAsKr(aov) : "—"}</td>
+                      <td className="text-right font-semibold tabular-nums">{formatCurrency(r.totalRevenue)}</td>
+                      <td className="text-right tabular-nums text-slate-500">{aov ? formatCurrency(aov) : "—"}</td>
                       <td className="text-right text-slate-500">{formatRelative(r.lastOrderAt)}</td>
                       <td className="text-right"><div className="inline-block"><Sparkline data={rfmTrend(r)} color={accent.hex} /></div></td>
                     </tr>
@@ -273,7 +273,7 @@ export default function KundeVerkstedet() {
                 {oStats.ordersBySource.slice(0, 5).map((s, i) => (
                   <li key={i} className="flex items-center justify-between">
                     <span className="text-slate-700">{s.source || "direct"}</span>
-                    <span className="text-slate-500 tabular-nums">{s.count} {t("customers.sources.ordersShort")} · kr {formatOreAsKr(s.revenue)}</span>
+                    <span className="text-slate-500 tabular-nums">{s.count} {t("customers.sources.ordersShort")} · {formatCurrency(s.revenue)}</span>
                   </li>
                 ))}
               </ul>

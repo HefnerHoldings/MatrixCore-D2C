@@ -5,7 +5,7 @@ import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStat
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import { AdminEmptyState } from "./_states";
 import {
-  useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok, formatOreAsKr,
+  useChannelSplit, useMonthlyRevenue, useOrderStats, formatCurrency,
   useReportDefinitions, useAutomationRuns, adminModulesApi,
   useReportColumnsManifest,
   type ReportDefinitionRow, type AutomationRunRow, type ReportPreviewResult,
@@ -1220,7 +1220,7 @@ export default function RapportBygger() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Salg per kanal — siste 30 dager</div>
         <div className="text-sm text-slate-500 mt-0.5">
-          {stats ? `${stats.totalOrders} ordre · ${formatOreAsKr(stats.totalRevenue)} kr omsetning · snitt ${formatOreAsKr(stats.averageOrderValue)} kr/ordre.` : "Henter rapport-data…"}
+          {stats ? `${stats.totalOrders} ordre · ${formatCurrency(stats.totalRevenue)} omsetning · snitt ${formatCurrency(stats.averageOrderValue)}/ordre.` : "Henter rapport-data…"}
         </div>
       </div>
 
@@ -1318,7 +1318,7 @@ export default function RapportBygger() {
       <AiInsightRow
         items={[
           { tone: "mulighet", label: "MULIGHET",
-            text: revenue ? `Omsetning siste 12 mnd: ${formatNok(revenue.current.reduce((s, n) => s + n, 0))} kr` : "Henter…",
+            text: revenue ? `Omsetning siste 12 mnd: ${formatCurrency(revenue.current.reduce((s, n) => s + n, 0))}` : "Henter…",
             sub: "Sett opp planlagt månedsrapport for omsetnings-trend." },
           { tone: "advarsel", label: "TIPS",
             text: channels.length > 0 ? `${channels.length} kanaler i datasettet — bruk linjegraf for trend, donut for fordeling` : "Ingen kanal-data ennå",
@@ -1382,8 +1382,8 @@ export default function RapportBygger() {
                       <tr key={r.channel} className="border-b border-slate-50 last:border-0" data-testid={`row-canvas-${i}`}>
                         <td className="py-2 font-medium text-slate-800">{r.channel}</td>
                         <td className="text-right tabular-nums">{r.orders}</td>
-                        <td className="text-right tabular-nums font-semibold">{formatOreAsKr(r.revenue)}</td>
-                        <td className="text-right tabular-nums text-slate-600">{formatOreAsKr(aov)}</td>
+                        <td className="text-right tabular-nums font-semibold">{formatCurrency(r.revenue)}</td>
+                        <td className="text-right tabular-nums text-slate-600">{formatCurrency(aov)}</td>
                         <td className="text-right tabular-nums text-slate-600">{share.toFixed(1)} %</td>
                       </tr>
                     );
@@ -1551,7 +1551,7 @@ function Ga4ChannelCard({ accent }: { accent: { hex: string; bg: string } }) {
                   <td className="text-right tabular-nums text-slate-600">{r.users}</td>
                   <td className="text-right tabular-nums text-slate-600">{r.pageViews}</td>
                   <td className="text-right tabular-nums text-slate-600">{r.conversions}</td>
-                  <td className="text-right tabular-nums text-slate-600">{formatOreAsKr(r.revenue)}</td>
+                  <td className="text-right tabular-nums text-slate-600">{formatCurrency(r.revenue)}</td>
                   <td className="text-right tabular-nums" style={{ color: accent.hex }}>{share.toFixed(1)} %</td>
                 </tr>
               );

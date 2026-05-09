@@ -7,8 +7,7 @@ import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDra
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { useOverlayParam } from "./useOverlayParam";
 import {
-  formatNok,
-  formatOreAsKr,
+  formatCurrency,
   useAdCampaigns,
   useChannelSplit,
   useMarketingStats,
@@ -85,7 +84,7 @@ export default function MarkedsPlassen() {
       status: statusFromCampaign(c),
       statusLabel: statusLabel(c),
       roas: "—",
-      spend: c.spent != null ? `kr ${formatNok(c.spent)}` : "—",
+      spend: c.spent != null ? formatCurrency(c.spent, (c as { currency?: string | null }).currency) : "—",
     };
   }, [campaigns.data, statusLabel]);
 
@@ -143,7 +142,7 @@ export default function MarkedsPlassen() {
           {stats.isSuccess && t("marketing.summary.stats", {
             active: stats.data.activeCampaigns,
             open: stats.data.openAds,
-            spend: formatNok(stats.data.totalSpend30d),
+            spend: formatCurrency(stats.data.totalSpend30d),
           })}
         </div>
       </div>
@@ -151,11 +150,11 @@ export default function MarkedsPlassen() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label={t("marketing.kpi.roas")}
           value={stats.isSuccess ? `${stats.data.roas.toFixed(1)}x` : stats.isError ? "—" : "…"}
-          sub={stats.isSuccess ? t("marketing.kpi.roasSub", { amount: formatOreAsKr(stats.data.cumulativeRevenue) }) : t("marketing.kpi.roasSubAvg")}
+          sub={stats.isSuccess ? t("marketing.kpi.roasSub", { amount: formatCurrency(stats.data.cumulativeRevenue) }) : t("marketing.kpi.roasSubAvg")}
           delta={stats.isError ? t("marketing.kpi.errorShort") : t("marketing.kpi.live")} deltaTone={stats.isError ? "down" : "up"} icon="↗"
           onClick={goto("rapport")} testId="kpi-roas" />
         <KpiCard accent={accent} label={t("marketing.kpi.spend")}
-          value={stats.isSuccess ? `kr ${formatNok(stats.data.totalSpend30d)}` : stats.isError ? "—" : "…"}
+          value={stats.isSuccess ? formatCurrency(stats.data.totalSpend30d) : stats.isError ? "—" : "…"}
           sub={t("marketing.kpi.spendSub")}
           delta={stats.isError ? t("marketing.kpi.errorShort") : t("marketing.kpi.live")} deltaTone="neutral" icon="$"
           onClick={goto("ann")} testId="kpi-spend" />
@@ -174,9 +173,9 @@ export default function MarkedsPlassen() {
       {stats.isSuccess && campaigns.isSuccess ? (
         <AiInsightRow
           items={[
-            { tone: "mulighet", label: t("marketing.kpi.roas"), text: t("marketing.insight.roas", { roas: stats.data.roas.toFixed(1) }), sub: t("marketing.insight.roasSub", { amount: formatOreAsKr(stats.data.cumulativeRevenue) }), onClick: goto("rapport"), testId: "ai-insight-roas" },
+            { tone: "mulighet", label: t("marketing.kpi.roas"), text: t("marketing.insight.roas", { roas: stats.data.roas.toFixed(1) }), sub: t("marketing.insight.roasSub", { amount: formatCurrency(stats.data.cumulativeRevenue) }), onClick: goto("rapport"), testId: "ai-insight-roas" },
             { tone: stats.data.activeCampaigns > 0 ? "mulighet" : "advarsel", label: t("marketing.insight.activityLabel"), text: t("marketing.insight.activity", { campaigns: stats.data.activeCampaigns, channels: new Set((campaigns.data ?? []).map((c) => c.platform)).size }), sub: t("marketing.insight.activitySub", { ads: stats.data.openAds, flows: stats.data.activeEmailFlows }), onClick: goto("ann"), testId: "ai-insight-aktivitet" },
-            { tone: stats.data.totalConversions > 0 ? "mulighet" : "kritisk", label: t("marketing.insight.conversionLabel"), text: t("marketing.insight.conversion", { count: stats.data.totalConversions }), sub: stats.data.totalConversions > 0 ? t("marketing.insight.conversionSubAvg", { amount: formatOreAsKr(stats.data.cumulativeRevenue / Math.max(stats.data.totalConversions, 1)) }) : t("marketing.insight.conversionSubNone"), onClick: goto("attr"), testId: "ai-insight-konv" },
+            { tone: stats.data.totalConversions > 0 ? "mulighet" : "kritisk", label: t("marketing.insight.conversionLabel"), text: t("marketing.insight.conversion", { count: stats.data.totalConversions }), sub: stats.data.totalConversions > 0 ? t("marketing.insight.conversionSubAvg", { amount: formatCurrency(stats.data.cumulativeRevenue / Math.max(stats.data.totalConversions, 1)) }) : t("marketing.insight.conversionSubNone"), onClick: goto("attr"), testId: "ai-insight-konv" },
           ]}
         />
       ) : (
@@ -275,8 +274,8 @@ export default function MarkedsPlassen() {
                       </td>
                       <td className="text-slate-500">{r.platform}</td>
                       <td><StatusPill tone={tone}>{statusLabel(r)}</StatusPill></td>
-                      <td className="text-right tabular-nums text-slate-500">{r.spent != null ? `kr ${formatNok(r.spent)}` : "—"}</td>
-                      <td className="text-right tabular-nums">{r.budget != null ? `kr ${formatNok(r.budget)}` : "—"}</td>
+                      <td className="text-right tabular-nums text-slate-500">{r.spent != null ? formatCurrency(r.spent, (r as { currency?: string | null }).currency) : "—"}</td>
+                      <td className="text-right tabular-nums">{r.budget != null ? formatCurrency(r.budget, (r as { currency?: string | null }).currency) : "—"}</td>
                       <td className="text-right tabular-nums font-semibold">{utilization != null ? `${utilization}%` : "—"}</td>
                       <td className="text-right"><div className="inline-block"><Sparkline data={dailySpendBars} color={accent.hex} /></div></td>
                       <td className="text-right">
@@ -313,7 +312,7 @@ export default function MarkedsPlassen() {
                     <div className="text-[12px] font-medium text-slate-800 truncate">{c.channel}</div>
                     <div className="text-[10px] text-slate-500">{t("marketing.topChannels.ordersLabel", { count: c.orders })}</div>
                     <div className="flex justify-between mt-2 text-[11px]">
-                      <span><span className="text-slate-500">{t("marketing.topChannels.revenueLabel")} </span><span className="font-semibold">kr {formatOreAsKr(c.revenue)}</span></span>
+                      <span><span className="text-slate-500">{t("marketing.topChannels.revenueLabel")} </span><span className="font-semibold">{formatCurrency(c.revenue)}</span></span>
                       <span><span className="text-slate-500">{t("marketing.topChannels.shareLabel")} </span><span className={`font-semibold ${accent.text}`}>{c.share.toFixed(1)}%</span></span>
                     </div>
                   </div>

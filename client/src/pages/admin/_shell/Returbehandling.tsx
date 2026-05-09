@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
-import { useOrders, useOrderStats, useWithdrawals, formatNok, formatOreAsKr, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
+import { useOrders, useOrderStats, useWithdrawals, formatCurrency, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
@@ -321,15 +321,15 @@ export default function Returbehandling() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-section-title-angrerett">{t("returns.withdrawal.sectionTitle")}</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {withdrawalsQ.isSuccess
-            ? t("returns.withdrawal.summary", { pending: pendingWithdrawals.length, refunded: refundedWithdrawals.length, amount: formatNok(totalRefundedBelop) })
+            ? t("returns.withdrawal.summary", { pending: pendingWithdrawals.length, refunded: refundedWithdrawals.length, amount: formatCurrency(totalRefundedBelop) })
             : t("returns.withdrawal.summaryLoading")}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label={t("returns.kpi.unprocessed")} value={String(pendingWithdrawals.length)} sub={t("returns.kpi.unprocessedSub")} delta={t("returns.kpi.unprocessedDelta", { count: withdrawals.length })} deltaTone="neutral" icon="⏳" />
-        <KpiCard accent={accent} label={t("returns.kpi.openCases")} value={String(withdrawals.filter((w) => ["approved", "in_transit", "received"].includes(w.withdrawal.status)).length)} sub={t("returns.kpi.openCasesSub")} delta={t("returns.kpi.openCasesDelta", { amount: formatNok(totalProposedBelop) })} deltaTone="neutral" icon="◑" />
-        <KpiCard accent={accent} label={t("returns.kpi.refunded")} value={String(refundedWithdrawals.length)} sub={t("returns.kpi.refundedSub")} delta={t("returns.kpi.refundedDelta", { amount: formatNok(totalRefundedBelop) })} deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label={t("returns.kpi.openCases")} value={String(withdrawals.filter((w) => ["approved", "in_transit", "received"].includes(w.withdrawal.status)).length)} sub={t("returns.kpi.openCasesSub")} delta={t("returns.kpi.openCasesDelta", { amount: formatCurrency(totalProposedBelop) })} deltaTone="neutral" icon="◑" />
+        <KpiCard accent={accent} label={t("returns.kpi.refunded")} value={String(refundedWithdrawals.length)} sub={t("returns.kpi.refundedSub")} delta={t("returns.kpi.refundedDelta", { amount: formatCurrency(totalRefundedBelop) })} deltaTone="up" icon="$" />
         <KpiCard accent={accent} label={t("returns.kpi.rejected")} value={String(withdrawals.filter((w) => w.withdrawal.status === "rejected").length)} sub={t("returns.kpi.rejectedSub")} delta={t("returns.kpi.dash")} deltaTone="neutral" icon="×" />
       </div>
 
@@ -368,7 +368,7 @@ export default function Returbehandling() {
                         <div className="text-[10px] text-slate-400">{front?.name || ""}</div>
                       </td>
                       <td className="font-mono text-[12px] text-slate-700">{order?.wooOrderId || w.orderId.slice(0, 8)}</td>
-                      <td className="text-right font-semibold tabular-nums" data-testid={`text-proposed-${w.id}`}>{formatNok(proposed)}</td>
+                      <td className="text-right font-semibold tabular-nums" data-testid={`text-proposed-${w.id}`}>{formatCurrency(proposed)}</td>
                       <td className="pl-4"><StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill></td>
                       <td className="text-[11px] text-slate-600 font-mono" data-testid={`text-tracking-${w.id}`}>
                         {w.trackingNumber ? (
@@ -413,7 +413,7 @@ export default function Returbehandling() {
                         <td colSpan={8} className="px-3 py-3">
                           <div className="flex flex-col gap-2 text-[12px]">
                             <div className="flex flex-wrap gap-x-6 gap-y-1 text-slate-600">
-                              <div><span className="text-slate-400">{t("returns.expand.proposedRefund")}</span> <span className="font-semibold tabular-nums">{formatNok(proposed)}</span></div>
+                              <div><span className="text-slate-400">{t("returns.expand.proposedRefund")}</span> <span className="font-semibold tabular-nums">{formatCurrency(proposed)}</span></div>
                               {w.lineSelections && (
                                 <div><span className="text-slate-400">{t("returns.expand.lines")}</span> {t("returns.expand.linesValue", { count: w.lineSelections.reduce((s, l) => s + l.quantity, 0) })}</div>
                               )}
@@ -513,7 +513,7 @@ export default function Returbehandling() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("returns.cancelled.sectionTitle")}</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {ordersQ.isSuccess
-            ? t("returns.cancelled.summary", { count: cancelled.length, total: all.length, amount: formatNok(totalAvbruttBelop) })
+            ? t("returns.cancelled.summary", { count: cancelled.length, total: all.length, amount: formatCurrency(totalAvbruttBelop) })
             : t("returns.cancelled.summaryLoading")}
         </div>
       </div>
@@ -522,7 +522,7 @@ export default function Returbehandling() {
         <KpiCard accent={accent} label={t("returns.cancelled.kpi.cancelled")}  value={String(cancelled.length)} sub={t("returns.cancelled.kpi.cancelledSub", { total: all.length })} delta={stats ? t("returns.cancelled.kpi.cancelledDelta", { count: stats.cancelledOrders }) : "—"} deltaTone="down" icon="↶" />
         <KpiCard accent={accent} label={t("returns.cancelled.kpi.amount")}   value={`${Math.round(totalAvbruttBelop / 1000)}k`} sub={t("returns.cancelled.kpi.amountSub")}             delta={t("returns.cancelled.kpi.amountDelta")} deltaTone="neutral" icon="$" />
         <KpiCard accent={accent} label={t("returns.cancelled.kpi.failed")}   value={stats ? String(stats.failedOrders) : "—"} sub={t("returns.cancelled.kpi.failedSub")}          delta={stats && stats.totalOrders > 0 ? `${Math.round((stats.failedOrders / stats.totalOrders) * 100)}%` : "—"} deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label={t("returns.cancelled.kpi.aov")} value={stats ? formatOreAsKr(stats.averageOrderValue) : "—"} sub={t("returns.cancelled.kpi.aovSub")} delta={t("returns.cancelled.kpi.aovDelta")} deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label={t("returns.cancelled.kpi.aov")} value={stats ? formatCurrency(stats.averageOrderValue) : "—"} sub={t("returns.cancelled.kpi.aovSub")} delta={t("returns.cancelled.kpi.aovDelta")} deltaTone="neutral" icon="◔" />
       </div>
 
       <AiInsightRow
@@ -562,7 +562,7 @@ export default function Returbehandling() {
                     <td className="py-2.5 font-mono text-[12px] text-slate-700">{o.orderNumber || o.id.slice(0, 8)}</td>
                     <td className="text-slate-800 text-[13px]">{ordreLabel(o)}</td>
                     <td className="text-slate-600 text-[12px]">{o.source || "—"}</td>
-                    <td className="text-right font-semibold tabular-nums">{formatOreAsKr(Number(o.orderValue || 0))}</td>
+                    <td className="text-right font-semibold tabular-nums">{formatCurrency(Number(o.orderValue || 0))}</td>
                     <td className="pl-4"><StatusPill tone={cancelStatusTone[o.status] || "neutral"}>{o.status}</StatusPill></td>
                     <td className="text-right text-[11px] text-slate-500">{formatRelative(o.createdAt)}</td>
                     <td className="text-right">

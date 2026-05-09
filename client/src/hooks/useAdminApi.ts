@@ -1882,6 +1882,7 @@ export function useInternalLinkStats() {
   });
 }
 
+/** @deprecated Task #1863 — bruk `formatCurrency(amountInOre, currency)`. */
 export function formatNok(value: number): string {
   return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(Math.round(value));
 }
@@ -1897,6 +1898,34 @@ export function formatOreAsKr(valueOre: number | null | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(valueOre / 100);
+}
+
+/**
+ * Task #1863 — Sentralisert valuta-formatter for øre-aggregater i admin.
+ * Tar inn beløp i ØRE og rendrer via Intl.NumberFormat ("nb-NO", currency).
+ * Defaulter til NOK når raden ikke har eksplisitt valuta.
+ */
+export function formatCurrency(
+  amountInOre: number | null | undefined,
+  currency: string | null | undefined = "NOK",
+): string {
+  if (amountInOre == null || !Number.isFinite(amountInOre)) return "—";
+  const code = (currency ?? "NOK").toUpperCase();
+  try {
+    return new Intl.NumberFormat("nb-NO", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amountInOre / 100);
+  } catch {
+    // Ukjent valuta-kode — fall tilbake til NOK-stil med kode-suffiks.
+    const formatted = new Intl.NumberFormat("nb-NO", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amountInOre / 100);
+    return `${formatted} ${code}`;
+  }
 }
 
 export function formatRelative(iso: string | null | undefined): string {

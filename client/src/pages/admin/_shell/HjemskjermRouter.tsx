@@ -39,8 +39,7 @@ import { useAdminMe } from "@/hooks/useAdminMe";
 import type { ActivityEvent, ChannelSplitRow, InventoryAlert } from "@/hooks/useAdminApi";
 import {
   fetchJson,
-  formatNok,
-  formatOreAsKr,
+  formatCurrency,
   formatRelative,
   useActivityStream,
   useChannelSplit,
@@ -146,13 +145,13 @@ function KpiOmsetningWidget() {
   const { t } = useTranslation();
   const q = useOrderStats(1);
   const q30 = useOrderStats(30);
-  const value = q.data ? `kr ${formatOreAsKr(q.data.totalRevenue)}` : "—";
+  const value = q.data ? `${formatCurrency(q.data.totalRevenue)}` : "—";
   const sub = q.data
     ? t("_shell.home.kpiOmsetningOrders", { count: q.data.totalOrders })
     : q.isLoading
       ? t("_shell.home.henter")
       : t("_shell.home.ingenData");
-  const trend30 = q30.data ? t("_shell.home.kpiOmsetningTrend30", { amount: formatOreAsKr(q30.data.totalRevenue) }) : "";
+  const trend30 = q30.data ? t("_shell.home.kpiOmsetningTrend30", { amount: formatCurrency(q30.data.totalRevenue) }) : "";
   return (
     <Card title={t("_shell.home.kpiOmsetningTitle")} subtitle={t("_shell.home.kpiOmsetningSubtitle")}>
       <div className="text-2xl font-semibold tabular-nums" data-testid="text-kpi-omsetning">{value}</div>
@@ -381,7 +380,7 @@ function MarketingPulsWidget() {
           <div className="text-[10px] text-slate-500 uppercase tracking-wider">{"Aktive kampanjer"}</div>
         </div>
         <div>
-          <div className="text-2xl font-semibold tabular-nums">{stats?.totalSpend30d != null ? `kr ${formatNok(stats.totalSpend30d)}` : "—"}</div>
+          <div className="text-2xl font-semibold tabular-nums">{stats?.totalSpend30d != null ? formatCurrency(stats.totalSpend30d) : "—"}</div>
           <div className="text-[10px] text-slate-500 uppercase tracking-wider">Spend 30d</div>
         </div>
       </div>

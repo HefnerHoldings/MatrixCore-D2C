@@ -9,8 +9,7 @@ import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_st
 import PulseToppen from "./_PulseToppen";
 import {
   fetchJson,
-  formatNok,
-  formatOreAsKr,
+  formatCurrency,
   formatRelative,
   useActivityStream,
   useChannelSplit,
@@ -142,7 +141,7 @@ export default function MatrixCorePanel() {
       stats: [
         {
           label: "OMSETNING I DAG",
-          value: orderStats.data ? `kr ${formatOreAsKr(orderStats.data.totalRevenue)}` : "—",
+          value: orderStats.data ? `${formatCurrency(orderStats.data.totalRevenue)}` : "—",
           sub: orderStats.data ? `${orderStats.data.completedOrders} fullførte` : "",
           trend: orderStats.data ? `${orderStats.data.totalOrders} ordre i dag` : "",
           tone: "neutral",
@@ -151,13 +150,13 @@ export default function MatrixCorePanel() {
           label: "ÅPNE ORDRE",
           value: orderStats.data ? String(orderStats.data.pendingOrders) : "—",
           sub: orderStats.data && orderStats.data.failedOrders > 0 ? `${orderStats.data.failedOrders} feilede` : "venter behandling",
-          trend: orderStats.data ? `kr ${formatOreAsKr(orderStats.data.pendingRevenue)} i pipeline` : "",
+          trend: orderStats.data ? `${formatCurrency(orderStats.data.pendingRevenue)} i pipeline` : "",
           tone: orderStats.data && orderStats.data.failedOrders > 0 ? "down" : "neutral",
         },
       ],
       spark: orderTrendSpark.length > 0 ? orderTrendSpark : [0, 0, 0, 0],
       breadcrumb: orderStats30.data
-        ? `30 d: ${orderStats30.data.totalOrders} ordre · kr ${formatOreAsKr(orderTrend)}`
+        ? `30 d: ${orderStats30.data.totalOrders} ordre · ${formatCurrency(orderTrend)}`
         : "—",
     },
     {
@@ -197,9 +196,9 @@ export default function MatrixCorePanel() {
         },
         {
           label: "SPEND 30d",
-          value: marketingStats.data ? `kr ${formatNok(marketingStats.data.totalSpend30d)}` : "—",
+          value: marketingStats.data ? formatCurrency(marketingStats.data.totalSpend30d) : "—",
           sub: marketingStats.data ? `${marketingStats.data.totalConversions} konv.` : "",
-          trend: marketingStats.data ? `kr ${formatOreAsKr(marketingStats.data.cumulativeRevenue)} omsetn.` : "",
+          trend: marketingStats.data ? `${formatCurrency(marketingStats.data.cumulativeRevenue)} omsetn.` : "",
           tone: "neutral",
         },
       ],
@@ -266,7 +265,7 @@ export default function MatrixCorePanel() {
       tone: marketingStats.data.roas >= 4 ? "mulighet" : "advarsel",
       label: marketingStats.data.roas >= 4 ? "MULIGHET · MARKED" : "ADVARSEL · MARKED",
       text: `Snitt-ROAS er ${marketingStats.data.roas.toFixed(1)}x på ${marketingStats.data.activeCampaigns} aktive kampanjer`,
-      sub: `${marketingStats.data.totalConversions} konverteringer på kr ${formatNok(marketingStats.data.totalSpend30d)} brukt siste 30 d.`,
+      sub: `${marketingStats.data.totalConversions} konverteringer på ${formatCurrency(marketingStats.data.totalSpend30d)} brukt siste 30 d.`,
       hubKey: "marked",
       testId: "ai-insight-marketing-roas",
     });
