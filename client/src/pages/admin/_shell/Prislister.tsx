@@ -1059,6 +1059,11 @@ function CsvImportModal({ priceListId, onClose }: { priceListId: string; onClose
   const [dragOver, setDragOver] = useState(false);
   const [dryRun, setDryRun] = useState<PriceListBulkResult | null>(null);
   const bulkM = useBulkImportPriceListItems();
+  // Task #1961 — gjenkjenne pakke-linjer i CSV-import (samme oppslag som
+  // tabellen bruker) slik at admin ser hvilke importerte linjer som vil
+  // treffe en pakke server-side via `bundleSku`.
+  const bundlesQ = useBundlesForPriceList();
+  const bundleSkuSet = new Set((bundlesQ.data?.bundles ?? []).map((b) => b.bundleSku));
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
@@ -1113,6 +1118,12 @@ function CsvImportModal({ priceListId, onClose }: { priceListId: string; onClose
             {t("prislister.csv.headers", "Forventet header (komma- eller semikolon-separert):")}
             <code className="block mt-1 p-2 bg-slate-50 rounded font-mono">productName,productSlug,sku,unitPriceExVatOre,minQty</code>
             <p className="mt-1 text-slate-500">{t("prislister.csv.priceNote", "unitPriceExVatOre er i øre (49900 = 499 kr).")}</p>
+            <p className="mt-1 text-slate-500">
+              {t(
+                "prislister.csv.bundleNote",
+                "For å overstyre prisen på en pakke: skriv pakkens bundleSku i sku-kolonnen — linjen markeres som «Pakke» i forhåndsvisningen.",
+              )}
+            </p>
           </div>
 
           <div
@@ -1166,15 +1177,28 @@ function CsvImportModal({ priceListId, onClose }: { priceListId: string; onClose
                     </tr>
                   </thead>
                   <tbody>
-                    {parsed.rows.slice(0, 50).map((r, i) => (
+                    {parsed.rows.slice(0, 50).map((r, i) => {
+                      const isBundle = !!r.sku && bundleSkuSet.has(r.sku);
+                      return (
                       <tr key={i} className="border-b border-slate-50" data-testid={`csv-row-${i}`}>
-                        <td className="px-2 py-1">{r.productName}</td>
+                        <td className="px-2 py-1">
+                          {isBundle && (
+                            <span
+                              data-testid={`csv-badge-bundle-${i}`}
+                              className="inline-block mr-1 text-[9px] uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded align-middle"
+                            >
+                              {t("prislister.bundle.badge", "Pakke")}
+                            </span>
+                          )}
+                          {r.productName}
+                        </td>
                         <td className="px-2 py-1 font-mono text-slate-500">{r.productSlug ?? "—"}</td>
                         <td className="px-2 py-1 font-mono text-slate-500">{r.sku ?? "—"}</td>
                         <td className="px-2 py-1 text-right font-mono">{r.unitPriceExVatOre}</td>
                         <td className="px-2 py-1 text-right">{r.minQty}</td>
                       </tr>
-                    ))}
+                      );
+                    })}
                     {parsed.rows.length > 50 && (
                       <tr><td colSpan={5} className="text-center py-2 text-slate-400 text-[11px]">… {parsed.rows.length - 50} flere</td></tr>
                     )}
