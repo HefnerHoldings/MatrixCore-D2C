@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import { apiRequest, ApiError } from "@/lib/queryClient";
 
 // Task #1861 — alle admin-fetcher går nå via `apiRequest` slik at
@@ -190,18 +190,126 @@ export function useOrders(opts?: { limit?: number }) {
   });
 }
 
-export function useProducts(opts?: { limit?: number; missingImage?: boolean }) {
+export function useProducts(opts?: { limit?: number; missingImage?: boolean; status?: string; search?: string }) {
   const params = new URLSearchParams();
   if (opts?.limit) params.set("limit", String(opts.limit));
-  // Task #1424 — `missingImage=true` gjør at backend returnerer kun
-  // produkter uten bilder, slik at admin raskt kan jobbe seg gjennom
-  // etterslepet uten å skumme hele katalogen.
   if (opts?.missingImage) params.set("missingImage", "true");
+  if (opts?.status && opts.status !== "all") params.set("status", opts.status);
+  if (opts?.search && opts.search.trim()) params.set("search", opts.search.trim());
   const qs = params.toString();
   const url = `/api/admin/products${qs ? `?${qs}` : ""}`;
   return useQuery<ProductRow[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ProductRow[]>(url),
+  });
+}
+
+// Task #1885 — Server-side cursor-paginert produktliste for store
+// kataloger. Bruker `useInfiniteQuery` så `Vis flere` fortsetter å
+// hente uten å re-laste alt fra start.
+export interface ProductsCursorPage { rows: ProductRow[]; nextCursor: string | null }
+export function useProductsCursor(opts?: { limit?: number; missingImage?: boolean; status?: string; search?: string }) {
+  const baseParams = new URLSearchParams();
+  baseParams.set("paginate", "cursor");
+  baseParams.set("limit", String(opts?.limit ?? 60));
+  if (opts?.missingImage) baseParams.set("missingImage", "true");
+  if (opts?.status && opts.status !== "all") baseParams.set("status", opts.status);
+  if (opts?.search && opts.search.trim()) baseParams.set("search", opts.search.trim());
+  return useInfiniteQuery<ProductsCursorPage, Error>({
+    queryKey: ["/api/admin/products/cursor", baseParams.toString()],
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams(baseParams);
+      if (pageParam) params.set("cursor", String(pageParam));
+      return fetchJson<ProductsCursorPage>(`/api/admin/products?${params.toString()}`);
+    },
+    getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+export interface SalesLeaderboardEntry { productId: string | null; productName: string; productSlug: string | null; unitsSold: number; revenueOre: number }
+export interface SalesLeaderboardResponse { days: number; hot: SalesLeaderboardEntry[]; slow: SalesLeaderboardEntry[] }
+export function useProductSalesLeaderboard(days = 30, limit = 5) {
+  const url = `/api/admin/products/sales-leaderboard?days=${days}&limit=${limit}`;
+  return useQuery<SalesLeaderboardResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SalesLeaderboardResponse>(url),
+  });
+}
+
+export interface InventoryPredictionItem { sku: string; productId: string | null; productName: string; stockQuantity: number; velocityPerDay: number; daysOfStock: number | null; stockoutAt: string | null; severity: "ok" | "warn" | "crit" }
+export interface InventoryPredictionResponse { lookbackDays: number; horizonDays: number; items: InventoryPredictionItem[] }
+export function useProductInventoryPrediction(opts?: { lookbackDays?: number; horizonDays?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.lookbackDays) params.set("lookbackDays", String(opts.lookbackDays));
+  if (opts?.horizonDays) params.set("horizonDays", String(opts.horizonDays));
+  const qs = params.toString();
+  const url = `/api/admin/products/inventory-prediction${qs ? `?${qs}` : ""}`;
+  return useQuery<InventoryPredictionResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<InventoryPredictionResponse>(url),
+  });
+}
+
+export interface MissingDataStats { totalActive: number; missingImage: number; missingDescription: number; missingPrice: number; productsWithMissingAlt: number; totalMissingAltImages: number }
+export function useProductMissingDataStats() {
+  return useQuery<MissingDataStats>({
+    queryKey: ["/api/admin/products/missing-data-stats"],
+    queryFn: () => fetchJson<MissingDataStats>("/api/admin/products/missing-data-stats"),
+  });
+}
+
+// Task #1885 — Bulk-handlinger: status + pris (absolutt, delta i øre,
+// eller prosent — backend tillater bare én pris-operasjon om gangen).
+export interface BulkUpdateProductsInput {
+  ids: string[];
+  status?: "active" | "draft" | "archived";
+  basePriceOre?: number;
+  priceDeltaOre?: number;
+  pricePercent?: number;
+}
+export function useBulkUpdateProducts() {
+  const qc = useQueryClient();
+  return useMutation<{ updated: number; ids: string[] }, Error, BulkUpdateProductsInput>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/products/bulk-update`, input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/products"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products/cursor"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products/stats"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products/missing-data-stats"] });
+    },
+  });
+}
+
+// Task #1885 — Eksporter valgte (eller hele) katalogen som CSV.
+// Returnerer en Blob som kan trigges som nedlasting i UI-en.
+export function useExportProductsCsv() {
+  return useMutation<Blob, Error, { ids?: string[] }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/products/export-csv`, input);
+      return res.blob();
+    },
+  });
+}
+
+export function useCheckProductSlug() {
+  return useMutation<{ available: boolean; conflictsWith?: string }, Error, { slug: string; excludeId?: string }>({
+    mutationFn: async ({ slug, excludeId }) => {
+      const params = new URLSearchParams({ slug });
+      if (excludeId) params.set("excludeId", excludeId);
+      return fetchJson<{ available: boolean; conflictsWith?: string }>(`/api/admin/products/check-slug?${params.toString()}`);
+    },
+  });
+}
+
+export interface ProductCategoryRow { id: string; slug: string; name: string; description: string | null; sortOrder: number; createdAt: string; updatedAt: string; productCount: number }
+export function useProductCategories() {
+  return useQuery<{ categories: ProductCategoryRow[] }>({
+    queryKey: ["/api/admin/product-categories"],
+    queryFn: () => fetchJson<{ categories: ProductCategoryRow[] }>(`/api/admin/product-categories`),
   });
 }
 

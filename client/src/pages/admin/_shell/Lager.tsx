@@ -598,23 +598,42 @@ export default function Lager() {
         {matrix && matrix.rows.length === 0 && (
           <AdminEmptyState />
         )}
+        {/* Task #1885 — aria-live varsler skjermlesere når rader oppdateres
+            (terskel-endringer, transfer-mottak); role=grid + role=row gir
+            tastatur-navigasjon kontekst for AT-brukere. */}
+        <div
+          className="sr-only"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="matrix-aria-live"
+        >
+          {matrix
+            ? `Lager-matrise oppdatert: ${matrix.rows.length} produkter på tvers av ${matrix.warehouses.length} lokasjoner.`
+            : ""}
+        </div>
         {matrix && matrix.rows.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table
+              className="w-full text-sm"
+              role="grid"
+              aria-label={`Lager-matrise med ${matrix.rows.length} produkter og ${matrix.warehouses.length} lokasjoner`}
+              aria-rowcount={Math.min(matrix.rows.length, 50) + 1}
+              aria-colcount={3 + matrix.warehouses.length}
+            >
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-                <tr>
-                  <th className="text-left py-2">SKU</th>
-                  <th className="text-left">Produkt</th>
-                  {matrix.warehouses.map((w) => <th key={w.id} className="text-right">{w.code}</th>)}
-                  <th className="text-right">Sum</th>
-                  <th className="text-right" title="Lagerterskel — varslingsgrense per SKU">Terskel</th>
+                <tr role="row">
+                  <th role="columnheader" className="text-left py-2">SKU</th>
+                  <th role="columnheader" className="text-left">Produkt</th>
+                  {matrix.warehouses.map((w) => <th role="columnheader" key={w.id} className="text-right">{w.code}</th>)}
+                  <th role="columnheader" className="text-right">Sum</th>
+                  <th role="columnheader" className="text-right" title="Lagerterskel — varslingsgrense per SKU">Terskel</th>
                 </tr>
               </thead>
               <tbody>
-                {matrix.rows.slice(0, 50).map((r) => {
+                {matrix.rows.slice(0, 50).map((r, rowIdx) => {
                   const isBelow = (r.totalStock ?? 0) <= (r.threshold ?? 0);
                   return (
-                  <tr key={r.sku} className="border-b border-slate-50" data-testid={`row-matrix-${r.sku}`}>
+                  <tr key={r.sku} role="row" aria-rowindex={rowIdx + 2} className="border-b border-slate-50" data-testid={`row-matrix-${r.sku}`}>
                     <td className="py-2 font-mono text-xs">{r.sku}</td>
                     <td className="font-medium text-slate-800">
                       <div className="flex items-center gap-2">

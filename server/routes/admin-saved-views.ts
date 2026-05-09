@@ -17,7 +17,7 @@ import { systemSettings } from "@shared/schema/fronts";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-const ALLOWED_SCOPES = new Set(["orders"]);
+const ALLOWED_SCOPES = new Set(["orders", "products"]);
 
 interface SavedView {
   id: string;

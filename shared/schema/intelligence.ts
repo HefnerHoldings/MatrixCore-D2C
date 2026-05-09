@@ -692,6 +692,91 @@ export type InsertProductInventory = z.infer<typeof insertProductInventorySchema
 export type ProductInventory = typeof productInventory.$inferSelect;
 
 // =====================================================================
+// Task #1885 — Produkt-varianter (bak feature flag).
+// Lar et produkt ha 1..N varianter (størrelse, smak, farge etc.) hvor
+// hver variant har egen SKU og pris. UI ikke bygget enda — tabellen
+// finnes så storefront/checkout/inventory kan kobles på senere uten
+// nytt schema-løft.
+// =====================================================================
+export const productVariants = pgTable("product_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  sku: text("sku").notNull().unique(),
+  name: text("name").notNull(),
+  // `priceOre` = absolutt pris for varianten. `priceOverrideOre` = positivt
+  // eller negativt øre-delta som legges til foreldrepris (lar admin sette
+  // "+ 50 kr for L-størrelse" uten å duplisere hele prisstrukturen).
+  // Storefront skal foretrekke `priceOre` når den er satt; ellers
+  // `parent.basePriceOre + priceOverrideOre`.
+  priceOre: integer("price_ore"),
+  priceOverrideOre: integer("price_override_ore"),
+  currency: text("currency"),
+  // `inventoryOffset` lar varianten dele lager med foreldreproduktet, men
+  // reservere/legge til et tilleggslager (positivt = mer, negativt = mindre).
+  // 0 = identisk med foreldrelager.
+  inventoryOffset: integer("inventory_offset").default(0).notNull(),
+  attributes: jsonb("attributes").$type<Record<string, string>>().default(sql`'{}'::jsonb`),
+  isDefault: boolean("is_default").default(false).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_variants_product_idx").on(table.productId),
+  index("product_variants_sku_idx").on(table.sku),
+]);
+
+export const insertProductVariantSchema = createInsertSchema(productVariants).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProductVariant = z.infer<typeof insertProductVariantSchema>;
+export type ProductVariant = typeof productVariants.$inferSelect;
+
+// =====================================================================
+// Task #1885 — Produkt-kategorier i DB (erstatter hardkodet
+// vita-pura-product-categories.ts mapping). Mange-til-mange kobles via
+// product_category_assignments. Inntil migrering er fullført fungerer
+// begge i parallell.
+// =====================================================================
+export const productCategories = pgTable("product_categories", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description"),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_categories_slug_idx").on(table.slug),
+]);
+
+export const insertProductCategorySchema = createInsertSchema(productCategories).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProductCategory = z.infer<typeof insertProductCategorySchema>;
+export type ProductCategory = typeof productCategories.$inferSelect;
+
+export const productCategoryAssignments = pgTable("product_category_assignments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  categoryId: varchar("category_id").references(() => productCategories.id, { onDelete: "cascade" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_category_assignments_product_idx").on(table.productId),
+  index("product_category_assignments_category_idx").on(table.categoryId),
+]);
+
+export const insertProductCategoryAssignmentSchema = createInsertSchema(productCategoryAssignments).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductCategoryAssignment = z.infer<typeof insertProductCategoryAssignmentSchema>;
+export type ProductCategoryAssignment = typeof productCategoryAssignments.$inferSelect;
+
+// =====================================================================
 // Task #612 — AI-pulsen / Insights-motor (Bolk 6)
 // Daglig anbefaling som vises i PulseToppen 1C. Én rad per (front, dag),
 // generert av server/services/insights-engine.ts. Status sporer
