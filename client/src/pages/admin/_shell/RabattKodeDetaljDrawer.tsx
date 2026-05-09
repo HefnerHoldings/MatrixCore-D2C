@@ -1,8 +1,16 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
-import type { DiscountCodeRow } from "@/hooks/useAdminApi";
+import {
+  formatCurrency,
+  useDiscountCodeTimeseries,
+  useDiscountCodeAudit,
+  useFronts,
+  type DiscountCodeRow,
+  type DiscountCodeTimeseriesPoint,
+} from "@/hooks/useAdminApi";
 import { RabattSkaperOverlay } from "./RabattSkaper";
+import { Sparkline } from "@/components/admin/dashboard-charts";
 
 import { useTranslation } from "react-i18next";
 function FadedParent() {
@@ -57,9 +65,41 @@ function formatDate(value: string | null | undefined): string {
   return d.toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
 }
 
+function formatDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("nb-NO", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 interface DrawerProps {
   onClose: () => void;
   record: DiscountCodeRow;
+}
+
+// Bruker Sparkline fra dashboard-charts (delt komponent på Hjemskjerm/Pulse)
+// for konsistent visuell stil. To kurver vises stablet — én for innløsninger,
+// én for omsetning — så vi unngår to forskjellige y-akser i samme bilde.
+function TimeseriesChart({ series }: { series: DiscountCodeTimeseriesPoint[] }) {
+  const { t } = useTranslation();
+  const counts = series.map((p) => p.count);
+  const revenues = series.map((p) => p.revenueOre);
+  const totalUses = counts.reduce((s, v) => s + v, 0);
+  const totalRev = revenues.reduce((s, v) => s + v, 0);
+  return (
+    <div data-testid="chart-timeseries" aria-label={t("rabatt.tidsserieAria")}>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[11px] text-slate-500">{t("rabatt.innlosninger")}</span>
+        <span className="text-[12px] text-slate-800 font-medium tabular-nums" data-testid="text-ts-uses-total">{totalUses}</span>
+      </div>
+      <Sparkline data={counts.length > 1 ? counts : [0, ...counts]} color="#3b82f6" height={40} width={560} />
+      <div className="flex items-center justify-between mb-1 mt-3">
+        <span className="text-[11px] text-slate-500">{t("rabatt.omsetning")}</span>
+        <span className="text-[12px] text-slate-800 font-medium tabular-nums" data-testid="text-ts-revenue-total">{formatCurrency(totalRev)}</span>
+      </div>
+      <Sparkline data={revenues.length > 1 ? revenues : [0, ...revenues]} color="#10b981" height={40} width={560} />
+    </div>
+  );
 }
 
 export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) {
@@ -69,6 +109,22 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
   const [visEditor, setVisEditor] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const status = statusFor(record);
+  const [tsDays, setTsDays] = useState(30);
+  const tsQ = useDiscountCodeTimeseries(record.id, tsDays);
+  const auditQ = useDiscountCodeAudit(record.id);
+  const frontsQ = useFronts();
+
+  // Forhåndsvisning: åpne storefront for tilhørende front (eller default)
+  // med ?preview_code=KODE som auto-applisert i Checkout.tsx (storefront-template).
+  const previewUrl = useMemo(() => {
+    const fronts = frontsQ.data ?? [];
+    const front = record.frontId ? fronts.find((f) => f.id === record.frontId) : (fronts.find((f) => f.isDefault) ?? fronts[0] ?? null);
+    const fallback = (typeof window !== "undefined" && window.location?.origin) ? window.location.origin : "";
+    let base = (front?.domain ? (front.domain.startsWith("http") ? front.domain : `https://${front.domain}`) : fallback).replace(/\/+$/, "");
+    if (!base) base = "";
+    const param = `preview_code=${encodeURIComponent(record.code)}`;
+    return `${base}/?${param}`;
+  }, [frontsQ.data, record.code, record.frontId]);
 
   const togglePauseMutation = useMutation({
     mutationFn: async () => {
@@ -82,7 +138,10 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
       if (!res.ok) throw new Error(data?.error || "Kunne ikke oppdatere status");
       return data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] });
+      queryClient.invalidateQueries({ queryKey: [`/api/admin/discount-codes/${record.id}/audit`] });
+    },
     onError: (err: Error) => setErrorMsg(err.message),
   });
 
@@ -110,7 +169,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
     <>
       <div className="fixed inset-0 z-50" data-testid="overlay-rabatt-detalj">
         <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-rabatt-detalj" />
-        <div className="absolute right-0 top-0 bottom-0 w-[560px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-rabatt-detalj">
+        <div className="absolute right-0 top-0 bottom-0 w-[640px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-rabatt-detalj">
           <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between">
             <div>
               <div className="flex items-center gap-2">
@@ -178,6 +237,49 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
               </section>
             )}
 
+            {/* Tidsserie — Task #1964 */}
+            <section data-testid="section-timeseries">
+              <div className="flex items-center justify-between mb-2">
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("rabatt.tidsserieTittel")}</div>
+                <select
+                  value={tsDays}
+                  onChange={(e) => setTsDays(Number(e.target.value))}
+                  className="text-[11px] border border-slate-200 rounded-md px-2 py-0.5 bg-white"
+                  data-testid="select-ts-days"
+                >
+                  <option value={7}>7d</option>
+                  <option value={30}>30d</option>
+                  <option value={90}>90d</option>
+                </select>
+              </div>
+              {tsQ.isLoading && <div className="text-[12px] text-slate-500 py-3" data-testid="text-ts-loading">{t("rabatt.henter")}</div>}
+              {tsQ.isError && <div className="text-[12px] text-rose-600 py-3" data-testid="text-ts-error">{t("rabatt.kunneIkkeHenteTidsserie")}</div>}
+              {!tsQ.isLoading && !tsQ.isError && tsQ.data && (
+                <TimeseriesChart series={tsQ.data.series} />
+              )}
+            </section>
+
+            {/* Audit-historikk — Task #1964 */}
+            <section data-testid="section-audit">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("rabatt.audithistorikk")}</div>
+              {auditQ.isLoading && <div className="text-[12px] text-slate-500" data-testid="text-audit-loading">{t("rabatt.henter")}</div>}
+              {auditQ.isError && <div className="text-[12px] text-rose-600" data-testid="text-audit-error">{t("rabatt.kunneIkkeHenteAudit")}</div>}
+              {!auditQ.isLoading && !auditQ.isError && (auditQ.data?.rows.length ?? 0) === 0 && (
+                <div className="text-[12px] text-slate-500" data-testid="text-audit-empty">{t("rabatt.ingenAuditEnda")}</div>
+              )}
+              {!auditQ.isLoading && !auditQ.isError && (auditQ.data?.rows.length ?? 0) > 0 && (
+                <ul className="space-y-1.5" data-testid="list-audit">
+                  {auditQ.data!.rows.map((r) => (
+                    <li key={r.id} className="text-[12px] flex items-baseline gap-2 border-b border-slate-50 pb-1.5 last:border-0" data-testid={`audit-row-${r.id}`}>
+                      <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{r.action}</span>
+                      <span className="text-slate-700 truncate flex-1">{r.adminUser ?? "—"}</span>
+                      <span className="text-slate-400 tabular-nums whitespace-nowrap">{formatDateTime(r.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
             <section className="text-[11px] text-slate-400 border-t border-slate-100 pt-3">
               Opprettet {formatDate(record.createdAt)} · Sist endret {formatDate(record.updatedAt)}
             </section>
@@ -196,6 +298,13 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
               {deleteMutation.isPending ? "Sletter …" : "Slett"}
             </button>
             <div className="flex gap-2">
+              <a
+                href={previewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700"
+                data-testid="btn-forhandsvis-rabatt"
+              >{t("rabatt.forhandsvis")}</a>
               <button
                 type="button"
                 onClick={() => togglePauseMutation.mutate()}

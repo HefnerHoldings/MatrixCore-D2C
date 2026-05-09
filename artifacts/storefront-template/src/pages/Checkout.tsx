@@ -114,9 +114,18 @@ export default function Checkout() {
   // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
   // skal automatisk fylle ut feltet og forsøke å validere én gang
   // når komponenten mounter.
+  // Task #1964 — Forhåndsvisning fra admin: ?preview_code=XXX gir admin
+  // mulighet til å åpne storefront med en spesifikk kode forhånds-applisert.
+  // Vi prefererer URL-param over sessionStorage (Quiz-trakt), siden admin
+  // som tester typisk åpner i ny fane / inkognito der storage ofte er tom.
   const [pendingQuizCode, setPendingQuizCode] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
-    try { return sessionStorage.getItem("mc_pending_discount_code"); } catch { return null; }
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const previewCode = params.get("preview_code");
+      if (previewCode && previewCode.trim()) return previewCode.trim().toUpperCase();
+      return sessionStorage.getItem("mc_pending_discount_code");
+    } catch { return null; }
   });
 
   useEffect(() => { setCart(getCart()); }, []);
