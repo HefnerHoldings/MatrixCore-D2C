@@ -174,7 +174,7 @@ function signalToItem(s: GlobalSearchSignal): PaletteItem {
     id: `sig-${s.id}`,
     label: s.title,
     sub: `Smart-inbox · ${s.severity} — ${s.body.slice(0, 80)}`,
-    href: `/admin/nettbutikk/smart-inboks?focus=${encodeURIComponent(s.id)}`,
+    href: `/admin/nettbutikk/smart-inboks?tab=smart&focus=${encodeURIComponent(s.id)}`,
   };
 }
 

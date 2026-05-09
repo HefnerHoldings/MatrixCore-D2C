@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { ACCENTS, NerveShell, Card, matrixcoreNav } from "./_shell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchJson } from "@/hooks/useAdminApi";
+import { fetchJson, useSupportAgentStats } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
 import { useTranslation } from "react-i18next";
@@ -167,9 +167,12 @@ export default function InnboksMakroer() {
         </Card>
       </div>
 
-      <div className="mt-5">
-        <Card title="CSAT siste 30 dager" subtitle={"Kundetilfredshet samlet på tvers av alle tickets med svar."}>
+      <div className="mt-5 grid grid-cols-12 gap-4">
+        <Card title="CSAT siste 30 dager" subtitle={"Kundetilfredshet samlet på tvers av alle tickets med svar."} className="col-span-7">
           <CsatStats />
+        </Card>
+        <Card title="Agent-aktivitet siste 30 dager" subtitle={"Send, AI-utkast og KB-bruk per agent. Topp 10."} className="col-span-5">
+          <AgentLeaderboard />
         </Card>
       </div>
 
@@ -215,6 +218,47 @@ function CsatStats() {
         </div>
       </div>
     </div>
+  );
+}
+
+function AgentLeaderboard() {
+  const q = useSupportAgentStats(30);
+  if (q.isLoading) return <div className="text-sm text-slate-500" data-testid="state-leaderboard-loading">Laster …</div>;
+  if (q.isError) return <div className="text-sm text-rose-600" data-testid="state-leaderboard-error">Feil: {(q.error as Error).message}</div>;
+  const agents = (q.data?.agents ?? []).slice(0, 10);
+  if (agents.length === 0) return <div className="text-sm text-slate-500" data-testid="state-leaderboard-empty">Ingen agent-aktivitet siste 30 dager.</div>;
+  const maxSends = Math.max(...agents.map((a) => a.sends), 1);
+  return (
+    <table className="w-full text-sm" data-testid="table-agent-leaderboard">
+      <thead className="text-[11px] tracking-wider text-slate-500 uppercase">
+        <tr className="border-b border-slate-200">
+          <th className="text-left py-2">Agent</th>
+          <th className="text-right py-2">Send</th>
+          <th className="text-right py-2">AI</th>
+          <th className="text-right py-2">KB</th>
+          <th className="text-right py-2">Makro</th>
+        </tr>
+      </thead>
+      <tbody>
+        {agents.map((a) => {
+          const pct = (a.sends / maxSends) * 100;
+          return (
+            <tr key={a.agentId} className="border-b border-slate-100 last:border-0" data-testid={`row-agent-${a.agentId}`}>
+              <td className="py-2 truncate max-w-[140px]">
+                <div className="font-mono text-[12px] text-slate-700 truncate" title={a.agentId}>{a.agentId}</div>
+                <div className="h-1 mt-1 bg-slate-100 rounded overflow-hidden">
+                  <div className="h-1 bg-amber-500" style={{ width: `${pct}%` }} />
+                </div>
+              </td>
+              <td className="py-2 text-right tabular-nums" data-testid={`agent-sends-${a.agentId}`}>{a.sends}</td>
+              <td className="py-2 text-right tabular-nums text-blue-700">{a.aiDraftUsed}</td>
+              <td className="py-2 text-right tabular-nums text-emerald-700">{a.kbInserted}</td>
+              <td className="py-2 text-right tabular-nums text-slate-600">{a.macroUsed}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 

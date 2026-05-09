@@ -1445,7 +1445,7 @@ export function NerveShell({
     sub: `Smart-inbox · ${s.severity} — ${s.body.slice(0, 80)}`,
     kind: "signal",
     hub: "nettbutikk",
-    href: `/admin/nettbutikk/smart-inboks?focus=${encodeURIComponent(s.id)}`,
+    href: `/admin/nettbutikk/smart-inboks?tab=smart&focus=${encodeURIComponent(s.id)}`,
   });
 
   // Task #1111 — Brukerens favoritter og siste besøkte ruter for tom-søk-

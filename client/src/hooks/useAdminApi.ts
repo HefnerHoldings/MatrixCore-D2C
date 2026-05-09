@@ -4286,30 +4286,6 @@ export function useSupportThreadHeartbeat() {
   });
 }
 
-export interface SendSupportReplyResult {
-  ok: boolean;
-  sendStatus: "sent" | "failed" | "blocked_dev";
-  message: SupportThreadMessage;
-}
-
-export function useSendSupportReply(threadId: string | null | undefined) {
-  const qc = useQueryClient();
-  return useMutation<SendSupportReplyResult, Error, { body: string }>({
-    mutationFn: async ({ body }) => {
-      if (!threadId) throw new Error("Mangler tråd-id");
-      return fetchJson<SendSupportReplyResult>(
-        `/api/admin/support/threads/${encodeURIComponent(threadId)}/reply`,
-        { method: "POST", body: JSON.stringify({ body }) },
-      );
-    },
-    onSuccess: () => {
-      if (!threadId) return;
-      qc.invalidateQueries({ queryKey: ["/api/admin/support/threads", threadId] });
-      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/admin/support/threads") });
-    },
-  });
-}
-
 export interface SupportAiDraftResult {
   draft: string;
   basedOnMessageId: string;
@@ -8193,4 +8169,159 @@ export function useDeleteSavedView(scope: string) {
       qc.invalidateQueries({ queryKey: [`/api/admin/saved-views/${scope}`] });
     },
   });
+}
+
+// ===========================================================================
+// Task #1894 — Innboks P4: KPI, agent-leaderboard, send-svar, AI-utkast SSE,
+// KB-bruk-teller, telemetry-events.
+// ===========================================================================
+
+export interface SupportInboxKpi {
+  days: number;
+  open: number;
+  resolvedInWindow: number;
+  avgFirstResponseMinutes: number;
+  avgResolutionMinutes: number;
+  csat: { total: number; average: number };
+  openByCategory: Array<{ category: string; count: number }>;
+}
+
+export function useSupportInboxKpi(days = 7) {
+  return useQuery<SupportInboxKpi>({
+    queryKey: ["/api/admin/support/inbox-kpi", days],
+    queryFn: () => fetchJson<SupportInboxKpi>(`/api/admin/support/inbox-kpi?days=${days}`),
+  });
+}
+
+export interface SupportAgentStats {
+  days: number;
+  agents: Array<{
+    agentId: string;
+    sends: number;
+    aiDraftUsed: number;
+    kbInserted: number;
+    macroUsed: number;
+    avgSendLatencyMs: number;
+  }>;
+}
+
+export function useSupportAgentStats(days = 30) {
+  return useQuery<SupportAgentStats>({
+    queryKey: ["/api/admin/support/agent-stats", days],
+    queryFn: () => fetchJson<SupportAgentStats>(`/api/admin/support/agent-stats?days=${days}`),
+  });
+}
+
+export function useSendSupportReply() {
+  const qc = useQueryClient();
+  return useMutation<
+    { ok: boolean; messageId: string },
+    Error,
+    { threadId: string; body: string; channel?: "email" | "sms"; subject?: string }
+  >({
+    mutationFn: async ({ threadId, body, channel, subject }) => {
+      const res = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(threadId)}/messages`, {
+        body, channel, subject,
+      });
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/support/threads/${vars.threadId}`] });
+      qc.invalidateQueries({
+        predicate: (q) =>
+          Array.isArray(q.queryKey) &&
+          typeof q.queryKey[0] === "string" &&
+          q.queryKey[0].startsWith("/api/admin/support/threads"),
+      });
+    },
+  });
+}
+
+export function useInsertKb() {
+  // Best-effort POST — UI-en bryr seg ikke om svaret, og en 5xx skal
+  // ikke hindre at agenten faktisk får limt inn artikkelen.
+  return useMutation<{ ok: boolean; usageCount: number } | null, Error, string>({
+    mutationFn: async (id: string) => {
+      try {
+        const res = await apiRequest("POST", `/api/admin/kb/${encodeURIComponent(id)}/used`);
+        return res.json();
+      } catch {
+        return null;
+      }
+    },
+  });
+}
+
+export function useLogSupportEvent() {
+  return useMutation<void, Error, { threadId: string; kind: string; payload?: Record<string, unknown> }>({
+    mutationFn: async ({ threadId, kind, payload }) => {
+      try {
+        await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(threadId)}/events`, { kind, payload });
+      } catch {
+        // Telemetry skal aldri blokkere UI.
+      }
+    },
+  });
+}
+
+// SSE-wrapper rundt /threads/:id/ai-draft. Kalles imperativt fra
+// drawer-en (ikke en hook) — yielder delta-strenger og avsluttes med
+// done({text, kbIds}). Aborter via AbortSignal hvis brukeren lukker
+// drawer eller starter ny generering.
+export async function generateAiDraftStream(
+  threadId: string,
+  onToken: (delta: string) => void,
+  signal?: AbortSignal,
+): Promise<{ text: string; kbIds: string[] }> {
+  const res = await fetch(`/api/admin/support/threads/${encodeURIComponent(threadId)}/ai-draft`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+    credentials: "include",
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const txt = await res.text().catch(() => "");
+    throw new Error(`AI-utkast feilet: ${res.status} ${txt.slice(0, 200)}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let full = "";
+  let kbIds: string[] = [];
+  let done = false;
+  while (!done) {
+    const { value, done: streamDone } = await reader.read();
+    if (streamDone) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) !== -1) {
+      const block = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      const lines = block.split("\n");
+      let event = "message";
+      let data = "";
+      for (const ln of lines) {
+        if (ln.startsWith("event:")) event = ln.slice(6).trim();
+        else if (ln.startsWith("data:")) data += ln.slice(5).trim();
+      }
+      if (!data) continue;
+      try {
+        const parsed = JSON.parse(data);
+        if (event === "token" && typeof parsed.delta === "string") {
+          full += parsed.delta;
+          onToken(parsed.delta);
+        } else if (event === "done") {
+          full = parsed.text ?? full;
+          kbIds = Array.isArray(parsed.kbIds) ? parsed.kbIds : [];
+          done = true;
+        } else if (event === "error") {
+          throw new Error(String(parsed.error ?? "AI-utkast feilet"));
+        }
+      } catch (err) {
+        if (event === "error") throw err;
+      }
+    }
+  }
+  return { text: full, kbIds };
 }

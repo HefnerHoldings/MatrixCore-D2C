@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { useEscClose, StatusPill } from "./_shell";
 import {
   fetchJson,
@@ -15,10 +16,11 @@ import {
   useGenerateSupportAiDraft,
   useDismissSupportAiDraft,
   useMarkSupportThreadRead,
+  useInsertKb,
+  useLogSupportEvent,
 } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
-import { useTranslation } from "react-i18next";
 interface KbArticle {
   id: string;
   title: string;
@@ -106,9 +108,11 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const detailQ = useSupportThread(record?.id);
   const qc = useQueryClient();
   const [closeStatus, setCloseStatus] = useState<{ kind: "ok" | "err"; msg: string; csatUrl?: string } | null>(null);
-  const [replyDraft, setReplyDraft] = useState<string>("");
-  const [replyStatus, setReplyStatus] = useState<{ kind: "ok" | "err" | "blocked"; msg: string } | null>(null);
-  const replyM = useSendSupportReply(record?.id ?? null);
+  // Task #1894 + Task #1910 — unified draft state used for både Send svar
+  // og AI/KB-innsetting. `sendStatus` rommer både ok/err og dev-blocked.
+  const [draft, setDraft] = useState("");
+  const [sendChannel, setSendChannel] = useState<"email" | "sms">("email");
+  const [sendStatus, setSendStatus] = useState<{ kind: "ok" | "err" | "blocked"; msg: string } | null>(null);
   const aiDraftM = useGenerateSupportAiDraft(record?.id ?? null);
   const aiDismissM = useDismissSupportAiDraft(record?.id ?? null);
   // Når agenten avviser, må vi også tømme mutation-state — ellers vil
@@ -173,8 +177,9 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
 
   // Heartbeat: send med en gang og deretter hvert 30. sekund så lenge
   // drawer-en er åpen. presenceQ refetcher hvert 15. sekund og dropper
-  // visning av seere etter 60s TTL.
-  const typingActive = replyDraft.trim().length > 0;
+  // visning av seere etter 60s TTL. Typing-flagget følger `draft` slik
+  // at AI/KB-utkast også markerer agenten som «skriver».
+  const typingActive = draft.trim().length > 0;
   const typingRef = useRef(typingActive);
   typingRef.current = typingActive;
   // Task #1915 — Marker tråden som lest for innlogget agent når
@@ -210,6 +215,13 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const otherViewers = (presenceQ.data?.viewers ?? []).filter((v) => v.userId !== meId);
   const typingViewers = otherViewers.filter((v) => v.typing);
 
+  // Task #1894 — default kanal følger trådens kanal første gang detail lastes inn.
+  useEffect(() => {
+    const ch = detail?.thread?.channel;
+    if (ch === "sms") setSendChannel("sms");
+    else if (ch === "email") setSendChannel("email");
+  }, [detail?.thread?.channel]);
+
   const kbQ = useQuery<{ rows: KbArticle[] }>({
     queryKey: ["/api/admin/kb/search", sisteKundeMelding],
     queryFn: () => fetchJson(`/api/admin/kb/search?q=${encodeURIComponent(sisteKundeMelding)}&limit=3`),
@@ -217,21 +229,49 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
     staleTime: 30_000,
   });
 
+  const insertKbM = useInsertKb();
+  const logEventM = useLogSupportEvent();
+  const sendReplyM = useSendSupportReply();
+
   const closeM = useMutation<CloseCaseResult>({
     mutationFn: async () => {
-      // Task #1891 — bruk nye support_threads-route. Drawer.id er nå
-      // tråd-id (KundeserviceInnboks setter id = thread.id).
       const resp = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(r.id)}/close`);
       return resp.json();
     },
     onSuccess: (res) => {
       const fullUrl = window.location.origin + res.csatPath;
-      setCloseStatus({ kind: "ok", msg: "Sak markert som løst — CSAT-link generert.", csatUrl: fullUrl });
+      setCloseStatus({ kind: "ok", msg: "Sak markert som løst — CSAT sendt automatisk.", csatUrl: fullUrl });
       qc.invalidateQueries({ queryKey: ["/api/admin/inbox/sla-status"] });
-      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/admin/support/threads") });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/admin/support") });
     },
     onError: (err) => setCloseStatus({ kind: "err", msg: (err as Error).message || "Kunne ikke lukke sak" }),
   });
+
+  function insertKbInDraft(art: KbArticle) {
+    const snippet = `${art.title}\n${art.body}`;
+    setDraft((d) => (d.trim() ? d + "\n\n" + snippet : snippet));
+    insertKbM.mutate(art.id);
+    logEventM.mutate({ threadId: r.id, kind: "kb.inserted", payload: { kbId: art.id, title: art.title } });
+  }
+
+  function sendReply() {
+    const body = draft.trim();
+    if (!body) {
+      setSendStatus({ kind: "err", msg: "Skriv et svar først." });
+      return;
+    }
+    setSendStatus(null);
+    sendReplyM.mutate(
+      { threadId: r.id, body, channel: sendChannel },
+      {
+        onSuccess: () => {
+          setSendStatus({ kind: "ok", msg: `Svar sendt på ${sendChannel === "sms" ? "SMS" : "e-post"}.` });
+          setDraft("");
+        },
+        onError: (err) => setSendStatus({ kind: "err", msg: err.message || "Kunne ikke sende svar." }),
+      },
+    );
+  }
 
   const customerName = customer
     ? [customer.firstName, customer.lastName].filter(Boolean).join(" ").trim() || r.navn
@@ -511,7 +551,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                   <button
                     type="button"
                     className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700 disabled:opacity-50"
-                    onClick={() => aiDraftM.mutate()}
+                    onClick={() => aiDraftM.mutate(undefined)}
                     disabled={aiDraftM.isPending}
                     data-testid="btn-ai-generer"
                   >
@@ -569,7 +609,17 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                           <div className="text-[12px] font-semibold text-slate-800 truncate">{art.title}</div>
                           <div className="text-[11px] text-slate-500 line-clamp-2">{art.body}</div>
                         </div>
-                        <span className="text-[10px] text-slate-400 tabular-nums shrink-0">×{art.usageCount}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] text-slate-400 tabular-nums">×{art.usageCount}</span>
+                          <button
+                            type="button"
+                            onClick={() => insertKbInDraft(art)}
+                            className="text-[10px] bg-blue-600 text-white rounded px-2 py-0.5 hover:bg-blue-700"
+                            data-testid={`btn-kb-insert-${art.id}`}
+                          >
+                            Sett inn
+                          </button>
+                        </div>
                       </div>
                     </li>
                   ))}
@@ -601,7 +651,11 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                     <button
                       type="button"
                       className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700"
-                      onClick={() => { setReplyDraft(aiDraftBody); setComposeText(aiDraftBody); setReplyStatus(null); }}
+                      onClick={() => {
+                        setDraft(aiDraftBody);
+                        setSendStatus(null);
+                        logEventM.mutate({ threadId: r.id, kind: "ai_draft.used", payload: { length: aiDraftBody.length } });
+                      }}
                       data-testid="btn-ai-bruk"
                     >
                       Bruk svar →
@@ -623,10 +677,10 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                       onClick={() => {
                         const v = aiEditDraft.trim();
                         if (!v) return;
-                        setReplyDraft(v);
-                        setComposeText(v);
-                        setReplyStatus(null);
+                        setDraft(v);
+                        setSendStatus(null);
                         setAiEditMode(false);
+                        logEventM.mutate({ threadId: r.id, kind: "ai_draft.used", payload: { length: v.length, edited: true } });
                       }}
                       disabled={aiEditDraft.trim().length === 0}
                       data-testid="btn-ai-rediger-bruk"
@@ -641,35 +695,54 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
 
           <section>
             <div className="flex items-center justify-between mb-2">
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase">
-                Skriv svar {detail?.thread?.channel ? <span className="ml-1 text-slate-400">({detail.thread.channel === "sms" ? "SMS" : "E-post"})</span> : null}
-              </div>
-              <div className="text-[10px] text-slate-400 tabular-nums" data-testid="text-reply-count">
-                {replyDraft.length}/16000
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">Skriv svar</div>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 text-[11px]">
+                  <span className="text-slate-500">Kanal:</span>
+                  <button
+                    type="button"
+                    onClick={() => setSendChannel("email")}
+                    className={`px-2 py-0.5 rounded border ${sendChannel === "email" ? "bg-slate-900 text-white border-slate-900" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                    data-testid="btn-channel-email"
+                  >
+                    E-post
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSendChannel("sms")}
+                    className={`px-2 py-0.5 rounded border ${sendChannel === "sms" ? "bg-slate-900 text-white border-slate-900" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                    data-testid="btn-channel-sms"
+                  >
+                    SMS
+                  </button>
+                </div>
+                <div className="text-[10px] text-slate-400 tabular-nums" data-testid="text-reply-count">
+                  {draft.length}/16000
+                </div>
               </div>
             </div>
             <textarea
-              rows={4}
-              value={replyDraft}
-              onChange={(e) => { setReplyDraft(e.target.value); setComposeText(e.target.value); }}
-              placeholder={detail?.thread?.channel === "sms" ? "Skriv SMS-svar til kunden …" : "Skriv svar til kunden …"}
+              rows={5}
+              placeholder={sendChannel === "sms" ? "Skriv SMS-svar til kunden …" : "Skriv svar til kunden …"}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               maxLength={16000}
-              disabled={replyM.isPending}
+              disabled={sendReplyM.isPending}
               data-testid="textarea-sak-svar"
             />
-            {replyStatus && (
+            {sendStatus && (
               <div
                 className={`mt-2 rounded-md border p-2 text-[12px] ${
-                  replyStatus.kind === "ok"
+                  sendStatus.kind === "ok"
                     ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                    : replyStatus.kind === "blocked"
+                    : sendStatus.kind === "blocked"
                       ? "border-amber-200 bg-amber-50 text-amber-900"
                       : "border-rose-200 bg-rose-50 text-rose-900"
                 }`}
-                data-testid={replyStatus.kind === "err" ? "text-svar-feil" : "state-reply-status"}
+                data-testid={sendStatus.kind === "err" ? "text-svar-feil" : "state-send-status"}
               >
-                {replyStatus.msg}
+                {sendStatus.msg}
               </div>
             )}
           </section>
@@ -698,22 +771,8 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-[12px] text-emerald-900">
                 <div className="font-semibold">{closeStatus.msg}</div>
                 {closeStatus.csatUrl && (
-                  <div className="mt-1 flex items-center gap-2">
-                    <input
-                      readOnly
-                      value={closeStatus.csatUrl}
-                      onFocus={(e) => e.currentTarget.select()}
-                      className="flex-1 text-[11px] font-mono bg-white border border-emerald-200 rounded px-2 py-1 truncate"
-                      data-testid="input-csat-url"
-                    />
-                    <button
-                      type="button"
-                      className="text-[11px] bg-emerald-700 text-white rounded px-2 py-1 hover:bg-emerald-800"
-                      onClick={() => navigator.clipboard?.writeText(closeStatus.csatUrl!)}
-                      data-testid="btn-copy-csat-url"
-                    >
-                      Kopier
-                    </button>
+                  <div className="mt-1 text-[10px] text-emerald-800 font-mono truncate" data-testid="text-csat-url">
+                    Link: {closeStatus.csatUrl}
                   </div>
                 )}
               </div>
@@ -737,24 +796,10 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           <button
             className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
             data-testid="btn-send-svar"
-            disabled={replyM.isPending || replyDraft.trim().length === 0 || !record?.id}
-            onClick={async () => {
-              setReplyStatus(null);
-              try {
-                const res = await replyM.mutateAsync({ body: replyDraft.trim() });
-                setReplyDraft("");
-                setComposeText("");
-                if (res.sendStatus === "blocked_dev") {
-                  setReplyStatus({ kind: "blocked", msg: "Svaret er logget, men utgående sending er blokkert i dev-modus." });
-                } else {
-                  setReplyStatus({ kind: "ok", msg: "Svar sendt til kunden." });
-                }
-              } catch (err) {
-                setReplyStatus({ kind: "err", msg: (err as Error).message || "Kunne ikke sende svar" });
-              }
-            }}
+            onClick={sendReply}
+            disabled={sendReplyM.isPending || draft.trim().length === 0 || !record?.id}
           >
-            {replyM.isPending ? "Sender…" : "Send svar"}
+            {sendReplyM.isPending ? "Sender…" : "Send svar"}
           </button>
         </div>
       </div>

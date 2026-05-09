@@ -14,8 +14,9 @@
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import { and, desc, eq, isNull, or, sql, inArray, ilike } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql, inArray, ilike, gte } from "drizzle-orm";
 import crypto from "crypto";
+import OpenAI from "openai";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { db } from "../db";
@@ -36,6 +37,8 @@ import {
   systemSettings,
   users,
   type SupportThread,
+  consentLog,
+  csatResponses,
 } from "@shared/schema";
 import { broadcastCrossInstance } from "../websocket";
 
@@ -512,6 +515,50 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
       } catch (err) {
         logger.warn("AdminSupportThreads", `WS broadcast feilet for close ${id}: ${err}`);
       }
+
+      // Task #1894 — CSAT auto-send: idempotent via support_thread_events.
+      // Gate på system_settings.csat_autosend_enabled (default true) og
+      // marketing-consent fra consent_log (siste current-rad for kunden).
+      try {
+        await ensureSupportThreadEventsTable();
+        const already = await db.execute(sql`
+          SELECT id FROM support_thread_events
+          WHERE thread_id = ${id} AND kind = 'csat_sent' LIMIT 1
+        `);
+        const sent = (already as { rows?: unknown[] }).rows ?? (already as unknown as unknown[]);
+        if (!Array.isArray(sent) || sent.length === 0) {
+          const enabled = await getCsatAutosendEnabled();
+          const customerEmail = await resolveThreadEmail(thread);
+          let consentOk = true;
+          if (enabled && thread.customerId) {
+            consentOk = await hasMarketingConsent(thread.customerId);
+          }
+          if (enabled && consentOk && customerEmail) {
+            const link = `${process.env.STOREFRONT_PUBLIC_URL ?? ""}/csat/${token}`;
+            const { sendGenericEmail } = await import("../email");
+            const result = await sendGenericEmail({
+              to: customerEmail,
+              subject: "Hvordan opplevde du svaret fra oss?",
+              html: `<p>Hei!</p><p>Vi har nå løst saken din. Vi setter pris på en rask tilbakemelding — det tar 30 sekunder.</p><p><a href="${link}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Gi tilbakemelding</a></p><p>Hilsen Royal Tan</p>`,
+              type: "csat_invite",
+              relatedEntityType: "support_thread",
+              relatedEntityId: id,
+            });
+            await db.execute(sql`
+              INSERT INTO support_thread_events (thread_id, kind, agent_id, payload)
+              VALUES (${id}, 'csat_sent', ${adminUserOf(req)}, ${JSON.stringify({ ticketRef, to: customerEmail, ok: result.ok, error: result.error ?? null })}::jsonb)
+            `);
+          } else {
+            await db.execute(sql`
+              INSERT INTO support_thread_events (thread_id, kind, agent_id, payload)
+              VALUES (${id}, 'csat_skipped', ${adminUserOf(req)}, ${JSON.stringify({ enabled, consentOk, hasEmail: !!customerEmail })}::jsonb)
+            `);
+          }
+        }
+      } catch (err) {
+        logger.warn("AdminSupportThreads", `CSAT auto-send feilet for ${id}: ${err}`);
+      }
+
       res.json({ ok: true, ticketRef, csatPath: `/csat/${token}`, expiresAt, alreadyClosed: false });
     } catch (err) { fail(res, "POST /api/admin/support/threads/:id/close", err); }
   });
@@ -1426,6 +1473,267 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
   });
 
   // ------------------------------------------------------------------
+  // Task #1894 — Send svar (e-post eller SMS) + logg melding i tråd.
+  // ------------------------------------------------------------------
+  const sendReplySchema = z.object({
+    body: z.string().min(1).max(8000),
+    channel: z.enum(["email", "sms"]).optional(),
+    subject: z.string().max(300).optional(),
+  });
+  // ------------------------------------------------------------------
+  // Task #1894 — Opprett ny tråd manuelt fra "Ny sak"-modal i innboksen.
+  // Dette er en lett-versjon: agenten skriver inn kontaktpunkt + emne +
+  // første-melding. Vi prøver å koble til eksisterende kunde via e-post,
+  // men oppretter aldri en ny customer-rad herfra. Selve første-svaret
+  // kan sendes via det vanlige /messages-endepunktet etterpå.
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        channel: z.enum(["email", "sms", "chat", "phone"]),
+        subject: z.string().min(1).max(200),
+        body: z.string().min(1).max(8000),
+        contactEmail: z.string().email().optional(),
+        contactPhone: z.string().min(3).max(32).optional(),
+        slaCategory: z.string().min(1).max(32).optional(),
+        priority: z.enum(["low", "normal", "high", "urgent"]).optional(),
+      });
+      const parsed = schema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const { channel, subject, body, contactEmail, contactPhone, slaCategory, priority } = parsed.data;
+      if (!contactEmail && !contactPhone) {
+        return res.status(400).json({ error: "Trenger e-post eller telefon" });
+      }
+
+      let customerId: string | null = null;
+      if (contactEmail) {
+        const [c] = await db.select({ id: customers.id }).from(customers).where(eq(customers.email, contactEmail)).limit(1);
+        customerId = c?.id ?? null;
+      }
+
+      const meta: Record<string, unknown> = { source: "manual_admin" };
+      if (contactEmail) meta.contactEmail = contactEmail;
+      if (contactPhone) meta.contactPhone = contactPhone;
+
+      const [thread] = await db.insert(supportThreads).values({
+        frontId: getFrontId(req),
+        customerId,
+        channel,
+        subject,
+        status: "open",
+        priority: priority ?? "normal",
+        slaCategory: slaCategory ?? "default",
+        lastCustomerMessageAt: new Date(),
+        metadata: meta,
+      }).returning({ id: supportThreads.id });
+
+      await db.insert(supportMessages).values({
+        threadId: thread.id,
+        direction: "in",
+        channel,
+        body,
+        sender: contactEmail ?? contactPhone ?? "manuell",
+        metadata: { manual: true },
+      });
+
+      try {
+        await ensureSupportThreadEventsTable();
+        await db.execute(sql`
+          insert into support_thread_events (thread_id, kind, agent_id, payload)
+          values (${thread.id}, 'thread.created', ${adminUserOf(req)}, ${JSON.stringify({ channel, subject })}::jsonb)
+        `);
+      } catch (e) {
+        logger.warn("AdminSupportThreads", "Klarte ikke logge thread.created", { error: e instanceof Error ? e.message : String(e) });
+      }
+
+      res.json({ ok: true, threadId: thread.id });
+    } catch (err) { fail(res, "POST /threads", err); }
+  });
+
+  app.post("/api/admin/support/threads/:id/messages", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const parsed = sendReplySchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+      const [thread] = await db.select().from(supportThreads).where(eq(supportThreads.id, id)).limit(1);
+      if (!thread) return res.status(404).json({ error: "Sak finnes ikke" });
+
+      const channel = parsed.data.channel ?? (thread.channel === "sms" ? "sms" : "email");
+      const recipient = await resolveThreadRecipient(thread, channel);
+      if (!recipient) {
+        return res.status(400).json({ error: `Mangler ${channel === "sms" ? "telefon" : "e-post"} for kunden` });
+      }
+
+      const t0 = Date.now();
+      let ok = false;
+      let error: string | undefined;
+      let logId: string | null = null;
+
+      if (channel === "email") {
+        const { sendGenericEmail } = await import("../email");
+        const subject = parsed.data.subject ?? thread.subject ?? "Svar fra Royal Tan";
+        const html = `<div style="font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${parsed.data.body.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]!))}</div>`;
+        const result = await sendGenericEmail({
+          to: recipient,
+          subject,
+          html,
+          text: parsed.data.body,
+          type: "support_reply",
+          relatedEntityType: "support_thread",
+          relatedEntityId: id,
+        });
+        ok = result.ok;
+        error = result.error;
+      } else {
+        const { sendGenericSms } = await import("../sms");
+        const result = await sendGenericSms({
+          to: recipient,
+          body: parsed.data.body,
+          type: "support_reply",
+          relatedEntityType: "support_thread",
+          relatedEntityId: id,
+        });
+        ok = result.ok;
+        error = result.error;
+      }
+
+      if (!ok) return res.status(502).json({ error: error ?? "Kunne ikke sende" });
+
+      const now = new Date();
+      const [inserted] = await db.insert(supportMessages).values({
+        threadId: id,
+        direction: "out",
+        channel,
+        body: parsed.data.body,
+        sender: adminUserOf(req),
+        communicationLogId: logId,
+        metadata: {},
+      }).returning();
+
+      const updates: Record<string, unknown> = { lastAgentMessageAt: now };
+      if (!thread.firstResponseAt) updates.firstResponseAt = now;
+      if (thread.status === "open") updates.status = "pending";
+      await db.update(supportThreads).set(updates).where(eq(supportThreads.id, id));
+
+      try {
+        await ensureSupportThreadEventsTable();
+        await db.execute(sql`
+          INSERT INTO support_thread_events (thread_id, kind, agent_id, payload)
+          VALUES (${id}, 'send', ${adminUserOf(req)}, ${JSON.stringify({ channel, latencyMs: Date.now() - t0, length: parsed.data.body.length })}::jsonb)
+        `);
+      } catch (err) {
+        logger.warn("AdminSupportThreads", `event-logg feilet for send ${id}: ${err}`);
+      }
+
+      res.status(201).json({ ok: true, messageId: inserted.id });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/messages", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #1894 — Telemetry-events fra UI (ai_draft.used, kb.inserted, macro.used).
+  // ------------------------------------------------------------------
+  const eventSchema = z.object({
+    kind: z.string().min(1).max(64),
+    payload: z.record(z.unknown()).optional(),
+  });
+  app.post("/api/admin/support/threads/:id/events", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const parsed = eventSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      await ensureSupportThreadEventsTable();
+      await db.execute(sql`
+        INSERT INTO support_thread_events (thread_id, kind, agent_id, payload)
+        VALUES (${id}, ${parsed.data.kind}, ${adminUserOf(req)}, ${JSON.stringify(parsed.data.payload ?? {})}::jsonb)
+      `);
+      res.json({ ok: true });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/events", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #1894 — Inboks-KPI rebuild.
+  // ------------------------------------------------------------------
+  app.get("/api/admin/support/inbox-kpi", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const days = Math.min(90, Math.max(1, parseInt(String(req.query.days ?? 7), 10) || 7));
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      const frontCond = frontId ? or(eq(supportThreads.frontId, frontId), isNull(supportThreads.frontId)) : undefined;
+
+      const openRow = await db.select({ count: sql<number>`COUNT(*)::int` }).from(supportThreads)
+        .where(and(frontCond, sql`${supportThreads.status} IN ('open', 'pending')`));
+      const resolvedRow = await db.select({ count: sql<number>`COUNT(*)::int` }).from(supportThreads)
+        .where(and(frontCond, eq(supportThreads.status, "resolved"), gte(supportThreads.resolvedAt, since)));
+
+      const frtRow = await db.select({
+        avg: sql<number>`COALESCE(AVG(EXTRACT(EPOCH FROM (${supportThreads.firstResponseAt} - ${supportThreads.createdAt}))/60), 0)::float`,
+      }).from(supportThreads).where(and(frontCond, gte(supportThreads.createdAt, since), sql`${supportThreads.firstResponseAt} IS NOT NULL`));
+
+      const resTimeRow = await db.select({
+        avg: sql<number>`COALESCE(AVG(EXTRACT(EPOCH FROM (${supportThreads.resolvedAt} - ${supportThreads.createdAt}))/60), 0)::float`,
+      }).from(supportThreads).where(and(frontCond, gte(supportThreads.resolvedAt, since)));
+
+      const csatRow = await db.select({
+        total: sql<number>`COUNT(*)::int`,
+        avg: sql<number>`COALESCE(AVG(${csatResponses.score}), 0)::float`,
+      }).from(csatResponses).where(gte(csatResponses.submittedAt, since));
+
+      const openByCat = await db.select({
+        category: supportThreads.slaCategory,
+        count: sql<number>`COUNT(*)::int`,
+      }).from(supportThreads)
+        .where(and(frontCond, sql`${supportThreads.status} IN ('open', 'pending')`))
+        .groupBy(supportThreads.slaCategory);
+
+      res.json({
+        days,
+        open: Number(openRow[0]?.count ?? 0),
+        resolvedInWindow: Number(resolvedRow[0]?.count ?? 0),
+        avgFirstResponseMinutes: Number(frtRow[0]?.avg ?? 0),
+        avgResolutionMinutes: Number(resTimeRow[0]?.avg ?? 0),
+        csat: { total: Number(csatRow[0]?.total ?? 0), average: Number(csatRow[0]?.avg ?? 0) },
+        openByCategory: openByCat.map((r) => ({ category: r.category, count: Number(r.count) })),
+      });
+    } catch (err) { fail(res, "GET /api/admin/support/inbox-kpi", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #1894 — Agent-leaderboard (snitt-tider, antall + send-events).
+  // ------------------------------------------------------------------
+  app.get("/api/admin/support/agent-stats", requireAdmin, async (req, res) => {
+    try {
+      const days = Math.min(180, Math.max(1, parseInt(String(req.query.days ?? 30), 10) || 30));
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      await ensureSupportThreadEventsTable();
+      const rows = await db.execute(sql`
+        SELECT
+          agent_id,
+          COUNT(*) FILTER (WHERE kind = 'send')::int AS sends,
+          COUNT(*) FILTER (WHERE kind = 'ai_draft.used')::int AS ai_draft_used,
+          COUNT(*) FILTER (WHERE kind = 'kb.inserted')::int AS kb_inserted,
+          COUNT(*) FILTER (WHERE kind = 'macro.used')::int AS macro_used,
+          COALESCE(AVG((payload->>'latencyMs')::float) FILTER (WHERE kind = 'send'), 0)::float AS avg_send_latency_ms
+        FROM support_thread_events
+        WHERE created_at >= ${since.toISOString()}::timestamp AND agent_id IS NOT NULL
+        GROUP BY agent_id
+        ORDER BY sends DESC
+        LIMIT 50
+      `);
+      const list = ((rows as { rows?: any[] }).rows ?? (rows as unknown as any[])).map((r: any) => ({
+        agentId: String(r.agent_id),
+        sends: Number(r.sends ?? 0),
+        aiDraftUsed: Number(r.ai_draft_used ?? 0),
+        kbInserted: Number(r.kb_inserted ?? 0),
+        macroUsed: Number(r.macro_used ?? 0),
+        avgSendLatencyMs: Number(r.avg_send_latency_ms ?? 0),
+      }));
+      res.json({ days, agents: list });
+    } catch (err) { fail(res, "GET /api/admin/support/agent-stats", err); }
+  });
+
+  // ------------------------------------------------------------------
   // Disclaimer-dismiss persistens via system_settings.
   // ------------------------------------------------------------------
   app.get("/api/admin/support/disclaimer-dismissed", requireAdmin, async (_req, res) => {
@@ -1454,6 +1762,72 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
       res.json({ ok: true, dismissed: next });
     } catch (err) { fail(res, "POST disclaimer-dismiss", err); }
   });
+}
+
+// ---------------------------------------------------------------------
+// Task #1894 — Helpers for events-tabell, CSAT-gate og recipient-resolve.
+// ---------------------------------------------------------------------
+let supportThreadEventsTableEnsured = false;
+async function ensureSupportThreadEventsTable(): Promise<void> {
+  if (supportThreadEventsTableEnsured) return;
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS support_thread_events (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      thread_id varchar NOT NULL,
+      kind text NOT NULL,
+      agent_id text,
+      payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamp NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS support_thread_events_thread_idx ON support_thread_events(thread_id, kind)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS support_thread_events_agent_kind_idx ON support_thread_events(agent_id, kind, created_at)`);
+  supportThreadEventsTableEnsured = true;
+}
+
+async function getCsatAutosendEnabled(): Promise<boolean> {
+  try {
+    const [row] = await db.select().from(systemSettings).where(eq(systemSettings.key, "csat_autosend_enabled")).limit(1);
+    if (!row) return true;
+    const v = (row.value ?? {}) as Record<string, unknown>;
+    if (typeof v.enabled === "boolean") return v.enabled;
+    return true;
+  } catch { return true; }
+}
+
+async function hasMarketingConsent(customerId: string): Promise<boolean> {
+  try {
+    const [row] = await db.select().from(consentLog)
+      .where(and(eq(consentLog.customerId, customerId), eq(consentLog.isCurrent, true)))
+      .orderBy(desc(consentLog.createdAt)).limit(1);
+    if (!row) return false;
+    const purposes = (row.purposes ?? {}) as Record<string, unknown>;
+    return purposes.marketing === true;
+  } catch { return false; }
+}
+
+async function resolveThreadEmail(thread: { customerId: string | null; metadata: unknown }): Promise<string | null> {
+  const meta = (thread.metadata ?? {}) as Record<string, unknown>;
+  if (typeof meta.contactEmail === "string" && meta.contactEmail.includes("@")) return meta.contactEmail;
+  if (thread.customerId) {
+    const [c] = await db.select().from(customers).where(eq(customers.id, thread.customerId)).limit(1);
+    if (c?.email) return c.email;
+  }
+  return null;
+}
+
+async function resolveThreadRecipient(
+  thread: { customerId: string | null; metadata: unknown },
+  channel: "email" | "sms",
+): Promise<string | null> {
+  if (channel === "email") return resolveThreadEmail(thread);
+  const meta = (thread.metadata ?? {}) as Record<string, unknown>;
+  if (typeof meta.contactPhone === "string" && meta.contactPhone.length > 0) return meta.contactPhone;
+  if (thread.customerId) {
+    const [c] = await db.select().from(customers).where(eq(customers.id, thread.customerId)).limit(1);
+    if (c?.phone) return c.phone;
+  }
+  return null;
 }
 
 // Eksport for backward-compat shim i drift-konsoll.ts: lukk tråden som

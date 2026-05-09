@@ -779,6 +779,21 @@ export function registerDriftKonsollRoutes(app: Express): void {
     } catch (err) { fail(res, "DELETE kb", err); }
   });
 
+  // Task #1894 — Eksplisitt "brukt"-teller når agenten faktisk setter
+  // inn et KB-svar i et utkast. Kalles fra SakDetaljDrawer "Sett inn"-knapp.
+  // Holdes adskilt fra /kb/search auto-counter slik at ekte bruks-rate
+  // måles uten støy fra eksplorative søk.
+  app.post("/api/admin/kb/:id/used", requireAdmin, async (req, res) => {
+    try {
+      const [row] = await db.update(kbArticles)
+        .set({ usageCount: sql`${kbArticles.usageCount} + 1`, updatedAt: new Date() })
+        .where(eq(kbArticles.id, req.params.id))
+        .returning({ id: kbArticles.id, usageCount: kbArticles.usageCount });
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json({ ok: true, usageCount: row.usageCount });
+    } catch (err) { fail(res, "POST kb/:id/used", err); }
+  });
+
   // Søke-endepunkt brukt av AI-assistenten i innboksen.
   app.get("/api/admin/kb/search", requireAdmin, async (req, res) => {
     try {

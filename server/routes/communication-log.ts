@@ -59,10 +59,16 @@ async function writeRequeueAudit(
 }
 
 interface ResendCreds { apiKey: string; fromEmail: string }
+// Task #1894 — 15-min TTL: Replit-connector-tokens roteres, og en
+// pod som har levd i timer/dager med en utløpt cred kan ellers
+// kaste 401 ved første e-post-retry. TTL gir oss en deterministisk
+// refresh-grense uten å trenge invalidering på utsiden.
+const RESEND_CREDS_TTL_MS = 15 * 60 * 1000;
 let cachedCreds: ResendCreds | null = null;
+let cachedCredsExpiresAt = 0;
 
 async function getResendCreds(): Promise<ResendCreds> {
-  if (cachedCreds) return cachedCreds;
+  if (cachedCreds && Date.now() < cachedCredsExpiresAt) return cachedCreds;
   const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
   const xReplitToken = process.env.REPL_IDENTITY
     ? "repl " + process.env.REPL_IDENTITY
@@ -80,6 +86,7 @@ async function getResendCreds(): Promise<ResendCreds> {
     apiKey,
     fromEmail: data?.settings?.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
   };
+  cachedCredsExpiresAt = Date.now() + RESEND_CREDS_TTL_MS;
   return cachedCreds;
 }
 

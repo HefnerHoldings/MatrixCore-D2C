@@ -21,7 +21,6 @@ import type { ProduktRecord } from "./ProduktDetaljDrawer";
 import type { KampanjeRecord } from "./KampanjeDetaljDrawer";
 import type { LagerRecord } from "./LagerDetaljDrawer";
 import type { AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
-import type { SakRecord } from "./SakDetaljDrawer";
 import { formatProductPrice } from "@/lib/format";
 
 // ---------------------------------------------------------------------------
@@ -515,108 +514,9 @@ export function getAnmeldelseDrawerData(record: AnmeldelseRecord): AnmeldelseDra
 // SAK
 // ---------------------------------------------------------------------------
 
-export type SakDrawerData = {
-  kontakt: { epost: string; telefon: string };
-  klubb: string;
-  ordreAntall: number;
-  clv: string;
-  samtale: { fra: "kunde" | "agent"; tid: string; tekst: string }[];
-  aiUtkast: string;
-  internt: { initialer: string; tid: string; tekst: string };
-};
+// Task #1894 — getSakDrawerData (mock) er fjernet. SakDetaljDrawer henter
+// nå live data via /api/admin/support/threads/:id og lager AI-utkast via
+// SSE. Type-aliaset SakDrawerData og hjelperne under er ikke lenger i
+// bruk — beholdt som tom export-stub kun hvis noe annet importerer typen.
+export type SakDrawerData = never;
 
-const KLUBB = ["Sølv", "Gull", "Platina"];
-
-function epostFraNavn(navn: string): string {
-  const parts = navn.toLowerCase().split(/\s+/);
-  const e = parts[0].replace(/[^a-z]/g, "");
-  const etter = parts.slice(1).join(".").replace(/[^a-z.]/g, "");
-  return etter ? `${e}.${etter}@email.no` : `${e}@email.no`;
-}
-
-function genererSporingsNr(rng: () => number): string {
-  const tall = rangeInt(rng, 10000, 99999);
-  return `RT-${tall}`;
-}
-
-function aiUtkastForSak(record: SakRecord, rng: () => number): string {
-  const fornavn = record.navn.split(" ")[0];
-  switch (record.tag) {
-    case "Frakt":
-      return `Hei ${fornavn}! Sporings-link ble dessverre ikke sendt automatisk. Pakken din (${record.id}) er nå hos Posten — link: postnord.no/spor/${genererSporingsNr(rng)}. Den leveres tirsdag 28. apr. Beklager bryderiet! Mvh Royal Tan`;
-    case "Ordre":
-      return `Hei ${fornavn}! Vi har sett på ordren din (${record.id}) og kan bekrefte at endringen er registrert. Den nye leveringen sendes innen 24 t. Si fra om du trenger noe mer! Mvh Royal Tan`;
-    case "Refusjon":
-      return `Hei ${fornavn}! Beklager forsinkelsen — refusjonen din ble manuelt frigitt nå og skal være på kontoen innen 1–2 virkedager. Vi har lagt på 100 kr i kompensasjon som vil komme på neste ordre. Mvh Royal Tan`;
-    case "Abonnement":
-      return `Hei ${fornavn}! Abonnementet ditt er nå pauset frem til du selv velger å gjenåpne det fra "Min konto". Ingen flere leveranser belastes. Si fra om vi kan hjelpe med noe annet! Mvh Royal Tan`;
-    case "Produkt":
-      return `Hei ${fornavn}! Godt spørsmål — produktet er trygt å bruke som beskrevet, og du finner full bruksanvisning på produktsiden. Vi har sendt deg en lenke på e-post med ekstra tips. Mvh Royal Tan`;
-    case "Gavekort":
-      return `Hei ${fornavn}! Gavekortet ditt er fortsatt gyldig og har full saldo. Det ble sjekket nå og kan brukes ved neste kjøp på royaltan.no. Mvh Royal Tan`;
-    default:
-      return `Hei ${fornavn}! Takk for at du tok kontakt — vi har sett på saken din (${record.id}) og kommer tilbake med en oppdatering innen kort tid. Mvh Royal Tan`;
-  }
-}
-
-function meldingsTrad(record: SakRecord): { fra: "kunde" | "agent"; tid: string; tekst: string }[] {
-  const fornavn = record.navn.split(" ")[0];
-  const agentSvar: Record<string, string> = {
-    Frakt:      `Hei ${fornavn}! Beklager forsinkelsen. Jeg sjekker bestillingen din nå og kommer tilbake innen 30 min.`,
-    Ordre:      `Hei ${fornavn}! Jeg ser ordren din nå — gi meg 15 min så får du svar.`,
-    Refusjon:   `Hei ${fornavn}! Beklager bryderiet — jeg løfter dette med regnskap nå.`,
-    Abonnement: `Hei ${fornavn}! Klart, jeg setter abonnementet ditt på pause med en gang.`,
-    Produkt:    `Hei ${fornavn}! Godt spørsmål — jeg sjekker med produkt-teamet.`,
-    Gavekort:   `Hei ${fornavn}! Jeg verifiserer gavekortet ditt umiddelbart.`,
-  };
-  const kundeOppfolging: Record<string, string> = {
-    Frakt:      "Tusen takk! Trengte den til helgen så håper det går.",
-    Ordre:      "Topp, takker så mye!",
-    Refusjon:   "Setter pris på det — det haster litt for meg.",
-    Abonnement: "Perfekt — kanskje jeg åpner igjen til høsten.",
-    Produkt:    "Tusen takk, da prøver jeg det.",
-    Gavekort:   "Supert — jeg bruker det med en gang.",
-  };
-
-  return [
-    { fra: "kunde", tid: "12:14", tekst: record.preview },
-    { fra: "agent", tid: "12:42", tekst: agentSvar[record.tag] ?? `Hei ${fornavn}! Jeg ser nå på saken din.` },
-    { fra: "kunde", tid: "16:22", tekst: kundeOppfolging[record.tag] ?? "Tusen takk!" },
-  ];
-}
-
-function intertNotatForSak(record: SakRecord, rng: () => number): { initialer: string; tid: string; tekst: string } {
-  const notater: Record<string, string> = {
-    Frakt:      "Sjekket sporing — pakken ligger på terminal i Oslo, sendt videre i dag.",
-    Ordre:      "Bekreftet endring med lager — ny pakke sendes i kveld.",
-    Refusjon:   "Refusjon manuelt frigitt i Stripe — bekreftelse sendt på e-post.",
-    Abonnement: "Pauset abonnement i Recharge — neste billing skippet.",
-    Produkt:    "Sjekket med produkt-team — ingen kjent batch-issue.",
-    Gavekort:   "Verifiserte gavekort i kassen — saldo ok.",
-  };
-  return {
-    initialer: record.tildelt,
-    tid: `for ${rangeInt(rng, 1, 3)} t`,
-    tekst: notater[record.tag] ?? "Tar kontakt med kunden i dag.",
-  };
-}
-
-export function getSakDrawerData(record: SakRecord): SakDrawerData {
-  const rng = seededRng(`sak:${record.id}`);
-  const ordreAntall = rangeInt(rng, 4, 22);
-  const klubb = ordreAntall >= 12 ? "Platina" : ordreAntall >= 6 ? "Gull" : "Sølv";
-  const clv = nokFmt(rangeInt(rng, 4, 18) * 1000 + rangeInt(rng, 0, 999));
-
-  return {
-    kontakt: {
-      epost: epostFraNavn(record.navn),
-      telefon: `+47 ${rangeInt(rng, 900, 999)} ${rangeInt(rng, 10, 99)} ${rangeInt(rng, 100, 999)}`,
-    },
-    klubb,
-    ordreAntall,
-    clv,
-    samtale: meldingsTrad(record),
-    aiUtkast: aiUtkastForSak(record, rng),
-    internt: intertNotatForSak(record, rng),
-  };
-}

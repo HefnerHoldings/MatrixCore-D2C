@@ -903,7 +903,7 @@ function IssuesInboxWidget({
         <div className="flex items-center justify-between mb-2">
           <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">{t("_shell.home.aiPrioritertLabel")}</span>
           <a
-            href="/admin/nettbutikk/smart-inboks"
+            href="/admin/nettbutikk/smart-inboks?tab=smart"
             className="text-[10px] font-mono text-blue-600 hover:underline"
             data-testid="link-smart-inbox-show-all"
           >
