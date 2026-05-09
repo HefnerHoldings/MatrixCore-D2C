@@ -172,8 +172,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   // Heartbeat: send med en gang og deretter hvert 30. sekund så lenge
   // drawer-en er åpen. presenceQ refetcher hvert 15. sekund og dropper
   // visning av seere etter 60s TTL.
-  const [composeText, setComposeText] = useState("");
-  const typingActive = composeText.trim().length > 0;
+  const typingActive = replyDraft.trim().length > 0;
   const typingRef = useRef(typingActive);
   typingRef.current = typingActive;
   useEffect(() => {
@@ -654,7 +653,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                       ? "border-amber-200 bg-amber-50 text-amber-900"
                       : "border-rose-200 bg-rose-50 text-rose-900"
                 }`}
-                data-testid="state-reply-status"
+                data-testid={replyStatus.kind === "err" ? "text-svar-feil" : "state-reply-status"}
               >
                 {replyStatus.msg}
               </div>

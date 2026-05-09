@@ -19,6 +19,7 @@ import crypto from "crypto";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { db } from "../db";
+import { storage } from "../storage";
 import {
   supportThreads,
   supportMessages,
