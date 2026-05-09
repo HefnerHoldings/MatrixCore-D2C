@@ -698,9 +698,26 @@ export function registerOrderRoutes(app: Express) {
       }
 
       const now = Date.now();
-      const last = recentTrackingRefresh.get(shipment.id);
-      if (last && now - last < TRACKING_REFRESH_COOLDOWN_MS) {
-        const retryAfterSec = Math.ceil((TRACKING_REFRESH_COOLDOWN_MS - (now - last)) / 1000);
+      // Task #1862 — Cooldown leses fra system_settings.tracking_auto_poll
+      // (manualCooldownMs, default 60s) slik at drift kan tune uten
+      // restart. Vi deler in-prosess sist-pollet-state med scheduler-
+      // jobben (markShipmentPolled) så manuell refresh og auto-poll
+      // ikke konkurrerer om samme shipment.
+      const { getTrackingAutoPollSettings, getLastPolledAt, markShipmentPolled } =
+        await import("../scheduler/tracking-auto-poll");
+      const autoPollSettings = await getTrackingAutoPollSettings();
+      const manualCooldownMs = autoPollSettings.manualCooldownMs;
+      const sharedLast = getLastPolledAt(shipment.id);
+      const localLast = recentTrackingRefresh.get(shipment.id) ?? 0;
+      // DB-backed cooldown (Task #1862) — `last_tracking_poll_at`
+      // overlever restart og deles cross-instans. Vi tar maks av DB +
+      // in-prosess maps slik at både scheduler-poll og manuell refresh
+      // på en annen node respekteres.
+      const dbLast = shipment.lastTrackingPollAt
+        ? shipment.lastTrackingPollAt.getTime() : 0;
+      const last = Math.max(sharedLast ?? 0, localLast, dbLast);
+      if (last && now - last < manualCooldownMs) {
+        const retryAfterSec = Math.ceil((manualCooldownMs - (now - last)) / 1000);
         res.setHeader("Retry-After", String(retryAfterSec));
         res.status(429).json({
           error: "Sporing ble nettopp oppdatert — vent litt før neste poll",
@@ -709,6 +726,19 @@ export function registerOrderRoutes(app: Express) {
         return;
       }
       recentTrackingRefresh.set(shipment.id, now);
+      markShipmentPolled(shipment.id, now);
+      // Persister cooldown i DB UMIDDELBART (før carrier-call) slik at
+      // en parallell scheduler/manuell refresh på en annen node ser
+      // samme cooldown selv om carrier-pollet henger eller feiler.
+      try {
+        await db.update(shipments)
+          .set({ lastTrackingPollAt: new Date(now) })
+          .where(eq(shipments.id, shipment.id));
+      } catch (persistErr) {
+        logger.warn("Orders", "kunne ikke persistere lastTrackingPollAt", {
+          shipmentId: shipment.id, error: String(persistErr),
+        });
+      }
 
       const { shippingService } = await import("../services/shipping");
       const { appendTrackingEvents } = await import("../services/threepl/shipment-service");
@@ -735,6 +765,28 @@ export function registerOrderRoutes(app: Express) {
           });
           const afterEventCount = Array.isArray(result.events) ? result.events.length : 0;
           newEventsCount = Math.max(0, afterEventCount - beforeEventCount);
+          const statusChanged = result.status !== shipment.status;
+          // Task #1862 — push realtime-event også for manuell refresh
+          // slik at andre påloggede admins (og andre faner) refetcher
+          // umiddelbart, ikke bare den som trykte knappen.
+          if (newEventsCount > 0 || statusChanged) {
+            try {
+              const { broadcastCrossInstance } = await import("../websocket");
+              broadcastCrossInstance("order:tracking_updated", {
+                orderId,
+                shipmentId: shipment.id,
+                carrier,
+                status: result.status,
+                newEvents: newEventsCount,
+                statusChanged,
+                source: "manual",
+              });
+            } catch (bcErr) {
+              logger.warn("Orders", "manuell tracking broadcast feilet", {
+                orderId, shipmentId: shipment.id, error: String(bcErr),
+              });
+            }
+          }
         }
       } catch (err: unknown) {
         pollOk = false;

@@ -94,6 +94,15 @@ export const SYSTEM_SETTING_KEYS = {
   // Brukes av scheduleren til å sammenligne forrige kjøring med
   // gjeldende slik at vi kun varsler ved ekte status-overganger.
   TRACKING_HEALTH_WATCH: "tracking_health_watch",
+  // Task #1862 — Konfig for automatisk tracking-poller (scheduler).
+  // Skjema: trackingAutoPollSettingsSchema
+  // (`server/scheduler/tracking-auto-poll.ts`). Lagres som JSONB med
+  // { enabled, intervalMs, lookbackDays, perShipmentCooldownMs,
+  //   manualCooldownMs, maxPerRun, updatedAt, updatedBy }. Brukes av
+  // `processTrackingAutoPoll` (10-min batch) og av manuell refresh-
+  // rute i `server/routes/orders.ts`. Endringer trer i kraft uten
+  // restart — leses pr. tikk via `getSystemSetting`.
+  TRACKING_AUTO_POLL: "tracking_auto_poll",
   // Task #1014 — Konfig for ukentlig "topp gjentakende mappinger"-rapport.
   // Skjema: connectorWeeklyReportSettingsSchema
   // (`server/scheduler/connector-weekly-report.ts`).

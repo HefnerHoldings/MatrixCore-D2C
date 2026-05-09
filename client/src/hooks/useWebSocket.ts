@@ -10,6 +10,10 @@ export type WsEventType =
   | "content:published"
   | "notification:critical"
   | "quality_alert:ack"
+  // Task #1862 — Carrier-tracking-poller (auto/manual) har skrevet
+  // nye events for en ordres shipment. data inkluderer orderId +
+  // shipmentId så vi kan målrette invaliderings-kallene.
+  | "order:tracking_updated"
   | "connected"
   | "pong";
 
@@ -111,6 +115,40 @@ export function useWebSocket() {
             for (const key of queryKeys) {
               queryClient.invalidateQueries({ queryKey: [key] });
             }
+          }
+
+          // Task #1862 — Dynamisk invalidering pr. orderId for
+          // tracking-events. Drawer-en lytter på
+          // ["/api/admin/orders", orderId, "detail"] og shipment-
+          // queryen på `/api/admin/orders/${orderId}/shipment`. Vi
+          // invaliderer også Ordre-listen så status-badge oppdateres.
+          if (event.type === "order:tracking_updated") {
+            const orderId = typeof event.data?.orderId === "string"
+              ? event.data.orderId : null;
+            if (orderId) {
+              queryClient.invalidateQueries({
+                queryKey: ["/api/admin/orders", orderId, "detail"],
+              });
+            }
+            // Bredere invalidering for at Ordre-listen (useOrdersList:
+            // queryKey = [`/api/admin/orders?...`]), shipment-queries
+            // (`/api/admin/orders/${orderId}/shipment`) og status-
+            // baserte KPI-er (`/api/orders/stats?...`) re-fetcher
+            // umiddelbart — ikke bare drawer-en. Vi bruker predicate
+            // siden listene har URL-strenger med variable query-params
+            // som nøkkel og vi ikke vet eksakt hvilke som er montert.
+            queryClient.invalidateQueries({
+              predicate: (q) => {
+                const k = q.queryKey[0];
+                if (typeof k !== "string") return false;
+                return (
+                  k.startsWith("/api/admin/orders") ||
+                  k.startsWith("/api/orders/stats") ||
+                  k === "dashboard-orders" ||
+                  k === "dashboard-overview"
+                );
+              },
+            });
           }
 
           const handlers = handlersRef.current.get(event.type);

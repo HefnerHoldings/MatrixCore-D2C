@@ -134,6 +134,12 @@ export const shipments = pgTable("shipments", {
   cancelledAt: timestamp("cancelled_at"),
   cancelReason: text("cancel_reason"),
   withdrawalDeadline: timestamp("withdrawal_deadline"),
+  // Task #1862 — Persistent timestamp for siste vellykkede carrier-poll
+  // (auto-poller ELLER manuell refresh). Lagres i DB slik at cooldown
+  // overlever prosess-restart og deles på tvers av Node-instanser. Både
+  // scheduler-jobben og manuell refresh-rute leser/skriver feltet og
+  // ekskluderer rader som er innenfor cooldown-vinduet.
+  lastTrackingPollAt: timestamp("last_tracking_poll_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

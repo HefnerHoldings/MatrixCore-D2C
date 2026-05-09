@@ -224,6 +224,12 @@ async function runQuickTasks(): Promise<void> {
     // sjekker passeres. Egen intern guard, så å kalle hvert quick-tick
     // er trygt.
     const { processStorefrontHealthCheck } = await import("./storefront-health-check");
+    // Task #1862 — Hyppigere (default 10 min) tracking-poller for ferske
+    // shipments (shippedAt < 14d). Pusher `order:tracking_updated` over
+    // WebSocket cross-instans slik at admin-drawer + Ordre-listen
+    // refetcher i sanntid uten manuell reload. Egen intern guard mot
+    // intervalMs så å kalle hvert quick-tikk er trygt.
+    const { processTrackingAutoPoll } = await import("./tracking-auto-poll");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -255,9 +261,10 @@ async function runQuickTasks(): Promise<void> {
       processSurveyOfferReminders(),
       processSurveySentimentBucketing(),
       processStorefrontHealthCheck(),
+      processTrackingAutoPoll(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
