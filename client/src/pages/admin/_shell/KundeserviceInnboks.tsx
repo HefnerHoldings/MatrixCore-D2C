@@ -194,10 +194,38 @@ function threadToSak(t: SupportThreadRow): SakRecord {
 
 const STATUS_FILTER_VALUES: { key: string; value: string | undefined }[] = [
   { key: "statusAll", value: undefined },
+  { key: "statusNew", value: "new" },
   { key: "statusOpen", value: "open" },
   { key: "statusPending", value: "pending" },
   { key: "statusResolved", value: "resolved" },
 ];
+
+const CATEGORY_VALUES = ["frakt", "refusjon", "faktura", "reklamasjon", "ordre", "default"] as const;
+const PRIORITY_VALUES = ["urgent", "high", "normal", "low"] as const;
+
+const categoryChip: Record<string, string> = {
+  "frakt":       "bg-amber-50 text-amber-700",
+  "refusjon":    "bg-rose-50 text-rose-700",
+  "faktura":     "bg-cyan-50 text-cyan-700",
+  "reklamasjon": "bg-orange-50 text-orange-700",
+  "ordre":       "bg-indigo-50 text-indigo-700",
+  "default":     "bg-slate-100 text-slate-600",
+};
+
+const priorityChip: Record<string, "crit" | "warn" | "info" | "neutral"> = {
+  urgent: "crit",
+  high:   "crit",
+  normal: "info",
+  low:    "neutral",
+};
+
+function isUnread(t: SupportThreadRow): boolean {
+  if (t.status === "resolved" || t.status === "closed") return false;
+  if (t.status === "new") return true;
+  if (!t.lastCustomerMessageAt) return false;
+  if (!t.lastAgentMessageAt) return true;
+  return new Date(t.lastCustomerMessageAt).getTime() > new Date(t.lastAgentMessageAt).getTime();
+}
 
 export default function KundeserviceInnboks() {
   const { t } = useTranslation();
@@ -207,6 +235,8 @@ export default function KundeserviceInnboks() {
     t("customers.serviceInbox.priorityLow");
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [channelFilter, setChannelFilter] = useState<string | undefined>(undefined);
+  const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
+  const [priorityFilter, setPriorityFilter] = useState<string | undefined>(undefined);
   const [searchInput, setSearchInput] = useState<string>("");
   const [searchFilter, setSearchFilter] = useState<string | undefined>(undefined);
   // Debounce 300ms så vi ikke spammer API per tastetrykk.
@@ -215,7 +245,7 @@ export default function KundeserviceInnboks() {
     return () => clearTimeout(id);
   }, [searchInput]);
 
-  const threadsQ = useSupportThreads({ status: statusFilter, channel: channelFilter, search: searchFilter, limit: 50 });
+  const threadsQ = useSupportThreads({ status: statusFilter, channel: channelFilter, slaCategory: categoryFilter, search: searchFilter, limit: 50 });
   const statsQ = useCommunicationLogStats();
   const slaStatusQ = useQuery<{ items: InboxSlaItem[]; configured: number }>({
     queryKey: ["/api/admin/inbox/sla-status"],
@@ -223,8 +253,15 @@ export default function KundeserviceInnboks() {
     refetchInterval: 60_000,
   });
 
-  const threads = threadsQ.data?.threads || [];
+  const allThreads = threadsQ.data?.threads || [];
+  // Priority-filter er klient-side: server støtter ikke priority-query
+  // (kun status/channel/slaCategory/assignedTo). Holder filteret rent
+  // visuelt så vi ikke trenger å utvide REST-kontrakten for P2.
+  const threads = priorityFilter
+    ? allThreads.filter((th) => (th.priority || "normal") === priorityFilter)
+    : allThreads;
   const stats = statsQ.data;
+  const unreadCount = useMemo(() => threads.filter(isUnread).length, [threads]);
   const slaByLogId = useMemo(() => {
     const m = new Map<string, InboxSlaItem>();
     for (const it of slaStatusQ.data?.items || []) m.set(it.logId, it);
@@ -410,10 +447,68 @@ export default function KundeserviceInnboks() {
                 ))}
               </div>
             </div>
+            <div>
+              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">{t("customers.serviceInbox.categoryLabel")}</div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => setCategoryFilter(undefined)}
+                  className={`text-[11px] px-2 py-1 rounded-full border ${!categoryFilter ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                  data-testid="filter-kategori-alle"
+                >
+                  {t("customers.serviceInbox.categoryAll")}
+                </button>
+                {CATEGORY_VALUES.map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setCategoryFilter(cat)}
+                    className={`text-[11px] px-2 py-1 rounded-full border ${categoryFilter === cat ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                    data-testid={`filter-kategori-${cat}`}
+                  >
+                    {t(`customers.serviceInbox.category.${cat}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">{t("customers.serviceInbox.priorityLabel")}</div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => setPriorityFilter(undefined)}
+                  className={`text-[11px] px-2 py-1 rounded-full border ${!priorityFilter ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                  data-testid="filter-prioritet-alle"
+                >
+                  {t("customers.serviceInbox.priorityAll")}
+                </button>
+                {PRIORITY_VALUES.map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => setPriorityFilter(p)}
+                    className={`text-[11px] px-2 py-1 rounded-full border ${priorityFilter === p ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                    data-testid={`filter-prioritet-${p}`}
+                  >
+                    {t(`customers.serviceInbox.priority.${p}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </Card>
 
-        <Card title={t("customers.serviceInbox.logListTitle")} subtitle={t("customers.serviceInbox.logListSubtitle", { count: threads.length })} className="col-span-9">
+        <Card
+          title={t("customers.serviceInbox.logListTitle")}
+          subtitle={
+            unreadCount > 0
+              ? `${t("customers.serviceInbox.logListSubtitle", { count: threads.length })} · ${t("customers.serviceInbox.unreadCounter", { count: unreadCount })}`
+              : t("customers.serviceInbox.logListSubtitle", { count: threads.length })
+          }
+          className="col-span-9"
+        >
+          {unreadCount > 0 && (
+            <div data-testid="badge-unread-count" className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">
+              <span aria-hidden>●</span>
+              <span>{t("customers.serviceInbox.unreadCounter", { count: unreadCount })}</span>
+            </div>
+          )}
           {threadsQ.isLoading && <StateNote testId="state-logs-loading">{t("customers.serviceInbox.logsLoading")}</StateNote>}
           {threadsQ.isError && <StateNote testId="state-logs-error" tone="warn">{t("customers.serviceInbox.logsErrorPrefix")} {(threadsQ.error as Error).message}</StateNote>}
           {threadsQ.isSuccess && threads.length === 0 && <StateNote testId="state-logs-empty">{t("customers.serviceInbox.logsEmpty")}</StateNote>}
@@ -535,6 +630,15 @@ export default function KundeserviceInnboks() {
                 const meta = (th.metadata ?? {}) as Record<string, unknown>;
                 const firstLogId = (meta.firstLogId as string | undefined) ?? null;
                 const slaMatch = firstLogId ? slaByLogId.get(firstLogId) : null;
+                const unread = isUnread(th);
+                const catCls = categoryChip[th.slaCategory] || categoryChip.default;
+                const aiPriority = (th.priority || "normal") as string;
+                const aiPriorityTone = priorityChip[aiPriority] ?? "neutral";
+                const statusKey = `status${th.status.charAt(0).toUpperCase()}${th.status.slice(1)}`;
+                const statusLabel = (() => {
+                  const v = t(`customers.serviceInbox.${statusKey}`);
+                  return v.startsWith("customers.serviceInbox.") ? th.status : v;
+                })();
                 return (
                   <li key={th.id} className="flex items-start gap-2 pl-2">
                     <input
@@ -550,21 +654,61 @@ export default function KundeserviceInnboks() {
                       type="button"
                       onClick={activate}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
-                      className="flex-1 text-left px-3 py-3 rounded-md flex items-start gap-3 hover:bg-slate-50 focus:outline-none focus:bg-slate-100"
+                      className={`flex-1 text-left px-3 py-3 rounded-md flex items-start gap-3 hover:bg-slate-50 focus:outline-none focus:bg-slate-100 ${unread ? "bg-blue-50/40 border-l-2 border-blue-500" : ""}`}
                       aria-label={t("customers.serviceInbox.openMessageAria", { name: sak.navn })}
                       data-testid={`sak-${th.id}`}
+                      data-unread={unread ? "1" : "0"}
                     >
-                      <div className={`w-8 h-8 rounded-full ${accent.bg} text-white text-[11px] grid place-items-center font-semibold shrink-0`}>{sak.initialer}</div>
+                      <div className={`w-8 h-8 rounded-full ${accent.bg} text-white text-[11px] grid place-items-center font-semibold shrink-0 relative`}>
+                        {sak.initialer}
+                        {unread && (
+                          <span
+                            aria-hidden
+                            className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-blue-500 border border-white"
+                            data-testid={`dot-unread-${th.id}`}
+                          />
+                        )}
+                      </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-slate-800 text-[13px] truncate">{sak.navn}</span>
-                          <span className={`w-4 h-4 grid place-items-center rounded text-[10px] ${accent.soft} ${accent.text}`} aria-label={sak.kanal}>{channelIcon[sak.kanal as Channel] ?? "✉"}</span>
-                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${tagCls}`}>{th.slaCategory}</span>
-                          <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{th.status}</span>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`text-[13px] truncate ${unread ? "font-semibold text-slate-900" : "font-medium text-slate-800"}`}>{sak.navn}</span>
+                          <span
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${accent.soft} ${accent.text} inline-flex items-center gap-1`}
+                            aria-label={sak.kanal}
+                            data-testid={`badge-channel-${th.id}`}
+                          >
+                            <span aria-hidden>{channelIcon[sak.kanal as Channel] ?? "✉"}</span>
+                            <span>{sak.kanal}</span>
+                          </span>
+                          <span
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${catCls}`}
+                            data-testid={`badge-kategori-${th.id}`}
+                            title={t("customers.serviceInbox.categoryLabel")}
+                          >
+                            {t(`customers.serviceInbox.category.${th.slaCategory}`, th.slaCategory)}
+                          </span>
+                          <span
+                            className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase"
+                            data-testid={`badge-status-${th.id}`}
+                          >
+                            {statusLabel}
+                          </span>
+                          {unread && (
+                            <span
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-600 text-white"
+                              data-testid={`badge-unread-${th.id}`}
+                            >
+                              {t("customers.serviceInbox.unreadBadge")}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5 truncate">{sak.preview}</div>
                         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                          <StatusPill tone={prioTone[sak.prioritet]}>{priorityLabel(sak.prioritet)}</StatusPill>
+                          <span data-testid={`badge-prioritet-${th.id}`}>
+                            <StatusPill tone={aiPriorityTone}>
+                              {t(`customers.serviceInbox.priority.${aiPriority}`, aiPriority)}
+                            </StatusPill>
+                          </span>
                           {slaMatch?.sla && <SlaPill sla={slaMatch.sla} />}
                           <span className="text-[10px] text-slate-400">{sak.ventet}</span>
                         </div>

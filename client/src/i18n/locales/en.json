@@ -1187,7 +1187,37 @@
       "slaRemaining": "SLA {{time}} remaining",
       "priorityHigh": "High",
       "priorityMedium": "Medium",
-      "priorityLow": "Low"
+      "priorityLow": "Low",
+      "statusNew": "New",
+      "categoryLabel": "Category (AI)",
+      "priorityLabel": "Priority (AI)",
+      "categoryAll": "All",
+      "priorityAll": "All",
+      "category": {
+        "frakt": "Shipping",
+        "refusjon": "Refund",
+        "faktura": "Invoice",
+        "reklamasjon": "Complaint",
+        "ordre": "Order",
+        "default": "Other"
+      },
+      "priority": {
+        "urgent": "Urgent",
+        "high": "High",
+        "normal": "Normal",
+        "low": "Low"
+      },
+      "unreadCounter": "{{count}} unread from customer",
+      "unreadBadge": "Unread",
+      "inboundBadge": "Inbound",
+      "channelEmail": "Email",
+      "channelSms": "SMS",
+      "drawer": {
+        "directionInbound": "From customer",
+        "directionOutbound": "From agent",
+        "autoAckBadge": "Auto-ack",
+        "autoAckHelp": "Sent automatically when the inquiry was received."
+      }
     },
     "drawer": {
       "close": "Close",

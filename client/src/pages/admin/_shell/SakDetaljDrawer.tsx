@@ -96,6 +96,7 @@ function fmtOreToKr(ore: number): string {
 }
 
 export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: SakRecord }) {
+  const { t } = useTranslation();
   useEscClose(onClose);
   const r: SakRecord = record ?? standardRecord;
   const detailQ = useSupportThread(record?.id);
@@ -367,15 +368,53 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               <ul className="space-y-2" data-testid="list-samtale">
                 {messages.map((m, i) => {
                   const fra = m.direction === "in" ? "kunde" : "agent";
+                  const meta = (m.metadata ?? {}) as Record<string, unknown>;
+                  const isAutoAck = meta.autoAck === true;
+                  const directionLabel = fra === "kunde"
+                    ? t("customers.serviceInbox.drawer.directionInbound")
+                    : t("customers.serviceInbox.drawer.directionOutbound");
                   return (
                     <li
                       key={m.id}
                       className={`flex ${fra === "kunde" ? "justify-start" : "justify-end"}`}
                       data-testid={`msg-${fra}-${i}`}
+                      data-direction={m.direction}
+                      data-auto-ack={isAutoAck ? "1" : "0"}
                     >
-                      <div className={`max-w-[78%] rounded-md px-3 py-2 text-[13px] leading-relaxed ${fra === "kunde" ? "bg-slate-100 text-slate-800" : "bg-blue-600 text-white"}`}>
+                      <div className={`max-w-[78%] rounded-md px-3 py-2 text-[13px] leading-relaxed border ${
+                        isAutoAck
+                          ? "bg-amber-50 border-amber-200 text-amber-900"
+                          : fra === "kunde"
+                            ? "bg-slate-100 border-slate-100 text-slate-800"
+                            : "bg-blue-600 border-blue-600 text-white"
+                      }`}>
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span
+                            className={`text-[9px] font-semibold tracking-wider uppercase ${
+                              isAutoAck
+                                ? "text-amber-700"
+                                : fra === "kunde"
+                                  ? "text-slate-500"
+                                  : "text-blue-100"
+                            }`}
+                            data-testid={`label-direction-${i}`}
+                          >
+                            {directionLabel}
+                          </span>
+                          {isAutoAck && (
+                            <span
+                              className="text-[9px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded bg-amber-200 text-amber-900"
+                              title={t("customers.serviceInbox.drawer.autoAckHelp")}
+                              data-testid={`badge-auto-ack-${i}`}
+                            >
+                              ★ {t("customers.serviceInbox.drawer.autoAckBadge")}
+                            </span>
+                          )}
+                        </div>
                         <div className="whitespace-pre-wrap">{m.body}</div>
-                        <div className={`text-[10px] mt-1 tabular-nums ${fra === "kunde" ? "text-slate-500" : "text-blue-100"}`}>{fmtTime(m.createdAt)}</div>
+                        <div className={`text-[10px] mt-1 tabular-nums ${
+                          isAutoAck ? "text-amber-700" : fra === "kunde" ? "text-slate-500" : "text-blue-100"
+                        }`}>{fmtTime(m.createdAt)}</div>
                       </div>
                     </li>
                   );

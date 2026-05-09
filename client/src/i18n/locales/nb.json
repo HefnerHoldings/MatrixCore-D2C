@@ -1211,7 +1211,37 @@
       "slaRemaining": "SLA {{time}} igjen",
       "priorityHigh": "Høy",
       "priorityMedium": "Middels",
-      "priorityLow": "Lav"
+      "priorityLow": "Lav",
+      "statusNew": "Ny",
+      "categoryLabel": "Kategori (AI)",
+      "priorityLabel": "Prioritet (AI)",
+      "categoryAll": "Alle",
+      "priorityAll": "Alle",
+      "category": {
+        "frakt": "Frakt",
+        "refusjon": "Refusjon",
+        "faktura": "Faktura",
+        "reklamasjon": "Reklamasjon",
+        "ordre": "Ordre",
+        "default": "Annet"
+      },
+      "priority": {
+        "urgent": "Akutt",
+        "high": "Høy",
+        "normal": "Normal",
+        "low": "Lav"
+      },
+      "unreadCounter": "{{count}} ulest fra kunde",
+      "unreadBadge": "Ulest",
+      "inboundBadge": "Innkommende",
+      "channelEmail": "E-post",
+      "channelSms": "SMS",
+      "drawer": {
+        "directionInbound": "Fra kunde",
+        "directionOutbound": "Fra agent",
+        "autoAckBadge": "Auto-kvittering",
+        "autoAckHelp": "Sendt automatisk når henvendelsen ble mottatt."
+      }
     },
     "drawer": {
       "close": "Lukk",
