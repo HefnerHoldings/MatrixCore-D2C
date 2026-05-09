@@ -53,6 +53,17 @@ interface SkaperState {
   frontId: string;
   scope: "all" | "products" | "categories";
   scopeIds: Set<string>;
+  // Task #1965 — Promotion-paraply (R-3).
+  triggerKind: "code" | "auto";
+  appliesTo: "all" | "subscription" | "one_time";
+  priority: string;
+  stackWith: Set<string>;
+  audFirstOrderOnly: boolean;
+  audHasActiveSubscription: "any" | "yes" | "no";
+  audMinOrderCount: string;
+  audGeoCountry: string;
+  audCustomerTags: string;
+  audRfmTier: string;
 }
 
 const buildInitial = (record?: DiscountCodeRow): SkaperState => ({
@@ -72,6 +83,23 @@ const buildInitial = (record?: DiscountCodeRow): SkaperState => ({
   frontId: record?.frontId ?? "",
   scope: record?.scope ?? "all",
   scopeIds: new Set(record?.scopeIds ?? []),
+  triggerKind: (record?.triggerKind as "code" | "auto") ?? "code",
+  appliesTo: (record?.appliesTo as SkaperState["appliesTo"]) ?? "all",
+  priority: record?.priority != null ? String(record.priority) : "0",
+  stackWith: new Set(record?.stackWith ?? []),
+  audFirstOrderOnly: record?.audienceRules?.firstOrderOnly === true,
+  audHasActiveSubscription:
+    record?.audienceRules?.hasActiveSubscription === true
+      ? "yes"
+      : record?.audienceRules?.hasActiveSubscription === false
+        ? "no"
+        : "any",
+  audMinOrderCount: record?.audienceRules?.minOrderCount != null
+    ? String(record.audienceRules.minOrderCount)
+    : "",
+  audGeoCountry: (record?.audienceRules?.geoCountry ?? []).join(", "),
+  audCustomerTags: (record?.audienceRules?.customerTags ?? []).join(", "),
+  audRfmTier: (record?.audienceRules?.rfmTier ?? []).join(", "),
 });
 
 function generateCode(): string {
@@ -82,7 +110,12 @@ function generateCode(): string {
 
 function buildPayload(s: SkaperState) {
   return {
-    code: s.code.trim().toUpperCase(),
+    // Task #1965 — Auto-promotions: server genererer en sentinel-kode.
+    // Send `undefined` slik at Zod-validatoren bare krever code for
+    // 'code'-trigger.
+    code: s.triggerKind === "auto" && !s.code.trim()
+      ? undefined
+      : s.code.trim().toUpperCase(),
     description: s.description.trim() || null,
     discountType: s.discountType,
     discountValue: Number(s.discountValue || 0),
@@ -98,7 +131,38 @@ function buildPayload(s: SkaperState) {
     frontId: s.frontId || null,
     scope: s.scope,
     scopeIds: Array.from(s.scopeIds),
+    triggerKind: s.triggerKind,
+    appliesTo: s.appliesTo,
+    priority: s.priority ? Number(s.priority) : 0,
+    stackWith: Array.from(s.stackWith),
+    audienceRules: buildAudienceRules(s),
   };
+}
+
+function splitCsv(input: string): string[] {
+  return input
+    .split(/[,;\n]/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function buildAudienceRules(s: SkaperState) {
+  const rules: Record<string, unknown> = {};
+  if (s.audFirstOrderOnly) rules.firstOrderOnly = true;
+  if (s.audHasActiveSubscription === "yes") rules.hasActiveSubscription = true;
+  if (s.audHasActiveSubscription === "no") rules.hasActiveSubscription = false;
+  if (s.audMinOrderCount && Number(s.audMinOrderCount) > 0) {
+    rules.minOrderCount = Number(s.audMinOrderCount);
+  }
+  const countries = splitCsv(s.audGeoCountry).map((c) => c.toUpperCase());
+  if (countries.length > 0) rules.geoCountry = countries;
+  const tags = splitCsv(s.audCustomerTags);
+  if (tags.length > 0) rules.customerTags = tags;
+  // Task #1965 — RFM holdes som-skrevet; resolveren normaliserer både
+  // sider case-insensitivt så admin slipper å huske eksakt format.
+  const rfm = splitCsv(s.audRfmTier);
+  if (rfm.length > 0) rules.rfmTier = rfm;
+  return rules;
 }
 
 export function RabattSkaperOverlay({
@@ -198,7 +262,11 @@ export function RabattSkaperOverlay({
 
   const handleSubmit = () => {
     setErrorMsg(null);
-    if (!state.code.trim()) {
+    // Task #1965 — Auto-promotions trenger ikke at admin skriver inn
+    // en kode; serveren genererer en sentinel `_AUTO_<id>` som ikke
+    // kan tastes inn i checkout. For code-trigger er feltet fortsatt
+    // påkrevd.
+    if (state.triggerKind !== "auto" && !state.code.trim()) {
       setErrorMsg("Kode er påkrevd");
       return;
     }
@@ -235,25 +303,31 @@ export function RabattSkaperOverlay({
               <div className="text-[12px] px-3 py-2 border border-rose-200 bg-rose-50 text-rose-700 rounded" data-testid="text-skaper-error">{errorMsg}</div>
             )}
 
-            <div>
-              <label className="text-[11px] tracking-wider text-slate-500 uppercase">Kode</label>
-              <div className="mt-1 flex gap-2">
-                <input
-                  type="text"
-                  value={state.code}
-                  onChange={(e) => update("code", e.target.value.toUpperCase())}
-                  placeholder="VELKOMST20"
-                  className="flex-1 text-sm font-mono border border-slate-200 rounded-md px-3 py-2 uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                  data-testid="input-kode"
-                />
-                <button
-                  type="button"
-                  onClick={() => update("code", generateCode())}
-                  className="text-sm border border-slate-200 rounded-md px-3 py-2 hover:bg-slate-50"
-                  data-testid="btn-generer-kode"
-                >Generer ↻</button>
+            {state.triggerKind === "auto" ? (
+              <div className="border border-blue-200 bg-blue-50/40 rounded-md px-3 py-2 text-[12px] text-blue-800" data-testid="text-auto-no-code">
+                {t("rabatt.autoNoCodeHint")}
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Kode</label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    type="text"
+                    value={state.code}
+                    onChange={(e) => update("code", e.target.value.toUpperCase())}
+                    placeholder="VELKOMST20"
+                    className="flex-1 text-sm font-mono border border-slate-200 rounded-md px-3 py-2 uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                    data-testid="input-kode"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => update("code", generateCode())}
+                    className="text-sm border border-slate-200 rounded-md px-3 py-2 hover:bg-slate-50"
+                    data-testid="btn-generer-kode"
+                  >Generer ↻</button>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="text-[11px] tracking-wider text-slate-500 uppercase">Beskrivelse</label>
@@ -510,6 +584,143 @@ export function RabattSkaperOverlay({
                     </label>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Task #1965 — Promotion-paraply (R-3) */}
+            <div className="border border-slate-200 bg-slate-50/40 rounded-md p-3 space-y-3" data-testid="card-promotion-paraply">
+              <div className="text-[10px] tracking-wider text-slate-600 uppercase font-semibold">{t("rabatt.promotionTittel")}</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("rabatt.trigger")}</label>
+                  <select
+                    value={state.triggerKind}
+                    onChange={(e) => update("triggerKind", e.target.value as SkaperState["triggerKind"])}
+                    className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                    data-testid="select-trigger-kind"
+                  >
+                    <option value="code">{t("rabatt.triggerCode")}</option>
+                    <option value="auto">{t("rabatt.triggerAuto")}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("rabatt.appliesTo")}</label>
+                  <select
+                    value={state.appliesTo}
+                    onChange={(e) => update("appliesTo", e.target.value as SkaperState["appliesTo"])}
+                    className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                    data-testid="select-applies-to"
+                  >
+                    <option value="all">{t("rabatt.appliesAll")}</option>
+                    <option value="one_time">{t("rabatt.appliesOneTime")}</option>
+                    <option value="subscription">{t("rabatt.appliesSubscription")}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("rabatt.priority")}</label>
+                  <input
+                    type="number"
+                    value={state.priority}
+                    onChange={(e) => update("priority", e.target.value)}
+                    className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                    data-testid="input-priority"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-1">{t("rabatt.priorityHint")}</div>
+                </div>
+              </div>
+              <div>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">{t("rabatt.stackWith")}</label>
+                <div className="mt-1 flex gap-2 flex-wrap">
+                  {(["loyalty", "multi_sub", "phase", "code", "auto"] as const).map((sk) => {
+                    const on = state.stackWith.has(sk);
+                    return (
+                      <label
+                        key={sk}
+                        onClick={() => setState((prev) => {
+                          const next = new Set(prev.stackWith);
+                          if (next.has(sk)) next.delete(sk);
+                          else next.add(sk);
+                          return { ...prev, stackWith: next };
+                        })}
+                        className={`flex items-center gap-2 border rounded-md px-3 py-1.5 text-[12px] cursor-pointer ${on ? "border-blue-300 bg-blue-50/50 text-blue-800" : "border-slate-200 text-slate-600"}`}
+                        data-testid={`checkbox-stack-${sk}`}
+                      >
+                        <span className={`inline-grid place-items-center w-4 h-4 rounded border ${on ? "bg-blue-600 border-blue-600 text-white" : "border-slate-300"}`}>
+                          {on && <span className="text-[10px] leading-none">✓</span>}
+                        </span>
+                        {t(`rabatt.stack${sk === "multi_sub" ? "MultiSub" : sk.charAt(0).toUpperCase() + sk.slice(1)}`)}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="border-t border-slate-200 pt-3">
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("rabatt.audienceTittel")}</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex items-center gap-2 text-[12px] text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={state.audFirstOrderOnly}
+                      onChange={(e) => update("audFirstOrderOnly", e.target.checked)}
+                      data-testid="checkbox-aud-first-order"
+                    />
+                    {t("rabatt.audienceFirstOrder")}
+                  </label>
+                  <div>
+                    <select
+                      value={state.audHasActiveSubscription}
+                      onChange={(e) => update("audHasActiveSubscription", e.target.value as SkaperState["audHasActiveSubscription"])}
+                      className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                      data-testid="select-aud-has-sub"
+                    >
+                      <option value="any">—</option>
+                      <option value="yes">{t("rabatt.audienceHasSub")}</option>
+                      <option value="no">{t("rabatt.audienceNoSub")}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] tracking-wider text-slate-500 uppercase">{t("rabatt.audienceMinOrders")}</label>
+                    <input
+                      type="number"
+                      value={state.audMinOrderCount}
+                      onChange={(e) => update("audMinOrderCount", e.target.value)}
+                      className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                      data-testid="input-aud-min-orders"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] tracking-wider text-slate-500 uppercase">{t("rabatt.audienceCountries")}</label>
+                    <input
+                      type="text"
+                      value={state.audGeoCountry}
+                      onChange={(e) => update("audGeoCountry", e.target.value)}
+                      placeholder="NO, SE, DK"
+                      className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                      data-testid="input-aud-countries"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] tracking-wider text-slate-500 uppercase">{t("rabatt.audienceTags")}</label>
+                    <input
+                      type="text"
+                      value={state.audCustomerTags}
+                      onChange={(e) => update("audCustomerTags", e.target.value)}
+                      className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                      data-testid="input-aud-tags"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] tracking-wider text-slate-500 uppercase">{t("rabatt.audienceRfm")}</label>
+                    <input
+                      type="text"
+                      value={state.audRfmTier}
+                      onChange={(e) => update("audRfmTier", e.target.value)}
+                      placeholder="champion, loyal, at_risk"
+                      className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                      data-testid="input-aud-rfm"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 

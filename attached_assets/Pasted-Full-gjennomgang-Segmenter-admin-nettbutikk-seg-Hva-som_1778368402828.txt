@@ -1,0 +1,148 @@
+Full gjennomgang — Segmenter (/admin/nettbutikk/seg)
+Hva som finnes i dag
+Klient (~1.000 linjer)
+Malgrupper.tsx (249 l) — listesiden. KPI-kort: Segmenter (RFM), Champions, Lojale, Recency <30d. Tabell med navn, regelbeskrivelse, antall personer, plattform-ikoner (Meta/Google/Klaviyo), siste sync. Knapper: "↻ Sync alle nå", "+ Nytt segment". Donut + RFM-fordelings-liste nederst.
+SegmentBygger.tsx (658 l) — visuell builder med ekte nøstede klynger (((A AND B) OR (C AND D))). Regel-typer: sist ordre, total kjøp, RFM, antall ordre, by, abo-status, CLV, UTM-kilde. Operatorer: <, >, =, in, contains, last N dager. Live-preview med useEvaluateSegment (treff-antall, CLV-snitt, første 5 maskerte kunder).
+MalgruppeSegmentDetaljDrawer.tsx (100 l) — regel-tekst, antall personer, sync-status per plattform, "Rediger regel" + "Sync nå".
+Server (~1.000 linjer kjernelogikk)
+audience_segments-tabell (shared/schema/system.ts:296): id, name, segmentType, rules (JSONB), isActive, frontId, createdAt. Index på is_active og segment_type.
+audience_sync_runs-tabell (:330): segmentId FK, plattform, status, antall, kjøretidspunkt — sync-historikk.
+segment-service.ts (995 l):
+parseClusteredRules → type-sikker SQL via Drizzle, ekte parenteser for klynger
+LATERAL JOIN mot touchpoints, funnel_events, dropout_profiles for atferd + ML
+Meta CAPI: createCustomAudience + uploadCustomAudienceUsers + lookalike (1%) automatisk
+Google: createCustomerMatchAudience + uploadCustomerMatchList
+SHA-256-hashing av e-post/telefon før eksport (GDPR)
+ML-felter: visitor_cluster, conversion_probability allerede i FIELD_MAP
+Kritiske gap
+#	Område	Status i dag	Smerte
+S1	Live-evaluering ved hver visning	Ingen materialisert membership-tabell	Treig på store baser, kostbar SQL ved hver listing
+S2	Ingen schedulert recompute / cache	Hver sync re-evaluerer fra scratch	Mister konsistens, dyr
+S3	Ingen segment-versjonering	Endring av regel mister historikk	"Hvilken regel hadde dette segmentet i mars?" — umulig
+S4	Ingen audit-historikk på regel-endringer	audience_sync_runs logger sync, ikke regel-endring	GDPR/revisjon mangler
+S5	Ingen segment-overlapps-analyse	Hvert segment vurderes isolert	Vet ikke at "VIP" og "Risiko-churn" overlapper 12%
+S6	Ingen entry/exit-events ved segment-endring	Kunde flyttes inn/ut uten varsel	Kan ikke trigge flyt på "ble VIP" eller "falt ut av Lojal"
+S7	Lookalike kun i backend, ikke i UI	Logikk finnes, knapp mangler	Ubrukt feature
+S8	Ingen NPS/health-score-regel	Krever K-1 datamodell-utvidelse fra Kunde-spor	Tett koblet til andre tasks
+S9	Ingen cohort-basert regel	F.eks. "registrert mai 2025 + ikke kjøpt på 90 dg"	Krever join-mønster som builder ikke støtter
+S10	Ingen B2B-/orgnummer-regler	companyName, orgNumber, customerType mangler i FIELD_MAP	B2B-segmentering umulig
+S11	Ingen produkt-/kategori-baserte regler	"Har kjøpt produkt X" eller "Har kjøpt fra kategori Y"	Cross-sell-segmentering umulig
+S12	Ingen mengde-/eksklusjons-regler ("ikke i segment Z")	AND/OR ja, NOT nei	Kan ikke definere komplement
+S13	Ingen dynamic vs static-skille	Alle segmenter er live	Kan ikke "fryse" et segment for kampanje (jul-segment som ikke skal endres etter 1. des)
+S14	Ingen estimat-mode i builderen	Live-preview skanner full base	Kan låse UI på 1M+ kunder
+S15	Ingen schedulert sync	Kun manuell "Sync alle nå"	Glemmes, ikke daglig oppdatert
+S16	Klaviyo-ikon vises, ingen impl	UI lover, kode mangler	Forventnings-gap
+S17	Ingen TikTok/Snapchat/Pinterest-sync	Kun Meta + Google	Kanal-blindsone
+S18	Ingen segment-mal-bibliotek	Hver gang fra scratch	"Førstegangskjøper-vinduet" finnes ikke fra start
+S19	Ingen AI-foreslåtte segmenter	Backend-felter finnes (visitor_cluster), ingen forslag-knapp	Underutnyttet ML
+S20	Ingen "test-mot-kunde"-debug	Kan ikke peke på en spesifikk kunde og se hvorfor de matcher/ikke	Vanskelig feilsøking
+S21	Ingen segment-import (CSV-liste)	Importerte e-postlister går utenom systemet	Bryter sentral kilde
+S22	Ingen sync-fail-håndtering i UI	audience_sync_runs.status finnes, vises lite	Stille feil
+S23	Ingen kostnadsestimat ved sync	Meta/Google koster, ingen "X kr forventet ved push"	Budsjett-blindt
+S24	Ingen segment-snitt vs base-snitt	Mangler "VIP har 4.2x AOV vs basen" i drawer	Tapt verdi-formidling
+S25	Ingen koblings-visning til kampanjer	Hvilke kampanjer/flows bruker segmentet?	Trygg sletting umulig
+S26	Ingen front-scoping i builder UI	frontId finnes i schema, eksponeres ikke	Cross-front-lekkasje-risiko
+S27	Ingen "drift-detection"	Segment størrelse endrer seg drastisk = varsel?	Stille brudd på pipeline
+S28	Ingen "always-fresh"-flagg	Noen segmenter trenger sanntid (anti-fraud), andre kan caches	Alt behandles likt
+Forbedringsforslag — prioritert
+P0 — Datamodell + recompute-fundament
+audience_segments.computation_mode: enum live | cached | materialized | frozen
+audience_segments.last_computed_at + audience_segments.member_count (denormalisert)
+audience_segments.frozen_at (timestamp, gjør statisk)
+Ny audience_segment_members-tabell — materialisert: (segment_id, customer_id, entered_at). Brukes for trigger-events og raskere counts/sync.
+Ny audience_segment_history-tabell — versjonering: (segment_id, version, rules_snapshot, changed_by, changed_at)
+audience_segments.refresh_schedule: enum manual | hourly | daily | realtime
+Scheduler-job som recomputer cached/materialized segmenter på sin frekvens og emitterer entry/exit-events til event_bus/marketing-orchestration-flow-trigger
+Audit-hook på alle PATCH/POST i segment-routes → audience_segment_history
+P1 — Builder-løft (P1)
+Nye regel-felter:
+companyName, orgNumber, customerType (B2B)
+purchased_product_ids (har kjøpt produkt X — en eller flere)
+purchased_category_ids
+last_nps_score, health_score (krever K-1)
+predicted_next_order_within_days (krever K-1)
+cohort_registration_month
+lifetime_loyalty_tier (Gold/Silver/Bronze)
+tags include / exclude
+NOT-operator + segment-eksklusjon ("er IKKE i segment Z")
+Estimat-mode: SAMPLE 10% når > N kunder, ekstrapoler — UI viser "≈ 4.200 (estimert)"
+"Test mot kunde"-debug — søk kunde, se per-regel match-status med begrunnelse
+Forslag-engine: knapp "Generer fra ML" → bruker visitor_cluster til å foreslå segmenter med navn/beskrivelse via Orb
+Mal-bibliotek: "Førstegangskjøper", "VIP-utsatt for churn", "Win-back kandidat", "B2B-prospekt"
+Front-scope-velger øverst i builderen (default: alle fronter superadmin har tilgang til)
+P2 — Listeside-løft (Malgrupper)
+Filter-bar: kanal-sync, plattform, status, segment-type, fritekst
+Kolonne "Verdi": AOV-multiple vs base, % av total omsetning
+Kolonne "Brukt i": hvilke kampanjer/flows refererer
+Lookalike-knapp per rad (allerede i backend — bare eksponere)
+Sync-fail-badge med klikk for siste feilmelding
+Drift-varsel: rødt flagg når størrelse endret > X% siste 24t
+Bulk-sync-velger (ikke alt, men valgte)
+Segment-overlapps-matrise (heatmap: rad × kolonne = % overlap)
+P3 — Drawer-løft + automation
+Sammenligning vs base: "VIP har 4.2x AOV, 3.1x CLV, 0.6x churn-risk"
+Tidsserie: medlemstall over tid (fra audience_segment_members.entered_at)
+Brukt-i-seksjon: liste med kampanjer, e-post-flows, push-flows
+Trigger-konfig: "Når kunde entrer dette segmentet → utløs flow X" / "Når kunde forlater → flow Y"
+CSV-eksport av medlemmer (med audit-logg + samtykke-sjekk)
+CSV-import: opprett "static"-segment fra liste
+P4 — Kanal-utvidelse + AI
+Klaviyo-impl (UI lover allerede)
+TikTok Custom Audiences + Snapchat + Pinterest (egne adaptere)
+Brevo / Mailchimp / HubSpot for cross-channel
+Kostnadsestimat før push (per kanal, basert på medlemmer × CPM)
+AI-driven segment naming + beskrivelse (Orb foreslår navn fra regler)
+AI-driven anomaly detection på segment-størrelse (auto-varsel ved drift)
+Segment-anbefaler: "Disse kundene ligner på VIP-segmentet ditt — skap lookalike?"
+P5 — Strategisk
+Cohort-builder som egen modus (separat fra regel-builder)
+Predictive segments — "kunder som kommer til å bli VIP innen 90 dg"
+Multi-segment-kampanje-targeting (union/intersection visualisert)
+Real-time edge-segmentering (Cloudflare Workers KV-cache for storefront-personalisering)
+GDPR-bevisst medlemsliste-eksport (med formål-logg per eksport)
+Quick wins (< 4 timer)
+Lookalike-knapp i Malgrupper-tabellen (backend finnes — bare bind opp)
+tags include/exclude-regel i builder (krever customers.tags fra K-1)
+Drift-varsel-badge på listesiden (sammenlign member_count mot 24t-snapshot)
+"Test mot kunde"-debug i builder
+AOV-multiple vs base-kolonne i hovedtabellen
+Sync-fail-badge med klikk for siste feilmelding
+NOT-operator i builder
+Anbefalt parallell-strategi
+┌─ S-1: Datamodell + recompute-fundament (P0) ─────┐
+│   computation_mode, member_count, history,       │
+│   members-tabell, scheduler-job, entry/exit-      │
+│   events, audit-hook                              │
+└─┬──────────────────────────────────────────────────┘
+  │
+  ├─→ S-2: Builder-løft + listeside-filter (P1+P2)
+  │      Nye felter, NOT-op, estimat-mode, test-mot-
+  │      kunde, mal-bibliotek, lookalike-knapp,
+  │      filter-bar, overlapps-matrise
+  │
+  ├─→ S-3: Drawer + trigger-flows + import (P3)  ←── parallelt med S-2
+  │      Sammenligning-vs-base, brukt-i, trigger-
+  │      konfig, CSV-eksport/-import
+  │
+  └─→ S-4: Kanal-utvidelse + AI (P4)
+         Klaviyo-impl, TikTok/Snap/Pinterest,
+         kostnadsestimat, AI-naming, anomaly
+
+Avhengigheter på tvers av spor:
+
+S-1 trenger ikke andre tasks
+S-2 sin nye tags-, nps_score-, health_score-regler avhenger av K-1 (Kunde-datamodell). Hvis K-1 ikke er prioritert, droppes disse fra S-2.
+S-3 sin trigger-konfig kobler tett mot eksisterende marketing-orchestration-flow-builder — bygger på S-1 sine entry/exit-events.
+Krysningspunkter med forslag fra tidligere analyser
+Forslag her	Krever / kobles mot
+tags-regel	K-1 customers.tags
+nps_score/health_score-regel	K-1 denormaliserte kolonner
+Trigger-flow på entry/exit	Eksisterende marketing-orchestration flow-builder
+B2B-regler (orgNumber)	K-4 B2B-spor
+Lookalike i UI	Backend allerede klart — pure UI-arbeid
+Bundle-segment (har kjøpt bundle X)	B-1 bundle-FK til products
+Foreslår: Bytt til Plan-modus så lager jeg disse 4 tasks (S-1 → S-2 og S-3 parallelt → S-4 etter S-1). Viktig avveining før vi committer:
+
+Materialisert vs live: Default live i dag fungerer. Materialisering er nødvendig hovedsakelig for trigger-events og raskere sync. Hvis vi sjelden bruker trigger-flows, kan vi nedprioritere materialisering og bare cache count.
+K-1-avhengighet: Hvis K-1 (Kunde-datamodell) ikke er bestilt, må S-2 sine NPS/health/tags-regler droppes eller utsettes. Skal vi koble S-2 mot K-1 eller holde dem uavhengige?
+S-4 kanal-utvidelse: Hvilke kanaler bruker dere faktisk? Hvis kun Meta + Google i dag, er S-4 spekulativt. Klaviyo-impl er trolig eneste som er kritisk (siden UI allerede lover det).

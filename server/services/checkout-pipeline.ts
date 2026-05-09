@@ -668,6 +668,44 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         if (dc.frontId && dc.frontId !== (input.frontId ?? null)) {
           throw Object.assign(new Error("discount_front"), { __discountReason: "Koden gjelder ikke denne fronten" });
         }
+        // Task #1965 — Promotion-paraply (R-3).
+        // 1) Auto-rabatter kan ALDRI tas inn via en kode-input.
+        if ((dc.triggerKind ?? "code") === "auto") {
+          throw Object.assign(new Error("discount_unknown"), { __discountReason: "Ukjent rabatt-kode" });
+        }
+        // 2) appliesTo: checkout-pipelinen er engangskjøps-konteksten.
+        const { appliesToMatches: _appliesToMatches, evaluateAudienceRules: _evaluateAudienceRules, loadCustomerSnapshot: _loadCustomerSnapshot } =
+          await import("./promotion-segment-resolver");
+        if (!_appliesToMatches(dc.appliesTo, "one_time")) {
+          throw Object.assign(new Error("discount_applies_to"), {
+            __discountReason: "Koden gjelder kun abonnement",
+            __discountErrorCode: "APPLIES_TO_MISMATCH",
+          });
+        }
+        // 3) Audience-rules — kjør resolveren mot kjent kunde-identitet.
+        if (dc.audienceRules && Object.keys(dc.audienceRules).length > 0) {
+          const snapshot = await _loadCustomerSnapshot({
+            customerId: existingCustomerId ?? null,
+            email: input.email ?? null,
+            phone: input.phone ?? null,
+          });
+          const audience = _evaluateAudienceRules(dc.audienceRules, snapshot);
+          if (!audience.match) {
+            const failed = audience.reasons.find((r) => !r.ok);
+            throw Object.assign(new Error("discount_audience"), {
+              __discountReason: failed?.reason ?? "Koden gjelder ikke for deg",
+              __discountErrorCode: "AUDIENCE_MISMATCH",
+            });
+          }
+        }
+        // Task #1965 — Stack-matrix: hvis kupong har eksplisitt
+        // stackWith-liste OG denne ikke er åpen ('code' er IKKE i lista
+        // = enslig kupong), så signaliserer vi at andre auto-promos
+        // ikke kan stable. Konkret stacking-check skjer mot eventuelle
+        // auto-promos i et seinere steg (når R-3 utvides). For nå
+        // håndhever vi at en kupong med tom `stackWith` står alene
+        // ved at vi ikke aksepterer flere koder per ordre (dagens
+        // pipeline tillater bare ÉN code-input — invariant bevart).
         const scopeIds = (dc.scopeIds ?? []) as string[];
         if (dc.scope === "products" && scopeIds.length > 0) {
           const itemProductIds = input.items.map((i) => i.productId).filter((id): id is string => !!id);
@@ -743,11 +781,94 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         finalOrderValue = Math.max(0, finalOrderValue - amount);
       }
 
+      // Task #1965 — Promotion-paraply (R-3) for engangskjøp.
+      // Etter kupong-blokken: hent auto-promotions som matcher kunden
+      // og konteksten, kjør stack-policyen mot eventuell kupong, og
+      // legg på vinnerne som ekstra rabattlinjer. Stack-matrisen er
+      // deterministisk: combinePromotionsByPriority sorterer etter
+      // priority desc + id-tiebreak og dropper alt som ikke er
+      // gjensidig stackbart.
+      const autoPromoSnapshots: Array<{ code: string; codeId: string; amount: number }> = [];
+      try {
+        const { combinePromotionsByPriority } = await import("./promotion-stack-policy");
+        const { evaluateAudienceRules: _eval, loadCustomerSnapshot: _snap, appliesToMatches: _apptos } =
+          await import("./promotion-segment-resolver");
+        const allCodes = await storage.listDiscountCodes();
+        const nowMs = Date.now();
+        const candidates = allCodes.filter((c) => (c.triggerKind ?? "code") === "auto"
+          && c.isActive
+          && (!c.startsAt || c.startsAt.getTime() <= nowMs)
+          && (!c.expiresAt || c.expiresAt.getTime() >= nowMs)
+          && (!c.frontId || c.frontId === (input.frontId ?? null))
+          && _apptos(c.appliesTo, "one_time")
+          && (c.maxUses == null || c.usesCount < c.maxUses)
+          && (c.discountType === "percentage" || c.discountType === "fixed_amount")
+          && (!c.minOrderValue || finalOrderValue + (discountSnapshot?.amount ?? 0) >= c.minOrderValue));
+        if (candidates.length > 0) {
+          const snap = (existingCustomerId || input.email || input.phone)
+            ? await _snap({ customerId: existingCustomerId ?? null, email: input.email ?? null, phone: input.phone ?? null })
+            : null;
+          const audienceMatched = candidates.filter((c) => _eval(c.audienceRules ?? null, snap).match);
+          const refs = audienceMatched.map((c) => ({
+            id: c.id,
+            kind: "auto" as const,
+            priority: c.priority ?? 0,
+            stackWith: (c.stackWith ?? []) as import("@shared/schema").PromotionStackKind[],
+          }));
+          if (discountSnapshot) {
+            const dcMain = await storage.getDiscountCodeById(discountSnapshot.codeId);
+            if (dcMain) {
+              refs.push({
+                id: `__kupong_${dcMain.id}`,
+                kind: "code" as const as "auto",
+                priority: dcMain.priority ?? 1000,
+                stackWith: (dcMain.stackWith ?? []) as import("@shared/schema").PromotionStackKind[],
+              } as never);
+            }
+          }
+          const winners = combinePromotionsByPriority(refs as never);
+          const winnerIds = new Set(winners.map((w) => w.id));
+          for (const promo of audienceMatched) {
+            if (!winnerIds.has(promo.id)) continue;
+            const promoAmount = promo.discountType === "percentage"
+              ? Math.round((finalOrderValue * promo.discountValue) / 100)
+              : Math.min(promo.discountValue, finalOrderValue);
+            if (promoAmount <= 0) continue;
+            try {
+              const incremented = await storage.incrementDiscountCodeUsesAtomic(promo.id, tx, {
+                customerId: existingCustomerId ?? null,
+                customerEmailNorm: normalizeEmail(input.email) || null,
+                customerPhoneNorm: normalizePhone(input.phone) || null,
+                frontId: input.frontId ?? null,
+                amountOre: promoAmount,
+                enforceMaxUsesPerCustomer: true,
+              });
+              if (incremented) {
+                autoPromoSnapshots.push({ code: promo.code, codeId: promo.id, amount: promoAmount });
+                finalOrderValue = Math.max(0, finalOrderValue - promoAmount);
+              }
+            } catch (_e) {
+              // Per-customer-grense eller annen race: hopp over auto-promo,
+              // fortsett med resten. Vi lar IKKE en auto-promo blokkere
+              // checkout — kupong-koden er allerede applied.
+            }
+          }
+        }
+      } catch (e) {
+        // Auto-promotion-resolveren skal aldri felle hele checkout-en.
+        // Logg-en og kjør videre med kun kupong-rabatten (om noen).
+        console.warn("[checkout] auto-promotion-resolusjon feilet:", String(e));
+      }
+      const totalAutoAmount = autoPromoSnapshots.reduce((s, p) => s + p.amount, 0);
+
       const [row] = await tx.insert(orders).values({
         ...orderInsert,
         orderValue: finalOrderValue,
-        discountCode: discountSnapshot?.code ?? null,
-        discountAmount: discountSnapshot?.amount ?? 0,
+        discountCode: discountSnapshot?.code ?? (autoPromoSnapshots[0]?.code ?? null),
+        // Task #1965 — `discountAmount` representerer total rabatt på
+        // ordren (kupong + auto-promotions). Audit-radene under skiller
+        // bidragene per kode.
+        discountAmount: (discountSnapshot?.amount ?? 0) + totalAutoAmount,
         freeShipping: discountSnapshot?.freeShipping ?? false,
       }).returning({ id: orders.id });
       const orderId = row.id;
@@ -768,6 +889,26 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             ${normalizePhone(input.phone) || null},
             ${input.frontId ?? null},
             ${discountSnapshot.amount},
+            'active'
+          )
+          ON CONFLICT (discount_code_id, order_id) DO NOTHING
+        `);
+      }
+      // Task #1965 — En audit-rad pr. auto-promotion som ble applied,
+      // sånn at omsetnings-attribusjonen og /top-by-revenue-rapportene
+      // også teller auto-rabatter.
+      for (const ap of autoPromoSnapshots) {
+        await tx.execute(sql`
+          INSERT INTO discount_code_uses
+            (discount_code_id, order_id, customer_id, customer_email_norm, customer_phone_norm, front_id, amount_ore, status)
+          VALUES (
+            ${ap.codeId},
+            ${orderId},
+            ${existingCustomerId ?? null},
+            ${normalizeEmail(input.email) || null},
+            ${normalizePhone(input.phone) || null},
+            ${input.frontId ?? null},
+            ${ap.amount},
             'active'
           )
           ON CONFLICT (discount_code_id, order_id) DO NOTHING

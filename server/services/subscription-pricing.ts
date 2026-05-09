@@ -2,6 +2,7 @@
 // Pure / testable in isolation — no DB calls.
 
 import type { LoyaltyTier, SubscriptionPlanPhase } from "@shared/schema";
+import { combinePromotionsByPriority, LEGACY_OPEN_STACK } from "./promotion-stack-policy";
 
 export type PriceMode = "free" | "percent_off" | "amount_off" | "fixed_price";
 export type DiscountMode = "percent_off" | "amount_off";
@@ -47,10 +48,28 @@ export interface PricingLoyaltyTier {
 
 export interface DiscountLine {
   // Task #M-5 — added "multi_sub" for kryss-abo-rabatt
-  kind: "phase" | "loyalty" | "override" | "multi_sub";
+  // Task #1965 — added "code"/"auto" for promotion-paraply
+  kind: "phase" | "loyalty" | "override" | "multi_sub" | "code" | "auto";
   label: string;
   amountOre?: number;
   pct?: number;
+  /** Task #1965 — opaque id (discount_codes.id) for audit/traceability. */
+  promotionId?: string;
+}
+
+// Task #1965 — Inn-data for ekstra promotions som skal stables på toppen
+// av phase/loyalty/multi_sub. Caller (scheduler) henter dem via
+// /auto-applicable og sender dem inn her — `computeRenewalPrice` velger
+// stack-vinnerne deterministisk via `combinePromotionsByPriority`.
+export interface AdditionalPromotion {
+  id: string;
+  kind: "code" | "auto";
+  priority: number;
+  stackWith: import("@shared/schema").PromotionStackKind[];
+  discountType: "percentage" | "fixed_amount" | "free_shipping";
+  /** Verdi i % (0..100) for percentage, ellers ØRE for fixed_amount. */
+  discountValue: number;
+  label?: string | null;
 }
 
 export interface PriceComputation {
@@ -172,6 +191,10 @@ function applyLoyalty(unit: number, tier: PricingLoyaltyTier | null): { unitPric
   now?: Date;
   // Task #M-5 — kryss-abo-rabatt (kunde har 2+ aktive abo paa samme front).
   multiSubDiscount?: MultiSubDiscount | null;
+  // Task #1965 — Promotion-paraply: ekstra auto-/code-promotions som
+  // caller har resolved via /auto-applicable. Stack-policy filtrerer
+  // og sorterer dem deterministisk før de legges på.
+  additionalPromotions?: AdditionalPromotion[];
 }
 
 export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputation {
@@ -233,8 +256,58 @@ export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputa
       }
     }
 
+  // Task #1965 — Promotion-paraply: legg på ekstra auto-/code-promotions
+  // etter stack-policy. Eksisterende kinds (phase/loyalty/multi_sub)
+  // representeres med åpen stackWith så vi bevarer dagens oppførsel
+  // (de stabler fritt med hverandre); de innkommende promotions må
+  // selv erklære stackWith som inkluderer kinds-i-breakdown for å bli
+  // valgt.
+  let unitAfterPromotions = unitAfterMultiSub;
+  if (args.additionalPromotions && args.additionalPromotions.length > 0) {
+    const presentKinds = breakdown
+      .map((b) => (b.kind === "override" ? null : b.kind))
+      .filter((k): k is "phase" | "loyalty" | "multi_sub" => k !== null);
+    const baseRefs = presentKinds.map((k, i) => ({
+      kind: k,
+      priority: 1000 + i,
+      stackWith: LEGACY_OPEN_STACK,
+      id: `__base_${k}_${i}`,
+    }));
+    const incomingRefs = args.additionalPromotions.map((p) => ({
+      kind: p.kind,
+      priority: p.priority,
+      stackWith: p.stackWith,
+      id: p.id,
+    }));
+    const winners = combinePromotionsByPriority([...baseRefs, ...incomingRefs]);
+    const winnerIds = new Set(winners.map((w) => w.id));
+    for (const promo of args.additionalPromotions) {
+      if (!winnerIds.has(promo.id)) continue;
+      if (promo.discountType === "percentage") {
+        const off = Math.round((unitAfterPromotions * promo.discountValue) / 100);
+        unitAfterPromotions = Math.max(0, unitAfterPromotions - off);
+        breakdown.push({
+          kind: promo.kind,
+          label: promo.label || `Promotion (-${promo.discountValue}%)`,
+          amountOre: off,
+          pct: promo.discountValue,
+          promotionId: promo.id,
+        });
+      } else if (promo.discountType === "fixed_amount") {
+        const off = Math.min(promo.discountValue, unitAfterPromotions);
+        unitAfterPromotions = Math.max(0, unitAfterPromotions - promo.discountValue);
+        breakdown.push({
+          kind: promo.kind,
+          label: promo.label || `Promotion (-${Math.floor(promo.discountValue / 100)} kr)`,
+          amountOre: off,
+          promotionId: promo.id,
+        });
+      }
+    }
+  }
+
   return {
-    unitPrice: unitAfterMultiSub,
+    unitPrice: unitAfterPromotions,
     basePriceOre,
     appliedPhase: phase,
     appliedTier: tier,

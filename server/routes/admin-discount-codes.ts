@@ -7,7 +7,21 @@ import { logAudit } from "../audit";
 import { db } from "../db";
 import { sql, eq, and, desc, gte } from "drizzle-orm";
 import { orders } from "@shared/schema/orders";
-import { auditLogs } from "@shared/schema";
+import {
+  auditLogs,
+  PROMOTION_TRIGGER_KINDS,
+  PROMOTION_APPLIES_TO,
+  PROMOTION_STACK_KINDS,
+  promotionAudienceRulesSchema,
+  type PromotionAudienceRules,
+  type PromotionStackKind,
+} from "@shared/schema";
+import {
+  evaluateAudienceRules,
+  loadCustomerSnapshot,
+  appliesToMatches,
+} from "../services/promotion-segment-resolver";
+import { combinePromotionsByPriority } from "../services/promotion-stack-policy";
 
 const discountTypes = ["percentage", "fixed_amount", "free_shipping"] as const;
 const discountScopes = ["all", "products", "categories"] as const;
@@ -19,7 +33,11 @@ const dateField = z.union([z.string(), z.null()]).optional().transform(v => {
 });
 
 const codeShape = {
-  code: z.string().trim().min(2, "Kode må ha minst 2 tegn").max(50, "Maks 50 tegn"),
+  // Task #1965 — Auto-promotions trenger ikke en menneske-tastet kode;
+  // server-laget genererer en sentinel `_AUTO_<id>` for radens kode-
+  // kolonne (NOT NULL i DB) når triggerKind='auto' og klient ikke
+  // sender code. Code-trigger fortsetter å kreve >=2 tegn.
+  code: z.string().trim().min(2, "Kode må ha minst 2 tegn").max(50, "Maks 50 tegn").optional(),
   description: z.string().max(500).nullable().optional(),
   discountType: z.enum(discountTypes).default("percentage"),
   discountValue: z.coerce.number().int().min(0).max(1000000).default(0),
@@ -35,12 +53,21 @@ const codeShape = {
   frontId: z.string().max(100).nullable().optional(),
   scope: z.enum(discountScopes).default("all"),
   scopeIds: z.array(z.string().max(100)).max(500).optional(),
+  // Task #1965 — Promotion-paraply (R-3).
+  triggerKind: z.enum(PROMOTION_TRIGGER_KINDS).optional(),
+  appliesTo: z.enum(PROMOTION_APPLIES_TO).optional(),
+  priority: z.coerce.number().int().min(-1000).max(1000).optional(),
+  stackWith: z.array(z.enum(PROMOTION_STACK_KINDS)).max(20).optional(),
+  audienceRules: promotionAudienceRulesSchema.nullable().optional(),
 };
 
-const createSchema = z.object(codeShape);
+const createSchema = z.object(codeShape).superRefine((d, ctx) => {
+  if ((d.triggerKind ?? "code") === "code" && !d.code) {
+    ctx.addIssue({ code: "custom", path: ["code"], message: "Kode er påkrevd for kupong-trigger" });
+  }
+});
 const updateSchema = z.object({
   ...codeShape,
-  code: codeShape.code.optional(),
   discountType: codeShape.discountType.optional(),
   discountValue: codeShape.discountValue.optional(),
 });
@@ -290,6 +317,149 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     }
   });
 
+  // Task #1965 — Debug: "Test mot kunde" i drawer.
+  // Tar en kunde-identitet (id, e-post eller telefon) og returnerer
+  // hvordan promotion-resolveren ville evaluert hver audience-regel.
+  // Brukes utelukkende i admin-UI; kjører ingen mutasjoner.
+  app.post("/api/admin/discount-codes/:id/test-customer", requireAdmin, requireSection("salg"), async (req, res) => {
+    try {
+      const dc = await storage.getDiscountCodeById(req.params.id);
+      if (!dc) return res.status(404).json({ error: "Rabatt-kode ikke funnet" });
+      const schema = z.object({
+        customerId: z.string().max(100).nullable().optional(),
+        email: z.string().max(200).nullable().optional(),
+        phone: z.string().max(40).nullable().optional(),
+        context: z.enum(["one_time", "subscription"]).optional(),
+      });
+      const parsed = schema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const snapshot = await loadCustomerSnapshot({
+        customerId: parsed.data.customerId ?? null,
+        email: parsed.data.email ?? null,
+        phone: parsed.data.phone ?? null,
+      });
+      const audience = evaluateAudienceRules(dc.audienceRules ?? null, snapshot);
+      const ctx = parsed.data.context ?? "one_time";
+      const appliesOk = appliesToMatches(dc.appliesTo, ctx);
+      // Task #1965 — Trigger er per definisjon "ok" i debug-flyten:
+      // 'code' fyres når kunden taster kode (vi simulerer det her), og
+      // 'auto' fyres automatisk når audience+appliesTo+aktiv-vinduet
+      // matcher. Drawer-panelet bruker `wouldApply` som fasit.
+      const triggerOk = true;
+
+      res.json({
+        code: { id: dc.id, code: dc.code, triggerKind: dc.triggerKind ?? "code", appliesTo: dc.appliesTo ?? "all" },
+        snapshot,
+        audience,
+        appliesTo: { context: ctx, ok: appliesOk },
+        trigger: { kind: dc.triggerKind ?? "code", ok: triggerOk },
+        wouldApply: audience.match && appliesOk && triggerOk && (dc.isActive === true),
+        isActive: dc.isActive,
+      });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke teste rabatt-kode mot kunde", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke teste rabatt-kode mot kunde" });
+    }
+  });
+
+  // Task #1965 — Auto-promotions for en gitt kontekst.
+  // Returnerer alle aktive `triggerKind='auto'`-koder som matcher
+  // kunde + kontekst (engangskjøp / abo) + front. Sortert etter
+  // `priority` desc så caller kan plukke høyest-rangerte. Brukes av
+  // estimat-/pricing-flyten for å applisere rabatter uten kode-input.
+  const autoApplicableSchema = z.object({
+    frontId: z.string().max(100).nullable().optional(),
+    customerId: z.string().max(100).nullable().optional(),
+    email: z.string().max(200).nullable().optional(),
+    phone: z.string().max(40).nullable().optional(),
+    context: z.enum(["one_time", "subscription"]).default("one_time"),
+    orderAmount: z.coerce.number().int().min(0).default(0),
+  });
+  // Task #1965 — Lett rate-limit cache for /auto-applicable per
+  // (customerKey, kode-set). Hindrer at storefront-spam dunker resolver
+  // og audit-logging unødvendig (samme kunde, samme kurv, gjentatte
+  // kall innenfor noen få sekunder gir cached match-liste). TTL er
+  // bevisst kort (5s) så live-pris-oppdatering fortsatt føles snappy.
+  const autoEvalCache = new Map<string, { at: number; payload: unknown }>();
+  const AUTO_EVAL_TTL_MS = 5_000;
+  function autoEvalKey(p: { frontId?: string | null; customerId?: string | null; email?: string | null; phone?: string | null; orderAmount: number; context: string }) {
+    return [p.frontId ?? "", p.customerId ?? "", p.email ?? "", p.phone ?? "", p.orderAmount, p.context].join("|");
+  }
+
+  app.post("/api/discount-codes/auto-applicable", async (req, res) => {
+    try {
+      const parsed = autoApplicableSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ ok: false, error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const { frontId, customerId, email, phone, context, orderAmount } = parsed.data;
+      const cacheKey = autoEvalKey({ frontId, customerId, email, phone, orderAmount, context });
+      const cached = autoEvalCache.get(cacheKey);
+      const nowTs = Date.now();
+      if (cached && nowTs - cached.at < AUTO_EVAL_TTL_MS) {
+        return res.json(cached.payload);
+      }
+      const all = await storage.listDiscountCodes();
+      const now = Date.now();
+      const candidates = all.filter((dc) => (dc.triggerKind ?? "code") === "auto"
+        && dc.isActive
+        && (!dc.startsAt || dc.startsAt.getTime() <= now)
+        && (!dc.expiresAt || dc.expiresAt.getTime() >= now)
+        && (!dc.frontId || dc.frontId === frontId)
+        && appliesToMatches(dc.appliesTo, context)
+        && (!dc.minOrderValue || orderAmount >= dc.minOrderValue)
+        && (dc.maxUses == null || dc.usesCount < dc.maxUses));
+      // Bygg kunde-snapshot én gang og bruk for alle audience-evalueringer.
+      const snapshot = (customerId || email || phone)
+        ? await loadCustomerSnapshot({ customerId, email, phone })
+        : null;
+      const audienceMatched = candidates
+        .map((dc) => ({ dc, audience: evaluateAudienceRules(dc.audienceRules ?? null, snapshot) }))
+        .filter((c) => c.audience.match);
+
+      // Task #1965 — Kjør stack-matrisen så vi returnerer KUN de
+      // promotions som faktisk kan kombineres (greedy etter priority
+      // desc + gjensidig stackWith-opt-in). Dette gjør at storefront-
+      // estimat-flyten får et deterministisk sett — samme input gir
+      // alltid samme output.
+      const refs = audienceMatched.map(({ dc }) => ({
+        id: dc.id,
+        kind: "auto" as const,
+        priority: dc.priority ?? 0,
+        stackWith: ((dc.stackWith ?? []) as PromotionStackKind[]),
+      }));
+      const winners = combinePromotionsByPriority(refs);
+      const winnerIds = new Set(winners.map((w) => w.id));
+      const matches = audienceMatched.filter((c) => winnerIds.has(c.dc.id));
+      const payload = {
+        ok: true,
+        matches: matches.map(({ dc, audience }) => ({
+          id: dc.id,
+          code: dc.code,
+          discountType: dc.discountType,
+          discountValue: dc.discountValue,
+          appliesTo: dc.appliesTo ?? "all",
+          priority: dc.priority ?? 0,
+          stackWith: dc.stackWith ?? [],
+          audience,
+        })),
+      };
+      autoEvalCache.set(cacheKey, { at: nowTs, payload });
+      // Lett GC: hvis cachen vokser over 1000 entries, trim ut alt eldre enn TTL.
+      if (autoEvalCache.size > 1000) {
+        for (const [k, v] of autoEvalCache.entries()) {
+          if (nowTs - v.at >= AUTO_EVAL_TTL_MS) autoEvalCache.delete(k);
+        }
+      }
+      res.json(payload);
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke hente auto-applicable promotions", { error: String(error) });
+      res.status(500).json({ ok: false, error: "Kunne ikke hente auto-rabatter" });
+    }
+  });
+
   app.post("/api/admin/discount-codes", requireAdmin, requireSection("salg"), requireEditPermission, async (req, res) => {
     try {
       const parsed = createSchema.safeParse(req.body);
@@ -297,7 +467,17 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
         return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
       const data = normalizeScopePayload(parsed.data);
-      const code = normalizeCode(data.code);
+      // Task #1965 — Auto-promotions: hvis triggerKind='auto' og ingen
+      // code er sendt, generer en deterministisk sentinel-streng som
+      // ikke kan tastes inn (prefiks `_AUTO_`). Apply-routen blokkerer
+      // alle koder som starter med `_AUTO_` så kunden ikke kan trigge
+      // dem manuelt.
+      const triggerKind = data.triggerKind ?? "code";
+      const code = data.code
+        ? normalizeCode(data.code)
+        : (triggerKind === "auto"
+            ? `_AUTO_${Math.random().toString(36).slice(2, 10).toUpperCase()}`
+            : (() => { throw new Error("Kode er påkrevd"); })());
       // Task #1963 — Etter (code, frontId)-unique må duplikat-sjekken
       // matche scope: samme kode-streng kan eksistere på flere fronter
       // OG som global, så lenge ikke (code, frontId)-paret kolliderer.
@@ -324,6 +504,12 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
         frontId: data.frontId ?? null,
         scope: data.scope ?? "all",
         scopeIds: data.scopeIds ?? [],
+        // Task #1965 — Promotion-paraply (R-3).
+        triggerKind: data.triggerKind ?? "code",
+        appliesTo: data.appliesTo ?? "all",
+        priority: data.priority ?? 0,
+        stackWith: data.stackWith ?? [],
+        audienceRules: (data.audienceRules ?? null) as PromotionAudienceRules | null,
         createdByUserId: req.session.userId ?? null,
       });
       logAudit(req, "create", "discount_code", created.id, { code: created.code });
@@ -380,6 +566,12 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (data.frontId !== undefined) update.frontId = data.frontId;
       if (data.scope !== undefined) update.scope = data.scope;
       if (data.scopeIds !== undefined) update.scopeIds = data.scopeIds;
+      // Task #1965 — Promotion-paraply (R-3).
+      if (data.triggerKind !== undefined) update.triggerKind = data.triggerKind;
+      if (data.appliesTo !== undefined) update.appliesTo = data.appliesTo;
+      if (data.priority !== undefined) update.priority = data.priority;
+      if (data.stackWith !== undefined) update.stackWith = data.stackWith;
+      if (data.audienceRules !== undefined) update.audienceRules = data.audienceRules;
 
       const updated = await storage.updateDiscountCode(existing.id, update as never);
       logAudit(req, "update", "discount_code", existing.id, { code: existing.code });
@@ -410,6 +602,10 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     customerId: z.string().max(100).nullable().optional(),
     email: z.string().max(200).nullable().optional(),
     phone: z.string().max(40).nullable().optional(),
+    // Task #1965 — Engangskjøp vs. abo-fornyelse for `appliesTo`.
+    // Default 'one_time' fordi apply-endepunktet er primært brukt
+    // av storefront-checkout for engangsordre.
+    context: z.enum(["one_time", "subscription"]).optional(),
   });
 
   app.post("/api/discount-codes/apply", async (req, res) => {
@@ -418,13 +614,19 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (!parsed.success) {
         return res.status(400).json({ ok: false, error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const { code: rawCode, orderAmount, frontId, productIds, categoryIds, customerId, email, phone } = parsed.data;
+      const { code: rawCode, orderAmount, frontId, productIds, categoryIds, customerId, email, phone, context } = parsed.data;
       const code = normalizeCode(rawCode);
       // Task #1963 — Front-scopet oppslag: eksakt front-match først,
       // global fallback. Sikrer deterministisk valg når samme kode-
       // streng eksisterer på flere fronter.
       const dc = await storage.getDiscountCodeByCode(code, frontId ?? null);
       if (!dc) return res.status(404).json({ ok: false, error: "Ukjent rabatt-kode" });
+
+      // Task #1965 — Auto-promotions kan ALDRI tas inn via en kode-input.
+      // De matches mot kurv+kunde i estimat-fasen via /auto-applicable.
+      if ((dc.triggerKind ?? "code") === "auto") {
+        return res.status(404).json({ ok: false, error: "Ukjent rabatt-kode" });
+      }
 
       const now = Date.now();
       if (!dc.isActive) return res.status(400).json({ ok: false, error: "Koden er pauset" });
@@ -442,6 +644,37 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       // koden ikke kan brukes på andre fronter ved å utelate feltet.
       if (dc.frontId && dc.frontId !== frontId) {
         return res.status(400).json({ ok: false, error: "Koden gjelder ikke denne fronten" });
+      }
+      // Task #1965 — applies_to: 'subscription' | 'one_time' | 'all'.
+      // Default-konteksten her er engangskjøp.
+      const ctx = context ?? "one_time";
+      if (!appliesToMatches(dc.appliesTo, ctx)) {
+        return res.status(400).json({
+          ok: false,
+          error: ctx === "subscription"
+            ? "Koden gjelder kun engangskjøp"
+            : "Koden gjelder kun abonnement",
+          errorCode: "APPLIES_TO_MISMATCH",
+        });
+      }
+      // Task #1965 — Audience-rules: vi har en kunde-id eller minst
+      // identitet (e-post / telefon) — bygg snapshot og kjør resolveren.
+      // Gjest uten identitet får evaluert mot null-snapshot.
+      if (dc.audienceRules && Object.keys(dc.audienceRules).length > 0) {
+        const snapshot = await loadCustomerSnapshot({
+          customerId: customerId ?? null,
+          email: email ?? null,
+          phone: phone ?? null,
+        });
+        const audience = evaluateAudienceRules(dc.audienceRules, snapshot);
+        if (!audience.match) {
+          const failed = audience.reasons.find((r) => !r.ok);
+          return res.status(400).json({
+            ok: false,
+            error: failed?.reason ?? "Koden gjelder ikke for deg",
+            errorCode: "AUDIENCE_MISMATCH",
+          });
+        }
       }
       // Produkt-/kategori-scope
       const scopeIds = (dc.scopeIds ?? []) as string[];
