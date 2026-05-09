@@ -424,7 +424,7 @@ export async function fetchImageBuffer(imageUrl: string, req: any): Promise<Buff
 
   if (!isAllowedImageUrl(imageUrl)) throw new Error("Ugyldig bilde-URL");
   const fullUrl = imageUrl.startsWith("http") ? imageUrl : `${req.protocol}://${req.get("host")}${imageUrl}`;
-  const response = await fetch(fullUrl);
+  const response = await fetch(fullUrl, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error("Kunne ikke laste ned bildet");
   const arrayBuffer = await response.arrayBuffer();
   return Buffer.from(arrayBuffer);

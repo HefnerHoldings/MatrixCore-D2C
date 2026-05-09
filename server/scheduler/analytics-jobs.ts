@@ -315,7 +315,10 @@ export async function processResendBackupPull(): Promise<void> {
       }
       const data = await fetch(
         `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
-        { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } },
+        {
+          headers: { Accept: "application/json", "X-Replit-Token": xReplitToken },
+          signal: AbortSignal.timeout(5000),
+        },
       ).then((r) => r.json());
       const apiKey = data?.items?.[0]?.settings?.api_key;
       if (!apiKey) {

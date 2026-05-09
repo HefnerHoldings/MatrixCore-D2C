@@ -48,7 +48,10 @@ export interface SyncResult {
 
 export async function fetchEcbRates(): Promise<EcbResult | null> {
   try {
-    const res = await fetch(ECB_URL, { headers: { Accept: "application/xml" } });
+    const res = await fetch(ECB_URL, {
+      headers: { Accept: "application/xml" },
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) {
       logger.warn(TAG, `ECB-feed svarte ${res.status}`);
       return null;
