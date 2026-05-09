@@ -433,17 +433,44 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       const winners = combinePromotionsByPriority(refs);
       const winnerIds = new Set(winners.map((w) => w.id));
       const matches = audienceMatched.filter((c) => winnerIds.has(c.dc.id));
+      // Task #1980 — "nær treff": kandidater som har bestått alle
+      // strukturelle filtre (aktiv, dato, front, appliesTo,
+      // minOrderValue) men hvor audience-evalueringen feilet. Brukes
+      // av storefront for å vise "du gikk glipp av X fordi …" uten å
+      // lekke kupong-kode (sentinel `_AUTO_*`).
+      const nearMisses = candidates
+        .map((dc) => ({ dc, audience: evaluateAudienceRules(dc.audienceRules ?? null, snapshot) }))
+        .filter((c) => !c.audience.match);
+      // Task #1980 — Auto-promotions er per definisjon ikke noe
+      // kunden skal kunne taste inn. Vi returnerer derfor ALLTID
+      // `code: null` for alle auto-promos (ikke bare sentinel-
+      // prefiksen `_AUTO_*`). Det dekker også eventuelle legacy/feil-
+      // konfigurerte auto-koder med "ekte" kode-streng.
+      const sanitizeCode = (_code: string | null | undefined): string | null => null;
       const payload = {
         ok: true,
         matches: matches.map(({ dc, audience }) => ({
           id: dc.id,
-          code: dc.code,
+          code: sanitizeCode(dc.code),
+          name: dc.description ?? null,
           discountType: dc.discountType,
           discountValue: dc.discountValue,
           appliesTo: dc.appliesTo ?? "all",
           priority: dc.priority ?? 0,
           stackWith: dc.stackWith ?? [],
           audience,
+        })),
+        nearMisses: nearMisses.map(({ dc, audience }) => ({
+          id: dc.id,
+          code: sanitizeCode(dc.code),
+          name: dc.description ?? null,
+          discountType: dc.discountType,
+          discountValue: dc.discountValue,
+          appliesTo: dc.appliesTo ?? "all",
+          priority: dc.priority ?? 0,
+          // Bare avslag-årsakene er nyttige her — pass-reglene gir
+          // ingen verdi til kunden.
+          reasons: audience.reasons.filter((r) => !r.ok),
         })),
       };
       autoEvalCache.set(cacheKey, { at: nowTs, payload });
