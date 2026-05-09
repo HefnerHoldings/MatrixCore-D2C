@@ -25,6 +25,7 @@ import {
   useUpdatePriceList,
   useDeletePriceList,
   useCreatePriceListItem,
+  useUpdatePriceListItem,
   useDeletePriceListItem,
   useCreatePriceListAssignment,
   useDeletePriceListAssignment,
@@ -204,7 +205,68 @@ export default function Prislister() {
   const updateList = useUpdatePriceList();
   const deleteList = useDeletePriceList();
   const createItem = useCreatePriceListItem();
+  const updateItem = useUpdatePriceListItem();
   const deleteItem = useDeletePriceListItem();
+
+  // Task #1960 — inline-redigering av eksisterende linjer (pris, min antall,
+  // produktnavn). Pakke-linjer (sku matcher en bundleSku) får ikke endre
+  // navn — det styres av selve pakken — men pris og min antall kan endres.
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editItemName, setEditItemName] = useState("");
+  const [editItemPrice, setEditItemPrice] = useState("");
+  const [editItemMinQty, setEditItemMinQty] = useState("1");
+
+  // Nullstill inline-edit-state når brukeren bytter prisliste, så vi ikke
+  // havner i en tilstand hvor vi prøver å lagre mot en linje som ikke finnes
+  // i den nye listen.
+  useEffect(() => {
+    setEditingItemId(null);
+    setEditItemName("");
+    setEditItemPrice("");
+    setEditItemMinQty("1");
+  }, [selectedId]);
+
+  const startEditItem = (it: { id: string; productName: string; unitPriceExVat: number; minQty: number }) => {
+    setEditingItemId(it.id);
+    setEditItemName(it.productName);
+    setEditItemPrice((it.unitPriceExVat / 100).toString());
+    setEditItemMinQty(String(it.minQty ?? 1));
+  };
+  const cancelEditItem = () => {
+    setEditingItemId(null);
+    setEditItemName("");
+    setEditItemPrice("");
+    setEditItemMinQty("1");
+  };
+  const saveEditItem = async () => {
+    if (!selectedId || !editingItemId) return;
+    if (!editItemPrice.trim()) {
+      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
+      return;
+    }
+    const ore = Math.round(Number(editItemPrice) * 100);
+    if (!Number.isFinite(ore) || ore < 0) {
+      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
+      return;
+    }
+    const minQty = Math.max(1, parseInt(editItemMinQty, 10) || 1);
+    const trimmedName = editItemName.trim();
+    if (!trimmedName) {
+      toast({ title: t("prislister.toast.itemRequired", "Produktnavn og pris er påkrevd"), variant: "destructive" });
+      return;
+    }
+    try {
+      await updateItem.mutateAsync({
+        priceListId: selectedId,
+        itemId: editingItemId,
+        patch: { productName: trimmedName, unitPriceExVat: ore, minQty },
+      });
+      toast({ title: t("prislister.toast.itemUpdated", "Linjen ble oppdatert") });
+      cancelEditItem();
+    } catch (err) {
+      toast({ title: t("prislister.toast.updateFailed", "Oppdatering feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    }
+  };
   const createAssignment = useCreatePriceListAssignment();
   const deleteAssignment = useDeletePriceListAssignment();
 
@@ -687,8 +749,74 @@ export default function Prislister() {
                   <tbody>
                     {items.map((it) => {
                       const isBundle = !!it.sku && bundleSkuSet.has(it.sku);
+                      const isEditing = editingItemId === it.id;
+                      if (isEditing) {
+                        return (
+                          <tr key={it.id} className="border-b border-slate-50 bg-blue-50/40" data-testid={`row-item-${it.id}`}>
+                            <td className="py-1">
+                              {isBundle && (
+                                <span
+                                  data-testid={`badge-bundle-${it.id}`}
+                                  className="inline-block mr-1 text-[9px] uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded align-middle"
+                                >
+                                  {t("prislister.bundle.badge", "Pakke")}
+                                </span>
+                              )}
+                              {isBundle ? (
+                                <span className="text-slate-700">{it.productName}</span>
+                              ) : (
+                                <input
+                                  data-testid={`input-edit-item-name-${it.id}`}
+                                  value={editItemName}
+                                  onChange={(e) => setEditItemName(e.target.value)}
+                                  className="w-full px-1.5 py-0.5 border border-slate-300 rounded text-xs"
+                                />
+                              )}
+                            </td>
+                            <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
+                            <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
+                            <td className="text-right">
+                              <input
+                                data-testid={`input-edit-item-min-qty-${it.id}`}
+                                type="number"
+                                min="1"
+                                value={editItemMinQty}
+                                onChange={(e) => setEditItemMinQty(e.target.value)}
+                                className="w-14 px-1.5 py-0.5 border border-slate-300 rounded text-xs text-right font-mono"
+                              />
+                            </td>
+                            <td className="text-right">
+                              <input
+                                data-testid={`input-edit-item-price-${it.id}`}
+                                value={editItemPrice}
+                                onChange={(e) => setEditItemPrice(e.target.value)}
+                                className="w-20 px-1.5 py-0.5 border border-slate-300 rounded text-xs text-right font-mono"
+                              />
+                            </td>
+                            <td className="text-right whitespace-nowrap">
+                              <button
+                                data-testid={`button-save-edit-item-${it.id}`}
+                                onClick={() => void saveEditItem()}
+                                disabled={updateItem.isPending}
+                                title={t("common.save", "Lagre")}
+                                className="text-green-700 hover:text-green-900 p-1 disabled:opacity-50"
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button
+                                data-testid={`button-cancel-edit-item-${it.id}`}
+                                onClick={cancelEditItem}
+                                title={t("common.cancel", "Avbryt")}
+                                className="text-slate-500 hover:text-slate-800 p-1"
+                              >
+                                <X size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
                       return (
-                      <tr key={it.id} className="border-b border-slate-50" data-testid={`row-item-${it.id}`}>
+                      <tr key={it.id} className="group border-b border-slate-50" data-testid={`row-item-${it.id}`}>
                         <td className="py-1">
                           {isBundle && (
                             <span
@@ -704,7 +832,17 @@ export default function Prislister() {
                         <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
                         <td className="text-right font-mono text-slate-600" data-testid={`text-min-qty-${it.id}`}>{it.minQty ?? 1}</td>
                         <td className="text-right font-mono">{formatCurrency(it.unitPriceExVat, lists.find((l) => l.id === selectedId)?.currency ?? "NOK")}</td>
-                        <td className="text-right"><button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.delete")}</button></td>
+                        <td className="text-right whitespace-nowrap">
+                          <button
+                            data-testid={`button-edit-item-${it.id}`}
+                            onClick={() => startEditItem(it)}
+                            title={t("prislister.edit", "Rediger")}
+                            className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100"
+                          >
+                            <Pencil size={12} />
+                          </button>
+                          <button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px] ml-1">{t("adminPages.prislister.delete")}</button>
+                        </td>
                       </tr>
                       );
                     })}
