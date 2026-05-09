@@ -349,34 +349,42 @@ describe("Task #1892 — inbound e-post + SMS", { skip: SKIP }, () => {
     await db.delete(communicationLogs).where(eq(communicationLogs.recipientAddress, phone));
   });
 
-  it("AI-kategori faller tilbake til default/normal når OpenAI ikke svarer", async () => {
-    // Stubb feil-bane: tving en throw i AI-utlederen.
+  it("AI-kategori faller tilbake til default/normal når OpenAI ikke svarer (Task #1911)", async () => {
+    // Task #1911 — Tving __aiCategoryDeps.run til å kaste (simulerer
+    // OpenAI nedetid / nettverksfeil) og bekreft at inferInboundCategory
+    // selv catcher og returnerer default/normal-fallback. Dette gir
+    // robust inbound-routing også når AI-laget er nede.
     const prev = __aiCategoryDeps.run;
     __aiCategoryDeps.run = async () => {
       throw new Error("openai unavailable");
     };
     try {
-      // inferInboundCategory selv catcher ikke — den lar __aiCategoryDeps
-      // håndtere det. Vi tester via en wrapping try/catch + at default-
-      // run-er igjen returnerer fallback-objektet ved feil.
-      let result: Awaited<ReturnType<typeof inferInboundCategory>>;
-      try {
-        result = await inferInboundCategory("ny henvendelse", "tekst");
-        // Hvis ikke kastet — sjekk default.
-        assert.equal(result.slaCategory, "default");
-        assert.equal(result.priority, "normal");
-      } catch {
-        // Throw fra stub er forventet — det betyr at *ekte* defaultAiCategoryRun
-        // også fanger og returnerer fallback. Vi setter stubben tilbake til
-        // default-behavior med tom api-key for å simulere fallback.
-        delete process.env.OPENAI_API_KEY;
-        __aiCategoryDeps.run = prev;
-        result = await inferInboundCategory("x", "y");
-        assert.equal(result.slaCategory, "default");
-        assert.equal(result.priority, "normal");
-      }
+      const result = await inferInboundCategory("ny henvendelse", "tekst");
+      assert.equal(result.slaCategory, "default");
+      assert.equal(result.priority, "normal");
+      assert.equal(result.reasoning, "deps_threw");
     } finally {
       __aiCategoryDeps.run = prev;
+    }
+
+    // Bekreft også at fallback-stien i defaultAiCategoryRun gjør samme
+    // jobb når OPENAI_API_KEY ikke er satt (no_api_key-grenen). Vi MÅ
+    // midlertidig restaurere __aiCategoryDeps.run til defaultAiCategoryRun
+    // — global before() stubber den med en frakt-klassifiserer som ellers
+    // ville gjort denne assertion misvisende.
+    const prevKey = process.env.OPENAI_API_KEY;
+    const stubbed = __aiCategoryDeps.run;
+    const { defaultAiCategoryRun } = await import("../services/inbound-thread-resolver");
+    delete process.env.OPENAI_API_KEY;
+    __aiCategoryDeps.run = defaultAiCategoryRun;
+    try {
+      const result2 = await inferInboundCategory("x", "y");
+      assert.equal(result2.slaCategory, "default");
+      assert.equal(result2.priority, "normal");
+      assert.equal(result2.reasoning, "no_api_key");
+    } finally {
+      __aiCategoryDeps.run = stubbed;
+      if (prevKey !== undefined) process.env.OPENAI_API_KEY = prevKey;
     }
   });
 
@@ -531,7 +539,9 @@ describe("Task #1892 — inbound e-post + SMS", { skip: SKIP }, () => {
       });
       assert.equal(rOk.status, 200);
 
-      // Verifiser at en SMS-tråd ble opprettet for nummeret.
+      // Verifiser at en SMS-tråd ble opprettet for nummeret (Task #1911:
+      // dette nummeret har INGEN åpen survey_followup, så Twilio-handleren
+      // skal eskalere til support_threads-fallback-grenen).
       const [thread] = await db
         .select()
         .from(supportThreads)
@@ -542,11 +552,110 @@ describe("Task #1892 — inbound e-post + SMS", { skip: SKIP }, () => {
         .limit(1);
       assert.ok(thread, "SMS-tråd skal være opprettet av Twilio inbound-handleren");
       assert.equal(thread.status, "new");
+      const tMeta = thread.metadata as ThreadMetadata;
+      assert.equal(tMeta.source, "inbound");
+
+      // Task #1911 — eskaleringen skal også fyre auto-ack (én melding).
+      const ackRows = await db
+        .select({ id: supportMessages.id })
+        .from(supportMessages)
+        .where(
+          and(
+            eq(supportMessages.threadId, thread.id),
+            eq(supportMessages.direction, "out"),
+            sql`${supportMessages.metadata} ->> 'autoAck' = 'true'`,
+          ),
+        );
+      assert.equal(ackRows.length, 1, "auto-ack skal sendes ved support_threads-fallback");
 
       // Cleanup denne tråden.
       await db.delete(supportMessages).where(eq(supportMessages.threadId, thread.id));
       await db.delete(supportThreads).where(eq(supportThreads.id, thread.id));
       await db.delete(communicationLogs).where(eq(communicationLogs.senderAddress, phone));
+      await db.delete(communicationLogs).where(eq(communicationLogs.recipientAddress, phone));
+    } finally {
+      if (prevToken) process.env.TWILIO_AUTH_TOKEN = prevToken;
+      else delete process.env.TWILIO_AUTH_TOKEN;
+      if (prevUrl) process.env.TWILIO_INBOUND_URL = prevUrl;
+      else delete process.env.TWILIO_INBOUND_URL;
+    }
+  });
+
+  it("Twilio inbound CANONICAL /twilio-inbound-route eskalerer ukjent telefon til support_threads + auto-ack (Task #1911)", async () => {
+    // Task #1911 — alias-ruten /twilio/sms-inbound deler handler med
+    // den kanoniske /twilio-inbound (Task #908), men en regresjon i
+    // route-wiringen (manglende registrering, endret middleware-rekke-
+    // følge, signatur-URL-mismatch) ville bare blitt fanget hvis vi
+    // tester den kanoniske ruten *eksplisitt*. Denne testen poster en
+    // signert request mot /api/webhooks/twilio-inbound for et nummer
+    // uten åpen survey_followup, og bekrefter både support-tråd-
+    // opprettelsen og at auto-ack ble fyrt.
+    const prevToken = process.env.TWILIO_AUTH_TOKEN;
+    const prevUrl = process.env.TWILIO_INBOUND_URL;
+    const authToken = "test-token-1911-canonical";
+    process.env.TWILIO_AUTH_TOKEN = authToken;
+    const inboundUrl = `${serverUrl}/api/webhooks/twilio-inbound`;
+    process.env.TWILIO_INBOUND_URL = inboundUrl;
+
+    const phone = `+4797${Date.now() % 1000000}`;
+    const params: Record<string, string> = {
+      MessageSid: "SMtest1911canonical",
+      From: phone,
+      To: "+4759123456",
+      Body: "Kanonisk-route-test — kan dere svare?",
+    };
+    const sig = twilio.getExpectedTwilioSignature(authToken, inboundUrl, params);
+    const form = new URLSearchParams(params).toString();
+
+    try {
+      // Negativ: ingen signatur → 401 også på kanonisk rute.
+      const rNo = await fetch(inboundUrl, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: form,
+      });
+      assert.equal(rNo.status, 401);
+
+      // Positiv: gyldig signatur → 200 + tråd + auto-ack.
+      const rOk = await fetch(inboundUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-twilio-signature": sig,
+        },
+        body: form,
+      });
+      assert.equal(rOk.status, 200);
+
+      const [thread] = await db
+        .select()
+        .from(supportThreads)
+        .where(
+          sql`${supportThreads.channel} = 'sms'
+              AND (${supportThreads.metadata}->>'recipientAddress') = ${phone}`,
+        )
+        .limit(1);
+      assert.ok(thread, "kanonisk rute skal opprette SMS-støtte-tråd");
+      assert.equal(thread.status, "new");
+      const tMeta = thread.metadata as ThreadMetadata;
+      assert.equal(tMeta.source, "inbound");
+
+      const ackRows = await db
+        .select({ id: supportMessages.id })
+        .from(supportMessages)
+        .where(
+          and(
+            eq(supportMessages.threadId, thread.id),
+            eq(supportMessages.direction, "out"),
+            sql`${supportMessages.metadata} ->> 'autoAck' = 'true'`,
+          ),
+        );
+      assert.equal(ackRows.length, 1, "auto-ack skal også fyres på kanonisk rute");
+
+      await db.delete(supportMessages).where(eq(supportMessages.threadId, thread.id));
+      await db.delete(supportThreads).where(eq(supportThreads.id, thread.id));
+      await db.delete(communicationLogs).where(eq(communicationLogs.senderAddress, phone));
+      await db.delete(communicationLogs).where(eq(communicationLogs.recipientAddress, phone));
     } finally {
       if (prevToken) process.env.TWILIO_AUTH_TOKEN = prevToken;
       else delete process.env.TWILIO_AUTH_TOKEN;

@@ -231,7 +231,7 @@ export const __aiCategoryDeps: { run: (subject: string, body: string) => Promise
   run: defaultAiCategoryRun,
 };
 
-async function defaultAiCategoryRun(subject: string, body: string): Promise<AiCategoryResult> {
+export async function defaultAiCategoryRun(subject: string, body: string): Promise<AiCategoryResult> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return { slaCategory: "default", priority: "normal", reasoning: "no_api_key" };
@@ -275,7 +275,18 @@ export async function inferInboundCategory(
   subject: string | null,
   body: string,
 ): Promise<AiCategoryResult> {
-  return __aiCategoryDeps.run(subject ?? "", body);
+  // Task #1911: fail-soft — hvis __aiCategoryDeps.run kaster (f.eks. fordi
+  // OpenAI er nede / nettverksfeil / 5xx), skal vi IKKE la inbound-routingen
+  // krasje. Returnér default-kategorien så tråden fortsatt opprettes med
+  // priority="normal" og slaCategory="default".
+  try {
+    return await __aiCategoryDeps.run(subject ?? "", body);
+  } catch (err) {
+    logger.warn(TAG, "inferInboundCategory fallback (deps threw)", {
+      error: String(err),
+    });
+    return { slaCategory: "default", priority: "normal", reasoning: "deps_threw" };
+  }
 }
 
 export async function resolveOrCreateThread(
