@@ -16,7 +16,7 @@ import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { processOrderInBackground } from "../order-background-processor";
 import { db } from "../db";
 import { orders, orderItems, customers, conversions, pendingConversions, products, emailOutbox } from "@shared/schema";
-import { sql, eq, gt, and, desc } from "drizzle-orm";
+import { sql, eq, gt, and, desc, inArray } from "drizzle-orm";
 import { logger } from "../logger";
 import { invalidateOrderCaches } from "../cache";
 import { denyFrontMismatch } from "../admin-audit";
@@ -473,6 +473,89 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
+  // GET /api/admin/orders/:id/warehouse-routing — Task #1971. Returnerer
+  // gjeldende ruting + alle kandidater (priority/serves-country/has-stock)
+  // slik at OrdreDetaljDrawer kan vise hvilket lager pakkes fra og lar
+  // admin overstyre før plukk.
+  app.get("/api/admin/orders/:id/warehouse-routing", requireAdmin, async (req, res) => {
+    try {
+      const orderId = req.params.id;
+      const guard = await loadOrderForAdmin(req, res, orderId);
+      if (!guard) return;
+      const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+      if (!order) { sendErrorCode(res, 404, "ORDER.NOT_FOUND", "Ordre finnes ikke"); return; }
+      const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+      const { pickWarehouseForOrder } = await import("../services/warehouse-router");
+      // Beregn forslag uten å bruke evt. eksisterende warehouse_id —
+      // gir admin et "hva ville engine valgt"-svar selv etter manuell override.
+      const suggestion = await pickWarehouseForOrder({
+        id: order.id,
+        countryCode: order.countryCode ?? null,
+        postalCode: order.zipCode ?? null,
+        items: items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
+      });
+      const { warehouses: whTbl } = await import("@shared/schema/inventory-ext");
+      const [current] = order.warehouseId
+        ? await db.select().from(whTbl).where(eq(whTbl.id, order.warehouseId)).limit(1)
+        : [null];
+      const allWh = await db.select().from(whTbl).where(eq(whTbl.isActive, true));
+      res.json({
+        currentWarehouseId: order.warehouseId ?? null,
+        currentWarehouse: current ?? null,
+        suggestion: {
+          warehouseId: suggestion.warehouseId,
+          reason: suggestion.reason,
+          candidates: suggestion.candidates,
+        },
+        warehouses: allWh.map((w) => ({
+          id: w.id, code: w.code, name: w.name,
+          isDefault: w.isDefault, isThreepl: w.isThreepl,
+          servesCountries: w.servesCountries, priority: w.priority,
+        })),
+      });
+    } catch (err) {
+      logger.error("Orders", "warehouse-routing GET failed", { err: String(err) });
+      sendErrorCode(res, 500, "ORDER.ROUTING_FAILED", "Kunne ikke hente ruting");
+    }
+  });
+
+  // PATCH /api/admin/orders/:id/warehouse — Task #1971. Manuell override
+  // av routet warehouse. Blokkeres når en shipment alt er sendt
+  // (status='shipped'/'delivered') så vi ikke gjør UI-en misvisende.
+  app.patch("/api/admin/orders/:id/warehouse", requireAdmin, adminOrdersDetailLimiter, async (req, res) => {
+    try {
+      const orderId = req.params.id;
+      const guard = await loadOrderForAdmin(req, res, orderId);
+      if (!guard) return;
+      const warehouseId = (req.body?.warehouseId as string | null | undefined) ?? null;
+
+      const { shipments: shipmentsTbl } = await import("@shared/schema/billing");
+      const sent = await db.select().from(shipmentsTbl)
+        .where(and(eq(shipmentsTbl.orderId, orderId), inArray(shipmentsTbl.status, ["shipped", "delivered"])))
+        .limit(1);
+      if (sent[0]) {
+        sendErrorCode(res, 409, "ORDER.ALREADY_SHIPPED", "Ordren er allerede sendt — kan ikke endre lager");
+        return;
+      }
+      if (warehouseId) {
+        const { warehouses: whTbl } = await import("@shared/schema/inventory-ext");
+        const [wh] = await db.select().from(whTbl).where(eq(whTbl.id, warehouseId)).limit(1);
+        if (!wh) { sendErrorCode(res, 404, "WAREHOUSE.NOT_FOUND", "Lager finnes ikke"); return; }
+        if (wh.isActive === false) { sendErrorCode(res, 409, "WAREHOUSE.INACTIVE", "Lager er inaktivt"); return; }
+      }
+      await db.update(orders).set({ warehouseId, updatedAt: new Date() })
+        .where(eq(orders.id, orderId));
+      await logOrderEvent(req, {
+        orderId, kind: "warehouse_overridden", payload: { warehouseId },
+      });
+      invalidateOrderCaches();
+      res.json({ success: true, warehouseId });
+    } catch (err) {
+      logger.error("Orders", "warehouse PATCH failed", { err: String(err) });
+      sendErrorCode(res, 500, "ORDER.ROUTING_UPDATE_FAILED", "Kunne ikke oppdatere lager");
+    }
+  });
+
   // POST /api/admin/orders/:id/shipping-label — Task #611. Genererer
   // utgående fraktlapp via PostNord/Bring og lagrer en shipments-rad.
   // Idempotent: returnerer eksisterende shipments-rad hvis vi allerede
@@ -488,9 +571,12 @@ export function registerOrderRoutes(app: Express) {
       if (!order) { sendErrorCode(res, 404, "ORDER.NOT_FOUND", "Ordre finnes ikke"); return; }
 
       const { shipments } = await import("@shared/schema/billing");
-      const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+      const { shippingService, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
       const { buildParcelForOrder } = await import("../services/shipping/parcel");
       const { ShippingError } = await import("../services/shipping/types");
+      // Task #1971 — bruk routing-engine for ship-from + persistert
+      // warehouseId. Kjører kun routing hvis ordren ikke alt er rutet.
+      const { pickWarehouseForOrder, getShipFromAddressForWarehouse } = await import("../services/warehouse-router");
 
       const existing = await db.select().from(shipments)
         .where(and(eq(shipments.orderId, orderId), sql`${shipments.trackingNumber} IS NOT NULL`))
@@ -531,10 +617,30 @@ export function registerOrderRoutes(app: Express) {
 
       const aggregated = await buildParcelForOrder(order.id);
 
+      // Task #1971 — finn (eller velg) lager for ordren før vi henter
+      // ship-from-adressen. Persisteres på `orders.warehouse_id` slik at
+      // 3PL-pull og audit ser samme valg.
+      let routedWarehouseId: string | null = order.warehouseId ?? null;
+      if (!routedWarehouseId) {
+        const items = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
+        const decision = await pickWarehouseForOrder({
+          id: order.id,
+          countryCode: order.countryCode ?? null,
+          postalCode: order.zipCode ?? null,
+          items: items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
+        });
+        if (decision.warehouseId) {
+          routedWarehouseId = decision.warehouseId;
+          await db.update(orders).set({ warehouseId: routedWarehouseId, updatedAt: new Date() })
+            .where(eq(orders.id, order.id));
+        }
+      }
+      const fromAddress = await getShipFromAddressForWarehouse(routedWarehouseId);
+
       try {
         const label = await shippingService.createLabel({
           carrier,
-          fromAddress: getDefaultFromAddress(),
+          fromAddress,
           toAddress,
           parcel: { ...aggregated.parcel, description: aggregated.parcel.description ?? `Ordre ${order.wooOrderId ?? order.id}` },
           reference: `ord-${order.id}`,
@@ -543,6 +649,7 @@ export function registerOrderRoutes(app: Express) {
         const [created] = await db.insert(shipments).values({
           orderId: order.id,
           frontId: order.frontId ?? null,
+          warehouseId: routedWarehouseId,
           providerRef: label.labelId,
           trackingNumber: label.trackingNumber,
           trackingUrl: label.trackingUrl,

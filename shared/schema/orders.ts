@@ -665,6 +665,11 @@ export const orders = pgTable("orders", {
   discountCode: text("discount_code"),
   discountAmount: integer("discount_amount").default(0),
   freeShipping: boolean("free_shipping").default(false),
+  // Task #1971 — Routing-engine: hvilket lager ordren er rutet til.
+  // Settes av `pickWarehouseForOrder` (3PL-pull eller manuell label),
+  // og kan overstyres av admin via PATCH før plukk. NULL = ennå ikke
+  // rutet (legacy / single-warehouse-installasjoner).
+  warehouseId: varchar("warehouse_id"),
   // Task #1106 — Direkte FK til den re-bestillings-invitasjonen som
   // ble brukt i `confirmReorder`. Settes i samme transaksjon som
   // `sourceKind='reorder'`. Erstatter den tidligere tids-/heuristikk-
@@ -701,6 +706,7 @@ export const orders = pgTable("orders", {
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("orders_tenant_idx").on(table.tenantId),
   index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
+  index("orders_warehouse_idx").on(table.warehouseId),
   // Task #1861 — composite indexes for admin Ordre-listen.
   // (status, createdAt desc) dekker default-listen som filtrerer på status
   // og sorterer på `created_at desc`. (frontId, status) dekker per-front

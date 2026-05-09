@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -16,6 +16,8 @@ import {
   useOrderMargin,
   useCreateRefund,
   useRefreshOrderTracking,
+  useOrderWarehouseRouting,
+  useUpdateOrderWarehouse,
   type OrderEventRow,
   type RefundReason,
   type OrderDetailRateAtDate,
@@ -910,6 +912,9 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                   </div>
                 )}
 
+                {/* Task #1971 — Warehouse-ruting + manuell override. */}
+                <WarehouseRoutingPanel orderId={r.dbId ?? null} />
+
                 {carrierSteg.length > 0 && (
                   <div data-testid="gruppe-carrier">
                     <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5 flex items-center gap-2">
@@ -1472,6 +1477,73 @@ function RefusjonModal({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Task #1971 — Kompakt panel: viser hvilket lager ordren rutes til, hva
+// engine ville foreslått, og lar admin overstyre før plukk. Skjules når
+// ordren ikke har dbId (mock/standalone) for å unngå støy.
+function WarehouseRoutingPanel({ orderId }: { orderId: string | null }) {
+  const { t } = useTranslation();
+  const routingQ = useOrderWarehouseRouting(orderId);
+  const update = useUpdateOrderWarehouse(orderId);
+  if (!orderId) return null;
+  if (routingQ.isLoading) {
+    return (
+      <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-500" data-testid="panel-warehouse-routing-loading">
+        {t("orders.detail.warehouseRouting.loading", "Henter lager-ruting…")}
+      </div>
+    );
+  }
+  if (routingQ.isError || !routingQ.data) return null;
+  const data = routingQ.data;
+  const current = data.currentWarehouse;
+  const suggestion = data.suggestion;
+  const suggestedWh = data.warehouses.find((w) => w.id === suggestion.warehouseId);
+  const isOverridden = !!current && suggestion.warehouseId && current.id !== suggestion.warehouseId;
+  const onChange = (e: ChangeEvent<HTMLSelectElement>) => {
+    const v = e.target.value;
+    update.mutate({ warehouseId: v === "" ? null : v });
+  };
+  return (
+    <div className="rounded-md border border-slate-200 bg-white px-3 py-2.5" data-testid="panel-warehouse-routing">
+      <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5">
+        {t("orders.detail.warehouseRouting.title", "Pakkes fra")}
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <select
+          className="text-[12px] border border-slate-200 rounded px-2 py-1 bg-white"
+          value={current?.id ?? ""}
+          onChange={onChange}
+          disabled={update.isPending}
+          data-testid="select-warehouse-override"
+        >
+          <option value="">
+            {suggestedWh
+              ? t("orders.detail.warehouseRouting.useSuggested", "Bruk forslag ({{name}})", { name: suggestedWh.name })
+              : t("orders.detail.warehouseRouting.notRouted", "Ikke rutet")}
+          </option>
+          {data.warehouses.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name} ({w.code}){w.isThreepl ? " · 3PL" : ""}
+            </option>
+          ))}
+        </select>
+        {isOverridden && (
+          <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded" data-testid="badge-warehouse-overridden">
+            {t("orders.detail.warehouseRouting.overridden", "Overstyrt")}
+          </span>
+        )}
+        <span className="text-[11px] text-slate-400" data-testid="text-warehouse-reason">
+          {suggestion.reason}
+        </span>
+      </div>
+      {update.isError && (
+        <div className="text-[11px] text-red-600 mt-1" data-testid="text-warehouse-error">
+          {update.error?.message ?? t("orders.detail.warehouseRouting.error", "Kunne ikke endre lager")}
+        </div>
+      )}
     </div>
   );
 }

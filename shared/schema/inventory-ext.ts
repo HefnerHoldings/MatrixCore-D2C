@@ -70,6 +70,11 @@ export const warehouses = pgTable("warehouses", {
   isThreepl: boolean("is_3pl").default(false).notNull(),
   threeplPartnerId: varchar("threepl_partner_id"),
   servesCountries: text("serves_countries").array(),
+  // Task #1971 — Postnummer-prefiks (lengste vinner) som lageret prefereres
+  // for. NULL/tom = ingen postnumre-spesialisering. Lager med matchende
+  // prefiks løftes foran lager som kun matcher land (innenfor stock-laget).
+  // F.eks. ["0","1"] for Oslo-området når et eksternt lager skal ta sør-NO.
+  servesPostalPrefixes: text("serves_postal_prefixes").array(),
   priority: integer("priority").default(100).notNull(),
   shipFromName: text("ship_from_name"),
   shipFromStreet: text("ship_from_street"),

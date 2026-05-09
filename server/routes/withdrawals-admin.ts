@@ -354,7 +354,9 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId)).limit(1);
       if (!order) { res.status(409).json({ error: "Tilknyttet ordre finnes ikke" }); return; }
 
-      const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+      const { shippingService, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+      // Task #1971 — lag-spesifikk mottak-adresse for retur.
+      const { getShipFromAddressForWarehouse } = await import("../services/warehouse-router");
       const toAddress = orderAddressToShippingAddress(order);
       if (!toAddress) {
         await db.update(withdrawalRequests).set({ carrierState: "label_failed", carrierUpdatedAt: new Date() }).where(eq(withdrawalRequests.id, row.id));
@@ -367,7 +369,7 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         const label = await shippingService.createLabel({
           carrier: safeCarrier,
           fromAddress: toAddress,
-          toAddress: getDefaultFromAddress(),
+          toAddress: await getShipFromAddressForWarehouse(order.warehouseId ?? null),
           parcel: { weightGrams: 500, description: "Retur" },
           reference: `ret-${row.id}-r${Date.now()}`,
           isReturn: true,

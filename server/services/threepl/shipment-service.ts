@@ -105,6 +105,15 @@ export interface PullArgs {
   partnerId: string;
   batchSize?: number;
   frontIds?: string[];
+  /**
+   * Task #1971 — Begrens ordre til de som er rutet til ett av partnerens
+   * warehouses. Verdiene resolves typisk fra (a) partner.warehouseIds i
+   * `system_settings.threepl_partners` eller (b) `warehouses` der
+   * `threepl_partner_id = <id>` for DB-baserte partnere. NULL/tom array
+   * = ingen warehouse-filter (bakoverkompatibel default for én-warehouse-
+   * installasjoner).
+   */
+  warehouseIds?: string[];
 }
 
 /**
@@ -115,6 +124,71 @@ export interface PullArgs {
 export async function pullPendingShipments(args: PullArgs): Promise<PendingShipmentDto[]> {
   const batch = Math.min(args.batchSize ?? 25, 100);
 
+  // Task #1971 — resolve partnerens warehouseIds. Eksplisitt arg vinner
+  // (kan komme fra cache/inn-route), ellers slå opp warehouses som er
+  // bundet til partneren via `threepl_partner_id`. Tom = ingen filter.
+  let warehouseIds = args.warehouseIds;
+  if (!warehouseIds || warehouseIds.length === 0) {
+    const owned = await db.execute<{ id: string }>(sql`
+      SELECT id FROM warehouses
+      WHERE threepl_partner_id = ${args.partnerId}
+        AND COALESCE(is_active, TRUE) = TRUE
+    `);
+    const rows = (owned.rows as unknown as Array<{ id: string }>) ?? [];
+    if (rows.length > 0) warehouseIds = rows.map((r) => r.id);
+  }
+  const warehouseFilter = warehouseIds && warehouseIds.length > 0 ? warehouseIds : null;
+
+  // Task #1971 — Auto-rute ordre uten warehouse_id FØR vi anvender
+  // partner-filteret. Uten dette ville en migrasjon med flere lager
+  // sluppet partneren tom selv om det finnes pending ordrer (legacy/
+  // null-routet). Vi router en liten pre-batch (2x batchSize for å gi
+  // room til at noen ruter til andre lager), persisterer warehouse_id,
+  // og lar deretter den vanlige FOR UPDATE-spørringen ta dem.
+  if (warehouseFilter) {
+    try {
+      const unrouted = await db.execute<{ id: string; country_code: string | null; zip_code: string | null }>(sql`
+        SELECT o.id, o.country_code, o.zip_code FROM orders o
+        LEFT JOIN shipments s ON s.order_id = o.id AND s.status NOT IN ('cancelled')
+        WHERE COALESCE(o.engine, 'woo') = 'internal'
+          AND o.status IN ('paid', 'processing')
+          AND s.id IS NULL
+          AND o.warehouse_id IS NULL
+          ${args.frontIds && args.frontIds.length > 0 ? sql`AND o.front_id = ANY(${args.frontIds})` : sql``}
+        ORDER BY o.created_at ASC
+        LIMIT ${batch * 2}
+      `);
+      const unroutedRows = (unrouted.rows as unknown as Array<{ id: string; country_code: string | null; zip_code: string | null }>) ?? [];
+      if (unroutedRows.length > 0) {
+        const { pickWarehouseForOrder } = await import("../warehouse-router");
+        for (const u of unroutedRows) {
+          try {
+            const items = await db.execute<{ sku: string | null; quantity: number }>(sql`
+              SELECT sku, quantity FROM order_items WHERE order_id = ${u.id}
+            `);
+            const decision = await pickWarehouseForOrder({
+              id: u.id,
+              countryCode: u.country_code ?? null,
+              postalCode: u.zip_code ?? null,
+              items: ((items.rows as unknown as Array<{ sku: string | null; quantity: number }>) ?? [])
+                .map((i) => ({ sku: i.sku, quantity: i.quantity })),
+            });
+            if (decision.warehouseId) {
+              await db.execute(sql`
+                UPDATE orders SET warehouse_id = ${decision.warehouseId}, updated_at = NOW()
+                WHERE id = ${u.id} AND warehouse_id IS NULL
+              `);
+            }
+          } catch (err) {
+            logger.error(TAG, "auto-route unrouted order failed", { orderId: u.id, error: String(err) });
+          }
+        }
+      }
+    } catch (err) {
+      logger.error(TAG, "auto-route pre-pass failed", { error: String(err) });
+    }
+  }
+
   // Velg ordre i 'paid' eller 'processing' med engine='internal' og som ikke har shipments enda.
   const pending = await db.execute<Order>(sql`
     SELECT o.* FROM orders o
@@ -123,6 +197,7 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
       AND o.status IN ('paid', 'processing')
       AND s.id IS NULL
       ${args.frontIds && args.frontIds.length > 0 ? sql`AND o.front_id = ANY(${args.frontIds})` : sql``}
+      ${warehouseFilter ? sql`AND o.warehouse_id = ANY(${warehouseFilter})` : sql``}
     ORDER BY o.created_at ASC
     LIMIT ${batch}
     FOR UPDATE OF o SKIP LOCKED
@@ -140,6 +215,7 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
           orderId: order.id,
           frontId: order.frontId,
           partnerId: args.partnerId,
+          warehouseId: order.warehouseId ?? null,
           status: "picking",
         }).returning();
 

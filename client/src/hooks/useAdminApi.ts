@@ -5931,6 +5931,60 @@ export function useRefreshOrderTracking(orderId?: string | null) {
   });
 }
 
+// Task #1971 — Hent og sett warehouse-ruting for en ordre.
+export interface OrderWarehouseRouting {
+  currentWarehouseId: string | null;
+  currentWarehouse: { id: string; name: string; code: string } | null;
+  suggestion: {
+    warehouseId: string | null;
+    reason: string;
+    candidates: Array<{
+      warehouseId: string;
+      name: string;
+      priority: number;
+      isDefault: boolean;
+      servesCountry: boolean;
+      hasStock: boolean;
+      missingSkus: string[];
+    }>;
+  };
+  warehouses: Array<{
+    id: string; code: string; name: string;
+    isDefault: boolean | null; isThreepl: boolean | null;
+    servesCountries: string[] | null; priority: number | null;
+  }>;
+}
+
+export function useOrderWarehouseRouting(orderId?: string | null) {
+  const enabled = !!orderId && orderId.length > 0;
+  return useQuery<OrderWarehouseRouting, Error>({
+    queryKey: ["/api/admin/orders", orderId ?? "", "warehouse-routing"],
+    queryFn: async () => {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId!)}/warehouse-routing`, { credentials: "include" });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      return res.json() as Promise<OrderWarehouseRouting>;
+    },
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useUpdateOrderWarehouse(orderId?: string | null) {
+  const qc = useQueryClient();
+  return useMutation<{ success: true; warehouseId: string | null }, Error, { warehouseId: string | null }>({
+    mutationFn: async ({ warehouseId }) => {
+      if (!orderId) throw new Error("Mangler ordre-id");
+      const res = await apiRequest("PATCH", `/api/admin/orders/${orderId}/warehouse`, { warehouseId });
+      return res.json();
+    },
+    onSuccess: () => {
+      if (!orderId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/orders", orderId, "warehouse-routing"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/orders", orderId, "detail"] });
+    },
+  });
+}
+
 export function useOrderDetail(id?: string | null) {
   const enabled = !!id && id.length > 0;
   return useQuery<OrderDetail, Error>({

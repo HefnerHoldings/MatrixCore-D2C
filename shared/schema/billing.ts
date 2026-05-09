@@ -119,6 +119,9 @@ export const shipments = pgTable("shipments", {
   orderId: varchar("order_id").notNull(),
   frontId: varchar("front_id"),
   partnerId: text("partner_id"),         // matcher system_settings.threepl_partners.{id}
+  // Task #1971 — hvilket lager pakket sendingen. Settes ved 3PL-pull
+  // (via `pickWarehouseForOrder`) eller ved manuell label-generering.
+  warehouseId: varchar("warehouse_id"),
   providerRef: text("provider_ref"),      // 3PL-side idempotency-key
   trackingNumber: text("tracking_number"),
   trackingUrl: text("tracking_url"),
@@ -147,6 +150,7 @@ export const shipments = pgTable("shipments", {
   index("shipments_tracking_idx").on(table.trackingNumber),
   index("shipments_status_idx").on(table.status),
   index("shipments_partner_idx").on(table.partnerId),
+  index("shipments_warehouse_idx").on(table.warehouseId),
   uniqueIndex("shipments_partner_ref_uq").on(table.partnerId, table.providerRef),
 ]);
 

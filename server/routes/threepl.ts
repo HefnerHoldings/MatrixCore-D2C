@@ -62,6 +62,10 @@ export function register3PLRoutes(app: Express): void {
           partnerId: partner.id,
           batchSize: body.batchSize,
           frontIds,
+          // Task #1971 — sender konfig-baserte warehouseIds (fra
+          // system_settings.threepl_partners). Service-laget faller
+          // tilbake til DB-FK-resolving hvis denne er tom.
+          warehouseIds: partner.warehouseIds,
         });
         res.json({ shipments: out, count: out.length });
       } catch (err: unknown) {

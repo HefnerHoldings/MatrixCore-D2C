@@ -354,6 +354,8 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS is_3pl BOOLEAN NOT NULL DEFAULT FALSE`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS threepl_partner_id VARCHAR`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS serves_countries TEXT[]`);
+      // Task #1971 — postnummer-prefiks for postnummer-aware routing.
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS serves_postal_prefixes TEXT[]`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 100`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_name TEXT`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_street TEXT`);
@@ -447,6 +449,41 @@ export async function ensureInventoryExtTables(): Promise<void> {
             ALTER TABLE purchase_orders
               ADD CONSTRAINT purchase_orders_supplier_id_fk
               FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL;
+          END IF;
+        END$$;
+      `);
+
+      // Task #1971 — Routed warehouse på ordre + shipment. Lar admin
+      // overstyre og lar 3PL-pull filtrere på lager. Idempotent ALTER.
+      await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS warehouse_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS orders_warehouse_idx ON orders (warehouse_id)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'orders'
+              AND constraint_name = 'orders_warehouse_id_fk'
+          ) THEN
+            ALTER TABLE orders
+              ADD CONSTRAINT orders_warehouse_id_fk
+              FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL;
+          END IF;
+        END$$;
+      `);
+      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS warehouse_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS shipments_warehouse_idx ON shipments (warehouse_id)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'shipments'
+              AND constraint_name = 'shipments_warehouse_id_fk'
+          ) THEN
+            ALTER TABLE shipments
+              ADD CONSTRAINT shipments_warehouse_id_fk
+              FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL;
           END IF;
         END$$;
       `);

@@ -2300,7 +2300,10 @@ export function registerCustomerPortalRoutes(app: Express) {
     // fraktselskapet er nede. Label/tracking fylles inn rett etter ved
     // suksess; ellers settes carrierState='label_failed' og admin kan
     // retrye fra Returbehandling.
-    const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+    const { shippingService, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+    // Task #1971 — bruk lager-spesifikk mottaks-adresse for retur så
+    // pakken havner hos riktig 3PL/lager når flere finnes.
+    const { getShipFromAddressForWarehouse } = await import("../services/warehouse-router");
     const { buildParcelForItems } = await import("../services/shipping/parcel");
     const { ShippingError } = await import("../services/shipping/types");
 
@@ -2354,7 +2357,7 @@ export function registerCustomerPortalRoutes(app: Express) {
         const label = await shippingService.createLabel({
           carrier,
           fromAddress: toAddress, // kunden er avsender ved retur
-          toAddress: getDefaultFromAddress(), // lager er mottaker
+          toAddress: await getShipFromAddressForWarehouse(owned.order.warehouseId ?? null), // lager er mottaker
           parcel: { ...aggregated.parcel, description: aggregated.parcel.description ?? "Retur" },
           reference: `ret-${created.id}`,
           serviceCode: aggregated.serviceCode ?? undefined,
