@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
-import { formatNok } from "@/hooks/useAdminApi";
+import { formatCurrency } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
@@ -16,7 +16,8 @@ interface OfferRow {
   companyName: string | null;
   orgNumber: string | null;
   email: string | null;
-  totalIncVat: number;
+  totalIncVatOre: number;
+  currency: string | null;
   status: "draft" | "sent" | "accepted" | "expired" | "cancelled";
   expiresAt: string | null;
   createdAt: string;
@@ -71,7 +72,7 @@ export default function Tilbud() {
     const sent = rows.filter((r) => r.status === "sent").length;
     const accepted = rows.filter((r) => r.status === "accepted").length;
     const valueOpen = rows.filter((r) => r.status === "draft" || r.status === "sent")
-      .reduce((s, r) => s + r.totalIncVat, 0);
+      .reduce((s, r) => s + (r.totalIncVatOre ?? 0), 0);
     return { drafts, sent, accepted, valueOpen };
   }, [rows]);
 
@@ -116,7 +117,7 @@ export default function Tilbud() {
         <KpiCard label="Utkast" value={String(stats.drafts)} accent={accent} testId="kpi-drafts" />
         <KpiCard label={"Sendt"} value={String(stats.sent)} accent={accent} testId="kpi-sent" />
         <KpiCard label="Akseptert" value={String(stats.accepted)} accent={ACCENTS.green ?? accent} testId="kpi-accepted" />
-        <KpiCard label={t("tilbud.aapenVerdi")} value={`kr ${formatNok(stats.valueOpen)}`} accent={accent} testId="kpi-open-value" />
+        <KpiCard label={t("tilbud.aapenVerdi")} value={formatCurrency(stats.valueOpen, "NOK")} accent={accent} testId="kpi-open-value" />
       </div>
 
       <Card title="Tilbud" subtitle={loading ? "Laster…" : `${rows.length} rader`}>
@@ -162,7 +163,7 @@ export default function Tilbud() {
                     <div className="text-slate-400">{r.email ?? ""}</div>
                   </td>
                   <td className="px-2 font-mono text-xs">{r.orgNumber ?? "—"}</td>
-                  <td className="px-2 text-right font-mono text-xs">kr {formatNok(r.totalIncVat)}</td>
+                  <td className="px-2 text-right font-mono text-xs">{formatCurrency(r.totalIncVatOre, r.currency ?? "NOK")}</td>
                   <td className="px-2 text-xs">{fmtDate(r.expiresAt)}</td>
                   <td className="px-2"><StatusPill tone={statusTone(r.status)}>{statusLabel(r.status)}</StatusPill></td>
                   <td className="px-2 flex gap-1">

@@ -185,7 +185,30 @@ export function registerSalesEngineRoutes(app: Express): void {
     const search = req.query.q as string | undefined;
     const limit = parseInt((req.query.limit as string) ?? "200", 10);
     const rows = await salesStore.listSalesOffers({ status, search, limit });
-    res.json({ offers: rows });
+    // Map til stabilt frontend-DTO. Beløp er ØRE i DB (integer-felter på sales_offers).
+    const offers = rows.map((r) => ({
+      id: r.id,
+      token: r.token,
+      customerName: r.customerName ?? null,
+      companyName: r.customerCompanyName ?? null,
+      orgNumber: r.customerOrgNumber ?? null,
+      email: r.customerEmail ?? null,
+      phone: r.customerPhone ?? null,
+      subtotalExVatOre: r.subtotalExVat,
+      vatTotalOre: r.vatTotal,
+      totalIncVatOre: r.totalIncVat,
+      currency: r.currency,
+      status: r.status,
+      kind: r.kind,
+      expiresAt: r.expiresAt,
+      createdAt: r.createdAt,
+      sentAt: r.sentAt,
+      viewedAt: r.viewedAt,
+      acceptedAt: r.acceptedAt,
+      paymentLinkUrl: r.paymentLinkUrl ?? null,
+      publicUrl: buildOfferPublicUrl(r.token),
+    }));
+    res.json({ offers });
   }));
 
   app.get("/api/admin/sales/offers/:id", requireAdmin, asyncHandler(async (req, res) => {
