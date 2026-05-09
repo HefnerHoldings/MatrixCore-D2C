@@ -3339,6 +3339,47 @@ export function useForceRunRenewals() {
 }
 
 // =====================================================================
+// Task #1867 — Dunning-pipeline snapshot (AbonnementsMotoren-widget).
+// =====================================================================
+
+export interface DunningPipelineSnapshot {
+  stages: {
+    attempt_1: number;
+    attempt_2: number;
+    attempt_3: number;
+    hard_cancel_7d: number;
+    recovered_7d: number;
+  };
+  totals: {
+    activeDunning: number;
+    recoveryRate7d: number;
+  };
+  rows: Array<{
+    subscriptionId: string;
+    currentStage: string;
+    attempts: number;
+    nextAttemptAt: string | null;
+    lastFailureReason: string | null;
+    enteredAt: string;
+  }>;
+}
+
+export const DUNNING_PIPELINE_QUERY_KEY = [
+  "/api/admin/internal-subscriptions/_dunning/pipeline",
+] as const;
+
+export function useDunningPipeline() {
+  return useQuery<DunningPipelineSnapshot>({
+    queryKey: DUNNING_PIPELINE_QUERY_KEY,
+    queryFn: () =>
+      fetchJson<DunningPipelineSnapshot>(
+        "/api/admin/internal-subscriptions/_dunning/pipeline",
+      ),
+    refetchOnWindowFocus: false,
+  });
+}
+
+// =====================================================================
 // Task #385 — Detalj-drawer for interne abonnementer.
 // =====================================================================
 

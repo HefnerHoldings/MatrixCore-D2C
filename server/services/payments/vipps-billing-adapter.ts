@@ -32,7 +32,7 @@ export class VippsBillingAdapter implements BillingAdapter {
   async chargeRenewal(order: Order): Promise<BillingAdapterResult> {
     const subscriptionId = order.subscriptionId;
     if (!subscriptionId) {
-      return { ok: true, reference: "noop-no-subscription" };
+      return { ok: true, chargeMethod: "psp_charge", reference: "noop-no-subscription" };
     }
 
     const [prev] = await db
@@ -47,7 +47,7 @@ export class VippsBillingAdapter implements BillingAdapter {
 
     if (!prev?.providerSubscriptionId) {
       logger.info(TAG, `Ingen Vipps-agreement for sub ${subscriptionId} — ikke vår å belaste`);
-      return { ok: true, reference: "noop-no-vipps-agreement" };
+      return { ok: true, chargeMethod: "psp_charge", reference: "noop-no-vipps-agreement" };
     }
 
     let provider;
@@ -56,11 +56,11 @@ export class VippsBillingAdapter implements BillingAdapter {
     } catch (err: unknown) {
       const code = err instanceof PaymentProviderError ? err.code : "unknown";
       logger.info(TAG, `Vipps ikke konfigurert for front ${order.frontId ?? "(default)"} (${code}) — fallback`);
-      return { ok: true, reference: "noop-no-vipps-config" };
+      return { ok: true, chargeMethod: "psp_charge", reference: "noop-no-vipps-config" };
     }
 
     if (!(provider instanceof VippsAdapter)) {
-      return { ok: false, error: "resolved provider is not VippsAdapter" };
+      return { ok: false, chargeMethod: "psp_charge", error: "resolved provider is not VippsAdapter" };
     }
 
     try {
@@ -86,12 +86,12 @@ export class VippsBillingAdapter implements BillingAdapter {
         metadata: { source: "renewal" },
       }).onConflictDoNothing();
 
-      return { ok: true, reference: charge.chargeId };
+      return { ok: true, chargeMethod: "psp_charge", reference: charge.chargeId };
     } catch (err: unknown) {
       const code = err instanceof PaymentProviderError ? err.code : "unknown";
       const msg = err instanceof Error ? err.message : String(err);
       logger.error(TAG, `Vipps recurring charge feilet for sub ${subscriptionId}`, { code, msg });
-      return { ok: false, error: `${code}: ${msg}` };
+      return { ok: false, chargeMethod: "psp_charge", error: `${code}: ${msg}` };
     }
   }
 }

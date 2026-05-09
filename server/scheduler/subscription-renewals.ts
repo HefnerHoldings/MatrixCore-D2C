@@ -259,9 +259,32 @@ export async function processSubscriptionRenewals(
           continue;
         }
 
-        // Hand off to billing adapter (no-op in v1).
+        // Hand off to billing adapter (no-op in v1, PSP-charge i Stripe/Vipps-adapterne).
+        // Task #1867: vi feeder resultatet inn i dunning-state-machinen slik at
+        // PSP-feil eskalerer til retry/cancel og en vellykket recovery rydder opp
+        // en eventuell aktiv dunning-flyt.
         try {
-          await getBillingAdapter().chargeRenewal(recorded.order);
+          const charge = await getBillingAdapter().chargeRenewal(recorded.order);
+          if (charge.ok) {
+            try {
+              const { markDunningRecovered } = await import("../services/subscription-dunning");
+              await markDunningRecovered(sub.id, now);
+            } catch (err) {
+              logger.warn("SubRenewals", `Dunning recovery hook failed for ${sub.id}: ${String(err)}`);
+            }
+          } else if (charge.chargeMethod === "psp_charge") {
+            try {
+              const { triggerDunning } = await import("../services/subscription-dunning");
+              await triggerDunning({
+                subscriptionId: sub.id,
+                failureReason: charge.error || "unknown_psp_failure",
+                chargeMethod: "psp_charge",
+                now,
+              });
+            } catch (err) {
+              logger.warn("SubRenewals", `Dunning trigger failed for ${sub.id}: ${String(err)}`);
+            }
+          }
         } catch (err) {
           logger.warn("SubRenewals", `Billing adapter failed for order ${recorded.order.id}: ${String(err)}`);
         }

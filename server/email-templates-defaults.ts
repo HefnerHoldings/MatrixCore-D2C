@@ -429,6 +429,88 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du er alltid velkommen tilbake. Vi setter pris på at du har vært kunde hos oss.</p>
 </div>`),
   },
+  // Task #1867 — dunning-flyt + tilhørende livsløps-varsler.
+  {
+    type: "subscription_payment_failed_1",
+    name: "Min side: Mislykket betaling — forsøk 1",
+    subject: "Vi fikk ikke trukket betaling — Royal Tan",
+    variables: ["firstName", "newDate", "failureReason"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 12px;font-size:14px">Vi fikk dessverre ikke trukket betaling for ditt neste abonnement-uttak. Det kan skyldes utløpt kort, manglende dekning eller en midlertidig feil hos banken.</p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 4px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Nytt forsøk</p>
+    <p style="color:#1C1C1C;margin:0;font-size:14px"><strong>{{newDate}}</strong></p>
+  </div>
+  <p style="color:#666;line-height:1.7;margin:0 0 8px;font-size:14px">Oppdater betalingsmetoden din på Min side så slipper du å miste leveranser.</p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Trenger du hjelp? Bare svar på denne e-posten.</p>
+</div>`),
+  },
+  {
+    type: "subscription_payment_failed_2",
+    name: "Min side: Mislykket betaling — forsøk 2",
+    subject: "Andre forsøk på betaling feilet — Royal Tan",
+    variables: ["firstName", "newDate", "failureReason"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 12px;font-size:14px">Vi har fortsatt ikke fått trukket betaling for abonnementet ditt. Vi gjør ett forsøk til den <strong style="color:#1C1C1C">{{newDate}}</strong>.</p>
+  <p style="color:#666;line-height:1.7;margin:0 0 8px;font-size:14px">Vennligst sjekk og oppdater betalingskortet på Min side så vi kan fortsette leveransene som vanlig.</p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Hvis betalingen ikke går igjennom, vil abonnementet bli kansellert etter neste forsøk.</p>
+</div>`),
+  },
+  {
+    type: "subscription_payment_failed_3",
+    name: "Min side: Mislykket betaling — siste forsøk",
+    subject: "Siste forsøk før kansellering — Royal Tan",
+    variables: ["firstName", "newDate", "failureReason"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 12px;font-size:14px">Dette er vårt siste forsøk på å trekke betaling for abonnementet ditt. Hvis det fortsatt feiler vil abonnementet bli avsluttet automatisk.</p>
+  <div style="background:#fff;border:1px solid #f3d4d4;border-left:3px solid #c0392b;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 4px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Siste forsøk</p>
+    <p style="color:#1C1C1C;margin:0;font-size:14px"><strong>{{newDate}}</strong></p>
+  </div>
+  <p style="color:#666;line-height:1.7;margin:0 0 8px;font-size:14px">Oppdater kortet ditt på Min side innen den datoen så holder vi abonnementet i gang.</p>
+</div>`),
+  },
+  {
+    type: "subscription_payment_recovered",
+    name: "Min side: Betaling gjenopprettet",
+    subject: "Betalingen gikk i orden — Royal Tan",
+    variables: ["firstName", "newDate"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Takk, {{firstName}}!</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 12px;font-size:14px">Betalingen for abonnementet ditt gikk i orden. Alt er som det skal igjen.</p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #2ecc71;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 4px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Neste leveranse</p>
+    <p style="color:#1C1C1C;margin:0;font-size:14px"><strong>{{newDate}}</strong></p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du kan endre eller pause abonnementet når som helst på Min side.</p>
+</div>`),
+  },
+  {
+    type: "subscription_card_expiring_30d",
+    name: "Min side: Kort utløper snart",
+    subject: "Kortet ditt utløper snart — Royal Tan",
+    variables: ["firstName", "expiryMonth", "expiryYear"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 12px;font-size:14px">Betalingskortet vi har lagret for abonnementet ditt utløper <strong style="color:#1C1C1C">{{expiryMonth}}/{{expiryYear}}</strong>.</p>
+  <p style="color:#666;line-height:1.7;margin:0 0 8px;font-size:14px">Oppdater kortet på Min side så vi kan fortsette leveransene uten avbrudd.</p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Det tar mindre enn ett minutt.</p>
+</div>`),
+  },
+  {
+    type: "subscription_pause_ending_7d",
+    name: "Min side: Pause snart over",
+    subject: "Pausen din er snart over — Royal Tan",
+    variables: ["firstName", "newDate"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 12px;font-size:14px">Pausen på abonnementet ditt avsluttes <strong style="color:#1C1C1C">{{newDate}}</strong>, og vi gjenopptar leveransene som planlagt.</p>
+  <p style="color:#666;line-height:1.7;margin:0 0 8px;font-size:14px">Trenger du å forlenge pausen eller endre detaljer? Det fikser du på Min side.</p>
+</div>`),
+  },
   {
     type: "shipping_confirmation",
     name: "Pakken er sendt",
@@ -1298,6 +1380,12 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   subscription_resumed: { firstName: "Ola", newDate: "5. juli 2026" },
   subscription_cancelled: { firstName: "Ola", endingLine: "Vi sender én siste leveranse 5. mai før vi avslutter." },
   subscription_swapped: { firstName: "Ola", newPlanName: "Royal Tan 90 kapsler", timingLine: "Endringen trer i kraft umiddelbart.", newDate: "5. juni 2026" },
+  subscription_payment_failed_1: { firstName: "Ola", newDate: "10. mai 2026", failureReason: "card_declined" },
+  subscription_payment_failed_2: { firstName: "Ola", newDate: "13. mai 2026", failureReason: "insufficient_funds" },
+  subscription_payment_failed_3: { firstName: "Ola", newDate: "20. mai 2026", failureReason: "expired_card" },
+  subscription_payment_recovered: { firstName: "Ola", newDate: "5. juni 2026" },
+  subscription_card_expiring_30d: { firstName: "Ola", expiryMonth: "06", expiryYear: "2026" },
+  subscription_pause_ending_7d: { firstName: "Ola", newDate: "16. mai 2026" },
   customer_address_changed: { firstName: "Ola", address: "Karl Johans gate 1", zipCode: "0154", city: "Oslo", fullAddress: "Karl Johans gate 1, 0154 Oslo" },
   shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },

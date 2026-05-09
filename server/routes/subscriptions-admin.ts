@@ -288,6 +288,13 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     res.json(result);
   }));
 
+  // Task #1867 — Dunning-pipeline snapshot for AbonnementsMotoren-widget.
+  app.get("/api/admin/internal-subscriptions/_dunning/pipeline", requireAdmin, asyncHandler(async (_req, res) => {
+    const { getDunningPipelineSnapshot } = await import("../services/subscription-dunning");
+    const snap = await getDunningPipelineSnapshot();
+    res.json(snap);
+  }));
+
   // Historikk for fornyelses-kjøringer (siste N).
   app.get("/api/admin/internal-subscriptions/_renewal-runs", requireAdmin, asyncHandler(async (req, res) => {
     const limitRaw = Number.parseInt(String(req.query.limit ?? "20"), 10);

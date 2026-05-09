@@ -230,6 +230,8 @@ async function runQuickTasks(): Promise<void> {
     // refetcher i sanntid uten manuell reload. Egen intern guard mot
     // intervalMs så å kalle hvert quick-tikk er trygt.
     const { processTrackingAutoPoll } = await import("./tracking-auto-poll");
+    // Task #1867 — dunning state-machine retry-tikk (1d/3d/7d eskalering).
+    const { runDunningTick } = await import("../services/subscription-dunning");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -262,9 +264,10 @@ async function runQuickTasks(): Promise<void> {
       processSurveySentimentBucketing(),
       processStorefrontHealthCheck(),
       processTrackingAutoPoll(),
+      runDunningTick(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "DunningTick"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -478,6 +481,8 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`STOREFRONT_PRODUCT_EVENTS_RETENTION`,
     // default 365 dager) og hver kjøring loggføres i `automation_runs`.
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
+    // Task #1867 — proaktive abo-varsler.
+    const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -518,6 +523,8 @@ async function runDailyTasks(): Promise<void> {
       reconcileVippsSenerePayments(),
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
+      runCardExpiryWatch(),
+      runPauseEndingWatch(),
     ]);
 
     const tasks = [
@@ -550,6 +557,8 @@ async function runDailyTasks(): Promise<void> {
       "VippsSenereReconcile",
       "LpDailyPrune",
       "StorefrontProductEventsPrune",
+      "DunningCardExpiryWatch",
+      "DunningPauseEndingWatch",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

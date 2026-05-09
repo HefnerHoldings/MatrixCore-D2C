@@ -29,6 +29,7 @@ import {
   useDryRunRenewals,
   useForceRunRenewals,
   useRenewalRuns,
+  useDunningPipeline,
   formatNok,
   type AtRiskSubscriptionRow,
   type InternalSubscriptionNextWindow,
@@ -750,6 +751,100 @@ function PreviewBadge({ status }: { status: "would-renew" | "skipped" | "error" 
   );
 }
 
+function DunningPipelineSeksjon() {
+  const { t } = useTranslation();
+  const q = useDunningPipeline();
+  const stageLabel = (s: string): string => {
+    switch (s) {
+      case "attempt_1": return t("abonnement.engine.dunningStage1", "Forsøk 1");
+      case "attempt_2": return t("abonnement.engine.dunningStage2", "Forsøk 2");
+      case "attempt_3": return t("abonnement.engine.dunningStage3", "Forsøk 3");
+      case "hard_cancel": return t("abonnement.engine.dunningStageCancel", "Kansellert");
+      default: return s;
+    }
+  };
+  const fmt = (iso: string | null): string => {
+    if (!iso) return "—";
+    try {
+      return new Date(iso).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+    } catch {
+      return iso;
+    }
+  };
+  return (
+    <Card
+      title={t("abonnement.engine.dunningTitle", "Dunning-pipeline")}
+      subtitle={t("abonnement.engine.dunningSubtitle", "Mislykkede betalinger som er under retry-eskalering (PSP-charge)")}
+    >
+      {q.isLoading && <StateNote testId="state-dunning-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && (
+        <StateNote testId="state-dunning-error" tone="warn">
+          Feil: {(q.error as Error).message}
+        </StateNote>
+      )}
+      {q.isSuccess && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+            <div className="border border-slate-100 rounded p-3" data-testid="metric-dunning-attempt1">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.dunningStage1", "Forsøk 1")}</div>
+              <div className="text-2xl font-light text-slate-800">{q.data.stages.attempt_1}</div>
+            </div>
+            <div className="border border-slate-100 rounded p-3" data-testid="metric-dunning-attempt2">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.dunningStage2", "Forsøk 2")}</div>
+              <div className="text-2xl font-light text-slate-800">{q.data.stages.attempt_2}</div>
+            </div>
+            <div className="border border-slate-100 rounded p-3" data-testid="metric-dunning-attempt3">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.dunningStage3", "Forsøk 3")}</div>
+              <div className="text-2xl font-light text-slate-800">{q.data.stages.attempt_3}</div>
+            </div>
+            <div className="border border-slate-100 rounded p-3" data-testid="metric-dunning-cancelled-7d">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.dunningCancelled7d", "Kansellert 7d")}</div>
+              <div className="text-2xl font-light text-rose-700">{q.data.stages.hard_cancel_7d}</div>
+            </div>
+            <div className="border border-slate-100 rounded p-3" data-testid="metric-dunning-recovery-7d">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("abonnement.engine.dunningRecoveryRate7d", "Recovery 7d")}</div>
+              <div className="text-2xl font-light text-emerald-700">{q.data.totals.recoveryRate7d}%</div>
+              <div className="text-[10px] text-slate-400">{q.data.stages.recovered_7d} {t("abonnement.engine.dunningRecovered", "reddet")}</div>
+            </div>
+          </div>
+          {q.data.rows.length === 0 ? (
+            <StateNote testId="state-dunning-empty">
+              {t("abonnement.engine.dunningEmpty", "Ingen abonnementer i dunning-flyt akkurat nå.")}
+            </StateNote>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">{t("abonnement.engine.dunningColSub", "Abo-ID")}</th>
+                  <th className="text-left">{t("abonnement.engine.dunningColStage", "Stage")}</th>
+                  <th className="text-right">{t("abonnement.engine.dunningColAttempts", "Forsøk")}</th>
+                  <th className="text-right">{t("abonnement.engine.dunningColNext", "Neste forsøk")}</th>
+                  <th className="text-left pl-4">{t("abonnement.engine.dunningColReason", "Årsak")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {q.data.rows.map((r) => (
+                  <tr key={r.subscriptionId} className="border-b border-slate-50" data-testid={`row-dunning-${r.subscriptionId}`}>
+                    <td className="py-2 font-mono text-[11px] text-slate-600">{r.subscriptionId.slice(0, 8)}…</td>
+                    <td>
+                      <span className="inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full bg-amber-50 border-amber-200 text-amber-800">
+                        {stageLabel(r.currentStage)}
+                      </span>
+                    </td>
+                    <td className="text-right">{r.attempts}</td>
+                    <td className="text-right text-[12px] text-slate-600">{fmt(r.nextAttemptAt)}</td>
+                    <td className="pl-4 text-[12px] text-slate-500 truncate max-w-[280px]">{r.lastFailureReason ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function FornyelsesKontrollSeksjon() {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -1286,6 +1381,8 @@ export default function AbonnementsMotoren() {
       <AlleAbonnementerSeksjon onOpenAbo={onOpenAbo} />
 
       <FornyelsesKontrollSeksjon />
+
+      <DunningPipelineSeksjon />
 
       <Card title={t("abonnement.engine.atRiskTitle", "At-risk-abonnementer — prioritert oppfølging")}
         subtitle={atRiskQ.isSuccess ? `${churnRows.length} ${t("abonnement.engine.atRiskSub", "abo som krever handling")}` : t("abonnement.engine.kpiFetching", "Henter…")}
