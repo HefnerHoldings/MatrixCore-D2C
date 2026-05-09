@@ -124,6 +124,56 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
       aiDraftReset();
     }
   }, [aiDismissM.isSuccess, aiDraftReset]);
+  // Task #1918 — vedlegg på e-post-svar.
+  type DraftAttachment = { id: string; filename: string; size: number; contentType: string; objectPath: string; uploading: boolean; error?: string };
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+  async function handleAttachFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    for (const file of Array.from(files)) {
+      const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const draft: DraftAttachment = {
+        id: localId,
+        filename: file.name,
+        size: file.size,
+        contentType: file.type || "application/octet-stream",
+        objectPath: "",
+        uploading: true,
+      };
+      setAttachments((prev) => [...prev, draft]);
+      const totalAfter = attachments.reduce((s, a) => s + a.size, 0) + file.size;
+      if (totalAfter > MAX_ATTACHMENT_BYTES) {
+        setAttachments((prev) => prev.map((a) => a.id === localId ? { ...a, uploading: false, error: "For stor (maks 25 MB totalt)" } : a));
+        continue;
+      }
+      try {
+        const resp = await apiRequest("POST", "/api/admin/support/threads/upload", {
+          filename: file.name,
+          contentType: file.type || undefined,
+          size: file.size,
+        });
+        const meta = await resp.json() as { uploadURL: string; objectPath: string };
+        const putResp = await fetch(meta.uploadURL, {
+          method: "PUT",
+          headers: file.type ? { "Content-Type": file.type } : undefined,
+          body: file,
+        });
+        if (!putResp.ok) throw new Error(`Opplasting feilet (${putResp.status})`);
+        setAttachments((prev) => prev.map((a) => a.id === localId ? { ...a, objectPath: meta.objectPath, uploading: false } : a));
+      } catch (err) {
+        setAttachments((prev) => prev.map((a) => a.id === localId ? { ...a, uploading: false, error: (err as Error).message || "Opplasting feilet" } : a));
+      }
+    }
+  }
+  function removeAttachment(id: string) {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  }
+  function fmtBytes(n: number): string {
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
 
   const detail = detailQ.data;
   const messages = detail?.messages ?? [];
@@ -261,12 +311,27 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
       return;
     }
     setSendStatus(null);
+    // Task #1918 — videresend kun ferdig-opplastede vedlegg.
+    const ready = attachments.filter((a) => !a.uploading && !a.error && a.objectPath);
     sendReplyM.mutate(
-      { threadId: r.id, body, channel: sendChannel },
+      {
+        threadId: r.id,
+        body,
+        channel: sendChannel,
+        attachments: ready.length > 0
+          ? ready.map((a) => ({
+              objectPath: a.objectPath,
+              filename: a.filename,
+              contentType: a.contentType,
+              size: a.size,
+            }))
+          : undefined,
+      },
       {
         onSuccess: () => {
           setSendStatus({ kind: "ok", msg: `Svar sendt på ${sendChannel === "sms" ? "SMS" : "e-post"}.` });
           setDraft("");
+          setAttachments([]);
         },
         onError: (err) => setSendStatus({ kind: "err", msg: err.message || "Kunne ikke sende svar." }),
       },
@@ -731,6 +796,59 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               disabled={sendReplyM.isPending}
               data-testid="textarea-sak-svar"
             />
+            {sendChannel === "email" && (
+              <div className="mt-2" data-testid="section-vedlegg">
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => { handleAttachFiles(e.target.files); if (fileInputRef.current) fileInputRef.current.value = ""; }}
+                    data-testid="input-vedlegg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={sendReplyM.isPending || attachments.length >= 10}
+                    className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 disabled:opacity-50"
+                    data-testid="btn-legg-ved-fil"
+                  >
+                    📎 Legg ved fil
+                  </button>
+                  {attachments.length > 0 && (
+                    <span className="text-[10px] text-slate-500 tabular-nums" data-testid="text-vedlegg-antall">
+                      {attachments.length} fil{attachments.length === 1 ? "" : "er"} · {fmtBytes(attachments.reduce((s, a) => s + a.size, 0))}
+                    </span>
+                  )}
+                </div>
+                {attachments.length > 0 && (
+                  <ul className="mt-1.5 space-y-1" data-testid="list-vedlegg">
+                    {attachments.map((a) => (
+                      <li
+                        key={a.id}
+                        className={`flex items-center gap-2 text-[11px] rounded border px-2 py-1 ${a.error ? "border-rose-200 bg-rose-50 text-rose-900" : "border-slate-200 bg-slate-50 text-slate-700"}`}
+                        data-testid={`vedlegg-${a.id}`}
+                      >
+                        <span className="truncate flex-1" title={a.filename}>{a.filename}</span>
+                        <span className="tabular-nums text-slate-500 shrink-0">{fmtBytes(a.size)}</span>
+                        {a.uploading && <span className="text-[10px] text-slate-500 shrink-0">Laster opp…</span>}
+                        {a.error && <span className="text-[10px] shrink-0">{a.error}</span>}
+                        <button
+                          type="button"
+                          onClick={() => removeAttachment(a.id)}
+                          className="text-slate-500 hover:text-slate-800 shrink-0"
+                          aria-label={`Fjern ${a.filename}`}
+                          data-testid={`btn-fjern-vedlegg-${a.id}`}
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             {sendStatus && (
               <div
                 className={`mt-2 rounded-md border p-2 text-[12px] ${
@@ -797,7 +915,12 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
             className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
             data-testid="btn-send-svar"
             onClick={sendReply}
-            disabled={sendReplyM.isPending || draft.trim().length === 0 || !record?.id}
+            disabled={
+              sendReplyM.isPending
+              || draft.trim().length === 0
+              || !record?.id
+              || attachments.some((a) => a.uploading || a.error || !a.objectPath)
+            }
           >
             {sendReplyM.isPending ? "Sender…" : "Send svar"}
           </button>

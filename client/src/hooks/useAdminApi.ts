@@ -4286,6 +4286,14 @@ export function useSupportThreadHeartbeat() {
   });
 }
 
+// Task #1918 — vedlegg-input for støtte-svar med filer.
+export interface SupportReplyAttachmentInput {
+  objectPath: string;
+  filename: string;
+  contentType?: string;
+  size?: number;
+}
+
 export interface SupportAiDraftResult {
   draft: string;
   basedOnMessageId: string;
@@ -8215,11 +8223,20 @@ export function useSupportAgentStats(days = 30) {
 export function useSendSupportReply() {
   const qc = useQueryClient();
   return useMutation<
-    { ok: boolean; messageId: string },
+    { ok: boolean; messageId?: string },
     Error,
-    { threadId: string; body: string; channel?: "email" | "sms"; subject?: string }
+    { threadId: string; body: string; channel?: "email" | "sms"; subject?: string; attachments?: SupportReplyAttachmentInput[] }
   >({
-    mutationFn: async ({ threadId, body, channel, subject }) => {
+    mutationFn: async ({ threadId, body, channel, subject, attachments }) => {
+      // Task #1918 — når agenten har lagt ved filer, går vi via /reply
+      // (e-post-only, full Resend-vedleggs-pipeline). Ellers fortsetter
+      // vi via /messages som støtter både e-post og SMS.
+      if (attachments && attachments.length > 0) {
+        const res = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(threadId)}/reply`, {
+          body, attachments,
+        });
+        return res.json();
+      }
       const res = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(threadId)}/messages`, {
         body, channel, subject,
       });

@@ -162,9 +162,25 @@ const disclaimerBodySchema = z.object({
   dismissed: z.boolean(),
 });
 
+// Task #1918 — vedlegg på e-post-svar. Hver oppføring refererer en
+// allerede opplastet privat objekt-storage-fil (signed-URL upload via
+// /api/admin/support/threads/upload), pluss visningsnavn fra klienten.
+// `contentType` er valgfri men brukes som hint mot Resend.
+const replyAttachmentSchema = z.object({
+  objectPath: z.string().min(1).max(1024),
+  filename: z.string().min(1).max(256),
+  contentType: z.string().min(1).max(128).optional(),
+  size: z.number().int().nonnegative().max(50 * 1024 * 1024).optional(),
+});
+
 const replyBodySchema = z.object({
   body: z.string().min(1).max(16_000),
+  attachments: z.array(replyAttachmentSchema).max(10).optional(),
 });
+
+// Resend godtar ~40 MB total payload; vi kapper litt under for å gi
+// rom til base64-overhead + headere.
+const REPLY_ATTACHMENT_TOTAL_BYTES_LIMIT = 25 * 1024 * 1024;
 
 // Task #1910 — kort cooldown per tråd så en ivrig agent ikke ved et uhell
 // dobbeltsender. Min-vindu i ms; deles på tvers av prosesser via raw
@@ -997,6 +1013,37 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
   });
 
   // ------------------------------------------------------------------
+  // Task #1918 — Generer en signert PUT-URL mot privat object storage
+  // for vedlegg på e-post-svar. Klienten laster opp direkte mot Google
+  // Cloud Storage og får tilbake `objectPath` som senere refereres i
+  // POST /reply.
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads/upload", requireAdmin, async (req, res) => {
+    try {
+      const parsed = z
+        .object({
+          filename: z.string().min(1).max(256),
+          contentType: z.string().min(1).max(128).optional(),
+          size: z.number().int().nonnegative().max(50 * 1024 * 1024).optional(),
+        })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      }
+      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const objectStorage = new ObjectStorageService();
+      const uploadURL = await objectStorage.getObjectEntityUploadURL();
+      const objectPath = objectStorage.normalizeObjectEntityPath(uploadURL);
+      res.json({
+        uploadURL,
+        objectPath,
+        filename: parsed.data.filename,
+        contentType: parsed.data.contentType ?? null,
+      });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/upload", err); }
+  });
+
+  // ------------------------------------------------------------------
   // Task #1910 — Send svar fra tråd-detalj. E-post går via Resend med
   // Message-ID + In-Reply-To/References-headere så kundens mail-klient
   // beholder threading, og inbound-resolveren matcher neste svar via
@@ -1014,6 +1061,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
       }
       const body = parsed.data.body.trim();
       if (!body) return res.status(400).json({ error: "Tom melding" });
+      const requestedAttachments = parsed.data.attachments ?? [];
 
       const [thread] = await db.select().from(supportThreads).where(eq(supportThreads.id, id)).limit(1);
       if (!thread) return res.status(404).json({ error: "Sak finnes ikke" });
@@ -1028,6 +1076,11 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
       const channel = thread.channel as "email" | "sms";
       if (channel !== "email" && channel !== "sms") {
         return res.status(400).json({ error: `Kanal '${channel}' støttes ikke for svar` });
+      }
+
+      // Task #1918 — SMS-tråder har ingen MMS-støtte; nekt vedlegg her.
+      if (channel === "sms" && requestedAttachments.length > 0) {
+        return res.status(400).json({ error: "SMS-svar støtter ikke vedlegg." });
       }
 
       // Cooldown — sjekk siste utgående melding på tråden.
@@ -1102,6 +1155,47 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
 
       const blocked = process.env.BLOCK_OUTBOUND_COMMS === "true";
 
+      // Task #1918 — last vedlegg fra object storage og base64-kod dem
+      // for Resend før vi sender. Validerer total størrelse for å
+      // unngå at SDK-en blir bedt om å POSTe en gigant-payload.
+      type ResolvedAttachment = { filename: string; contentType?: string; objectPath: string; size: number; content: string };
+      const resolvedAttachments: ResolvedAttachment[] = [];
+      const attachmentMetaForStorage: Array<{ filename: string; contentType: string | null; objectPath: string; size: number }> = [];
+      if (channel === "email" && requestedAttachments.length > 0) {
+        try {
+          const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+          const objectStorage = new ObjectStorageService();
+          let totalBytes = 0;
+          for (const att of requestedAttachments) {
+            const file = await objectStorage.getObjectEntityFile(att.objectPath);
+            const [buf] = await file.download();
+            totalBytes += buf.byteLength;
+            if (totalBytes > REPLY_ATTACHMENT_TOTAL_BYTES_LIMIT) {
+              return res.status(413).json({
+                error: `Vedleggene er for store (maks ${Math.round(REPLY_ATTACHMENT_TOTAL_BYTES_LIMIT / (1024 * 1024))} MB totalt).`,
+              });
+            }
+            resolvedAttachments.push({
+              filename: att.filename,
+              contentType: att.contentType,
+              objectPath: att.objectPath,
+              size: buf.byteLength,
+              content: buf.toString("base64"),
+            });
+            attachmentMetaForStorage.push({
+              filename: att.filename,
+              contentType: att.contentType ?? null,
+              objectPath: att.objectPath,
+              size: buf.byteLength,
+            });
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          logger.warn("AdminSupportThreads", "reply attachment load failed", { error: msg, threadId: id });
+          return res.status(400).json({ error: `Kunne ikke laste vedlegg: ${msg}` });
+        }
+      }
+
       if (channel === "email") {
         const baseSubject = stripReplyPrefix(thread.subject) || "Henvendelsen din";
         const subject = `Re: ${baseSubject}`;
@@ -1130,13 +1224,21 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
           try {
             const { getResendClient } = await import("../email");
             const { client, fromEmail } = await getResendClient();
-            const result = await client.emails.send({
+            const sendPayload: Record<string, unknown> = {
               from: fromEmail || "Royal Tan <noreply@betakaroten.plus>",
               to: toAddress,
               subject,
               html,
               headers,
-            });
+            };
+            if (resolvedAttachments.length > 0) {
+              sendPayload.attachments = resolvedAttachments.map((a) => ({
+                filename: a.filename,
+                content: a.content,
+                ...(a.contentType ? { contentType: a.contentType } : {}),
+              }));
+            }
+            const result = await (client.emails.send as (p: any) => Promise<any>)(sendPayload);
             providerMessageId = result?.data?.id ?? null;
           } catch (err) {
             sendStatus = "failed";
@@ -1200,6 +1302,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
           references: referencesArr,
           sentBy: adminUserOf(req),
           threadId: id,
+          attachments: attachmentMetaForStorage,
         },
       });
 
@@ -1220,6 +1323,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
             references: referencesArr,
             sendStatus,
             sentBy: adminUserOf(req),
+            attachments: attachmentMetaForStorage,
           },
         })
         .returning();
@@ -1249,6 +1353,8 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
             providerMessageId: idForThreading,
             inReplyTo,
             bodyLength: body.length,
+            attachmentCount: attachmentMetaForStorage.length,
+            attachmentBytes: attachmentMetaForStorage.reduce((sum, a) => sum + a.size, 0),
           },
         });
       } catch (err) {
