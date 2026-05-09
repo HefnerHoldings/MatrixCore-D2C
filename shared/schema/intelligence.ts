@@ -5,6 +5,13 @@ import { z } from "zod";
 import { productEconomics } from "./marketing";
 import { adCreativeVariants } from "./marketing";
 
+// Task #1882 — Pris-grunnmur. `basePriceOre` (omdøpt fra `base_price` via
+// direkte ALTER TABLE — Drizzle-rename er blokkert per replit.md) tvinger
+// enheten i kolonne-navnet slik at vi unngår 100x-feilfaktur-risiko ved
+// multi-valuta. `compareAtPriceOre` er kampanje-/strikethrough-pris.
+// `costPriceOre` er kost-prisen vi måler margin mot; `costBasisSource`
+// styrer om verdien settes manuelt eller overskrives av den daglige
+// PO-vektet-snitt-jobben.
 export const products = pgTable("products", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
@@ -12,8 +19,11 @@ export const products = pgTable("products", {
   description: text("description"),
   economicsId: varchar("economics_id").references(() => productEconomics.id),
   status: text("status").notNull().default("active"),
-  basePrice: integer("base_price"),
-  currency: text("currency"),
+  basePriceOre: integer("base_price_ore"),
+  compareAtPriceOre: integer("compare_at_price_ore"),
+  costPriceOre: integer("cost_price_ore"),
+  costBasisSource: text("cost_basis_source").notNull().default("po_weighted_avg"),
+  currency: text("currency").notNull().default("NOK"),
   weightGrams: integer("weight_grams"),
   lengthCm: integer("length_cm"),
   widthCm: integer("width_cm"),
@@ -24,6 +34,25 @@ export const products = pgTable("products", {
 }, (table) => [
   index("products_slug_idx").on(table.slug),
 ]);
+
+// Task #1882 — Pris-historikk. Insertes ved hver pris-mutasjon
+// (`updateProductPrice` i `server/services/product-price-service.ts`),
+// og brukes til margin-trend-grafen i ProduktDetaljDrawer.
+export const productPriceHistory = pgTable("product_price_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  basePriceOre: integer("base_price_ore"),
+  compareAtPriceOre: integer("compare_at_price_ore"),
+  costPriceOre: integer("cost_price_ore"),
+  actorId: varchar("actor_id"),
+  actorEmail: text("actor_email"),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_price_history_product_idx").on(table.productId, table.createdAt),
+]);
+
+export type ProductPriceHistory = typeof productPriceHistory.$inferSelect;
 
 export const insertProductSchema = createInsertSchema(products).omit({
   id: true,
@@ -82,7 +111,9 @@ export const productProfiles = pgTable("product_profiles", {
   purchaseDrivers: jsonb("purchase_drivers").$type<string[]>().default(sql`'[]'::jsonb`),
   visualPriorityRule: text("visual_priority_rule"),
   ingredients: jsonb("ingredients").$type<Array<{ name: string; amount: string }>>(),
-  priceInfo: jsonb("price_info").$type<{ price: number; currency: string }>(),
+  // Task #1882 — `price_info` jsonb fjernet. Pris er nå utelukkende
+  // `products.base_price_ore` + `products.currency`. Dropp-kolonnen
+  // håndteres i `ensureStoreImportColumns` (DROP IF EXISTS).
   version: integer("version").default(1),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

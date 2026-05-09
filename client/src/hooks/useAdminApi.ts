@@ -115,11 +115,19 @@ export interface ProductRow {
   status: string;
   createdAt: string;
   updatedAt: string;
-  // Task #1101 — `basePrice` lagres i mindre enhet (øre) ved Woo/Shopify-
+  // Task #1101 + #1882 — `basePriceOre` lagres i mindre enhet (øre) ved Woo/Shopify-
   // import (se Task #1098). `currency` er null når kilden ikke sender
   // den; UI defaultes til NOK ved visning. Begge er null for produkter
   // som ennå ikke har blitt importert med pris.
-  basePrice: number | null;
+  basePriceOre: number | null;
+  // Task #1882 — Pris-grunnmur. `compareAtPriceOre` er strikethrough-pris,
+  // `costPriceOre` er kost-prisen vi måler margin mot. `marginPct` er
+  // server-beregnet (`(basePriceOre - costPriceOre) / basePriceOre`) når
+  // begge er satt; null ellers.
+  compareAtPriceOre: number | null;
+  costPriceOre: number | null;
+  costBasisSource: string;
+  marginPct: number | null;
   currency: string | null;
   // Task #949 / #958 — Primærbilde-URL beriket av admin-products-
   // endepunktet slik at katalog-grid'et og "Sist oppdatert"-listen kan

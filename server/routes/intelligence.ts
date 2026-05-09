@@ -378,7 +378,10 @@ export function registerIntelligenceRoutes(app: Express) {
         status: products.status,
         createdAt: products.createdAt,
         updatedAt: products.updatedAt,
-        basePrice: products.basePrice,
+        basePriceOre: products.basePriceOre,
+        compareAtPriceOre: products.compareAtPriceOre,
+        costPriceOre: products.costPriceOre,
+        costBasisSource: products.costBasisSource,
         currency: products.currency,
         primaryImageUrl,
       }).from(products);
@@ -450,6 +453,12 @@ export function registerIntelligenceRoutes(app: Express) {
         primaryImageUrl: imageMap.get(r.id) ?? null,
         imageCount: imageCountMap.get(r.id) ?? 0,
         missingAltCount: missingAltCountMap.get(r.id) ?? 0,
+        // Task #1882 — Margin = (basePrice - costPrice) / basePrice. Beregnes
+        // server-side så hver UI-konsument får samme tall (ingen avrundings-
+        // diskrepans mellom katalog-grid, drawer og rapporter).
+        marginPct: r.basePriceOre && r.basePriceOre > 0 && r.costPriceOre !== null
+          ? Number((((r.basePriceOre - r.costPriceOre) / r.basePriceOre) * 100).toFixed(1))
+          : null,
       }));
       res.json(enriched);
     } catch (error) {
@@ -604,13 +613,15 @@ export function registerIntelligenceRoutes(app: Express) {
           expiresAt: inventory.expiresAt ? inventory.expiresAt.toISOString() : null,
           lastSyncedAt: inventory.lastSyncedAt ? inventory.lastSyncedAt.toISOString() : null,
         } : null,
-        // Task #1098 — `basePrice` (i øre) lagres direkte på produktet ved
-        // store-import slik at admin ser pris uten å først måtte fylle ut
-        // Pris- og Margin-Hub manuelt. `currency` er null når kilden ikke
-        // sender den (Woo/Shopify har valuta på butikk-nivå); UI defaultes
-        // til NOK ved visning.
-        basePrice: product.basePrice ?? null,
-        currency: product.currency ?? null,
+        // Task #1098 + #1882 — `basePriceOre` (eksplisitt øre i kolonne-
+        // navnet) lagres direkte på produktet ved store-import slik at
+        // admin ser pris uten å først måtte fylle ut Pris- og Margin-Hub
+        // manuelt. `currency` er nå NOT NULL DEFAULT 'NOK'.
+        basePriceOre: product.basePriceOre ?? null,
+        compareAtPriceOre: product.compareAtPriceOre ?? null,
+        costPriceOre: product.costPriceOre ?? null,
+        costBasisSource: product.costBasisSource,
+        currency: product.currency,
         economics: economics ? {
           introPrice: Number(economics.introPrice ?? 0),
           monthlyPrice: Number(economics.monthlyPrice ?? 0),
@@ -1006,6 +1017,70 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("List product images error:", error);
       res.status(500).json({ error: "Kunne ikke hente produktbilder" });
+    }
+  });
+
+  // Task #1882 — PATCH /api/admin/products/:id/price oppdaterer
+  // basis-/sammenlignings-/kost-pris og logger en historikk-rad.
+  app.patch("/api/admin/products/:id/price", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const body = req.body as {
+        basePriceOre?: number | null;
+        compareAtPriceOre?: number | null;
+        costPriceOre?: number | null;
+        costBasisSource?: "manual" | "po_weighted_avg" | "import";
+        reason?: string;
+      };
+
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let product = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+      if (!product && isUuid) {
+        product = (await db.select().from(products).where(eq(products.id, idRaw)).limit(1))[0];
+      }
+      if (!product) return res.status(404).json({ error: "Produkt ikke funnet" });
+
+      const { updateProductPrice } = await import("../services/product-price-service");
+      const adminUser = (req as unknown as { adminUser?: { id?: string; email?: string } }).adminUser;
+      const result = await updateProductPrice({
+        productId: product.id,
+        basePriceOre: body.basePriceOre,
+        compareAtPriceOre: body.compareAtPriceOre,
+        costPriceOre: body.costPriceOre,
+        costBasisSource: body.costBasisSource,
+        actorId: adminUser?.id,
+        actorEmail: adminUser?.email,
+        reason: body.reason ?? "admin-manual-edit",
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      console.error("Update product price error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Kunne ikke oppdatere pris" });
+    }
+  });
+
+  // Task #1882 — GET /api/admin/products/:id/price-history — siste 50 endringer.
+  app.get("/api/admin/products/:id/price-history", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let product = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+      if (!product && isUuid) {
+        product = (await db.select().from(products).where(eq(products.id, idRaw)).limit(1))[0];
+      }
+      if (!product) return res.status(404).json({ error: "Produkt ikke funnet" });
+
+      const { productPriceHistory } = await import("@shared/schema/intelligence");
+      const rows = await db.select().from(productPriceHistory)
+        .where(eq(productPriceHistory.productId, product.id))
+        .orderBy(desc(productPriceHistory.createdAt))
+        .limit(50);
+      res.json(rows);
+    } catch (error) {
+      console.error("Get price history error:", error);
+      res.status(500).json({ error: "Kunne ikke hente pris-historikk" });
     }
   });
 

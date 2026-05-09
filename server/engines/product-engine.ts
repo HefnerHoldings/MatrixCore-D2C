@@ -93,7 +93,9 @@ export function buildProductProfile(productConfig: Record<string, unknown>): Par
     purchaseDrivers,
     visualPriorityRule: "product-hero",
     ingredients: config.activeIngredients || [],
-    priceInfo: config.price ? { price: config.price, currency: config.currency || "kr" } : undefined,
+    // Task #1882 — `priceInfo` er fjernet fra `product_profiles`. Pris er
+    // nå utelukkende `products.base_price_ore` + `products.currency`.
+    // Konsumenter (anbefalings-blokk i ordre-mail) leser direkte derfra.
   };
 }
 

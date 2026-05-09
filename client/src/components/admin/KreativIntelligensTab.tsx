@@ -51,7 +51,9 @@ interface ProductProfile {
   purchaseDrivers: string[];
   visualPriorityRule: string | null;
   ingredients: Array<{ name: string; amount: string }> | null;
-  priceInfo: { price: number; currency: string } | null;
+  // Task #1882 — `priceInfo` er fjernet. Pris er nå utelukkende på
+  // `products.base_price_ore` + `products.currency`. Komponenter som
+  // trenger pris bør bruke /api/admin/products-endepunktet.
 }
 
 interface BrandbookItem {

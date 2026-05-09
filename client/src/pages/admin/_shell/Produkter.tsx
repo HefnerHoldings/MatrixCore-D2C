@@ -47,8 +47,8 @@ function statusText(s: string): string {
   return s;
 }
 
-// Task #1101 + #1187 — `basePrice` lagres i mindre enhet (øre) av store-
-// importen, og `currency` settes ved import (Woo/Shopify). Vi delegerer
+// Task #1101 + #1187 + #1882 — `basePriceOre` lagres i mindre enhet (øre) av
+// store-importen, og `currency` er nå NOT NULL DEFAULT 'NOK'. Vi delegerer
 // til den felles `formatProductPrice`-helperen som bruker Intl.NumberFormat
 // med valutaen fra raden (NOK kun som fallback når `currency` faktisk er
 // null). Tom pris vises som "—" slik at uimporterte produkter er tydelige.
@@ -151,8 +151,8 @@ export default function Produkter() {
     } else {
       const dir = sortMode === "price-asc" ? 1 : -1;
       copy.sort((a, b) => {
-        const av = a.basePrice;
-        const bv = b.basePrice;
+        const av = a.basePriceOre;
+        const bv = b.basePriceOre;
         if (av === null || av === undefined) return bv === null || bv === undefined ? 0 : 1;
         if (bv === null || bv === undefined) return -1;
         return (av - bv) * dir;
@@ -195,7 +195,7 @@ export default function Produkter() {
   const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
     const p = all.find((x: ProductRow) => x.id === id);
     if (!p) return null;
-    return { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: initialsFor(p.name), grad: gradientFor(p.slug), basePrice: p.basePrice, currency: p.currency };
+    return { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePriceOre, p.currency), lager: statusText(p.status), initialer: initialsFor(p.name), grad: gradientFor(p.slug), basePrice: p.basePriceOre, currency: p.currency, marginPct: p.marginPct, costPriceOre: p.costPriceOre };
   }, [all]);
   const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   const onNavSelect = useNerveNavSelect();
@@ -241,7 +241,7 @@ export default function Produkter() {
         id: target.id,
         navn: target.name,
         sku: target.slug,
-        pris: formatPrice(target.basePrice, target.currency),
+        pris: formatPrice(target.basePriceOre, target.currency),
         lager: statusText(target.status),
         initialer: initialsFor(target.name),
         grad: gradientFor(target.slug),
@@ -418,7 +418,7 @@ export default function Produkter() {
               const pending = batchPending[p.id] === true;
               const openDrawer = () =>
                 setValgtProdukt(
-                  { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePrice, p.currency), lager: statusText(p.status), initialer: init, grad, basePrice: p.basePrice, currency: p.currency },
+                  { id: p.id, navn: p.name, sku: p.slug, pris: formatPrice(p.basePriceOre, p.currency), lager: statusText(p.status), initialer: init, grad, basePrice: p.basePriceOre, currency: p.currency, marginPct: p.marginPct, costPriceOre: p.costPriceOre },
                   p.id,
                 );
               return (
@@ -476,11 +476,27 @@ export default function Produkter() {
                   <div className="font-medium text-sm text-slate-800 truncate">{p.name}</div>
                   <div className="text-[10px] text-slate-400 mt-0.5">slug: {p.slug}</div>
                   <div
-                    className={`mt-1.5 text-sm font-semibold ${p.basePrice === null || p.basePrice === undefined ? "text-slate-400" : "text-slate-800"}`}
+                    className={`mt-1.5 text-sm font-semibold ${p.basePriceOre === null || p.basePriceOre === undefined ? "text-slate-400" : "text-slate-800"}`}
                     data-testid={`text-pris-${p.id}`}
                   >
-                    {formatPrice(p.basePrice, p.currency)}
+                    {formatPrice(p.basePriceOre, p.currency)}
                   </div>
+                  {/* Task #1882 — Margin-tag på katalog-kort. Vises bare
+                      når både base og kost er satt; "—" ellers så admin
+                      ser at kost-pris mangler. */}
+                  {p.marginPct !== null && p.marginPct !== undefined ? (
+                    <div
+                      className={`mt-0.5 text-[11px] tabular-nums font-medium ${p.marginPct < 30 ? "text-rose-600" : p.marginPct < 50 ? "text-amber-600" : "text-emerald-600"}`}
+                      data-testid={`text-margin-${p.id}`}
+                      title={`Margin = (basis − kost) / basis. Kost-kilde: ${p.costBasisSource}`}
+                    >
+                      Margin {p.marginPct.toFixed(1)}%
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 text-[11px] text-slate-400" data-testid={`text-margin-${p.id}`}>
+                      Margin —
+                    </div>
+                  )}
                   <div className="flex items-center justify-between mt-2">
                     <div className="text-[11px] text-slate-500">{formatRelative(p.updatedAt)}</div>
                     <StatusPill tone={statusTone(p.status)}>{statusText(p.status)}</StatusPill>
@@ -550,10 +566,10 @@ export default function Produkter() {
                   <div className="text-[11px] text-slate-500 mt-0.5">slug: {r.slug} · {formatRelative(r.updatedAt)}</div>
                 </div>
                 <div
-                  className={`text-[12px] tabular-nums ${r.basePrice === null || r.basePrice === undefined ? "text-slate-400" : "text-slate-700 font-medium"}`}
+                  className={`text-[12px] tabular-nums ${r.basePriceOre === null || r.basePriceOre === undefined ? "text-slate-400" : "text-slate-700 font-medium"}`}
                   data-testid={`text-pris-oppdatering-${r.id}`}
                 >
-                  {formatPrice(r.basePrice, r.currency)}
+                  {formatPrice(r.basePriceOre, r.currency)}
                 </div>
                 <StatusPill tone={statusTone(r.status)}>{statusText(r.status)}</StatusPill>
               </li>

@@ -860,19 +860,28 @@ async function upsertProductBySource(
     slug = `${data.slug}-${platform}-${externalId.slice(-6)}`;
   }
 
+  // Task #1882 — Eksplisitt enhets-logging: `data.basePrice` er allerede
+  // i øre (parseMinorPrice gjør Math.round(price*100) på Woo/Shopify-
+  // decimalstrenger). Vi logger her at vi skriver til `base_price_ore`-
+  // kolonnen, slik at en jobb-feilsøking aldri trenger å gjette på
+  // enheten. Logges på info-nivå (ikke trace) for å være synlig i
+  // import-event-loggen som task #1882 krever.
+  if (data.basePrice !== null) {
+    logger.info(TAG, `upsertProductBySource ${platform}:${externalId} base_price_ore=${data.basePrice} currency=${data.currency ?? "(unchanged)"}`);
+  }
   if (existingId) {
-    // Task #1098 — `base_price`/`currency` oppdateres kun når kilden faktisk
-    // sendte en verdi. COALESCE(${data.basePrice}, base_price) bevarer
-    // eksisterende pris dersom kilden plutselig slutter å sende den (f.eks.
-    // ved variabel-produkt uten effektiv pris). Re-import med en NY pris
-    // skal derimot oppdatere — derfor sender vi inn parametern direkte.
+    // Task #1098 — `base_price_ore`/`currency` oppdateres kun når kilden
+    // faktisk sendte en verdi. COALESCE bevarer eksisterende pris dersom
+    // kilden plutselig slutter å sende den (f.eks. ved variabel-produkt
+    // uten effektiv pris). Re-import med en NY pris skal oppdatere —
+    // derfor sender vi inn parametern direkte.
     await db.execute(sql`
       UPDATE products SET
         name = ${data.name},
         slug = ${slug},
         description = ${data.description},
         status = ${data.status},
-        base_price = COALESCE(${data.basePrice}, base_price),
+        base_price_ore = COALESCE(${data.basePrice}, base_price_ore),
         currency = COALESCE(${data.currency}, currency),
         weight_grams = ${data.weightGrams},
         length_cm = ${data.lengthCm},
@@ -884,11 +893,11 @@ async function upsertProductBySource(
   } else {
     await db.execute(sql`
       INSERT INTO products (name, slug, description, status,
-                            base_price, currency,
+                            base_price_ore, currency,
                             weight_grams, length_cm, width_cm, height_cm,
                             source_platform, source_id, source_front_id)
       VALUES (${data.name}, ${slug}, ${data.description}, ${data.status},
-              ${data.basePrice}, ${data.currency},
+              ${data.basePrice}, ${data.currency ?? "NOK"},
               ${data.weightGrams}, ${data.lengthCm}, ${data.widthCm}, ${data.heightCm},
               ${platform}, ${externalId}, ${frontId})
     `);
