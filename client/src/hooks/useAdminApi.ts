@@ -5612,6 +5612,20 @@ export interface DiscountCodeRow {
   frontId: string | null;
   scope: "all" | "products" | "categories";
   scopeIds: string[] | null;
+  // Task #1965 — Promotion-paraply (R-3).
+  triggerKind: "code" | "auto" | null;
+  appliesTo: "all" | "subscription" | "one_time" | null;
+  priority: number | null;
+  stackWith: string[] | null;
+  audienceRules: {
+    firstOrderOnly?: boolean;
+    customerTags?: string[];
+    customerSegmentId?: string | null;
+    rfmTier?: string[];
+    hasActiveSubscription?: boolean | null;
+    geoCountry?: string[];
+    minOrderCount?: number | null;
+  } | null;
   createdByUserId: string | null;
   createdAt: string;
   updatedAt: string;

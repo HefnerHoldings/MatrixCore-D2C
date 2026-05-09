@@ -20,10 +20,53 @@ import {
   boolean,
   integer,
   index,
+  jsonb,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+
+// Task #1965 — Promotion-paraply + segment-targeting (R-3).
+//
+// Felles regelsett som lever som JSONB på `discount_codes` (og senere
+// `multi_subscription_discount_rules`). Alle felt er valgfrie — en
+// rad uten `audienceRules` betyr "alle kunder" (bakoverkompatibel).
+//
+// Resolveren i `server/services/promotion-segment-resolver.ts` tar
+// dette objektet + en kunde-snapshot og returnerer match/no-match med
+// menneskelesbar begrunnelse pr. regel (brukes i checkout, apply og i
+// "Test mot kunde"-debug i admin-drawer).
+export const RFM_TIERS = [
+  "Champions", "Loyal Customers", "Potential Loyalists",
+  "New Customers", "Promising", "Need Attention", "About To Sleep",
+  "At Risk", "Cannot Lose Them", "Hibernating", "Lost",
+] as const;
+
+export const promotionAudienceRulesSchema = z.object({
+  firstOrderOnly: z.boolean().optional(),
+  customerTags: z.array(z.string().max(60)).max(40).optional(),
+  customerSegmentId: z.string().max(100).nullable().optional(),
+  rfmTier: z.array(z.string().max(40)).max(20).optional(),
+  hasActiveSubscription: z.boolean().nullable().optional(),
+  geoCountry: z.array(z.string().length(2)).max(60).optional(),
+  minOrderCount: z.number().int().min(0).max(10000).nullable().optional(),
+}).strict();
+export type PromotionAudienceRules = z.infer<typeof promotionAudienceRulesSchema>;
+
+export const PROMOTION_TRIGGER_KINDS = ["code", "auto"] as const;
+export type PromotionTriggerKind = (typeof PROMOTION_TRIGGER_KINDS)[number];
+
+export const PROMOTION_APPLIES_TO = ["all", "subscription", "one_time"] as const;
+export type PromotionAppliesTo = (typeof PROMOTION_APPLIES_TO)[number];
+
+export const PROMOTION_STACK_KINDS = [
+  "loyalty",        // Lojalitets-rabatt fra subscription-pricing
+  "multi_sub",      // Multi-abo-rabatt (M-5)
+  "code",           // Annen kupongkode
+  "auto",           // Annen automatisk promotion
+  "phase",          // Plan-fase / kampanje-fase
+] as const;
+export type PromotionStackKind = (typeof PROMOTION_STACK_KINDS)[number];
 
 export const discountCodes = pgTable("discount_codes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -46,6 +89,27 @@ export const discountCodes = pgTable("discount_codes", {
   frontId: varchar("front_id"),
   scope: text("scope").notNull().default("all"),
   scopeIds: text("scope_ids").array().default(sql`'{}'::text[]`),
+  // Task #1965 — Promotion-paraply (R-3).
+  //
+  // `triggerKind` skiller "kupongkode" (kunden taster den inn) fra
+  // "automatisk" (matches mot kurv+kunde uten brukerinput). Auto-koder
+  // kan teknisk fortsatt ha en `code`-streng, men apply-endepunktet
+  // avviser dem så ingen klient kan plukke dem ned.
+  triggerKind: text("trigger_kind").notNull().default("code"),
+  // 'all' | 'subscription' | 'one_time' — checkout-pipelinen krever
+  // 'all' eller 'one_time' for engangskjøp; subscription-pricing
+  // krever 'all' eller 'subscription' ved fornyelse.
+  appliesTo: text("applies_to").notNull().default("all"),
+  // Høyere tall vinner når flere matchende rabatter konkurrerer om
+  // samme rad (kun-en-vinner). Default 0.
+  priority: integer("priority").notNull().default(0),
+  // Eksplisitt whitelist av andre promotion-klasser denne kan
+  // kombineres med (se `PROMOTION_STACK_KINDS`). Tom liste = ikke
+  // stables med noe.
+  stackWith: text("stack_with").array().default(sql`'{}'::text[]`),
+  // Strukturert audience-regelsett (se `promotionAudienceRulesSchema`).
+  // Tom/null = "alle kunder" (bakoverkompatibel).
+  audienceRules: jsonb("audience_rules").$type<PromotionAudienceRules>(),
   createdByUserId: varchar("created_by_user_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -53,6 +117,7 @@ export const discountCodes = pgTable("discount_codes", {
   index("discount_codes_code_idx").on(table.code),
   index("discount_codes_active_idx").on(table.isActive, table.expiresAt),
   index("discount_codes_front_idx").on(table.frontId),
+  index("discount_codes_trigger_idx").on(table.triggerKind, table.isActive),
 ]);
 
 export const insertDiscountCodeSchema = createInsertSchema(discountCodes).omit({

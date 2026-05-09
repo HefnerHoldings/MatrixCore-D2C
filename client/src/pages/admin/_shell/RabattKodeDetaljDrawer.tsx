@@ -102,6 +102,175 @@ function TimeseriesChart({ series }: { series: DiscountCodeTimeseriesPoint[] }) 
   );
 }
 
+// Task #1965 — Debug-panel: test om koden ville matche en gitt kunde.
+function TestMotKundePanel({ codeId }: { codeId: string }) {
+  const { t } = useTranslation();
+  const [customerId, setCustomerId] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [context, setContext] = useState<"one_time" | "subscription">("one_time");
+  // Task #1965 — Søkebar for kunde-picker. Treff fyller inn id/email/
+  // phone-feltene under, slik at admin kan teste mot en eksisterende
+  // kunde uten å huske eller kopiere identifikatorer.
+  const [search, setSearch] = useState("");
+  type CustomerHit = { id: string; email?: string | null; phone?: string | null; name?: string | null };
+  const [hits, setHits] = useState<CustomerHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const runSearch = async () => {
+    if (!search.trim()) { setHits([]); return; }
+    setSearching(true);
+    try {
+      const r = await fetch(`/api/admin/customers?search=${encodeURIComponent(search.trim())}&limit=8`, { credentials: "include" });
+      const data = await r.json().catch(() => []);
+      setHits(Array.isArray(data) ? data.slice(0, 8) : []);
+    } finally { setSearching(false); }
+  };
+  const pickHit = (h: CustomerHit) => {
+    setCustomerId(h.id);
+    setEmail(h.email ?? "");
+    setPhone(h.phone ?? "");
+    setHits([]);
+  };
+  const [result, setResult] = useState<{
+    wouldApply: boolean;
+    audience?: { match: boolean; reasons: Array<{ rule: string; ok: boolean; reason?: string }> };
+    appliesTo?: { ok: boolean };
+    trigger?: { ok: boolean; kind: string };
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/admin/discount-codes/${codeId}/test-customer`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: customerId || null,
+          email: email || null,
+          phone: phone || null,
+          context,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "Kunne ikke teste");
+      return data;
+    },
+    onSuccess: (data) => { setResult(data); setError(null); },
+    onError: (err: Error) => { setError(err.message); setResult(null); },
+  });
+  return (
+    <section data-testid="section-test-customer" className="border border-slate-200 rounded-md p-3 bg-slate-50/40">
+      <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("rabatt.testMotKundeTittel")}</div>
+      <div className="text-[11px] text-slate-500 mb-2">{t("rabatt.testMotKundeBeskrivelse")}</div>
+      <div className="mb-2 flex gap-2">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") runSearch(); }}
+          placeholder={t("rabatt.testMotKundeSok")}
+          className="flex-1 text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+          data-testid="input-test-customer-search"
+        />
+        <button
+          type="button"
+          onClick={runSearch}
+          disabled={searching}
+          className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-100 disabled:opacity-50"
+          data-testid="btn-test-customer-search"
+        >{searching ? "…" : t("rabatt.testMotKundeSokKnapp")}</button>
+      </div>
+      {hits.length > 0 && (
+        <ul className="mb-2 border border-slate-200 rounded-md divide-y divide-slate-100 bg-white max-h-40 overflow-y-auto" data-testid="list-test-customer-hits">
+          {hits.map((h) => (
+            <li key={h.id}>
+              <button
+                type="button"
+                onClick={() => pickHit(h)}
+                className="w-full text-left text-[12px] px-2 py-1.5 hover:bg-slate-50"
+                data-testid={`btn-test-customer-pick-${h.id}`}
+              >
+                <span className="font-medium text-slate-800">{h.name || h.email || h.phone || h.id}</span>
+                {(h.email || h.phone) && <span className="ml-2 text-slate-500">{[h.email, h.phone].filter(Boolean).join(" · ")}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          type="text"
+          value={customerId}
+          onChange={(e) => setCustomerId(e.target.value)}
+          placeholder="customerId"
+          className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+          data-testid="input-test-customer-id"
+        />
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="e-post"
+          className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+          data-testid="input-test-email"
+        />
+        <input
+          type="tel"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder="telefon"
+          className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+          data-testid="input-test-phone"
+        />
+        <select
+          value={context}
+          onChange={(e) => setContext(e.target.value as "one_time" | "subscription")}
+          className="text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white"
+          data-testid="select-test-context"
+        >
+          <option value="one_time">{t("rabatt.appliesOneTime")}</option>
+          <option value="subscription">{t("rabatt.appliesSubscription")}</option>
+        </select>
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => mutation.mutate()}
+          disabled={mutation.isPending || (!customerId && !email && !phone)}
+          className="text-sm bg-slate-800 text-white rounded-md px-3 py-1.5 hover:bg-slate-900 disabled:opacity-50"
+          data-testid="btn-run-test-customer"
+        >
+          {mutation.isPending ? "…" : t("rabatt.testMotKundeKjor")}
+        </button>
+        {!customerId && !email && !phone && (
+          <span className="text-[11px] text-slate-500">{t("rabatt.testMotKundeIngen")}</span>
+        )}
+      </div>
+      {error && (
+        <div className="mt-2 text-[12px] px-2 py-1 border border-rose-200 bg-rose-50 text-rose-700 rounded" data-testid="text-test-error">{error}</div>
+      )}
+      {result && (
+        <div className="mt-2 space-y-1.5" data-testid="block-test-result">
+          <div className={`text-[12px] font-medium ${result.wouldApply ? "text-emerald-700" : "text-rose-700"}`} data-testid="text-test-would-apply">
+            {result.wouldApply ? t("rabatt.testMotKundeMatch") : t("rabatt.testMotKundeIngenMatch")}
+          </div>
+          {result.audience?.reasons && (
+            <ul className="space-y-1">
+              {result.audience.reasons.map((r, i) => (
+                <li key={i} className="text-[11px] flex items-baseline gap-2" data-testid={`test-rule-${r.rule}`}>
+                  <span className={`inline-block w-3 h-3 rounded-full ${r.ok ? "bg-emerald-500" : "bg-rose-500"}`} />
+                  <span className="font-mono text-slate-600">{r.rule}</span>
+                  {r.reason && <span className="text-slate-500">— {r.reason}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) {
   const { t } = useTranslation();
   useEscClose(onClose);
@@ -279,6 +448,9 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 </ul>
               )}
             </section>
+
+            {/* Task #1965 — Test mot kunde (debug-panel) */}
+            <TestMotKundePanel codeId={record.id} />
 
             <section className="text-[11px] text-slate-400 border-t border-slate-100 pt-3">
               Opprettet {formatDate(record.createdAt)} · Sist endret {formatDate(record.updatedAt)}

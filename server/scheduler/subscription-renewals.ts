@@ -8,7 +8,9 @@ import { eq } from "drizzle-orm";
 import { orders, subscriptions } from "@shared/schema";
 import { logger } from "../logger";
 import * as subStorage from "../storage/subscriptions";
-import { computeRenewalPrice } from "../services/subscription-pricing";
+import { computeRenewalPrice, type AdditionalPromotion } from "../services/subscription-pricing";
+import { evaluateAudienceRules, loadCustomerSnapshot, appliesToMatches } from "../services/promotion-segment-resolver";
+import { storage } from "../storage";
 import { getBillingAdapter } from "../services/billing-adapter";
 import { invalidateOrderCaches } from "../cache";
 import { parseSubscriptionMetadata } from "@shared/schema/subscription-metadata";
@@ -352,6 +354,45 @@ export async function processSubscriptionRenewals(
             }
           }
 
+          // Task #1965 — Promotion-paraply: hent auto-promotions som
+          // matcher denne kunden+fronten+abo-konteksten og send dem
+          // til pricing-engine. Stack-policyen i `computeRenewalPrice`
+          // velger vinnere deterministisk via priority + stackWith.
+          let additionalPromotions: AdditionalPromotion[] = [];
+          try {
+            const allCodes = await storage.listDiscountCodes();
+            const nowMs = now.getTime();
+            const candidates = allCodes.filter((dc) =>
+              (dc.triggerKind ?? "code") === "auto"
+              && dc.isActive
+              && (!dc.startsAt || dc.startsAt.getTime() <= nowMs)
+              && (!dc.expiresAt || dc.expiresAt.getTime() >= nowMs)
+              && (!dc.frontId || dc.frontId === sub.frontId)
+              && appliesToMatches(dc.appliesTo, "subscription")
+              && (dc.maxUses == null || dc.usesCount < dc.maxUses)
+              && (dc.discountType === "percentage" || dc.discountType === "fixed_amount"));
+            if (candidates.length > 0) {
+              const snapshot = sub.customerId
+                ? await loadCustomerSnapshot({ customerId: sub.customerId, email: null, phone: null })
+                : null;
+              additionalPromotions = candidates
+                .filter((dc) => evaluateAudienceRules(dc.audienceRules ?? null, snapshot).match)
+                .map((dc) => ({
+                  id: dc.id,
+                  kind: "auto" as const,
+                  priority: dc.priority ?? 0,
+                  stackWith: (dc.stackWith ?? []) as AdditionalPromotion["stackWith"],
+                  discountType: dc.discountType as "percentage" | "fixed_amount",
+                  discountValue: dc.discountValue,
+                  label: dc.description ?? null,
+                }));
+            }
+          } catch (e) {
+            logger.warn("Subscription", "Auto-promotion-oppslag feilet ved fornyelse", {
+              subscriptionId: sub.id, error: String(e),
+            });
+          }
+
           const price = computeRenewalPrice({
             basePriceOre,
             phases: pricingPhases,
@@ -367,6 +408,7 @@ export async function processSubscriptionRenewals(
             cycleNumber,
             now,
             multiSubDiscount,
+            additionalPromotions,
           });
 
         const quantity = sub.quantityPerDelivery || 1;
