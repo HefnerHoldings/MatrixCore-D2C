@@ -10,10 +10,18 @@
 // glemt kallet; dette scriptet skal forhindre at det skjer igjen.
 //
 // Strategi: enkel grep. Vi finner alle `db.update(<TABLE>)` /
-// `tx.update(<TABLE>)` for de aktuelle tabellene under server/ og
+// `db.insert(<TABLE>)` / `db.delete(<TABLE>)` (samt `tx.`/`executor.`-
+// varianter) for de aktuelle tabellene under server/, samt raw SQL
+// `UPDATE`/`INSERT INTO`/`DELETE FROM <tbl>` i `sql\`…\``-blokker, og
 // krever at samme fil importerer en av de to godkjente helperne.
-// Allowlist-en under er for filer som er teknisk safe pga
-// kontekst (test-filer, schema-bootstrap, lese-spesifikke speil).
+// Allowlist-en under er for filer som er teknisk safe pga kontekst
+// (test-filer, schema-bootstrap, lese-spesifikke speil).
+//
+// Task #1901 — utvidelse fra ren `update` til også å fange `insert` /
+// `delete` (samt `INSERT INTO` / `DELETE FROM` raw SQL). Bakgrunn:
+// lint-en før task #1901 fanget bare grove `update`-mønstre, og en
+// route som slettet et produkt eller satte inn en ny pris uten å
+// bumpe storefront-list-cachen ville sluppet gjennom.
 
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -67,9 +75,10 @@ const ALLOWLIST = new Set([
 
 const tableAlt = TABLES.join("|");
 const rawAlt = RAW_TABLES.join("|");
-// Søker etter `db.update(<TBL>)` / `tx.update(<TBL>)` ELLER `UPDATE <raw>`
-// i samme fil (raw SQL inne i `sql\`...\`` blokker fanges også).
-const grepCmd = `rg -l "(db|tx|executor)\\.update\\((${tableAlt})\\)|UPDATE\\s+(${rawAlt})\\b" server --type ts || true`;
+// Søker etter `db.update|insert|delete(<TBL>)` (samt `tx.`/`executor.`)
+// ELLER raw `UPDATE|INSERT INTO|DELETE FROM <raw>` i samme fil
+// (raw SQL inne i `sql\`...\``-blokker fanges også).
+const grepCmd = `rg -l "(db|tx|executor)\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b" server --type ts || true`;
 const out = execSync(grepCmd, { encoding: "utf-8" });
 const files = out.split("\n").map((s) => s.trim()).filter(Boolean);
 

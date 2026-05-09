@@ -21,6 +21,7 @@
 // CleanupHelloFrontDemoData() respekterer alle fire strategier.
 
 import { db } from "./db";
+import { invalidateStorefrontProductsCache } from "./storage/storefront";
 import { eq, sql, like, or, inArray } from "drizzle-orm";
 import {
   fronts,
@@ -139,6 +140,11 @@ async function seedDemoProducts(): Promise<number> {
     });
     inserted += 1;
   }
+  // Task #1901 — Hello-Front kan re-seedes via admin-endpoint
+  // (`POST /api/admin/temaer/hello-seed`, force=true) og av
+  // restore-loop-vakten. Bump storefront-list-cachen så de nye
+  // demo-produktene blir synlige innen TTL-vinduet.
+  if (inserted > 0) invalidateStorefrontProductsCache();
   return inserted;
 }
 
@@ -411,6 +417,10 @@ export async function cleanupHelloFrontDemoData(): Promise<{ removed: Record<str
     const r = await fn();
     if (r.length) removed[label] = r.length;
   }
+  // Task #1901 — sletting av hello-produkter fjerner rader som
+  // storefront-list-cachen kan ha pekt på. Bump cachen så fronten
+  // ikke fortsetter å vise demo-rader etter en rydde-operasjon.
+  if (removed.products) invalidateStorefrontProductsCache();
   // Notes-baserte tabeller.
   {
     const r = await db.delete(adCampaigns).where(like(adCampaigns.notes, `${DEMO_NOTE}%`)).returning();
