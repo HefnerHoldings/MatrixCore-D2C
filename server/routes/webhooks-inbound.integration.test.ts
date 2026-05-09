@@ -30,6 +30,7 @@ import {
   resolveOrCreateThread,
   __aiCategoryDeps,
   inferInboundCategory,
+  evaluateInboundGuards,
 } from "../services/inbound-thread-resolver";
 import { registerResendInboundWebhookRoute } from "./webhooks-resend-inbound";
 import { registerTwilioWebhookRoutes } from "./webhooks-twilio";
@@ -661,6 +662,255 @@ describe("Task #1892 — inbound e-post + SMS", { skip: SKIP }, () => {
       else delete process.env.TWILIO_AUTH_TOKEN;
       if (prevUrl) process.env.TWILIO_INBOUND_URL = prevUrl;
       else delete process.env.TWILIO_INBOUND_URL;
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Task #1913 — Spam-/loop-vern: self-reply, auto-generated, rate-limit.
+  // ---------------------------------------------------------------------
+
+  it("Task #1913: dropper inbound fra vår egen support-adresse (self_reply)", async () => {
+    const guard = await evaluateInboundGuards({
+      channel: "email",
+      fromAddress: "support@betakaroten.plus",
+      toAddress: "support@betakaroten.plus",
+      subject: "Re: Re: bounce",
+      body: "loop",
+    });
+    assert.equal(guard.drop, true);
+    assert.equal(guard.reason, "self_reply");
+
+    // Custom override via SUPPORT_OUTBOUND_ADDRESSES.
+    const prevExtra = process.env.SUPPORT_OUTBOUND_ADDRESSES;
+    process.env.SUPPORT_OUTBOUND_ADDRESSES = "alarm@vita-pura.no, hello@royal-tan.no";
+    try {
+      const g2 = await evaluateInboundGuards({
+        channel: "email",
+        fromAddress: "Alarm <alarm@vita-pura.no>".replace(/.*<|>$/g, ""),
+        body: "x",
+      });
+      assert.equal(g2.drop, true);
+      assert.equal(g2.reason, "self_reply");
+    } finally {
+      if (prevExtra === undefined) delete process.env.SUPPORT_OUTBOUND_ADDRESSES;
+      else process.env.SUPPORT_OUTBOUND_ADDRESSES = prevExtra;
+    }
+  });
+
+  it("Task #1913: dropper auto-generated headers (Auto-Submitted, List-Unsubscribe, Precedence)", async () => {
+    const fromBase = `${TAG}-auto-${Date.now()}@example.test`;
+    const cases: Array<{ headers: Record<string, string>; label: string }> = [
+      { label: "Auto-Submitted", headers: { "Auto-Submitted": "auto-generated" } },
+      { label: "List-Unsubscribe", headers: { "List-Unsubscribe": "<mailto:u@x>" } },
+      { label: "Precedence: bulk", headers: { Precedence: "bulk" } },
+      { label: "X-Auto-Response-Suppress", headers: { "X-Auto-Response-Suppress": "All" } },
+    ];
+    for (const c of cases) {
+      const guard = await evaluateInboundGuards({
+        channel: "email",
+        fromAddress: `${c.label}-${fromBase}`,
+        body: "vacation reply",
+        headers: c.headers,
+      });
+      assert.equal(guard.drop, true, `${c.label} skal droppes`);
+      assert.equal(guard.reason, "auto_generated");
+    }
+
+    // Auto-Submitted: no skal IKKE droppes.
+    const ok = await evaluateInboundGuards({
+      channel: "email",
+      fromAddress: `ok-${fromBase}`,
+      body: "ekte e-post",
+      headers: { "Auto-Submitted": "no" },
+    });
+    assert.equal(ok.drop, false);
+  });
+
+  it("Task #1913: rate-limiter dropper avsender etter N tråder per time", async () => {
+    const prevLimit = process.env.INBOUND_THREAD_RATE_LIMIT_PER_HOUR;
+    process.env.INBOUND_THREAD_RATE_LIMIT_PER_HOUR = "2";
+    const phone = `+4796${Date.now() % 1000000}`;
+    const created: string[] = [];
+    try {
+      // Pre-fyll med to tråder for samme avsender innenfor time-vinduet.
+      for (let i = 0; i < 2; i++) {
+        const [row] = await db
+          .insert(supportThreads)
+          .values({
+            frontId: null,
+            customerId: null,
+            channel: "sms",
+            subject: `rate-limit fixture ${i}`,
+            status: "new",
+            priority: "normal",
+            slaCategory: "default",
+            lastCustomerMessageAt: new Date(),
+            metadata: { source: "inbound", recipientAddress: phone },
+          })
+          .returning();
+        created.push(row.id);
+      }
+
+      const guard = await evaluateInboundGuards({
+        channel: "sms",
+        fromAddress: phone,
+        body: "tredje på under en time",
+      });
+      assert.equal(guard.drop, true, "skal droppe avsender med ≥ 2 tråder siste time");
+      assert.equal(guard.reason, "rate_limited");
+
+      // En annen avsender skal IKKE være ratebegrenset.
+      const okGuard = await evaluateInboundGuards({
+        channel: "sms",
+        fromAddress: `+4795${Date.now() % 1000000}`,
+        body: "fersk",
+      });
+      assert.equal(okGuard.drop, false);
+    } finally {
+      if (prevLimit === undefined) delete process.env.INBOUND_THREAD_RATE_LIMIT_PER_HOUR;
+      else process.env.INBOUND_THREAD_RATE_LIMIT_PER_HOUR = prevLimit;
+      for (const id of created) {
+        await db.delete(supportMessages).where(eq(supportMessages.threadId, id));
+        await db.delete(supportThreads).where(eq(supportThreads.id, id));
+      }
+    }
+  });
+
+  it("Task #1913: Resend Inbound dropper self-reply uten å opprette tråd", async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
+    try {
+      const r = await fetch(`${serverUrl}/api/webhooks/resend/inbound`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          type: "email.received",
+          data: {
+            from: "support@betakaroten.plus",
+            to: "support@betakaroten.plus",
+            subject: "Bounce loop",
+            text: "noreply forwarded",
+            email_id: "rs-1913-self",
+          },
+        }),
+      });
+      assert.equal(r.status, 200);
+      const body = (await r.json()) as { ok: boolean; dropped?: string; threadId?: string };
+      assert.equal(body.dropped, "self_reply");
+      assert.equal(body.threadId, undefined);
+
+      // Audit-log skal være skrevet med type 'inbound_email_dropped'.
+      const [log] = await db
+        .select()
+        .from(communicationLogs)
+        .where(
+          and(
+            eq(communicationLogs.type, "inbound_email_dropped"),
+            eq(communicationLogs.senderAddress, "support@betakaroten.plus"),
+          ),
+        )
+        .limit(1);
+      assert.ok(log, "audit-log for droppet inbound skal eksistere");
+      await db.delete(communicationLogs).where(eq(communicationLogs.id, log.id));
+    } finally {
+      process.env.NODE_ENV = prevEnv ?? "test";
+    }
+  });
+
+  it("Task #1913: dropper inbound med tom body (empty_body)", async () => {
+    // Ren tom string.
+    const g1 = await evaluateInboundGuards({
+      channel: "email",
+      fromAddress: `empty-${Date.now()}@example.test`,
+      body: "",
+    });
+    assert.equal(g1.drop, true);
+    assert.equal(g1.reason, "empty_body");
+
+    // Bare whitespace + control-chars (samme strip som sanitizeBody).
+    const g2 = await evaluateInboundGuards({
+      channel: "sms",
+      fromAddress: `+4794${Date.now() % 1000000}`,
+      body: "\u0000  \t\n  \u0007  ",
+    });
+    assert.equal(g2.drop, true);
+    assert.equal(g2.reason, "empty_body");
+
+    // Resend webhook — tom text/html skal returnere 200 + dropped uten å skape tråd.
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
+    const fromAddr = `empty-webhook-${Date.now()}@example.test`;
+    try {
+      const r = await fetch(`${serverUrl}/api/webhooks/resend/inbound`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          type: "email.received",
+          data: {
+            from: fromAddr,
+            to: "support@betakaroten.plus",
+            subject: "(no body)",
+            text: "",
+            email_id: "rs-1913-empty",
+          },
+        }),
+      });
+      assert.equal(r.status, 200);
+      const body = (await r.json()) as { dropped?: string; threadId?: string };
+      assert.equal(body.dropped, "empty_body");
+      assert.equal(body.threadId, undefined);
+
+      const threads = await db
+        .select({ id: supportThreads.id })
+        .from(supportThreads)
+        .where(sql`(${supportThreads.metadata}->>'recipientAddress') = ${fromAddr}`);
+      assert.equal(threads.length, 0, "ingen tråd for tom inbound");
+
+      await db
+        .delete(communicationLogs)
+        .where(eq(communicationLogs.senderAddress, fromAddr));
+    } finally {
+      process.env.NODE_ENV = prevEnv ?? "test";
+    }
+  });
+
+  it("Task #1913: Resend Inbound dropper Auto-Submitted-vacation-reply", async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
+    const fromAddr = `vacation-${Date.now()}@example.test`;
+    try {
+      const r = await fetch(`${serverUrl}/api/webhooks/resend/inbound`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          type: "email.received",
+          data: {
+            from: fromAddr,
+            to: "support@betakaroten.plus",
+            subject: "Out of office",
+            text: "I'm away until next week",
+            email_id: "rs-1913-auto",
+            headers: [{ name: "Auto-Submitted", value: "auto-replied" }],
+          },
+        }),
+      });
+      assert.equal(r.status, 200);
+      const body = (await r.json()) as { dropped?: string; threadId?: string };
+      assert.equal(body.dropped, "auto_generated");
+      assert.equal(body.threadId, undefined);
+
+      // Ingen tråd skal være opprettet.
+      const threads = await db
+        .select({ id: supportThreads.id })
+        .from(supportThreads)
+        .where(sql`(${supportThreads.metadata}->>'recipientAddress') = ${fromAddr}`);
+      assert.equal(threads.length, 0, "ingen tråd for auto-replied inbound");
+
+      await db
+        .delete(communicationLogs)
+        .where(eq(communicationLogs.senderAddress, fromAddr));
+    } finally {
+      process.env.NODE_ENV = prevEnv ?? "test";
     }
   });
 });

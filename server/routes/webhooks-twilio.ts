@@ -255,9 +255,37 @@ export function registerTwilioWebhookRoutes(app: Express): void {
           // dager) — eller opprett en ny tråd. AI-kategori-utledning
           // og auto-ack håndteres av resolver-en.
           try {
-            const { resolveOrCreateThread, sendSupportAutoAck } = await import(
-              "../services/inbound-thread-resolver"
-            );
+            const {
+              resolveOrCreateThread,
+              sendSupportAutoAck,
+              evaluateInboundGuards,
+              logDroppedInbound,
+            } = await import("../services/inbound-thread-resolver");
+
+            // Task #1913 — spam-/loop-vern også for SMS. SMS har ingen
+            // Auto-Submitted-headere og ingen self-reply-deteksjon
+            // (e-post-only), så guarden her dekker primært tom body og
+            // per-sender rate-limit (default 10 nye tråder / time).
+            const guardInput = {
+              channel: "sms" as const,
+              fromAddress: fromNumber,
+              toAddress: toNumber || null,
+              subject: null,
+              providerMessageId: messageSid,
+              body,
+            };
+            const guard = await evaluateInboundGuards(guardInput);
+            if (guard.drop) {
+              await logDroppedInbound(guardInput, guard);
+              logger.info(TAG, "inbound SMS dropped by guard", {
+                reason: guard.reason,
+                from: fromNumber,
+                messageSid,
+              });
+              res.status(200).type("text/xml").send("<Response/>");
+              return;
+            }
+
             const result = await resolveOrCreateThread({
               channel: "sms",
               fromAddress: fromNumber,

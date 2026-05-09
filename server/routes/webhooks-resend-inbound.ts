@@ -17,6 +17,8 @@ import { logger } from "../logger";
 import {
   resolveOrCreateThread,
   sendSupportAutoAck,
+  evaluateInboundGuards,
+  logDroppedInbound,
 } from "../services/inbound-thread-resolver";
 
 const TAG = "ResendInboundWebhook";
@@ -173,6 +175,18 @@ export function registerResendInboundWebhookRoute(app: Express): void {
         const inReplyTo = data.in_reply_to ?? inReplyToHeader ?? null;
         const references = parseReferences(referencesHeader);
 
+        // Task #1913 — flat header-map til guards-laget.
+        const headerMap: Record<string, string> = {};
+        if (Array.isArray(data.headers)) {
+          for (const h of data.headers) {
+            if (h?.name && typeof h.value === "string") headerMap[h.name] = h.value;
+          }
+        } else if (data.headers && typeof data.headers === "object") {
+          for (const [k, v] of Object.entries(data.headers)) {
+            if (typeof v === "string") headerMap[k] = v;
+          }
+        }
+
         // Foretrekk text/plain framfor html (sanitize-resolver klipper
         // body uansett, men HTML er upraktisk å rendre i innboks-UI-et).
         // Hvis bare html finnes — strip tags grovt før vi sender til
@@ -185,6 +199,38 @@ export function registerResendInboundWebhookRoute(app: Express): void {
             .replace(/&nbsp;/gi, " ")
             .replace(/\s+/g, " ")
             .trim();
+        }
+
+        // Task #1913 — drop self-replies, auto-generated mail, og rate-
+        // limited avsendere FØR vi skaper en tråd.
+        const guard = await evaluateInboundGuards({
+          channel: "email",
+          fromAddress,
+          toAddress,
+          subject,
+          providerMessageId,
+          body,
+          headers: headerMap,
+        });
+        if (guard.drop) {
+          await logDroppedInbound(
+            {
+              channel: "email",
+              fromAddress,
+              toAddress,
+              subject,
+              providerMessageId,
+              body,
+              headers: headerMap,
+            },
+            guard,
+          );
+          logger.info(TAG, "inbound dropped by guard", {
+            reason: guard.reason,
+            from: fromAddress,
+          });
+          res.json({ ok: true, dropped: guard.reason });
+          return;
         }
 
         const result = await resolveOrCreateThread({
