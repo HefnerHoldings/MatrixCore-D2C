@@ -162,6 +162,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "abo-kampanjer": "Abokampanjer",
       // Task #386 — plan-editor for abonnementer
       "abo-planer": "Abonnementsplaner",
+      // Task #M-3 — Maler (subscription_plan_templates) + multi-abo-rabatt-regler
+      "abo-maler": "Abomaler",
       innboks: "KundeserviceInnboks",
       rma: "Returbehandling",
       loyal: "Lojalitetsprogram",

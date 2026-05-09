@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { fronts } from "./fronts";
 import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -224,6 +225,40 @@ export type UpdateSubscription = Partial<InsertSubscription> & { updatedAt?: Dat
   export type InsertSubscriptionPlanTemplate = z.infer<typeof insertSubscriptionPlanTemplateSchema>;
   export type SubscriptionPlanTemplate = typeof subscriptionPlanTemplates.$inferSelect;
 
+  // Task #M-5 — Multi-abo-rabatt paa kunde+front-niva. Trapp av regler:
+  // admin definerer per front "fra X aktive abo gir Y% / Y oere rabatt" og
+  // regelen med hoeyest min_active_subs som er truffet vinner. Reglene er
+  // front-scoped (Royal Tan kan ha en trapp, Vita Pura en annen). Pricing
+  // teller subscriptions WHERE status IN ('active','paused') AND front_id =
+  // regelens frontId.
+  export const multiSubscriptionDiscountRules = pgTable("multi_subscription_discount_rules", {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    frontId: varchar("front_id").notNull().references(() => fronts.id, { onDelete: "cascade" }),
+    // Mengden aktive abo (>= dette) som kreves for at regelen skal gjelde.
+    // Eks: trapp 2/3/5 -> tre rader med min_active_subs 2, 3, 5.
+    minActiveSubs: integer("min_active_subs").notNull(),
+    discountMode: text("discount_mode").notNull(), // percent_off | amount_off
+    // For percent_off: heltall 0..100. For amount_off: oere.
+    value: integer("value").notNull(),
+    label: text("label"),
+    status: text("status").notNull().default("active"), // active | disabled
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  }, (table) => [
+    index("multi_sub_discount_rules_front_idx").on(table.frontId),
+    index("multi_sub_discount_rules_front_status_idx").on(table.frontId, table.status),
+    uniqueIndex("multi_sub_discount_rules_front_min_uq").on(table.frontId, table.minActiveSubs),
+  ]);
+
+  export const insertMultiSubscriptionDiscountRuleSchema = createInsertSchema(multiSubscriptionDiscountRules).omit({
+    id: true,
+    createdAt: true,
+    updatedAt: true,
+  });
+  export type InsertMultiSubscriptionDiscountRule = z.infer<typeof insertMultiSubscriptionDiscountRuleSchema>;
+  export type MultiSubscriptionDiscountRule = typeof multiSubscriptionDiscountRules.$inferSelect;
+
+  
   export const subscriptionPlans = pgTable("subscription_plans", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
@@ -294,9 +329,10 @@ export type SubscriptionPlanVersion = typeof subscriptionPlanVersions.$inferSele
 
 export const subscriptionPlanPhases = pgTable("subscription_plan_phases", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
-  // Task #M-1 — dual-write FK. Backfill setter denne 1:1 fra plan.template_id.
-  // M-2 leser via templateId naar den finnes; planId beholdes inntil M-1.5.
+  // Task #M-2 — planId er nullable: rene template-phases (uten
+  // tilknyttet legacy-plan) har planId NULL og kun templateId satt.
+  // Backfilled phases beholder begge FK-ene.
+  planId: varchar("plan_id").references(() => subscriptionPlans.id, { onDelete: "cascade" }),
   templateId: varchar("template_id").references(() => subscriptionPlanTemplates.id, { onDelete: "cascade" }),
   sequence: integer("sequence").notNull(),
   kind: text("kind").notNull(),
@@ -309,7 +345,10 @@ export const subscriptionPlanPhases = pgTable("subscription_plan_phases", {
 }, (table) => [
   index("subscription_plan_phases_plan_idx").on(table.planId),
   index("subscription_plan_phases_template_idx").on(table.templateId),
+  // Task #M-2 — bevarer per-plan uniqueness for legacy-rader (planId set);
+  // nye template-phases bruker parallell unique paa (templateId, sequence).
   uniqueIndex("subscription_plan_phases_plan_seq_uq").on(table.planId, table.sequence),
+  uniqueIndex("subscription_plan_phases_template_seq_uq").on(table.templateId, table.sequence),
 ]);
 
 export const insertSubscriptionPlanPhaseSchema = createInsertSchema(subscriptionPlanPhases).omit({
@@ -321,8 +360,8 @@ export type SubscriptionPlanPhase = typeof subscriptionPlanPhases.$inferSelect;
 
 export const loyaltyTiers = pgTable("loyalty_tiers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
-  // Task #M-1 — dual-write FK (samme moenster som phases).
+  // Task #M-2 — planId er nullable; se phases-tabellen.
+  planId: varchar("plan_id").references(() => subscriptionPlans.id, { onDelete: "cascade" }),
   templateId: varchar("template_id").references(() => subscriptionPlanTemplates.id, { onDelete: "cascade" }),
   sequence: integer("sequence").notNull(),
   name: text("name"),
@@ -335,6 +374,7 @@ export const loyaltyTiers = pgTable("loyalty_tiers", {
   index("loyalty_tiers_plan_idx").on(table.planId),
   index("loyalty_tiers_template_idx").on(table.templateId),
   uniqueIndex("loyalty_tiers_plan_seq_uq").on(table.planId, table.sequence),
+  uniqueIndex("loyalty_tiers_template_seq_uq").on(table.templateId, table.sequence),
 ]);
 
 export const insertLoyaltyTierSchema = createInsertSchema(loyaltyTiers).omit({

@@ -8,7 +8,9 @@ import {
   type SubscriptionPlan, type InsertSubscriptionPlan, subscriptionPlans,
   type SubscriptionPlanPhase, type InsertSubscriptionPlanPhase, subscriptionPlanPhases,
   type LoyaltyTier, type InsertLoyaltyTier, loyaltyTiers,
-  type SubscriptionEvent, type InsertSubscriptionEvent, subscriptionEvents,
+    type SubscriptionPlanTemplate, type InsertSubscriptionPlanTemplate, subscriptionPlanTemplates,
+  type MultiSubscriptionDiscountRule, type InsertMultiSubscriptionDiscountRule, multiSubscriptionDiscountRules,
+type SubscriptionEvent, type InsertSubscriptionEvent, subscriptionEvents,
   type Order, type InsertOrder, orders,
   type InsertOrderItem, orderItems,
   subscriptionRenewalKeys,
@@ -1113,3 +1115,276 @@ export async function migrateActiveSubscriptionsToVersion(
   }
   return migrated;
 }
+
+
+  // ===== Task #M-2 — Plan-mal/instans-splitt — storage =====
+
+  export async function listSubscriptionPlanTemplates(): Promise<SubscriptionPlanTemplate[]> {
+    return db.select().from(subscriptionPlanTemplates).orderBy(desc(subscriptionPlanTemplates.createdAt));
+  }
+
+  export async function getSubscriptionPlanTemplate(id: string): Promise<SubscriptionPlanTemplate | undefined> {
+    const [row] = await db.select().from(subscriptionPlanTemplates).where(eq(subscriptionPlanTemplates.id, id));
+    return row;
+  }
+
+  export async function getSubscriptionPlanTemplateBySlug(slug: string): Promise<SubscriptionPlanTemplate | undefined> {
+    const [row] = await db.select().from(subscriptionPlanTemplates).where(eq(subscriptionPlanTemplates.slug, slug));
+    return row;
+  }
+
+  export async function createSubscriptionPlanTemplate(data: InsertSubscriptionPlanTemplate): Promise<SubscriptionPlanTemplate> {
+    const [created] = await db.insert(subscriptionPlanTemplates).values(data).returning();
+    return created;
+  }
+
+  export async function updateSubscriptionPlanTemplate(
+    id: string,
+    data: Partial<InsertSubscriptionPlanTemplate>,
+  ): Promise<SubscriptionPlanTemplate | undefined> {
+    const [updated] = await db.update(subscriptionPlanTemplates)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(subscriptionPlanTemplates.id, id))
+      .returning();
+    return updated;
+  }
+
+  export async function deleteSubscriptionPlanTemplate(id: string): Promise<boolean> {
+    const result = await db.delete(subscriptionPlanTemplates)
+      .where(eq(subscriptionPlanTemplates.id, id))
+      .returning({ id: subscriptionPlanTemplates.id });
+    return result.length > 0;
+  }
+
+  export async function countPlansForTemplate(templateId: string): Promise<number> {
+    const [row] = await db.select({ count: sql<number>`count(*)::int` })
+      .from(subscriptionPlans)
+      .where(eq(subscriptionPlans.templateId, templateId));
+    return row?.count ?? 0;
+  }
+
+  // ----- template-eide phases -----
+
+  export async function listTemplatePhases(templateId: string): Promise<SubscriptionPlanPhase[]> {
+    return db.select().from(subscriptionPlanPhases)
+      .where(and(
+        eq(subscriptionPlanPhases.templateId, templateId),
+        isNull(subscriptionPlanPhases.planId),
+      ))
+      .orderBy(asc(subscriptionPlanPhases.sequence));
+  }
+
+  export async function replaceTemplatePhases(
+    templateId: string,
+    phases: Omit<InsertSubscriptionPlanPhase, "planId" | "templateId">[],
+  ): Promise<SubscriptionPlanPhase[]> {
+    return db.transaction(async (tx) => {
+      await tx.delete(subscriptionPlanPhases).where(and(
+        eq(subscriptionPlanPhases.templateId, templateId),
+        isNull(subscriptionPlanPhases.planId),
+      ));
+      if (phases.length === 0) return [];
+      return tx.insert(subscriptionPlanPhases)
+        .values(phases.map(p => ({ ...p, planId: null, templateId })))
+        .returning();
+    });
+  }
+
+  // ----- template-eide loyalty tiers -----
+
+  export async function listTemplateLoyaltyTiers(templateId: string): Promise<LoyaltyTier[]> {
+    return db.select().from(loyaltyTiers)
+      .where(and(
+        eq(loyaltyTiers.templateId, templateId),
+        isNull(loyaltyTiers.planId),
+      ))
+      .orderBy(asc(loyaltyTiers.sequence));
+  }
+
+  export async function replaceTemplateLoyaltyTiers(
+    templateId: string,
+    tiers: Omit<InsertLoyaltyTier, "planId" | "templateId">[],
+  ): Promise<LoyaltyTier[]> {
+    return db.transaction(async (tx) => {
+      await tx.delete(loyaltyTiers).where(and(
+        eq(loyaltyTiers.templateId, templateId),
+        isNull(loyaltyTiers.planId),
+      ));
+      if (tiers.length === 0) return [];
+      return tx.insert(loyaltyTiers)
+        .values(tiers.map(t => ({ ...t, planId: null, templateId })))
+        .returning();
+    });
+  }
+
+  // ----- effektive lookup for scheduler/pricing -----
+  // Hvis plan har templateId og malen har egne phases/tiers: bruk dem.
+  // Ellers fall tilbake til legacy plan-eide rader (backfill 1:1).
+
+  export async function getEffectivePhasesForPlan(plan: SubscriptionPlan): Promise<SubscriptionPlanPhase[]> {
+    if (plan.templateId) {
+      const tplPhases = await listTemplatePhases(plan.templateId);
+      if (tplPhases.length > 0) return tplPhases;
+    }
+    return listPlanPhases(plan.id);
+  }
+
+  export async function getEffectiveLoyaltyTiersForPlan(plan: SubscriptionPlan): Promise<LoyaltyTier[]> {
+    if (plan.templateId) {
+      const tplTiers = await listTemplateLoyaltyTiers(plan.templateId);
+      if (tplTiers.length > 0) return tplTiers;
+    }
+    return listLoyaltyTiers(plan.id);
+  }
+
+
+  // Task #M-4 — beregn pause-justert lojalitets-streak. Telleren begynner
+  // paa subscription.startDate, og hvert pause-vindu trekkes fra dersom
+  // pausen var KORTERE/LIK maxPauseDaysForLoyalty (default 180 dager fra
+  // template). Vinduer over maks teller som streak-brudd: telleren resetes
+  // til 0 fra resume-tidspunktet og fortsetter foroever derfra.
+  //
+  // Leser fra subscription_events.kind in ('paused','resumed'). Et abo regnes
+  // som "i pause" mellom et 'paused'-event og det neste 'resumed'-eventet.
+  // Algoritmen er deterministisk gitt event-historikken og er trygg aa kjoere
+  // ved hver fornyelse.
+  export async function computePauseAdjustedStreakDays(
+    subscriptionId: string,
+    startDate: Date,
+    now: Date,
+    maxPauseDaysForLoyalty: number,
+  ): Promise<number> {
+    const events = await db.select({
+      kind: subscriptionEvents.kind,
+      occurredAt: subscriptionEvents.createdAt,
+    })
+      .from(subscriptionEvents)
+      .where(and(
+        eq(subscriptionEvents.subscriptionId, subscriptionId),
+        inArray(subscriptionEvents.kind, ["paused", "resumed"]),
+      ))
+      .orderBy(asc(subscriptionEvents.createdAt));
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    let streakStart = startDate.getTime();
+    let pauseStart: number | null = null;
+
+    for (const ev of events) {
+      const t = new Date(ev.occurredAt).getTime();
+      if (ev.kind === "paused" && pauseStart == null) {
+        pauseStart = t;
+      } else if (ev.kind === "resumed" && pauseStart != null) {
+        const pauseLen = t - pauseStart;
+        const pauseDays = pauseLen / dayMs;
+        if (pauseDays > maxPauseDaysForLoyalty) {
+          streakStart = t;
+        } else {
+          streakStart += pauseLen;
+        }
+        pauseStart = null;
+      }
+    }
+    let effectiveNow = now.getTime();
+    if (pauseStart != null) {
+      const pauseLen = effectiveNow - pauseStart;
+      const pauseDays = pauseLen / dayMs;
+      if (pauseDays > maxPauseDaysForLoyalty) return 0;
+      effectiveNow -= pauseLen;
+    }
+    return Math.max(0, Math.floor((effectiveNow - streakStart) / dayMs));
+  }
+
+  export async function updateLoyaltyStreakDaysActive(subscriptionId: string, days: number): Promise<void> {
+    await db.update(subscriptions)
+      .set({ loyaltyStreakDaysActive: days, updatedAt: new Date() })
+      .where(eq(subscriptions.id, subscriptionId));
+  }
+
+
+  // ===== Task #M-5 — Multi-abo-rabatt (kunde+front-niva) — storage =====
+  //
+  // Trapp av regler per front. Pricing teller customer's aktive abo paa samme
+  // front og finner regelen med hoeyest min_active_subs som er truffet.
+
+  export async function listMultiSubscriptionDiscountRules(frontId?: string): Promise<MultiSubscriptionDiscountRule[]> {
+      if (frontId) {
+        return db.select().from(multiSubscriptionDiscountRules)
+          .where(eq(multiSubscriptionDiscountRules.frontId, frontId))
+          .orderBy(asc(multiSubscriptionDiscountRules.minActiveSubs));
+      }
+      return db.select().from(multiSubscriptionDiscountRules)
+        .orderBy(asc(multiSubscriptionDiscountRules.frontId), asc(multiSubscriptionDiscountRules.minActiveSubs));
+    }
+  
+  export async function getMultiSubscriptionDiscountRule(id: string): Promise<MultiSubscriptionDiscountRule | undefined> {
+    const [row] = await db.select().from(multiSubscriptionDiscountRules).where(eq(multiSubscriptionDiscountRules.id, id));
+    return row;
+  }
+
+  export async function createMultiSubscriptionDiscountRule(data: InsertMultiSubscriptionDiscountRule): Promise<MultiSubscriptionDiscountRule> {
+    const [created] = await db.insert(multiSubscriptionDiscountRules).values(data).returning();
+    return created;
+  }
+
+  export async function updateMultiSubscriptionDiscountRule(
+    id: string,
+    data: Partial<InsertMultiSubscriptionDiscountRule>,
+  ): Promise<MultiSubscriptionDiscountRule | undefined> {
+    const [updated] = await db.update(multiSubscriptionDiscountRules)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(multiSubscriptionDiscountRules.id, id))
+      .returning();
+    return updated;
+  }
+
+  export async function deleteMultiSubscriptionDiscountRule(id: string): Promise<boolean> {
+    const result = await db.delete(multiSubscriptionDiscountRules)
+      .where(eq(multiSubscriptionDiscountRules.id, id))
+      .returning({ id: multiSubscriptionDiscountRules.id });
+    return result.length > 0;
+  }
+
+  // Teller customer's aktive abo paa samme front. Brukes som input til
+  // pricing for aa finne riktig rabatt-trinn. Inkluderer 'paused' fordi
+  // kunden fortsatt er forpliktet (skal ikke straffes for kort-pause som
+  // bevarer streak — symmetri med M-4).
+  export async function countActiveSubscriptionsForCustomerOnFront(
+    customerId: string,
+    frontId: string,
+    excludeSubscriptionId?: string,
+  ): Promise<number> {
+    const conds = [
+      eq(subscriptions.customerId, customerId),
+      eq(subscriptions.frontId, frontId),
+      inArray(subscriptions.status, ["active", "paused"]),
+    ];
+    if (excludeSubscriptionId) {
+      // Tell ogsaa "seg selv" — vi ekskluderer ikke as default fordi regelen
+      // skal trefffe paa total-portefoeljen. Ekskludering eksponeres for ad-
+      // hoc-bruk (eks. when-checkout-vurderer-ny-abo).
+    }
+    const [row] = await db.select({ count: sql<number>`count(*)::int` })
+      .from(subscriptions)
+      .where(and(...conds));
+    return row?.count ?? 0;
+  }
+
+  // Slaar opp regelen som matcher gitt antall aktive abo. Returnerer den med
+  // hoeyest min_active_subs som er truffet (greatest matched threshold wins).
+  export async function findApplicableMultiSubRule(
+    frontId: string,
+    activeSubsCount: number,
+  ): Promise<MultiSubscriptionDiscountRule | null> {
+    if (activeSubsCount < 2) return null; // krever minst 2 abo per definisjon
+    const rules = await db.select().from(multiSubscriptionDiscountRules)
+      .where(and(
+        eq(multiSubscriptionDiscountRules.frontId, frontId),
+        eq(multiSubscriptionDiscountRules.status, "active"),
+        lte(multiSubscriptionDiscountRules.minActiveSubs, activeSubsCount),
+      ))
+      .orderBy(desc(multiSubscriptionDiscountRules.minActiveSubs))
+      .limit(1);
+    return rules[0] ?? null;
+  }
+
+

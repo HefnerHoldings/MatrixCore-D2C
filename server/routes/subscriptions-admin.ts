@@ -23,6 +23,8 @@ import { notifySubscriptionAction, formatNoDate } from "../services/subscription
 import {
   insertSubscriptionPlanSchema,
   insertSubscriptionPlanPhaseSchema,
+  insertSubscriptionPlanTemplateSchema,
+  insertMultiSubscriptionDiscountRuleSchema,
   insertLoyaltyTierSchema,
   type Subscription,
 } from "@shared/schema";
@@ -30,7 +32,11 @@ import { subscriptionMetadataSchema } from "@shared/schema/subscription-metadata
 
 const phaseInputSchema = insertSubscriptionPlanPhaseSchema.omit({ planId: true });
 const tierInputSchema = insertLoyaltyTierSchema.omit({ planId: true });
-
+// Task #M-2 — template-eide phases/tiers omitter BAADE planId og templateId
+  // fordi begge er inherent (planId=NULL, templateId fra path-param).
+  const templatePhaseInputSchema = insertSubscriptionPlanPhaseSchema.omit({ planId: true, templateId: true });
+  const templateTierInputSchema = insertLoyaltyTierSchema.omit({ planId: true, templateId: true });
+  
 // Tenant-scope helper: laster abonnementet, sjekker at det finnes, er
 // internt og at innlogget admin har tilgang til ressursens front. Skriver
 // 404 / 403 (med audit-logg) selv og returnerer null så caller kan return-
@@ -175,7 +181,99 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     res.json({ ok: true });
   }));
 
-  // ===== Subscriptions =====
+  // ===== Task #M-2 — Plan-maler (templates) =====
+    // Mal = oppskrift (faser, lojalitet, frekvens-default, maks-pause for streak).
+    // Kan brukes pa flere plan-instanser (Royal Tan-mal -> 1 instans;
+    // Vita Pura-mal -> 6 instanser, ein per produkt).
+
+    app.get("/api/admin/subscription-plan-templates", requireAdmin, asyncHandler(async (_req, res) => {
+      const templates = await subStorage.listSubscriptionPlanTemplates();
+      const enriched = await Promise.all(templates.map(async (tpl) => {
+        const [planCount, phases, tiers] = await Promise.all([
+          subStorage.countPlansForTemplate(tpl.id),
+          subStorage.listTemplatePhases(tpl.id),
+          subStorage.listTemplateLoyaltyTiers(tpl.id),
+        ]);
+        return {
+          ...tpl,
+          planInstanceCount: planCount,
+          phaseCount: phases.length,
+          loyaltyTierCount: tiers.length,
+        };
+      }));
+      res.json(enriched);
+    }));
+
+    app.get("/api/admin/subscription-plan-templates/:id", requireAdmin, asyncHandler(async (req, res) => {
+      const tpl = await subStorage.getSubscriptionPlanTemplate(req.params.id);
+      if (!tpl) return res.status(404).json({ error: "Mal ikke funnet" });
+      const [phases, loyaltyTiers, planInstanceCount] = await Promise.all([
+        subStorage.listTemplatePhases(tpl.id),
+        subStorage.listTemplateLoyaltyTiers(tpl.id),
+        subStorage.countPlansForTemplate(tpl.id),
+      ]);
+      res.json({ ...tpl, phases, loyaltyTiers, planInstanceCount });
+    }));
+
+    app.post("/api/admin/subscription-plan-templates", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+      const bodySchema = insertSubscriptionPlanTemplateSchema.extend({
+        phases: z.array(templatePhaseInputSchema).optional(),
+        loyaltyTiers: z.array(templateTierInputSchema).optional(),
+      });
+      const parsed = bodySchema.parse(req.body);
+      const { phases, loyaltyTiers, ...tplData } = parsed;
+      const existing = await subStorage.getSubscriptionPlanTemplateBySlug(tplData.slug);
+      if (existing) {
+        return res.status(409).json({ error: `Mal med slug "${tplData.slug}" finnes allerede` });
+      }
+      const created = await subStorage.createSubscriptionPlanTemplate(tplData);
+      if (phases && phases.length > 0) await subStorage.replaceTemplatePhases(created.id, phases);
+      if (loyaltyTiers && loyaltyTiers.length > 0) await subStorage.replaceTemplateLoyaltyTiers(created.id, loyaltyTiers);
+      res.status(201).json({
+        ...created,
+        phases: await subStorage.listTemplatePhases(created.id),
+        loyaltyTiers: await subStorage.listTemplateLoyaltyTiers(created.id),
+      });
+    }));
+
+    app.patch("/api/admin/subscription-plan-templates/:id", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+      const bodySchema = insertSubscriptionPlanTemplateSchema.partial().extend({
+        phases: z.array(templatePhaseInputSchema).optional(),
+        loyaltyTiers: z.array(templateTierInputSchema).optional(),
+      });
+      const parsed = bodySchema.parse(req.body);
+      const { phases, loyaltyTiers, ...tplData } = parsed;
+      if (tplData.slug) {
+        const existing = await subStorage.getSubscriptionPlanTemplateBySlug(tplData.slug);
+        if (existing && existing.id !== req.params.id) {
+          return res.status(409).json({ error: `Mal med slug "${tplData.slug}" finnes allerede` });
+        }
+      }
+      const updated = await subStorage.updateSubscriptionPlanTemplate(req.params.id, tplData);
+      if (!updated) return res.status(404).json({ error: "Mal ikke funnet" });
+      if (phases) await subStorage.replaceTemplatePhases(req.params.id, phases);
+      if (loyaltyTiers) await subStorage.replaceTemplateLoyaltyTiers(req.params.id, loyaltyTiers);
+      res.json({
+        ...updated,
+        phases: await subStorage.listTemplatePhases(req.params.id),
+        loyaltyTiers: await subStorage.listTemplateLoyaltyTiers(req.params.id),
+      });
+    }));
+
+    app.delete("/api/admin/subscription-plan-templates/:id", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+      const planCount = await subStorage.countPlansForTemplate(req.params.id);
+      if (planCount > 0) {
+        return res.status(409).json({
+          error: `Kan ikke slette malen — ${planCount} plan-instans${planCount === 1 ? "" : "er"} bruker den. Migrer eller slett dem foerst.`,
+          planInstanceCount: planCount,
+        });
+      }
+      const ok = await subStorage.deleteSubscriptionPlanTemplate(req.params.id);
+      if (!ok) return res.status(404).json({ error: "Mal ikke funnet" });
+      res.json({ ok: true });
+    }));
+
+    // ===== Subscriptions =====
   app.get("/api/admin/internal-subscriptions", requireAdmin, asyncHandler(async (req, res) => {
     const params = subStorage.normalizeAdminListParams(req.query as Record<string, unknown>);
     const page = await subStorage.listSubscriptionsForAdmin({ ...params, engine: "internal" });
@@ -514,4 +612,89 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const last = await subStorage.getLastRenewalRun();
     res.json({ runs, last: last ?? null });
   }));
+
+    // ===== Task #M-5 — Multi-abo-rabatt-regler (kunde+front) =====
+    app.get("/api/admin/multi-subscription-discount-rules", requireAdmin, asyncHandler(async (req, res) => {
+      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : undefined;
+      // Front-scopede admins MAA scope GET med frontId. Superadmin (session.role === "superadmin")
+      // har ingen sessionFrontId og kan liste paa tvers.
+      const sessionFrontId = req.session?.frontId ?? null;
+      const isSuperadmin = req.session?.role === "superadmin";
+      if (!isSuperadmin && sessionFrontId && !frontId) {
+        return res.status(400).json({ error: "frontId paakrevd for front-scopet admin" });
+      }
+      if (frontId && !userCanAccessFront(req, frontId)) {
+        return res.status(403).json({ error: "front_mismatch" });
+      }
+      const rules = await subStorage.listMultiSubscriptionDiscountRules(frontId);
+      res.json(rules);
+    }));
+
+    app.post("/api/admin/multi-subscription-discount-rules", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+      const parsed = insertMultiSubscriptionDiscountRuleSchema.parse(req.body);
+      if (!userCanAccessFront(req, parsed.frontId)) {
+        return res.status(403).json({ error: "front_mismatch" });
+      }
+      if (parsed.minActiveSubs < 2) {
+        return res.status(400).json({ error: "minActiveSubs maa vaere >= 2" });
+      }
+      if (parsed.discountMode === "percent_off" && (parsed.value < 0 || parsed.value > 100)) {
+        return res.status(400).json({ error: "percent_off-verdi maa vaere 0..100" });
+      }
+      if (parsed.value < 0) {
+        return res.status(400).json({ error: "value kan ikke vaere negativ" });
+      }
+      try {
+        const created = await subStorage.createMultiSubscriptionDiscountRule(parsed);
+        res.status(201).json(created);
+      } catch (err: any) {
+        if (err?.code === "23505") {
+          return res.status(409).json({ error: `En regel for ${parsed.minActiveSubs} aktive abo finnes allerede paa denne fronten` });
+        }
+        throw err;
+      }
+    }));
+
+    app.patch("/api/admin/multi-subscription-discount-rules/:id", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+      const existing = await subStorage.getMultiSubscriptionDiscountRule(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Regel ikke funnet" });
+      if (!userCanAccessFront(req, existing.frontId)) {
+        return res.status(403).json({ error: "front_mismatch" });
+      }
+      const parsed = insertMultiSubscriptionDiscountRuleSchema.partial().parse(req.body);
+      if (parsed.minActiveSubs != null && parsed.minActiveSubs < 2) {
+        return res.status(400).json({ error: "minActiveSubs maa vaere >= 2" });
+      }
+      if (parsed.value != null && parsed.value < 0) {
+        return res.status(400).json({ error: "value kan ikke vaere negativ" });
+      }
+      // Valider mot RESULTERENDE state (ikke bare patch-feltet) — endring av
+      // discountMode alene kan etterlate en ugyldig prosent-verdi.
+      const effectiveMode = parsed.discountMode ?? existing.discountMode;
+      const effectiveValue = parsed.value ?? existing.value;
+      if (effectiveMode === "percent_off" && (effectiveValue < 0 || effectiveValue > 100)) {
+        return res.status(400).json({ error: "percent_off-verdi maa vaere 0..100" });
+      }
+      try {
+        const updated = await subStorage.updateMultiSubscriptionDiscountRule(req.params.id, parsed);
+        res.json(updated);
+      } catch (err: any) {
+        if (err?.code === "23505") {
+          return res.status(409).json({ error: "En regel for samme antall aktive abo finnes allerede paa denne fronten" });
+        }
+        throw err;
+      }
+    }));
+
+    app.delete("/api/admin/multi-subscription-discount-rules/:id", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+      const existing = await subStorage.getMultiSubscriptionDiscountRule(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Regel ikke funnet" });
+      if (!userCanAccessFront(req, existing.frontId)) {
+        return res.status(403).json({ error: "front_mismatch" });
+      }
+      const ok = await subStorage.deleteMultiSubscriptionDiscountRule(req.params.id);
+      if (!ok) return res.status(404).json({ error: "Regel ikke funnet" });
+      res.json({ ok: true });
+    }));
+  
 }

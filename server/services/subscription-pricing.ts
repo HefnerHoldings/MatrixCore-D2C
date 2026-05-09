@@ -14,7 +14,16 @@ export interface PricingSubscription {
   nextPriceOverride?: number | null;
   /** Task #194 — campaign-chosen starting phase id. Optional. */
   startPhaseId?: string | null;
-}
+    /**
+     * Task #M-4 — pause-justert lojalitets-streak (dager). Scheduler beregner
+     * dette ved hver fornyelse: dager siden startDate minus alle pause-vinduer
+     * som er KORTERE/LIKE template.maxPauseDaysForLoyalty (default 180). Lange
+     * pauser regnes som streak-brudd og resetter telleren til 0 fra resume-
+     * tidspunktet. Naar feltet er satt, bruker pickActiveTier dette istedenfor
+     * raw (now - startDate).
+     */
+    pauseAdjustedDaysActive?: number | null;
+  }
 
 export interface PricingPlanPhase {
   sequence: number;
@@ -37,7 +46,8 @@ export interface PricingLoyaltyTier {
 }
 
 export interface DiscountLine {
-  kind: "phase" | "loyalty" | "override";
+  // Task #M-5 — added "multi_sub" for kryss-abo-rabatt
+  kind: "phase" | "loyalty" | "override" | "multi_sub";
   label: string;
   amountOre?: number;
   pct?: number;
@@ -90,7 +100,10 @@ export function pickActiveTier(tiers: PricingLoyaltyTier[], subscription: Pricin
   if (tiers.length === 0) return null;
   const totalRenewals = subscription.totalRenewals || 0;
   const startDate = subscription.startDate ? new Date(subscription.startDate) : null;
-  const daysActive = startDate ? Math.floor((now.getTime() - startDate.getTime()) / (24 * 60 * 60 * 1000)) : 0;
+  // Task #M-4 — bruk pause-justert streak naar scheduler har beregnet det.
+    const daysActive = subscription.pauseAdjustedDaysActive != null
+      ? subscription.pauseAdjustedDaysActive
+      : (startDate ? Math.floor((now.getTime() - startDate.getTime()) / (24 * 60 * 60 * 1000)) : 0);
   let best: PricingLoyaltyTier | null = null;
   for (const tier of tiers) {
     const reached = tier.thresholdKind === "days_active" ? daysActive >= tier.threshold : totalRenewals >= tier.threshold;
@@ -140,7 +153,16 @@ function applyLoyalty(unit: number, tier: PricingLoyaltyTier | null): { unitPric
   return { unitPrice: unit, line: null };
 }
 
-export interface ComputeRenewalPriceArgs {
+
+  export interface MultiSubDiscount {
+    /** Task #M-5 — discountMode: "percent_off" => prosent (0..100); "amount_off" => oere. */
+    discountMode: "percent_off" | "amount_off";
+    value: number;
+    label?: string | null;
+    matchedSubsCount?: number;
+  }
+
+  export interface ComputeRenewalPriceArgs {
   // Task #1866 — alle pris-argumenter er ØRE.
   basePriceOre: number;
   phases: PricingPlanPhase[];
@@ -148,6 +170,8 @@ export interface ComputeRenewalPriceArgs {
   subscription: PricingSubscription;
   cycleNumber: number;
   now?: Date;
+  // Task #M-5 — kryss-abo-rabatt (kunde har 2+ aktive abo paa samme front).
+  multiSubDiscount?: MultiSubDiscount | null;
 }
 
 export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputation {
@@ -184,8 +208,33 @@ export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputa
   const loyal = applyLoyalty(phased.unitPrice, tier);
   if (loyal.line) breakdown.push(loyal.line);
 
+  
+    // Task #M-5 — multi-abo-rabatt stacker ETTER lojalitet.
+    let unitAfterMultiSub = loyal.unitPrice;
+    if (args.multiSubDiscount) {
+      const m = args.multiSubDiscount;
+      if (m.discountMode === "percent_off") {
+        const off = Math.round((unitAfterMultiSub * m.value) / 100);
+        unitAfterMultiSub = Math.max(0, unitAfterMultiSub - off);
+        breakdown.push({
+          kind: "multi_sub",
+          label: m.label || `Kryss-abo-rabatt (${m.value}% ved ${m.matchedSubsCount ?? "≥2"} abo)`,
+          amountOre: off,
+          pct: m.value,
+        });
+      } else if (m.discountMode === "amount_off") {
+        const off = Math.min(m.value, unitAfterMultiSub);
+        unitAfterMultiSub = Math.max(0, unitAfterMultiSub - m.value);
+        breakdown.push({
+          kind: "multi_sub",
+          label: m.label || `Kryss-abo-rabatt (-${m.value} oere ved ${m.matchedSubsCount ?? "≥2"} abo)`,
+          amountOre: off,
+        });
+      }
+    }
+
   return {
-    unitPrice: loyal.unitPrice,
+    unitPrice: unitAfterMultiSub,
     basePriceOre,
     appliedPhase: phase,
     appliedTier: tier,
