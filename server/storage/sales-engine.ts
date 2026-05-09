@@ -18,12 +18,38 @@ import { randomBytes } from "crypto";
 
 // ===== Price lists =====
 
-export async function listPriceLists(opts: { activeOnly?: boolean } = {}): Promise<PriceList[]> {
-  const where = opts.activeOnly ? eq(priceLists.isActive, true) : undefined;
-  const q = where
-    ? db.select().from(priceLists).where(where).orderBy(desc(priceLists.createdAt))
-    : db.select().from(priceLists).orderBy(desc(priceLists.createdAt));
-  return q;
+export type PriceListWithCounts = PriceList & { itemCount: number; assignmentCount: number };
+
+export async function listPriceLists(opts: { activeOnly?: boolean } = {}): Promise<PriceListWithCounts[]> {
+  const itemCountSql = sql<number>`(
+    SELECT COUNT(*)::int FROM ${priceListItems}
+    WHERE ${priceListItems.priceListId} = ${priceLists.id}
+  )`;
+  const assignmentCountSql = sql<number>`(
+    SELECT COUNT(*)::int FROM ${priceListAssignments}
+    WHERE ${priceListAssignments.priceListId} = ${priceLists.id}
+  )`;
+  const baseSelect = {
+    id: priceLists.id,
+    name: priceLists.name,
+    description: priceLists.description,
+    currency: priceLists.currency,
+    customerType: priceLists.customerType,
+    defaultDiscountPct: priceLists.defaultDiscountPct,
+    isActive: priceLists.isActive,
+    createdAt: priceLists.createdAt,
+    updatedAt: priceLists.updatedAt,
+    itemCount: itemCountSql,
+    assignmentCount: assignmentCountSql,
+  };
+  const rows = opts.activeOnly
+    ? await db.select(baseSelect).from(priceLists).where(eq(priceLists.isActive, true)).orderBy(desc(priceLists.createdAt))
+    : await db.select(baseSelect).from(priceLists).orderBy(desc(priceLists.createdAt));
+  return rows.map((r) => ({
+    ...r,
+    itemCount: Number(r.itemCount ?? 0),
+    assignmentCount: Number(r.assignmentCount ?? 0),
+  }));
 }
 
 export async function getPriceList(id: string): Promise<PriceList | undefined> {
@@ -75,11 +101,64 @@ export async function deletePriceListItem(id: string): Promise<void> {
 
 // ===== Assignments =====
 
-export async function listPriceListAssignments(priceListId?: string): Promise<PriceListAssignment[]> {
-  const q = priceListId
-    ? db.select().from(priceListAssignments).where(eq(priceListAssignments.priceListId, priceListId))
-    : db.select().from(priceListAssignments);
-  return q.orderBy(desc(priceListAssignments.createdAt));
+export type PriceListAssignmentWithCustomer = PriceListAssignment & {
+  customerName: string | null;
+  companyName: string | null;
+};
+
+export async function listPriceListAssignments(priceListId?: string): Promise<PriceListAssignmentWithCustomer[]> {
+  // Join customers både på direkte customerId-match OG på orgNumber-match.
+  // Det dekker org.nr-tildelinger (uten customerId) der det finnes en
+  // customer-rad med samme org.nr — slik at companyName fortsatt vises.
+  const joinCond = or(
+    eq(customers.id, priceListAssignments.customerId),
+    and(
+      sql`${priceListAssignments.orgNumber} IS NOT NULL`,
+      eq(customers.orgNumber, priceListAssignments.orgNumber),
+    ),
+  );
+  const sel = {
+    id: priceListAssignments.id,
+    priceListId: priceListAssignments.priceListId,
+    customerId: priceListAssignments.customerId,
+    orgNumber: priceListAssignments.orgNumber,
+    notes: priceListAssignments.notes,
+    createdAt: priceListAssignments.createdAt,
+    customerFirstName: customers.firstName,
+    customerLastName: customers.lastName,
+    companyName: customers.companyName,
+  };
+  const rows = priceListId
+    ? await db.select(sel).from(priceListAssignments)
+        .leftJoin(customers, joinCond)
+        .where(eq(priceListAssignments.priceListId, priceListId))
+        .orderBy(desc(priceListAssignments.createdAt))
+    : await db.select(sel).from(priceListAssignments)
+        .leftJoin(customers, joinCond)
+        .orderBy(desc(priceListAssignments.createdAt));
+  // Join kan gi flere rader pr. assignment hvis flere customers deler
+  // samme org.nr — dedupliser og behold første ikke-tomme felt.
+  const byId = new Map<string, PriceListAssignmentWithCustomer>();
+  for (const r of rows) {
+    const fullName = [r.customerFirstName, r.customerLastName].filter(Boolean).join(" ").trim() || null;
+    const existing = byId.get(r.id);
+    if (existing) {
+      existing.customerName = existing.customerName ?? fullName;
+      existing.companyName = existing.companyName ?? r.companyName ?? null;
+      continue;
+    }
+    byId.set(r.id, {
+      id: r.id,
+      priceListId: r.priceListId,
+      customerId: r.customerId,
+      orgNumber: r.orgNumber,
+      notes: r.notes,
+      createdAt: r.createdAt,
+      customerName: fullName,
+      companyName: r.companyName ?? null,
+    });
+  }
+  return Array.from(byId.values());
 }
 
 export async function createPriceListAssignment(data: InsertPriceListAssignment): Promise<PriceListAssignment> {

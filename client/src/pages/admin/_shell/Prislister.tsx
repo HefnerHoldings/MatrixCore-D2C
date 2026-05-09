@@ -2,9 +2,9 @@
 // (per kunde-type/valuta), legge til produktlinjer (slug/sku + enhetspris)
 // og knytte dem til kunder eller hele org.nr-er.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
-import { formatNok } from "@/hooks/useAdminApi";
+import { formatCurrency } from "@/hooks/useAdminApi";
 import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
@@ -44,7 +44,26 @@ export default function Prislister() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [items, setItems] = useState<PriceListItem[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  const [feedback, setFeedbackState] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setFeedback = useCallback((next: { kind: "ok" | "err"; msg: string } | null) => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setFeedbackState(next);
+    if (next) {
+      feedbackTimerRef.current = setTimeout(() => {
+        setFeedbackState(null);
+        feedbackTimerRef.current = null;
+      }, 4000);
+    }
+  }, []);
+  useEffect(() => () => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+  }, []);
+
+  const selectedList = lists.find((l) => l.id === selectedId) ?? null;
 
   const [newListName, setNewListName] = useState("");
   const [newListType, setNewListType] = useState<"b2c" | "b2b">("b2b");
@@ -239,7 +258,7 @@ export default function Prislister() {
                         <td className="py-1">{it.productName}</td>
                         <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
                         <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
-                        <td className="text-right font-mono">kr {formatNok(it.unitPriceExVat)}</td>
+                        <td className="text-right font-mono">{formatCurrency(it.unitPriceExVat, selectedList?.currency ?? "NOK")}</td>
                         <td className="text-right"><button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.delete")}</button></td>
                       </tr>
                     ))}
