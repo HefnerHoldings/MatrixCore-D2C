@@ -469,6 +469,78 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS inv_settings_sku_wh_uq ON inventory_settings_per_sku_warehouse (sku, warehouse_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_settings_warehouse_idx ON inventory_settings_per_sku_warehouse (warehouse_id)`);
 
+      // -------------------------------------------------------------------
+      // Task #1970 — Stykk-forecast per SKU per warehouse + ABC/XYZ.
+      // -------------------------------------------------------------------
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS demand_forecasts (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          warehouse_id VARCHAR REFERENCES warehouses(id) ON DELETE CASCADE,
+          horizon_days INTEGER NOT NULL DEFAULT 90,
+          generated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          model_version TEXT NOT NULL DEFAULT 'holt-winters-v1',
+          history_dates JSONB NOT NULL DEFAULT '[]'::jsonb,
+          history_units JSONB NOT NULL DEFAULT '[]'::jsonb,
+          forecast_dates JSONB NOT NULL DEFAULT '[]'::jsonb,
+          forecast_p50 JSONB NOT NULL DEFAULT '[]'::jsonb,
+          forecast_p90 JSONB NOT NULL DEFAULT '[]'::jsonb,
+          total_30_p50 INTEGER NOT NULL DEFAULT 0,
+          total_30_p90 INTEGER NOT NULL DEFAULT 0,
+          total_60_p50 INTEGER NOT NULL DEFAULT 0,
+          total_90_p50 INTEGER NOT NULL DEFAULT 0,
+          total_90_p90 INTEGER NOT NULL DEFAULT 0,
+          avg_daily_subscription_units INTEGER NOT NULL DEFAULT 0,
+          avg_daily_one_time_units INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+      // UNIQUE-indeks må håndtere NULL i warehouse_id (global forecast).
+      // Postgres regner NULL som distinkt i UNIQUE; vi løser det med to
+      // partielle indekser så (sku, NULL, horizon) kun finnes én gang.
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS demand_forecasts_sku_wh_horizon_uq
+          ON demand_forecasts (sku, warehouse_id, horizon_days)
+          WHERE warehouse_id IS NOT NULL
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS demand_forecasts_sku_global_horizon_uq
+          ON demand_forecasts (sku, horizon_days)
+          WHERE warehouse_id IS NULL
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS demand_forecasts_sku_idx ON demand_forecasts (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS demand_forecasts_wh_idx ON demand_forecasts (warehouse_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS demand_forecasts_generated_idx ON demand_forecasts (generated_at)`);
+
+      // ABC/XYZ-klassifisering på product_inventory. Idempotent ALTER.
+      // ABC: A=topp 80% av enhets-omsetning, B=neste 15%, C=siste 5%.
+      // XYZ: X=stabil (CV<0.5), Y=middels (0.5-1.0), Z=erratisk (>1.0).
+      await db.execute(sql`ALTER TABLE product_inventory ADD COLUMN IF NOT EXISTS abc_class TEXT`);
+      await db.execute(sql`ALTER TABLE product_inventory ADD COLUMN IF NOT EXISTS xyz_class TEXT`);
+      await db.execute(sql`ALTER TABLE product_inventory ADD COLUMN IF NOT EXISTS abc_xyz_classified_at TIMESTAMP`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'product_inventory'
+              AND constraint_name = 'product_inventory_abc_class_chk'
+          ) THEN
+            ALTER TABLE product_inventory
+              ADD CONSTRAINT product_inventory_abc_class_chk
+              CHECK (abc_class IS NULL OR abc_class IN ('A','B','C'));
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'product_inventory'
+              AND constraint_name = 'product_inventory_xyz_class_chk'
+          ) THEN
+            ALTER TABLE product_inventory
+              ADD CONSTRAINT product_inventory_xyz_class_chk
+              CHECK (xyz_class IS NULL OR xyz_class IN ('X','Y','Z'));
+          END IF;
+        END$$;
+      `);
+
       logger.info(TAG, "inventory-ext tables ensured");
     } catch (err) {
       logger.error(TAG, "ensureInventoryExtTables failed", { err: err instanceof Error ? err.message : String(err) });

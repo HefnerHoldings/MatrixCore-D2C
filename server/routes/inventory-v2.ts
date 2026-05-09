@@ -31,6 +31,10 @@ import { z } from "zod";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+import {
+  buildDemandForecast,
+  getLatestDemandForecast,
+} from "../services/demand-forecast";
 import { invalidateStorefrontProductsCache } from "../storage/storefront";
 import { withCacheInvalidation } from "../services/cache-invalidation";
 import { InventoryVersionMismatchError } from "../services/inventory-service";
@@ -373,6 +377,66 @@ export function registerInventoryV2Routes(app: Express) {
   // -------------------------------------------------------------------------
   // Lager per warehouse
   // -------------------------------------------------------------------------
+
+  // -------------------------------------------------------------------------
+  // Task #1970 — Stykk-forecast per SKU (eventuelt avgrenset til warehouse).
+  //
+  // Henter siste persisterte forecast hvis den finnes, ellers regner vi
+  // on-demand så admin alltid får et svar selv før første scheduler-kjøring.
+  // Returnerer P50/P90 i ANTALL ENHETER per dag pluss aggregat-totaler.
+  // -------------------------------------------------------------------------
+  app.get("/api/admin/inventory/forecast", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const sku = String(req.query.sku ?? "").trim();
+      if (!sku) {
+        return res.status(400).json({ error: "sku er påkrevd" });
+      }
+      const warehouseRaw = req.query.warehouseId;
+      const warehouseId = typeof warehouseRaw === "string" && warehouseRaw.length > 0
+        ? warehouseRaw
+        : null;
+      const horizonRaw = Number(req.query.horizon ?? 90);
+      const horizon = Number.isFinite(horizonRaw)
+        ? Math.max(7, Math.min(180, Math.round(horizonRaw)))
+        : 90;
+
+      // Front-scope: partner-admins MÅ alltid sende warehouseId og kun
+      // mot lagre som tilhører deres front. Global-scope (warehouseId=null)
+      // er superadmin-only — ellers ville en partner-admin kunne lese
+      // demand-data på tvers av fronts.
+      const sessionFrontId = currentSessionFrontId(req);
+      if (sessionFrontId) {
+        if (!warehouseId) {
+          return res.status(400).json({
+            error: "warehouseId er påkrevd for partner-admin",
+          });
+        }
+        const wh = await db
+          .select({ frontId: warehouses.frontId })
+          .from(warehouses)
+          .where(eq(warehouses.id, warehouseId))
+          .limit(1);
+        // Streng eierskaps-sjekk: lageret må ha eksplisitt frontId som
+        // matcher session. null-front-lagre (eldre/usatte rader) er
+        // implisitt superadmin-only og skal ikke eksponere demand-data
+        // til partner-admins.
+        if (!wh[0] || wh[0].frontId !== sessionFrontId) {
+          return res.status(403).json({ error: "Mangler tilgang til dette lageret" });
+        }
+      }
+
+      const cached = await getLatestDemandForecast(sku, warehouseId, horizon);
+      if (cached) {
+        return res.json({ forecast: cached, source: "cache" });
+      }
+      const fresh = await buildDemandForecast(sku, warehouseId, horizon);
+      return res.json({ forecast: fresh, source: "fresh" });
+    } catch (err) {
+      logger.error(TAG, "forecast endpoint failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke beregne forecast" });
+    }
+  });
 
   app.get("/api/admin/inventory/by-warehouse", requireAdmin, async (req, res) => {
     try {

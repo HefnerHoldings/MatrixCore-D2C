@@ -443,6 +443,57 @@ export const bulkPriceImportDrafts = pgTable("bulk_price_import_drafts", {
 export type BulkPriceImportDraft = typeof bulkPriceImportDrafts.$inferSelect;
 
 // ---------------------------------------------------------------------------
+// Task #1970 — Stykk-forecast per SKU per warehouse + ABC/XYZ.
+// ---------------------------------------------------------------------------
+//
+// `demand_forecasts` lagrer den siste persisterte stykk-prognosen pr.
+// (sku, warehouse_id, horizon). UNIQUE-indeks gjør UPSERT trivielt så
+// daglig job kan kjøre idempotent. `warehouse_id = NULL` betyr "global"
+// (sum av alle warehouses) — brukes både for fallback når SKU ikke har
+// per-warehouse-fordeling og for et samlet katalog-bilde.
+//
+// `forecastP50` / `forecastP90` er per-dag prognose-bånd i stykk
+// (ikke kroner) — én entry pr. dag i `forecastDates`. Modellen er den
+// samme Holt-Winters-kjernen som `income-forecast.ts`, gjenbrukt via
+// `server/services/demand-forecast.ts`. Histroisk daglig stykk-salg
+// inkl. abo-bidrag lagres for transparens i UI/audit.
+
+export const demandForecasts = pgTable("demand_forecasts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sku: text("sku").notNull(),
+  // Null = global forecast på tvers av lagre.
+  warehouseId: varchar("warehouse_id").references(() => warehouses.id, { onDelete: "cascade" }),
+  horizonDays: integer("horizon_days").notNull().default(90),
+  generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  modelVersion: text("model_version").notNull().default("holt-winters-v1"),
+  // Historisk daglig etterspørsel i stykk (siste 90 dager) — for graf og audit.
+  historyDates: jsonb("history_dates").$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  historyUnits: jsonb("history_units").$type<number[]>().default(sql`'[]'::jsonb`).notNull(),
+  // Forecast-vindu.
+  forecastDates: jsonb("forecast_dates").$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  forecastP50: jsonb("forecast_p50").$type<number[]>().default(sql`'[]'::jsonb`).notNull(),
+  forecastP90: jsonb("forecast_p90").$type<number[]>().default(sql`'[]'::jsonb`).notNull(),
+  // Aggregater for hurtig oppslag i listevisninger.
+  total30P50: integer("total_30_p50").notNull().default(0),
+  total30P90: integer("total_30_p90").notNull().default(0),
+  total60P50: integer("total_60_p50").notNull().default(0),
+  total90P50: integer("total_90_p50").notNull().default(0),
+  total90P90: integer("total_90_p90").notNull().default(0),
+  // Nyttig diagnostikk for "hvorfor ser prognosen ut som den gjør":
+  // gjennomsnittlig daglig stykk-bidrag fra abonnement (fast-tikk) vs.
+  // engangs-salg (regressert via Holt-Winters).
+  avgDailySubscriptionUnits: integer("avg_daily_subscription_units").notNull().default(0),
+  avgDailyOneTimeUnits: integer("avg_daily_one_time_units").notNull().default(0),
+}, (table) => [
+  uniqueIndex("demand_forecasts_sku_wh_horizon_uq").on(table.sku, table.warehouseId, table.horizonDays),
+  index("demand_forecasts_sku_idx").on(table.sku),
+  index("demand_forecasts_wh_idx").on(table.warehouseId),
+  index("demand_forecasts_generated_idx").on(table.generatedAt),
+]);
+
+export type DemandForecast = typeof demandForecasts.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // Task #1969 — Suppliers, 3PL-partners, per-SKU per-warehouse innstillinger
 // ---------------------------------------------------------------------------
 //

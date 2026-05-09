@@ -277,8 +277,30 @@ export default function Lager() {
   const resolveLager = useCallback((id: string): LagerRecord | null => {
     const p = all.find((x) => x.slug === id);
     if (!p) return null;
-    return { sku: p.slug, produkt: p.name, beholdning: 0, maks: 0, lager: "Oslo" as const, hastighet: "—", eta: "—", kritisk: p.status === "archived" };
-  }, [all]);
+    // Task #1970 — finn aktivt warehouse for SKU-en så stykk-prognose-
+    // seksjonen i drawer'en treffer per-warehouse-cachen, ikke global.
+    // Fallback: første warehouse i matrisen (eller null = global).
+    const matrixRow = matrix?.rows.find((r) => r.sku === p.slug);
+    const warehouseWithStock = matrixRow?.cells.find((c) => c.quantity > 0);
+    const warehouseId =
+      warehouseWithStock?.warehouseId ??
+      matrixRow?.cells[0]?.warehouseId ??
+      matrix?.warehouses[0]?.id ??
+      null;
+    const warehouseName =
+      matrix?.warehouses.find((w) => w.id === warehouseId)?.name ?? "Oslo";
+    return {
+      sku: p.slug,
+      produkt: p.name,
+      beholdning: 0,
+      maks: 0,
+      lager: warehouseName,
+      warehouseId,
+      hastighet: "—",
+      eta: "—",
+      kritisk: p.status === "archived",
+    };
+  }, [all, matrix]);
   const [valgtLager, setValgtLager] = useOverlayParam<LagerRecord>("lager", resolveLager);
   // Task #1600 — Produkt-drawer åpnes når brukeren klikker thumbnailen i
   // katalog-tabellen eller matrise-tabellen. Resolve søker først i katalog

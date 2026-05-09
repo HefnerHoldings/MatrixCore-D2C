@@ -499,6 +499,9 @@ async function runDailyTasks(): Promise<void> {
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
     // Task #1867 — proaktive abo-varsler.
     const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
+    // Task #1970 — daglig stykk-forecast (Holt-Winters) per SKU per lager.
+    // Idempotent på (sku, warehouse_id, horizon) via UPSERT i tjenesten.
+    const { runDailyDemandForecastJob } = await import("../services/demand-forecast");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -541,6 +544,7 @@ async function runDailyTasks(): Promise<void> {
       processStorefrontProductEventsPrune(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
+      runDailyDemandForecastJob(),
     ]);
 
     const tasks = [
@@ -575,6 +579,7 @@ async function runDailyTasks(): Promise<void> {
       "StorefrontProductEventsPrune",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
+      "DemandForecast",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -611,12 +616,15 @@ async function runWeeklyTasks(): Promise<void> {
   try {
     logger.info("Scheduler", `Running weekly tasks for ${weekKey}`);
 
+    // Task #1970 — ukentlig ABC/XYZ-klassifisering (skrives på product_inventory).
+    const { runWeeklyAbcXyzClassification } = await import("../services/demand-forecast");
     const results = await Promise.allSettled([
       processModelRetraining(),
       processHypothesisLoopClosing(),
+      runWeeklyAbcXyzClassification(),
     ]);
 
-    const tasks = ["ModelRetraining", "HypothesisLoopClosing"];
+    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
