@@ -1,4 +1,4 @@
-// B2B-prislister (Task #451 + UX-løft Task #1943).
+// B2B-prislister (Task #451 + UX-løft Task #1943 + Task #1944).
 //
 // Task #1943 — løft til samme nivå som resten av NerveShell:
 //   - useAdminApi/React Query istedenfor rå fetch
@@ -8,6 +8,11 @@
 //   - EmptyState når katalogen er tom
 //   - lucide-ikon i navet (se _shell.tsx)
 //   - radio "tildel via kunde / org.nr" + valuta-dropdown på opprett
+//
+// Task #1944 — defaultDiscountPct (standardrabatt for hele lista), minQty
+// per linje, og produktslug-autosuggest mot /api/admin/products?search=.
+// defaultDiscountPct og minQty enforces i checkout / manuell ordre /
+// fornyelse via `lookupPriceListItemPrice`.
 
 import { useEffect, useRef, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
@@ -84,6 +89,14 @@ function parseCsv(text: string): { rows: CsvRow[]; errors: string[] } {
   return { rows, errors };
 }
 
+interface ProductSuggestion {
+  id: string;
+  name: string;
+  slug: string;
+  sku?: string | null;
+  basePriceOre?: number | null;
+}
+
 export default function Prislister() {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -109,12 +122,23 @@ export default function Prislister() {
   const [newListName, setNewListName] = useState("");
   const [newListType, setNewListType] = useState<"b2c" | "b2b">("b2b");
   const [newListCurrency, setNewListCurrency] = useState<Currency>("NOK");
+  // Task #1944 — standardrabatt for hele listen (% av produktets basispris).
+  // Brukes som fallback når en produkt-linje ikke finnes eksplisitt.
+  const [newListDiscountPct, setNewListDiscountPct] = useState("");
 
   // Skjema — legg til linje
   const [newItemName, setNewItemName] = useState("");
   const [newItemSlug, setNewItemSlug] = useState("");
   const [newItemSku, setNewItemSku] = useState("");
   const [newItemPrice, setNewItemPrice] = useState("");
+  // Task #1944 — minQty per linje. Hvis kunden bestiller færre enn dette
+  // i checkout/manuell ordre, faller vi tilbake til standard-pris.
+  const [newItemMinQty, setNewItemMinQty] = useState("1");
+
+  // Task #1944 — produkt-autosuggest for slug-feltet.
+  const [productSuggestions, setProductSuggestions] = useState<ProductSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
 
   // Skjema — tildelinger
   const [assignMode, setAssignMode] = useState<"customer" | "org">("customer");
@@ -145,17 +169,44 @@ export default function Prislister() {
   const createAssignment = useCreatePriceListAssignment();
   const deleteAssignment = useDeletePriceListAssignment();
 
+  // Task #1944 — debouncet søk mot produkter for autosuggest av slug.
+  // Gjenbruker den eksisterende /api/admin/products?search=…-routen.
+  useEffect(() => {
+    const q = productQuery.trim();
+    if (q.length < 2) { setProductSuggestions([]); return; }
+    const timer = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/admin/products?search=${encodeURIComponent(q)}`, { credentials: "include" });
+        if (r.ok) {
+          const j = await r.json();
+          const list = Array.isArray(j) ? j : (j.products ?? []);
+          setProductSuggestions(list.slice(0, 8));
+        }
+      } catch { /* stilltient */ }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [productQuery]);
+
   const onCreate = async () => {
     if (!newListName.trim()) return;
+    const pct = newListDiscountPct.trim() ? Number(newListDiscountPct) : 0;
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+      toast({ title: t("prislister.toast.invalidDiscount", "Ugyldig rabatt-prosent (0–100)"), variant: "destructive" });
+      return;
+    }
     try {
       const r = await createList.mutateAsync({
         name: newListName.trim(),
         currency: newListCurrency,
         customerType: newListType,
         isActive: true,
+        // defaultDiscountPct sendes med selv om hook-typen ikke kjenner feltet
+        // — backend (Task #1944) tar imot og lagrer det.
+        ...({ defaultDiscountPct: Math.round(pct) } as Record<string, unknown>),
       });
       toast({ title: t("prislister.toast.created", "Prisliste opprettet") });
       setNewListName("");
+      setNewListDiscountPct("");
       setSelectedId(r.priceList.id);
     } catch (err) {
       toast({ title: t("prislister.toast.createFailed", "Kunne ikke opprette prisliste"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
@@ -172,6 +223,7 @@ export default function Prislister() {
       toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
       return;
     }
+    const minQty = Math.max(1, parseInt(newItemMinQty, 10) || 1);
     try {
       await createItem.mutateAsync({
         priceListId: selectedId,
@@ -179,11 +231,23 @@ export default function Prislister() {
         productSlug: newItemSlug.trim() || null,
         sku: newItemSku.trim() || null,
         unitPriceExVat: ore,
+        minQty,
       });
-      setNewItemName(""); setNewItemSlug(""); setNewItemSku(""); setNewItemPrice("");
+      setNewItemName(""); setNewItemSlug(""); setNewItemSku(""); setNewItemPrice(""); setNewItemMinQty("1");
+      setProductQuery("");
+      setProductSuggestions([]);
     } catch (err) {
       toast({ title: t("prislister.toast.addItemFailed", "Kunne ikke legge til linje"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     }
+  };
+
+  const onPickSuggestion = (p: ProductSuggestion) => {
+    setNewItemName(p.name);
+    setNewItemSlug(p.slug);
+    if (p.sku) setNewItemSku(p.sku);
+    setProductQuery("");
+    setProductSuggestions([]);
+    setShowSuggestions(false);
   };
 
   const onDeleteItem = async (id: string) => {
@@ -326,6 +390,17 @@ export default function Prislister() {
             >
               {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
+            <input
+              data-testid="input-new-list-discount-pct"
+              type="number"
+              min="0"
+              max="100"
+              placeholder="Rabatt %"
+              value={newListDiscountPct}
+              onChange={(e) => setNewListDiscountPct(e.target.value)}
+              className="w-24 px-2 py-1.5 border border-slate-200 rounded text-sm"
+              title="Standard rabatt for hele listen — brukes som fallback når en produkt-linje ikke finnes"
+            />
             <button
               data-testid="button-create-list"
               onClick={onCreate}
@@ -350,6 +425,7 @@ export default function Prislister() {
                   </div>
                   <div className="text-xs text-slate-500">
                     {l.customerType.toUpperCase()} · {l.currency} · {l.itemCount} {t("prislister.lines", "linjer")} · {l.assignmentCount} {t("prislister.assignmentsShort", "tildelinger")}
+                    {l.defaultDiscountPct && l.defaultDiscountPct > 0 ? ` · −${l.defaultDiscountPct}% standard` : ""}
                   </div>
                 </button>
                 <button
@@ -401,15 +477,47 @@ export default function Prislister() {
                   </button>
                 </div>
                 <div className="grid grid-cols-12 gap-2 mb-2">
-                  <input data-testid="input-item-name" placeholder={t("adminPages.prislister.productNamePlaceholder")} value={newItemName} onChange={(e) => setNewItemName(e.target.value)} className="col-span-4 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <input data-testid="input-item-slug" placeholder="slug" value={newItemSlug} onChange={(e) => setNewItemSlug(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input data-testid="input-item-name" placeholder={t("adminPages.prislister.productNamePlaceholder")} value={newItemName} onChange={(e) => setNewItemName(e.target.value)} className="col-span-3 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <div className="col-span-3 relative">
+                    <input
+                      data-testid="input-item-slug"
+                      placeholder="slug (søk produkt…)"
+                      value={newItemSlug || productQuery}
+                      onChange={(e) => {
+                        setNewItemSlug("");
+                        setProductQuery(e.target.value);
+                        setShowSuggestions(true);
+                      }}
+                      onFocus={() => setShowSuggestions(true)}
+                      onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                    />
+                    {showSuggestions && productSuggestions.length > 0 && (
+                      <div data-testid="dropdown-product-suggestions" className="absolute top-full left-0 right-0 z-10 mt-0.5 bg-white border border-slate-200 rounded shadow-lg max-h-40 overflow-y-auto">
+                        {productSuggestions.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            data-testid={`suggestion-product-${p.id}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => onPickSuggestion(p)}
+                            className="w-full text-left px-2 py-1 text-xs hover:bg-slate-50 border-b border-slate-50 last:border-b-0"
+                          >
+                            <div className="font-medium text-slate-800">{p.name}</div>
+                            <div className="text-[10px] text-slate-500 font-mono">{p.slug}{p.sku ? ` · ${p.sku}` : ""}</div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <input data-testid="input-item-sku" placeholder="SKU" value={newItemSku} onChange={(e) => setNewItemSku(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <input data-testid="input-item-price" placeholder={t("adminPages.prislister.colPriceExVat")} value={newItemPrice} onChange={(e) => setNewItemPrice(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <button data-testid="button-add-item" onClick={onAddItem} disabled={createItem.isPending} className="col-span-2 text-xs bg-blue-600 text-white rounded disabled:opacity-50">{t("adminPages.prislister.addItemBtn")}</button>
+                  <input data-testid="input-item-min-qty" type="number" min="1" placeholder="min antall" value={newItemMinQty} onChange={(e) => setNewItemMinQty(e.target.value)} className="col-span-1 px-2 py-1 border border-slate-200 rounded text-xs" title="Minimumsantall — pris gjelder bare hvis kunden bestiller minst dette" />
+                  <button data-testid="button-add-item" onClick={onAddItem} disabled={createItem.isPending} className="col-span-1 text-xs bg-blue-600 text-white rounded disabled:opacity-50">{t("adminPages.prislister.addItemBtn")}</button>
                 </div>
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
-                    <tr><th className="text-left py-1">{t("adminPages.prislister.colProduct")}</th><th className="text-left">{t("adminPages.prislister.colSlug")}</th><th className="text-left">{t("adminPages.prislister.colSku")}</th><th className="text-right">{t("adminPages.prislister.colPriceExVat")}</th><th></th></tr>
+                    <tr><th className="text-left py-1">{t("adminPages.prislister.colProduct")}</th><th className="text-left">{t("adminPages.prislister.colSlug")}</th><th className="text-left">{t("adminPages.prislister.colSku")}</th><th className="text-right">Min</th><th className="text-right">{t("adminPages.prislister.colPriceExVat")}</th><th></th></tr>
                   </thead>
                   <tbody>
                     {items.map((it) => (
@@ -417,11 +525,12 @@ export default function Prislister() {
                         <td className="py-1">{it.productName}</td>
                         <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
                         <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
+                        <td className="text-right font-mono text-slate-600" data-testid={`text-min-qty-${it.id}`}>{it.minQty ?? 1}</td>
                         <td className="text-right font-mono">{formatCurrency(it.unitPriceExVat, lists.find((l) => l.id === selectedId)?.currency ?? "NOK")}</td>
                         <td className="text-right"><button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.delete")}</button></td>
                       </tr>
                     ))}
-                    {items.length === 0 && <tr><td colSpan={5} className="text-center py-3 text-slate-400">{t("adminPages.prislister.noItems")}</td></tr>}
+                    {items.length === 0 && <tr><td colSpan={6} className="text-center py-3 text-slate-400">{t("adminPages.prislister.noItems")}</td></tr>}
                   </tbody>
                 </table>
               </div>

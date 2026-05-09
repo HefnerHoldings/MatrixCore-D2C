@@ -236,21 +236,79 @@ export async function resolvePriceListForCustomer(opts: {
 }
 
 /**
- * Hent prisliste-pris for en SKU eller produkt-slug. Returnerer effektiv
- * unitPriceExVat eller null hvis SKU/slug ikke finnes i listen.
+ * Task #1944 — utvidet svar fra prislisten-oppslaget. `source` indikerer om
+ * vi traff en eksplisitt `price_list_items`-rad ('item') eller falt tilbake
+ * til listens `default_discount_pct` mot produktets basePriceOre
+ * ('default_discount'). `appliedDiscountPct` settes kun for fallback-veien
+ * (eksplisitte items kan ha vilkårlig pris). `minQty` reflekteres alltid
+ * — kallere må selv enforce at `requestedQty >= minQty` (se `enforce`
+ * nedenfor for å la helperen returnere null når kravet er brutt).
+ */
+export interface PriceListLookupResult {
+  unitPriceExVat: number;
+  source: "item" | "default_discount";
+  minQty: number;
+  appliedDiscountPct?: number;
+  item?: PriceListItem;
+}
+
+/**
+ * Hent prisliste-pris for en SKU eller produkt-slug. Faller tilbake til
+ * `defaultDiscountPct * basePriceOre` hvis ingen eksplisitt linje finnes
+ * og `basePriceOre` er gitt. Returnerer null hvis hverken eksplisitt
+ * linje eller fallback gir en pris, eller hvis `enforce.qty < minQty`.
+ *
+ * Alle priser er i ØRE.
  */
 export async function lookupPriceListItemPrice(
   priceListId: string,
   identifier: { sku?: string | null; productSlug?: string | null },
-): Promise<PriceListItem | null> {
+  opts?: { qty?: number; basePriceOre?: number | null; enforceMinQty?: boolean },
+): Promise<PriceListLookupResult | null> {
   const orParts = [];
   if (identifier.sku) orParts.push(eq(priceListItems.sku, identifier.sku));
   if (identifier.productSlug) orParts.push(eq(priceListItems.productSlug, identifier.productSlug));
-  if (orParts.length === 0) return null;
-  const [row] = await db.select().from(priceListItems)
-    .where(and(eq(priceListItems.priceListId, priceListId), or(...orParts)))
-    .limit(1);
-  return row ?? null;
+
+  let item: PriceListItem | null = null;
+  if (orParts.length > 0) {
+    const [row] = await db.select().from(priceListItems)
+      .where(and(eq(priceListItems.priceListId, priceListId), or(...orParts)))
+      .limit(1);
+    item = row ?? null;
+  }
+
+  if (item) {
+    const minQty = item.minQty ?? 1;
+    if (opts?.enforceMinQty && (opts?.qty ?? 1) < minQty) {
+      // Under listens minimumsantall — kaller fortsetter med standardpris
+      // (returner null så vi ikke pretender at B2B-prisen gjelder).
+      return null;
+    }
+    return {
+      unitPriceExVat: item.unitPriceExVat,
+      source: "item",
+      minQty,
+      item,
+    };
+  }
+
+  // Fallback: hvis listen har en `defaultDiscountPct` > 0 og kalleren
+  // gir oss `basePriceOre`, regn ut effektiv pris. Skal aldri lekke
+  // gratis-produkter — hvis basePriceOre mangler, returner null.
+  const basePriceOre = opts?.basePriceOre ?? null;
+  if (!basePriceOre || basePriceOre <= 0) return null;
+
+  const [pl] = await db.select().from(priceLists).where(eq(priceLists.id, priceListId)).limit(1);
+  const pct = pl?.defaultDiscountPct ?? 0;
+  if (pct <= 0) return null;
+
+  const unitPriceExVat = Math.max(0, Math.round(basePriceOre * (1 - pct / 100)));
+  return {
+    unitPriceExVat,
+    source: "default_discount",
+    minQty: 1,
+    appliedDiscountPct: pct,
+  };
 }
 
 // ===== Sales offers =====

@@ -556,6 +556,12 @@ export const orders = pgTable("orders", {
   ossScheme: text("oss_scheme"),
   // Org.nr-snapshot ved B2B-manuell ordre (kan også hentes fra customer).
   orgNumber: text("org_number"),
+  // Task #1944 — Snapshot av prislisten som ble brukt for å prise denne
+  // ordren. Settes av manuell-ordre, checkout-pipelinen (når kunden har
+  // org.nr / customerId med tildelt liste) og subscription-renewals.
+  // Lar admin auditere hvorfor en linje fikk B2B-pris og er kilden for
+  // OSS-rapport-filter "kun ordre fra prisliste X".
+  priceListId: varchar("price_list_id"),
   // Lenke tilbake til opprinnelig salgs-tilbud, hvis ordren kommer fra et.
   salesOfferId: varchar("sales_offer_id"),
   // Hvilken admin opprettet ordren manuelt (audit, brukes på kvittering).

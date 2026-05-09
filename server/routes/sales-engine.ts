@@ -32,8 +32,19 @@ import {
   insertCountryVatRateSchema,
 } from "@shared/schema";
 import { logger } from "../logger";
+import { withCacheInvalidation } from "../services/cache-invalidation";
+import { products } from "@shared/schema";
 
 const TAG = "SalesEngine";
+
+// Task #1944 — slå opp produktets basePriceOre på slug så
+// `lookupPriceListItemPrice` kan bruke `defaultDiscountPct`-fallback
+// når listen ikke har en eksplisitt linje for produktet.
+async function basePriceForSlug(slug: string | null | undefined): Promise<number | null> {
+  if (!slug) return null;
+  const [row] = await db.select({ basePriceOre: products.basePriceOre }).from(products).where(eq(products.slug, slug)).limit(1);
+  return row?.basePriceOre ?? null;
+}
 
 // ------------------------- Manuell ordre -------------------------------
 
@@ -245,6 +256,12 @@ async function convertOfferToOrder(
     const isB2B = !!locked.customerOrgNumber || locked.vatTreatment === "reverse_charge";
     const kind = isB2B ? "b2b" : "draft";
 
+    // Task #1944 — snapshot priceListId på den konverterte ordren så audit-rapporten kan svare på "hvilken liste ga denne kunden denne prisen?". Selve linjeprisene er allerede låst inn i tilbudet, så vi overstyrer ikke prisene her.
+    const priceListSnapshot = await salesStore.resolvePriceListForCustomer({
+      customerId: locked.customerId ?? null,
+      orgNumber: locked.customerOrgNumber ?? null,
+    });
+
     const [order] = await tx.insert(orders).values({
       tenantId: "matrixcore",
       firstName: locked.customerName.split(" ")[0] || locked.customerName,
@@ -267,6 +284,7 @@ async function convertOfferToOrder(
       countryCode: locked.customerCountryCode,
       ossScheme: locked.ossScheme ?? null,
       orgNumber: locked.customerOrgNumber ?? null,
+      priceListId: priceListSnapshot?.id ?? null,
       salesOfferId: locked.id,
       sourceKind: "manual",
       createdByAdmin: adminId,
@@ -345,6 +363,36 @@ export function registerSalesEngineRoutes(app: Express): void {
     }
 
     const customerId = await ensureCustomer(input);
+
+    // Task #1944 — resolve B2B-prislisten for denne kunden (via customerId
+    // eller org.nr) og overstyr linjeprisene før vi regner totaler. Hvis
+    // ingen liste matcher kjører vi videre med admin-input (forrige
+    // oppførsel). minQty enforces — hvis admin har bestilt færre enn
+    // listen krever, faller vi tilbake til admin-input for den linjen.
+    const priceList = await salesStore.resolvePriceListForCustomer({
+      customerId,
+      orgNumber: input.orgNumber ?? null,
+    });
+    let priceListId: string | null = null;
+    if (priceList) {
+      priceListId = priceList.id;
+      const newLines: OfferLine[] = [];
+      for (const l of input.lines) {
+        const basePriceOre = await basePriceForSlug(l.productSlug);
+        const lookup = await salesStore.lookupPriceListItemPrice(
+          priceList.id,
+          { sku: l.sku ?? null, productSlug: l.productSlug ?? null },
+          { qty: l.qty, basePriceOre, enforceMinQty: true },
+        );
+        if (lookup) {
+          newLines.push({ ...l, unitPriceExVat: lookup.unitPriceExVat });
+        } else {
+          newLines.push(l);
+        }
+      }
+      input.lines = newLines;
+    }
+
     const totals = computeOfferTotals(input.lines);
 
     // Resolve OSS for landet — snapshot som `ossScheme` på ordre/faktura.
@@ -378,6 +426,7 @@ export function registerSalesEngineRoutes(app: Express): void {
       vatRateOverride: vatRes.rate,
       ossScheme,
       orgNumber: input.orgNumber ?? null,
+      priceListId,
       sourceKind: "manual",
       createdByAdmin: adminId,
       internalNote: input.internalNote ?? null,
@@ -687,10 +736,13 @@ export function registerSalesEngineRoutes(app: Express): void {
     res.json({ priceList: pl, items, assignments });
   }));
 
+  // Task #1944 — alle CRUD-mutasjoner på prislister/items/assignments
+  // wrappes i `withCacheInvalidation("price-lists", …)` så storefront-
+  // listen og admin-react-query-cachen invalideres samtidig.
   app.post("/api/admin/sales/price-lists", requireAdmin, asyncHandler(async (req, res) => {
     const parsed = insertPriceListSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
-    const created = await salesStore.createPriceList(parsed.data);
+    const created = await withCacheInvalidation("price-lists", () => salesStore.createPriceList(parsed.data));
     invalidatePriceListResolverCache();
     res.status(201).json({ priceList: created });
   }));
@@ -699,14 +751,14 @@ export function registerSalesEngineRoutes(app: Express): void {
     const patchSchema = insertPriceListSchema.partial();
     const parsed = patchSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
-    const updated = await salesStore.updatePriceList(req.params.id, parsed.data);
+    const updated = await withCacheInvalidation("price-lists", () => salesStore.updatePriceList(req.params.id, parsed.data));
     if (!updated) return res.status(404).json({ error: "not_found" });
     invalidatePriceListResolverCache();
     res.json({ priceList: updated });
   }));
 
   app.delete("/api/admin/sales/price-lists/:id", requireAdmin, asyncHandler(async (req, res) => {
-    await salesStore.deletePriceList(req.params.id);
+    await withCacheInvalidation("price-lists", () => salesStore.deletePriceList(req.params.id));
     invalidatePriceListResolverCache();
     res.status(204).end();
   }));
@@ -715,7 +767,7 @@ export function registerSalesEngineRoutes(app: Express): void {
   app.post("/api/admin/sales/price-lists/:id/items", requireAdmin, asyncHandler(async (req, res) => {
     const parsed = insertPriceListItemSchema.safeParse({ ...req.body, priceListId: req.params.id });
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
-    const created = await salesStore.upsertPriceListItem(parsed.data);
+    const created = await withCacheInvalidation("price-lists", () => salesStore.upsertPriceListItem(parsed.data));
     invalidatePriceListResolverCache();
     res.status(201).json({ item: created });
   }));
@@ -772,14 +824,14 @@ export function registerSalesEngineRoutes(app: Express): void {
   }));
 
   app.patch("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
-    const updated = await salesStore.updatePriceListItem(req.params.itemId, req.body);
+    const updated = await withCacheInvalidation("price-lists", () => salesStore.updatePriceListItem(req.params.itemId, req.body));
     if (!updated) return res.status(404).json({ error: "not_found" });
     invalidatePriceListResolverCache();
     res.json({ item: updated });
   }));
 
   app.delete("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
-    await salesStore.deletePriceListItem(req.params.itemId);
+    await withCacheInvalidation("price-lists", () => salesStore.deletePriceListItem(req.params.itemId));
     invalidatePriceListResolverCache();
     res.status(204).end();
   }));
@@ -794,13 +846,13 @@ export function registerSalesEngineRoutes(app: Express): void {
     }
     const parsed = insertPriceListAssignmentSchema.safeParse(body);
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
-    const created = await salesStore.createPriceListAssignment(parsed.data);
+    const created = await withCacheInvalidation("price-lists", () => salesStore.createPriceListAssignment(parsed.data));
     invalidatePriceListResolverCache();
     res.status(201).json({ assignment: created });
   }));
 
   app.delete("/api/admin/sales/price-list-assignments/:id", requireAdmin, asyncHandler(async (req, res) => {
-    await salesStore.deletePriceListAssignment(req.params.id);
+    await withCacheInvalidation("price-lists", () => salesStore.deletePriceListAssignment(req.params.id));
     invalidatePriceListResolverCache();
     res.status(204).end();
   }));
