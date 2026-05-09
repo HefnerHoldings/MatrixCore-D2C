@@ -254,6 +254,74 @@ settes for at webhooks skal aksepteres.
 | `GET /api/admin/withdrawals` | admin | Liste over åpne saker |
 | `PATCH /api/admin/withdrawals/:id` | admin | Godkjenn/avvis/sett refund |
 | `POST /api/webhooks/resend` | Resend | Status-events fra Resend |
+| `POST /api/webhooks/resend/inbound` | Resend Inbound | Innkommende kunde-svar (Task #1892) |
+| `POST /api/webhooks/twilio-inbound` | Twilio Messaging | Innkommende SMS — ruter til support_threads (Task #1892) |
+
+## Innboks-inbound (Task #1892)
+
+Inbound-flyten matcher kunde-svar tilbake til eksisterende
+`support_threads`-rader (fra Task #1891) eller oppretter en ny tråd med
+AI-kategori og auto-kvittering.
+
+### Resend Inbound (e-post)
+
+Sett opp Resend Inbound i Resend-dashboardet:
+
+1. **MX-record:** Pek `support.<rotdomene>` (eller hovedinbound-domene
+   konfigurert i Resend) til `feedback-smtp.eu-west-1.amazonses.com`
+   (Resend gir konkret MX-target i dashboardet — bruk verdien derfra).
+   Region kan variere — sjekk dashboardet.
+2. **SPF:** Inkluder Resend i SPF-policyen for inbound-domenet
+   (`v=spf1 include:_spf.resend.com -all` — eller suppler eksisterende
+   `include:_spf.amazonses.com` hvis allerede satt for utgående).
+3. **DKIM:** Resend genererer en DKIM-record per inbound-domene; legg
+   til den oppgitte CNAME-verdien.
+4. **DMARC:** Sett `v=DMARC1; p=reject; rua=mailto:dmarc@…` på
+   rotdomenet (gjelder både utgående og inbound).
+5. **Webhook:** Konfigurer endpoint-URL
+   `https://<vår-host>/api/webhooks/resend/inbound` og kopier signing-
+   secret til `RESEND_INBOUND_WEBHOOK_SECRET`. Hvis ikke satt, faller
+   handler-en tilbake til `RESEND_WEBHOOK_SECRET`. **I prod krever
+   handler-en at en av dem er satt** — ellers svares 503.
+6. **Inbound-domene:** Sett `SUPPORT_INBOUND_DOMAIN=support.<rot>` slik
+   at admin-UI og evt. From-rendering vet hvilken adresse
+   kvitteringer/ny-tråd-svar skal komme fra. (Default i auto-ack:
+   `noreply@betakaroten.plus`.)
+
+### Twilio Inbound (SMS)
+
+`/api/webhooks/twilio-inbound` håndterte tidligere bare survey-
+followup-svar (Task #908). Etter Task #1892 prøver handler-en å matche
+mot åpne `survey_approval_queue`-rader først; ved miss faller den
+tilbake til `support_threads`-matching på telefonnummer (siste 14
+dager) — eller oppretter en ny tråd. Twilio Console må fortsatt peke
+SMS-webhooken på `${PUBLIC_BASE_URL}/api/webhooks/twilio-inbound`
+(eller `TWILIO_INBOUND_URL`). Signaturverifisering er fail-closed via
+`TWILIO_AUTH_TOKEN`.
+
+### Tråd-resolusjons-rekkefølge
+
+1. **In-Reply-To / References (e-post):** matcher mot
+   `support_messages.metadata.providerMessageId` (utgående mail vi
+   sendte tidligere).
+2. **Subject + from (e-post):** Re:/Sv:-prefiks strippes og normalisert
+   subject sjekkes mot `support_threads.subject` blant tråder de
+   siste 30 dagene fra samme avsender.
+3. **Telefon (SMS):** matcher fra-nummer mot
+   `support_threads.metadata.recipientAddress` eller `customers.phone`
+   blant tråder de siste 14 dagene.
+4. **Ny tråd:** Hvis ingen match — opprett ny `support_threads`-rad
+   med `metadata.source='inbound'` og AI-utledet `slaCategory`/
+   `priority` (best-effort, fallback `default`/`normal`).
+
+### Auto-kvittering (idempotent)
+
+Ved opprettelse av en NY tråd sender resolveren én "vi har mottatt"-
+melding (e-post eller SMS) via `support_auto_ack`-malen (e-post) eller
+en kort default-SMS. Idempotens: utgående melding markeres med
+`support_messages.metadata.autoAck=true`; senere inbound-rundeturer
+sjekker dette flagget før de prøver å sende på nytt — slik at samme
+tråd ikke spammes hvis kunden sender flere svar i rask rekkefølge.
 
 ## Hvordan legge til en ny mal
 

@@ -40,7 +40,16 @@ function expectedInboundUrl(req: Request): string {
   const explicit = process.env.TWILIO_INBOUND_URL;
   if (explicit) return explicit;
   const base = process.env.PUBLIC_BASE_URL || process.env.BASE_URL;
-  if (base) return `${base.replace(/\/+$/, "")}/api/webhooks/twilio-inbound`;
+  if (base) {
+    // Twilio signerer den faktiske URL-en de POST-er til. Vi støtter
+    // begge inbound-stiene (gammel `/twilio-inbound` + Task #1892
+    // `/twilio/sms-inbound`) og lar den faktiske request-stien velge
+    // hvilken URL vi forventer å verifisere mot.
+    const path = req.originalUrl.startsWith("/api/webhooks/twilio/sms-inbound")
+      ? "/api/webhooks/twilio/sms-inbound"
+      : "/api/webhooks/twilio-inbound";
+    return `${base.replace(/\/+$/, "")}${path}`;
+  }
   return `${req.protocol}://${req.get("host")}${req.originalUrl}`;
 }
 
@@ -172,10 +181,7 @@ export function registerTwilioWebhookRoutes(app: Express): void {
   // `${PUBLIC_BASE_URL}/api/webhooks/twilio-inbound` (eller
   // TWILIO_INBOUND_URL).
   // =====================================================================
-  app.post(
-    "/api/webhooks/twilio-inbound",
-    express.urlencoded({ extended: false, limit: "256kb" }),
-    async (req: Request, res: Response) => {
+  const inboundHandler = async (req: Request, res: Response) => {
       try {
         const params = (req.body ?? {}) as Record<string, string>;
 
@@ -244,34 +250,69 @@ export function registerTwilioWebhookRoutes(app: Express): void {
         const match = candidates[0] ?? null;
 
         if (!match) {
-          // Ukjent avsender — logg likevel som inbound-SMS i
-          // communication_logs (uten kobling) slik at vi har sporbarhet,
-          // og svar 200 så Twilio ikke retrier.
-          logger.info(TAG, "inbound SMS without matching open support_followup", {
-            from: fromNumber,
-            messageSid,
-          });
+          // Task #1892 — Innboks P2: Ingen åpen survey_followup-match.
+          // Forsøk å matche mot eksisterende support_threads (siste 14
+          // dager) — eller opprett en ny tråd. AI-kategori-utledning
+          // og auto-ack håndteres av resolver-en.
           try {
-            await storage.createCommunicationLog({
+            const { resolveOrCreateThread, sendSupportAutoAck } = await import(
+              "../services/inbound-thread-resolver"
+            );
+            const result = await resolveOrCreateThread({
               channel: "sms",
-              type: "inbound_sms_unmatched",
-              recipientAddress: toNumber || "unknown",
-              recipientName: null,
-              senderAddress: fromNumber,
+              fromAddress: fromNumber,
+              toAddress: toNumber || null,
               subject: null,
-              textContent: body,
-              status: "received",
-              relatedEntityType: null,
-              relatedEntityId: null,
-              metadata: {
-                providerSid: messageSid,
-                direction: "inbound",
-                from: fromNumber,
-                to: toNumber,
-              },
+              providerMessageId: messageSid,
+              body,
             });
-          } catch (logErr) {
-            logger.warn(TAG, "unmatched inbound log failed", { e: String(logErr) });
+            if (result.isNew) {
+              await sendSupportAutoAck({
+                threadId: result.threadId,
+                channel: "sms",
+                toAddress: fromNumber,
+              }).catch((err) =>
+                logger.warn(TAG, "sms auto-ack failed", {
+                  e: String(err),
+                  threadId: result.threadId,
+                }),
+              );
+            }
+            logger.info(TAG, "inbound SMS routed to support_thread", {
+              from: fromNumber,
+              messageSid,
+              threadId: result.threadId,
+              isNew: result.isNew,
+              matchKind: result.matchKind,
+            });
+          } catch (resolveErr) {
+            logger.error(TAG, "support_threads inbound routing failed", {
+              e: String(resolveErr),
+              providerSid: messageSid,
+            });
+            // Fallback: behold gammel oppførsel — logg som unmatched.
+            try {
+              await storage.createCommunicationLog({
+                channel: "sms",
+                type: "inbound_sms_unmatched",
+                recipientAddress: toNumber || "unknown",
+                recipientName: null,
+                senderAddress: fromNumber,
+                subject: null,
+                textContent: body,
+                status: "received",
+                relatedEntityType: null,
+                relatedEntityId: null,
+                metadata: {
+                  providerSid: messageSid,
+                  direction: "inbound",
+                  from: fromNumber,
+                  to: toNumber,
+                },
+              });
+            } catch (logErr) {
+              logger.warn(TAG, "unmatched inbound log failed", { e: String(logErr) });
+            }
           }
           res.status(200).type("text/xml").send("<Response/>");
           return;
@@ -310,6 +351,20 @@ export function registerTwilioWebhookRoutes(app: Express): void {
         logger.error(TAG, "inbound handler crash", { error: String(err) });
         res.status(500).type("text/xml").send("<Response/>");
       }
-    },
+  };
+
+  // Task #908 — original inbound-stien.
+  app.post(
+    "/api/webhooks/twilio-inbound",
+    express.urlencoded({ extended: false, limit: "256kb" }),
+    inboundHandler,
+  );
+  // Task #1892 — alias som matcher konvensjonen `/twilio/<event>` brukt
+  // av Resend-webhookene. Samme handler — Twilio kan peke til hvilken
+  // som helst av URL-ene.
+  app.post(
+    "/api/webhooks/twilio/sms-inbound",
+    express.urlencoded({ extended: false, limit: "256kb" }),
+    inboundHandler,
   );
 }

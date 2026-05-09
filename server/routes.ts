@@ -1139,6 +1139,11 @@ export async function registerRoutes(
   const { registerShippingWebhookRoutes } = await import("./routes/shipping-webhooks");
   registerShippingWebhookRoutes(app);
   registerResendWebhookRoutes(app);
+  // Task #1892 — Innboks P2: separat route for Resend Inbound (kunde-svar
+  // på utgående e-post). Registreres rett etter den eksisterende
+  // delivered/bounced-webhooken så body-parser-rekkefølgen er stabil.
+  const { registerResendInboundWebhookRoute } = await import("./routes/webhooks-resend-inbound");
+  registerResendInboundWebhookRoute(app);
   registerTwilioWebhookRoutes(app);
   registerPaymentRoutes(app);
   registerBnplRoutes(app);

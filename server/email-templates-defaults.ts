@@ -834,6 +834,21 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   },
 ];
 
+// Task #1892 — Innboks P2: auto-kvittering ved ny inbound-tråd.
+DEFAULT_TEMPLATES.push({
+  type: "support_auto_ack",
+  name: "Auto-kvittering — innboks (e-post)",
+  subject: "Re: {{originalSubject}} — vi har mottatt henvendelsen din",
+  variables: ["firstName", "originalSubject", "supportEmail"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    Takk for at du tok kontakt. Vi har mottatt henvendelsen din og kommer tilbake til deg så snart som mulig — vanligvis innen én virkedag.
+  </p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Trenger du å legge til informasjon? Bare svar på denne e-posten — så havner svaret i samme sak.</p>
+</div>`),
+});
+
 // Task #845 — Vita Pura tilfredshets-undersøkelse 2026.
 DEFAULT_TEMPLATES.push({
   type: "survey_invitation_satisfaction",

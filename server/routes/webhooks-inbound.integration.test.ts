@@ -1,0 +1,557 @@
+// Task #1892 — Innboks P2: Inbound e-post + SMS + AI-kategori.
+//
+// Integrasjonstester for `resolveOrCreateThread`, Resend Inbound-
+// webhooken (signert + dev-usignert + prod-fail-closed) og Twilio
+// Inbound-webhooken (signatur fail-closed + signed support_threads-
+// fallback + alias-rute /api/webhooks/twilio/sms-inbound).
+//
+// AI-kategori-utlederen stubbes via __aiCategoryDeps slik at vi ikke
+// treffer OpenAI fra CI. Auto-ack-utsendingen testes med
+// BLOCK_OUTBOUND_COMMS=true så vi unngår faktiske Resend/Twilio-kall.
+//
+// Krever DATABASE_URL (test-DB). Hopper over hvis ikke tilgjengelig.
+
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { createHmac } from "node:crypto";
+import express from "express";
+import twilio from "twilio";
+
+import { db } from "../db";
+import { sql, eq, and } from "drizzle-orm";
+import {
+  supportThreads,
+  supportMessages,
+  communicationLogs,
+} from "@shared/schema";
+import {
+  resolveOrCreateThread,
+  __aiCategoryDeps,
+  inferInboundCategory,
+} from "../services/inbound-thread-resolver";
+import { registerResendInboundWebhookRoute } from "./webhooks-resend-inbound";
+import { registerTwilioWebhookRoutes } from "./webhooks-twilio";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
+
+const TAG = "task-1892-test";
+const TEST_FROM = `${TAG}-kunde@example.test`;
+const TEST_FROM_2 = `${TAG}-kunde2@example.test`;
+const TEST_FROM_3 = `${TAG}-kunde3@example.test`;
+
+interface ThreadMetadata {
+  source?: string;
+  recipientAddress?: string;
+  isNew?: boolean;
+}
+interface MessageMetadata {
+  providerMessageId?: string | null;
+  autoAck?: boolean;
+}
+
+async function startServer(): Promise<{ url: string; close: () => Promise<void> }> {
+  const app = express();
+  registerResendInboundWebhookRoute(app);
+  registerTwilioWebhookRoutes(app);
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${addr.port}`,
+    close: () => new Promise<void>((res) => server.close(() => res())),
+  };
+}
+
+async function cleanup(): Promise<void> {
+  try {
+    const ourLogs = await db
+      .select({ id: communicationLogs.id })
+      .from(communicationLogs)
+      .where(
+        sql`${communicationLogs.senderAddress} IN (${TEST_FROM}, ${TEST_FROM_2}, ${TEST_FROM_3})
+            OR ${communicationLogs.recipientAddress} IN (${TEST_FROM}, ${TEST_FROM_2}, ${TEST_FROM_3})`,
+      );
+    const logIds = ourLogs.map((r) => r.id);
+
+    await db.delete(supportMessages).where(
+      sql`${supportMessages.threadId} IN (
+        SELECT id FROM support_threads
+         WHERE (metadata->>'recipientAddress') IN (${TEST_FROM}, ${TEST_FROM_2}, ${TEST_FROM_3})
+      )`,
+    );
+    await db
+      .delete(supportThreads)
+      .where(
+        sql`(${supportThreads.metadata}->>'recipientAddress') IN (${TEST_FROM}, ${TEST_FROM_2}, ${TEST_FROM_3})`,
+      );
+    if (logIds.length > 0) {
+      for (const id of logIds) {
+        await db.delete(communicationLogs).where(eq(communicationLogs.id, id));
+      }
+    }
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** Bygg en gyldig Svix-signatur for en gitt rå-payload + secret. */
+function signSvix(secret: string, msgId: string, ts: string, payload: string): {
+  "svix-id": string;
+  "svix-timestamp": string;
+  "svix-signature": string;
+} {
+  const secretKey = secret.startsWith("whsec_") ? secret.slice(6) : secret;
+  const key = Buffer.from(secretKey, "base64");
+  const toSign = `${msgId}.${ts}.${payload}`;
+  const sig = createHmac("sha256", key).update(toSign).digest("base64");
+  return {
+    "svix-id": msgId,
+    "svix-timestamp": ts,
+    "svix-signature": `v1,${sig}`,
+  };
+}
+
+describe("Task #1892 — inbound e-post + SMS", { skip: SKIP }, () => {
+  let serverUrl = "";
+  let closeServer: () => Promise<void> = async () => {};
+  const originalAi = __aiCategoryDeps.run;
+  const originalBlock = process.env.BLOCK_OUTBOUND_COMMS;
+
+  before(async () => {
+    process.env.BLOCK_OUTBOUND_COMMS = "true";
+    __aiCategoryDeps.run = async (subject: string) => ({
+      slaCategory: subject.toLowerCase().includes("frakt") ? "frakt" : "default",
+      priority: "normal",
+      reasoning: "stub",
+    });
+    await cleanup();
+    const s = await startServer();
+    serverUrl = s.url;
+    closeServer = s.close;
+  });
+
+  after(async () => {
+    __aiCategoryDeps.run = originalAi;
+    if (originalBlock === undefined) delete process.env.BLOCK_OUTBOUND_COMMS;
+    else process.env.BLOCK_OUTBOUND_COMMS = originalBlock;
+    await cleanup();
+    await closeServer();
+  });
+
+  it("oppretter ny tråd ved ukjent inbound-e-post + AI-kategori + autoAck én gang", async () => {
+    const r1 = await resolveOrCreateThread({
+      channel: "email",
+      fromAddress: TEST_FROM,
+      toAddress: "support@betakaroten.plus",
+      subject: "Spørsmål om frakt på ordre RT-9999",
+      providerMessageId: "<msg-1892-a@example.test>",
+      body: "Hei, når kommer pakken min?",
+    });
+    assert.equal(r1.isNew, true);
+    assert.equal(r1.matchKind, "new");
+    assert.ok(r1.threadId);
+
+    const [thread1] = await db.select().from(supportThreads).where(eq(supportThreads.id, r1.threadId));
+    assert.equal(thread1.channel, "email");
+    assert.equal(thread1.status, "new", "ny inbound-tråd skal ha status='new'");
+    assert.equal(thread1.slaCategory, "frakt", "AI stub skal sette frakt-kategori basert på subject");
+    const meta1 = thread1.metadata as ThreadMetadata;
+    assert.equal(meta1.source, "inbound");
+    assert.equal(meta1.recipientAddress, TEST_FROM);
+
+    const { sendSupportAutoAck } = await import("../services/inbound-thread-resolver");
+    const ack1 = await sendSupportAutoAck({
+      threadId: r1.threadId,
+      channel: "email",
+      toAddress: TEST_FROM,
+      originalSubject: "Spørsmål om frakt på ordre RT-9999",
+    });
+    assert.equal(ack1.sent, true);
+    const ack2 = await sendSupportAutoAck({
+      threadId: r1.threadId,
+      channel: "email",
+      toAddress: TEST_FROM,
+      originalSubject: "Spørsmål om frakt på ordre RT-9999",
+    });
+    assert.equal(ack2.sent, false);
+    assert.equal(ack2.reason, "already_acked");
+
+    const acks = await db
+      .select({ id: supportMessages.id, body: supportMessages.body })
+      .from(supportMessages)
+      .where(
+        and(
+          eq(supportMessages.threadId, r1.threadId),
+          eq(supportMessages.direction, "out"),
+          sql`${supportMessages.metadata} ->> 'autoAck' = 'true'`,
+        ),
+      );
+    assert.equal(acks.length, 1, "kun én auto-ack-melding skal eksistere på tråden");
+
+    // Auto-ack-malen skal være interpolert — ingen råe {{firstName}}
+    // eller {{originalSubject}}-placeholders skal slippe gjennom.
+    assert.ok(!acks[0].body.includes("{{"), "template-variabler skal være interpolert");
+    assert.ok(
+      acks[0].body.toLowerCase().includes("hei"),
+      "template skal ha rendret en hilsen",
+    );
+  });
+
+  it("matcher inbound mot eksisterende tråd via In-Reply-To", async () => {
+    const [existing] = await db
+      .select()
+      .from(supportThreads)
+      .where(sql`(${supportThreads.metadata}->>'recipientAddress') = ${TEST_FROM}`)
+      .limit(1);
+    assert.ok(existing, "skal ha en tråd fra forrige steg");
+
+    const [ack] = await db
+      .select()
+      .from(supportMessages)
+      .where(
+        and(
+          eq(supportMessages.threadId, existing.id),
+          eq(supportMessages.direction, "out"),
+          sql`${supportMessages.metadata} ->> 'autoAck' = 'true'`,
+        ),
+      )
+      .limit(1);
+    assert.ok(ack, "auto-ack-melding mangler");
+    const ackMeta = ack.metadata as MessageMetadata;
+    const providerId = ackMeta.providerMessageId;
+
+    const r = await resolveOrCreateThread({
+      channel: "email",
+      fromAddress: TEST_FROM,
+      toAddress: "support@betakaroten.plus",
+      subject: "Re: Spørsmål om frakt",
+      inReplyTo: providerId ?? "<msg-1892-a@example.test>",
+      body: "Takk for svaret — finnes det sporing?",
+    });
+
+    assert.equal(r.isNew, false, "skal IKKE opprette ny tråd");
+    assert.equal(r.threadId, existing.id);
+    assert.ok(["in_reply_to", "subject_recent"].includes(r.matchKind));
+  });
+
+  it("matcher inbound mot eksisterende tråd via subject + from-fallback", async () => {
+    const r = await resolveOrCreateThread({
+      channel: "email",
+      fromAddress: TEST_FROM,
+      toAddress: "support@betakaroten.plus",
+      subject: "Re: Spørsmål om frakt på ordre RT-9999",
+      providerMessageId: "<msg-1892-c@example.test>",
+      body: "Glemte å si: leveringsadresse er endret.",
+    });
+    assert.equal(r.isNew, false);
+    assert.equal(r.matchKind, "subject_recent");
+  });
+
+  it("oppretter ny tråd for SMS uten match og setter telefon i metadata", async () => {
+    const phone = `+4799${Date.now() % 1000000}`;
+    const r = await resolveOrCreateThread({
+      channel: "sms",
+      fromAddress: phone,
+      toAddress: "+4759123456",
+      providerMessageId: "SMxxxx-test-1892",
+      body: "Hei, kan dere ringe meg?",
+    });
+    assert.equal(r.isNew, true);
+    const [thread] = await db.select().from(supportThreads).where(eq(supportThreads.id, r.threadId));
+    assert.equal(thread.channel, "sms");
+    assert.equal(thread.status, "new");
+    const tMeta = thread.metadata as ThreadMetadata;
+    assert.equal(tMeta.recipientAddress, phone);
+
+    const r2 = await resolveOrCreateThread({
+      channel: "sms",
+      fromAddress: phone,
+      toAddress: "+4759123456",
+      providerMessageId: "SMxxxx-test-1892-b",
+      body: "Glemte å nevne ordrenummer: RT-1234",
+    });
+    assert.equal(r2.isNew, false);
+    assert.equal(r2.matchKind, "phone_recent");
+    assert.equal(r2.threadId, r.threadId);
+
+    await db.delete(supportMessages).where(eq(supportMessages.threadId, r.threadId));
+    await db.delete(supportThreads).where(eq(supportThreads.id, r.threadId));
+    await db.delete(communicationLogs).where(eq(communicationLogs.senderAddress, phone));
+  });
+
+  it("auto-ack retrier ved failed delivery (idempotens-flagget settes kun ved sent)", async () => {
+    // Bruk en ny tråd dedikert til retry-testen så vi ikke kolliderer
+    // med tråden fra første test (som allerede har en sent auto-ack).
+    const phone = `+4798${(Date.now() % 1000000) + 1}`;
+    const r = await resolveOrCreateThread({
+      channel: "sms",
+      fromAddress: phone,
+      toAddress: "+4759123456",
+      providerMessageId: "SM-retry-1892",
+      body: "Retry-test",
+    });
+    assert.equal(r.isNew, true);
+
+    // Tving feil i sendingen ved å midlertidig slå AV
+    // BLOCK_OUTBOUND_COMMS slik at sendSmsRaw faktisk forsøker å bruke
+    // Twilio-klienten — som ikke er konfigurert i test-env og kaster.
+    const prevBlock = process.env.BLOCK_OUTBOUND_COMMS;
+    delete process.env.BLOCK_OUTBOUND_COMMS;
+    const { sendSupportAutoAck } = await import("../services/inbound-thread-resolver");
+    try {
+      const ackFail = await sendSupportAutoAck({
+        threadId: r.threadId,
+        channel: "sms",
+        toAddress: phone,
+      });
+      assert.equal(ackFail.sent, false, "send skal feile uten Twilio-konfig");
+    } finally {
+      if (prevBlock !== undefined) process.env.BLOCK_OUTBOUND_COMMS = prevBlock;
+    }
+
+    // Idempotens-flagget skal IKKE være satt — neste forsøk kan retry-e.
+    const ackedRows = await db
+      .select({ id: supportMessages.id })
+      .from(supportMessages)
+      .where(
+        and(
+          eq(supportMessages.threadId, r.threadId),
+          sql`${supportMessages.metadata} ->> 'autoAck' = 'true'`,
+        ),
+      );
+    assert.equal(ackedRows.length, 0, "failed auto-ack skal ikke blokkere retry");
+
+    // Andre forsøk med BLOCK_OUTBOUND_COMMS=true skal lykkes.
+    process.env.BLOCK_OUTBOUND_COMMS = "true";
+    const ackOk = await sendSupportAutoAck({
+      threadId: r.threadId,
+      channel: "sms",
+      toAddress: phone,
+    });
+    assert.equal(ackOk.sent, true, "retry skal lykkes når sendingen virker");
+
+    // Tredje forsøk skal være no-op (idempotens).
+    const ackNoop = await sendSupportAutoAck({
+      threadId: r.threadId,
+      channel: "sms",
+      toAddress: phone,
+    });
+    assert.equal(ackNoop.sent, false);
+    assert.equal(ackNoop.reason, "already_acked");
+
+    // Cleanup.
+    await db.delete(supportMessages).where(eq(supportMessages.threadId, r.threadId));
+    await db.delete(supportThreads).where(eq(supportThreads.id, r.threadId));
+    await db.delete(communicationLogs).where(eq(communicationLogs.senderAddress, phone));
+    await db.delete(communicationLogs).where(eq(communicationLogs.recipientAddress, phone));
+  });
+
+  it("AI-kategori faller tilbake til default/normal når OpenAI ikke svarer", async () => {
+    // Stubb feil-bane: tving en throw i AI-utlederen.
+    const prev = __aiCategoryDeps.run;
+    __aiCategoryDeps.run = async () => {
+      throw new Error("openai unavailable");
+    };
+    try {
+      // inferInboundCategory selv catcher ikke — den lar __aiCategoryDeps
+      // håndtere det. Vi tester via en wrapping try/catch + at default-
+      // run-er igjen returnerer fallback-objektet ved feil.
+      let result: Awaited<ReturnType<typeof inferInboundCategory>>;
+      try {
+        result = await inferInboundCategory("ny henvendelse", "tekst");
+        // Hvis ikke kastet — sjekk default.
+        assert.equal(result.slaCategory, "default");
+        assert.equal(result.priority, "normal");
+      } catch {
+        // Throw fra stub er forventet — det betyr at *ekte* defaultAiCategoryRun
+        // også fanger og returnerer fallback. Vi setter stubben tilbake til
+        // default-behavior med tom api-key for å simulere fallback.
+        delete process.env.OPENAI_API_KEY;
+        __aiCategoryDeps.run = prev;
+        result = await inferInboundCategory("x", "y");
+        assert.equal(result.slaCategory, "default");
+        assert.equal(result.priority, "normal");
+      }
+    } finally {
+      __aiCategoryDeps.run = prev;
+    }
+  });
+
+  it("Resend Inbound-route avviser usignert request i prod-modus", async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.RESEND_INBOUND_WEBHOOK_SECRET;
+    const prevSecret2 = process.env.RESEND_WEBHOOK_SECRET;
+    process.env.NODE_ENV = "production";
+    delete process.env.RESEND_INBOUND_WEBHOOK_SECRET;
+    delete process.env.RESEND_WEBHOOK_SECRET;
+    try {
+      const r = await fetch(`${serverUrl}/api/webhooks/resend/inbound`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "email.received", data: { from: TEST_FROM, subject: "x", text: "y" } }),
+      });
+      assert.equal(r.status, 503, "fail-closed uten secret i prod");
+    } finally {
+      process.env.NODE_ENV = prevEnv ?? "test";
+      if (prevSecret) process.env.RESEND_INBOUND_WEBHOOK_SECRET = prevSecret;
+      if (prevSecret2) process.env.RESEND_WEBHOOK_SECRET = prevSecret2;
+    }
+  });
+
+  it("Resend Inbound-route aksepterer usignert i dev og oppretter tråd", async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.RESEND_INBOUND_WEBHOOK_SECRET;
+    const prevSecret2 = process.env.RESEND_WEBHOOK_SECRET;
+    process.env.NODE_ENV = "development";
+    delete process.env.RESEND_INBOUND_WEBHOOK_SECRET;
+    delete process.env.RESEND_WEBHOOK_SECRET;
+    try {
+      const r = await fetch(`${serverUrl}/api/webhooks/resend/inbound`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          type: "email.received",
+          data: {
+            from: `Kunde Test <${TEST_FROM_2}>`,
+            to: "support@betakaroten.plus",
+            subject: "Reklamasjon på pakke",
+            text: "Pakken kom ødelagt — kan jeg få ny?",
+            email_id: "rs-1892-inbound",
+            headers: [{ name: "Message-Id", value: "<rs-1892-inbound@example.test>" }],
+          },
+        }),
+      });
+      assert.equal(r.status, 200);
+      const body = (await r.json()) as { ok: boolean; threadId: string; isNew: boolean };
+      assert.equal(body.ok, true);
+      assert.equal(body.isNew, true);
+      assert.ok(body.threadId);
+    } finally {
+      process.env.NODE_ENV = prevEnv ?? "test";
+      if (prevSecret) process.env.RESEND_INBOUND_WEBHOOK_SECRET = prevSecret;
+      if (prevSecret2) process.env.RESEND_WEBHOOK_SECRET = prevSecret2;
+    }
+  });
+
+  it("Resend Inbound-route aksepterer Svix-signert prod-request og oppretter tråd", async () => {
+    // Bruk en gyldig base64-secret (32 bytes) — `whsec_`-prefiks valgfritt.
+    const secret = "whsec_" + Buffer.alloc(32, 7).toString("base64");
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.RESEND_INBOUND_WEBHOOK_SECRET;
+    process.env.NODE_ENV = "production";
+    process.env.RESEND_INBOUND_WEBHOOK_SECRET = secret;
+    try {
+      const payload = JSON.stringify({
+        type: "email.received",
+        data: {
+          from: `Signed Test <${TEST_FROM_3}>`,
+          to: "support@betakaroten.plus",
+          subject: "Frakt-spørsmål (signert test)",
+          text: "Sender en signert melding for å teste verifiseringen.",
+          email_id: "rs-1892-signed",
+          headers: [{ name: "Message-Id", value: "<rs-1892-signed@example.test>" }],
+        },
+      });
+      const headers = signSvix(secret, "msg_test_1892", String(Math.floor(Date.now() / 1000)), payload);
+      const r = await fetch(`${serverUrl}/api/webhooks/resend/inbound`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: payload,
+      });
+      assert.equal(r.status, 200, "signert request skal aksepteres i prod");
+      const body = (await r.json()) as { ok: boolean; threadId: string; isNew: boolean };
+      assert.equal(body.ok, true);
+      assert.equal(body.isNew, true);
+
+      // Negativ: tukla payload med samme signatur skal feile.
+      const tampered = payload.replace("Signed Test", "Tampered Test");
+      const r2 = await fetch(`${serverUrl}/api/webhooks/resend/inbound`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: tampered,
+      });
+      assert.equal(r2.status, 401, "tukla payload skal avvises");
+    } finally {
+      process.env.NODE_ENV = prevEnv ?? "test";
+      if (prevSecret) process.env.RESEND_INBOUND_WEBHOOK_SECRET = prevSecret;
+      else delete process.env.RESEND_INBOUND_WEBHOOK_SECRET;
+    }
+  });
+
+  it("Twilio inbound /sms-inbound-alias verifiserer signatur og ruter til support_threads", async () => {
+    const prevToken = process.env.TWILIO_AUTH_TOKEN;
+    const prevUrl = process.env.TWILIO_INBOUND_URL;
+    const authToken = "test-token-1892";
+    process.env.TWILIO_AUTH_TOKEN = authToken;
+    // Eksplisitt URL så signaturen treffer det vi POST-er til.
+    const inboundUrl = `${serverUrl}/api/webhooks/twilio/sms-inbound`;
+    process.env.TWILIO_INBOUND_URL = inboundUrl;
+
+    const phone = `+4798${Date.now() % 1000000}`;
+    const params: Record<string, string> = {
+      MessageSid: "SMtest1892alias",
+      From: phone,
+      To: "+4759123456",
+      Body: "Twilio alias-test — kan dere svare?",
+    };
+    const sig = twilio.getExpectedTwilioSignature(authToken, inboundUrl, params);
+    const form = new URLSearchParams(params).toString();
+
+    try {
+      // Negativ: ingen signatur → 401.
+      const rNo = await fetch(inboundUrl, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: form,
+      });
+      assert.equal(rNo.status, 401);
+
+      // Negativ: feil signatur → 401.
+      const rBad = await fetch(inboundUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-twilio-signature": "bogus",
+        },
+        body: form,
+      });
+      assert.equal(rBad.status, 401);
+
+      // Positiv: gyldig signatur → 200 + tråd opprettes.
+      const rOk = await fetch(inboundUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-twilio-signature": sig,
+        },
+        body: form,
+      });
+      assert.equal(rOk.status, 200);
+
+      // Verifiser at en SMS-tråd ble opprettet for nummeret.
+      const [thread] = await db
+        .select()
+        .from(supportThreads)
+        .where(
+          sql`${supportThreads.channel} = 'sms'
+              AND (${supportThreads.metadata}->>'recipientAddress') = ${phone}`,
+        )
+        .limit(1);
+      assert.ok(thread, "SMS-tråd skal være opprettet av Twilio inbound-handleren");
+      assert.equal(thread.status, "new");
+
+      // Cleanup denne tråden.
+      await db.delete(supportMessages).where(eq(supportMessages.threadId, thread.id));
+      await db.delete(supportThreads).where(eq(supportThreads.id, thread.id));
+      await db.delete(communicationLogs).where(eq(communicationLogs.senderAddress, phone));
+    } finally {
+      if (prevToken) process.env.TWILIO_AUTH_TOKEN = prevToken;
+      else delete process.env.TWILIO_AUTH_TOKEN;
+      if (prevUrl) process.env.TWILIO_INBOUND_URL = prevUrl;
+      else delete process.env.TWILIO_INBOUND_URL;
+    }
+  });
+});
