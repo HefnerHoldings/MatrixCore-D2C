@@ -228,6 +228,35 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_component_idx ON bundle_component_clicks (component_sku)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_created_idx ON bundle_component_clicks (created_at)`);
 
+      // Task #1884 — to-stegs bulk-pris-import med rollback.
+      // Tabellen er separat fra `bulk_price_imports` for å gi en klar
+      // grense mellom legacy (én-stegs) og ny flyt; eksisterende
+      // historikk berøres ikke. Cleanup av utgåtte drafts skjer via
+      // periodisk job (status='draft' AND expires_at < NOW()).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS bulk_price_import_drafts (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          filename TEXT,
+          file_hash TEXT,
+          status TEXT NOT NULL DEFAULT 'draft',
+          rows_total INTEGER DEFAULT 0 NOT NULL,
+          rows_changed INTEGER DEFAULT 0 NOT NULL,
+          rows_applied INTEGER DEFAULT 0 NOT NULL,
+          diff JSONB DEFAULT '[]'::jsonb NOT NULL,
+          created_by TEXT,
+          expires_at TIMESTAMP,
+          applied_at TIMESTAMP,
+          rollback_until TIMESTAMP,
+          reverses_id VARCHAR,
+          reversed_by_id VARCHAR,
+          notes TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_import_drafts_status_idx ON bulk_price_import_drafts (status)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_import_drafts_created_idx ON bulk_price_import_drafts (created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_import_drafts_expires_idx ON bulk_price_import_drafts (expires_at)`);
+
       // Bulk-pris-flyten trenger en kanonisk pris-kolonne. Vi legger
       // den på product_inventory så SKU forblir den naturlige nøkkelen
       // for både lager og pris i admin-flyten. ALTER TABLE ... ADD

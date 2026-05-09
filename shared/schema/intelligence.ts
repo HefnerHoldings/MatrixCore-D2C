@@ -72,6 +72,17 @@ export type Product = typeof products.$inferSelect;
 // 360°-spinn. `posterUrl` brukes til thumbnail/poster (video første-bilde
 // eller spin360-default-frame). Eldre rader uten `media_kind` regnes som
 // `image` via DEFAULT — alle gamle radene er allerede statiske bilder.
+// Task #1884 — `variants` lagrer responsive bilde-varianter (thumb/medium/full
+// i WebP+AVIF) generert av Sharp-pipelinen. `deleted_at` er soft-delete-
+// markøren; lister filtrerer bort `deleted_at IS NOT NULL` slik at en
+// uhellsslett kan rulles tilbake innen 30 dagers cleanup-vindu.
+export interface ProductImageVariantSet {
+  thumb?: { webp?: string; avif?: string; width: number; height: number };
+  medium?: { webp?: string; avif?: string; width: number; height: number };
+  full?: { webp?: string; avif?: string; width: number; height: number };
+  original?: { width: number; height: number; bytes: number };
+}
+
 export const productImages = pgTable("product_images", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
@@ -86,10 +97,16 @@ export const productImages = pgTable("product_images", {
   // gamle oppførsel der frames antas kvadratiske). Kun relevant for
   // `media_kind = 'spin360'`; ignoreres for image/video.
   mediaFrameCount: integer("media_frame_count"),
+  // Task #1884 — Sharp-pipeline-output. NULL for rader som er importert
+  // før pipelinen ble innført (de bruker fortsatt rå-URL).
+  variants: jsonb("variants").$type<ProductImageVariantSet | null>(),
+  // Task #1884 — soft-delete. Cleanup-jobben fjerner rader > 30 dager.
+  deletedAt: timestamp("deleted_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("product_images_product_idx").on(table.productId),
   index("product_images_primary_idx").on(table.productId, table.isPrimary),
+  index("product_images_deleted_idx").on(table.deletedAt),
 ]);
 
 export const insertProductImageSchema = createInsertSchema(productImages).omit({

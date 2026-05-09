@@ -394,6 +394,7 @@ export function registerIntelligenceRoutes(app: Express) {
         SELECT ${productImages.url}
         FROM ${productImages}
         WHERE ${productImages.productId} = ${products.id}
+          AND ${productImages.deletedAt} IS NULL
         ORDER BY ${productImages.isPrimary} DESC,
                  ${productImages.sortOrder} ASC,
                  ${productImages.createdAt} ASC
@@ -420,6 +421,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const missingImageCond = sql`NOT EXISTS (
         SELECT 1 FROM ${productImages}
         WHERE ${productImages.productId} = ${products.id}
+          AND ${productImages.deletedAt} IS NULL
       )`;
       const searchCond = search.length > 0
         ? or(
@@ -463,7 +465,8 @@ export function registerIntelligenceRoutes(app: Express) {
           alt: productImages.alt,
           isPrimary: productImages.isPrimary,
           sortOrder: productImages.sortOrder,
-        }).from(productImages).where(inArray(productImages.productId, ids));
+        }).from(productImages)
+          .where(and(inArray(productImages.productId, ids), isNull(productImages.deletedAt)));
         // Velg primær først, ellers laveste sortOrder, ellers første treff.
         const grouped = new Map<string, { url: string; isPrimary: boolean; sortOrder: number }>();
         for (const img of imageRows) {
@@ -845,6 +848,7 @@ export function registerIntelligenceRoutes(app: Express) {
         // på "Mangler bilde"-filterchipet i Produkter-katalogen.
         missingImages: sql<number>`count(*) filter (where not exists (
           select 1 from ${productImages} where ${productImages.productId} = ${products.id}
+            and ${productImages.deletedAt} is null
         ))`,
       }).from(products);
       res.json({
@@ -1467,7 +1471,58 @@ export function registerIntelligenceRoutes(app: Express) {
         productId = found.id;
       }
 
-      const url = String(req.body?.url ?? "").trim();
+      // Task #1884 — to inputs: enten en pre-uploaded `/objects/`-URL,
+      // eller en ekstern `sourceUrl` som vi henter SSRF-trygt. Når
+      // `processVariants` er true (eller `sourceUrl` er gitt), kjøres
+      // Sharp-pipelinen som genererer responsive WebP+AVIF-varianter
+      // og lagrer dem på `products/{productId}/{imageId}-{size}.{format}`.
+      let url = String(req.body?.url ?? "").trim();
+      const sourceUrlRaw = String(req.body?.sourceUrl ?? "").trim();
+      const wantsProcess =
+        req.body?.processVariants === true ||
+        req.body?.processVariants === "true" ||
+        sourceUrlRaw.length > 0;
+      let pipelineVariants: import("@shared/schema").ProductImageVariantSet | null = null;
+      let pipelineImageId: string | undefined;
+      if (wantsProcess) {
+        const { processAndUploadProductImage, fetchExternalImage, InvalidImageError } =
+          await import("../services/product-image-pipeline");
+        try {
+          let buffer: Buffer | null = null;
+          if (sourceUrlRaw) {
+            const fetched = await fetchExternalImage(sourceUrlRaw);
+            buffer = fetched.buffer;
+          } else if (url.startsWith("/objects/")) {
+            const { ObjectStorageService } = await import(
+              "../replit_integrations/object_storage/objectStorage"
+            );
+            const svc = new ObjectStorageService();
+            const file = await svc.getObjectEntityFile(url);
+            const [buf] = await file.download();
+            buffer = buf;
+          } else if (/^https?:\/\//i.test(url)) {
+            const fetched = await fetchExternalImage(url);
+            buffer = fetched.buffer;
+          }
+          if (!buffer) {
+            return res.status(400).json({
+              error: "processVariants krever sourceUrl eller en /objects/-URL",
+            });
+          }
+          const result = await processAndUploadProductImage({ buffer, productId });
+          pipelineVariants = result.variants;
+          pipelineImageId = result.imageId;
+          // Bytt URL-en til medium-WebP-varianten — det er den admin-thumbs
+          // og fall-back i klienter uten srcset bruker.
+          if (result.primaryUrl) url = result.primaryUrl;
+        } catch (e) {
+          if (e instanceof InvalidImageError) {
+            return res.status(e.statusCode).json({ error: e.message });
+          }
+          console.error("Image pipeline failed:", e);
+          return res.status(500).json({ error: "Bilde-prosessering feilet" });
+        }
+      }
       if (!url) return res.status(400).json({ error: "Mangler url" });
       const alt = req.body?.alt === undefined || req.body?.alt === null ? null : String(req.body.alt);
       const isPrimary = req.body?.isPrimary === true || req.body?.isPrimary === "true";
@@ -1538,6 +1593,9 @@ export function registerIntelligenceRoutes(app: Express) {
         kind,
         posterUrl,
         frameCount,
+        // Task #1884 — variants persisteres når pipelinen kjørte.
+        variants: pipelineVariants,
+        id: pipelineImageId,
       });
       res.status(201).json(created);
     } catch (error) {

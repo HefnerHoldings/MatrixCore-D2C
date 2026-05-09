@@ -30,6 +30,13 @@ export async function ensureProductImagesTable(): Promise<void> {
       // og lar gamle deployments oppgraderes uten manuell migrering.
       await db.execute(sql`ALTER TABLE product_images ADD COLUMN IF NOT EXISTS media_kind TEXT NOT NULL DEFAULT 'image'`);
       await db.execute(sql`ALTER TABLE product_images ADD COLUMN IF NOT EXISTS poster_url TEXT`);
+      // Task #1651 — admin kan overstyre antall frames for spin360-rader.
+      await db.execute(sql`ALTER TABLE product_images ADD COLUMN IF NOT EXISTS media_frame_count INTEGER`);
+      // Task #1884 — Sharp-pipeline-varianter (responsive srcset) +
+      // soft-delete-markør for cleanup-vinduet.
+      await db.execute(sql`ALTER TABLE product_images ADD COLUMN IF NOT EXISTS variants JSONB`);
+      await db.execute(sql`ALTER TABLE product_images ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS product_images_deleted_idx ON product_images (deleted_at)`);
       logger.info(TAG, "product_images ensured");
     } catch (err) {
       logger.error(TAG, "ensureProductImagesTable failed", { err: err instanceof Error ? err.message : String(err) });

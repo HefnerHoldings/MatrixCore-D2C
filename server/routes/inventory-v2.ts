@@ -46,9 +46,12 @@ import {
   poReceipts,
   stockAdjustments,
   bulkPriceImports,
+  bulkPriceImportDrafts,
+  type BulkPriceDiffEntry,
   productInventory,
   fronts,
 } from "@shared/schema";
+import { createHash } from "crypto";
 
 const TAG = "InventoryV2";
 
@@ -1374,6 +1377,259 @@ export function registerInventoryV2Routes(app: Express) {
     } catch (err) {
       logger.error(TAG, "bulk-price history failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1884 — Two-step bulk price import med eksplisitt confirm + rollback
+  // -------------------------------------------------------------------------
+
+  // Klassifiser et diff-element. Brukes både i preview og rollback-konstruksjon.
+  function classifyDiff(oldOre: number | null, newOre: number | null, knownSku: boolean): BulkPriceDiffEntry["kind"] {
+    if (!knownSku) return "unknown";
+    if (oldOre == null && newOre != null) return "new";
+    if (oldOre === newOre) return "unchanged";
+    if (oldOre != null && newOre != null && newOre > oldOre) return "increase";
+    return "decrease";
+  }
+
+  // POST /api/admin/inventory/bulk-price-imports — last opp fil, lag draft.
+  // Body: multipart med `file` (Excel/CSV). Returnerer draft-id + diff.
+  app.post("/api/admin/inventory/bulk-price-imports", requireAdmin, upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: "Mangler fil" });
+        return;
+      }
+      await ensureInventoryExtTables();
+      const fileHash = createHash("sha256").update(req.file.buffer).digest("hex");
+      const wb = XLSX.read(req.file.buffer, { type: "buffer" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
+
+      const inventoryRows = await db.select({
+        sku: productInventory.sku,
+        productName: productInventory.productName,
+        priceOre: productInventory.priceOre,
+      }).from(productInventory);
+      const invBySku = new Map(inventoryRows.map((r) => [r.sku, r]));
+
+      const diff: BulkPriceDiffEntry[] = [];
+      let rowsTotal = 0;
+      let rowsChanged = 0;
+
+      for (const row of parsed) {
+        rowsTotal += 1;
+        const sku = String(row.SKU ?? row.sku ?? "").trim();
+        if (!sku) continue;
+        const priceCell = row["Pris (kr)"] ?? row.pris ?? row.price ?? row.price_kr;
+        const priceOreCell = row.price_ore ?? row.priceOre;
+        let newPriceOre: number | null = null;
+        if (priceOreCell != null && priceOreCell !== "") {
+          newPriceOre = Math.round(Number(priceOreCell));
+        } else if (priceCell != null && priceCell !== "") {
+          const parsedNum = Number(String(priceCell).replace(",", "."));
+          if (Number.isFinite(parsedNum)) newPriceOre = Math.round(parsedNum * 100);
+        }
+        if (newPriceOre == null || !Number.isFinite(newPriceOre)) continue;
+
+        const existing = invBySku.get(sku);
+        const oldPriceOre = existing?.priceOre ?? null;
+        const knownSku = !!existing;
+        const kind = classifyDiff(oldPriceOre, newPriceOre, knownSku);
+        if (kind !== "unchanged") rowsChanged += 1;
+        diff.push({
+          sku,
+          productName: existing?.productName ?? null,
+          oldPriceOre,
+          newPriceOre,
+          kind,
+        });
+      }
+
+      const expiresAt = new Date(Date.now() + 24 * 3600 * 1000);
+      const [created] = await db.insert(bulkPriceImportDrafts).values({
+        filename: req.file.originalname ?? null,
+        fileHash,
+        status: "draft",
+        rowsTotal,
+        rowsChanged,
+        rowsApplied: 0,
+        diff,
+        createdBy: adminUser(req),
+        expiresAt,
+      }).returning();
+
+      res.json({
+        id: created.id,
+        rowsTotal,
+        rowsChanged,
+        diff,
+        fileHash,
+        expiresAt: expiresAt.toISOString(),
+      });
+    } catch (err) {
+      logger.error(TAG, "bulk-price draft failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke lage utkast" });
+    }
+  });
+
+  // GET /api/admin/inventory/bulk-price-imports — historikk + audit.
+  app.get("/api/admin/inventory/bulk-price-imports", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const rows = await db.select().from(bulkPriceImportDrafts)
+        .orderBy(desc(bulkPriceImportDrafts.createdAt))
+        .limit(100);
+      res.json({ drafts: rows });
+    } catch (err) {
+      logger.error(TAG, "bulk-price drafts list failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
+  // GET /api/admin/inventory/bulk-price-imports/:id — full draft (for modal).
+  app.get("/api/admin/inventory/bulk-price-imports/:id", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [d] = await db.select().from(bulkPriceImportDrafts).where(eq(bulkPriceImportDrafts.id, req.params.id)).limit(1);
+      if (!d) return res.status(404).json({ error: "Ikke funnet" });
+      res.json({ draft: d });
+    } catch (err) {
+      logger.error(TAG, "bulk-price draft get failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente utkast" });
+    }
+  });
+
+  // POST /api/admin/inventory/bulk-price-imports/:id/confirm — kjør UPDATE.
+  // Body: { fileHash } — hindrer at en draft commits etter at filen er endret.
+  app.post("/api/admin/inventory/bulk-price-imports/:id/confirm", requireAdmin, async (req, res) => {
+    try {
+      const body = z.object({ fileHash: z.string().optional() }).parse(req.body ?? {});
+      await ensureInventoryExtTables();
+      const [draft] = await db.select().from(bulkPriceImportDrafts)
+        .where(eq(bulkPriceImportDrafts.id, req.params.id)).limit(1);
+      if (!draft) return res.status(404).json({ error: "Ikke funnet" });
+      if (draft.status !== "draft") {
+        return res.status(400).json({ error: `Kan ikke aktivere — status er '${draft.status}'` });
+      }
+      if (draft.expiresAt && draft.expiresAt.getTime() < Date.now()) {
+        await db.update(bulkPriceImportDrafts).set({ status: "expired" }).where(eq(bulkPriceImportDrafts.id, draft.id));
+        return res.status(410).json({ error: "Utkastet er utgått" });
+      }
+      if (body.fileHash && draft.fileHash && body.fileHash !== draft.fileHash) {
+        return res.status(409).json({ error: "Filhash matcher ikke draften" });
+      }
+
+      let applied = 0;
+      // Atomisk: alle pris-oppdateringer i én tx så et midt-i-løpet-feil
+      // ikke etterlater priser halvveis applied.
+      await db.transaction(async (tx) => {
+        for (const d of draft.diff) {
+          if (d.newPriceOre == null) continue;
+          if (d.kind === "unchanged" || d.kind === "unknown") continue;
+          const result = await tx.update(productInventory)
+            .set({ priceOre: d.newPriceOre, updatedAt: new Date() })
+            .where(eq(productInventory.sku, d.sku))
+            .returning({ id: productInventory.id });
+          if (result.length > 0) applied += 1;
+        }
+        await tx.update(bulkPriceImportDrafts).set({
+          status: "applied",
+          rowsApplied: applied,
+          appliedAt: new Date(),
+          rollbackUntil: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+        }).where(eq(bulkPriceImportDrafts.id, draft.id));
+      });
+
+      if (applied > 0) invalidateStorefrontProductsCache();
+      res.json({ ok: true, applied });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig input", details: err.issues });
+      }
+      logger.error(TAG, "bulk-price confirm failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke aktivere prisene" });
+    }
+  });
+
+  // POST /api/admin/inventory/bulk-price-imports/:id/rollback — auto-reverse.
+  // Lager en ny draft (`reverses_id` = original) som umiddelbart applies.
+  // Tillates kun innen 7 dager etter applied (rollback_until).
+  app.post("/api/admin/inventory/bulk-price-imports/:id/rollback", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [original] = await db.select().from(bulkPriceImportDrafts)
+        .where(eq(bulkPriceImportDrafts.id, req.params.id)).limit(1);
+      if (!original) return res.status(404).json({ error: "Ikke funnet" });
+      if (original.status !== "applied") {
+        return res.status(400).json({ error: `Kan ikke rulle tilbake — status er '${original.status}'` });
+      }
+      if (original.reversesId) {
+        return res.status(400).json({ error: "Kan ikke rulle tilbake en reverse-draft" });
+      }
+      if (original.reversedById) {
+        return res.status(400).json({ error: "Allerede rullet tilbake" });
+      }
+      if (original.rollbackUntil && original.rollbackUntil.getTime() < Date.now()) {
+        return res.status(410).json({ error: "Rollback-vinduet (7 dager) er utløpt" });
+      }
+
+      // Bygg reverse-diff: gammel pris ↔ ny pris byttet, kun for entries
+      // som faktisk ble applied (kind ∈ increase|decrease|new).
+      const reverseDiff: BulkPriceDiffEntry[] = original.diff
+        .filter((d) => d.kind === "increase" || d.kind === "decrease" || d.kind === "new")
+        .map((d) => ({
+          sku: d.sku,
+          productName: d.productName,
+          oldPriceOre: d.newPriceOre,
+          newPriceOre: d.oldPriceOre,
+          kind: d.oldPriceOre == null
+            ? "decrease"
+            : d.newPriceOre == null || d.oldPriceOre < d.newPriceOre
+              ? "decrease"
+              : "increase",
+        }));
+
+      let applied = 0;
+      const reverseId = await db.transaction(async (tx) => {
+        const [reverse] = await tx.insert(bulkPriceImportDrafts).values({
+          filename: `rollback-of-${original.id.slice(0, 8)}`,
+          status: "applied",
+          rowsTotal: reverseDiff.length,
+          rowsChanged: reverseDiff.length,
+          rowsApplied: 0,
+          diff: reverseDiff,
+          createdBy: adminUser(req),
+          appliedAt: new Date(),
+          reversesId: original.id,
+          notes: `Reverserer ${original.filename ?? original.id}`,
+        }).returning();
+
+        // Task #1884 — symmetrisk rollback: når original.kind='new'
+        // (oldPriceOre=null) skal reversen sette price_ore tilbake til null.
+        // Vi tillater derfor newPriceOre=null her (price_ore er nullable).
+        for (const d of reverseDiff) {
+          const result = await tx.update(productInventory)
+            .set({ priceOre: d.newPriceOre, updatedAt: new Date() })
+            .where(eq(productInventory.sku, d.sku))
+            .returning({ id: productInventory.id });
+          if (result.length > 0) applied += 1;
+        }
+        await tx.update(bulkPriceImportDrafts)
+          .set({ rowsApplied: applied })
+          .where(eq(bulkPriceImportDrafts.id, reverse.id));
+        await tx.update(bulkPriceImportDrafts)
+          .set({ status: "reversed", reversedById: reverse.id })
+          .where(eq(bulkPriceImportDrafts.id, original.id));
+        return reverse.id;
+      });
+
+      if (applied > 0) invalidateStorefrontProductsCache();
+      res.json({ ok: true, applied, reverseId });
+    } catch (err) {
+      logger.error(TAG, "bulk-price rollback failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke rulle tilbake" });
     }
   });
 }
