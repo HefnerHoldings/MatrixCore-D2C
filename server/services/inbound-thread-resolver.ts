@@ -115,7 +115,18 @@ async function findThreadByInReplyTo(
   inReplyTo: string,
   references: string[],
 ): Promise<string | null> {
-  const candidates = [inReplyTo, ...references].filter(Boolean).map((s) => s.replace(/^<|>$/g, ""));
+  // Inbound webhooks normaliserer typisk bort angle-brackets før de kaller
+  // oss, men utgående svar fra `admin-support-threads.ts` lagrer
+  // `providerMessageId` på rfc-form (`<id@domain>`) — så når en kundes svar
+  // har `In-Reply-To: <id@domain>`, blir kandidaten den bare formen mens
+  // den lagrede verdien har brackets. Vi prøver derfor BÅDE bare og
+  // bracket-form for hver kandidat så threading matcher i begge retninger.
+  const stripped = [inReplyTo, ...references]
+    .filter(Boolean)
+    .map((s) => s.replace(/^<|>$/g, ""));
+  const candidates = Array.from(
+    new Set(stripped.flatMap((s) => [s, `<${s}>`])),
+  );
   if (candidates.length === 0) return null;
   try {
     // Match enten på support_messages.metadata.providerMessageId (utgående
