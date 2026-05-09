@@ -1,7 +1,6 @@
 import twilio from 'twilio';
 
 // Twilio integration - connection:conn_twilio
-let connectionSettings: any;
 
 // Task #448 — Twilio StatusCallback URL. Settes som env-overstyring i drift,
 // faller tilbake til PUBLIC_BASE_URL/BASE_URL (samme avtale som webhooks-resend).
@@ -84,35 +83,16 @@ async function sendTwilioMessageWithLog(args: {
 }
 
 async function getCredentials() {
-  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-  const xReplitToken = process.env.REPL_IDENTITY 
-    ? 'repl ' + process.env.REPL_IDENTITY 
-    : process.env.WEB_REPL_RENEWAL 
-    ? 'depl ' + process.env.WEB_REPL_RENEWAL 
-    : null;
-
-  if (!xReplitToken) {
-    throw new Error('X_REPLIT_TOKEN not found');
-  }
-
-  connectionSettings = await fetch(
-    'https://' + hostname + '/api/v2/connection?include_secrets=true&connector_names=twilio',
-    {
-      headers: {
-        'Accept': 'application/json',
-        'X_REPLIT_TOKEN': xReplitToken
-      }
-    }
-  ).then(res => res.json()).then(data => data.items?.[0]);
-
-  if (!connectionSettings || !connectionSettings.settings.account_sid || !connectionSettings.settings.api_key || !connectionSettings.settings.api_key_secret) {
+  const { requireConnectorSettings } = await import('./lib/replit-connector');
+  const settings = await requireConnectorSettings('twilio');
+  if (!settings.account_sid || !settings.api_key || !settings.api_key_secret) {
     throw new Error('Twilio not connected');
   }
   return {
-    accountSid: connectionSettings.settings.account_sid,
-    apiKey: connectionSettings.settings.api_key,
-    apiKeySecret: connectionSettings.settings.api_key_secret,
-    phoneNumber: connectionSettings.settings.phone_number,
+    accountSid: settings.account_sid,
+    apiKey: settings.api_key,
+    apiKeySecret: settings.api_key_secret,
+    phoneNumber: settings.phone_number,
   };
 }
 
@@ -155,8 +135,9 @@ export async function sendSmsRaw(params: {
 // må fail-close.
 export async function getTwilioAuthToken(): Promise<string | null> {
   try {
-    await getCredentials();
-    const fromConnector = (connectionSettings as any)?.settings?.auth_token;
+    const { fetchConnectorSettings } = await import('./lib/replit-connector');
+    const settings = await fetchConnectorSettings('twilio');
+    const fromConnector = settings?.auth_token;
     if (typeof fromConnector === "string" && fromConnector.length > 0) {
       return fromConnector;
     }

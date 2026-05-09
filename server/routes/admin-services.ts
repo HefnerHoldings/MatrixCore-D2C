@@ -154,37 +154,12 @@ interface ServiceState {
 async function checkConnectorReachable(
   connectorName: string,
 ): Promise<{ ok: boolean; detail: string }> {
-  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-  const xReplitToken = process.env.REPL_IDENTITY
-    ? "repl " + process.env.REPL_IDENTITY
-    : process.env.WEB_REPL_RENEWAL
-      ? "depl " + process.env.WEB_REPL_RENEWAL
-      : null;
-
-  if (!hostname || !xReplitToken) {
-    return { ok: false, detail: "Replit Connectors er ikke tilgjengelig i dette miljøet." };
-  }
-
-  try {
-    const response = await fetch(
-      `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=${connectorName}`,
-      { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
-    );
-    if (!response.ok) {
-      return { ok: false, detail: `Replit Connectors svarte ${response.status}.` };
-    }
-    const data = (await response.json()) as { items?: Array<{ settings?: Record<string, unknown> }> };
-    const item = data.items?.[0];
-    if (!item || !item.settings) {
-      return { ok: false, detail: "Ingen konnektor er koblet til ennå." };
-    }
+  const { probeConnector } = await import("../lib/replit-connector");
+  const probe = await probeConnector(connectorName);
+  if (probe.kind === "ok") {
     return { ok: true, detail: "Tilkoblet via Replit Connectors." };
-  } catch (err) {
-    return {
-      ok: false,
-      detail: `Klarte ikke nå Replit Connectors: ${err instanceof Error ? err.message : String(err)}`,
-    };
   }
+  return { ok: false, detail: probe.detail };
 }
 
 async function checkEnvVar(name: string): Promise<{ ok: boolean; detail: string }> {
@@ -319,25 +294,14 @@ async function liveTestService(
     case "twilio": {
       try {
         const { default: twilio } = await import("twilio");
-        const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-        const xReplitToken = process.env.REPL_IDENTITY
-          ? "repl " + process.env.REPL_IDENTITY
-          : process.env.WEB_REPL_RENEWAL
-            ? "depl " + process.env.WEB_REPL_RENEWAL
-            : null;
-        if (!hostname || !xReplitToken) {
-          return { ok: false, message: "Replit Connectors er ikke tilgjengelig." };
+        const { probeConnector } = await import("../lib/replit-connector");
+        const probe = await probeConnector("twilio");
+        if (probe.kind !== "ok") {
+          return { ok: false, message: probe.detail };
         }
-        const r = await fetch(
-          `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=twilio`,
-          { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
-        );
-        const data = (await r.json()) as { items?: Array<{ settings?: Record<string, unknown> }> };
-        const settings = data.items?.[0]?.settings as
-          | { account_sid?: string; api_key?: string; api_key_secret?: string }
-          | undefined;
-        if (!settings?.account_sid || !settings.api_key || !settings.api_key_secret) {
-          return { ok: false, message: "Twilio-konnektoren er ikke koblet til." };
+        const settings = probe.settings;
+        if (!settings.account_sid || !settings.api_key || !settings.api_key_secret) {
+          return { ok: false, message: "Twilio-konnektoren mangler nødvendige felter (account_sid/api_key/api_key_secret)." };
         }
         const client = twilio(settings.api_key, settings.api_key_secret, {
           accountSid: settings.account_sid,
@@ -351,25 +315,14 @@ async function liveTestService(
     case "resend": {
       try {
         const { Resend } = await import("resend");
-        const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-        const xReplitToken = process.env.REPL_IDENTITY
-          ? "repl " + process.env.REPL_IDENTITY
-          : process.env.WEB_REPL_RENEWAL
-            ? "depl " + process.env.WEB_REPL_RENEWAL
-            : null;
-        if (!hostname || !xReplitToken) {
-          return { ok: false, message: "Replit Connectors er ikke tilgjengelig." };
+        const { probeConnector } = await import("../lib/replit-connector");
+        const probe = await probeConnector("resend");
+        if (probe.kind !== "ok") {
+          return { ok: false, message: probe.detail };
         }
-        const r = await fetch(
-          `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
-          { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
-        );
-        const data = (await r.json()) as { items?: Array<{ settings?: Record<string, unknown> }> };
-        const settings = data.items?.[0]?.settings as
-          | { api_key?: string; from_email?: string }
-          | undefined;
-        if (!settings?.api_key) {
-          return { ok: false, message: "Resend-konnektoren er ikke koblet til." };
+        const settings = probe.settings;
+        if (!settings.api_key) {
+          return { ok: false, message: "Resend-konnektoren mangler api_key." };
         }
         const client = new Resend(settings.api_key);
         const list = await client.domains.list();
@@ -402,23 +355,15 @@ async function liveTestService(
     }
     case "openai": {
       try {
-        const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-        const xReplitToken = process.env.REPL_IDENTITY
-          ? "repl " + process.env.REPL_IDENTITY
-          : process.env.WEB_REPL_RENEWAL
-            ? "depl " + process.env.WEB_REPL_RENEWAL
-            : null;
         let key: string | undefined = process.env.OPENAI_API_KEY;
         let source = "OPENAI_API_KEY";
-        if (!key && hostname && xReplitToken) {
-          const r = await fetch(
-            `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=openai`,
-            { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
-          );
-          const data = (await r.json()) as { items?: Array<{ settings?: Record<string, unknown> }> };
-          const settings = data.items?.[0]?.settings as { api_key?: string } | undefined;
-          key = settings?.api_key;
-          source = "Replit Connector";
+        if (!key) {
+          const { fetchConnectorSettings } = await import("../lib/replit-connector");
+          const settings = await fetchConnectorSettings("openai");
+          if (settings?.api_key) {
+            key = settings.api_key;
+            source = "Replit Connector";
+          }
         }
         if (!key) return { ok: false, message: "Ingen OpenAI-key funnet." };
         const r = await fetch("https://api.openai.com/v1/models", {

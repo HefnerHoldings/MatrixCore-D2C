@@ -527,21 +527,12 @@ export function registerAdminModulesRoutes(app: Express): void {
   // =================================================================
   app.get("/api/admin/sms/twilio-status", requireAdmin, async (_req, res) => {
     try {
-      const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-      const xReplitToken = process.env.REPL_IDENTITY
-        ? "repl " + process.env.REPL_IDENTITY
-        : process.env.WEB_REPL_RENEWAL
-          ? "depl " + process.env.WEB_REPL_RENEWAL
-          : null;
-      if (!hostname || !xReplitToken) return res.json({ connected: false, reason: "Replit Connectors er ikke tilgjengelig." });
-      const r = await fetch(
-        `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=twilio`,
-        { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
-      );
-      const data = (await r.json()) as { items?: Array<{ settings?: Record<string, unknown> }> };
-      const settings = data.items?.[0]?.settings as { account_sid?: string; api_key?: string } | undefined;
-      const connected = !!(settings?.account_sid && settings.api_key);
-      res.json({ connected, accountSid: connected ? settings?.account_sid : undefined });
+      const { probeConnector } = await import("../lib/replit-connector");
+      const probe = await probeConnector("twilio");
+      if (probe.kind !== "ok") return res.json({ connected: false, reason: probe.detail });
+      const settings = probe.settings;
+      const connected = !!(settings.account_sid && settings.api_key);
+      res.json({ connected, accountSid: connected ? settings.account_sid : undefined });
     } catch (err) {
       res.json({ connected: false, reason: err instanceof Error ? err.message : String(err) });
     }
