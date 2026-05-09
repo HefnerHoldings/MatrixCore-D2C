@@ -96,9 +96,16 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       const limit = thresholds.lowStockBelow ?? 10;
       // Re-validér mot live state: bare SKU-er som FORTSATT er instock,
       // har manageStock=true og er under terskelen blir markert.
+      // Task #1887 — bumper version + logger til inventory_event så
+      // status-flagg også er sporbart og samtidig oppdaterer
+      // optimistic-locking-versjonen.
       const updated = await tx
         .update(productInventory)
-        .set({ stockStatus: "lowstock_alerted", updatedAt: new Date() })
+        .set({
+          stockStatus: "lowstock_alerted",
+          version: sql`${productInventory.version} + 1`,
+          updatedAt: new Date(),
+        })
         .where(
           and(
             inArray(productInventory.sku, skus),
@@ -107,7 +114,22 @@ const WHITELIST: Record<string, WhitelistEntry> = {
             sql`${productInventory.stockQuantity} < ${limit}`,
           ),
         )
-        .returning({ sku: productInventory.sku });
+        .returning({
+          sku: productInventory.sku,
+          stockQuantity: productInventory.stockQuantity,
+          version: productInventory.version,
+        });
+      for (const u of updated) {
+        await tx.execute(sql`
+          INSERT INTO inventory_event
+            (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+          VALUES
+            (${"copilot:restock_alert"}, ${u.sku}, NULL, 0,
+             ${u.stockQuantity}, ${u.stockQuantity},
+             ${u.version - 1}, ${u.version},
+             ${"copilot_restock_alert_set"}, ${suggestion.id}, NULL)
+        `);
+      }
       if (updated.length === 0) {
         throw new Error("Ingen av de oppgitte SKU-ene er fortsatt kvalifisert for restock-varsel.");
       }
@@ -119,10 +141,31 @@ const WHITELIST: Record<string, WhitelistEntry> = {
     async revert({ tx, revertPayload }) {
       const skus = (revertPayload.skus as string[] | undefined) ?? [];
       if (skus.length === 0) return { message: "Ingenting å rulle tilbake." };
-      await tx
+      // Task #1887 — bump version + logg revert i inventory_event.
+      const reverted = await tx
         .update(productInventory)
-        .set({ stockStatus: "instock", updatedAt: new Date() })
-        .where(inArray(productInventory.sku, skus));
+        .set({
+          stockStatus: "instock",
+          version: sql`${productInventory.version} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(inArray(productInventory.sku, skus))
+        .returning({
+          sku: productInventory.sku,
+          stockQuantity: productInventory.stockQuantity,
+          version: productInventory.version,
+        });
+      for (const u of reverted) {
+        await tx.execute(sql`
+          INSERT INTO inventory_event
+            (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+          VALUES
+            (${"copilot:restock_alert_revert"}, ${u.sku}, NULL, 0,
+             ${u.stockQuantity}, ${u.stockQuantity},
+             ${u.version - 1}, ${u.version},
+             ${"copilot_restock_alert_revert"}, NULL, NULL)
+        `);
+      }
       return { message: `Fjernet restock-varsel fra ${skus.length} produkter.` };
     },
   },
@@ -298,9 +341,14 @@ const WHITELIST: Record<string, WhitelistEntry> = {
       const ctx = (suggestion.context ?? {}) as { skus?: string[] };
       const skus = Array.isArray(ctx.skus) ? ctx.skus.filter((s) => typeof s === "string") : [];
       if (skus.length === 0) return { message: "Ingen SKU-er å varsle om." };
+      // Task #1887 — bump version + logg til inventory_event.
       const updated = await tx
         .update(productInventory)
-        .set({ stockStatus: "restock_needed", updatedAt: new Date() })
+        .set({
+          stockStatus: "restock_needed",
+          version: sql`${productInventory.version} + 1`,
+          updatedAt: new Date(),
+        })
         .where(
           and(
             inArray(productInventory.sku, skus),
@@ -308,7 +356,22 @@ const WHITELIST: Record<string, WhitelistEntry> = {
             eq(productInventory.manageStock, true),
           ),
         )
-        .returning({ sku: productInventory.sku });
+        .returning({
+          sku: productInventory.sku,
+          stockQuantity: productInventory.stockQuantity,
+          version: productInventory.version,
+        });
+      for (const u of updated) {
+        await tx.execute(sql`
+          INSERT INTO inventory_event
+            (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+          VALUES
+            (${"copilot:restock_needed"}, ${u.sku}, NULL, 0,
+             ${u.stockQuantity}, ${u.stockQuantity},
+             ${u.version - 1}, ${u.version},
+             ${"copilot_restock_needed_set"}, ${suggestion.id}, NULL)
+        `);
+      }
       if (updated.length === 0) {
         throw new Error("Ingen av SKU-ene er fortsatt ute av lager.");
       }
@@ -320,10 +383,31 @@ const WHITELIST: Record<string, WhitelistEntry> = {
     async revert({ tx, revertPayload }) {
       const skus = (revertPayload.skus as string[] | undefined) ?? [];
       if (skus.length === 0) return { message: "Ingenting å rulle tilbake." };
-      await tx
+      // Task #1887 — bump version + logg revert i inventory_event.
+      const reverted = await tx
         .update(productInventory)
-        .set({ stockStatus: "outofstock", updatedAt: new Date() })
-        .where(inArray(productInventory.sku, skus));
+        .set({
+          stockStatus: "outofstock",
+          version: sql`${productInventory.version} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(inArray(productInventory.sku, skus))
+        .returning({
+          sku: productInventory.sku,
+          stockQuantity: productInventory.stockQuantity,
+          version: productInventory.version,
+        });
+      for (const u of reverted) {
+        await tx.execute(sql`
+          INSERT INTO inventory_event
+            (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+          VALUES
+            (${"copilot:restock_needed_revert"}, ${u.sku}, NULL, 0,
+             ${u.stockQuantity}, ${u.stockQuantity},
+             ${u.version - 1}, ${u.version},
+             ${"copilot_restock_needed_revert"}, NULL, NULL)
+        `);
+      }
       return { message: `Fjernet hastebestilling-flagg på ${skus.length} SKU-er.` };
     },
   },

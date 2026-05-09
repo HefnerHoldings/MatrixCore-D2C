@@ -118,16 +118,61 @@ async function restockLine(opts: {
 
   // Speil totalen i product_inventory så lager-alerts og decrement-flyten
   // alltid har riktig sum. Vi rører kun rader der manage_stock=true.
-  await db.execute(sql`
-    UPDATE product_inventory
-    SET stock_quantity = GREATEST(0, stock_quantity + ${delta}),
-        stock_status = CASE
-          WHEN GREATEST(0, stock_quantity + ${delta}) > 0 THEN 'instock'
-          ELSE stock_status
-        END,
-        updated_at = NOW()
-    WHERE sku = ${sku} AND manage_stock = true
-  `);
+  // Task #1887 — bumper `version` og logger til `inventory_event` med
+  // før/etter-snapshot så restocking er sporbar og parallelle skrivinger
+  // oppdager versjonskonflikt.
+  const restockResult = (await db.execute<{
+    before_qty: number | string | null;
+    before_version: number | string | null;
+    after_qty: number | string | null;
+    after_version: number | string | null;
+  }>(sql`
+    WITH before_row AS (
+      SELECT stock_quantity, version
+      FROM product_inventory
+      WHERE sku = ${sku} AND manage_stock = true
+    ),
+    upd AS (
+      UPDATE product_inventory
+      SET stock_quantity = GREATEST(0, stock_quantity + ${delta}),
+          stock_status = CASE
+            WHEN GREATEST(0, stock_quantity + ${delta}) > 0 THEN 'instock'
+            ELSE stock_status
+          END,
+          version = version + 1,
+          updated_at = NOW()
+      WHERE sku = ${sku} AND manage_stock = true
+      RETURNING stock_quantity AS new_qty, version AS new_version
+    )
+    SELECT
+      before_row.stock_quantity AS before_qty,
+      before_row.version       AS before_version,
+      upd.new_qty              AS after_qty,
+      upd.new_version          AS after_version
+    FROM before_row
+    LEFT JOIN upd ON true
+  `)) as unknown as { rows: Array<{
+    before_qty: number | string | null;
+    before_version: number | string | null;
+    after_qty: number | string | null;
+    after_version: number | string | null;
+  }> };
+  const restockRow = restockResult.rows?.[0];
+  if (restockRow && restockRow.after_qty != null) {
+    try {
+      await db.execute(sql`
+        INSERT INTO inventory_event
+          (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+        VALUES
+          (${performedBy}, ${sku}, ${warehouseId}, ${delta},
+           ${Number(restockRow.before_qty)}, ${Number(restockRow.after_qty)},
+           ${Number(restockRow.before_version)}, ${Number(restockRow.after_version)},
+           ${"rma_return"}, ${`refund:${refundId}`}, NULL)
+      `);
+    } catch (logErr) {
+      logger.error(TAG, "inventory_event insert failed (rma_return)", { sku, refundId, error: String(logErr) });
+    }
+  }
 
   const [adj] = await db.insert(stockAdjustments).values({
     warehouseId,

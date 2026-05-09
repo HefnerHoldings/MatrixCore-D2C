@@ -919,6 +919,17 @@ export async function syncInventory(): Promise<{ synced: number; updated: number
           // PATCH /api/admin/inventory/:sku, og må overleve neste Woo-synk.
           // Derfor oppdaterer vi kun stock/status/manageStock/expiresAt og
           // metadata — terskelen forblir slik admin satte den.
+          // Task #1887 — Maskin-til-maskin-synk bruker last-write-wins
+          // (ingen expectedVersion), men bumper `version` og logger til
+          // `inventory_event` så endringen er sporbar og en parallell
+          // admin-justering oppdager at versjonen har endret seg.
+          const { sql: drizzleSql } = await import("drizzle-orm");
+          const beforeRow = await db.select({
+            id: productInventory.id,
+            stockQuantity: productInventory.stockQuantity,
+            version: productInventory.version,
+          }).from(productInventory).where(eq(productInventory.sku, sku)).limit(1);
+          const before = beforeRow[0];
           await db.update(productInventory).set({
             productId,
             wooProductId: String(item.id),
@@ -927,9 +938,25 @@ export async function syncInventory(): Promise<{ synced: number; updated: number
             stockStatus,
             manageStock,
             expiresAt,
+            version: drizzleSql`${productInventory.version} + 1`,
             lastSyncedAt: new Date(),
             updatedAt: new Date(),
           }).where(eq(productInventory.sku, sku));
+          if (before) {
+            try {
+              await db.execute(drizzleSql`
+                INSERT INTO inventory_event
+                  (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+                VALUES
+                  (${"system:woo_sync"}, ${sku}, NULL, ${stockQuantity - before.stockQuantity},
+                   ${before.stockQuantity}, ${stockQuantity},
+                   ${before.version}, ${before.version + 1},
+                   ${"woo_sync"}, ${`woo_product_id:${item.id}`}, NULL)
+              `);
+            } catch (logErr) {
+              console.error(`[WooCommerce] inventory_event insert failed for ${sku}:`, logErr);
+            }
+          }
           updated++;
         } else {
           await db.insert(productInventory).values({

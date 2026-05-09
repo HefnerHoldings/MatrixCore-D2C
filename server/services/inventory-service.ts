@@ -379,11 +379,15 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
       // CTE: snapper pre-lager FØR vi UPDATEr så vi kan rapportere både
       // applied vs requested og oppdage oversell-klamping (pre < qty).
       // Atomisk — én SQL-statement, ingen race mellom select og update.
+      // Task #1887 — bumper også `version` (last-write-wins for ordrer)
+      // og returnerer før/etter-versjon så vi kan logge til
+      // `inventory_event` for full sporbarhet.
       const result = await db.execute<{
-        id: string; oldStock: number; newStock: number; lowStockThreshold: number;
+        id: string; oldStock: number; newStock: number;
+        lowStockThreshold: number; oldVersion: number; newVersion: number;
       }>(sql`
         WITH old AS (
-          SELECT id, stock_quantity AS old_stock
+          SELECT id, stock_quantity AS old_stock, version AS old_version
           FROM product_inventory
           WHERE sku = ${sku} AND manage_stock = true
           FOR UPDATE
@@ -395,20 +399,25 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
                 WHEN GREATEST(0, pi.stock_quantity - ${qty}) = 0 THEN 'outofstock'
                 ELSE pi.stock_status
               END,
+              version = pi.version + 1,
               updated_at = NOW()
           FROM old
           WHERE pi.id = old.id
           RETURNING pi.id, pi.stock_quantity AS new_stock,
-                    pi.low_stock_threshold AS low_stock_threshold
+                    pi.low_stock_threshold AS low_stock_threshold,
+                    pi.version AS new_version
         )
         SELECT upd.id AS "id",
                old.old_stock AS "oldStock",
                upd.new_stock AS "newStock",
-               upd.low_stock_threshold AS "lowStockThreshold"
+               upd.low_stock_threshold AS "lowStockThreshold",
+               old.old_version AS "oldVersion",
+               upd.new_version AS "newVersion"
         FROM upd JOIN old ON old.id = upd.id
       `);
       const row = (result.rows as unknown as Array<{
-        id: string; oldStock: number; newStock: number; lowStockThreshold: number;
+        id: string; oldStock: number; newStock: number;
+        lowStockThreshold: number; oldVersion: number; newVersion: number;
       }>)[0];
       if (!row) {
         // Ingen inventory-rad eller manage_stock=false. Logg som info — det er
@@ -461,6 +470,23 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
             orderId, sku, error: String(logErr),
           });
         }
+        // Task #1887 — rikere audit i inventory_event (før/etter-snapshot
+        // av qty + version) speilende applyStockMovement-pattern.
+        try {
+          await db.execute(sql`
+            INSERT INTO inventory_event
+              (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+            VALUES
+              (${"system:order"}, ${sku}, NULL, ${-applied},
+               ${oldStock}, ${newStock},
+               ${Number(row.oldVersion)}, ${Number(row.newVersion)},
+               ${"order"}, ${orderId}, ${oversell ? "oversell_clamped" : null})
+          `);
+        } catch (logErr) {
+          logger.error(TAG, `inventory_event insert failed (decrement)`, {
+            orderId, sku, error: String(logErr),
+          });
+        }
       }
     } catch (err: unknown) {
       logger.error(TAG, `decrement failed for sku=${sku}`, { orderId, error: String(err) });
@@ -510,19 +536,41 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
   const adjustments: AdjustmentLog[] = [];
   for (const [sku, qty] of bySku.entries()) {
     try {
+      // Task #1887 — bumper version + returnerer før/etter-snapshot
+      // (qty + version) for inventory_event-loggen.
       const result = await db.execute<{
-        id: string; stockQuantity: number; lowStockThreshold: number;
+        id: string; oldStock: number; stockQuantity: number;
+        lowStockThreshold: number; oldVersion: number; newVersion: number;
       }>(sql`
-        UPDATE product_inventory
-        SET stock_quantity = stock_quantity + ${qty},
-            stock_status = CASE WHEN stock_quantity + ${qty} > 0 THEN 'instock' ELSE stock_status END,
-            updated_at = NOW()
-        WHERE sku = ${sku} AND manage_stock = true
-        RETURNING id, stock_quantity AS "stockQuantity",
-                  low_stock_threshold AS "lowStockThreshold"
+        WITH old AS (
+          SELECT id, stock_quantity AS old_stock, version AS old_version
+          FROM product_inventory
+          WHERE sku = ${sku} AND manage_stock = true
+          FOR UPDATE
+        ),
+        upd AS (
+          UPDATE product_inventory pi
+          SET stock_quantity = pi.stock_quantity + ${qty},
+              stock_status = CASE WHEN pi.stock_quantity + ${qty} > 0 THEN 'instock' ELSE pi.stock_status END,
+              version = pi.version + 1,
+              updated_at = NOW()
+          FROM old
+          WHERE pi.id = old.id
+          RETURNING pi.id, pi.stock_quantity AS new_stock,
+                    pi.low_stock_threshold AS low_stock_threshold,
+                    pi.version AS new_version
+        )
+        SELECT upd.id AS "id",
+               old.old_stock AS "oldStock",
+               upd.new_stock AS "stockQuantity",
+               upd.low_stock_threshold AS "lowStockThreshold",
+               old.old_version AS "oldVersion",
+               upd.new_version AS "newVersion"
+        FROM upd JOIN old ON old.id = upd.id
       `);
       const row = (result.rows as unknown as Array<{
-        id: string; stockQuantity: number; lowStockThreshold: number;
+        id: string; oldStock: number; stockQuantity: number;
+        lowStockThreshold: number; oldVersion: number; newVersion: number;
       }>)[0];
       if (!row) {
         logger.info(TAG, `no managed inventory for sku=${sku} (restore)`, { orderId, sku, qty });
@@ -551,6 +599,22 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
         });
       } catch (logErr) {
         logger.error(TAG, `stock_adjustments insert failed (restore)`, {
+          orderId, sku, error: String(logErr),
+        });
+      }
+      // Task #1887 — rikere audit i inventory_event (før/etter qty + version).
+      try {
+        await db.execute(sql`
+          INSERT INTO inventory_event
+            (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+          VALUES
+            (${"system:order"}, ${sku}, NULL, ${qty},
+             ${Number(row.oldStock)}, ${Number(row.stockQuantity)},
+             ${Number(row.oldVersion)}, ${Number(row.newVersion)},
+             ${"order_restore"}, ${orderId}, NULL)
+        `);
+      } catch (logErr) {
+        logger.error(TAG, `inventory_event insert failed (restore)`, {
           orderId, sku, error: String(logErr),
         });
       }

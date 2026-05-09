@@ -8,6 +8,7 @@ import { eq, sql, count, desc, or, and, inArray, gte, lte, type SQLWrapper } fro
 import multer from "multer";
 import { z } from "zod";
 import { withCacheInvalidation } from "../services/cache-invalidation";
+import { InventoryVersionMismatchError } from "../services/inventory-service";
 
 import {
   handleFraudReviewApprove,
@@ -136,6 +137,11 @@ export function registerIntelligenceRoutes(app: Express) {
 
       // Tillat enten lowStockThreshold, expiresAt (ISO eller null), eller begge.
       // expiresAt = null betyr "fjern utløpsdato".
+      // Task #1887 — `expectedVersion` aktiverer optimistic-locking-guard
+      // mot `product_inventory.version`. Når satt og DB-versjonen er
+      // forskjellig, returnerer vi 409 INVENTORY_VERSION_MISMATCH istedenfor
+      // å overskrive en parallell endring (samme mønster som
+      // /api/admin/inventory/adjustments i inventory-v2.ts).
       const bodySchema = z.object({
         lowStockThreshold: z.coerce.number().int().min(0).max(1_000_000).optional(),
         expiresAt: z.union([
@@ -143,6 +149,7 @@ export function registerIntelligenceRoutes(app: Express) {
           z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
           z.null(),
         ]).optional(),
+        expectedVersion: z.number().int().nonnegative().optional(),
       }).refine((v) => v.lowStockThreshold !== undefined || v.expiresAt !== undefined, {
         message: "Må sende lowStockThreshold eller expiresAt",
       });
@@ -159,6 +166,7 @@ export function registerIntelligenceRoutes(app: Express) {
       if (parsed.data.expiresAt !== undefined) {
         updates.expiresAt = parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt);
       }
+      const expectedVersion = parsed.data.expectedVersion;
 
       // Task #1883 — Tidligere glemte denne PATCHen å kalle
       // `invalidateStorefrontProductsCache()` selv om endring av
@@ -167,28 +175,78 @@ export function registerIntelligenceRoutes(app: Express) {
       // "lite på lager"-varsling). Vi pakker mutasjonen i den nye
       // helperen så scope-en er eksplisitt og lint-scriptet kan
       // verifisere kontrakten på tvers av alle inventory-mutasjoner.
+      // Task #1887 — bumper også `version` og logger til
+      // `inventory_event` slik at endringen er sporbar og parallelle
+      // skrivinger kan oppdages.
       const row = await withCacheInvalidation("inventory", async () => {
+        // Snapshot før-tilstand for audit + version-conflict-check.
+        const [before] = await db.select({
+          sku: productInventory.sku,
+          stockQuantity: productInventory.stockQuantity,
+          version: productInventory.version,
+        }).from(productInventory).where(eq(productInventory.sku, sku)).limit(1);
+        if (!before) return { conflict: false as const, row: undefined };
+        if (expectedVersion !== undefined && before.version !== expectedVersion) {
+          return { conflict: true as const, currentVersion: before.version };
+        }
+
         const [updated] = await db.update(productInventory)
-          .set(updates)
-          .where(eq(productInventory.sku, sku))
+          .set({ ...updates, version: sql`${productInventory.version} + 1` })
+          .where(
+            and(
+              eq(productInventory.sku, sku),
+              expectedVersion !== undefined
+                ? eq(productInventory.version, expectedVersion)
+                : sql`true`,
+            ),
+          )
           .returning({
             sku: productInventory.sku,
             lowStockThreshold: productInventory.lowStockThreshold,
             expiresAt: productInventory.expiresAt,
+            stockQuantity: productInventory.stockQuantity,
+            version: productInventory.version,
           });
-        return updated;
+
+        if (!updated) {
+          // Konflikt etter snapshot (race mellom select og update).
+          const [latest] = await db.select({ version: productInventory.version })
+            .from(productInventory).where(eq(productInventory.sku, sku)).limit(1);
+          return { conflict: true as const, currentVersion: latest?.version ?? -1 };
+        }
+
+        await db.execute(sql`
+          INSERT INTO inventory_event
+            (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+          VALUES
+            (${"admin"}, ${sku}, NULL, 0, ${before.stockQuantity}, ${updated.stockQuantity}, ${before.version}, ${updated.version}, ${"threshold_update"}, NULL, NULL)
+        `);
+
+        return { conflict: false as const, row: updated };
       });
 
-      if (!row) {
+      if (row.conflict) {
+        throw new InventoryVersionMismatchError(sku, expectedVersion ?? -1, row.currentVersion);
+      }
+      if (!row.row) {
         return res.status(404).json({ error: "SKU ikke funnet", sku });
       }
 
       res.json({
-        sku: row.sku,
-        lowStockThreshold: Number(row.lowStockThreshold ?? 0),
-        expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+        sku: row.row.sku,
+        lowStockThreshold: Number(row.row.lowStockThreshold ?? 0),
+        expiresAt: row.row.expiresAt ? row.row.expiresAt.toISOString() : null,
+        version: row.row.version,
       });
     } catch (error) {
+      if (error instanceof InventoryVersionMismatchError) {
+        return res.status(409).json({
+          error_code: "INVENTORY_VERSION_MISMATCH",
+          error: error.message,
+          sku: error.sku,
+          currentVersion: error.currentVersion,
+        });
+      }
       console.error("Update inventory threshold error:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere lagerterskel" });
     }

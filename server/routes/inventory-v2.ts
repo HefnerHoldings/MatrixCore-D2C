@@ -1601,15 +1601,44 @@ export function registerInventoryV2Routes(app: Express) {
       let applied = 0;
       // Atomisk: alle pris-oppdateringer i én tx så et midt-i-løpet-feil
       // ikke etterlater priser halvveis applied.
+      // Task #1887 — bumper også `version` og logger til `inventory_event`
+      // (delta=0 fordi qty ikke endres) så bulk-prisendringer er sporbare
+      // og last-write-wins-konflikter er synlige i auditen.
       await db.transaction(async (tx) => {
         for (const d of draft.diff) {
           if (d.newPriceOre == null) continue;
           if (d.kind === "unchanged" || d.kind === "unknown") continue;
+          const [before] = await tx.select({
+            stockQuantity: productInventory.stockQuantity,
+            version: productInventory.version,
+          }).from(productInventory).where(eq(productInventory.sku, d.sku)).limit(1);
           const result = await tx.update(productInventory)
-            .set({ priceOre: d.newPriceOre, updatedAt: new Date() })
+            .set({
+              priceOre: d.newPriceOre,
+              version: sql`${productInventory.version} + 1`,
+              updatedAt: new Date(),
+            })
             .where(eq(productInventory.sku, d.sku))
-            .returning({ id: productInventory.id });
-          if (result.length > 0) applied += 1;
+            .returning({ id: productInventory.id, version: productInventory.version });
+          if (result.length > 0) {
+            applied += 1;
+            if (before) {
+              try {
+                await tx.execute(sql`
+                  INSERT INTO inventory_event
+                    (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+                  VALUES
+                    (${adminUser(req)}, ${d.sku}, NULL, 0,
+                     ${before.stockQuantity}, ${before.stockQuantity},
+                     ${before.version}, ${result[0].version},
+                     ${"bulk_price_apply"}, ${`bulk_price_draft:${draft.id}`},
+                     ${`price_ore:${before ? "" : "?"}→${d.newPriceOre}`})
+                `);
+              } catch (logErr) {
+                logger.error(TAG, "inventory_event insert failed (bulk-price apply)", { sku: d.sku, err: String(logErr) });
+              }
+            }
+          }
         }
         await tx.update(bulkPriceImportDrafts).set({
           status: "applied",
@@ -1686,12 +1715,40 @@ export function registerInventoryV2Routes(app: Express) {
         // Task #1884 — symmetrisk rollback: når original.kind='new'
         // (oldPriceOre=null) skal reversen sette price_ore tilbake til null.
         // Vi tillater derfor newPriceOre=null her (price_ore er nullable).
+        // Task #1887 — bumper også `version` og logger til `inventory_event`
+        // så rollback er sporbar og last-write-wins-konflikter er synlige.
         for (const d of reverseDiff) {
+          const [before] = await tx.select({
+            stockQuantity: productInventory.stockQuantity,
+            version: productInventory.version,
+          }).from(productInventory).where(eq(productInventory.sku, d.sku)).limit(1);
           const result = await tx.update(productInventory)
-            .set({ priceOre: d.newPriceOre, updatedAt: new Date() })
+            .set({
+              priceOre: d.newPriceOre,
+              version: sql`${productInventory.version} + 1`,
+              updatedAt: new Date(),
+            })
             .where(eq(productInventory.sku, d.sku))
-            .returning({ id: productInventory.id });
-          if (result.length > 0) applied += 1;
+            .returning({ id: productInventory.id, version: productInventory.version });
+          if (result.length > 0) {
+            applied += 1;
+            if (before) {
+              try {
+                await tx.execute(sql`
+                  INSERT INTO inventory_event
+                    (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+                  VALUES
+                    (${adminUser(req)}, ${d.sku}, NULL, 0,
+                     ${before.stockQuantity}, ${before.stockQuantity},
+                     ${before.version}, ${result[0].version},
+                     ${"bulk_price_rollback"}, ${`bulk_price_draft:${reverse.id}`},
+                     ${`reverses:${original.id}`})
+                `);
+              } catch (logErr) {
+                logger.error(TAG, "inventory_event insert failed (bulk-price rollback)", { sku: d.sku, err: String(logErr) });
+              }
+            }
+          }
         }
         await tx.update(bulkPriceImportDrafts)
           .set({ rowsApplied: applied })
