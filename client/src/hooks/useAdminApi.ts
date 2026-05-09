@@ -4270,6 +4270,30 @@ export function useSupportThreadHeartbeat() {
   });
 }
 
+export interface SendSupportReplyResult {
+  ok: boolean;
+  sendStatus: "sent" | "failed" | "blocked_dev";
+  message: SupportThreadMessage;
+}
+
+export function useSendSupportReply(threadId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation<SendSupportReplyResult, Error, { body: string }>({
+    mutationFn: async ({ body }) => {
+      if (!threadId) throw new Error("Mangler tråd-id");
+      return fetchJson<SendSupportReplyResult>(
+        `/api/admin/support/threads/${encodeURIComponent(threadId)}/reply`,
+        { method: "POST", body: JSON.stringify({ body }) },
+      );
+    },
+    onSuccess: () => {
+      if (!threadId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/support/threads", threadId] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/admin/support/threads") });
+    },
+  });
+}
+
 export interface SupportThreadAuditEntry {
   id: string;
   adminUser: string;

@@ -11,6 +11,7 @@ import {
   useSupportThreadHeartbeat,
   useSupportThreadAudit,
   useAdminUsers,
+  useSendSupportReply,
 } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -102,6 +103,9 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const detailQ = useSupportThread(record?.id);
   const qc = useQueryClient();
   const [closeStatus, setCloseStatus] = useState<{ kind: "ok" | "err"; msg: string; csatUrl?: string } | null>(null);
+  const [replyDraft, setReplyDraft] = useState<string>("");
+  const [replyStatus, setReplyStatus] = useState<{ kind: "ok" | "err" | "blocked"; msg: string } | null>(null);
+  const replyM = useSendSupportReply(record?.id ?? null);
 
   const detail = detailQ.data;
   const messages = detail?.messages ?? [];
@@ -471,16 +475,41 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Skriv svar</div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+                Skriv svar {detail?.thread?.channel ? <span className="ml-1 text-slate-400">({detail.thread.channel === "sms" ? "SMS" : "E-post"})</span> : null}
+              </div>
+              <div className="text-[10px] text-slate-400 tabular-nums" data-testid="text-reply-count">
+                {replyDraft.length}/16000
+              </div>
+            </div>
             <textarea
-              rows={3}
-              placeholder="Skriv svar til kunden …"
+              rows={4}
+              value={replyDraft}
+              onChange={(e) => setReplyDraft(e.target.value)}
+              placeholder={detail?.thread?.channel === "sms" ? "Skriv SMS-svar til kunden …" : "Skriv svar til kunden …"}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+              maxLength={16000}
+              disabled={replyM.isPending}
               data-testid="textarea-sak-svar"
               value={composeText}
               onChange={(e) => setComposeText(e.target.value)}
               onBlur={() => { if (!composeText.trim()) setComposeText(""); }}
             />
+            {replyStatus && (
+              <div
+                className={`mt-2 rounded-md border p-2 text-[12px] ${
+                  replyStatus.kind === "ok"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : replyStatus.kind === "blocked"
+                      ? "border-amber-200 bg-amber-50 text-amber-900"
+                      : "border-rose-200 bg-rose-50 text-rose-900"
+                }`}
+                data-testid="state-reply-status"
+              >
+                {replyStatus.msg}
+              </div>
+            )}
           </section>
 
           <section>
@@ -543,7 +572,27 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           >
             {closeM.isPending ? "Lukker…" : closeStatus?.kind === "ok" ? "Løst" : "Marker som løst"}
           </button>
-          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-send-svar">Send svar</button>
+          <button
+            className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+            data-testid="btn-send-svar"
+            disabled={replyM.isPending || replyDraft.trim().length === 0 || !record?.id}
+            onClick={async () => {
+              setReplyStatus(null);
+              try {
+                const res = await replyM.mutateAsync({ body: replyDraft.trim() });
+                setReplyDraft("");
+                if (res.sendStatus === "blocked_dev") {
+                  setReplyStatus({ kind: "blocked", msg: "Svaret er logget, men utgående sending er blokkert i dev-modus." });
+                } else {
+                  setReplyStatus({ kind: "ok", msg: "Svar sendt til kunden." });
+                }
+              } catch (err) {
+                setReplyStatus({ kind: "err", msg: (err as Error).message || "Kunne ikke sende svar" });
+              }
+            }}
+          >
+            {replyM.isPending ? "Sender…" : "Send svar"}
+          </button>
         </div>
       </div>
     </div>

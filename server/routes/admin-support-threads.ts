@@ -156,6 +156,33 @@ const disclaimerBodySchema = z.object({
   dismissed: z.boolean(),
 });
 
+const replyBodySchema = z.object({
+  body: z.string().min(1).max(16_000),
+});
+
+// Task #1910 — kort cooldown per tråd så en ivrig agent ikke ved et uhell
+// dobbeltsender. Min-vindu i ms; deles på tvers av prosesser via raw
+// SELECT mot support_messages.createdAt.
+const REPLY_COOLDOWN_MS = 2_000;
+
+const REPLY_DOMAIN = (() => {
+  const fromEnv = process.env.SUPPORT_INBOUND_EMAIL || process.env.RESEND_FROM_EMAIL || "";
+  const m = fromEnv.match(/@([^>\s]+)/);
+  return m?.[1]?.trim() || "betakaroten.plus";
+})();
+
+function buildOutboundMessageId(threadId: string): string {
+  // Lokal del: random + tråd-prefiks så vi kan grovsøke i loggene.
+  const rand = crypto.randomBytes(8).toString("hex");
+  const short = threadId.replace(/-/g, "").slice(0, 12);
+  return `<reply-${short}-${rand}@${REPLY_DOMAIN}>`;
+}
+
+function stripReplyPrefix(subject: string | null | undefined): string {
+  if (!subject) return "";
+  return subject.replace(/^(\s*(re|sv|svar|fwd|vs|aw)\s*:\s*)+/i, "").trim();
+}
+
 export function registerAdminSupportThreadsRoutes(app: Express): void {
   // ------------------------------------------------------------------
   // Liste — brukes av KundeserviceInnboks-siden.
@@ -877,6 +904,283 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
       } catch {}
       res.json({ ok: true, applied });
     } catch (err) { fail(res, "POST /api/admin/support/threads/bulk-macro", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #1910 — Send svar fra tråd-detalj. E-post går via Resend med
+  // Message-ID + In-Reply-To/References-headere så kundens mail-klient
+  // beholder threading, og inbound-resolveren matcher neste svar via
+  // den samme providerMessageId-en. SMS bruker `sendSmsRaw` (samme
+  // helper som auto-ack). Begge skriver `support_messages` (direction
+  // 'out') + `communication_logs` slik at tråden er ferdig threadet
+  // umiddelbart i UI.
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads/:id/reply", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const parsed = replyBodySchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      }
+      const body = parsed.data.body.trim();
+      if (!body) return res.status(400).json({ error: "Tom melding" });
+
+      const [thread] = await db.select().from(supportThreads).where(eq(supportThreads.id, id)).limit(1);
+      if (!thread) return res.status(404).json({ error: "Sak finnes ikke" });
+
+      // Front-scope-vakt — samme regel som detalj-routen.
+      const frontId = getFrontId(req);
+      const role = req.session?.role;
+      if (role !== "superadmin" && frontId && thread.frontId && thread.frontId !== frontId) {
+        return res.status(404).json({ error: "Sak finnes ikke" });
+      }
+
+      const channel = thread.channel as "email" | "sms";
+      if (channel !== "email" && channel !== "sms") {
+        return res.status(400).json({ error: `Kanal '${channel}' støttes ikke for svar` });
+      }
+
+      // Cooldown — sjekk siste utgående melding på tråden.
+      try {
+        const [last] = await db
+          .select({ createdAt: supportMessages.createdAt })
+          .from(supportMessages)
+          .where(and(eq(supportMessages.threadId, id), eq(supportMessages.direction, "out")))
+          .orderBy(desc(supportMessages.createdAt))
+          .limit(1);
+        if (last?.createdAt) {
+          const ageMs = Date.now() - new Date(last.createdAt).getTime();
+          if (ageMs < REPLY_COOLDOWN_MS) {
+            return res.status(429).json({ error: "Vent et øyeblikk før du sender et nytt svar." });
+          }
+        }
+      } catch (err) {
+        logger.warn("AdminSupportThreads", "reply cooldown lookup failed", { error: String(err) });
+      }
+
+      // Finn mottaker-adresse: kunden går først, deretter
+      // metadata.recipientAddress (lagres ved nye inbound-tråder).
+      const meta = (thread.metadata ?? {}) as Record<string, any>;
+      let toAddress: string | null = null;
+      let recipientName: string | null = (meta.recipientName as string | undefined) ?? null;
+      if (thread.customerId) {
+        const [c] = await db
+          .select({ email: customers.email, phone: customers.phone, firstName: customers.firstName, lastName: customers.lastName })
+          .from(customers)
+          .where(eq(customers.id, thread.customerId))
+          .limit(1);
+        if (c) {
+          toAddress = channel === "email" ? c.email ?? null : c.phone ?? null;
+          if (!recipientName) {
+            recipientName = [c.firstName, c.lastName].filter(Boolean).join(" ").trim() || null;
+          }
+        }
+      }
+      if (!toAddress) toAddress = (meta.recipientAddress as string | undefined) ?? null;
+      if (!toAddress) {
+        return res.status(400).json({ error: `Mangler ${channel === "email" ? "e-post" : "telefon"}-adresse for tråden.` });
+      }
+
+      // Bygg In-Reply-To/References fra meldinger på tråden — siste
+      // inbound provider-id blir In-Reply-To, alle tidligere går i
+      // References. (Mail-klienter krever begge for korrekt threading.)
+      const allMsgs = await db
+        .select()
+        .from(supportMessages)
+        .where(eq(supportMessages.threadId, id))
+        .orderBy(supportMessages.createdAt);
+      const idsFromMessages: string[] = [];
+      let lastInboundProviderId: string | null = null;
+      for (const m of allMsgs) {
+        const mm = (m.metadata ?? {}) as Record<string, any>;
+        const pid = (mm.providerMessageId as string | undefined) ?? null;
+        if (pid) {
+          idsFromMessages.push(pid);
+          if (m.direction === "in") lastInboundProviderId = pid;
+        }
+      }
+      const inReplyTo = lastInboundProviderId;
+      // References = alle tidligere ID-er (in/out) — duplikat-fritt.
+      const referencesArr = Array.from(new Set(idsFromMessages));
+
+      // Send e-post / SMS.
+      let providerMessageId: string | null = null;
+      let outboundMessageId: string | null = null;
+      let sendStatus: "sent" | "failed" | "blocked_dev" = "sent";
+      let errorMessage: string | null = null;
+      let subjectForLog: string | null = null;
+
+      const blocked = process.env.BLOCK_OUTBOUND_COMMS === "true";
+
+      if (channel === "email") {
+        const baseSubject = stripReplyPrefix(thread.subject) || "Henvendelsen din";
+        const subject = `Re: ${baseSubject}`;
+        subjectForLog = subject;
+        outboundMessageId = buildOutboundMessageId(id);
+        const headers: Record<string, string> = {
+          "Message-ID": outboundMessageId,
+        };
+        if (inReplyTo) headers["In-Reply-To"] = inReplyTo;
+        const refs = inReplyTo
+          ? Array.from(new Set([...referencesArr, inReplyTo]))
+          : referencesArr;
+        if (refs.length > 0) headers["References"] = refs.join(" ");
+
+        // Enkel HTML — vi støtter linjeskift og kapsler tekst i <pre>.
+        const safe = body
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+        const html = `<div style="font-family:Inter,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;white-space:pre-wrap">${safe}</div>`;
+
+        if (blocked) {
+          sendStatus = "blocked_dev";
+          providerMessageId = null;
+        } else {
+          try {
+            const { getResendClient } = await import("../email");
+            const { client, fromEmail } = await getResendClient();
+            const result = await client.emails.send({
+              from: fromEmail || "Royal Tan <noreply@betakaroten.plus>",
+              to: toAddress,
+              subject,
+              html,
+              headers,
+            });
+            providerMessageId = result?.data?.id ?? null;
+          } catch (err) {
+            sendStatus = "failed";
+            errorMessage = err instanceof Error ? err.message : String(err);
+            logger.warn("AdminSupportThreads", "reply email send failed", { error: errorMessage, threadId: id });
+          }
+        }
+      } else {
+        // SMS
+        if (blocked) {
+          sendStatus = "blocked_dev";
+        } else {
+          try {
+            const { sendSmsRaw } = await import("../sms");
+            const result = await sendSmsRaw({ to: toAddress, body });
+            providerMessageId = result.providerSid;
+          } catch (err) {
+            sendStatus = "failed";
+            errorMessage = err instanceof Error ? err.message : String(err);
+            logger.warn("AdminSupportThreads", "reply sms send failed", { error: errorMessage, threadId: id });
+          }
+        }
+      }
+
+      if (sendStatus === "failed") {
+        return res.status(502).json({ error: errorMessage || "Sending feilet" });
+      }
+
+      // Skriv communication_logs + support_messages. Mail-klientene ekko
+      // VÅR Message-ID-header i sin In-Reply-To, ikke Resends interne id
+      // — så for e-post lagrer vi `outboundMessageId` (rfc Message-ID)
+      // som providerMessageId slik at inbound-resolveren matcher neste
+      // svar. Resends send-id beholdes som `providerSendId` for
+      // backup-pull-reconciliation. For SMS bruker vi Twilio-SID-en
+      // som providerMessageId (samme som auto-ack).
+      const idForThreading = channel === "email"
+        ? (outboundMessageId ?? providerMessageId)
+        : (providerMessageId ?? outboundMessageId);
+      const providerSendId = providerMessageId;
+      const { storage } = await import("../storage");
+      const log = await storage.createCommunicationLog({
+        channel,
+        type: channel === "email" ? "support_reply" : "support_reply_sms",
+        recipientAddress: toAddress,
+        recipientName: recipientName ?? null,
+        senderAddress: null,
+        subject: subjectForLog,
+        htmlContent: channel === "email" ? `<pre style="white-space:pre-wrap">${body}</pre>` : null,
+        textContent: channel === "email" ? null : body,
+        status: sendStatus,
+        errorMessage,
+        relatedEntityType: "support_thread",
+        relatedEntityId: id,
+        metadata: {
+          direction: "outbound",
+          provider: channel === "email" ? "resend" : "twilio",
+          providerMessageId: idForThreading,
+          providerSendId,
+          outboundMessageId,
+          inReplyTo,
+          references: referencesArr,
+          sentBy: adminUserOf(req),
+          threadId: id,
+        },
+      });
+
+      const [msg] = await db
+        .insert(supportMessages)
+        .values({
+          threadId: id,
+          direction: "out",
+          channel,
+          body,
+          sender: adminUserOf(req),
+          communicationLogId: log.id,
+          metadata: {
+            providerMessageId: idForThreading,
+            providerSendId,
+            outboundMessageId,
+            inReplyTo,
+            references: referencesArr,
+            sendStatus,
+            sentBy: adminUserOf(req),
+          },
+        })
+        .returning();
+
+      // Oppdater tråden — lastAgentMessageAt + firstResponseAt (kun
+      // første gang) + re-åpne hvis lukket.
+      const now = new Date();
+      const updates: Record<string, any> = { lastAgentMessageAt: now };
+      if (!thread.firstResponseAt) updates.firstResponseAt = now;
+      if (thread.status === "resolved" || thread.status === "closed" || thread.status === "new") {
+        updates.status = thread.status === "new" ? "open" : "open";
+      }
+      await db.update(supportThreads).set(updates).where(eq(supportThreads.id, id));
+
+      // Audit-rad.
+      try {
+        await db.insert(auditLogs).values({
+          adminUser: adminUserOf(req),
+          action: "support_thread.reply",
+          entityType: "support_thread",
+          entityId: id,
+          ipAddress: ipFor(req),
+          details: {
+            channel,
+            to: toAddress,
+            sendStatus,
+            providerMessageId: idForThreading,
+            inReplyTo,
+            bodyLength: body.length,
+          },
+        });
+      } catch (err) {
+        logger.warn("AdminSupportThreads", `audit reply ${id} feilet: ${err}`);
+      }
+
+      logger.info("AdminSupportThreads", `Tråd ${id}: svar sendt (${channel}) av ${adminUserOf(req)} → ${toAddress} [${sendStatus}]`);
+      res.json({
+        ok: true,
+        sendStatus,
+        message: {
+          id: msg.id,
+          direction: msg.direction,
+          channel: msg.channel,
+          body: msg.body,
+          sender: msg.sender,
+          communicationLogId: msg.communicationLogId,
+          createdAt: msg.createdAt.toISOString(),
+          metadata: msg.metadata,
+        },
+      });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/reply", err); }
   });
 
   // ------------------------------------------------------------------
