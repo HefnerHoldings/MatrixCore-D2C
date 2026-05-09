@@ -71,22 +71,8 @@ let cachedTwilio: TwilioCredentials | null = null;
 
 async function getTwilioCredentials(): Promise<TwilioCredentials> {
   if (cachedTwilio) return cachedTwilio;
-  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-  const xReplitToken = process.env.REPL_IDENTITY
-    ? "repl " + process.env.REPL_IDENTITY
-    : process.env.WEB_REPL_RENEWAL
-      ? "depl " + process.env.WEB_REPL_RENEWAL
-      : null;
-  if (!hostname || !xReplitToken) {
-    throw new Error("Replit connector ikke konfigurert");
-  }
-  const data = await fetch(
-    `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=twilio`,
-    { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
-  )
-    .then((r) => r.json())
-    .then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
-  const settings = data?.settings ?? {};
+  const { requireConnectorSettings } = await import("../../lib/replit-connector");
+  const settings = await requireConnectorSettings("twilio");
   if (!settings.account_sid || !settings.api_key || !settings.api_key_secret) {
     throw new Error("Twilio not connected");
   }

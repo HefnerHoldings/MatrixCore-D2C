@@ -302,25 +302,9 @@ export async function processResendBackupPull(): Promise<void> {
     try {
       const emailMod = await import("../email");
       // getResendClient er ikke eksportert — bruk samme connector-flow.
-      const { Resend } = await import("resend");
-      const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-      const xReplitToken = process.env.REPL_IDENTITY
-        ? "repl " + process.env.REPL_IDENTITY
-        : process.env.WEB_REPL_RENEWAL
-          ? "depl " + process.env.WEB_REPL_RENEWAL
-          : null;
-      if (!hostname || !xReplitToken) {
-        console.log("[Scheduler] Resend backup pull: ingen connector-token, hopper over");
-        return;
-      }
-      const data = await fetch(
-        `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
-        {
-          headers: { Accept: "application/json", "X-Replit-Token": xReplitToken },
-          signal: AbortSignal.timeout(5000),
-        },
-      ).then((r) => r.json());
-      const apiKey = data?.items?.[0]?.settings?.api_key;
+      const { fetchConnectorSettings } = await import("../lib/replit-connector");
+      const settings = await fetchConnectorSettings("resend");
+      const apiKey = settings?.api_key;
       if (!apiKey) {
         console.log("[Scheduler] Resend backup pull: ingen API-nøkkel, hopper over");
         return;
