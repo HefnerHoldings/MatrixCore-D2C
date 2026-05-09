@@ -29,6 +29,7 @@ import {
   subscriptions,
   inboxSlaConfigs,
   inboxMacros,
+  kbArticles,
   auditLogs,
   systemSettings,
   users,
@@ -1181,6 +1182,205 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
         },
       });
     } catch (err) { fail(res, "POST /api/admin/support/threads/:id/reply", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #1917 — AI-utkast for svar. Bygger draft fra siste inbound +
+  // tråd-kontekst + KB-treff og cacher pr. lastInboundMessageId i
+  // thread.metadata.aiDraft, så samme tråd ikke regenereres unødig før
+  // ny inbound lander. Klienten kan tvinge regenerering med ?force=1.
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads/:id/ai-draft", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const force = req.query.force === "1" || req.query.force === "true";
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+
+      const allMsgs = await db
+        .select()
+        .from(supportMessages)
+        .where(eq(supportMessages.threadId, id))
+        .orderBy(supportMessages.createdAt);
+
+      const inbound = allMsgs.filter((m) => m.direction === "in");
+      const lastInbound = inbound[inbound.length - 1] ?? null;
+      if (!lastInbound) {
+        return res.status(400).json({ error: "Ingen kundemelding å svare på." });
+      }
+
+      const meta = (thread.metadata ?? {}) as Record<string, any>;
+      const cached = meta.aiDraft as
+        | { body: string; basedOnMessageId: string; generatedAt: string; model: string }
+        | undefined;
+      if (!force && cached && cached.basedOnMessageId === lastInbound.id && cached.body) {
+        return res.json({
+          draft: cached.body,
+          basedOnMessageId: cached.basedOnMessageId,
+          generatedAt: cached.generatedAt,
+          model: cached.model,
+          cached: true,
+        });
+      }
+
+      // Kunde-snapshot for tone og personalisering.
+      let customerName: string | null = null;
+      if (thread.customerId) {
+        const [c] = await db
+          .select({ firstName: customers.firstName, lastName: customers.lastName })
+          .from(customers)
+          .where(eq(customers.id, thread.customerId))
+          .limit(1);
+        if (c) {
+          customerName = [c.firstName, c.lastName].filter(Boolean).join(" ").trim() || null;
+        }
+      }
+      if (!customerName) {
+        customerName = (meta.recipientName as string | undefined) ?? null;
+      }
+
+      // KB-treff (best-effort) — samme søk som /api/admin/kb/search bruker.
+      let kbContext = "";
+      try {
+        const q = String(lastInbound.body || "").trim().slice(0, 200);
+        if (q) {
+          const rows = await db
+            .select({ title: kbArticles.title, body: kbArticles.body })
+            .from(kbArticles)
+            .where(and(
+              eq(kbArticles.isActive, true),
+              or(ilike(kbArticles.title, `%${q}%`), ilike(kbArticles.body, `%${q}%`)),
+            ))
+            .orderBy(desc(kbArticles.usageCount))
+            .limit(3);
+          if (rows.length > 0) {
+            kbContext = rows
+              .map((r, i) => `(${i + 1}) ${r.title}\n${String(r.body || "").slice(0, 400)}`)
+              .join("\n\n");
+          }
+        }
+      } catch (err) {
+        logger.warn("AdminSupportThreads", "ai-draft KB lookup failed", { error: String(err) });
+      }
+
+      // Bygg samtale-historikk (siste 6 meldinger holder).
+      const history = allMsgs.slice(-6).map((m) => {
+        const who = m.direction === "in" ? "Kunde" : "Agent";
+        return `${who}: ${String(m.body || "").slice(0, 600)}`;
+      }).join("\n");
+
+      const apiKey = process.env.OPENAI_API_KEY;
+      if (!apiKey) {
+        return res.status(503).json({ error: "OpenAI er ikke konfigurert (mangler OPENAI_API_KEY)." });
+      }
+
+      const channel = thread.channel === "sms" ? "SMS" : "e-post";
+      const channelHint =
+        thread.channel === "sms"
+          ? "Hold svaret kort (maks 2-3 setninger, under 320 tegn) — det sendes som SMS."
+          : "Skriv et personlig, varmt e-post-svar (4-8 setninger). Avslutt med en hilsen, ingen signatur.";
+
+      let draftText = "";
+      let model = "gpt-4o-mini";
+      try {
+        const { default: OpenAI } = await import("openai");
+        const openai = new OpenAI({ apiKey });
+        const subject = thread.subject ? `Emne: ${thread.subject}\n\n` : "";
+        const kbBlock = kbContext
+          ? `\n\nRelevante kunnskapsbase-artikler du kan basere svaret på:\n${kbContext}`
+          : "";
+        const nameBlock = customerName ? `\n\nKundens navn: ${customerName}` : "";
+        const response = await openai.chat.completions.create({
+          model,
+          max_completion_tokens: 600,
+          messages: [
+            {
+              role: "system",
+              content:
+                "Du er kundeservice-agent for Royal Tan, en norsk nettbutikk for beta-karoten-tilskudd. " +
+                "Skriv et utkast til svar på norsk (bokmål) i en varm, profesjonell og hjelpsom tone. " +
+                "Svar konkret på kundens spørsmål. Bruk kun fakta som finnes i samtale-historikken eller " +
+                "kunnskapsbase-utdragene — IKKE finn opp leveringsdatoer, ordre-numre, beløp eller løfter. " +
+                "Hvis du mangler info for å svare, foreslå hva agenten kan sjekke før sending. " +
+                "Returner KUN selve svar-teksten, ingen overskrifter eller kommentarer.",
+            },
+            {
+              role: "user",
+              content:
+                `Kanal: ${channel}. ${channelHint}${nameBlock}\n\n${subject}` +
+                `Samtale så langt:\n${history}${kbBlock}\n\n` +
+                `Skriv utkast til neste agent-svar nå.`,
+            },
+          ],
+        });
+        draftText = (response.choices[0]?.message?.content ?? "").trim();
+        if (!draftText) throw new Error("Tomt svar fra modellen");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.warn("AdminSupportThreads", "ai-draft generation failed", { error: msg, threadId: id });
+        return res.status(502).json({ error: `Kunne ikke generere AI-utkast: ${msg}` });
+      }
+
+      const generatedAt = new Date().toISOString();
+      // Generering nullstiller en eventuell tidligere "avvist" — ellers
+      // ville UI fortsatt skjult det nye utkastet.
+      const newMeta = {
+        ...meta,
+        aiDraft: {
+          body: draftText,
+          basedOnMessageId: lastInbound.id,
+          generatedAt,
+          model,
+          dismissedForMessageId: null,
+        },
+      };
+      try {
+        await db
+          .update(supportThreads)
+          .set({ metadata: newMeta })
+          .where(eq(supportThreads.id, id));
+      } catch (err) {
+        logger.warn("AdminSupportThreads", "ai-draft cache write failed", { error: String(err) });
+      }
+
+      res.json({
+        draft: draftText,
+        basedOnMessageId: lastInbound.id,
+        generatedAt,
+        model,
+        cached: false,
+      });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/ai-draft", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Avvis (skjul) AI-utkastet — lagrer dismissedForMessageId i metadata
+  // så draft ikke automatisk vises igjen før ny inbound lander.
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads/:id/ai-draft/dismiss", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+      const meta = (thread.metadata ?? {}) as Record<string, any>;
+      const inbound = await db
+        .select({ id: supportMessages.id })
+        .from(supportMessages)
+        .where(and(eq(supportMessages.threadId, id), eq(supportMessages.direction, "in")))
+        .orderBy(desc(supportMessages.createdAt))
+        .limit(1);
+      const lastInboundId = inbound[0]?.id ?? null;
+      const newMeta = {
+        ...meta,
+        aiDraft: {
+          ...(meta.aiDraft ?? {}),
+          dismissedForMessageId: lastInboundId,
+          dismissedAt: new Date().toISOString(),
+        },
+      };
+      await db.update(supportThreads).set({ metadata: newMeta }).where(eq(supportThreads.id, id));
+      res.json({ ok: true, dismissedForMessageId: lastInboundId });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/ai-draft/dismiss", err); }
   });
 
   // ------------------------------------------------------------------

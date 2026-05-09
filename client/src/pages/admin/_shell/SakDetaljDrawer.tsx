@@ -12,6 +12,8 @@ import {
   useSupportThreadAudit,
   useAdminUsers,
   useSendSupportReply,
+  useGenerateSupportAiDraft,
+  useDismissSupportAiDraft,
 } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -106,12 +108,50 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const [replyDraft, setReplyDraft] = useState<string>("");
   const [replyStatus, setReplyStatus] = useState<{ kind: "ok" | "err" | "blocked"; msg: string } | null>(null);
   const replyM = useSendSupportReply(record?.id ?? null);
+  const aiDraftM = useGenerateSupportAiDraft(record?.id ?? null);
+  const aiDismissM = useDismissSupportAiDraft(record?.id ?? null);
+  // Når agenten avviser, må vi også tømme mutation-state — ellers vil
+  // `aiDraftM.data` fortsatt pushe det avviste utkastet inn i UI før
+  // refetch fra serveren (med `dismissedForMessageId`) lander.
+  const aiDraftReset = aiDraftM.reset;
+  useEffect(() => {
+    if (aiDismissM.isSuccess) {
+      aiDraftReset();
+    }
+  }, [aiDismissM.isSuccess, aiDraftReset]);
 
   const detail = detailQ.data;
   const messages = detail?.messages ?? [];
   const customer = detail?.customer ?? null;
   const lastInbound = messages.filter((m) => m.direction === "in").slice(-1)[0];
   const sisteKundeMelding = lastInbound?.body ?? r.preview;
+
+  // AI-utkast: les fra cache i thread.metadata, generer ved behov.
+  const threadMeta = (detail?.thread?.metadata ?? {}) as Record<string, any>;
+  const cachedAiDraft = threadMeta.aiDraft as
+    | { body?: string; basedOnMessageId?: string; generatedAt?: string; model?: string; dismissedForMessageId?: string | null }
+    | undefined;
+  // Et nytt utkast (fra mutation) overstyrer alltid avvist-tilstanden
+  // — slik at "Generer på nytt" fra dismissed-banneret faktisk viser
+  // det nye utkastet uten å vente på refetch fra serveren.
+  const freshDraft = lastInbound?.id != null && aiDraftM.data?.basedOnMessageId === lastInbound.id
+    ? aiDraftM.data.draft
+    : null;
+  const cacheDraft = lastInbound?.id != null && cachedAiDraft?.basedOnMessageId === lastInbound.id
+    ? cachedAiDraft?.body ?? null
+    : null;
+  const dismissedOnServer = lastInbound?.id != null
+    && cachedAiDraft?.dismissedForMessageId === lastInbound.id;
+  const aiDismissedForLast = !freshDraft
+    && (dismissedOnServer || aiDismissM.isPending || aiDismissM.isSuccess);
+  const aiDraftBody = aiDismissedForLast ? null : (freshDraft ?? cacheDraft);
+  const [aiEditMode, setAiEditMode] = useState(false);
+  const [aiEditDraft, setAiEditDraft] = useState("");
+  // Reset edit-state når tråden bytter eller draft endres.
+  useEffect(() => {
+    setAiEditMode(false);
+    setAiEditDraft("");
+  }, [record?.id, lastInbound?.id]);
 
   // Task #1893 — assign / take / priority / presence / audit.
   const usersQ = useAdminUsers();
@@ -427,16 +467,73 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
             )}
           </section>
 
-          <section className="rounded-md border border-blue-200 bg-blue-50 p-3">
+          <section className="rounded-md border border-blue-200 bg-blue-50 p-3" data-testid="section-ai-utkast">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase flex items-center gap-1.5">
                 <span>★</span> AI-utkast
               </span>
-              <span className="text-[10px] text-slate-500">Sonnet · varm tone</span>
+              <span className="text-[10px] text-slate-500">
+                {aiDraftM.data?.model ?? cachedAiDraft?.model ?? "gpt-4o-mini"} · varm tone
+              </span>
             </div>
-            <p className="text-[13px] text-slate-800 leading-relaxed bg-white border border-blue-100 rounded-md p-2.5" data-testid="text-ai-utkast">
-              {sisteKundeMelding ? `Vi har mottatt henvendelsen din: «${sisteKundeMelding.slice(0, 120)}». En agent svarer snart.` : "Ingen kundemelding å svare på ennå."}
-            </p>
+            {aiDismissedForLast && !aiDraftBody && (
+              <div className="text-[12px] text-slate-600 bg-white border border-blue-100 rounded-md p-2.5 flex items-center justify-between gap-2" data-testid="state-ai-dismissed">
+                <span>Forslaget er avvist for denne meldingen.</span>
+                <button
+                  type="button"
+                  className="text-[11px] text-blue-600 hover:underline"
+                  onClick={() => { aiDismissM.reset(); aiDraftM.mutate({ force: true }); }}
+                  data-testid="btn-ai-regenerer"
+                >
+                  Generer på nytt
+                </button>
+              </div>
+            )}
+            {!aiDismissedForLast && !aiDraftBody && !aiDraftM.isPending && (
+              <div className="bg-white border border-blue-100 rounded-md p-2.5 flex items-center justify-between gap-2">
+                <p className="text-[12px] text-slate-600">
+                  {lastInbound ? "Trykk «Generer utkast» for et personlig forslag basert på samtalen." : "Ingen kundemelding å svare på ennå."}
+                </p>
+                {lastInbound && (
+                  <button
+                    type="button"
+                    className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700 disabled:opacity-50"
+                    onClick={() => aiDraftM.mutate()}
+                    disabled={aiDraftM.isPending}
+                    data-testid="btn-ai-generer"
+                  >
+                    Generer utkast
+                  </button>
+                )}
+              </div>
+            )}
+            {aiDraftM.isPending && (
+              <div className="text-[12px] text-slate-500 bg-white border border-blue-100 rounded-md p-2.5" data-testid="state-ai-loading">
+                Skriver utkast med AI…
+              </div>
+            )}
+            {aiDraftM.isError && !aiDraftM.isPending && (
+              <div className="text-[12px] text-rose-600 bg-white border border-rose-200 rounded-md p-2.5" data-testid="state-ai-error">
+                {(aiDraftM.error as Error).message || "Kunne ikke generere utkast."}
+              </div>
+            )}
+            {aiDraftBody && !aiEditMode && (
+              <p
+                className="text-[13px] text-slate-800 leading-relaxed bg-white border border-blue-100 rounded-md p-2.5 whitespace-pre-wrap"
+                data-testid="text-ai-utkast"
+              >
+                {aiDraftBody}
+              </p>
+            )}
+            {aiDraftBody && aiEditMode && (
+              <textarea
+                rows={6}
+                value={aiEditDraft}
+                onChange={(e) => setAiEditDraft(e.target.value)}
+                className="w-full text-[13px] bg-white border border-blue-200 rounded-md p-2.5 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                data-testid="textarea-ai-rediger"
+              />
+            )}
 
             <div className="mt-3 pt-3 border-t border-blue-100">
               <div className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase mb-1.5 flex items-center gap-1.5">
@@ -467,11 +564,66 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               ))}
             </div>
 
-            <div className="flex items-center justify-end gap-1.5 mt-2">
-              <button className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1" data-testid="btn-ai-avvis">Avvis</button>
-              <button className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1" data-testid="btn-ai-rediger">{"Rediger"}</button>
-              <button className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700" data-testid="btn-ai-bruk">Bruk svar →</button>
-            </div>
+            {aiDraftBody && (
+              <div className="flex items-center justify-end gap-1.5 mt-2">
+                {!aiEditMode ? (
+                  <>
+                    <button
+                      type="button"
+                      className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1 disabled:opacity-50"
+                      onClick={() => aiDismissM.mutate()}
+                      disabled={aiDismissM.isPending}
+                      data-testid="btn-ai-avvis"
+                    >
+                      Avvis
+                    </button>
+                    <button
+                      type="button"
+                      className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1"
+                      onClick={() => { setAiEditDraft(aiDraftBody); setAiEditMode(true); }}
+                      data-testid="btn-ai-rediger"
+                    >
+                      Rediger
+                    </button>
+                    <button
+                      type="button"
+                      className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700"
+                      onClick={() => { setReplyDraft(aiDraftBody); setComposeText(aiDraftBody); setReplyStatus(null); }}
+                      data-testid="btn-ai-bruk"
+                    >
+                      Bruk svar →
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1"
+                      onClick={() => { setAiEditMode(false); setAiEditDraft(""); }}
+                      data-testid="btn-ai-rediger-avbryt"
+                    >
+                      Avbryt
+                    </button>
+                    <button
+                      type="button"
+                      className="text-[11px] bg-blue-600 text-white rounded px-2.5 py-1 hover:bg-blue-700 disabled:opacity-50"
+                      onClick={() => {
+                        const v = aiEditDraft.trim();
+                        if (!v) return;
+                        setReplyDraft(v);
+                        setComposeText(v);
+                        setReplyStatus(null);
+                        setAiEditMode(false);
+                      }}
+                      disabled={aiEditDraft.trim().length === 0}
+                      data-testid="btn-ai-rediger-bruk"
+                    >
+                      Bruk svar →
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </section>
 
           <section>
@@ -486,15 +638,12 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
             <textarea
               rows={4}
               value={replyDraft}
-              onChange={(e) => setReplyDraft(e.target.value)}
+              onChange={(e) => { setReplyDraft(e.target.value); setComposeText(e.target.value); }}
               placeholder={detail?.thread?.channel === "sms" ? "Skriv SMS-svar til kunden …" : "Skriv svar til kunden …"}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               maxLength={16000}
               disabled={replyM.isPending}
               data-testid="textarea-sak-svar"
-              value={composeText}
-              onChange={(e) => setComposeText(e.target.value)}
-              onBlur={() => { if (!composeText.trim()) setComposeText(""); }}
             />
             {replyStatus && (
               <div
@@ -581,6 +730,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               try {
                 const res = await replyM.mutateAsync({ body: replyDraft.trim() });
                 setReplyDraft("");
+                setComposeText("");
                 if (res.sendStatus === "blocked_dev") {
                   setReplyStatus({ kind: "blocked", msg: "Svaret er logget, men utgående sending er blokkert i dev-modus." });
                 } else {

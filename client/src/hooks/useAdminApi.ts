@@ -4294,6 +4294,49 @@ export function useSendSupportReply(threadId: string | null | undefined) {
   });
 }
 
+export interface SupportAiDraftResult {
+  draft: string;
+  basedOnMessageId: string;
+  generatedAt: string;
+  model: string;
+  cached: boolean;
+}
+
+export function useGenerateSupportAiDraft(threadId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation<SupportAiDraftResult, Error, { force?: boolean } | undefined>({
+    mutationFn: async (vars) => {
+      if (!threadId) throw new Error("Mangler tråd-id");
+      const force = vars?.force ? "?force=1" : "";
+      return fetchJson<SupportAiDraftResult>(
+        `/api/admin/support/threads/${encodeURIComponent(threadId)}/ai-draft${force}`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+    },
+    onSuccess: () => {
+      if (!threadId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/support/threads", threadId] });
+    },
+  });
+}
+
+export function useDismissSupportAiDraft(threadId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: true; dismissedForMessageId: string | null }, Error, void>({
+    mutationFn: async () => {
+      if (!threadId) throw new Error("Mangler tråd-id");
+      return fetchJson(
+        `/api/admin/support/threads/${encodeURIComponent(threadId)}/ai-draft/dismiss`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+    },
+    onSuccess: () => {
+      if (!threadId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/support/threads", threadId] });
+    },
+  });
+}
+
 export interface SupportThreadAuditEntry {
   id: string;
   adminUser: string;
