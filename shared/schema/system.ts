@@ -681,6 +681,13 @@ export const auditLogs = pgTable("audit_logs", {
   index("audit_logs_action_idx").on(table.action),
   index("audit_logs_entity_type_idx").on(table.entityType),
   index("audit_logs_admin_user_idx").on(table.adminUser),
+  // Hot-pattern: WHERE entity_type=X AND entity_id=Y ORDER BY created_at DESC
+  // (engine-api, inbox-admin, cross-front-publishing). Single-col-indeksene
+  // alene tvinger Bitmap-OR + sort; composite gir indeks-only-traversering.
+  index("audit_logs_entity_lookup_idx").on(table.entityType, table.entityId, table.createdAt.desc()),
+  // Hot-pattern: WHERE action=X AND entity_type=Y AND created_at >= Z
+  // (i18n.ai_translate månedstotal, cross-front auto-repush feed).
+  index("audit_logs_action_entity_created_idx").on(table.action, table.entityType, table.createdAt.desc()),
 ]);
 
 export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({

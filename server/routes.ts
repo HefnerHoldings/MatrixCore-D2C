@@ -362,6 +362,14 @@ async function ensurePerformanceIndexes(): Promise<void> {
     sql`CREATE INDEX IF NOT EXISTS idx_sessions_visitor_lastseen ON sessions(visitor_id, last_seen DESC)`,
     sql`CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)`,
     sql`CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at)`,
+    // Multi-front isolasjon: brukere filtreres ofte på front_id i admin-API
+    // (faktura/betaling/ordre). Lagt til etter ensureUsersFrontIdColumn.
+    sql`CREATE INDEX IF NOT EXISTS idx_users_front_id ON users(front_id)`,
+    // Audit-log composite-indekser (speiler shared/schema/system.ts), tegnes
+    // her også fordi ensure-stien er den eneste som er garantert kjørt mot
+    // prod-DB-en (Drizzle push krever manuell godkjenning ved DDL-endringer).
+    sql`CREATE INDEX IF NOT EXISTS audit_logs_entity_lookup_idx ON audit_logs(entity_type, entity_id, created_at DESC)`,
+    sql`CREATE INDEX IF NOT EXISTS audit_logs_action_entity_created_idx ON audit_logs(action, entity_type, created_at DESC)`,
   ];
 
   await Promise.all(indexes.map(async (idx) => {
