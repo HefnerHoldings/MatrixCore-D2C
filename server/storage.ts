@@ -444,10 +444,15 @@ export class DatabaseStorage implements IStorage {
   listDiscountCodes = system.listDiscountCodes;
   getDiscountCodeById = system.getDiscountCodeById;
   getDiscountCodeByCode = system.getDiscountCodeByCode;
+  getDiscountCodesByCodeAnywhere = system.getDiscountCodesByCodeAnywhere;
   createDiscountCode = system.createDiscountCode;
   updateDiscountCode = system.updateDiscountCode;
   deleteDiscountCode = system.deleteDiscountCode;
   incrementDiscountCodeUsesAtomic = system.incrementDiscountCodeUsesAtomic;
+  // Task #1963 — refund-aware telleverk + per-kunde-håndhevelse
+  countActiveDiscountCodeUsesForCustomer = system.countActiveDiscountCodeUsesForCustomer;
+  refundDiscountCodeUsesForOrder = system.refundDiscountCodeUsesForOrder;
+  listDiscountCodeUses = system.listDiscountCodeUses;
 
   // Multi-front fundament (Task #222)
   getSystemSetting = frontsModule.getSystemSetting;

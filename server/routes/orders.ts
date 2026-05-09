@@ -1612,10 +1612,13 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
           return res.status(400).json({ error: "Rabattkoder støttes kun på engangskjøp" });
         }
         const codeN = rawDiscountCode.toUpperCase();
-        const dc = await storage.getDiscountCodeByCode(codeN);
+        // Task #1963 — Front-scopet oppslag: eksakt front-match først,
+        // global fallback. Den legacy-flyten har ikke alltid en aktiv
+        // front, men respekter den hvis satt.
+        const dc = await storage.getDiscountCodeByCode(codeN, req.front?.front?.id ?? null);
         const orderTotalOre = ORDER_TOTAL_KR * 100;
         const now = Date.now();
-        const reject = (msg: string) => {
+        const reject = (msg: string, errorCode?: string) => {
           if (loyaltyRedeem.ledgerId) {
             void import("../services/loyalty-service").then(({ refundReservation }) =>
               refundReservation({
@@ -1626,7 +1629,9 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
               }).catch(() => { /* ignore */ }),
             );
           }
-          return res.status(400).json({ error: msg });
+          // Task #1963 — `errorCode` (f.eks. `BRUKT_MAKS_PER_KUNDE`) lar
+          // klienten skille mellom årsaker uten å parse strenger.
+          return res.status(400).json(errorCode ? { error: msg, errorCode } : { error: msg });
         };
         if (!dc) return reject("Ukjent rabatt-kode");
         if (!dc.isActive) return reject("Koden er pauset");
@@ -1641,10 +1646,36 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
             return reject("Koden gjelder ingen av produktene i kurven");
           }
         }
-        // Fail closed på kategori-scope: krever produkt→kategori-mapping
-        // som ikke finnes i denne kassen.
+        // Task #1963 — Kategori-scope verifiseres nå mot
+        // `product_category_assignments` (Task #1885). Tidligere
+        // fail-closed-regelen avviste alltid; nå slipper koden gjennom
+        // hvis line-produktet er mappet til en av scope-kategoriene.
         if (dc.scope === "categories" && scopeIds.length > 0) {
-          return reject("Kategori-baserte koder kan ikke innløses i denne kassen");
+          let matched = false;
+          if (lineProduct?.id) {
+            const hits = await db.execute<{ c: number }>(sql`
+              SELECT COUNT(*)::int AS c FROM product_category_assignments
+              WHERE product_id = ${lineProduct.id}
+                AND category_id = ANY(${scopeIds}::text[])
+            `);
+            const r = (hits as { rows?: Array<{ c: number }> }).rows?.[0]
+              ?? (Array.isArray(hits) ? (hits as Array<{ c: number }>)[0] : null);
+            matched = Number(r?.c ?? 0) > 0;
+          }
+          if (!matched) return reject("Koden gjelder ingen av produktene i kurven");
+        }
+        // Task #1963 — Pre-check (gir bedre feilmelding før vi går inn
+        // i tx-en); selve håndhevelsen er atomisk i
+        // `incrementDiscountCodeUsesAtomic` like under.
+        if (dc.maxUsesPerCustomer != null && dc.maxUsesPerCustomer > 0) {
+          const used = await storage.countActiveDiscountCodeUsesForCustomer(dc.id, {
+            customerId: customer.id,
+            emailNorm: (customer.email ?? "").trim().toLowerCase() || null,
+            phoneNorm: (customer.phone ?? "").replace(/\D/g, "") || null,
+          });
+          if (used >= dc.maxUsesPerCustomer) {
+            return reject("Du har allerede brukt denne rabatt-koden", "BRUKT_MAKS_PER_KUNDE");
+          }
         }
         let discountOre = 0;
         if (dc.discountType === "percentage") {
@@ -1819,13 +1850,40 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
           // (valgfritt) discount-uses-increment + gavekort-debet, så
           // ingen av delene kan etterlate inkonsistent state.
           localOrder = await db.transaction(async (tx) => {
+            const created = await storage.createOrder(orderInsertValues, tx);
             if (discountSnapshot) {
-              const incremented = await storage.incrementDiscountCodeUsesAtomic(discountSnapshot.id, tx);
-              if (!incremented) {
-                throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig" });
+              // Task #1963 — Atomisk innløsning: SELECT ... FOR UPDATE i
+              // samme tx håndhever både `maxUses` OG `maxUsesPerCustomer`
+              // uten race. Audit-raden skrives med ekte orderId siden vi
+              // i denne flyten lager ordren først.
+              try {
+                const incremented = await storage.incrementDiscountCodeUsesAtomic(
+                  discountSnapshot.id,
+                  tx,
+                  {
+                    orderId: created.id,
+                    customerId: customer.id,
+                    customerEmailNorm: (customer.email ?? "").trim().toLowerCase() || null,
+                    customerPhoneNorm: (customer.phone ?? "").replace(/\D/g, "") || null,
+                    frontId: req.front?.front?.id ?? null,
+                    amountOre: discountSnapshot.amountKr * 100,
+                    enforceMaxUsesPerCustomer: true,
+                  },
+                );
+                if (!incremented) {
+                  throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig", __discountErrorCode: "EXHAUSTED" });
+                }
+              } catch (e) {
+                const { DiscountPerCustomerLimitError } = await import("../storage/system");
+                if (e instanceof DiscountPerCustomerLimitError) {
+                  throw Object.assign(new Error("discount_per_customer"), {
+                    __discountReason: e.message,
+                    __discountErrorCode: e.code,
+                  });
+                }
+                throw e;
               }
             }
-            const created = await storage.createOrder(orderInsertValues, tx);
             await storage.createOrderItems(
               orderItemValues.map(i => ({ ...i, orderId: created.id })),
               tx,
@@ -1861,7 +1919,11 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
           // tilbake ved feil — ingen separat refund nødvendig.
           const reason = (err as { __discountReason?: string } | null)?.__discountReason;
           if (typeof reason === "string") {
-            return res.status(400).json({ error: reason });
+            // Task #1963 — Propagér additiv `errorCode` (BRUKT_MAKS_PER_KUNDE
+            // / EXHAUSTED) når innløsningen kastet typed-feil; klienten
+            // kan dermed differensiere uten å parse meldings-strenger.
+            const errorCode = (err as { __discountErrorCode?: string } | null)?.__discountErrorCode;
+            return res.status(400).json(errorCode ? { error: reason, errorCode } : { error: reason });
           }
           const { GiftCardError } = await import("../services/gift-card-balance-service");
           if (err instanceof GiftCardError) {

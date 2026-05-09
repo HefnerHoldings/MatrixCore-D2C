@@ -4,6 +4,10 @@ import { requireAdmin, requireSection, requireEditPermission, requireDeletePermi
 import { z } from "zod";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
+import { db } from "../db";
+import { sql, eq, and, desc, gte } from "drizzle-orm";
+import { orders } from "@shared/schema/orders";
+import { auditLogs } from "@shared/schema";
 
 const discountTypes = ["percentage", "fixed_amount", "free_shipping"] as const;
 const discountScopes = ["all", "products", "categories"] as const;
@@ -45,6 +49,24 @@ function normalizeCode(code: string): string {
   return code.trim().toUpperCase().replace(/\s+/g, "");
 }
 
+// Defense-in-depth: enkelte klienter kan i prinsippet sende inkonsistent
+// kombinasjon av scope og scopeIds (f.eks. produkt-IDer med scope=categories
+// eller IDer med scope=all). Vi normaliserer payloaden — `all` ⇒ tom
+// scopeIds, `products`/`categories` med tom liste avvises i UI men aksepteres
+// her (= ingen restriksjon, identisk med "all" i checkout-pipeline).
+function normalizeScopePayload<T extends { scope?: string; scopeIds?: string[] | undefined }>(p: T): T {
+  if (!p.scope || p.scope === "all") {
+    return { ...p, scopeIds: [] };
+  }
+  return p;
+}
+
+function clampInt(v: unknown, def: number, min: number, max: number): number {
+  const n = typeof v === "string" ? Number(v) : (typeof v === "number" ? v : NaN);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(max, Math.max(min, Math.floor(n)));
+}
+
 export function registerAdminDiscountCodeRoutes(app: Express) {
   app.get("/api/admin/discount-codes", requireAdmin, requireSection("salg"), async (_req, res) => {
     try {
@@ -53,6 +75,136 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     } catch (error) {
       logger.error("Admin", "Kunne ikke hente rabatt-koder", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente rabatt-koder" });
+    }
+  });
+
+  // Top-N koder etter generert omsetning siste N dager. MÅ stå FØR
+  // `/:id`-rutene så "top-by-revenue" ikke tolkes som :id.
+  // NB: Filtrert til `status = 'completed'` så ranking matcher
+  // UI-tekst ("flest fullførte ordre") og prosjektets standard
+  // revenue-definisjon (jf. server/storage/orders.ts).
+  app.get("/api/admin/discount-codes/top-by-revenue", requireAdmin, requireSection("salg"), async (req, res) => {
+    try {
+      const days = clampInt(req.query.days, 30, 1, 365);
+      const limit = clampInt(req.query.limit, 10, 1, 50);
+      const since = new Date(Date.now() - days * 86400_000);
+      const rows = await db
+        .select({
+          code: orders.discountCode,
+          uses: sql<number>`count(*)::int`.as("uses"),
+          revenueOre: sql<number>`coalesce(sum(${orders.orderValue}), 0)::bigint`.as("revenue_ore"),
+          discountOre: sql<number>`coalesce(sum(${orders.discountAmount}), 0)::bigint`.as("discount_ore"),
+        })
+        .from(orders)
+        .where(and(
+          sql`${orders.discountCode} is not null and ${orders.discountCode} <> ''`,
+          eq(orders.status, "completed"),
+          gte(orders.createdAt, since),
+        ))
+        .groupBy(orders.discountCode)
+        .orderBy(desc(sql`coalesce(sum(${orders.orderValue}), 0)`))
+        .limit(limit);
+      res.json({
+        days,
+        rows: rows.map(r => ({
+          code: r.code,
+          uses: Number(r.uses ?? 0),
+          revenueOre: Number(r.revenueOre ?? 0),
+          discountOre: Number(r.discountOre ?? 0),
+        })),
+      });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke hente topp-koder", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente topp-koder" });
+    }
+  });
+
+  // CSV-eksport av innløsninger (én rad per ordre med rabatt-kode satt).
+  // MÅ stå FØR `/:id`-ruten av samme grunn som over.
+  // Ekte streaming: vi paginerer (batch=2000) på (createdAt desc, id) som
+  // keyset-cursor og skriver hver batch direkte til response. Ingen øvre
+  // tak — hele perioden eksporteres uavhengig av størrelse. `days` lar
+  // klienten velge intervall (default 365, maks "alle" via days=3650).
+  app.get("/api/admin/discount-codes/export-uses-csv", requireAdmin, requireSection("salg"), async (req, res) => {
+    try {
+      const days = clampInt(req.query.days, 365, 1, 3650);
+      const code = typeof req.query.code === "string" && req.query.code.trim()
+        ? normalizeCode(req.query.code) : null;
+      const since = new Date(Date.now() - days * 86400_000);
+      const baseConds = [
+        sql`${orders.discountCode} is not null and ${orders.discountCode} <> ''`,
+        gte(orders.createdAt, since),
+      ];
+      if (code) baseConds.push(eq(orders.discountCode, code));
+
+      const escape = (v: unknown) => {
+        const s = v == null ? "" : String(v);
+        return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const header = [
+        "created_at", "order_id", "front_id",
+        "discount_code", "discount_amount_ore", "order_value_ore", "email", "status",
+      ].join(",");
+      const filename = `rabatt-innlosninger-${code ?? "alle"}-${days}d-${new Date().toISOString().slice(0, 10)}.csv`;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.setHeader("Cache-Control", "no-store");
+      // Keyset-pagination — stabilt og raskt selv ved store eksporter.
+      const BATCH = 2000;
+      let cursorTs: Date | null = null;
+      let cursorId: string | null = null;
+      res.write(`\uFEFF${header}\n`);
+      for (;;) {
+        const conds = [...baseConds];
+        if (cursorTs && cursorId) {
+          conds.push(
+            sql`(${orders.createdAt}, ${orders.id}) < (${cursorTs}, ${cursorId})`,
+          );
+        }
+        const batch = await db
+          .select({
+            createdAt: orders.createdAt,
+            orderId: orders.id,
+            frontId: orders.frontId,
+            discountCode: orders.discountCode,
+            discountAmount: orders.discountAmount,
+            orderValue: orders.orderValue,
+            email: orders.email,
+            status: orders.status,
+          })
+          .from(orders)
+          .where(and(...conds))
+          .orderBy(desc(orders.createdAt), desc(orders.id))
+          .limit(BATCH);
+        if (batch.length === 0) break;
+        const chunk = batch.map(r => [
+          r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt ?? ""),
+          r.orderId ?? "",
+          r.frontId ?? "",
+          r.discountCode ?? "",
+          r.discountAmount ?? 0,
+          r.orderValue ?? 0,
+          r.email ?? "",
+          r.status ?? "",
+        ].map(escape).join(",")).join("\n");
+        if (!res.write(chunk + "\n")) {
+          // Backpressure: vent på drain før neste batch så vi ikke
+          // bygger opp en uendelig socket-buffer ved store eksporter.
+          await new Promise<void>((resolve) => res.once("drain", resolve));
+        }
+        const last = batch[batch.length - 1];
+        cursorTs = last.createdAt instanceof Date ? last.createdAt : new Date(last.createdAt as never);
+        cursorId = (last.orderId ?? null) as string | null;
+        if (batch.length < BATCH) break;
+      }
+      res.end();
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke eksportere rabatt-innlosninger", { error: String(error) });
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Kunne ikke eksportere innlosninger" });
+      } else {
+        res.end();
+      }
     }
   });
 
@@ -67,16 +219,93 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     }
   });
 
+  // Tidsserie over innløsninger pr dag, basert på `orders.discount_code`-snapshots.
+  // R-1 vil senere introdusere `discount_code_uses`-tabellen for finere
+  // attribusjon, men inntil videre er ordre-snapshot eneste sannhetskilde.
+  app.get("/api/admin/discount-codes/:id/usage-timeseries", requireAdmin, requireSection("salg"), async (req, res) => {
+    try {
+      const dc = await storage.getDiscountCodeById(req.params.id);
+      if (!dc) return res.status(404).json({ error: "Rabatt-kode ikke funnet" });
+      const days = clampInt(req.query.days, 30, 1, 365);
+      const since = new Date(Date.now() - days * 86400_000);
+      const rows = await db
+        .select({
+          day: sql<string>`to_char(date_trunc('day', ${orders.createdAt}), 'YYYY-MM-DD')`.as("day"),
+          count: sql<number>`count(*)::int`.as("count"),
+          revenueOre: sql<number>`coalesce(sum(${orders.orderValue}), 0)::bigint`.as("revenue_ore"),
+          discountOre: sql<number>`coalesce(sum(${orders.discountAmount}), 0)::bigint`.as("discount_ore"),
+        })
+        .from(orders)
+        .where(and(
+          eq(orders.discountCode, dc.code),
+          gte(orders.createdAt, since),
+        ))
+        .groupBy(sql`date_trunc('day', ${orders.createdAt})`)
+        .orderBy(sql`date_trunc('day', ${orders.createdAt}) asc`);
+      // Fyll inn 0-dager så kurven blir kontinuerlig.
+      const map = new Map<string, { count: number; revenueOre: number; discountOre: number }>();
+      for (const r of rows) {
+        map.set(r.day, {
+          count: Number(r.count ?? 0),
+          revenueOre: Number(r.revenueOre ?? 0),
+          discountOre: Number(r.discountOre ?? 0),
+        });
+      }
+      const series: Array<{ date: string; count: number; revenueOre: number; discountOre: number }> = [];
+      for (let i = days - 1; i >= 0; i--) {
+        const d = new Date(Date.now() - i * 86400_000);
+        const key = d.toISOString().slice(0, 10);
+        const v = map.get(key);
+        series.push({ date: key, count: v?.count ?? 0, revenueOre: v?.revenueOre ?? 0, discountOre: v?.discountOre ?? 0 });
+      }
+      res.json({ code: dc.code, days, series });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke hente tidsserie for rabatt-kode", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente tidsserie" });
+    }
+  });
+
+  // Audit-historikk for koden (create/update/delete fra logAudit).
+  app.get("/api/admin/discount-codes/:id/audit", requireAdmin, requireSection("salg"), async (req, res) => {
+    try {
+      const dc = await storage.getDiscountCodeById(req.params.id);
+      if (!dc) return res.status(404).json({ error: "Rabatt-kode ikke funnet" });
+      const rows = await db
+        .select({
+          id: auditLogs.id,
+          action: auditLogs.action,
+          createdAt: auditLogs.createdAt,
+          adminUser: auditLogs.adminUser,
+          details: auditLogs.details,
+          ipAddress: auditLogs.ipAddress,
+        })
+        .from(auditLogs)
+        .where(and(eq(auditLogs.entityType, "discount_code"), eq(auditLogs.entityId, dc.id)))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(200);
+      res.json({ rows });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke hente audit-historikk for rabatt-kode", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente audit-historikk" });
+    }
+  });
+
   app.post("/api/admin/discount-codes", requireAdmin, requireSection("salg"), requireEditPermission, async (req, res) => {
     try {
       const parsed = createSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const data = parsed.data;
+      const data = normalizeScopePayload(parsed.data);
       const code = normalizeCode(data.code);
-      const existing = await storage.getDiscountCodeByCode(code);
-      if (existing) return res.status(409).json({ error: "Koden finnes allerede" });
+      // Task #1963 — Etter (code, frontId)-unique må duplikat-sjekken
+      // matche scope: samme kode-streng kan eksistere på flere fronter
+      // OG som global, så lenge ikke (code, frontId)-paret kolliderer.
+      const targetFront = data.frontId ?? null;
+      const all = await storage.getDiscountCodesByCodeAnywhere(code);
+      if (all.some((c) => (c.frontId ?? null) === targetFront)) {
+        return res.status(409).json({ error: "Koden finnes allerede" });
+      }
 
       const created = await storage.createDiscountCode({
         code,
@@ -114,13 +343,25 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       const existing = await storage.getDiscountCodeById(req.params.id);
       if (!existing) return res.status(404).json({ error: "Rabatt-kode ikke funnet" });
 
-      const data = parsed.data;
+      // Hvis scope endres til "all" må vi tømme scopeIds, ellers står
+      // gamle IDer igjen og kan lekke inn i checkout-validering.
+      const data = normalizeScopePayload(parsed.data);
+      if (data.scope === "all" && existing.scope !== "all") {
+        data.scopeIds = [];
+      }
       const update: Record<string, unknown> = {};
       if (data.code !== undefined) {
         const norm = normalizeCode(data.code);
         if (norm !== existing.code) {
-          const dup = await storage.getDiscountCodeByCode(norm);
-          if (dup) return res.status(409).json({ error: "Koden finnes allerede" });
+          // Task #1963 — Duplikat-sjekk skal matche eksisterende
+          // front-scope (data.frontId hvis satt, ellers den gjeldende).
+          const targetFront = data.frontId !== undefined
+            ? (data.frontId ?? null)
+            : (existing.frontId ?? null);
+          const all = await storage.getDiscountCodesByCodeAnywhere(norm);
+          if (all.some((c) => c.id !== existing.id && (c.frontId ?? null) === targetFront)) {
+            return res.status(409).json({ error: "Koden finnes allerede" });
+          }
           update.code = norm;
         }
       }
@@ -162,6 +403,13 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     frontId: z.string().max(100).nullable().optional(),
     productIds: z.array(z.string().max(100)).max(500).optional(),
     categoryIds: z.array(z.string().max(100)).max(500).optional(),
+    // Task #1963 — Identifikatorer slik at apply-endepunktet kan
+    // forhåndsvise et "du har allerede brukt denne koden"-avvis før
+    // kunden trykker "Bestill". Selve håndhevelsen skjer fortsatt i
+    // checkout-pipelinen / ordre-finalisering.
+    customerId: z.string().max(100).nullable().optional(),
+    email: z.string().max(200).nullable().optional(),
+    phone: z.string().max(40).nullable().optional(),
   });
 
   app.post("/api/discount-codes/apply", async (req, res) => {
@@ -170,9 +418,12 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (!parsed.success) {
         return res.status(400).json({ ok: false, error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const { code: rawCode, orderAmount, frontId, productIds, categoryIds } = parsed.data;
+      const { code: rawCode, orderAmount, frontId, productIds, categoryIds, customerId, email, phone } = parsed.data;
       const code = normalizeCode(rawCode);
-      const dc = await storage.getDiscountCodeByCode(code);
+      // Task #1963 — Front-scopet oppslag: eksakt front-match først,
+      // global fallback. Sikrer deterministisk valg når samme kode-
+      // streng eksisterer på flere fronter.
+      const dc = await storage.getDiscountCodeByCode(code, frontId ?? null);
       if (!dc) return res.status(404).json({ ok: false, error: "Ukjent rabatt-kode" });
 
       const now = Date.now();
@@ -181,7 +432,10 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (dc.expiresAt && dc.expiresAt.getTime() < now) return res.status(400).json({ ok: false, error: "Koden er utløpt" });
       if (dc.maxUses != null && dc.usesCount >= dc.maxUses) return res.status(400).json({ ok: false, error: "Koden har nådd maks bruk" });
       if (dc.minOrderValue && orderAmount < dc.minOrderValue) {
-        return res.status(400).json({ ok: false, error: `Krever minst kr ${dc.minOrderValue} i ordre` });
+        // Task #1963 — minOrderValue er ØRE; vis kr-beløpet i feilen
+        // (var "Krever minst kr 9900" når terskelen var 99 kr).
+        const minKr = Math.floor(dc.minOrderValue / 100);
+        return res.status(400).json({ ok: false, error: `Krever minst kr ${minKr} i ordre` });
       }
       // Front-scope: hvis koden er bundet til en bestemt front MÅ
       // klienten oppgi samme frontId. Manglende frontId avvises slik at
@@ -198,6 +452,31 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (dc.scope === "categories" && scopeIds.length > 0) {
         const match = (categoryIds ?? []).some((id) => scopeIds.includes(id));
         if (!match) return res.status(400).json({ ok: false, error: "Koden gjelder ingen av kategoriene i kurven" });
+      }
+
+      // Task #1963 — preview av maxUsesPerCustomer. Hvis klienten har
+      // sendt med identifikatorer (innlogget kunde, eller e-post/telefon
+      // fra checkout-skjemaet) sjekker vi her så feilen vises før
+      // submit. Endelig håndhevelse skjer atomisk i ordre-tx-en.
+      if (dc.maxUsesPerCustomer != null && dc.maxUsesPerCustomer > 0) {
+        const emailNorm = email ? email.trim().toLowerCase() : null;
+        const phoneNorm = phone ? phone.replace(/\D/g, "") : null;
+        if (customerId || emailNorm || phoneNorm) {
+          const used = await storage.countActiveDiscountCodeUsesForCustomer(dc.id, {
+            customerId: customerId ?? null,
+            emailNorm,
+            phoneNorm,
+          });
+          if (used >= dc.maxUsesPerCustomer) {
+            // Task #1963 — Eksplisitt feil-kode (i tillegg til streng) så
+            // klienten kan vise riktig melding/UI uten å parse strenger.
+            return res.status(400).json({
+              ok: false,
+              error: "Du har allerede brukt denne rabatt-koden",
+              errorCode: "BRUKT_MAKS_PER_KUNDE",
+            });
+          }
+        }
       }
 
       let discountAmount = 0;
@@ -219,6 +498,22 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     } catch (error) {
       logger.error("Checkout", "Kunne ikke anvende rabatt-kode", { error: String(error) });
       res.status(500).json({ ok: false, error: "Kunne ikke anvende rabatt-kode" });
+    }
+  });
+
+  // Task #1963 — Audit-oppslag: alle innløsninger av en gitt kode med
+  // status (aktiv / refundert / kansellert), beløp og kunde-snapshot.
+  // Lar admin se nøyaktig hvilke ordrer som har brukt en kode og om de
+  // ble refundert (i så fall teller raden ikke lenger mot maxUses).
+  app.get("/api/admin/discount-codes/:id/uses", requireAdmin, requireSection("salg"), async (req, res) => {
+    try {
+      const code = await storage.getDiscountCodeById(req.params.id);
+      if (!code) return res.status(404).json({ error: "Rabatt-kode ikke funnet" });
+      const uses = await storage.listDiscountCodeUses(code.id);
+      res.json({ code: { id: code.id, code: code.code, usesCount: code.usesCount }, uses });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke hente rabatt-kode-bruk", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente rabatt-kode-bruk" });
     }
   });
 

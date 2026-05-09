@@ -1,0 +1,108 @@
+Full gjennomgang — Bundles & kits (/admin/nettbutikk/bundles)
+Hva som finnes i dag
+Klient (Bundles.tsx, 332 linjer)
+
+Ingen interne faner — én flat side med 4 KPI-kort (Totalt, Aktive, Inaktive, Komponenter) + tabell.
+Tabellkolonner: Bundle-SKU, Navn (med komponent-liste under), Status, Antall komponenter, Pris, Handlinger.
+Modal NyBundleSkjema: Opprett/rediger med navn, status, valgfri totalpris, og komponent-rader (SKU manuelt skrevet inn + antall).
+KomponentKlikkPanel: Ekspanderbar rad som viser klikk-statistikk siste 30 dager med horisontal søylegraf + flagg for orphan-komponenter.
+Knapper: Nytt bundle, Rediger, Vis/Skjul klikk. Ingen Slett, Dupliser, Aktiver/Deaktiver-toggle.
+Server
+
+inventory-v2.ts: CRUD på /api/admin/bundles (linje 858+), klikk-aggregat på /:id/component-clicks.
+inventory-service.ts: expandBundlesInAggregate (linje 131) ekspanderer bundle-SKU → komponenter ved decrementStockForOrder og restoreStockForOrder.
+storefront-v1.ts: GET /api/storefront/v1/bundles (linje 1260) eksponerer bundle med components[]. Tracking-event product_click med source: bundle_component lagres i bundle_component_clicks.
+price-resolver.ts: B2B-prislister kan overstyre bundle-pris (linje 198 — summer komponent-priser).
+Schema (shared/schema/inventory-ext.ts)
+
+bundles (id, bundleSku unique, name, priceOre, status, createdAt)
+bundle_components (bundleId FK, componentSku, quantity, unique(bundleId, componentSku))
+bundle_component_clicks (bundleId, componentSku, createdAt — for analytics)
+Kritiske gap
+#	Område	Status i dag	Smerte
+B1	Komponent-SKU er fritekst i modalen	Admin må huske SKU-er utenat, ingen validering	Skrivefeil → bundle ekspanderer til ikke-eksisterende SKU
+B2	Ingen lager-status per komponent i UI	Vises kun i lager-siden	Admin vet ikke om bundle er "byggbar"
+B3	Ingen "max byggbare bundles"-beregning	min(stock/qty) over komponenter er trivielt	Stock-out-risk usynlig
+B4	Bundle har ingen FK til products	Komponenten er bare en SKU-streng	Kan ikke utlede pris/bilde/varianter automatisk
+B5	Bundle er IKKE en products-rad	Kan ikke abonneres på, kan ikke kategoriseres, kan ikke kobles til kampanjer	Massiv begrensning
+B6	Ingen valid_from/valid_to	Sesong-bundles (jul, sommer, BlackFriday) er manuell aktiver/deaktiver	Krever scheduled-tweaking
+B7	Ingen "dynamic bundles" (velg X av Y)	Kunden kan ikke velge varianter	Mister gift-set-, mix-pack-, abo-flex-bruk
+B8	Ingen pris-modell-velger	Kun fast totalpris	Mangler: % rabatt vs. sum-av-komponenter, fast spar-beløp, "kjøp 3 betal 2"
+B9	Pris-felt i kr (ikke øre) i UI-state	Multipliseres med 100 ved lagring	Risiko for floating-point-feil
+B10	Ingen Slett-knapp i UI	Cascade-delete finnes i schema, ingen tilgang i UI	Må gå via SQL
+B11	Ingen Dupliser-knapp	Vanlig use-case (Black Friday-variant)	Manuelt arbeid
+B12	Ingen anti-kannibalisering-rapport	Vet ikke om bundle stjeler engangs-salg	Kan ikke optimere mix
+B13	Ingen konverterings-attribusjon	Logger klikk, men ikke "klikket → la i kurv → kjøpte"	Klikk-data uten ROI
+B14	Klikk-stat begrenset til 30 dager hardkodet	Ingen periodevelger	Mangler trend-analyse
+B15	Ingen kobling mellom bundle og storefront-kategori	Bundles vises ikke i normal kategori-listing	Skjult for kunder
+B16	Ingen rabatt-scope bundle	Rabattkoder treffer kun via scope=product med bundleSku som ID	Spinkelt — feiler hvis koden er kategori-scoped
+B17	Ingen abo-støtte for bundles	subscriptions.product_id peker på products, ikke bundles	"Månedlig start-pakke"-abo umulig
+B18	Ingen bilde/visuell representasjon	Bundle har ingen imageUrl	Tom plassholder i storefront
+B19	Ingen varianter (størrelse, farge)	Komponent låst til én SKU	"Velg din 3-mnd kur" umulig
+B20	Inventar-ekspansjon vises ikke i ordre-detalj	Admin ser bundle-SKU, ikke hvilke komponenter som ble trukket	Vanskelig retur-håndtering
+B21	Ingen "kit-instruksjoner" til 3PL	3PL får bare bundle-SKU, ikke pakke-anvisning	Manuelle e-poster
+B22	Ingen forhåndsvisning av storefront-utseende	Admin må publisere og åpne i ny fane	Sakte iterasjon
+B23	Modal er custom div-overlay (linje 75)	Resten av admin bruker shadcn Dialog	Inkonsistent UX, ikke ESC-lukke
+B24	Ingen audit-historikk	audit_log-tabell finnes, brukes ikke	Hvem endret prisen?
+Forbedringsforslag — prioritert
+P0 — Datamodell-løft
+bundles.product_id (FK → products, nullable) — gjør bundle til et "produkt-aspekt" så det kan kategoriseres, kobles til abo, motta bilder.
+bundles.kind: enum static | dynamic | seasonal | gift_set
+bundles.valid_from / valid_to for tidsbegrensede bundles (scheduler-job aktiverer/deaktiverer)
+bundles.discount_kind: enum fixed_total | percent_off_components | fixed_off_components | bxgy
+bundles.discount_value (parameter til kind)
+bundle_components.product_id (FK → products, NOT NULL) — erstatt fritekst-SKU med ekte FK; behold componentSku som denormalisert kopi for performance
+bundle_components.is_optional + min_quantity + max_quantity for dynamic-velg-X-av-Y
+bundle_variants (ny tabell): for "velg din variant" — komponent-id + tillatte varianter
+bundle_audit_log (eller utvid eksisterende audit_log)
+P1 — UI-løft (Bundles.tsx-refaktor)
+Komponent-velger: Erstatt fritekst med søkbart <Combobox> mot /api/admin/products (samme mønster som foreslått for rabatt-R-2)
+Lager-status per komponent: Hent stock_per_warehouse for hver komponent i modalen, vis "På lager: X stk" + advarsel ved < threshold
+"Max byggbare nå"-badge: Beregn Math.floor(min(stock/qty)) per warehouse, vis i tabell og modal
+Pris-modell-velger: Radioknapper for fixed_total / % off / kr off / bxgy, med live-forhåndsvisning av sluttpris + besparelse vs. sum-av-komponenter
+Slett + Dupliser + Status-toggle som rad-handlinger
+Periodevelger (7/30/90 dg) på klikk-panel
+Bilde-opplasting på bundle-nivå (bruk eksisterende object_storage-integrasjon)
+"Forhåndsvis i butikk"-knapp (åpner storefront-PDP for bundle i ny fane)
+Bytt custom modal → shadcn Dialog for ESC-lukke og a11y
+Kolonne "Lager-status": grønn/gul/rød pill basert på max byggbare
+P2 — Funksjonelle features
+Sesong-bundles: Scheduler-job (5-min cron) flipper is_active ved valid_from/valid_to. Vis "Aktiveres om X dager" badge.
+Anti-kannibalisering-rapport: Ny side /admin/nettbutikk/bundles/innsikt — sammenlign bundle-salg vs. enkeltkomponent-salg samme periode, vis kannibaliserings-prosent og netto-marginbidrag.
+Konverterings-attribusjon: Utvid bundle_component_clicks til full funnel — koble klikk → kurv-add → kjøp via session_id. Vis CTR + CR per komponent.
+Audit-logg i drawer: Hvem opprettet/endret/pauset, med tidsstempel og diff.
+Rabatt-scope bundle: Eksplisitt scope-type i discount_codes så koder kan begrenses til bundles uten å misbruke product-scope.
+Kit-instruksjon til 3PL: Felt pick_instructions på bundle, sendes med i /api/3pl/v1/pending så 3PL vet hvordan pakke kit.
+P3 — Avanserte rabatt-/abo-features
+Dynamic bundles ("velg 3 av 5"): Storefront-komponent som lar kunden velge min_quantity ≤ valgte ≤ max_quantity av valgfrie komponenter. Pris reberegnes live.
+Bundle-abonnement: Når bundle har FK til products, kan subscriptions.product_id peke dit. Renewal trekker komponenter via samme expandBundlesInAggregate-mekanisme.
+Variant-velger: "Start-pakke med smak X" — kunden velger variant per komponent.
+Bundle-kategorier: Knytt til product_categories så bundles vises i butikk-listing.
+P4 — Operasjonelt og strategisk
+Bundle-builder for AI: La Orb foreslå bundles basert på "ofte-kjøpt-sammen" fra ordre-historikk.
+Auto-pris-sync: Når en komponent endrer pris, varsle admin om at bundle bør re-prises.
+Margin-rapport: Innkjøps-pris fra purchase_orders × komponent-antall vs. bundle-pris = margin-bidrag.
+A/B-test: To pris-varianter av samme bundle, automatisk vinner-utvelgelse.
+Bundle-konfigurator-kilder (P5): la kunden lage egen bundle fra utvalg, lagres som "custom_bundle"-rad knyttet til ordren.
+Quick wins (< 4 timer hver)
+Slett + Dupliser-knapper i tabell-handlinger
+Status-toggle (Aktiv/Inaktiv) direkte fra tabellen
+Komponent-velger med autocomplete mot eksisterende produkter (eliminerer skrivefeil — B1)
+"Max byggbare"-badge beregnet client-side fra stock_per_warehouse-data som allerede finnes
+Periodevelger på klikk-panel (7/30/90 dg)
+Pris i øre i state i stedet for kr (B9)
+Bytt custom overlay → shadcn Dialog (B23)
+Anbefalt parallell-strategi
+┌─ B-1: Datamodell + FK til products + audit (P0) ─┐
+│   bundles+, bundle_components+, bundle_audit     │
+└─┬─────────────────────────────────────────────────┘
+  │
+  ├─→ B-2: UI-løft + quick wins (P1)
+  │      Komponent-velger, lager-badge, pris-modell,
+  │      slett/dupliser/toggle, shadcn Dialog
+  │
+  ├─→ B-3: Sesong + anti-kannibalisering + attribusjon (P2)
+  │      valid_from/to scheduler, innsikt-side, funnel
+  │
+  └─→ B-4: Dynamic + variant + abo (P3)  ←── avhenger av B-1
+         velg X av Y, variant-velger, bundle-abo

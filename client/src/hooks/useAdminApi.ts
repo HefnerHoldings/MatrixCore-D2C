@@ -5624,6 +5624,61 @@ export function useDiscountCodes() {
   });
 }
 
+// Task #1964 — UI-gap + quick wins for rabatt-koder.
+// Tidsserie pr dag for innløsninger (basert på `orders.discount_code`-snapshot).
+export interface DiscountCodeTimeseriesPoint {
+  date: string;
+  count: number;
+  revenueOre: number;
+  discountOre: number;
+}
+export interface DiscountCodeTimeseriesResponse {
+  code: string;
+  days: number;
+  series: DiscountCodeTimeseriesPoint[];
+}
+export function useDiscountCodeTimeseries(id: string | null, days = 30) {
+  const enabled = !!id;
+  const url = id ? `/api/admin/discount-codes/${id}/usage-timeseries?days=${days}` : "";
+  return useQuery<DiscountCodeTimeseriesResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<DiscountCodeTimeseriesResponse>(url),
+    enabled,
+  });
+}
+
+export interface DiscountCodeTopRow {
+  code: string;
+  uses: number;
+  revenueOre: number;
+  discountOre: number;
+}
+export function useDiscountCodesTopByRevenue(days = 30, limit = 10) {
+  const url = `/api/admin/discount-codes/top-by-revenue?days=${days}&limit=${limit}`;
+  return useQuery<{ days: number; rows: DiscountCodeTopRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ days: number; rows: DiscountCodeTopRow[] }>(url),
+  });
+}
+
+export interface DiscountCodeAuditRow {
+  id: string;
+  action: string;
+  createdAt: string;
+  adminUser: string | null;
+  details: unknown;
+  ipAddress: string | null;
+}
+export function useDiscountCodeAudit(id: string | null) {
+  const enabled = !!id;
+  const url = id ? `/api/admin/discount-codes/${id}/audit` : "";
+  return useQuery<{ rows: DiscountCodeAuditRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ rows: DiscountCodeAuditRow[] }>(url),
+    enabled,
+  });
+}
+
 // =====================================================================
 // Sidebar counts (Task #336)
 // =====================================================================

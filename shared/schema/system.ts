@@ -1224,44 +1224,9 @@ export type UserInvite = typeof userInvites.$inferSelect;
 // (percentage / fixed_amount / free_shipping), verdi og enkle bruksregler.
 // Brukstellere oppdateres når kode innløses.
 // =====================================================================
-export const discountCodes = pgTable("discount_codes", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  code: text("code").notNull().unique(),
-  description: text("description"),
-  discountType: text("discount_type").notNull().default("percentage"),
-  discountValue: integer("discount_value").notNull().default(0),
-  minOrderValue: integer("min_order_value").default(0),
-  maxUses: integer("max_uses"),
-  maxUsesPerCustomer: integer("max_uses_per_customer").default(1),
-  usesCount: integer("uses_count").notNull().default(0),
-  startsAt: timestamp("starts_at"),
-  expiresAt: timestamp("expires_at"),
-  isActive: boolean("is_active").notNull().default(true),
-  stackable: boolean("stackable").notNull().default(false),
-  channels: text("channels").array().default(sql`'{}'::text[]`),
-  audience: text("audience"),
-  // Målretting: front + scope. frontId=null betyr alle fronter.
-  // scope: 'all' | 'products' | 'categories'. scopeIds er produkt- eller kategori-IDer.
-  frontId: varchar("front_id"),
-  scope: text("scope").notNull().default("all"),
-  scopeIds: text("scope_ids").array().default(sql`'{}'::text[]`),
-  createdByUserId: varchar("created_by_user_id"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-}, (table) => [
-  index("discount_codes_code_idx").on(table.code),
-  index("discount_codes_active_idx").on(table.isActive, table.expiresAt),
-  index("discount_codes_front_idx").on(table.frontId),
-]);
-
-export const insertDiscountCodeSchema = createInsertSchema(discountCodes).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-  usesCount: true,
-});
-export type InsertDiscountCode = z.infer<typeof insertDiscountCodeSchema>;
-export type DiscountCode = typeof discountCodes.$inferSelect;
+// Task #1963 — Skjemaet er flyttet til `shared/schema/discounts.ts`.
+// `shared/schema.ts`-barreled re-eksporterer derfra. Ingen interne
+// kallsteder importerer fra `@shared/schema/system` direkte.
 
 export const sessionStore = pgTable("session", {
   sid: varchar("sid").primaryKey(),
@@ -1635,3 +1600,17 @@ export const workflowNodeRuns = pgTable("workflow_node_runs", {
   index("workflow_node_runs_status_idx").on(table.status),
 ]);
 export type WorkflowNodeRun = typeof workflowNodeRuns.$inferSelect;
+
+// Task #1963 — Re-eksport av rabatt-kode-skjema fra det dedikerte
+// `discounts`-modulet, så eksisterende `from "@shared/schema/system"`-
+// imports fortsatt kompilerer etter omflyttingen.
+export {
+  discountCodes,
+  discountCodeUses,
+  insertDiscountCodeSchema,
+  insertDiscountCodeUseSchema,
+  type DiscountCode,
+  type InsertDiscountCode,
+  type DiscountCodeUse,
+  type InsertDiscountCodeUse,
+} from "./discounts";

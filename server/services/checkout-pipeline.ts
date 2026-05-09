@@ -37,6 +37,7 @@ import { resolveCheckoutPolicy } from "../checkout/policy";
 import { normalizePhone, normalizeEmail } from "../checkout/normalize";
 import { logger } from "../logger";
 import { storage } from "../storage";
+import { DiscountPerCustomerLimitError } from "../storage/system";
 
 // Task #1758 — terskler hentes nå fra `system_settings.fraud_thresholds` via
 // `getFraudThresholds()`. Snapshot tas én gang per pipeline-kjøring så alle
@@ -641,11 +642,14 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         finalOrderValue = input.orderAmount - redeemed;
       }
 
-      let discountSnapshot: { code: string; amount: number; freeShipping: boolean } | null = null;
+      let discountSnapshot: { code: string; amount: number; freeShipping: boolean; codeId: string } | null = null;
       const rawDiscountCode = input.discountCode?.trim();
       if (rawDiscountCode && rawDiscountCode.length > 0) {
         const codeN = rawDiscountCode.toUpperCase();
-        const dc = await storage.getDiscountCodeByCode(codeN, tx);
+        // Task #1963 — Front-scopet oppslag: eksakt front-match først,
+        // global fallback. Forhindrer non-deterministisk plukk når
+        // samme kode-streng eksisterer på flere fronter.
+        const dc = await storage.getDiscountCodeByCode(codeN, input.frontId ?? null, tx);
         if (!dc) {
           throw Object.assign(new Error("discount_unknown"), { __discountReason: "Ukjent rabatt-kode" });
         }
@@ -653,8 +657,13 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         if (!dc.isActive) throw Object.assign(new Error("discount_inactive"), { __discountReason: "Koden er pauset" });
         if (dc.startsAt && dc.startsAt.getTime() > now) throw Object.assign(new Error("discount_not_started"), { __discountReason: "Koden er ikke aktiv enda" });
         if (dc.expiresAt && dc.expiresAt.getTime() < now) throw Object.assign(new Error("discount_expired"), { __discountReason: "Koden er utløpt" });
+        // Task #1963 — `minOrderValue` lagres som ØRE; dividér før vi
+        // viser feilmeldingen så kunden får ekte kroner (ikke "kr 9900"
+        // når terskelen er 99 kr). `finalOrderValue` er også ØRE her
+        // (input.orderAmount er beløp-i-øre fra storefront).
         if (dc.minOrderValue && finalOrderValue < dc.minOrderValue) {
-          throw Object.assign(new Error("discount_min_order"), { __discountReason: `Krever minst kr ${dc.minOrderValue} i ordre` });
+          const minKr = Math.floor(dc.minOrderValue / 100);
+          throw Object.assign(new Error("discount_min_order"), { __discountReason: `Krever minst kr ${minKr} i ordre` });
         }
         if (dc.frontId && dc.frontId !== (input.frontId ?? null)) {
           throw Object.assign(new Error("discount_front"), { __discountReason: "Koden gjelder ikke denne fronten" });
@@ -666,10 +675,26 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
             throw Object.assign(new Error("discount_product_scope"), { __discountReason: "Koden gjelder ingen av produktene i kurven" });
           }
         }
-        // Fail closed: kategori-scope kan ikke verifiseres server-side uten
-        // produkt→kategori-mapping, så vi avviser slike koder ved submit.
+        // Task #1963 — Kategori-scope verifiseres nå mot
+        // `product_category_assignments` (Task #1885). Hvis noen produkter
+        // i kurven er mappet til en av scope-kategoriene, slipper koden
+        // gjennom. Gamle "fail-closed"-regelen ble fjernet.
         if (dc.scope === "categories" && scopeIds.length > 0) {
-          throw Object.assign(new Error("discount_category_scope"), { __discountReason: "Kategori-baserte koder kan ikke innløses i denne kassen" });
+          const itemProductIds = input.items.map((i) => i.productId).filter((id): id is string => !!id);
+          let matched = false;
+          if (itemProductIds.length > 0) {
+            const hits = await tx.execute<{ c: number }>(sql`
+              SELECT COUNT(*)::int AS c FROM product_category_assignments
+              WHERE product_id = ANY(${itemProductIds}::text[])
+                AND category_id = ANY(${scopeIds}::text[])
+            `);
+            const row = (hits as { rows?: Array<{ c: number }> }).rows?.[0]
+              ?? (Array.isArray(hits) ? (hits as Array<{ c: number }>)[0] : null);
+            matched = Number(row?.c ?? 0) > 0;
+          }
+          if (!matched) {
+            throw Object.assign(new Error("discount_category_scope"), { __discountReason: "Koden gjelder ingen av produktene i kurven" });
+          }
         }
 
         let amount = 0;
@@ -680,11 +705,41 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         }
         const isFreeShipping = dc.discountType === "free_shipping";
 
-        const incremented = await storage.incrementDiscountCodeUsesAtomic(dc.id, tx);
-        if (!incremented) {
-          throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig" });
+        // Task #1963 — Atomisk innløsning: SELECT ... FOR UPDATE inni
+        // tx-en serialiserer samtidige checkouts pr. kode, slik at både
+        // `maxUses` OG `maxUsesPerCustomer` håndheves uten race. Vi
+        // kjenner ikke ordren-id-en enda, så audit-raden skrives like
+        // etter ordre-inserten med samme tx (ON CONFLICT DO NOTHING).
+        const emailNorm = normalizeEmail(input.email) || null;
+        const phoneNorm = normalizePhone(input.phone) || null;
+        let incremented: Awaited<ReturnType<typeof storage.incrementDiscountCodeUsesAtomic>>;
+        try {
+          incremented = await storage.incrementDiscountCodeUsesAtomic(dc.id, tx, {
+            // orderId utelates her — vi har ikke ordren-id-en enda. Audit-
+            // raden insertes like under (post-ordre-insert) i samme tx.
+            customerId: existingCustomerId ?? null,
+            customerEmailNorm: emailNorm,
+            customerPhoneNorm: phoneNorm,
+            frontId: input.frontId ?? null,
+            amountOre: amount,
+            enforceMaxUsesPerCustomer: true,
+          });
+        } catch (e) {
+          if (e instanceof DiscountPerCustomerLimitError) {
+            throw Object.assign(new Error("discount_per_customer"), {
+              __discountReason: e.message,
+              __discountErrorCode: e.code,
+            });
+          }
+          throw e;
         }
-        discountSnapshot = { code: dc.code, amount, freeShipping: isFreeShipping };
+        if (!incremented) {
+          throw Object.assign(new Error("discount_exhausted"), {
+            __discountReason: "Koden er ikke lenger tilgjengelig",
+            __discountErrorCode: "EXHAUSTED",
+          });
+        }
+        discountSnapshot = { code: dc.code, amount, freeShipping: isFreeShipping, codeId: dc.id };
         finalOrderValue = Math.max(0, finalOrderValue - amount);
       }
 
@@ -696,6 +751,28 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         freeShipping: discountSnapshot?.freeShipping ?? false,
       }).returning({ id: orders.id });
       const orderId = row.id;
+
+      // Task #1963 — audit-rad for innløsningen. Skrives ETTER ordre-
+      // inserten så vi har en gyldig orderId å snapshote, og INNI samme
+      // tx slik at en rollback fjerner både ordren, telleren og audit-
+      // raden samtidig.
+      if (discountSnapshot) {
+        await tx.execute(sql`
+          INSERT INTO discount_code_uses
+            (discount_code_id, order_id, customer_id, customer_email_norm, customer_phone_norm, front_id, amount_ore, status)
+          VALUES (
+            ${discountSnapshot.codeId},
+            ${orderId},
+            ${existingCustomerId ?? null},
+            ${normalizeEmail(input.email) || null},
+            ${normalizePhone(input.phone) || null},
+            ${input.frontId ?? null},
+            ${discountSnapshot.amount},
+            'active'
+          )
+          ON CONFLICT (discount_code_id, order_id) DO NOTHING
+        `);
+      }
 
       // Oppdater debit-raden med ekte orderId så ledgeren refererer
       // korrekt til ordren (inserten over brukte 'pending' før vi visste id-en).

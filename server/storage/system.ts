@@ -20,6 +20,7 @@ import {
   type SmsTemplate, type InsertSmsTemplate, smsTemplates,
   type UserInvite, type InsertUserInvite, userInvites,
   type DiscountCode, type InsertDiscountCode, discountCodes,
+  discountCodeUses, type DiscountCodeUse,
   type EmailEvent, type InsertEmailEvent, emailEvents,
   type SmsLog, type InsertSmsLog, smsLog,
   type SmsSuppression, smsSuppressions,
@@ -1147,12 +1148,49 @@ export async function getDiscountCodeById(id: string): Promise<DiscountCode | un
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DbOrTx = typeof db | DbTx;
 
+// Task #1963 — Front-aware oppslag. Etter at unique-indeksen ble endret
+// til `(code, COALESCE(front_id, '__global__'))` kan samme kode-streng
+// eksistere på flere fronter samtidig. Denne funksjonen må derfor
+// disambigueres pr. front, ellers returnerer den vilkårlig rad.
+//
+// Presedens når `frontId` er oppgitt: eksakt front-match først,
+// deretter global (front_id IS NULL) som fallback. Dette matcher
+// hvordan apply-/checkout-flytene resonerer rundt scope.
+//
+// Når `frontId` er null/undefined returnerer vi kun globale koder
+// (front_id IS NULL) — å plukke en vilkårlig front-bundet kode i en
+// kontekst uten front ville være en authz-bug.
+//
+// Admin-oppretting/duplikat-sjekk: callere som vil sjekke "finnes
+// koden ALLEREDE noen sted?" må bruke `getDiscountCodeByCodeAnywhere`
+// (under) — vi tar den bevisste lookup-bredden eksplisitt.
 export async function getDiscountCodeByCode(
   code: string,
+  frontId: string | null | undefined,
   executor: DbOrTx = db,
 ): Promise<DiscountCode | undefined> {
-  const [row] = await executor.select().from(discountCodes).where(eq(discountCodes.code, code));
-  return row;
+  if (frontId) {
+    const [exact] = await executor
+      .select()
+      .from(discountCodes)
+      .where(and(eq(discountCodes.code, code), eq(discountCodes.frontId, frontId)));
+    if (exact) return exact;
+  }
+  const [global] = await executor
+    .select()
+    .from(discountCodes)
+    .where(and(eq(discountCodes.code, code), sql`${discountCodes.frontId} IS NULL`));
+  return global;
+}
+
+// Task #1963 — Eksplisitt "finnes koden i det hele tatt?"-oppslag for
+// admin-duplikat-sjekk på opprett/oppdater. Returnerer alle rader med
+// samme kode-streng på tvers av fronter.
+export async function getDiscountCodesByCodeAnywhere(
+  code: string,
+  executor: DbOrTx = db,
+): Promise<DiscountCode[]> {
+  return executor.select().from(discountCodes).where(eq(discountCodes.code, code));
 }
 
 export async function createDiscountCode(data: InsertDiscountCode): Promise<DiscountCode> {
@@ -1181,20 +1219,208 @@ export async function deleteDiscountCode(id: string): Promise<void> {
 // requests. Aksepterer en valgfri tx slik at increment kan kjøre i samme
 // transaksjon som ordre-inserten — hvis ordren ruller tilbake, gjør også
 // usesCount-økningen det.
+//
+// Task #1963 — Hvis `audit` er satt skriver vi i tillegg en rad til
+// `discount_code_uses` med samme transaksjon. Det gir oss
+// refund-aware telleverk + kunde-historikk pr. kode. UNIQUE-indeksen
+// (discount_code_id, order_id) gjør innsettingen idempotent: en retry
+// med samme orderId vil feile, men ettersom inserten skjer inne i
+// samme tx som ordre-opprettelsen kan den i praksis ikke kollidere.
+// Task #1963 — Typed error så callere kan mappe avvisning til
+// kontrakt-koden `BRUKT_MAKS_PER_KUNDE` (i stedet for å parse strenger).
+// Selve `maxUses`-grensen returnerer fortsatt `undefined` (samme API som
+// før Task #1963) — race-resultatet "koden ble brukt opp like før deg"
+// er semantisk forskjellig fra "DU har brukt den før".
+export class DiscountPerCustomerLimitError extends Error {
+  readonly code = "BRUKT_MAKS_PER_KUNDE" as const;
+  constructor() {
+    super("Du har allerede brukt denne rabatt-koden");
+    this.name = "DiscountPerCustomerLimitError";
+  }
+}
+
+// Task #1963 — Atomisk innløsning. SELECT ... FOR UPDATE låser code-raden
+// så samtidige checkout-kall serialiseres pr. kode. Innenfor låsen
+// teller vi kundens aktive innløsninger og avbryter med
+// `DiscountPerCustomerLimitError` hvis `maxUsesPerCustomer` ville blitt
+// brutt — pre-check + increment kunne race-tape begge gjennom.
+//
+// Audit-rad og inkrement skjer i samme tx slik at en rollback fjerner
+// alt samtidig. `executor` MÅ være en transaksjon når
+// `enforceMaxUsesPerCustomer`/`audit` er satt; for "kun maxUses"-callere
+// (eksisterende tester) faller vi tilbake til en intern tx hvis db-en
+// gis direkte.
 export async function incrementDiscountCodeUsesAtomic(
   id: string,
   executor: DbOrTx = db,
+  audit?: {
+    // orderId er valgfri: pipeline-flyten kjenner ikke ordren-id-en
+    // før AFTER låsen er sluppet (den lager ordren etter), så da
+    // skipper vi audit-row-skrivingen her og lar caller insert-e den
+    // post-ordre. Legacy /api/orders-flyten har derimot ordren før
+    // den kaller increment, og kan sende inn orderId her.
+    orderId?: string;
+    customerId?: string | null;
+    customerEmailNorm?: string | null;
+    customerPhoneNorm?: string | null;
+    frontId?: string | null;
+    amountOre: number;
+    enforceMaxUsesPerCustomer?: boolean;
+  },
 ): Promise<DiscountCode | undefined> {
-  const [updated] = await executor
-    .update(discountCodes)
-    .set({ usesCount: sql`${discountCodes.usesCount} + 1`, updatedAt: new Date() })
-    .where(sql`${discountCodes.id} = ${id}
-      AND ${discountCodes.isActive} = true
-      AND (${discountCodes.maxUses} IS NULL OR ${discountCodes.usesCount} < ${discountCodes.maxUses})
-      AND (${discountCodes.startsAt} IS NULL OR ${discountCodes.startsAt} <= NOW())
-      AND (${discountCodes.expiresAt} IS NULL OR ${discountCodes.expiresAt} >= NOW())`)
-    .returning();
-  return updated;
+  const run = async (tx: DbOrTx): Promise<DiscountCode | undefined> => {
+    // 1) Lock code-raden for å serialisere samtidige innløsninger.
+    //    Bruker Drizzle's `.for("update")` så vi får camelCase-kolonner
+    //    (raw SELECT * gir snake_case og falsy `isActive`/`maxUses`).
+    const [locked] = await tx
+      .select()
+      .from(discountCodes)
+      .where(eq(discountCodes.id, id))
+      .for("update");
+    if (!locked) return undefined;
+
+    // 2) Standard gating (samme som før, men nå mot låst rad).
+    const now = Date.now();
+    if (!locked.isActive) return undefined;
+    if (locked.startsAt && locked.startsAt.getTime() > now) return undefined;
+    if (locked.expiresAt && locked.expiresAt.getTime() < now) return undefined;
+    if (locked.maxUses != null && locked.usesCount >= locked.maxUses) return undefined;
+
+    // 3) Per-kunde-grense: kun hvis caller ber om håndhevelse OG vi har
+    //    en identitet å telle på. Telles innenfor samme låste tx, så
+    //    racen "to checkouts samtidig for samme e-post" kan ikke begge
+    //    passere.
+    if (
+      audit?.enforceMaxUsesPerCustomer
+      && locked.maxUsesPerCustomer != null
+      && locked.maxUsesPerCustomer > 0
+    ) {
+      const idents: ReturnType<typeof sql>[] = [];
+      if (audit.customerId) idents.push(sql`customer_id = ${audit.customerId}`);
+      if (audit.customerEmailNorm) idents.push(sql`customer_email_norm = ${audit.customerEmailNorm}`);
+      if (audit.customerPhoneNorm) idents.push(sql`customer_phone_norm = ${audit.customerPhoneNorm}`);
+      if (idents.length > 0) {
+        const orExpr = idents.reduce((acc, cur, i) => (i === 0 ? cur : sql`${acc} OR ${cur}`));
+        const cnt = await tx.execute<{ c: number }>(sql`
+          SELECT COUNT(*)::int AS c FROM discount_code_uses
+          WHERE discount_code_id = ${id} AND status = 'active' AND (${orExpr})
+        `);
+        const c = Number(((cnt as { rows?: Array<{ c: number }> }).rows?.[0]
+          ?? (Array.isArray(cnt) ? (cnt as Array<{ c: number }>)[0] : { c: 0 })).c ?? 0);
+        if (c >= locked.maxUsesPerCustomer) {
+          throw new DiscountPerCustomerLimitError();
+        }
+      }
+    }
+
+    // 4) Inkrement + audit i samme tx, mens låsen holdes.
+    const [updated] = await tx
+      .update(discountCodes)
+      .set({ usesCount: sql`${discountCodes.usesCount} + 1`, updatedAt: new Date() })
+      .where(eq(discountCodes.id, id))
+      .returning();
+
+    if (updated && audit?.orderId) {
+      await tx.insert(discountCodeUses).values({
+        discountCodeId: id,
+        orderId: audit.orderId,
+        customerId: audit.customerId ?? null,
+        customerEmailNorm: audit.customerEmailNorm ?? null,
+        customerPhoneNorm: audit.customerPhoneNorm ?? null,
+        frontId: audit.frontId ?? null,
+        amountOre: audit.amountOre,
+        status: "active",
+      });
+    }
+    return updated;
+  };
+
+  // Hvis vi allerede er i en tx, kjør direkte. Ellers åpner vi en så
+  // FOR UPDATE-låsen faktisk har en tx å holde.
+  if ((executor as typeof db).transaction) {
+    return (executor as typeof db).transaction(run);
+  }
+  return run(executor);
+}
+
+// Task #1963 — Tell aktive (ikke-refunderte) innløsninger pr. kunde for
+// en gitt kode. Brukes i checkout-pipelinen til å håndheve
+// `maxUsesPerCustomer`. Matcher på customerId hvis vi har én, ellers
+// faller vi tilbake til normalisert e-post / telefon slik at
+// gjeste-kjøp uten kobling til en customer-rad også teller.
+export async function countActiveDiscountCodeUsesForCustomer(
+  discountCodeId: string,
+  identity: { customerId?: string | null; emailNorm?: string | null; phoneNorm?: string | null },
+  executor: DbOrTx = db,
+): Promise<number> {
+  const idents: ReturnType<typeof sql>[] = [];
+  if (identity.customerId) idents.push(sql`${discountCodeUses.customerId} = ${identity.customerId}`);
+  if (identity.emailNorm) idents.push(sql`${discountCodeUses.customerEmailNorm} = ${identity.emailNorm}`);
+  if (identity.phoneNorm) idents.push(sql`${discountCodeUses.customerPhoneNorm} = ${identity.phoneNorm}`);
+  if (idents.length === 0) return 0;
+  const orExpr = idents.reduce((acc, cur, i) => (i === 0 ? cur : sql`${acc} OR ${cur}`));
+  const [row] = await executor
+    .select({ c: sql<number>`count(*)::int` })
+    .from(discountCodeUses)
+    .where(sql`${discountCodeUses.discountCodeId} = ${discountCodeId}
+      AND ${discountCodeUses.status} = 'active'
+      AND (${orExpr})`);
+  return Number(row?.c ?? 0);
+}
+
+// Task #1963 — Marker innløsninger på en ordre som refundert/kansellert
+// og dekrementer `usesCount` på koden tilsvarende. Idempotent: kjører
+// kun for rader som fortsatt har status='active'. Returnerer antall
+// rader som ble flyttet ut av aktiv-status. Brukes fra
+// `updateOrderStatus` når ordren går til en refund/cancel-status, slik
+// at koden frigjøres for ny bruk innenfor `maxUses`/`maxUsesPerCustomer`.
+export async function refundDiscountCodeUsesForOrder(
+  orderId: string,
+  newStatus: "refunded" | "cancelled" = "refunded",
+  executor: DbOrTx = db,
+): Promise<number> {
+  // Task #1963 — Single-statement, atomisk og idempotent. CTE-en flipper
+  // status (med RETURNING) i ett UPDATE og brukes som driver for grupp-
+  // dekrementeringen av telleren. Idempotent: kjører kun for rader som
+  // fortsatt har status='active', så en retry finner null rader og
+  // dekrementerer ingen ting. Concurrency-trygg: status-flippen er én
+  // SQL og kan ikke overlappe — den andre samtidige kallen ser tom
+  // RETURNING og dekrementerer 0.
+  const result = await executor.execute<{ refunded: number }>(sql`
+    WITH refunded AS (
+      UPDATE discount_code_uses
+      SET status = ${newStatus}, refunded_at = NOW()
+      WHERE order_id = ${orderId} AND status = 'active'
+      RETURNING discount_code_id
+    ),
+    counts AS (
+      SELECT discount_code_id, COUNT(*)::int AS n
+      FROM refunded
+      GROUP BY discount_code_id
+    ),
+    decremented AS (
+      UPDATE discount_codes dc
+      SET uses_count = GREATEST(dc.uses_count - c.n, 0),
+          updated_at = NOW()
+      FROM counts c
+      WHERE dc.id = c.discount_code_id
+      RETURNING dc.id
+    )
+    SELECT (SELECT COUNT(*)::int FROM refunded) AS refunded
+  `);
+  const row = (result as { rows?: Array<{ refunded: number }> }).rows?.[0]
+    ?? (Array.isArray(result) ? (result as Array<{ refunded: number }>)[0] : null);
+  return Number(row?.refunded ?? 0);
+}
+
+// Task #1963 — Admin-oppslag for revisjon. Returnerer alle innløsninger
+// av en gitt kode, sortert nyeste først.
+export async function listDiscountCodeUses(discountCodeId: string): Promise<DiscountCodeUse[]> {
+  return db
+    .select()
+    .from(discountCodeUses)
+    .where(eq(discountCodeUses.discountCodeId, discountCodeId))
+    .orderBy(desc(discountCodeUses.createdAt));
 }
 
 // Idempotent ALTER for nye discount_codes-kolonner (front_id, scope,
@@ -1212,6 +1438,100 @@ export async function ensureDiscountCodeColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_code TEXT`);
   await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_amount INTEGER DEFAULT 0`);
   await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS free_shipping BOOLEAN DEFAULT false`);
+
+  // Task #1963 — Unique-indeks (code, frontId) slik at samme kode kan
+  // gjenbrukes på tvers av fronter, men ikke kollidere innenfor samme
+  // front. NULL-fronter (globale koder) kollapses til en sentinel-verdi
+  // via COALESCE så de fortsatt er unike som "global". Den eksisterende
+  // UNIQUE-constrainten på `code` alene fjernes idempotent først.
+  await db.execute(sql`ALTER TABLE discount_codes DROP CONSTRAINT IF EXISTS discount_codes_code_key`);
+  await db.execute(sql`ALTER TABLE discount_codes DROP CONSTRAINT IF EXISTS discount_codes_code_unique`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS discount_codes_code_front_uidx
+    ON discount_codes (code, COALESCE(front_id, '__global__'))`);
+
+  // Task #1963 — discount_code_uses-tabell. Idempotent CREATE så vi ikke
+  // er avhengige av at `db:push` har kjørt før første ordre med
+  // rabatt-kode lander.
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS discount_code_uses (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    discount_code_id VARCHAR NOT NULL REFERENCES discount_codes(id) ON DELETE CASCADE,
+    order_id VARCHAR NOT NULL,
+    customer_id VARCHAR,
+    customer_email_norm TEXT,
+    customer_phone_norm TEXT,
+    front_id VARCHAR,
+    amount_ore INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    refunded_at TIMESTAMP
+  )`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS discount_code_uses_code_order_uidx
+    ON discount_code_uses (discount_code_id, order_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_code_uses_code_status_idx
+    ON discount_code_uses (discount_code_id, status)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_code_uses_customer_idx
+    ON discount_code_uses (customer_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_code_uses_email_idx
+    ON discount_code_uses (customer_email_norm)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_code_uses_phone_idx
+    ON discount_code_uses (customer_phone_norm)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_code_uses_order_idx
+    ON discount_code_uses (order_id)`);
+
+  // Task #1963 — Backfill historiske innløsninger fra `orders.discount_code`.
+  // Idempotent (ON CONFLICT DO NOTHING + WHERE NOT EXISTS) så den kan
+  // kjøres flere ganger ved oppstart uten å dobbel-skrive. Dekker BÅDE
+  // audit-historikk OG `maxUsesPerCustomer`-håndhevelse for ordrer som
+  // ble lagt før denne tabellen fantes.
+  //
+  // - Kobler ordre→kode på UPPER(code) (samme normalisering som apply-
+  //   endepunktet bruker), og respekterer front-scope (`dc.front_id`
+  //   må enten være NULL eller matche ordrens front_id) for å treffe
+  //   riktig kode når samme strengen finnes på flere fronter.
+  // - Refund/cancel-statuser markeres som 'refunded' så den ikke
+  //   dekrementerer en teller som aldri ble inkrementert. Dette er
+  //   safe: backfill-raden eksisterer KUN som historisk audit, og
+  //   teller ikke mot maxUses (det gjør allerede `usesCount`-kolonnen
+  //   som ble vedlikeholdt av `incrementDiscountCodeUsesAtomic` over tid).
+  // Task #1963 — Backfill velger PRESIST én target-`discount_code_id`
+  // pr. ordre via LATERAL + ORDER BY: eksakt front-match prefereres
+  // (front_id = o.front_id sortert som 0), global (front_id IS NULL)
+  // som fallback (sortert som 1). Tidligere JOIN-versjon kunne matche
+  // BÅDE en global og en front-spesifikk kode med samme streng → to
+  // audit-rader pr. ordre og overrapportert per-customer-tall.
+  await db.execute(sql`
+    INSERT INTO discount_code_uses
+      (discount_code_id, order_id, customer_id, customer_email_norm,
+       customer_phone_norm, front_id, amount_ore, status, created_at)
+    SELECT
+      dc.id,
+      o.id,
+      o.customer_id,
+      LOWER(TRIM(c.email)),
+      regexp_replace(COALESCE(c.phone, ''), '\D', '', 'g'),
+      o.front_id,
+      COALESCE(o.discount_amount, 0),
+      CASE WHEN o.status IN ('refunded','cancelled','failed','woo_failed','woo_failed_permanent','fraud_held')
+           THEN 'refunded' ELSE 'active' END,
+      o.created_at
+    FROM orders o
+    LEFT JOIN customers c ON c.id = o.customer_id
+    CROSS JOIN LATERAL (
+      SELECT id
+      FROM discount_codes d
+      WHERE UPPER(d.code) = UPPER(o.discount_code)
+        AND (d.front_id IS NULL OR d.front_id = o.front_id)
+      ORDER BY (CASE WHEN d.front_id = o.front_id THEN 0 ELSE 1 END), d.created_at
+      LIMIT 1
+    ) AS dc
+    WHERE o.discount_code IS NOT NULL
+      AND o.discount_code <> ''
+      AND NOT EXISTS (
+        SELECT 1 FROM discount_code_uses u
+        WHERE u.discount_code_id = dc.id AND u.order_id = o.id
+      )
+    ON CONFLICT (discount_code_id, order_id) DO NOTHING
+  `);
 }
 
 // =====================================================================

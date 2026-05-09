@@ -662,12 +662,40 @@ export async function getOrderById(id: string): Promise<Order | undefined> {
   return order;
 }
 
+// Task #1963 — Statuser som frigjør en innløst rabatt-kode (raden flyttes
+// fra `active` → `refunded`/`cancelled` og koden dekrementeres). Listen
+// speiler hva woo-webhook + admin-flyten faktisk bruker.
+const DISCOUNT_REFUND_STATUSES: Record<string, "refunded" | "cancelled"> = {
+  refunded: "refunded",
+  cancelled: "cancelled",
+  failed: "cancelled",
+  woo_failed: "cancelled",
+  woo_failed_permanent: "cancelled",
+  fraud_held: "cancelled",
+};
+
 export async function updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
   const existing = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
   const prevStatus = existing[0]?.status;
   const [updated] = await db.update(orders).set({ status }).where(eq(orders.id, id)).returning();
   if (updated) {
     await adjustRevenueOnStatusChange(updated, prevStatus || '', status);
+
+    // Task #1963 — refund-aware rabatt-kode-telleverk. Når ordren går
+    // fra en aktiv status til en refund/cancel-status, frigjør vi
+    // koden så den ikke teller mot maxUses / maxUsesPerCustomer
+    // lenger. Idempotent: kjører kun for `active`-uses-rader, så
+    // gjentatte kall (f.eks. Woo-webhook re-delivery) er trygge.
+    const newRefundStatus = DISCOUNT_REFUND_STATUSES[status];
+    const wasRefundStatus = DISCOUNT_REFUND_STATUSES[prevStatus || ""];
+    if (newRefundStatus && !wasRefundStatus) {
+      try {
+        const { refundDiscountCodeUsesForOrder } = await import("./system");
+        await refundDiscountCodeUsesForOrder(id, newRefundStatus);
+      } catch (err) {
+        console.error('[Storage] Failed to refund discount code uses on status change:', err);
+      }
+    }
   }
   return updated;
 }

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose, ACCENTS } from "./_shell";
-import { useFronts, type DiscountCodeRow } from "@/hooks/useAdminApi";
+import { useFronts, useProducts, useProductCategories, type DiscountCodeRow } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
@@ -52,7 +52,7 @@ interface SkaperState {
   channels: Set<string>;
   frontId: string;
   scope: "all" | "products" | "categories";
-  scopeIds: string;
+  scopeIds: Set<string>;
 }
 
 const buildInitial = (record?: DiscountCodeRow): SkaperState => ({
@@ -71,7 +71,7 @@ const buildInitial = (record?: DiscountCodeRow): SkaperState => ({
   channels: new Set(record?.channels ?? ["nettsted"]),
   frontId: record?.frontId ?? "",
   scope: record?.scope ?? "all",
-  scopeIds: (record?.scopeIds ?? []).join(", "),
+  scopeIds: new Set(record?.scopeIds ?? []),
 });
 
 function generateCode(): string {
@@ -97,7 +97,7 @@ function buildPayload(s: SkaperState) {
     audience: s.audience || null,
     frontId: s.frontId || null,
     scope: s.scope,
-    scopeIds: s.scopeIds.split(",").map((v) => v.trim()).filter(Boolean),
+    scopeIds: Array.from(s.scopeIds),
   };
 }
 
@@ -118,6 +118,13 @@ export function RabattSkaperOverlay({
   const isEdit = Boolean(record);
   const frontsQ = useFronts();
   const fronts = frontsQ.data ?? [];
+  // Last produkter/kategorier KUN når aktuelt scope er valgt — sparer
+  // unødvendige queries når koden gjelder hele katalogen.
+  const productsQ = useProducts({ limit: 500 });
+  const categoriesQ = useProductCategories();
+  const products = productsQ.data ?? [];
+  const categories = categoriesQ.data?.categories ?? [];
+  const [scopeSearch, setScopeSearch] = useState("");
 
   const update = <K extends keyof SkaperState>(key: K, value: SkaperState[K]) => {
     setState((prev) => ({ ...prev, [key]: value }));
@@ -131,6 +138,30 @@ export function RabattSkaperOverlay({
       return { ...prev, channels: next };
     });
   };
+
+  const toggleScopeId = (id: string) => {
+    setState((prev) => {
+      const next = new Set(prev.scopeIds);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return { ...prev, scopeIds: next };
+    });
+  };
+
+  const filteredScopeOptions = useMemo(() => {
+    const q = scopeSearch.trim().toLowerCase();
+    if (state.scope === "products") {
+      return products
+        .filter((p) => !q || p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q))
+        .map((p) => ({ id: p.id, label: p.name, sub: p.slug }));
+    }
+    if (state.scope === "categories") {
+      return categories
+        .filter((c) => !q || c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q))
+        .map((c) => ({ id: c.id, label: c.name, sub: `${c.slug} · ${c.productCount} produkter` }));
+    }
+    return [];
+  }, [state.scope, products, categories, scopeSearch]);
 
   // Task #793 — RabattSkaper bruker `/api/admin/discount-codes` (legacy
   // `discount_codes`-tabell) og IKKE den nyere `/api/admin/discounts`
@@ -392,7 +423,14 @@ export function RabattSkaperOverlay({
                 <label className="text-[11px] tracking-wider text-slate-500 uppercase">Gjelder for</label>
                 <select
                   value={state.scope}
-                  onChange={(e) => update("scope", e.target.value as SkaperState["scope"])}
+                  onChange={(e) => {
+                    // Tøm scopeIds når scope-domene endres så
+                    // produkt-IDer ikke lekker inn i en kategori-kode
+                    // (eller omvendt) og bryter checkout-validering.
+                    const next = e.target.value as SkaperState["scope"];
+                    setState((prev) => ({ ...prev, scope: next, scopeIds: new Set() }));
+                    setScopeSearch("");
+                  }}
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
                   data-testid="select-scope"
                 >
@@ -403,18 +441,53 @@ export function RabattSkaperOverlay({
               </div>
             </div>
             {state.scope !== "all" && (
-              <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">
-                  {state.scope === "products" ? "Produkt-IDer (komma-separert)" : "Kategori-IDer (komma-separert)"}
-                </label>
+              <div data-testid="section-scope-multiselect">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] tracking-wider text-slate-500 uppercase">
+                    {state.scope === "products" ? t("rabatt.velgProdukter") : t("rabatt.velgKategorier")}
+                  </label>
+                  <span className="text-[11px] text-slate-500" data-testid="text-scope-selected-count">
+                    {t("rabatt.valgtAntall", { count: state.scopeIds.size })}
+                  </span>
+                </div>
                 <input
                   type="text"
-                  value={state.scopeIds}
-                  onChange={(e) => update("scopeIds", e.target.value)}
-                  placeholder={state.scope === "products" ? "prod_abc, prod_xyz" : "cat_abc, cat_xyz"}
-                  className="mt-1 w-full text-sm font-mono border border-slate-200 rounded-md px-3 py-2"
-                  data-testid="input-scope-ids"
+                  value={scopeSearch}
+                  onChange={(e) => setScopeSearch(e.target.value)}
+                  placeholder={t("rabatt.soekIScope")}
+                  className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 mb-2"
+                  data-testid="input-scope-search"
                 />
+                <div className="border border-slate-200 rounded-md max-h-48 overflow-y-auto bg-white">
+                  {(state.scope === "products" ? productsQ.isLoading : categoriesQ.isLoading) && (
+                    <div className="text-[12px] text-slate-500 p-3" data-testid="text-scope-loading">{t("rabatt.henterScope")}</div>
+                  )}
+                  {filteredScopeOptions.length === 0 && !(state.scope === "products" ? productsQ.isLoading : categoriesQ.isLoading) && (
+                    <div className="text-[12px] text-slate-500 p-3" data-testid="text-scope-empty">{t("rabatt.ingenScopeFunnet")}</div>
+                  )}
+                  {filteredScopeOptions.map((opt) => {
+                    const checked = state.scopeIds.has(opt.id);
+                    return (
+                      <label
+                        key={opt.id}
+                        className={`flex items-center gap-2 px-3 py-2 cursor-pointer text-[12px] border-b border-slate-50 last:border-0 ${checked ? "bg-blue-50" : "hover:bg-slate-50"}`}
+                        data-testid={`scope-option-${opt.id}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleScopeId(opt.id)}
+                          className="rounded border-slate-300"
+                          data-testid={`scope-checkbox-${opt.id}`}
+                        />
+                        <span className="flex-1 truncate">
+                          <span className="text-slate-800">{opt.label}</span>
+                          {opt.sub && <span className="text-slate-400 ml-2">{opt.sub}</span>}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
