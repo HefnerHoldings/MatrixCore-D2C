@@ -279,30 +279,18 @@ router.post("/api/admin/email-templates/:type/test", async (req: Request, res: R
     const renderedSubject = `[TEST${ccySuffix}] ${interpolateTemplate(subjectTpl, sampleVars)}`;
     const renderedHtml = interpolateTemplate(htmlTpl, sampleVars);
 
-    const { Resend } = await import('resend');
-    const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-    const xReplitToken = process.env.REPL_IDENTITY
-      ? 'repl ' + process.env.REPL_IDENTITY
-      : process.env.WEB_REPL_RENEWAL
-      ? 'depl ' + process.env.WEB_REPL_RENEWAL
-      : null;
-
-    if (!xReplitToken) {
+    const { fetchConnectorSettings } = await import("../lib/replit-connector");
+    const settings = await fetchConnectorSettings("resend");
+    if (!settings) {
       return res.status(500).json({ error: "Could not authenticate with Resend" });
     }
-
-    const connData = await fetch(
-      'https://' + hostname + '/api/v2/connection?include_secrets=true&connector_names=resend',
-      { headers: { 'Accept': 'application/json', 'X-Replit-Token': xReplitToken } }
-    ).then(r => r.json()).then(d => d.items?.[0]);
-
-    if (!connData?.settings?.api_key) {
+    if (!settings.api_key) {
       return res.status(500).json({ error: "Resend not connected" });
     }
 
     const { makeResend } = await import("../lib/outbound-guard");
-    const client = makeResend(connData.settings.api_key);
-    const fromEmail = connData.settings.from_email || 'Royal Tan <noreply@betakaroten.plus>';
+    const client = makeResend(settings.api_key);
+    const fromEmail = settings.from_email || 'Royal Tan <noreply@betakaroten.plus>';
 
     await client.emails.send({
       from: fromEmail,

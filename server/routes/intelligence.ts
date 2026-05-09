@@ -4,7 +4,7 @@ import { requireAdmin, currentSessionFrontId } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
 import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
-import { eq, sql, count, desc, or, and, inArray, gte, lte, type SQLWrapper } from "drizzle-orm";
+import { eq, sql, count, desc, or, and, inArray, gte, lte, isNull, type SQLWrapper } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
 import { withCacheInvalidation } from "../services/cache-invalidation";
@@ -3839,30 +3839,18 @@ Siste ordrer: ${JSON.stringify(orderSummary)}`;
       subject = interpolateTemplate(subject, vars);
       htmlContent = interpolateTemplate(htmlContent, vars);
 
-      const { Resend } = await import("resend");
-      const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-      const xReplitToken = process.env.REPL_IDENTITY
-        ? "repl " + process.env.REPL_IDENTITY
-        : process.env.WEB_REPL_RENEWAL
-        ? "depl " + process.env.WEB_REPL_RENEWAL
-        : null;
-
-      if (!xReplitToken || !hostname) {
+      const { fetchConnectorSettings } = await import("../lib/replit-connector");
+      const settings = await fetchConnectorSettings("resend");
+      if (!settings) {
         return res.status(500).json({ error: "Resend ikke konfigurert" });
       }
-
-      const connData = await fetch(
-        "https://" + hostname + "/api/v2/connection?include_secrets=true&connector_names=resend",
-        { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } }
-      ).then(r => r.json()).then(d => d.items?.[0]);
-
-      if (!connData?.settings?.api_key) {
+      if (!settings.api_key) {
         return res.status(500).json({ error: "Resend ikke koblet til" });
       }
 
       const { makeResend } = await import("../lib/outbound-guard");
-      const client = makeResend(connData.settings.api_key);
-      const fromEmail = connData.settings.from_email || "Royal Tan <noreply@betakaroten.plus>";
+      const client = makeResend(settings.api_key);
+      const fromEmail = settings.from_email || "Royal Tan <noreply@betakaroten.plus>";
 
       const { data, error: sendError } = await client.emails.send({
         from: fromEmail,

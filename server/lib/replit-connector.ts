@@ -107,6 +107,67 @@ export async function fetchConnectorSettings(
 }
 
 /**
+ * Diskriminert helse-sjekk: returnerer hvilken klasse av tilstand connectoren
+ * er i (env-mangler / 4xx-svar / ikke-koblet / koblet) slik at admin-UI kan
+ * vise distinkte meldinger. Til forskjell fra `fetchConnectorSettings`
+ * kollapser ikke alle null-cases til samme verdi.
+ */
+export type ProbeResult =
+  | { kind: "ok"; settings: Record<string, string> }
+  | { kind: "no_env"; detail: string }
+  | { kind: "http_error"; status: number; detail: string }
+  | { kind: "no_credentials"; detail: string }
+  | { kind: "network_error"; detail: string };
+
+export async function probeConnector(
+  connectorName: string,
+  options: FetchConnectorOptions = {},
+): Promise<ProbeResult> {
+  const auth = resolveAuth();
+  if (!auth) {
+    return { kind: "no_env", detail: "Replit Connectors er ikke tilgjengelig i dette miljøet." };
+  }
+  const timeoutMs = options.timeoutMs ?? 5000;
+  const retries = options.retries ?? 1;
+  const url = `https://${auth.hostname}/api/v2/connection?include_secrets=true&connector_names=${encodeURIComponent(connectorName)}`;
+  const headers = {
+    Accept: "application/json",
+    "X-Replit-Token": auth.xReplitToken,
+  };
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+      if (res.ok) {
+        const json = (await res.json()) as ConnectorListResponse;
+        const settings = json.items?.[0]?.settings;
+        if (!settings) {
+          return { kind: "no_credentials", detail: "Ingen konnektor er koblet til ennå." };
+        }
+        return { kind: "ok", settings };
+      }
+      if (res.status < 500) {
+        return {
+          kind: "http_error",
+          status: res.status,
+          detail: `Replit Connectors svarte ${res.status}.`,
+        };
+      }
+      lastError = new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      lastError = err;
+    }
+    if (attempt < retries) {
+      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+    }
+  }
+  return {
+    kind: "network_error",
+    detail: `Klarte ikke nå Replit Connectors: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+  };
+}
+
+/**
  * Som `fetchConnectorSettings` men kaster `ReplitConnectorError` med
  * `code: "no_connector"` hvis Replit-connector-environment mangler. Brukes
  * der det er en hardfeil at koblingen ikke er konfigurert.

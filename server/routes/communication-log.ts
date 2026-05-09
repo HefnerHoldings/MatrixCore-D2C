@@ -69,22 +69,12 @@ let cachedCredsExpiresAt = 0;
 
 async function getResendCreds(): Promise<ResendCreds> {
   if (cachedCreds && Date.now() < cachedCredsExpiresAt) return cachedCreds;
-  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-  const xReplitToken = process.env.REPL_IDENTITY
-    ? "repl " + process.env.REPL_IDENTITY
-    : process.env.WEB_REPL_RENEWAL
-      ? "depl " + process.env.WEB_REPL_RENEWAL
-      : null;
-  if (!hostname || !xReplitToken) throw new Error("Replit connector not configured");
-  const data = await fetch(
-    "https://" + hostname + "/api/v2/connection?include_secrets=true&connector_names=resend",
-    { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } },
-  ).then((r) => r.json()).then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
-  const apiKey = data?.settings?.api_key;
-  if (!apiKey) throw new Error("Resend not connected");
+  const { requireConnectorSettings } = await import("../lib/replit-connector");
+  const settings = await requireConnectorSettings("resend");
+  if (!settings.api_key) throw new Error("Resend not connected");
   cachedCreds = {
-    apiKey,
-    fromEmail: data?.settings?.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
+    apiKey: settings.api_key,
+    fromEmail: settings.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
   };
   cachedCredsExpiresAt = Date.now() + RESEND_CREDS_TTL_MS;
   return cachedCreds;
