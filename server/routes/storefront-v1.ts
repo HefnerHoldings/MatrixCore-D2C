@@ -84,6 +84,11 @@ import { readConversionConfig, readConversionConfigWithMeta } from "./conversion
 import { getOrCreateReferralCode } from "../services/referral-service";
 import { signReferralToken, verifyReferralToken } from "../services/referral-token";
 import {
+  getPriceListForRequest,
+  computeOverrideUnitPriceMinor,
+  type ResolvedPriceList,
+} from "../services/storefront/price-resolver";
+import {
   bundleListResponse,
   exitIntentConfig,
   exitIntentLeadRequest,
@@ -859,14 +864,29 @@ export function registerStorefrontV1Routes(app: Express): void {
       const limitRaw = Number(req.query.limit ?? 100);
       const limit = Math.max(1, Math.min(200, Number.isFinite(limitRaw) ? limitRaw : 100));
       const rows = await storage.getStorefrontProducts({ limit });
-      const productsOut = rows.map((p) => ({
+      // Task #1949 — innloggede B2B-kunder med en aktiv prisliste-tildeling
+      // skal se sin prisliste-pris i listen. Vi henter override-listen ÉN
+      // gang per request og overstyrer `priceMinor`/`comparePriceMinor`
+      // pr. produkt der det finnes en match (eller en list-default-rabatt).
+      // Cache-Control flippes til `private` så delte caches ikke serverer
+      // én kundes prisliste til en annen.
+      const priceList = await getPriceListForRequest(req);
+      const productsOut = rows.map((p) => {
+        const override = priceList
+          ? computeOverrideUnitPriceMinor(priceList, { productSlug: p.slug }, p.priceMinor, 1)
+          : null;
+        const effectivePrice = override ?? p.priceMinor;
+        const effectiveCompare = override !== null && override < p.priceMinor
+          ? p.priceMinor
+          : p.comparePriceMinor;
+        return {
         id: p.id,
         slug: p.slug,
         name: p.name,
         shortDescription: p.description,
         longDescription: null,
-        priceMinor: p.priceMinor,
-        comparePriceMinor: p.comparePriceMinor,
+        priceMinor: effectivePrice,
+        comparePriceMinor: effectiveCompare,
         currency: "NOK",
         imageUrl: toAbsoluteImageUrl(p.imageUrl ?? null, req),
         imageAlt: p.imageAlt ?? null,
@@ -902,8 +922,15 @@ export function registerStorefrontV1Routes(app: Express): void {
           p.comparePriceMinor,
           p.subscriptionDiscountPercent ?? null,
         ),
-      }));
-      res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+        };
+      });
+      // Task #1949 — `private` cache når en kunde har en personlig pris-
+      // override; ellers beholder vi den delbare CDN-cachen.
+      if (priceList) {
+        res.set("Cache-Control", "private, max-age=30");
+      } else {
+        res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+      }
       ok(res, productListResponse, { products: productsOut, total: productsOut.length });
     } catch (err) {
       logger.error("StorefrontV1", "GET /products feilet", { error: String(err) });
@@ -918,14 +945,23 @@ export function registerStorefrontV1Routes(app: Express): void {
     try {
       const product = await storage.getStorefrontProductBySlug(req.params.slug);
       if (!product) return notFound(res, "product_not_found");
+      // Task #1949 — samme prisliste-override som /products-listen.
+      const priceListSingle = await getPriceListForRequest(req);
+      const overrideSingle = priceListSingle
+        ? computeOverrideUnitPriceMinor(priceListSingle, { productSlug: product.slug }, product.priceMinor, 1)
+        : null;
+      const effectivePriceSingle = overrideSingle ?? product.priceMinor;
+      const effectiveCompareSingle = overrideSingle !== null && overrideSingle < product.priceMinor
+        ? product.priceMinor
+        : product.comparePriceMinor;
       const data = {
         id: product.id,
         slug: product.slug,
         name: product.name,
         shortDescription: product.description,
         longDescription: null,
-        priceMinor: product.priceMinor,
-        comparePriceMinor: product.comparePriceMinor,
+        priceMinor: effectivePriceSingle,
+        comparePriceMinor: effectiveCompareSingle,
         currency: "NOK",
         imageUrl: toAbsoluteImageUrl(product.imageUrl ?? null, req),
         imageAlt: product.imageAlt ?? null,
@@ -955,7 +991,12 @@ export function registerStorefrontV1Routes(app: Express): void {
           product.subscriptionDiscountPercent ?? null,
         ),
       };
-      res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+      // Task #1949 — `private` cache når kunden har en personlig pris-override.
+      if (priceListSingle) {
+        res.set("Cache-Control", "private, max-age=30");
+      } else {
+        res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+      }
       ok(res, productSchema, data);
     } catch (err) {
       logger.error("StorefrontV1", "GET /products/:slug feilet", { error: String(err) });
@@ -1487,7 +1528,36 @@ export function registerStorefrontV1Routes(app: Express): void {
       }
     }
 
-    const standaloneTotal = standaloneLines.reduce((s, l) => s + (l.unitPriceMinor ?? 0) * l.qty, 0);
+    // Task #1949 — autoritativ prisliste-override for innloggede B2B-kunder.
+    // Vi slår opp produkt-slug for hver standalone-linje og lar
+    // `computeOverrideUnitPriceMinor` returnere prislinjens `unitPriceExVat`
+    // (eller list-default-rabatten) når kunden har en aktiv tildeling. Når
+    // ingen override gjelder beholder vi klientens `unitPriceMinor` som
+    // før — dette holder ikke-B2B-flyten 100% bakoverkompatibel.
+    const draftPriceList = await getPriceListForRequest(req);
+    let standaloneTotal = 0;
+    if (draftPriceList && standaloneLines.length > 0) {
+      const slugIds = Array.from(new Set(standaloneLines.map((l) => l.productId)));
+      let slugRows: { id: string; slug: string }[] = [];
+      try {
+        slugRows = await db
+          .select({ id: productsTable.id, slug: productsTable.slug })
+          .from(productsTable)
+          .where(inArray(productsTable.id, slugIds));
+      } catch (err) {
+        logger.warn("StorefrontV1", "checkout/drafts: slug-oppslag for prisliste feilet", { error: String(err) });
+      }
+      const slugById = new Map(slugRows.map((r) => [r.id, r.slug]));
+      for (const l of standaloneLines) {
+        const slug = slugById.get(l.productId) ?? null;
+        const base = l.unitPriceMinor ?? 0;
+        const override = computeOverrideUnitPriceMinor(draftPriceList, { productSlug: slug }, base, l.qty);
+        const unit = override ?? base;
+        standaloneTotal += unit * l.qty;
+      }
+    } else {
+      standaloneTotal = standaloneLines.reduce((s, l) => s + (l.unitPriceMinor ?? 0) * l.qty, 0);
+    }
     const totalMinor = bundlePriceTotal + standaloneTotal;
 
     ok(res, checkoutDraftResponse, {
@@ -1854,13 +1924,22 @@ export function registerStorefrontV1Routes(app: Express): void {
     const productById = new Map(productRows.map((r) => [r.id, r]));
     const standaloneOrderItemRows: typeof orderItemsTable.$inferInsert[] = [];
     let standaloneTotal = 0;
+    // Task #1949 — samme prisliste-override som /checkout/drafts. Når en
+    // innlogget B2B-kunde har en aktiv tildeling priser vi linjen om til
+    // prislinjens `unitPriceExVat` (eller list-default-rabatten); ellers
+    // beholdes klientens `unitPriceMinor`.
+    const expressPriceList = await getPriceListForRequest(req);
     for (const l of standaloneLines) {
-      const unit = l.unitPriceMinor ?? 0;
+      const baseUnit = l.unitPriceMinor ?? 0;
+      const p = productById.get(l.productId);
+      if (!p) return badRequest(res, "Ukjent produkt", { productId: l.productId });
+      const override = expressPriceList
+        ? computeOverrideUnitPriceMinor(expressPriceList, { productSlug: p.slug }, baseUnit, l.qty)
+        : null;
+      const unit = override ?? baseUnit;
       if (unit <= 0) {
         return badRequest(res, "Linje mangler gyldig unitPriceMinor", { productId: l.productId });
       }
-      const p = productById.get(l.productId);
-      if (!p) return badRequest(res, "Ukjent produkt", { productId: l.productId });
       standaloneTotal += unit * l.qty;
       standaloneOrderItemRows.push({
         orderId: "",

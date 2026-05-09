@@ -11,6 +11,9 @@ import { eq, and, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { asyncHandler, publicLimiter } from "./shared";
 import * as salesStore from "../storage/sales-engine";
+// Task #1949 — invalider storefront-side prisliste-cache når admin endrer
+// lister, linjer eller tildelinger så endringene er synlige umiddelbart.
+import { invalidatePriceListResolverCache } from "../services/storefront/price-resolver";
 import {
   computeOfferTotals,
   createOfferInputSchema,
@@ -688,6 +691,7 @@ export function registerSalesEngineRoutes(app: Express): void {
     const parsed = insertPriceListSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await salesStore.createPriceList(parsed.data);
+    invalidatePriceListResolverCache();
     res.status(201).json({ priceList: created });
   }));
 
@@ -697,11 +701,13 @@ export function registerSalesEngineRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const updated = await salesStore.updatePriceList(req.params.id, parsed.data);
     if (!updated) return res.status(404).json({ error: "not_found" });
+    invalidatePriceListResolverCache();
     res.json({ priceList: updated });
   }));
 
   app.delete("/api/admin/sales/price-lists/:id", requireAdmin, asyncHandler(async (req, res) => {
     await salesStore.deletePriceList(req.params.id);
+    invalidatePriceListResolverCache();
     res.status(204).end();
   }));
 
@@ -710,6 +716,7 @@ export function registerSalesEngineRoutes(app: Express): void {
     const parsed = insertPriceListItemSchema.safeParse({ ...req.body, priceListId: req.params.id });
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await salesStore.upsertPriceListItem(parsed.data);
+    invalidatePriceListResolverCache();
     res.status(201).json({ item: created });
   }));
 
@@ -760,17 +767,20 @@ export function registerSalesEngineRoutes(app: Express): void {
     }
 
     const result = await salesStore.bulkInsertPriceListItems(req.params.id, rows);
+    invalidatePriceListResolverCache();
     res.status(201).json({ ...result, total: rows.length });
   }));
 
   app.patch("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
     const updated = await salesStore.updatePriceListItem(req.params.itemId, req.body);
     if (!updated) return res.status(404).json({ error: "not_found" });
+    invalidatePriceListResolverCache();
     res.json({ item: updated });
   }));
 
   app.delete("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
     await salesStore.deletePriceListItem(req.params.itemId);
+    invalidatePriceListResolverCache();
     res.status(204).end();
   }));
 
@@ -785,11 +795,13 @@ export function registerSalesEngineRoutes(app: Express): void {
     const parsed = insertPriceListAssignmentSchema.safeParse(body);
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await salesStore.createPriceListAssignment(parsed.data);
+    invalidatePriceListResolverCache();
     res.status(201).json({ assignment: created });
   }));
 
   app.delete("/api/admin/sales/price-list-assignments/:id", requireAdmin, asyncHandler(async (req, res) => {
     await salesStore.deletePriceListAssignment(req.params.id);
+    invalidatePriceListResolverCache();
     res.status(204).end();
   }));
 

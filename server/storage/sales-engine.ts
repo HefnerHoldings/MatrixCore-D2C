@@ -216,12 +216,20 @@ export async function resolvePriceListForCustomer(opts: {
   if (opts.orgNumber) orParts.push(eq(priceListAssignments.orgNumber, opts.orgNumber));
   if (orParts.length === 0) return null;
 
+  // Task #1949 — deterministisk presedens: en direkte customer-tildeling skal
+  // alltid vinne over en org.nr-tildeling. Vi sorterer derfor slik at rader
+  // hvor `customer_id` er satt sorteres først (NULLs LAST), og bryter likeskap
+  // ved nyeste `created_at` så den siste registrerte tildelingen vinner.
   const rows = await db.select({
     pl: priceLists,
   })
     .from(priceListAssignments)
     .innerJoin(priceLists, eq(priceLists.id, priceListAssignments.priceListId))
     .where(and(or(...orParts), eq(priceLists.isActive, true)))
+    .orderBy(
+      sql`${priceListAssignments.customerId} IS NULL`,
+      sql`${priceListAssignments.createdAt} DESC NULLS LAST`,
+    )
     .limit(1);
 
   return rows[0]?.pl ?? null;
