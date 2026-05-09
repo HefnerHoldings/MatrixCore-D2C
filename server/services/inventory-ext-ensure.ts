@@ -578,6 +578,163 @@ export async function ensureInventoryExtTables(): Promise<void> {
         END$$;
       `);
 
+      // -------------------------------------------------------------------
+      // Task #1974 — Bundles B-1: FK til products, kind/valid_from/valid_to,
+      // discount-modell, dynamic-komponenter, varianter, audit-logg.
+      // Alle ALTER er idempotente; FK-er guards av DO-blokker.
+      // -------------------------------------------------------------------
+
+      // 1) Utvid bundles med produkt-FK + kampanje-/discount-felter.
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'static'`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS valid_from TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS valid_to TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS discount_kind TEXT`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS discount_value INTEGER`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS image_url TEXT`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS pick_instructions TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_product_idx ON bundles (product_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_kind_idx ON bundles (kind)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_valid_from_idx ON bundles (valid_from)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_valid_to_idx ON bundles (valid_to)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundles'
+              AND constraint_name = 'bundles_product_id_fk'
+          ) THEN
+            ALTER TABLE bundles
+              ADD CONSTRAINT bundles_product_id_fk
+              FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL;
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundles'
+              AND constraint_name = 'bundles_kind_chk'
+          ) THEN
+            ALTER TABLE bundles
+              ADD CONSTRAINT bundles_kind_chk
+              CHECK (kind IN ('static', 'dynamic', 'seasonal', 'gift_set'));
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundles'
+              AND constraint_name = 'bundles_discount_kind_chk'
+          ) THEN
+            ALTER TABLE bundles
+              ADD CONSTRAINT bundles_discount_kind_chk
+              CHECK (discount_kind IS NULL OR discount_kind IN (
+                'fixed_total', 'percent_off_components', 'fixed_off_components', 'bxgy'
+              ));
+          END IF;
+        END$$;
+      `);
+
+      // 2) Utvid bundle_components med produkt-FK + dynamic-felter.
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS is_optional BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS min_quantity INTEGER NOT NULL DEFAULT 1`);
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS max_quantity INTEGER NOT NULL DEFAULT 1`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_components_product_idx ON bundle_components (product_id)`);
+      // Task #1974 — FK ON DELETE RESTRICT (strengere enn bundles.product_id
+      // som er SET NULL) — komponenten ER bundlens struktur, så vi nekter
+      // sletting av produktet inntil bundlen er ryddet. Hvis en eldre
+      // versjon av denne ensure-koden hadde lagt på SET NULL, dropper vi
+      // den og re-skaper med RESTRICT.
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.referential_constraints
+            WHERE constraint_name = 'bundle_components_product_id_fk'
+              AND delete_rule <> 'RESTRICT'
+          ) THEN
+            ALTER TABLE bundle_components DROP CONSTRAINT bundle_components_product_id_fk;
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM information_schema.referential_constraints
+            WHERE constraint_name = 'bundle_components_product_id_products_id_fk'
+              AND delete_rule <> 'RESTRICT'
+          ) THEN
+            ALTER TABLE bundle_components DROP CONSTRAINT bundle_components_product_id_products_id_fk;
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundle_components'
+              AND constraint_name = 'bundle_components_product_id_fk'
+          ) AND NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundle_components'
+              AND constraint_name = 'bundle_components_product_id_products_id_fk'
+          ) THEN
+            ALTER TABLE bundle_components
+              ADD CONSTRAINT bundle_components_product_id_fk
+              FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT;
+          END IF;
+        END$$;
+      `);
+
+      // 3) bundle_variants — variant-valg per komponent (dynamic).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS bundle_variants (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          bundle_component_id VARCHAR NOT NULL REFERENCES bundle_components(id) ON DELETE CASCADE,
+          variant_sku TEXT NOT NULL,
+          product_id VARCHAR REFERENCES products(id) ON DELETE SET NULL,
+          label TEXT NOT NULL,
+          price_adjustment_ore INTEGER,
+          is_default BOOLEAN NOT NULL DEFAULT FALSE,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS bundle_variants_component_sku_uq ON bundle_variants (bundle_component_id, variant_sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_variants_component_idx ON bundle_variants (bundle_component_id)`);
+
+      // 4) bundle_audit_log — sentral CRUD-historikk for bundles.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS bundle_audit_log (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          bundle_id VARCHAR NOT NULL,
+          bundle_sku TEXT,
+          action TEXT NOT NULL,
+          actor TEXT,
+          diff JSONB NOT NULL DEFAULT '{}'::jsonb,
+          notes TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_audit_log_bundle_idx ON bundle_audit_log (bundle_id, created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_audit_log_action_idx ON bundle_audit_log (action)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_audit_log_created_idx ON bundle_audit_log (created_at)`);
+
+      // Task #1974 — Hev `bundle_components.product_id` til NOT NULL etter
+      // backfill. Vi gjør det betinget: kun når det IKKE finnes noen rader
+      // med NULL `product_id` (legacy SKU-er som backfillen ikke fant noe
+      // produkt for). Slik blir bootstrap-en idempotent og selvhelbredende
+      // — så snart admin har ryddet orphan-radene (eller backfillen kjøres
+      // på en ren DB) klikker constraint-en på, og videre inserts uten
+      // FK-kobling avvises.
+      await db.execute(sql`
+        DO $$
+        DECLARE
+          orphan_count INTEGER;
+          col_is_nullable TEXT;
+        BEGIN
+          SELECT is_nullable INTO col_is_nullable
+          FROM information_schema.columns
+          WHERE table_name = 'bundle_components' AND column_name = 'product_id';
+          IF col_is_nullable = 'YES' THEN
+            SELECT COUNT(*) INTO orphan_count FROM bundle_components WHERE product_id IS NULL;
+            IF orphan_count = 0 THEN
+              ALTER TABLE bundle_components ALTER COLUMN product_id SET NOT NULL;
+            END IF;
+          END IF;
+        END$$;
+      `);
+
       logger.info(TAG, "inventory-ext tables ensured");
     } catch (err) {
       logger.error(TAG, "ensureInventoryExtTables failed", { err: err instanceof Error ? err.message : String(err) });

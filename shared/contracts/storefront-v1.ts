@@ -755,6 +755,12 @@ export const bundleComponent = z.object({
   productSlug: z.string().nullable(),
   name: z.string().nullable(),
   unitPriceMinor: moneyMinor.nullable(),
+  // Task #1974 — Additive felter for B-4 dynamic-render. Eksisterende
+  // klienter (B-2 før) ignorerer dem trygt; nye klienter kan rendre
+  // optional-toggle og min/max-quantity-stepper.
+  isOptional: z.boolean().optional(),
+  minQuantity: z.number().int().nonnegative().optional(),
+  maxQuantity: z.number().int().positive().optional(),
 });
 export type BundleComponent = z.infer<typeof bundleComponent>;
 
@@ -766,6 +772,14 @@ export const bundle = z.object({
   bundlePriceMinor: moneyMinor.nullable(),
   currency: z.string().length(3).default("NOK"),
   components: z.array(bundleComponent),
+  // Task #1974 — Additive felter. Alle valgfrie så kontrakten er
+  // bakover-kompatibel med eksisterende storefront-klienter.
+  kind: z.enum(["static", "dynamic", "seasonal", "gift_set"]).optional(),
+  productId: uuid.nullable().optional(),
+  imageUrl: z.string().nullable().optional(),
+  pickInstructions: z.string().nullable().optional(),
+  validFrom: z.string().datetime().nullable().optional(),
+  validTo: z.string().datetime().nullable().optional(),
 });
 export type Bundle = z.infer<typeof bundle>;
 

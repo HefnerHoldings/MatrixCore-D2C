@@ -89,6 +89,8 @@ import {
   computeBundleOverridePriceMinor,
   type ResolvedPriceList,
 } from "../services/storefront/price-resolver";
+// Task #1974 — discount-evaluator brukes som "base"-pris før prisliste-override.
+import { computeBundleEffectiveBasePriceOre } from "../services/bundle-pricing";
 import {
   bundleListResponse,
   exitIntentConfig,
@@ -1310,9 +1312,20 @@ export function registerStorefrontV1Routes(app: Express): void {
         // `private` når en kunde har en aktiv prisliste, så delte caches
         // ikke serverer én kundes pris til en annen.
         const bundlePriceList = await getPriceListForRequest(req);
+        // Task #1974 — Bygg unit-price-map for discount-evaluering.
+        const unitPriceOreBySku = new Map<string, number | null | undefined>();
+        for (const inv of inventoryRows) unitPriceOreBySku.set(inv.sku, inv.priceOre);
         let mapped = allBundles.map((b) => {
           const comps = componentsByBundle.get(b.id) ?? [];
-          const baseBundlePrice = b.priceOre ?? null;
+          // Task #1974 — Hvis bundlen har en discount-modell, regn ut effektiv
+          // base-pris fra komponentene. Faller tilbake til legacy `priceOre`
+          // når ingen modell er satt.
+          const discountBase = computeBundleEffectiveBasePriceOre(
+            { discountKind: b.discountKind, discountValue: b.discountValue },
+            comps,
+            unitPriceOreBySku,
+          );
+          const baseBundlePrice = discountBase ?? b.priceOre ?? null;
           const componentsForPricing = comps.map((c) => {
             const inv = invBySku.get(c.componentSku);
             const productId = inv?.productId ?? null;
@@ -1338,6 +1351,15 @@ export function registerStorefrontV1Routes(app: Express): void {
             description: b.description ?? null,
             bundlePriceMinor: effectiveBundlePrice,
             currency: "NOK",
+            // Task #1974 — Additive felter mot kontrakten. Klienter som
+            // ikke kjenner dem ignorerer dem trygt; B-4 dynamic-render
+            // bruker dem til å vise rik bundle-preview.
+            kind: b.kind ?? "static",
+            productId: b.productId ?? null,
+            imageUrl: b.imageUrl ?? null,
+            pickInstructions: b.pickInstructions ?? null,
+            validFrom: b.validFrom ? b.validFrom.toISOString() : null,
+            validTo: b.validTo ? b.validTo.toISOString() : null,
             components: comps.map((c) => {
               const inv = invBySku.get(c.componentSku);
               const productId = inv?.productId ?? null;
@@ -1348,6 +1370,10 @@ export function registerStorefrontV1Routes(app: Express): void {
                 productSlug: productId ? slugByProductId.get(productId) ?? null : null,
                 name: inv?.productName ?? null,
                 unitPriceMinor: inv?.priceOre ?? null,
+                // Task #1974 — dynamic-bundle-felter.
+                isOptional: c.isOptional ?? false,
+                minQuantity: c.minQuantity ?? 1,
+                maxQuantity: c.maxQuantity ?? 1,
               };
             }),
           };
@@ -1523,11 +1549,21 @@ export function registerStorefrontV1Routes(app: Express): void {
     let bundlePriceTotal = 0;
     if (bundleGroups.size > 0) {
       const uniqueBundleIds = Array.from(new Set(Array.from(bundleGroups.values()).map((g) => g.bundleId)));
-      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string }[] = [];
+      // Task #1974 — laster også discount-kolonner så vi kan evaluere
+      // bundle-prisen via `computeBundleEffectiveBasePriceOre` før prisliste-
+      // overrideren kjøres.
+      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string; discountKind: string | null; discountValue: number | null }[] = [];
       let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
       try {
         bundleRows = await db
-          .select({ id: bundlesTable.id, bundleSku: bundlesTable.bundleSku, priceOre: bundlesTable.priceOre, status: bundlesTable.status })
+          .select({
+            id: bundlesTable.id,
+            bundleSku: bundlesTable.bundleSku,
+            priceOre: bundlesTable.priceOre,
+            status: bundlesTable.status,
+            discountKind: bundlesTable.discountKind,
+            discountValue: bundlesTable.discountValue,
+          })
           .from(bundlesTable)
           .where(inArray(bundlesTable.id, uniqueBundleIds));
         componentRows = await db
@@ -1550,13 +1586,23 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `computeBundleOverridePriceMinor` kan slå opp komponent-spesifikke
       // prislinjer (foretrukket via slug). Hopper over når kunden ikke har
       // en aktiv prisliste — da gir komponent-sum-fallbacken aldri treff.
+      // Task #1974 — Vi må alltid laste komponent-priser (uavhengig av
+      // pricelist) når noen av bundles har en discount-modell, slik at
+      // discount-evaluatoren kan regne base-pris fra komponentene.
       const componentSlugBySku = new Map<string, string | null>();
-      if (draftPriceList) {
+      const componentPriceOreBySku = new Map<string, number | null | undefined>();
+      const anyDiscountBundle = bundleRows.some((b) => (b as { discountKind: string | null }).discountKind);
+      const needsInvLoad = !!draftPriceList || anyDiscountBundle;
+      if (needsInvLoad) {
         const allComponentSkus = Array.from(new Set(componentRows.map((c) => c.componentSku)));
         if (allComponentSkus.length > 0) {
           try {
             const invRows = await db
-              .select({ sku: productInventory.sku, productId: productInventory.productId })
+              .select({
+                sku: productInventory.sku,
+                productId: productInventory.productId,
+                priceOre: productInventory.priceOre,
+              })
               .from(productInventory)
               .where(inArray(productInventory.sku, allComponentSkus));
             const componentProductIds = Array.from(
@@ -1571,6 +1617,7 @@ export function registerStorefrontV1Routes(app: Express): void {
             const slugByPid = new Map(slugRows.map((r) => [r.id, r.slug]));
             for (const r of invRows) {
               componentSlugBySku.set(r.sku, r.productId ? slugByPid.get(r.productId) ?? null : null);
+              componentPriceOreBySku.set(r.sku, r.priceOre);
             }
           } catch (err) {
             logger.warn("StorefrontV1", "checkout/drafts: komponent-slug-oppslag feilet", { error: String(err) });
@@ -1617,14 +1664,23 @@ export function registerStorefrontV1Routes(app: Express): void {
           productSlug: componentSlugBySku.get(c.componentSku) ?? null,
           quantity: c.quantity,
         }));
+        // Task #1974 — Discount-modell evalueres FØR prisliste-overrideren
+        // så base-prisen som sendes inn reflekterer evt. fixed_total /
+        // percent_off_components / fixed_off_components / bxgy.
+        const discountBase = computeBundleEffectiveBasePriceOre(
+          { discountKind: (b as { discountKind: import("@shared/schema").BundleDiscountKind | null }).discountKind, discountValue: (b as { discountValue: number | null }).discountValue },
+          expected,
+          componentPriceOreBySku,
+        );
+        const effectiveBase = discountBase ?? b.priceOre;
         const bundleOverride = draftPriceList
           ? computeBundleOverridePriceMinor(
               draftPriceList,
               { bundleSku: b.bundleSku, components: componentsForPricing },
-              b.priceOre,
+              effectiveBase,
             )
           : null;
-        bundlePriceTotal += bundleOverride ?? b.priceOre;
+        bundlePriceTotal += bundleOverride ?? effectiveBase;
       }
     }
 
@@ -1932,11 +1988,20 @@ export function registerStorefrontV1Routes(app: Express): void {
     const bundleOrderItemRows: typeof orderItemsTable.$inferInsert[] = [];
     if (bundleGroups.size > 0) {
       const uniqueBundleIds = Array.from(new Set(Array.from(bundleGroups.values()).map((g) => g.bundleId)));
-      let bundleRows: { id: string; bundleSku: string; name: string | null; priceOre: number | null; status: string }[] = [];
+      // Task #1974 — bundle-rows inkluderer discount-kolonner.
+      let bundleRows: { id: string; bundleSku: string; name: string | null; priceOre: number | null; status: string; discountKind: string | null; discountValue: number | null }[] = [];
       let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
       try {
         bundleRows = await db
-          .select({ id: bundlesTable.id, bundleSku: bundlesTable.bundleSku, name: bundlesTable.name, priceOre: bundlesTable.priceOre, status: bundlesTable.status })
+          .select({
+            id: bundlesTable.id,
+            bundleSku: bundlesTable.bundleSku,
+            name: bundlesTable.name,
+            priceOre: bundlesTable.priceOre,
+            status: bundlesTable.status,
+            discountKind: bundlesTable.discountKind,
+            discountValue: bundlesTable.discountValue,
+          })
           .from(bundlesTable)
           .where(inArray(bundlesTable.id, uniqueBundleIds));
         componentRows = await db
@@ -1959,13 +2024,22 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `computeBundleOverridePriceMinor` kan slå opp komponent-spesifikke
       // prislinjer (foretrukket via slug). Hopper over når kunden ikke har
       // en aktiv prisliste.
+      // Task #1974 — laster også priceOre for discount-evaluator når noen
+      // av de matchede bundlene har en aktiv discount-modell.
       const componentSlugBySku = new Map<string, string | null>();
-      if (expressPriceList) {
+      const componentPriceOreBySku = new Map<string, number | null | undefined>();
+      const anyDiscountBundleExpress = bundleRows.some((b) => b.discountKind);
+      const needsInvLoadExpress = !!expressPriceList || anyDiscountBundleExpress;
+      if (needsInvLoadExpress) {
         const allComponentSkus = Array.from(new Set(componentRows.map((c) => c.componentSku)));
         if (allComponentSkus.length > 0) {
           try {
             const invRows = await db
-              .select({ sku: productInventory.sku, productId: productInventory.productId })
+              .select({
+                sku: productInventory.sku,
+                productId: productInventory.productId,
+                priceOre: productInventory.priceOre,
+              })
               .from(productInventory)
               .where(inArray(productInventory.sku, allComponentSkus));
             const componentProductIds = Array.from(
@@ -1980,6 +2054,7 @@ export function registerStorefrontV1Routes(app: Express): void {
             const slugByPid = new Map(slugRows.map((r) => [r.id, r.slug]));
             for (const r of invRows) {
               componentSlugBySku.set(r.sku, r.productId ? slugByPid.get(r.productId) ?? null : null);
+              componentPriceOreBySku.set(r.sku, r.priceOre);
             }
           } catch (err) {
             logger.warn("StorefrontV1", "express-start: komponent-slug-oppslag feilet", { error: String(err) });
@@ -2021,14 +2096,22 @@ export function registerStorefrontV1Routes(app: Express): void {
           productSlug: componentSlugBySku.get(c.componentSku) ?? null,
           quantity: c.quantity,
         }));
+        // Task #1974 — Discount-modell før prisliste-override (samme
+        // mønster som i /checkout/drafts).
+        const discountBaseExpress = computeBundleEffectiveBasePriceOre(
+          { discountKind: (b as { discountKind: import("@shared/schema").BundleDiscountKind | null }).discountKind, discountValue: (b as { discountValue: number | null }).discountValue },
+          expected,
+          componentPriceOreBySku,
+        );
+        const effectiveBaseExpress = discountBaseExpress ?? b.priceOre;
         const bundleOverride = expressPriceList
           ? computeBundleOverridePriceMinor(
               expressPriceList,
               { bundleSku: b.bundleSku, components: componentsForPricing },
-              b.priceOre,
+              effectiveBaseExpress,
             )
           : null;
-        const effectiveBundlePrice = bundleOverride ?? b.priceOre;
+        const effectiveBundlePrice = bundleOverride ?? effectiveBaseExpress;
         bundlePriceTotal += effectiveBundlePrice;
         // Persistér én order_items-linje per bundle-komponent. unit_price
         // settes til 0 — bundle-prisen ligger på en egen "bundle-marker"

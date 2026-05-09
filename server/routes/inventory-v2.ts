@@ -45,6 +45,9 @@ import {
   stockTransferItems,
   bundles,
   bundleComponents,
+  bundleAuditLog,
+  BUNDLE_KINDS,
+  BUNDLE_DISCOUNT_KINDS,
   purchaseOrders,
   purchaseOrderLines,
   poReceipts,
@@ -179,11 +182,62 @@ const bundleInput = z.object({
   description: z.string().nullish(),
   status: z.enum(["active", "inactive"]).optional(),
   priceOre: z.number().int().nullish(),
+  // Task #1974 — Additive felter. Alle valgfrie så eksisterende klienter
+  // (Bundles.tsx før B-2) fortsetter å validere uten endring.
+  productId: z.string().min(1).nullish(),
+  kind: z.enum(BUNDLE_KINDS).optional(),
+  validFrom: z.string().datetime().nullish(),
+  validTo: z.string().datetime().nullish(),
+  discountKind: z.enum(BUNDLE_DISCOUNT_KINDS).nullish(),
+  discountValue: z.number().int().nullish(),
+  imageUrl: z.string().max(2000).nullish(),
+  pickInstructions: z.string().max(2000).nullish(),
   components: z.array(z.object({
     componentSku: z.string().min(1),
     quantity: z.number().int().positive(),
+    // Task #1974 — Additive komponent-felter (alle valgfrie).
+    productId: z.string().min(1).nullish(),
+    isOptional: z.boolean().optional(),
+    minQuantity: z.number().int().nonnegative().optional(),
+    maxQuantity: z.number().int().positive().optional(),
   })).min(1),
 });
+
+// Task #1974 — Sentral audit-skriving. Trygg å bruke fra alle CRUD-rutene;
+// feiler stille (logges) for å aldri blokkere selve bundle-mutasjonen.
+async function writeBundleAudit(args: {
+  bundleId: string;
+  bundleSku: string | null;
+  action: "create" | "update" | "delete" | "status_toggle";
+  actor: string | null;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  notes?: string | null;
+}): Promise<void> {
+  try {
+    const before = args.before ?? undefined;
+    const after = args.after ?? undefined;
+    const changedFields: string[] = [];
+    if (before && after) {
+      const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+      for (const k of keys) {
+        if (JSON.stringify((before as Record<string, unknown>)[k]) !== JSON.stringify((after as Record<string, unknown>)[k])) {
+          changedFields.push(k);
+        }
+      }
+    }
+    await db.insert(bundleAuditLog).values({
+      bundleId: args.bundleId,
+      bundleSku: args.bundleSku,
+      action: args.action,
+      actor: args.actor,
+      diff: { before, after, changedFields },
+      notes: args.notes ?? null,
+    });
+  } catch (err) {
+    logger.warn(TAG, "writeBundleAudit failed", { err: String(err), bundleId: args.bundleId });
+  }
+}
 
 const purchaseOrderInput = z.object({
   supplierName: z.string().min(1).max(200),
@@ -956,17 +1010,60 @@ export function registerInventoryV2Routes(app: Express) {
             description: body.description ?? null,
             status: body.status ?? "active",
             priceOre: body.priceOre ?? null,
+            // Task #1974 — additive felter.
+            productId: body.productId ?? null,
+            kind: body.kind ?? "static",
+            validFrom: body.validFrom ? new Date(body.validFrom) : null,
+            validTo: body.validTo ? new Date(body.validTo) : null,
+            discountKind: body.discountKind ?? null,
+            discountValue: body.discountValue ?? null,
+            imageUrl: body.imageUrl ?? null,
+            pickInstructions: body.pickInstructions ?? null,
           }).returning();
-          const createdComponents = await db.insert(bundleComponents).values(
-            body.components.map((c) => ({
+          // Task #1974 — `bundle_components.product_id` er NOT NULL etter
+          // backfill. Hvis klienten ikke sender productId, slå opp via
+          // `product_inventory.sku` og resolve automatisk; dette holder
+          // den eksisterende admin-API-kontrakten bakover-kompatibel.
+          const skusNeedingResolve = body.components.filter((c) => !c.productId).map((c) => c.componentSku);
+          const resolvedMap = new Map<string, string>();
+          if (skusNeedingResolve.length) {
+            const invRows = await db
+              .select({ sku: productInventory.sku, productId: productInventory.productId })
+              .from(productInventory)
+              .where(inArray(productInventory.sku, skusNeedingResolve));
+            for (const r of invRows) {
+              if (r.productId) resolvedMap.set(r.sku, r.productId);
+            }
+          }
+          const componentRows = body.components.map((c) => {
+            const productId = c.productId ?? resolvedMap.get(c.componentSku) ?? null;
+            if (!productId) {
+              throw new Error(`Mangler productId for komponent-SKU '${c.componentSku}' (ingen match i product_inventory)`);
+            }
+            return {
               bundleId: createdBundle.id,
               componentSku: c.componentSku,
               quantity: c.quantity,
-            })),
-          ).returning();
+              productId,
+              isOptional: c.isOptional ?? false,
+              minQuantity: c.minQuantity ?? 1,
+              maxQuantity: c.maxQuantity ?? 1,
+            };
+          });
+          const createdComponents = await db.insert(bundleComponents).values(componentRows).returning();
           return { created: createdBundle, components: createdComponents };
         },
       );
+      // Task #1974 — Audit-spor for opprettelse. Skrives utenfor cache-
+      // invalidation-wrapperen så en feil i audit ikke ruller tilbake selve
+      // bundle-opprettelsen (writeBundleAudit feiler stille internt).
+      await writeBundleAudit({
+        bundleId: created.id,
+        bundleSku: created.bundleSku,
+        action: "create",
+        actor: adminUser(req),
+        after: { ...created, components },
+      });
       res.status(201).json({ ...created, components });
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -993,30 +1090,83 @@ export function registerInventoryV2Routes(app: Express) {
       // bumpes etter commit. Returner både `updated` og en 404-flagg
       // ut av callbacken så vi kan sende riktig HTTP-status uten å
       // hoppe ut av wrapperen midt i.
+      // Task #1974 — Additive felter på update.
+      if (body.productId !== undefined) updates.productId = body.productId ?? null;
+      if (body.kind !== undefined) updates.kind = body.kind;
+      if (body.validFrom !== undefined) updates.validFrom = body.validFrom ? new Date(body.validFrom) : null;
+      if (body.validTo !== undefined) updates.validTo = body.validTo ? new Date(body.validTo) : null;
+      if (body.discountKind !== undefined) updates.discountKind = body.discountKind ?? null;
+      if (body.discountValue !== undefined) updates.discountValue = body.discountValue ?? null;
+      if (body.imageUrl !== undefined) updates.imageUrl = body.imageUrl ?? null;
+      if (body.pickInstructions !== undefined) updates.pickInstructions = body.pickInstructions ?? null;
+      // Task #1974 — fang før-state for audit-diff (utenfor wrapperen så
+      // en evt. ROLLBACK ikke gjør at vi logger en endring som ikke skjedde).
+      const [beforeRow] = await db.select().from(bundles).where(eq(bundles.id, req.params.id)).limit(1);
+      const beforeComponents = beforeRow
+        ? await db.select().from(bundleComponents).where(eq(bundleComponents.bundleId, beforeRow.id))
+        : [];
       const result = await withCacheInvalidation(
         "bundles",
         async () => {
           const [updatedBundle] = await db.update(bundles).set(updates).where(eq(bundles.id, req.params.id)).returning();
-          if (!updatedBundle) return { updated: null as typeof updatedBundle | null };
+          if (!updatedBundle) return { updated: null as typeof updatedBundle | null, components: [] as typeof beforeComponents };
           if (body.components) {
             await db.delete(bundleComponents).where(eq(bundleComponents.bundleId, updatedBundle.id));
             if (body.components.length > 0) {
+              // Task #1974 — auto-resolve productId fra product_inventory
+              // når klienten ikke sender det (NOT NULL-kolonne).
+              const skusNeedingResolve = body.components.filter((c) => !c.productId).map((c) => c.componentSku);
+              const resolvedMap = new Map<string, string>();
+              if (skusNeedingResolve.length) {
+                const invRows = await db
+                  .select({ sku: productInventory.sku, productId: productInventory.productId })
+                  .from(productInventory)
+                  .where(inArray(productInventory.sku, skusNeedingResolve));
+                for (const r of invRows) if (r.productId) resolvedMap.set(r.sku, r.productId);
+              }
               await db.insert(bundleComponents).values(
-                body.components.map((c) => ({
-                  bundleId: updatedBundle.id,
-                  componentSku: c.componentSku,
-                  quantity: c.quantity,
-                })),
+                body.components.map((c) => {
+                  const productId = c.productId ?? resolvedMap.get(c.componentSku) ?? null;
+                  if (!productId) {
+                    throw new Error(`Mangler productId for komponent-SKU '${c.componentSku}' (ingen match i product_inventory)`);
+                  }
+                  return {
+                    bundleId: updatedBundle.id,
+                    componentSku: c.componentSku,
+                    quantity: c.quantity,
+                    productId,
+                    isOptional: c.isOptional ?? false,
+                    minQuantity: c.minQuantity ?? 1,
+                    maxQuantity: c.maxQuantity ?? 1,
+                  };
+                }),
               );
             }
           }
-          return { updated: updatedBundle };
+          const afterComponents = await db.select().from(bundleComponents).where(eq(bundleComponents.bundleId, updatedBundle.id));
+          return { updated: updatedBundle, components: afterComponents };
         },
       );
       if (!result.updated) {
         res.status(404).json({ error: "Bundle ikke funnet" });
         return;
       }
+      // Task #1974 — Audit-spor for oppdatering. Egen status_toggle-action
+      // når status er det eneste som ble endret, så B-2-rapporten kan
+      // skille manuelle aktiver/deaktiver fra større editeringer.
+      const isStatusOnly =
+        beforeRow !== undefined
+        && body.status !== undefined
+        && beforeRow.status !== result.updated.status
+        && Object.keys(updates).filter((k) => k !== "status" && k !== "updatedAt").length === 0;
+      await writeBundleAudit({
+        bundleId: result.updated.id,
+        bundleSku: result.updated.bundleSku,
+        action: isStatusOnly ? "status_toggle" : "update",
+        actor: adminUser(req),
+        before: beforeRow ? { ...beforeRow, components: beforeComponents } : null,
+        after: { ...result.updated, components: result.components },
+      });
       res.json(result.updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1025,6 +1175,36 @@ export function registerInventoryV2Routes(app: Express) {
       }
       logger.error(TAG, "update bundle failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke oppdatere bundle" });
+    }
+  });
+
+  // Task #1974 — DELETE for bundles. Kaskade-sletter komponentene via FK,
+  // og logger en `delete`-audit-rad med før-state intakt så vi kan
+  // gjenskape bundlen i admin-historikken om noen sletter ved feil.
+  app.delete("/api/admin/bundles/:id", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [beforeRow] = await db.select().from(bundles).where(eq(bundles.id, req.params.id)).limit(1);
+      if (!beforeRow) {
+        res.status(404).json({ error: "Bundle ikke funnet" });
+        return;
+      }
+      const beforeComponents = await db.select().from(bundleComponents).where(eq(bundleComponents.bundleId, beforeRow.id));
+      await withCacheInvalidation(["bundles"], async () => {
+        await db.delete(bundles).where(eq(bundles.id, beforeRow.id));
+      });
+      await writeBundleAudit({
+        bundleId: beforeRow.id,
+        bundleSku: beforeRow.bundleSku,
+        action: "delete",
+        actor: adminUser(req),
+        before: { ...beforeRow, components: beforeComponents },
+        after: null,
+      });
+      res.status(204).end();
+    } catch (err) {
+      logger.error(TAG, "DELETE /api/admin/bundles/:id feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
     }
   });
 

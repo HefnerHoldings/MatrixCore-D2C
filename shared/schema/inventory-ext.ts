@@ -17,6 +17,33 @@ import { pgTable, text, varchar, timestamp, integer, index, jsonb, boolean, uniq
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { fronts } from "./fronts";
+import { products } from "./intelligence";
+
+// ---------------------------------------------------------------------------
+// Task #1974 — Bundle-utvidelse (B-1).
+// `kind` styrer hvordan bundlen skal renderes/sammensettes (B-4).
+// `discountKind` + `discountValue` styrer pris-evaluatoren i
+// `server/services/bundle-pricing.ts`. Verdi-tolkningen pr. kind:
+//   - fixed_total              ⇒ `discountValue` = total pris (øre).
+//   - percent_off_components   ⇒ `discountValue` = prosent (0–100).
+//   - fixed_off_components     ⇒ `discountValue` = øre rabatt på sum av
+//                                  komponent-priser.
+//   - bxgy                     ⇒ `discountValue` = antall billigste gratis
+//                                  (Buy X Get Y; Y leses som heltall).
+// DB-håndheves via CHECK i `inventory-ext-ensure.ts`.
+// ---------------------------------------------------------------------------
+export const BUNDLE_KINDS = ["static", "dynamic", "seasonal", "gift_set"] as const;
+export type BundleKind = (typeof BUNDLE_KINDS)[number];
+export const bundleKindSchema = z.enum(BUNDLE_KINDS);
+
+export const BUNDLE_DISCOUNT_KINDS = [
+  "fixed_total",
+  "percent_off_components",
+  "fixed_off_components",
+  "bxgy",
+] as const;
+export type BundleDiscountKind = (typeof BUNDLE_DISCOUNT_KINDS)[number];
+export const bundleDiscountKindSchema = z.enum(BUNDLE_DISCOUNT_KINDS);
 
 // ---------------------------------------------------------------------------
 // Task #1969 — Transport-modus enum (delt mellom suppliers + purchaseOrders).
@@ -174,10 +201,31 @@ export const bundles = pgTable("bundles", {
   description: text("description"),
   status: text("status").notNull().default("active"),
   priceOre: integer("price_ore"),
+  // Task #1974 — Valgfri kobling til et "ekte" produkt i katalogen. Lar
+  // bundlen vises som en variant av et hovedprodukt på storefronten (B-4)
+  // uten at vi mister bundle-SKU-en som lager-trekker. ON DELETE SET NULL
+  // så vi ikke kaskader-sletter bundles ved produkt-rydding.
+  productId: varchar("product_id").references((): AnyPgColumn => products.id, { onDelete: "set null" }),
+  // Bundle-variant — styrer rendering og hvilke regler scheduler/B-4 bruker.
+  // CHECK i ensure-skriptet håndhever enum-verdiene.
+  kind: text("kind").$type<BundleKind>().notNull().default("static"),
+  // Tidsvindu for sesong/kampanje-bundles (B-3 scheduler flipper status
+  // ved valid_from/valid_to). NULL = alltid gyldig.
+  validFrom: timestamp("valid_from"),
+  validTo: timestamp("valid_to"),
+  // Rabatt-modell (se `BUNDLE_DISCOUNT_KINDS`-kommentaren for verdi-tolkning).
+  discountKind: text("discount_kind").$type<BundleDiscountKind>(),
+  discountValue: integer("discount_value"),
+  imageUrl: text("image_url"),
+  pickInstructions: text("pick_instructions"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("bundles_status_idx").on(table.status),
+  index("bundles_product_idx").on(table.productId),
+  index("bundles_kind_idx").on(table.kind),
+  index("bundles_valid_from_idx").on(table.validFrom),
+  index("bundles_valid_to_idx").on(table.validTo),
 ]);
 
 export const insertBundleSchema = createInsertSchema(bundles).omit({
@@ -193,12 +241,80 @@ export const bundleComponents = pgTable("bundle_components", {
   bundleId: varchar("bundle_id").notNull().references(() => bundles.id, { onDelete: "cascade" }),
   componentSku: text("component_sku").notNull(),
   quantity: integer("quantity").notNull().default(1),
+  // Task #1974 — FK til products. Etter backfill heves kolonnen til
+  // NOT NULL via ensureInventoryExtTables() (betinget — kun når ingen
+  // orphans finnes). FK er ON DELETE RESTRICT slik at admin ikke kan
+  // slette et produkt som fortsatt er en bundle-komponent — bundlen må
+  // ryddes først. Dette er strengere enn `bundles.product_id` (som er
+  // SET NULL), men nødvendig fordi komponentene ER selve bundle-
+  // strukturen.
+  productId: varchar("product_id").references((): AnyPgColumn => products.id, { onDelete: "restrict" }),
+  // Dynamiske bundles (kind=dynamic): valgfrie komponenter + bånd for
+  // antall pr. komponent som kunden får velge. Static-bundles bruker
+  // `quantity` (fast) og lar disse stå som default (false / 1 / 1).
+  isOptional: boolean("is_optional").notNull().default(false),
+  minQuantity: integer("min_quantity").notNull().default(1),
+  maxQuantity: integer("max_quantity").notNull().default(1),
 }, (table) => [
   uniqueIndex("bundle_components_bundle_sku_uq").on(table.bundleId, table.componentSku),
   index("bundle_components_component_idx").on(table.componentSku),
+  index("bundle_components_product_idx").on(table.productId),
 ]);
 
 export type BundleComponent = typeof bundleComponents.$inferSelect;
+
+// Task #1974 — Variant-valg per komponent. Brukes av dynamic-bundles der
+// kunden velger f.eks. "smak" eller "størrelse" pr. komponent. En rad
+// representerer ett valg-alternativ; storefronten (B-4) viser dem som
+// radio/select. Lager-trekk skjer mot `variantSku` når kunden har valgt.
+export const bundleVariants = pgTable("bundle_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  bundleComponentId: varchar("bundle_component_id").notNull().references(() => bundleComponents.id, { onDelete: "cascade" }),
+  variantSku: text("variant_sku").notNull(),
+  productId: varchar("product_id").references((): AnyPgColumn => products.id, { onDelete: "set null" }),
+  label: text("label").notNull(),
+  // Per-variant pris-justering (øre, kan være negativ). NULL = ingen
+  // justering, bruk komponentens standard-pris. Pris-evaluatoren tar
+  // hensyn til dette når kunden har valgt en spesifikk variant.
+  priceAdjustmentOre: integer("price_adjustment_ore"),
+  isDefault: boolean("is_default").notNull().default(false),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("bundle_variants_component_sku_uq").on(table.bundleComponentId, table.variantSku),
+  index("bundle_variants_component_idx").on(table.bundleComponentId),
+]);
+
+export type BundleVariant = typeof bundleVariants.$inferSelect;
+
+// Task #1974 — Audit-logg for bundle-mutasjoner. Vi bruker en dedikert
+// tabell (ikke det generelle `audit_log`) fordi bundles har egen
+// før/etter-diff-form og fordi B-2/B-3-tasks vil legge til rikere
+// felt-spesifikk diff (komponenter inn/ut, status-flips fra scheduler).
+// `action`: 'create' | 'update' | 'delete' | 'status_toggle'.
+// `diff` lagres som JSONB med formen:
+//   { before: {...}, after: {...}, changedFields: ["name","status",...] }
+// Manglende `actor` betyr automatisk endring (scheduler/backfill).
+export const bundleAuditLog = pgTable("bundle_audit_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  bundleId: varchar("bundle_id").notNull(),
+  bundleSku: text("bundle_sku"),
+  action: text("action").notNull(),
+  actor: text("actor"),
+  diff: jsonb("diff").$type<{
+    before?: Record<string, unknown>;
+    after?: Record<string, unknown>;
+    changedFields?: string[];
+  }>().default(sql`'{}'::jsonb`).notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("bundle_audit_log_bundle_idx").on(table.bundleId, table.createdAt),
+  index("bundle_audit_log_action_idx").on(table.action),
+  index("bundle_audit_log_created_idx").on(table.createdAt),
+]);
+
+export type BundleAuditLog = typeof bundleAuditLog.$inferSelect;
 
 // Task #938 — Per-komponent klikk-logg for bundles. Storefront emitter
 // `product_click` med `source: bundle_component` og `bundleId` /
