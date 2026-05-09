@@ -37,6 +37,28 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
 import { Pencil, Trash2, Power, Upload, X, Check } from "lucide-react";
+import { ApiError } from "@/lib/queryClient";
+
+// Task #1959 — backend (Task #1945) returnerer 409 med
+// `{ error: "duplicate_item", field: "sku" | "productSlug", message }`
+// når en SKU/slug allerede finnes i samme prisliste. Vi parser
+// `ApiError.rawBody` slik at UI kan vise inline-feil ved riktig felt
+// uten å miste skjema-verdiene brukeren skrev inn.
+interface DuplicateItemError {
+  field: "sku" | "productSlug";
+  message: string;
+}
+function parseDuplicateItemError(err: unknown): DuplicateItemError | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  try {
+    const body = JSON.parse(err.rawBody) as { error?: string; field?: string; message?: string } | null;
+    if (!body || body.error !== "duplicate_item") return null;
+    if (body.field !== "sku" && body.field !== "productSlug") return null;
+    return { field: body.field, message: typeof body.message === "string" ? body.message : "" };
+  } catch {
+    return null;
+  }
+}
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("prislister");
@@ -140,6 +162,9 @@ export default function Prislister() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [productQuery, setProductQuery] = useState("");
 
+  // Task #1959 — inline-feil ved SKU/slug-duplikat (409 fra backend).
+  const [itemFieldError, setItemFieldError] = useState<DuplicateItemError | null>(null);
+
   // Skjema — tildelinger
   const [assignMode, setAssignMode] = useState<"customer" | "org">("customer");
   const [assignCustomer, setAssignCustomer] = useState<SalesCustomerSuggestion | null>(null);
@@ -224,6 +249,7 @@ export default function Prislister() {
       return;
     }
     const minQty = Math.max(1, parseInt(newItemMinQty, 10) || 1);
+    setItemFieldError(null);
     try {
       await createItem.mutateAsync({
         priceListId: selectedId,
@@ -237,6 +263,14 @@ export default function Prislister() {
       setProductQuery("");
       setProductSuggestions([]);
     } catch (err) {
+      // Task #1959 — 409 duplicate_item: vis inline-feil ved riktig felt
+      // og behold skjema-verdiene så brukeren kan rette uten å starte på nytt.
+      const dup = parseDuplicateItemError(err);
+      if (dup) {
+        setItemFieldError(dup);
+        toast({ title: dup.message, variant: "destructive" });
+        return;
+      }
       toast({ title: t("prislister.toast.addItemFailed", "Kunne ikke legge til linje"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     }
   };
@@ -487,10 +521,12 @@ export default function Prislister() {
                         setNewItemSlug("");
                         setProductQuery(e.target.value);
                         setShowSuggestions(true);
+                        if (itemFieldError?.field === "productSlug") setItemFieldError(null);
                       }}
                       onFocus={() => setShowSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                      aria-invalid={itemFieldError?.field === "productSlug" || undefined}
+                      className={`w-full px-2 py-1 border rounded text-xs ${itemFieldError?.field === "productSlug" ? "border-red-500 bg-red-50" : "border-slate-200"}`}
                     />
                     {showSuggestions && productSuggestions.length > 0 && (
                       <div data-testid="dropdown-product-suggestions" className="absolute top-full left-0 right-0 z-10 mt-0.5 bg-white border border-slate-200 rounded shadow-lg max-h-40 overflow-y-auto">
@@ -510,11 +546,30 @@ export default function Prislister() {
                       </div>
                     )}
                   </div>
-                  <input data-testid="input-item-sku" placeholder="SKU" value={newItemSku} onChange={(e) => setNewItemSku(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input
+                    data-testid="input-item-sku"
+                    placeholder="SKU"
+                    value={newItemSku}
+                    onChange={(e) => {
+                      setNewItemSku(e.target.value);
+                      if (itemFieldError?.field === "sku") setItemFieldError(null);
+                    }}
+                    aria-invalid={itemFieldError?.field === "sku" || undefined}
+                    className={`col-span-2 px-2 py-1 border rounded text-xs ${itemFieldError?.field === "sku" ? "border-red-500 bg-red-50" : "border-slate-200"}`}
+                  />
                   <input data-testid="input-item-price" placeholder={t("adminPages.prislister.colPriceExVat")} value={newItemPrice} onChange={(e) => setNewItemPrice(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <input data-testid="input-item-min-qty" type="number" min="1" placeholder="min antall" value={newItemMinQty} onChange={(e) => setNewItemMinQty(e.target.value)} className="col-span-1 px-2 py-1 border border-slate-200 rounded text-xs" title="Minimumsantall — pris gjelder bare hvis kunden bestiller minst dette" />
                   <button data-testid="button-add-item" onClick={onAddItem} disabled={createItem.isPending} className="col-span-1 text-xs bg-blue-600 text-white rounded disabled:opacity-50">{t("adminPages.prislister.addItemBtn")}</button>
                 </div>
+                {itemFieldError && (
+                  <div
+                    data-testid={`error-item-${itemFieldError.field === "sku" ? "sku" : "slug"}`}
+                    role="alert"
+                    className="mb-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1"
+                  >
+                    {itemFieldError.message}
+                  </div>
+                )}
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
                     <tr><th className="text-left py-1">{t("adminPages.prislister.colProduct")}</th><th className="text-left">{t("adminPages.prislister.colSlug")}</th><th className="text-left">{t("adminPages.prislister.colSku")}</th><th className="text-right">Min</th><th className="text-right">{t("adminPages.prislister.colPriceExVat")}</th><th></th></tr>
