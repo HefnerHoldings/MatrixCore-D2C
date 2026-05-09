@@ -817,7 +817,7 @@ export function startScheduler(intervalMinutes: number = 180): void {
   void (async () => {
     try {
       const { scanDesignProgress } = await import("../services/design-progress-scanner");
-      const results = await scanDesignProgress({ updatedBy: null });
+      const results = await scanDesignProgress({ updatedBy: null, quiet: true });
       const totalScanned = results.reduce((s, r) => s + r.scanned, 0);
       if (totalScanned > 0) {
         logger.info("DesignProgressScanner", `Startup scan: ${results.length} fronter, ${totalScanned} slots`);
@@ -832,7 +832,7 @@ export function startScheduler(intervalMinutes: number = 180): void {
     isDesignProgressScanRunning = true;
     try {
       const { scanDesignProgress } = await import("../services/design-progress-scanner");
-      const results = await scanDesignProgress({ updatedBy: null });
+      const results = await scanDesignProgress({ updatedBy: null, quiet: true });
       const totalScanned = results.reduce((s, r) => s + r.scanned, 0);
       if (totalScanned > 0) {
         logger.info("DesignProgressScanner", `Daily scan: ${results.length} fronter, ${totalScanned} slots`);

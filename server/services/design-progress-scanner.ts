@@ -225,10 +225,14 @@ export function buildScanUrl(front: FrontLite): string {
   return `${base}${sep}design=1`;
 }
 
-async function fetchFrontHtml(front: FrontLite): Promise<string | null> {
+async function fetchFrontHtml(front: FrontLite, opts?: { quiet?: boolean }): Promise<string | null> {
   const url = buildScanUrl(front);
+  const quiet = opts?.quiet === true;
   if (!isAllowedScanUrl(url)) {
-    logger.warn(TAG, `SSRF-guard: nektet skanning av ${front.slug}`, { url });
+    // Vanlig tilstand for inaktive/test-fronter uten gyldig domene — i quiet-modus
+    // (planlagt skann) hopper vi over uten å spamme loggen. Synlig kun ved
+    // eksplisitt brukerutløst skann (API).
+    if (!quiet) logger.warn(TAG, `SSRF-guard: nektet skanning av ${front.slug}`, { url });
     return null;
   }
   try {
@@ -238,12 +242,18 @@ async function fetchFrontHtml(front: FrontLite): Promise<string | null> {
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) {
-      logger.warn(TAG, `Front ${front.slug} responded ${res.status}`);
+      if (!quiet) logger.warn(TAG, `Front ${front.slug} responded ${res.status}`);
       return null;
     }
     return await res.text();
   } catch (e: unknown) {
-    logger.warn(TAG, `Fetch failed for ${front.slug}`, { error: String(e) });
+    // Nettverks-/timeout-feil for fronter med stale domener er forventet
+    // og logges på info-nivå i quiet-modus så ekte warns ikke drukner.
+    if (quiet) {
+      logger.info(TAG, `Skipped ${front.slug} (unreachable)`);
+    } else {
+      logger.warn(TAG, `Fetch failed for ${front.slug}`, { error: String(e) });
+    }
     return null;
   }
 }
@@ -300,8 +310,12 @@ export async function applyScanResult(
   };
 }
 
-export async function scanFront(front: FrontLite, updatedBy: string | null = null): Promise<ScanResult> {
-  const html = await fetchFrontHtml(front);
+export async function scanFront(
+  front: FrontLite,
+  updatedBy: string | null = null,
+  opts?: { quiet?: boolean },
+): Promise<ScanResult> {
+  const html = await fetchFrontHtml(front, opts);
   if (html === null) {
     return {
       frontId: front.id,
@@ -317,7 +331,7 @@ export async function scanFront(front: FrontLite, updatedBy: string | null = nul
 }
 
 export async function scanDesignProgress(
-  opts?: { frontIds?: string[]; updatedBy?: string | null },
+  opts?: { frontIds?: string[]; updatedBy?: string | null; quiet?: boolean },
 ): Promise<ScanResult[]> {
   const allFronts = (await db
     .select({ id: fronts.id, slug: fronts.slug, domain: fronts.domain })
@@ -328,7 +342,7 @@ export async function scanDesignProgress(
     : allFronts;
   const out: ScanResult[] = [];
   for (const f of target) {
-    out.push(await scanFront(f, opts?.updatedBy ?? null));
+    out.push(await scanFront(f, opts?.updatedBy ?? null, { quiet: opts?.quiet === true }));
   }
   return out;
 }

@@ -9,6 +9,7 @@
     "build": "tsx script/build.ts",
     "start": "NODE_ENV=production node dist/index.cjs",
     "check": "tsc && npm run check:null-safe-mockups && npm run check:admin-i18n && npm run check:no-format-nok",
+    "typecheck": "tsc --noEmit",
     "check:null-safe-mockups": "node scripts/null-safe-mockup-codemod.mjs --check",
     "check:admin-i18n": "node scripts/check-admin-i18n.mjs",
     "check:no-format-nok": "node scripts/check-no-format-nok.mjs",
