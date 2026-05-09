@@ -122,8 +122,9 @@ export default function Tilbud() {
     const drafts = rows.filter((r) => r.status === "draft").length;
     const sent = rows.filter((r) => r.status === "sent").length;
     const accepted = rows.filter((r) => r.status === "accepted").length;
+    // Task #1940 — 'viewed' inkluderes i åpen-verdi (samme behandling som sent/draft).
     const valueOpen = rows
-      .filter((r) => r.status === "draft" || r.status === "sent")
+      .filter((r) => r.status === "draft" || r.status === "sent" || r.status === "viewed")
       .reduce((s, r) => s + (r.totalIncVatOre ?? 0), 0);
     return { drafts, sent, accepted, valueOpen };
   }, [rows]);

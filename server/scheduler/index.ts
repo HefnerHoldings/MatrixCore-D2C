@@ -331,6 +331,9 @@ async function runHourlyTasks(): Promise<void> {
     // Idempotent pr. UTC-dag (egen `automation_runs`-rad), så å kalle den
     // hver time er trygt.
     const { processProductCostRecalc } = await import("./product-cost-recalc");
+    // Task #1940 — markerer sendte/sette salgs-tilbud som utløpt når
+    // `expires_at < NOW()`. Idempotent.
+    const { processExpireSalesOffers } = await import("./expire-sales-offers");
     // Task #1014 — ukentlig "topp gjentakende mappinger"-rapport på e-post
     // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
     // automation_runs, så å kalle den hver time er trygt.
@@ -387,9 +390,10 @@ async function runHourlyTasks(): Promise<void> {
       processLegacySunsetWatch(),
       processSubscriptionPriceChangeNotice(),
       processProductCostRecalc(),
+      processExpireSalesOffers(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

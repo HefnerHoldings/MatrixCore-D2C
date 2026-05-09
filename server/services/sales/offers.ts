@@ -75,6 +75,47 @@ export const createOfferInputSchema = z.object({
 export type CreateOfferInput = z.infer<typeof createOfferInputSchema>;
 
 /**
+ * Task #1940 — Strikt valideringsskjema for PATCH /api/admin/sales/offers/:id.
+ *
+ * Vi godtar KUN feltene som det er trygt å la admin endre. ID, token,
+ * convertedOrderId, convertedInvoiceId og status får IKKE endres via
+ * PATCH — disse styres av lifecycle-endepunktene (/send, /cancel,
+ * /convert, public/accept) og av cron-en som setter `expired`. Hvis vi
+ * lot status/conversion-feltene komme rett gjennom kunne en admin
+ * "rulle tilbake" et akseptert tilbud og ende opp med dobbel-fakturering
+ * eller dangling order/invoice.
+ *
+ * `lines` aksepteres her, men route-handleren MÅ rebake totalene via
+ * `computeOfferTotals` slik at subtotalExVat/vatTotal/totalIncVat alltid
+ * stemmer med linjene. Body-totaler ignoreres bevisst.
+ */
+export const updateOfferInputSchema = z.object({
+  customerId: z.string().nullable().optional(),
+  customerName: z.string().min(1).optional(),
+  customerEmail: z.string().email().nullable().optional(),
+  customerPhone: z.string().nullable().optional(),
+  customerCompanyName: z.string().nullable().optional(),
+  customerOrgNumber: z.string().nullable().optional(),
+  customerAddress: z.string().nullable().optional(),
+  customerZipCode: z.string().nullable().optional(),
+  customerCity: z.string().nullable().optional(),
+  customerCountryCode: z.string().length(2).optional(),
+  frontId: z.string().nullable().optional(),
+  kind: z.enum(["quote", "draft_order"]).optional(),
+  lines: z.array(offerLineSchema).min(1).optional(),
+  vatTreatment: z.enum(["standard", "oss", "ioss", "reverse_charge", "exempt"]).optional(),
+  ossScheme: z.enum(["oss", "ioss"]).nullable().optional(),
+  expiresAt: z.union([z.string().datetime(), z.date()]).nullable().optional(),
+  paymentMethod: z.enum(["invoice", "stripe", "vipps", "klarna"]).optional(),
+  paymentTerms: z.enum(["net14", "net30", "prepaid"]).optional(),
+  paymentLinkUrl: z.string().url().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  internalNotes: z.string().nullable().optional(),
+}).strict();
+
+export type UpdateOfferInput = z.infer<typeof updateOfferInputSchema>;
+
+/**
  * Validerer norsk org.nr: 9 siffer, MOD-11 sjekksum med vekt-sekvens
  * 3-2-7-6-5-4-3-2. Returnerer normalisert (siffer-only) form ved suksess.
  */

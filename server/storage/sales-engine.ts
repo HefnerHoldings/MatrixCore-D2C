@@ -417,9 +417,13 @@ export async function searchCustomersForSales(opts: CustomerSearchOptions): Prom
     )!);
   }
   const where = conds.length ? and(...conds) : undefined;
+  // Task #1940 — deterministisk ORDER BY så samme spørring alltid gir
+  // samme rekkefølge. `updatedAt DESC` matcher resten av admin-listene
+  // (sist oppdatert øverst) og hindrer at integrasjonstestene blir
+  // flaky pga. Postgres sin internal-rekkefølge.
   const q = where
-    ? db.select().from(customers).where(where)
-    : db.select().from(customers);
+    ? db.select().from(customers).where(where).orderBy(desc(customers.updatedAt))
+    : db.select().from(customers).orderBy(desc(customers.updatedAt));
   return q.limit(Math.min(opts.limit ?? 25, 100));
 }
 
