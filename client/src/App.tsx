@@ -52,6 +52,7 @@ const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const StatusPage = lazy(() => import("@/pages/StatusPage"));
 const CsatSubmitPage = lazy(() => import("@/pages/CsatSubmitPage"));
 const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
+const PublicOfferPage = lazy(() => import("@/pages/PublicOffer"));
 
 
 interface ErrorBoundaryState {
@@ -266,6 +267,8 @@ function Router() {
         <Route path="/csat/:token" component={CsatSubmitPage} />
         <Route path="/rapport/:token" component={RapportPage} />
         <Route path="/accept-invite/:token" component={AcceptInvitePage} />
+        {/* Task #1939 — Public side for kunde-tilgjengelige tilbud. */}
+        <Route path="/tilbud/:token" component={PublicOfferPage} />
 
         {/* Fallback for gamle storefront-stier. */}
         <Route path="/" component={MovedToStorefront} />

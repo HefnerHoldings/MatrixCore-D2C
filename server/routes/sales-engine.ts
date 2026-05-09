@@ -21,6 +21,7 @@ import {
   type OfferLine,
 } from "../services/sales/offers";
 import { issueInvoice } from "../services/billing/invoice-service";
+import { sendOfferEmail } from "../services/sales/offer-notifications";
 import {
   orders, orderItems, customers, salesOffers,
   insertPriceListSchema, insertPriceListItemSchema, insertPriceListAssignmentSchema,
@@ -283,7 +284,12 @@ export function registerSalesEngineRoutes(app: Express): void {
       return res.status(409).json({ error: "cannot_send", status: offer.status });
     }
     const updated = await salesStore.markOfferStatus(req.params.id, "sent", { sentAt: new Date() });
-    res.json({ offer: updated, publicUrl: buildOfferPublicUrl(offer.token) });
+    // Task #1939 — send faktisk e-post med public-lenken. Feiler aldri
+    // /send-endepunktet; ved manglende e-post returneres warning slik at
+    // UI kan vise det. Andre feil logges men status forblir 'sent'.
+    const emailResult = await sendOfferEmail(req.params.id);
+    const warning = emailResult.ok ? undefined : emailResult.reason;
+    res.json({ offer: updated, publicUrl: buildOfferPublicUrl(offer.token), warning });
   }));
 
   app.post("/api/admin/sales/offers/:id/cancel", requireAdmin, asyncHandler(async (req, res) => {
