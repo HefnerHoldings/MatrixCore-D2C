@@ -130,6 +130,12 @@ export const subscriptions = pgTable("subscriptions", {
   pausedUntil: timestamp("paused_until"),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false),
   nextPriceOverride: integer("next_price_override"),
+  // Task #M-4 — pause-justert lojalitets-streak (dager). Scheduler
+  // legger til dager siden forrige fornyelse, men ekskluderer pause-
+  // perioder kortere/lik template.maxPauseDaysForLoyalty (default 180).
+  // Pricing-engine bruker dette istedenfor raa daysActive for
+  // tier.thresholdKind=days_active.
+  loyaltyStreakDaysActive: integer("loyalty_streak_days_active").notNull().default(0),
   // Task #1866 — when satt peker abonnementet på en frosset versjon av
   // planen (snapshot av grunnpris + faser + lojalitetsnivåer). Renewal-
   // motoren leser snapshot-en når den er satt, ellers fall-back til
@@ -187,11 +193,45 @@ export type UpdateSubscription = Partial<InsertSubscription> & { updatedAt?: Dat
 // See docs/subscription-engine-v1.md for the design notes.
 // =====================================================================
 
-export const subscriptionPlans = pgTable("subscription_plans", {
+// Task #M-1 — Plan-mal/instans-splitt. Mal = oppskrift (faser, lojalitet,
+  // frekvens-default + maks-pause-policy for streak). Instans (subscription_plans)
+  // = mal koblet til konkret produkt med egen pris. Aboet peker fortsatt paa
+  // instans, saa ingen abo maa migreres.
+  export const subscriptionPlanTemplates = pgTable("subscription_plan_templates", {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    description: text("description"),
+    defaultCycleFrequencyUnit: text("default_cycle_frequency_unit").notNull().default("month"),
+    defaultCycleFrequencyValue: integer("default_cycle_frequency_value").notNull().default(1),
+    defaultQuantityPerDelivery: integer("default_quantity_per_delivery").notNull().default(1),
+    // Task #M-4 — maks sammenhengende pause (i dager) som beholder
+    // lojalitets-streak. Default 180 dager (~ 6 mnd).
+    maxPauseDaysForLoyalty: integer("max_pause_days_for_loyalty").notNull().default(180),
+    status: text("status").notNull().default("active"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  }, (table) => [
+    index("subscription_plan_templates_slug_idx").on(table.slug),
+    index("subscription_plan_templates_status_idx").on(table.status),
+  ]);
+
+  export const insertSubscriptionPlanTemplateSchema = createInsertSchema(subscriptionPlanTemplates).omit({
+    id: true,
+    createdAt: true,
+    updatedAt: true,
+  });
+  export type InsertSubscriptionPlanTemplate = z.infer<typeof insertSubscriptionPlanTemplateSchema>;
+  export type SubscriptionPlanTemplate = typeof subscriptionPlanTemplates.$inferSelect;
+
+  export const subscriptionPlans = pgTable("subscription_plans", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   description: text("description"),
+  // Task #M-1 — instans peker paa mal. Nullable inntil backfill er kjoert;
+  // M-1.5 gjoer NOT NULL etter monitoring.
+  templateId: varchar("template_id").references(() => subscriptionPlanTemplates.id, { onDelete: "restrict" }),
   productId: varchar("product_id"),
   productName: text("product_name").notNull(),
   productSlug: text("product_slug"),
@@ -209,6 +249,8 @@ export const subscriptionPlans = pgTable("subscription_plans", {
 }, (table) => [
   index("subscription_plans_slug_idx").on(table.slug),
   index("subscription_plans_status_idx").on(table.status),
+  index("subscription_plans_template_idx").on(table.templateId),
+  index("subscription_plans_product_idx").on(table.productId),
 ]);
 
 export const insertSubscriptionPlanSchema = createInsertSchema(subscriptionPlans).omit({
@@ -253,6 +295,9 @@ export type SubscriptionPlanVersion = typeof subscriptionPlanVersions.$inferSele
 export const subscriptionPlanPhases = pgTable("subscription_plan_phases", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
+  // Task #M-1 — dual-write FK. Backfill setter denne 1:1 fra plan.template_id.
+  // M-2 leser via templateId naar den finnes; planId beholdes inntil M-1.5.
+  templateId: varchar("template_id").references(() => subscriptionPlanTemplates.id, { onDelete: "cascade" }),
   sequence: integer("sequence").notNull(),
   kind: text("kind").notNull(),
   // Number of cycles this phase covers; null = infinite (steady state).
@@ -263,6 +308,7 @@ export const subscriptionPlanPhases = pgTable("subscription_plan_phases", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("subscription_plan_phases_plan_idx").on(table.planId),
+  index("subscription_plan_phases_template_idx").on(table.templateId),
   uniqueIndex("subscription_plan_phases_plan_seq_uq").on(table.planId, table.sequence),
 ]);
 
@@ -276,6 +322,8 @@ export type SubscriptionPlanPhase = typeof subscriptionPlanPhases.$inferSelect;
 export const loyaltyTiers = pgTable("loyalty_tiers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
+  // Task #M-1 — dual-write FK (samme moenster som phases).
+  templateId: varchar("template_id").references(() => subscriptionPlanTemplates.id, { onDelete: "cascade" }),
   sequence: integer("sequence").notNull(),
   name: text("name"),
   thresholdKind: text("threshold_kind").notNull().default("renewals"),
@@ -285,6 +333,7 @@ export const loyaltyTiers = pgTable("loyalty_tiers", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("loyalty_tiers_plan_idx").on(table.planId),
+  index("loyalty_tiers_template_idx").on(table.templateId),
   uniqueIndex("loyalty_tiers_plan_seq_uq").on(table.planId, table.sequence),
 ]);
 
