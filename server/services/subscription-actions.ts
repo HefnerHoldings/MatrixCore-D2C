@@ -311,7 +311,7 @@ export async function previewSwapPlan(
   if (newPlan.id === sub.planId) return { ok: false, error: "Allerede på denne planen" };
   const allowed = await assertSwapAllowed(id, newPlan.id, opts.scope ?? "any");
   if (!allowed.ok) return allowed;
-  const proration = computeProration(sub, newPlan.basePrice);
+  const proration = computeProration(sub, newPlan.basePriceOre);
   const immediateNextBillingAt = subStorage.computeNextBillingAt(
     new Date(),
     newPlan.cycleFrequencyUnit,
@@ -344,7 +344,7 @@ export async function swapPlan(
   const allowed = await assertSwapAllowed(id, newPlan.id, opts.scope ?? "any");
   if (!allowed.ok) return allowed;
 
-  const proration = computeProration(sub, newPlan.basePrice);
+  const proration = computeProration(sub, newPlan.basePriceOre);
   const isImmediate = opts.timing === "immediate";
 
   // For "at_next_renewal" we leave nextBillingAt alone — the new plan,
@@ -357,7 +357,7 @@ export async function swapPlan(
     cycleFrequencyUnit: newPlan.cycleFrequencyUnit,
     cycleFrequencyValue: newPlan.cycleFrequencyValue,
     quantityPerDelivery: newPlan.quantityPerDelivery,
-    recurringAmount: newPlan.basePrice,
+    recurringAmount: newPlan.basePriceOre,
     currentCycleNumber: 0,
   };
   if (isImmediate) {
@@ -401,7 +401,7 @@ export async function changePlan(id: string, opts: { newPlanId: string; actor?: 
     cycleFrequencyUnit: newPlan.cycleFrequencyUnit,
     cycleFrequencyValue: newPlan.cycleFrequencyValue,
     quantityPerDelivery: newPlan.quantityPerDelivery,
-    recurringAmount: newPlan.basePrice,
+    recurringAmount: newPlan.basePriceOre,
     // Reset cycle counter so welcome phases on new plan apply from the start.
     currentCycleNumber: 0,
   };

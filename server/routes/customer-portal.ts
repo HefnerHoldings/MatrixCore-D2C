@@ -574,10 +574,10 @@ export function registerCustomerPortalRoutes(app: Express) {
 
     // Hydrate plan names where possible so the UI can render readable labels.
     const planIds = Array.from(new Set(merged.map((s) => s.planId).filter(Boolean) as string[]));
-    const planMap = new Map<string, { id: string; name: string; basePrice: number }>();
+    const planMap = new Map<string, { id: string; name: string; basePriceOre: number }>();
     if (planIds.length > 0) {
       const plans = await db.select().from(subscriptionPlans);
-      for (const p of plans) planMap.set(p.id, { id: p.id, name: p.name, basePrice: p.basePrice });
+      for (const p of plans) planMap.set(p.id, { id: p.id, name: p.name, basePriceOre: p.basePriceOre });
     }
 
     // Pull loyalty tiers per plan so we can show the customer their current
@@ -668,7 +668,7 @@ export function registerCustomerPortalRoutes(app: Express) {
         status: s.status,
         planId: s.planId,
         planName: s.planId ? planMap.get(s.planId)?.name ?? null : null,
-        basePrice: s.planId ? planMap.get(s.planId)?.basePrice ?? null : null,
+        basePriceOre: s.planId ? planMap.get(s.planId)?.basePriceOre ?? null : null,
         recurringAmount: s.recurringAmount,
         nextBillingAt: s.nextBillingAt,
         nextPaymentDate: s.nextPaymentDate,
@@ -1146,7 +1146,7 @@ export function registerCustomerPortalRoutes(app: Express) {
       candidates: targets.map((p) => ({
         id: p.id,
         name: p.name,
-        basePrice: p.basePrice,
+        basePriceOre: p.basePriceOre,
         cycleFrequencyUnit: p.cycleFrequencyUnit,
         cycleFrequencyValue: p.cycleFrequencyValue,
         quantityPerDelivery: p.quantityPerDelivery,

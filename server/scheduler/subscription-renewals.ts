@@ -222,12 +222,25 @@ export async function processSubscriptionRenewals(
           continue;
         }
 
-        const [plan, phases, tiers, parentOrder] = await Promise.all([
+        const [plan, livePhases, liveTiers, parentOrder, frozenVersion] = await Promise.all([
           subStorage.getSubscriptionPlan(sub.planId),
           subStorage.listPlanPhases(sub.planId),
           subStorage.listLoyaltyTiers(sub.planId),
           db.select().from(orders).where(eq(orders.id, sub.sourceOrderId)).then(r => r[0]),
+          // Task #1866 — when subscriptions.plan_version_id er satt har dette
+          // abonnementet frosset pris/faser/tiers fra en gammel versjon. Vi
+          // henter snapshot-en og bruker den i stedet for live-planen.
+          sub.planVersionId
+            ? subStorage.getSubscriptionPlanVersion(sub.planVersionId)
+            : Promise.resolve(null),
         ]);
+
+        // Task #1866 — bygg priserings-kontekst fra snapshot om vi har en;
+        // ellers fall tilbake til live-konfig. Snapshot-feltene er JSON
+        // med samme form som de live-tabellene.
+        const basePriceOre = frozenVersion?.basePriceOre ?? plan?.basePriceOre ?? 0;
+        const phases = frozenVersion ? frozenVersion.phases : livePhases;
+        const tiers = frozenVersion ? frozenVersion.loyaltyTiers : liveTiers;
 
         if (!plan) {
           logger.warn("SubRenewals", `Skipping ${sub.id} — plan ${sub.planId} not found`);
@@ -265,7 +278,7 @@ export async function processSubscriptionRenewals(
         }
 
         const cycleNumber = (sub.currentCycleNumber || 0) + 1;
-        const pricingPhases = phases.map(p => ({
+        const pricingPhases = phases.map((p: any) => ({
           sequence: p.sequence,
           kind: p.kind,
           cycles: p.cycles,
@@ -275,9 +288,9 @@ export async function processSubscriptionRenewals(
           id: p.id,
         }));
         const price = computeRenewalPrice({
-          basePrice: plan.basePrice,
+          basePriceOre,
           phases: pricingPhases,
-          loyaltyTiers: tiers,
+          loyaltyTiers: tiers as any,
           subscription: {
             startDate: sub.startDate,
             currentCycleNumber: sub.currentCycleNumber,

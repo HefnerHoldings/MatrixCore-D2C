@@ -130,6 +130,12 @@ export const subscriptions = pgTable("subscriptions", {
   pausedUntil: timestamp("paused_until"),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false),
   nextPriceOverride: integer("next_price_override"),
+  // Task #1866 — when satt peker abonnementet på en frosset versjon av
+  // planen (snapshot av grunnpris + faser + lojalitetsnivåer). Renewal-
+  // motoren leser snapshot-en når den er satt, ellers fall-back til
+  // live-planen. Lar oss endre planen for nye kunder uten å endre prisen
+  // for grandfatherede abonnement.
+  planVersionId: varchar("plan_version_id").references((): any => subscriptionPlanVersions.id, { onDelete: "set null" }),
   // Task #194: campaign that opened this subscription. Renewals inherit it
   // through the parent order so attribution flows the entire lifetime.
   subscriptionCampaignId: varchar("subscription_campaign_id"),
@@ -189,7 +195,10 @@ export const subscriptionPlans = pgTable("subscription_plans", {
   productId: varchar("product_id"),
   productName: text("product_name").notNull(),
   productSlug: text("product_slug"),
-  basePrice: integer("base_price").notNull(),
+  // Task #1866 — pris i ØRE. Kolonnen het tidligere `base_price` med
+  // misvisende kommentar om kroner; rename til `base_price_ore` for å
+  // gjøre enheten eksplisitt på disk og i koden.
+  basePriceOre: integer("base_price_ore").notNull(),
   status: text("status").notNull().default("active"),
   cycleFrequencyUnit: text("cycle_frequency_unit").notNull().default("month"),
   cycleFrequencyValue: integer("cycle_frequency_value").notNull().default(1),
@@ -209,6 +218,37 @@ export const insertSubscriptionPlanSchema = createInsertSchema(subscriptionPlans
 });
 export type InsertSubscriptionPlan = z.infer<typeof insertSubscriptionPlanSchema>;
 export type SubscriptionPlan = typeof subscriptionPlans.$inferSelect;
+
+// =====================================================================
+// Task #1866 — Plan-versjonering.
+// Hver gang admin trykker «Lagre som ny versjon» fryser vi grunnpris,
+// faser og lojalitetsnivåer som JSON-snapshots i denne tabellen og setter
+// subscriptions.plan_version_id på de abonnementene som skal grandfatheres
+// eller migreres. Renewal-motoren leser snapshot-en når feltet er satt.
+// =====================================================================
+export const subscriptionPlanVersions = pgTable("subscription_plan_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
+  versionNumber: integer("version_number").notNull(),
+  basePriceOre: integer("base_price_ore").notNull(),
+  // Snapshot av faser (samme form som subscriptionPlanPhases-rader, uten DB-id-felter).
+  phasesSnapshot: jsonb("phases_snapshot").notNull().default(sql`'[]'::jsonb`),
+  // Snapshot av lojalitetsnivåer.
+  loyaltyTiersSnapshot: jsonb("loyalty_tiers_snapshot").notNull().default(sql`'[]'::jsonb`),
+  notes: text("notes"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscription_plan_versions_plan_idx").on(table.planId),
+  uniqueIndex("subscription_plan_versions_plan_version_uq").on(table.planId, table.versionNumber),
+]);
+
+export const insertSubscriptionPlanVersionSchema = createInsertSchema(subscriptionPlanVersions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSubscriptionPlanVersion = z.infer<typeof insertSubscriptionPlanVersionSchema>;
+export type SubscriptionPlanVersion = typeof subscriptionPlanVersions.$inferSelect;
 
 export const subscriptionPlanPhases = pgTable("subscription_plan_phases", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

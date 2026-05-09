@@ -561,6 +561,19 @@ export async function createSubscriptionFromOrder(args: {
   const startDate = order.createdAt ?? new Date();
   const nextBillingAt = computeNextBillingAt(startDate, plan.cycleFrequencyUnit, plan.cycleFrequencyValue);
 
+  // Task #1866: Nye abonnement pinnes til nyeste plan-versjon. Hvis planen
+  // (mot formodning) ikke har noen versjon ennå, freezes en v1 nå slik at
+  // renewal-resolveren alltid finner et snapshot. Bevarer grandfathering-
+  // kontrakten: et eksisterende abo bytter aldri versjon uten eksplisitt
+  // migrate-kall.
+  let pinnedVersion = await getLatestSubscriptionPlanVersion(plan.id);
+  if (!pinnedVersion) {
+    pinnedVersion = await createSubscriptionPlanVersionSnapshot(plan.id, {
+      notes: "Auto-snapshot ved første abo (Task #1866)",
+      createdBy: "system",
+    });
+  }
+
   const run = async (tx: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<Subscription> => {
     const [created] = await tx.insert(subscriptions).values({
       customerId,
@@ -571,9 +584,10 @@ export async function createSubscriptionFromOrder(args: {
       billingPeriod: plan.cycleFrequencyUnit,
       billingInterval: plan.cycleFrequencyValue,
       totalRenewals: 0,
-      recurringAmount: plan.basePrice,
+      recurringAmount: plan.basePriceOre,
       engine: "internal",
       planId: plan.id,
+      planVersionId: pinnedVersion.id,
       sourceOrderId: order.id,
       cycleFrequencyUnit: plan.cycleFrequencyUnit,
       cycleFrequencyValue: plan.cycleFrequencyValue,
@@ -910,4 +924,188 @@ export async function listSubscriptionOrders(subscriptionId: string): Promise<Or
   return db.select().from(orders)
     .where(eq(orders.subscriptionId, subscriptionId))
     .orderBy(asc(orders.createdAt));
+}
+
+// =====================================================================
+// Task #1866 — Plan-versjonering.
+// `subscriptionPlanVersions` lagrer en frosset snapshot av grunnpris,
+// faser og lojalitetsnivåer for en plan. `subscriptions.plan_version_id`
+// peker på en versjon når abonnementet er grandfathered. Renewal-motoren
+// leser snapshot-en når feltet er satt — se `subscription-renewals.ts`.
+// =====================================================================
+
+import {
+  subscriptionPlanVersions,
+  type SubscriptionPlanVersion,
+  type InsertSubscriptionPlanVersion,
+} from "@shared/schema";
+
+export type PlanVersionPhaseSnapshot = {
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+  id?: string;
+};
+
+export type PlanVersionTierSnapshot = {
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+  id?: string;
+};
+
+export type PlanVersionRow = {
+  id: string;
+  planId: string;
+  versionNumber: number;
+  basePriceOre: number;
+  phases: PlanVersionPhaseSnapshot[];
+  loyaltyTiers: PlanVersionTierSnapshot[];
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: Date;
+  activeSubscriptionsCount?: number;
+};
+
+function normalizePlanVersion(row: SubscriptionPlanVersion): PlanVersionRow {
+  return {
+    id: row.id,
+    planId: row.planId,
+    versionNumber: row.versionNumber,
+    basePriceOre: row.basePriceOre,
+    phases: Array.isArray(row.phasesSnapshot) ? (row.phasesSnapshot as PlanVersionPhaseSnapshot[]) : [],
+    loyaltyTiers: Array.isArray(row.loyaltyTiersSnapshot) ? (row.loyaltyTiersSnapshot as PlanVersionTierSnapshot[]) : [],
+    notes: row.notes,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+  };
+}
+
+export async function getSubscriptionPlanVersion(id: string): Promise<PlanVersionRow | null> {
+  const [row] = await db.select().from(subscriptionPlanVersions).where(eq(subscriptionPlanVersions.id, id));
+  return row ? normalizePlanVersion(row) : null;
+}
+
+export async function listSubscriptionPlanVersions(planId: string): Promise<PlanVersionRow[]> {
+  const rows = await db.select().from(subscriptionPlanVersions)
+    .where(eq(subscriptionPlanVersions.planId, planId))
+    .orderBy(desc(subscriptionPlanVersions.versionNumber));
+  // Tell aktive abonnement per versjon slik at admin ser hvor mange kunder
+  // som ennå er på hver gamle versjon (for "migrer / behold"-vurdering).
+  const counts = await db.execute(sql`
+    SELECT plan_version_id, COUNT(*)::int AS n
+    FROM subscriptions
+    WHERE plan_version_id IS NOT NULL AND status IN ('active','past_due','paused')
+    GROUP BY plan_version_id
+  `);
+  const countMap = new Map<string, number>();
+  for (const r of counts.rows as Array<{ plan_version_id: string; n: number }>) {
+    countMap.set(r.plan_version_id, Number(r.n));
+  }
+  return rows.map((r) => ({ ...normalizePlanVersion(r), activeSubscriptionsCount: countMap.get(r.id) ?? 0 }));
+}
+
+export async function getLatestSubscriptionPlanVersion(planId: string): Promise<PlanVersionRow | null> {
+  const [row] = await db.select().from(subscriptionPlanVersions)
+    .where(eq(subscriptionPlanVersions.planId, planId))
+    .orderBy(desc(subscriptionPlanVersions.versionNumber))
+    .limit(1);
+  return row ? normalizePlanVersion(row) : null;
+}
+
+export async function createSubscriptionPlanVersionSnapshot(
+  planId: string,
+  opts?: { notes?: string | null; createdBy?: string | null },
+): Promise<PlanVersionRow> {
+  const plan = await getSubscriptionPlan(planId);
+  if (!plan) throw new Error(`Plan ${planId} finnes ikke`);
+  const [phases, tiers, latest] = await Promise.all([
+    listPlanPhases(planId),
+    listLoyaltyTiers(planId),
+    getLatestSubscriptionPlanVersion(planId),
+  ]);
+  const nextVersion = (latest?.versionNumber ?? 0) + 1;
+  const phasesSnapshot: PlanVersionPhaseSnapshot[] = phases.map((p) => ({
+    sequence: p.sequence,
+    kind: p.kind,
+    cycles: p.cycles,
+    priceMode: p.priceMode,
+    value: p.value,
+    label: p.label,
+    id: p.id,
+  }));
+  const tiersSnapshot: PlanVersionTierSnapshot[] = tiers.map((t) => ({
+    sequence: t.sequence,
+    name: t.name,
+    thresholdKind: t.thresholdKind,
+    threshold: t.threshold,
+    discountMode: t.discountMode,
+    value: t.value,
+    id: t.id,
+  }));
+  const [created] = await db.insert(subscriptionPlanVersions).values({
+    planId,
+    versionNumber: nextVersion,
+    basePriceOre: plan.basePriceOre,
+    phasesSnapshot,
+    loyaltyTiersSnapshot: tiersSnapshot,
+    notes: opts?.notes ?? null,
+    createdBy: opts?.createdBy ?? null,
+  } satisfies InsertSubscriptionPlanVersion).returning();
+  return normalizePlanVersion(created);
+}
+
+/**
+ * Migrer alle aktive abonnement på en plan til oppgitt versjon.
+ *
+ * Skriver én `subscription_events`-rad pr. flyttet abo med kind=
+ * `plan_version_migrated` og payload som inneholder forrige snapshot-pris.
+ * 30-dagers prisendrings-varselet leser disse eventene for å vite hvilke
+ * (sub, ny-versjon)-par som skal varsles før første fornying.
+ */
+export async function migrateActiveSubscriptionsToVersion(
+  planId: string,
+  versionId: string,
+): Promise<number> {
+  const target = await getSubscriptionPlanVersion(versionId);
+  if (!target) throw new Error(`Plan-versjon ${versionId} finnes ikke`);
+
+  const candidates = await db.execute<{ id: string; plan_version_id: string | null }>(sql`
+    SELECT id, plan_version_id FROM subscriptions
+    WHERE plan_id = ${planId}
+      AND status IN ('active','past_due','paused')
+      AND (plan_version_id IS NULL OR plan_version_id <> ${versionId})
+  `);
+
+  let migrated = 0;
+  for (const row of candidates.rows) {
+    const fromVersionId = row.plan_version_id;
+    const fromVersion = fromVersionId ? await getSubscriptionPlanVersion(fromVersionId) : null;
+    await db.execute(sql`
+      UPDATE subscriptions
+      SET plan_version_id = ${versionId}, updated_at = NOW()
+      WHERE id = ${row.id}
+    `);
+    await recordSubscriptionEvent({
+      subscriptionId: row.id,
+      kind: "plan_version_migrated",
+      payload: {
+        planId,
+        fromVersionId,
+        toVersionId: versionId,
+        oldBasePriceOre: fromVersion?.basePriceOre ?? null,
+        newBasePriceOre: target.basePriceOre,
+        migratedAt: new Date().toISOString(),
+      },
+      actor: "admin",
+    });
+    migrated += 1;
+  }
+  return migrated;
 }

@@ -1372,7 +1372,7 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
               id: p.id,
             }));
             const computed = computeRenewalPrice({
-              basePrice: resolvedOffer.plan.basePrice,
+              basePriceOre: resolvedOffer.plan.basePriceOre,
               phases: pricingPhases,
               loyaltyTiers: [],
               subscription: {
@@ -1787,7 +1787,7 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
               subscriptionId: txResult.subscription.id,
               planName: planForEmail.name,
               nextBillingAt: txResult.subscription.nextBillingAt ?? null,
-              nextBillingPriceText: resolvedOffer?.displayPriceText ?? `${planForEmail.basePrice} kr`,
+              nextBillingPriceText: resolvedOffer?.displayPriceText ?? `${(planForEmail.basePriceOre / 100).toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} kr`,
               cycleText: resolvedOffer?.displayCycleText ?? "ved hver levering",
               termsText: resolvedOffer?.termsText ?? "",
             };

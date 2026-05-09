@@ -103,24 +103,24 @@ function defaultCycleText(plan: SubscriptionPlan): string {
   }
 }
 
-// Prices are stored as whole-NOK integers across the codebase (e.g.
-// `subscriptionPlans.basePrice = 179` means 179 kr). The pricing engine in
-// `server/services/subscription-pricing.ts` and the historical
-// `orders.orderValue` field both use this convention, so the resolver
-// formats the same integer directly without unit conversion.
-function formatNok(amountKr: number): string {
-  if (Number.isInteger(amountKr)) return `${amountKr.toLocaleString("nb-NO")} kr`;
-  return `${amountKr.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr`;
+// Task #1866 — Priser lagres som ØRE i `subscriptionPlans.basePriceOre`,
+// `subscriptionPlanPhases.value` (i fixed/amount_off-modus) og i pricing-
+// motoren. Format-helperen deler derfor på 100 og viser kroner.
+function formatOreAsKr(amountOre: number): string {
+  const kr = amountOre / 100;
+  if (Number.isInteger(kr)) return `${kr.toLocaleString("nb-NO")} kr`;
+  return `${kr.toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr`;
 }
 
 function priceFromPhase(phase: SubscriptionPlanPhase | null, plan: SubscriptionPlan): number {
-  if (!phase) return plan.basePrice;
+  if (!phase) return plan.basePriceOre;
   switch (phase.priceMode) {
-    case "fixed": return phase.value;
-    case "percent_off": return Math.max(0, Math.round(plan.basePrice * (1 - phase.value / 100)));
-    case "amount_off": return Math.max(0, plan.basePrice - phase.value);
+    case "fixed":
+    case "fixed_price": return phase.value;
+    case "percent_off": return Math.max(0, Math.round(plan.basePriceOre * (1 - phase.value / 100)));
+    case "amount_off": return Math.max(0, plan.basePriceOre - phase.value);
     case "free": return 0;
-    default: return plan.basePrice;
+    default: return plan.basePriceOre;
   }
 }
 
@@ -174,10 +174,10 @@ export async function resolveOfferForRequest(req: ResolveOfferRequest): Promise<
     startPhase = phases.slice().sort((a, b) => a.sequence - b.sequence)[0];
   }
 
-  const startPriceKr = priceFromPhase(startPhase, plan);
+  const startPriceOre = priceFromPhase(startPhase, plan);
   const displayPriceText = campaign.displayPriceText && campaign.displayPriceText.trim()
     ? campaign.displayPriceText
-    : formatNok(startPriceKr);
+    : formatOreAsKr(startPriceOre);
   const displayCycleText = campaign.displayCycleText && campaign.displayCycleText.trim()
     ? campaign.displayCycleText
     : defaultCycleText(plan);
@@ -218,7 +218,7 @@ export function serializeOffer(offer: ResolvedOffer) {
       name: offer.plan.name,
       productName: offer.plan.productName,
       productSlug: offer.plan.productSlug,
-      basePrice: offer.plan.basePrice,
+      basePriceOre: offer.plan.basePriceOre,
       cycleFrequencyUnit: offer.plan.cycleFrequencyUnit,
       cycleFrequencyValue: offer.plan.cycleFrequencyValue,
       quantityPerDelivery: offer.plan.quantityPerDelivery,

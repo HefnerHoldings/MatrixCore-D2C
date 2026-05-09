@@ -424,13 +424,14 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
     // sees the real first-cycle amount, not the steady-state price.
     const startPriceOre = (() => {
       const phase = offer.startPhase;
-      if (!phase) return offer.plan.basePrice;
+      if (!phase) return offer.plan.basePriceOre;
       switch (phase.priceMode) {
-        case "fixed": return phase.value;
-        case "percent_off": return Math.max(0, Math.round(offer.plan.basePrice * (1 - phase.value / 100)));
-        case "amount_off": return Math.max(0, offer.plan.basePrice - phase.value);
+        case "fixed":
+        case "fixed_price": return phase.value;
+        case "percent_off": return Math.max(0, Math.round(offer.plan.basePriceOre * (1 - phase.value / 100)));
+        case "amount_off": return Math.max(0, offer.plan.basePriceOre - phase.value);
         case "free": return 0;
-        default: return offer.plan.basePrice;
+        default: return offer.plan.basePriceOre;
       }
     })();
 

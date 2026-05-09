@@ -131,6 +131,37 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     });
   }));
 
+  // ===== Task #1866 — Plan-versjonering =====
+  // Liste over alle frosne snapshot-versjoner for en plan (nyeste først),
+  // med antall aktive abonnement per versjon så admin ser fordelingen
+  // mellom grandfatherede og migrerte kunder.
+  app.get("/api/admin/subscription-plans/:id/versions", requireAdmin, asyncHandler(async (req, res) => {
+    const versions = await subStorage.listSubscriptionPlanVersions(req.params.id);
+    res.json(versions);
+  }));
+
+  // Opprett en ny versjon = frys en snapshot av nåværende plan + faser +
+  // lojalitetsnivåer. Setter ikke automatisk plan_version_id på eksisterende
+  // abonnement med mindre `migrateExistingSubs: true` — uten flagget
+  // beholder gamle abonnement sin gamle versjon (grandfathering).
+  app.post("/api/admin/subscription-plans/:id/versions", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
+    const schema = z.object({
+      notes: z.string().max(500).optional(),
+      migrateExistingSubs: z.boolean().optional(),
+    });
+    const { notes, migrateExistingSubs } = schema.parse(req.body || {});
+    const actor = actorOf(req);
+    const version = await subStorage.createSubscriptionPlanVersionSnapshot(req.params.id, {
+      notes: notes ?? null,
+      createdBy: actor.label,
+    });
+    let migratedCount = 0;
+    if (migrateExistingSubs) {
+      migratedCount = await subStorage.migrateActiveSubscriptionsToVersion(req.params.id, version.id);
+    }
+    res.status(201).json({ version, migratedCount });
+  }));
+
   app.delete("/api/admin/subscription-plans/:id", requireAdmin, asyncHandler(async (req, res) => {
     const activeCount = await subStorage.countActiveSubscriptionsForPlan(req.params.id);
     if (activeCount > 0) {

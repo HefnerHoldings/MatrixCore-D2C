@@ -27,8 +27,8 @@ export interface SubscriptionOfferDTO {
     name: string;
     productName: string;
     productSlug: string | null;
-    /** Whole NOK kroner (e.g. 179 → 179 kr). */
-    basePrice: number;
+    /** Task #1866 — pris i ØRE (eks. 17900 = 179 kr). Del på 100 for visning. */
+    basePriceOre: number;
     cycleFrequencyUnit: string;
     cycleFrequencyValue: number;
     quantityPerDelivery: number;

@@ -350,6 +350,9 @@ async function runHourlyTasks(): Promise<void> {
     // `/api/reviews`, `/api/consent`) fortsatt blir truffet etter at de ble
     // hard 410 Gone. Throttlet til ett alert per sti per 24t.
     const { processLegacySunsetWatch } = await import("./legacy-sunset-watch");
+    // Task #1866 — varsler grandfatherede abonnenter 30 dager før et plan-
+    // prisbump treffer dem. Idempotent pr. (subscription, planVersion).
+    const { processSubscriptionPriceChangeNotice } = await import("./subscription-price-change-notice");
     // Task #941 — varsler drift når nyeste ECB-kurs er > 24t gammel
     // (eller helt mangler). Egen modul-state for throttling så vi ikke
     // spammer ved langvarige ECB-utfall. Kjøres sekvensielt ETTER
@@ -378,9 +381,10 @@ async function runHourlyTasks(): Promise<void> {
       processConnectorWeeklyReport(),
       processFraudAutoDiscard(),
       processLegacySunsetWatch(),
+      processSubscriptionPriceChangeNotice(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

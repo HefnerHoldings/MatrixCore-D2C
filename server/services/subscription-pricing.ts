@@ -44,8 +44,10 @@ export interface DiscountLine {
 }
 
 export interface PriceComputation {
-  unitPrice: number; // in øre/kroner — same unit as basePrice (we use kroner integers across the codebase)
-  basePrice: number;
+  // Task #1866 — alle pris-felter er ØRE. Heltall fra DB-en (`base_price_ore`,
+  // `subscription_plan_phases.value` der modus er `fixed`/`amount_off`).
+  unitPrice: number;
+  basePriceOre: number;
   appliedPhase: PricingPlanPhase | null;
   appliedTier: PricingLoyaltyTier | null;
   discountBreakdown: DiscountLine[];
@@ -99,27 +101,28 @@ export function pickActiveTier(tiers: PricingLoyaltyTier[], subscription: Pricin
   return best;
 }
 
-function applyPhasePrice(basePrice: number, phase: PricingPlanPhase | null): { unitPrice: number; line: DiscountLine | null } {
-  if (!phase) return { unitPrice: basePrice, line: null };
+function applyPhasePrice(basePriceOre: number, phase: PricingPlanPhase | null): { unitPrice: number; line: DiscountLine | null } {
+  if (!phase) return { unitPrice: basePriceOre, line: null };
   switch (phase.priceMode) {
     case "free":
       return { unitPrice: 0, line: { kind: "phase", label: phase.label || `${phase.kind} (gratis)`, pct: 100 } };
     case "percent_off": {
-      const off = Math.round((basePrice * phase.value) / 100);
-      const unit = Math.max(0, basePrice - off);
+      const off = Math.round((basePriceOre * phase.value) / 100);
+      const unit = Math.max(0, basePriceOre - off);
       return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (${phase.value}% rabatt)`, amountOre: off, pct: phase.value } };
     }
     case "amount_off": {
-      const unit = Math.max(0, basePrice - phase.value);
-      return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (-${phase.value} kr)`, amountOre: phase.value } };
+      const unit = Math.max(0, basePriceOre - phase.value);
+      return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (-${phase.value} øre)`, amountOre: phase.value } };
     }
+    case "fixed":
     case "fixed_price": {
       const unit = Math.max(0, phase.value);
-      const diff = basePrice - unit;
-      return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (fast pris ${phase.value})`, amountOre: diff > 0 ? diff : 0 } };
+      const diff = basePriceOre - unit;
+      return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (fast pris ${phase.value} øre)`, amountOre: diff > 0 ? diff : 0 } };
     }
     default:
-      return { unitPrice: basePrice, line: null };
+      return { unitPrice: basePriceOre, line: null };
   }
 }
 
@@ -138,7 +141,8 @@ function applyLoyalty(unit: number, tier: PricingLoyaltyTier | null): { unitPric
 }
 
 export interface ComputeRenewalPriceArgs {
-  basePrice: number;
+  // Task #1866 — alle pris-argumenter er ØRE.
+  basePriceOre: number;
   phases: PricingPlanPhase[];
   loyaltyTiers: PricingLoyaltyTier[];
   subscription: PricingSubscription;
@@ -147,20 +151,20 @@ export interface ComputeRenewalPriceArgs {
 }
 
 export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputation {
-  const { basePrice, phases, loyaltyTiers, subscription, cycleNumber, now } = args;
+  const { basePriceOre, phases, loyaltyTiers, subscription, cycleNumber, now } = args;
   const breakdown: DiscountLine[] = [];
 
   // Override wins over everything else; one-shot.
   if (subscription.nextPriceOverride != null) {
     return {
       unitPrice: Math.max(0, subscription.nextPriceOverride),
-      basePrice,
+      basePriceOre,
       appliedPhase: null,
       appliedTier: null,
       discountBreakdown: [{
         kind: "override",
-        label: `Overstyrt pris (${subscription.nextPriceOverride} kr)`,
-        amountOre: Math.max(0, basePrice - subscription.nextPriceOverride),
+        label: `Overstyrt pris (${subscription.nextPriceOverride} øre)`,
+        amountOre: Math.max(0, basePriceOre - subscription.nextPriceOverride),
       }],
     };
   }
@@ -173,7 +177,7 @@ export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputa
     startPhaseId: subscription.startPhaseId ?? null,
     phaseIdLookup: (p) => p.id,
   });
-  const phased = applyPhasePrice(basePrice, phase);
+  const phased = applyPhasePrice(basePriceOre, phase);
   if (phased.line) breakdown.push(phased.line);
 
   const tier = pickActiveTier(loyaltyTiers, subscription, now);
@@ -182,7 +186,7 @@ export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputa
 
   return {
     unitPrice: loyal.unitPrice,
-    basePrice,
+    basePriceOre,
     appliedPhase: phase,
     appliedTier: tier,
     discountBreakdown: breakdown,

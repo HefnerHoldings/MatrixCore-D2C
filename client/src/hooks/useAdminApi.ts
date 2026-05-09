@@ -3062,7 +3062,7 @@ export type SubscriptionPlanRow = {
   productId: string | null;
   productName: string;
   productSlug: string | null;
-  basePrice: number;
+  basePriceOre: number;
   status: string;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
@@ -3100,7 +3100,7 @@ export type UpsertSubscriptionPlanInput = {
   description: string | null;
   productName: string;
   productSlug: string | null;
-  basePrice: number;
+  basePriceOre: number;
   status: string;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
@@ -3149,6 +3149,51 @@ export function useUpsertSubscriptionPlan() {
       qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans", plan.id] });
       qc.invalidateQueries({ queryKey: ["admin", "subscription-plans"] });
+    },
+  });
+}
+
+// Task #1866 — Plan-versjonering
+export interface SubscriptionPlanVersionRow {
+  id: string;
+  planId: string;
+  versionNumber: number;
+  basePriceOre: number;
+  phases: Array<{ sequence: number; kind: string; cycles: number | null; priceMode: string; value: number; label: string | null }>;
+  loyaltyTiers: Array<{ sequence: number; name: string | null; thresholdKind: string; threshold: number; discountMode: string; value: number }>;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  activeSubscriptionsCount?: number;
+}
+
+export function useSubscriptionPlanVersions(planId: string | null | undefined) {
+  return useQuery<SubscriptionPlanVersionRow[]>({
+    queryKey: ["/api/admin/subscription-plans", planId, "versions"],
+    queryFn: () => fetchJson<SubscriptionPlanVersionRow[]>(`/api/admin/subscription-plans/${planId}/versions`),
+    enabled: !!planId,
+  });
+}
+
+export function useCreateSubscriptionPlanVersion(planId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation<{ version: SubscriptionPlanVersionRow; migratedCount: number }, Error, { notes?: string; migrateExistingSubs?: boolean }>({
+    mutationFn: async (body) => {
+      const res = await fetch(`/api/admin/subscription-plans/${planId}/versions`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || `Versjons-opprettelse feilet (${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans", planId, "versions"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
     },
   });
 }
@@ -3275,7 +3320,7 @@ export interface SubscriptionPlanLite {
   id: string;
   name: string;
   slug: string;
-  basePrice: number;
+  basePriceOre: number;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
   active?: boolean;
@@ -3486,7 +3531,7 @@ export interface SubscriptionPlanDetail {
   description: string | null;
   productName: string;
   productSlug: string | null;
-  basePrice: number;
+  basePriceOre: number;
   status: string;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;

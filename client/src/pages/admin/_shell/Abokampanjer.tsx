@@ -25,7 +25,7 @@ interface PlanRow {
   slug: string;
   name: string;
   productName: string;
-  basePrice: number;
+  basePriceOre: number;
   status: string;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
@@ -643,12 +643,12 @@ function CampaignForm({
           >
             <option value="">{"— velg plan —"}</option>
             {plans.map(p => (
-              <option key={p.id} value={p.id}>{p.name} ({formatKr(p.basePrice)} / {p.cycleFrequencyValue} {p.cycleFrequencyUnit})</option>
+              <option key={p.id} value={p.id}>{p.name} ({formatKr(p.basePriceOre)} / {p.cycleFrequencyValue} {p.cycleFrequencyUnit})</option>
             ))}
           </select>
           {planSummary && (
             <div className="text-[11px] text-slate-500 mt-1" data-testid="text-plan-summary">
-              {planSummary.productName} • {formatKr(planSummary.basePrice)} / {planSummary.cycleFrequencyValue} {planSummary.cycleFrequencyUnit}
+              {planSummary.productName} • {formatKr(planSummary.basePriceOre)} / {planSummary.cycleFrequencyValue} {planSummary.cycleFrequencyUnit}
             </div>
           )}
         </Field>
@@ -662,12 +662,12 @@ function CampaignForm({
           >
             <option value="">— ingen override —</option>
             {phases.map(p => (
-              <option key={p.id} value={p.id}>#{p.sequence} {p.label || p.kind} — {summarizePhase(p, planSummary?.basePrice ?? 0)}</option>
+              <option key={p.id} value={p.id}>#{p.sequence} {p.label || p.kind} — {summarizePhase(p, planSummary?.basePriceOre ?? 0)}</option>
             ))}
           </select>
           {phaseSummary && (
             <div className="text-[11px] text-slate-500 mt-1" data-testid="text-phase-summary">
-              {summarizePhase(phaseSummary, planSummary?.basePrice ?? 0)}
+              {summarizePhase(phaseSummary, planSummary?.basePriceOre ?? 0)}
             </div>
           )}
         </Field>

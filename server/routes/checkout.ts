@@ -363,7 +363,7 @@ export function registerCheckoutRoutes(app: Express): void {
               cycleFrequencyUnit: string;
               cycleFrequencyValue: number;
               quantityPerDelivery: number;
-              basePrice: number;
+              basePriceOre: number;
             } | null;
             display: { priceText: string; cycleText: string; termsText: string } | null;
           }
@@ -392,7 +392,7 @@ export function registerCheckoutRoutes(app: Express): void {
                 cycleFrequencyUnit: serialized.plan.cycleFrequencyUnit,
                 cycleFrequencyValue: serialized.plan.cycleFrequencyValue,
                 quantityPerDelivery: serialized.plan.quantityPerDelivery,
-                basePrice: serialized.plan.basePrice,
+                basePriceOre: serialized.plan.basePriceOre,
               },
               display: serialized.display,
             };
