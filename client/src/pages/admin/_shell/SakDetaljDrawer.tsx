@@ -532,6 +532,18 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                   const fra = m.direction === "in" ? "kunde" : "agent";
                   const meta = (m.metadata ?? {}) as Record<string, unknown>;
                   const isAutoAck = meta.autoAck === true;
+                  const rawAttachments: unknown[] = Array.isArray(meta.attachments) ? meta.attachments : [];
+                  const msgAttachments = rawAttachments.flatMap((entry): Array<{ filename: string; objectPath: string; size?: number; contentType?: string | null }> => {
+                    if (!entry || typeof entry !== "object") return [];
+                    const rec = entry as Record<string, unknown>;
+                    const filename = rec.filename;
+                    const objectPath = rec.objectPath;
+                    if (typeof filename !== "string" || filename.length === 0) return [];
+                    if (typeof objectPath !== "string" || !objectPath.startsWith("/objects/")) return [];
+                    const size = typeof rec.size === "number" ? rec.size : undefined;
+                    const contentType = typeof rec.contentType === "string" ? rec.contentType : null;
+                    return [{ filename, objectPath, size, contentType }];
+                  });
                   const directionLabel = fra === "kunde"
                     ? t("customers.serviceInbox.drawer.directionInbound")
                     : t("customers.serviceInbox.drawer.directionOutbound");
@@ -574,6 +586,50 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
                           )}
                         </div>
                         <div className="whitespace-pre-wrap">{m.body}</div>
+                        {msgAttachments.length > 0 && (
+                          <ul
+                            className={`mt-2 space-y-1 border-t pt-1.5 ${
+                              isAutoAck
+                                ? "border-amber-200"
+                                : fra === "kunde"
+                                  ? "border-slate-200"
+                                  : "border-blue-500"
+                            }`}
+                            data-testid={`list-msg-vedlegg-${i}`}
+                          >
+                            {msgAttachments.map((a, ai) => (
+                              <li
+                                key={`${a.objectPath}-${ai}`}
+                                className="flex items-center gap-1.5 text-[11px]"
+                                data-testid={`item-msg-vedlegg-${i}-${ai}`}
+                              >
+                                <span aria-hidden>📎</span>
+                                <a
+                                  href={a.objectPath}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={a.filename}
+                                  className={`truncate underline-offset-2 hover:underline ${
+                                    fra === "kunde" || isAutoAck ? "text-blue-700" : "text-white"
+                                  }`}
+                                  title={a.filename}
+                                  data-testid={`link-msg-vedlegg-${i}-${ai}`}
+                                >
+                                  {a.filename}
+                                </a>
+                                {typeof a.size === "number" && a.size > 0 && (
+                                  <span
+                                    className={`tabular-nums text-[10px] ${
+                                      fra === "kunde" || isAutoAck ? "text-slate-500" : "text-blue-100"
+                                    }`}
+                                  >
+                                    · {fmtBytes(a.size)}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                         <div className={`text-[10px] mt-1 tabular-nums ${
                           isAutoAck ? "text-amber-700" : fra === "kunde" ? "text-slate-500" : "text-blue-100"
                         }`}>{fmtTime(m.createdAt)}</div>

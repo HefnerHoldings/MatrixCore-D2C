@@ -4119,6 +4119,17 @@ export interface SupportThreadListResponse {
   offset: number;
 }
 
+// Task #1918 + #1932 — vedlegg på lagrede meldinger (lest fra
+// `support_messages.metadata.attachments` / `communication_logs.metadata.attachments`).
+// `objectPath` er allerede normalisert til `/objects/<id>` av serveren,
+// og kan brukes direkte som nedlastings-URL.
+export interface SupportMessageAttachment {
+  filename: string;
+  contentType: string | null;
+  objectPath: string;
+  size: number;
+}
+
 export interface SupportThreadMessage {
   id: string;
   direction: "in" | "out" | string;
@@ -4127,7 +4138,7 @@ export interface SupportThreadMessage {
   sender: string | null;
   communicationLogId: string | null;
   createdAt: string;
-  metadata: Record<string, unknown> | null;
+  metadata: (Record<string, unknown> & { attachments?: SupportMessageAttachment[] }) | null;
 }
 
 export interface SupportThreadNote {
