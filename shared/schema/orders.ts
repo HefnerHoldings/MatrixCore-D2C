@@ -141,6 +141,11 @@ export const subscriptions = pgTable("subscriptions", {
   // Task #222: hvilken front abonnementet ble opprettet på. Backfilles til
   // default-front på startup. Holdes nullable for backward-compat.
   frontId: varchar("front_id"),
+  // Task #1868 — PSP-spesifikke felter (Vipps agreementId, Stripe
+  // customerId/subscriptionId, Klarna referanse). Valideres med
+  // discriminated union på `psp`-feltet før insert/update — se
+  // `shared/schema/subscription-metadata.ts`.
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -153,6 +158,12 @@ export const subscriptions = pgTable("subscriptions", {
   index("subscriptions_plan_idx").on(table.planId),
   index("subscriptions_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("subscriptions_front_idx").on(table.frontId),
+  // Task #1868 — Sammensatte indekser for hot queries. Scheduler henter
+  // due-abos via (engine,status,next_billing_at); admin-listen filtrerer
+  // ofte (front_id,status); kunde-360 viser (customer_id,status).
+  index("subscriptions_status_next_billing_idx").on(table.status, table.nextBillingAt),
+  index("subscriptions_front_status_idx").on(table.frontId, table.status),
+  index("subscriptions_customer_status_idx").on(table.customerId, table.status),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({

@@ -11,6 +11,7 @@ import * as subStorage from "../storage/subscriptions";
 import { computeRenewalPrice } from "../services/subscription-pricing";
 import { getBillingAdapter } from "../services/billing-adapter";
 import { invalidateOrderCaches } from "../cache";
+import { parseSubscriptionMetadata } from "@shared/schema/subscription-metadata";
 
 let isRunning = false;
 
@@ -126,6 +127,83 @@ export async function processSubscriptionRenewals(
 
     for (const sub of due) {
       try {
+        // Task #1868 — Diskriminert validering av PSP-metadata. For Vipps
+        // KREVER vi `agreementId` før vi prøver å kreve renewal-en (uten
+        // den faller charge-kallet stille gjennom og vi mister både
+        // betaling og audit-spor). Manglende/ugyldig metadata loggføres
+        // som skipped med tydelig grunn så ops kan rette opp i sub-en.
+        const meta = parseSubscriptionMetadata((sub as unknown as { metadata?: unknown }).metadata);
+        if (meta === null) {
+          logger.warn("SubRenewals", `Skipping ${sub.id} — invalid metadata payload`);
+          // Task #1868 — strukturert ops-signal: én subscription_event pr.
+          // detect så admin-panelet kan vise "X abos har ugyldig metadata"
+          // uten å avhenge av server-loggen. Idempotensen håndteres av at
+          // skjemaet låser fra videre fornying til metadata fikses.
+          if (!dryRun) {
+            try {
+              await subStorage.recordSubscriptionEvent({
+                subscriptionId: sub.id,
+                kind: "metadata_invalid",
+                payload: {
+                  reason: "invalid_payload",
+                  rawMetadataKeys: Object.keys(((sub as unknown as { metadata?: object }).metadata as object | undefined) ?? {}),
+                  detectedAt: now.toISOString(),
+                },
+                actor: "system",
+              });
+            } catch (err) {
+              logger.warn("SubRenewals", `Failed to record metadata_invalid event for ${sub.id}: ${String(err)}`);
+            }
+          }
+          result.skipped += 1;
+          if (dryRun) {
+            result.previews.push({
+              subscriptionId: sub.id,
+              customerName: null,
+              unitPriceOre: 0,
+              quantity: 0,
+              totalAmountOre: 0,
+              nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+              status: "skipped",
+              reason: "Ugyldig PSP-metadata",
+            });
+          }
+          continue;
+        }
+        if (meta.psp === "vipps" && !meta.agreementId) {
+          logger.warn("SubRenewals", `Skipping ${sub.id} — Vipps subscription missing agreementId`);
+          if (!dryRun) {
+            try {
+              await subStorage.recordSubscriptionEvent({
+                subscriptionId: sub.id,
+                kind: "metadata_invalid",
+                payload: {
+                  reason: "vipps_missing_agreement_id",
+                  psp: "vipps",
+                  detectedAt: now.toISOString(),
+                },
+                actor: "system",
+              });
+            } catch (err) {
+              logger.warn("SubRenewals", `Failed to record metadata_invalid event for ${sub.id}: ${String(err)}`);
+            }
+          }
+          result.skipped += 1;
+          if (dryRun) {
+            result.previews.push({
+              subscriptionId: sub.id,
+              customerName: null,
+              unitPriceOre: 0,
+              quantity: 0,
+              totalAmountOre: 0,
+              nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+              status: "skipped",
+              reason: "Vipps-abonnement mangler agreementId",
+            });
+          }
+          continue;
+        }
+
         if (!sub.planId || !sub.cycleFrequencyUnit || !sub.cycleFrequencyValue || !sub.sourceOrderId) {
           logger.warn("SubRenewals", `Skipping ${sub.id} — missing plan/cycle/source order config`);
           result.skipped += 1;

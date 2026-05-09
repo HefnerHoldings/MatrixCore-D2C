@@ -262,89 +262,26 @@ function csvEscape(value: unknown): string {
   return s;
 }
 
-// Eksporterer hele det filtrerte resultatet på tvers av paginering.
-// Backend tillater inntil 100 rader per kall, så vi pager til vi har dekket
-// `total` med en hard sikkerhetsgrense på 50 000 rader.
-async function exportSubscriptionsCsv(filters: {
+// Task #1868 — Eksport gjøres nå via redirect til serverens streamede
+// CSV-endepunkt (`/api/admin/subscriptions/export`). Tidligere page-loop
+// over `/api/admin/internal-subscriptions` lastet hele resultatet i
+// nettleser-RAM før den la den i en Blob — dårlig på 50k+ rader og
+// sårbar for race-conditions hvis listen endret seg under nedlastingen.
+// Server-side streaming gir konstant minnebruk + avbryt-bar nedlasting.
+function exportSubscriptionsCsv(filters: {
   status?: string;
   planId?: string;
   search?: string;
   nextWindow?: InternalSubscriptionNextWindow;
-  planFilterIds: string[]; // klient-side multi-plan-filter
-}): Promise<{ rows: number; truncated: boolean }> {
-  const PAGE = 100;
-  const HARD_CAP = 50_000;
-  const allRows: InternalSubscriptionRow[] = [];
-  let offset = 0;
-  let total = Number.POSITIVE_INFINITY;
-  let truncated = false;
-  while (offset < total && allRows.length < HARD_CAP) {
-    const remaining = HARD_CAP - allRows.length;
-    const want = Math.min(PAGE, remaining);
-    const qs = new URLSearchParams();
-    if (filters.status) qs.set("status", filters.status);
-    if (filters.planId) qs.set("planId", filters.planId);
-    if (filters.search) qs.set("search", filters.search);
-    if (filters.nextWindow) qs.set("nextWindow", filters.nextWindow);
-    qs.set("limit", String(want));
-    qs.set("offset", String(offset));
-    const res = await fetch(`/api/admin/internal-subscriptions?${qs.toString()}`, { credentials: "include" });
-    if (!res.ok) throw new Error(`${t("abonnement.engine.exportError", "Eksport feilet")}: ${res.status}`);
-    const data = (await res.json()) as { rows: InternalSubscriptionRow[]; total: number };
-    total = data.total;
-    if (!data.rows || data.rows.length === 0) break;
-    allRows.push(...data.rows);
-    offset += data.rows.length;
-    if (allRows.length >= HARD_CAP && offset < total) {
-      truncated = true;
-      break;
-    }
-  }
-  // Klient-side multi-plan-filter (samme som listen viser).
-  const planSet = filters.planFilterIds.length > 1 ? new Set(filters.planFilterIds) : null;
-  const filteredRows = planSet ? allRows.filter((r) => r.planId && planSet.has(r.planId)) : allRows;
-
-  const headers = [
-    "abo_id", "status", "kunde_navn", "epost", "telefon",
-    "plan_id", "engine", "rfm_segment", "clv",
-    "neste_fornying", "belop", "syklus",
-    "totalt_fornyinger", "kanselleres_ved_periode_slutt", "kansellert_dato",
-    "start_dato", "opprettet", "oppdatert",
-  ];
-  const lines = [headers.join(",")];
-  for (const r of filteredRows) {
-    lines.push([
-      r.id,
-      r.status,
-      [r.firstName, r.lastName].filter(Boolean).join(" "),
-      r.email ?? "",
-      r.phone ?? "",
-      r.planId ?? "",
-      r.engine,
-      r.rfmSegment ?? "",
-      r.clv ?? "",
-      r.nextBillingAt ?? "",
-      r.recurringAmount ?? "",
-      r.billingPeriod ?? "",
-      r.totalRenewals ?? 0,
-      r.cancelAtPeriodEnd ? "ja" : "nei",
-      r.cancelledDate ?? "",
-      r.startDate ?? "",
-      r.createdAt ?? "",
-      r.updatedAt ?? "",
-    ].map(csvEscape).join(","));
-  }
-  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  const today = new Date().toISOString().slice(0, 10);
-  a.download = `abonnementer-${today}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  return { rows: filteredRows.length, truncated };
+}): void {
+  const qs = new URLSearchParams();
+  if (filters.status) qs.set("status", filters.status);
+  if (filters.planId) qs.set("planId", filters.planId);
+  if (filters.search) qs.set("search", filters.search);
+  if (filters.nextWindow) qs.set("nextWindow", filters.nextWindow);
+  // Bruk samme-fane navigasjon mot et `Content-Disposition: attachment`-svar
+  // — nettleseren håndterer da nedlastingen uten å forlate admin-panelet.
+  window.location.href = `/api/admin/subscriptions/export?${qs.toString()}`;
 }
 
 function AlleAbonnementerSeksjon({
@@ -1121,24 +1058,28 @@ export default function AbonnementsMotoren() {
   // Listen i `AlleAbonnementerSeksjon` har sine egne klient-side-filtre, men
   // header-knappen er ment som "full eksport" på tvers — det er det brukeren
   // typisk vil ha til regnskap/analyse.
-  const handleExport = useCallback(async () => {
+  const handleExport = useCallback(() => {
     if (exportInFlightRef.current) return;
     exportInFlightRef.current = true;
     setIsExporting(true);
     try {
-      const result = await exportSubscriptionsCsv({ planFilterIds: [] });
+      // Task #1868 — server streamer hele resultatet via redirect-download.
+      // Toast-en bekrefter at nedlastingen er igangsatt; selve antall rader
+      // ser brukeren i den nedlastede fila.
+      exportSubscriptionsCsv({});
       toast({
-        title: t("abonnement.engine.toastExportDone", "Eksport ferdig"),
-        description: result.truncated
-          ? t("abonnement.engine.toastExportTruncated", "{{count}} rader lastet ned (avkortet ved 50 000-grensen).", { count: result.rows })
-          : t("abonnement.engine.toastExportFull", "{{count}} rader lastet ned.", { count: result.rows }),
+        title: t("abonnement.engine.toastExportDone", "Eksport startet"),
+        description: t("abonnement.engine.toastExportStreaming", "Nedlastingen starter i nettleseren."),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : t("abonnement.engine.unknownError", "Ukjent feil");
       toast({ title: t("abonnement.engine.exportError", "Eksport feilet"), description: message, variant: "destructive" });
     } finally {
-      exportInFlightRef.current = false;
-      setIsExporting(false);
+      // Frigjør låsen raskt — selve filnedlastingen kjører videre i bakgrunnen.
+      setTimeout(() => {
+        exportInFlightRef.current = false;
+        setIsExporting(false);
+      }, 500);
     }
   }, [toast, t]);
 

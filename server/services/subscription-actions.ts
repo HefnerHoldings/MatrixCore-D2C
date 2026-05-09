@@ -1,11 +1,55 @@
 // State machine + admin actions for the internal subscription engine.
 // All actions log to subscription_events for traceability in admin.
+//
+// Task #1868 — alle status-mutasjoner (pause/resume/skip/cancel/swap/
+// change-plan/set-next-billing/override-price) skriver UPDATE +
+// audit-event innenfor én DB-transaksjon (`updateSubscriptionWithEvent`)
+// så vi aldri kan ende opp med en tilstandsendring uten audit-spor (eller
+// motsatt). `computeProration` bruker faktiske kalenderdager
+// (`differenceInDays` fra date-fns) i stedet for hardkodet 30/365 så
+// pro-rata blir riktig for korte/lange måneder + skuddår.
 
+import { differenceInDays, sub as subDate } from "date-fns";
 import * as subStorage from "../storage/subscriptions";
 import type { Subscription, SubscriptionPlan } from "@shared/schema";
 import { logger } from "../logger";
 
+export interface ActionActor {
+  // E-post eller "admin"/"system" — vises i audit-loggen.
+  label?: string;
+  // user_id fra session (nullable for system-jobber). Lagres i payload.
+  userId?: string | null;
+}
+
 type ActionResult = { ok: boolean; subscription?: Subscription; error?: string };
+
+function actorLabel(actor: ActionActor | undefined): string {
+  return actor?.label || "admin";
+}
+
+// Lager en audit-payload med før/etter-diff og actor-info. Diff'en holder
+// kun nøkler hvor verdien faktisk endret seg slik at audit-loggen er kort.
+function withAuditContext<T extends Record<string, unknown>>(
+  payload: T,
+  before: Subscription,
+  updates: Record<string, unknown>,
+  actor: ActionActor | undefined,
+): T & { actor_id: string | null; actor_email: string; diff: Record<string, { from: unknown; to: unknown }> } {
+  const diff: Record<string, { from: unknown; to: unknown }> = {};
+  for (const key of Object.keys(updates)) {
+    const beforeVal = (before as unknown as Record<string, unknown>)[key];
+    const afterVal = updates[key];
+    const beforeIso = beforeVal instanceof Date ? beforeVal.toISOString() : beforeVal;
+    const afterIso = afterVal instanceof Date ? afterVal.toISOString() : afterVal;
+    if (beforeIso !== afterIso) diff[key] = { from: beforeIso ?? null, to: afterIso ?? null };
+  }
+  return {
+    ...payload,
+    actor_id: actor?.userId ?? null,
+    actor_email: actorLabel(actor),
+    diff,
+  };
+}
 
 // Task #748 — felles enqueue av 3-stegs win-back-flow. Idempotent på
 // (subscriptionId, status='pending'). Kalles både fra cancelSubscription
@@ -43,77 +87,68 @@ function ensureInternal(sub: Subscription | undefined): Subscription | null {
   return sub;
 }
 
-export async function pauseSubscription(id: string, opts: { until?: Date | null; actor?: string }): Promise<ActionResult> {
+export async function pauseSubscription(id: string, opts: { until?: Date | null; actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
   if (sub.status === "cancelled" || sub.status === "completed") {
     return { ok: false, error: `Kan ikke pause et ${sub.status}-abonnement` };
   }
-  const updated = await subStorage.updateSubscription(id, {
-    status: "paused",
-    pausedUntil: opts.until ?? null,
-  });
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  const updates = { status: "paused" as const, pausedUntil: opts.until ?? null };
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: "paused",
-    payload: { until: opts.until ? opts.until.toISOString() : null },
-    actor: opts.actor || "admin",
+    payload: withAuditContext({ until: opts.until ? opts.until.toISOString() : null }, sub, updates, opts.actor),
+    actor: actorLabel(opts.actor),
   });
   return { ok: true, subscription: updated };
 }
 
-export async function resumeSubscription(id: string, opts: { actor?: string }): Promise<ActionResult> {
+export async function resumeSubscription(id: string, opts: { actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
   if (sub.status !== "paused") {
     return { ok: false, error: `Kan ikke resume et ${sub.status}-abonnement` };
   }
-  const updated = await subStorage.updateSubscription(id, {
-    status: "active",
-    pausedUntil: null,
-  });
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  const updates = { status: "active" as const, pausedUntil: null };
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: "resumed",
-    payload: {},
-    actor: opts.actor || "admin",
+    payload: withAuditContext({}, sub, updates, opts.actor),
+    actor: actorLabel(opts.actor),
   });
   return { ok: true, subscription: updated };
 }
 
-export async function skipNextCycle(id: string, opts: { actor?: string }): Promise<ActionResult> {
+export async function skipNextCycle(id: string, opts: { actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
   if (!sub.nextBillingAt || !sub.cycleFrequencyUnit || !sub.cycleFrequencyValue) {
     return { ok: false, error: "Mangler syklus-konfig" };
   }
   const next = subStorage.computeNextBillingAt(sub.nextBillingAt, sub.cycleFrequencyUnit, sub.cycleFrequencyValue);
-  const updated = await subStorage.updateSubscription(id, { nextBillingAt: next, nextPaymentDate: next });
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  const updates = { nextBillingAt: next, nextPaymentDate: next };
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: "skipped_cycle",
-    payload: { fromDate: sub.nextBillingAt, toDate: next },
-    actor: opts.actor || "admin",
+    payload: withAuditContext(
+      { fromDate: sub.nextBillingAt instanceof Date ? sub.nextBillingAt.toISOString() : sub.nextBillingAt, toDate: next.toISOString() },
+      sub,
+      updates,
+      opts.actor,
+    ),
+    actor: actorLabel(opts.actor),
   });
   return { ok: true, subscription: updated };
 }
 
-export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolean; actor?: string }): Promise<ActionResult> {
+export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolean; actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
   if (sub.status === "cancelled") return { ok: false, error: "Allerede kansellert" };
-  const updated = opts.atPeriodEnd
-    ? await subStorage.updateSubscription(id, { cancelAtPeriodEnd: true })
-    : await subStorage.updateSubscription(id, {
-        status: "cancelled",
-        cancelledDate: new Date(),
-        cancelAtPeriodEnd: false,
-      });
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  const updates = opts.atPeriodEnd
+    ? { cancelAtPeriodEnd: true }
+    : { status: "cancelled" as const, cancelledDate: new Date(), cancelAtPeriodEnd: false };
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: opts.atPeriodEnd ? "cancel_at_period_end" : "cancelled",
-    payload: { atPeriodEnd: opts.atPeriodEnd },
-    actor: opts.actor || "admin",
+    payload: withAuditContext({ atPeriodEnd: opts.atPeriodEnd }, sub, updates, opts.actor),
+    actor: actorLabel(opts.actor),
   });
 
   // Task #748 — planlegg win-back-flow (3 steg) KUN når abonnementet
@@ -206,28 +241,42 @@ export interface SwapPreview {
   proration: SwapProration;
 }
 
-function diffDays(later: Date, earlier: Date): number {
-  return Math.max(0, Math.round((later.getTime() - earlier.getTime()) / 86400000));
-}
-
-function cycleSpanDays(unit: string, value: number): number {
+// Task #1868 — periodens start regnes ut bakover fra nextBillingAt med
+// faktiske kalender-måneder/-år (date-fns), så månedsbytte i februar gir
+// 28 dager mens januar gir 31 — aldri lenger den hardkodete 30-dagers
+// approksimasjonen som under-/over-debiterte kunder med en hel uke pr.
+// bytte i de skjeve månedene.
+function periodStartFromNext(nextBillingAt: Date, unit: string, value: number): Date {
   const v = Math.max(1, value | 0);
   switch (unit) {
-    case "day":   return v;
-    case "week":  return v * 7;
-    case "month": return v * 30;
-    case "year":  return v * 365;
-    default:      return v * 30;
+    case "day":   return subDate(nextBillingAt, { days: v });
+    case "week":  return subDate(nextBillingAt, { weeks: v });
+    case "month": return subDate(nextBillingAt, { months: v });
+    case "year":  return subDate(nextBillingAt, { years: v });
+    default:      return subDate(nextBillingAt, { months: v });
   }
 }
 
 function computeProration(sub: Subscription, newPlanPrice: number): SwapProration {
   const unit = sub.cycleFrequencyUnit ?? "month";
   const value = sub.cycleFrequencyValue ?? 1;
-  const cycleDays = cycleSpanDays(unit, value);
   const now = new Date();
   const nextAt = sub.nextBillingAt ? new Date(sub.nextBillingAt) : null;
-  const daysRemaining = nextAt ? Math.min(cycleDays, diffDays(nextAt, now)) : 0;
+
+  let cycleDays: number;
+  let daysRemaining: number;
+  if (nextAt) {
+    const periodStart = periodStartFromNext(nextAt, unit, value);
+    cycleDays = Math.max(1, differenceInDays(nextAt, periodStart));
+    daysRemaining = Math.max(0, Math.min(cycleDays, differenceInDays(nextAt, now)));
+  } else {
+    // Fallback når nextBillingAt mangler — bruk konservativ approksimasjon
+    // så vi ikke krasjer; daysRemaining=0 betyr ingen pro-rata-kreditt.
+    const v = Math.max(1, value | 0);
+    cycleDays = unit === "day" ? v : unit === "week" ? v * 7 : unit === "year" ? v * 365 : v * 30;
+    daysRemaining = 0;
+  }
+
   const oldRecurringAmount = sub.recurringAmount ?? 0;
   const unusedCreditOre = cycleDays > 0
     ? Math.round((oldRecurringAmount * daysRemaining) / cycleDays)
@@ -282,7 +331,7 @@ export async function previewSwapPlan(
 
 export async function swapPlan(
   id: string,
-  opts: { newPlanId: string; timing: SwapTiming; actor?: string; scope?: SwapScope },
+  opts: { newPlanId: string; timing: SwapTiming; actor?: ActionActor; scope?: SwapScope },
 ): Promise<ActionResult & { proration?: SwapProration; newPlanName?: string; newNextBillingAt?: Date | null }> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
@@ -302,7 +351,7 @@ export async function swapPlan(
   // run because that worker reads these columns at fire-time.
   // For "immediate" we reset nextBillingAt = now + new cycle and store
   // the net charge as the next-renewal price override.
-  const updates: Parameters<typeof subStorage.updateSubscription>[1] = {
+  const updates: Record<string, unknown> = {
     planId: newPlan.id,
     cycleFrequencyUnit: newPlan.cycleFrequencyUnit,
     cycleFrequencyValue: newPlan.cycleFrequencyValue,
@@ -321,19 +370,16 @@ export async function swapPlan(
     updates.nextPriceOverride = proration.netChargeOre;
   }
 
-  const updated = await subStorage.updateSubscription(id, updates);
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates as Parameters<typeof subStorage.updateSubscription>[1], {
     kind: "plan_swapped",
-    payload: {
+    payload: withAuditContext({
       fromPlanId: sub.planId,
       toPlanId: newPlan.id,
       timing: opts.timing,
       proration,
       previousNextBillingAt: sub.nextBillingAt ? new Date(sub.nextBillingAt).toISOString() : null,
-      newNextBillingAt: updated?.nextBillingAt ? new Date(updated.nextBillingAt).toISOString() : null,
-    },
-    actor: opts.actor || "admin",
+    }, sub, updates, opts.actor),
+    actor: actorLabel(opts.actor),
   });
   return {
     ok: true,
@@ -344,12 +390,12 @@ export async function swapPlan(
   };
 }
 
-export async function changePlan(id: string, opts: { newPlanId: string; actor?: string }): Promise<ActionResult> {
+export async function changePlan(id: string, opts: { newPlanId: string; actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
   const newPlan = await subStorage.getSubscriptionPlan(opts.newPlanId);
   if (!newPlan) return { ok: false, error: "Ny plan finnes ikke" };
-  const updated = await subStorage.updateSubscription(id, {
+  const updates = {
     planId: newPlan.id,
     cycleFrequencyUnit: newPlan.cycleFrequencyUnit,
     cycleFrequencyValue: newPlan.cycleFrequencyValue,
@@ -357,41 +403,40 @@ export async function changePlan(id: string, opts: { newPlanId: string; actor?: 
     recurringAmount: newPlan.basePrice,
     // Reset cycle counter so welcome phases on new plan apply from the start.
     currentCycleNumber: 0,
-  });
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  };
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: "plan_changed",
-    payload: { fromPlanId: sub.planId, toPlanId: newPlan.id },
-    actor: opts.actor || "admin",
+    payload: withAuditContext({ fromPlanId: sub.planId, toPlanId: newPlan.id }, sub, updates, opts.actor),
+    actor: actorLabel(opts.actor),
   });
   return { ok: true, subscription: updated };
 }
 
-export async function setNextBillingAt(id: string, opts: { date: Date; actor?: string }): Promise<ActionResult> {
+export async function setNextBillingAt(id: string, opts: { date: Date; actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
-  const updated = await subStorage.updateSubscription(id, {
-    nextBillingAt: opts.date,
-    nextPaymentDate: opts.date,
-  });
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  const updates = { nextBillingAt: opts.date, nextPaymentDate: opts.date };
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: "next_billing_set",
-    payload: { fromDate: sub.nextBillingAt, toDate: opts.date.toISOString() },
-    actor: opts.actor || "admin",
+    payload: withAuditContext(
+      { fromDate: sub.nextBillingAt instanceof Date ? sub.nextBillingAt.toISOString() : sub.nextBillingAt, toDate: opts.date.toISOString() },
+      sub,
+      updates,
+      opts.actor,
+    ),
+    actor: actorLabel(opts.actor),
   });
   return { ok: true, subscription: updated };
 }
 
-export async function overrideNextPrice(id: string, opts: { amount: number; actor?: string }): Promise<ActionResult> {
+export async function overrideNextPrice(id: string, opts: { amount: number; actor?: ActionActor }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
-  const updated = await subStorage.updateSubscription(id, { nextPriceOverride: Math.max(0, opts.amount | 0) });
-  await subStorage.recordSubscriptionEvent({
-    subscriptionId: id,
+  const updates = { nextPriceOverride: Math.max(0, opts.amount | 0) };
+  const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: "price_overridden",
-    payload: { amount: opts.amount },
-    actor: opts.actor || "admin",
+    payload: withAuditContext({ amount: opts.amount }, sub, updates, opts.actor),
+    actor: actorLabel(opts.actor),
   });
   return { ok: true, subscription: updated };
 }
