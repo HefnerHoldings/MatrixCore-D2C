@@ -2,6 +2,7 @@ export * from "./schema/core";
 export * from "./schema/orders";
 export * from "./schema/content";
 export * from "./schema/marketing";
+export * from "./schema/discounts";
 export * from "./schema/system";
 export * from "./schema/intelligence";
 export * from "./schema/fronts";

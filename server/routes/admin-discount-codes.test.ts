@@ -19,9 +19,13 @@ import express from "express";
 import { eq, inArray } from "drizzle-orm";
 
 import { db } from "../db";
-import { discountCodes } from "@shared/schema";
+import { discountCodes, discountCodeUses } from "@shared/schema";
 import { registerAdminDiscountCodeRoutes } from "./admin-discount-codes";
-import { incrementDiscountCodeUsesAtomic } from "../storage/system";
+import {
+  incrementDiscountCodeUsesAtomic,
+  countActiveDiscountCodeUsesForCustomer,
+  refundDiscountCodeUsesForOrder,
+} from "../storage/system";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
@@ -157,7 +161,8 @@ describe("/api/discount-codes/apply — valideringsregler (Task #814)", { skip: 
   });
 
   it("avviser ordre under minOrderValue", async () => {
-    const dc = await seed({ code: `MIN-${suffix}`, minOrderValue: 500 });
+    // Task #1963 — minOrderValue er ØRE; 50000 øre = 500 kr i feilmelding.
+    const dc = await seed({ code: `MIN-${suffix}`, minOrderValue: 50000 });
     const res = await call(app, "/api/discount-codes/apply", {
       code: dc.code,
       orderAmount: 100,
@@ -169,19 +174,22 @@ describe("/api/discount-codes/apply — valideringsregler (Task #814)", { skip: 
   it("avviser kode bundet til front når frontId mangler eller er feil", async () => {
     const dc = await seed({ code: `FRONT-${suffix}`, frontId: "front-A" });
 
+    // Task #1963 — Front-scopet oppslag returnerer 404 (ukjent) når
+    // ingen global kode finnes med denne strengen — det er strengere
+    // og hindrer at en kode-eksistens lekker på tvers av fronter.
     const missing = await call(app, "/api/discount-codes/apply", {
       code: dc.code,
       orderAmount: 1000,
     });
-    assert.equal(missing.status, 400);
-    assert.match(String(missing.body.error), /denne fronten/i);
+    assert.equal(missing.status, 404);
+    assert.match(String(missing.body.error), /ukjent rabatt-kode/i);
 
     const wrong = await call(app, "/api/discount-codes/apply", {
       code: dc.code,
       orderAmount: 1000,
       frontId: "front-B",
     });
-    assert.equal(wrong.status, 400);
+    assert.equal(wrong.status, 404);
 
     const ok = await call(app, "/api/discount-codes/apply", {
       code: dc.code,
@@ -365,5 +373,256 @@ describe("incrementDiscountCodeUsesAtomic — atomisk innløsning (Task #814)", 
       .from(discountCodes)
       .where(eq(discountCodes.id, dc.id));
     assert.equal(reread.usesCount, 3);
+  });
+});
+
+// Task #1963 — Nye tester: maxUsesPerCustomer-håndhevelse,
+// refund-aware telleverk, øre→kr i minOrderValue-melding.
+describe("Task #1963 — maxUsesPerCustomer + refund-aware uses", { skip: SKIP }, () => {
+  const app = makeApp();
+  const suffix = `t1963-${Date.now()}`;
+  const insertedCodeIds: string[] = [];
+
+  async function seed(overrides: Partial<typeof discountCodes.$inferInsert> & { code: string }) {
+    const [row] = await db
+      .insert(discountCodes)
+      .values({
+        discountType: "percentage",
+        discountValue: 10,
+        isActive: true,
+        scope: "all",
+        ...overrides,
+        code: overrides.code.toUpperCase(),
+      })
+      .returning();
+    insertedCodeIds.push(row.id);
+    return row;
+  }
+
+  after(async () => {
+    if (insertedCodeIds.length) {
+      await db.delete(discountCodeUses).where(inArray(discountCodeUses.discountCodeId, insertedCodeIds));
+      await db.delete(discountCodes).where(inArray(discountCodes.id, insertedCodeIds));
+    }
+  });
+
+  it("apply: viser minOrderValue i KR (ikke ØRE) i feilmelding", async () => {
+    // minOrderValue lagres som ØRE (9900 = 99 kr). Tidligere bug viste
+    // "Krever minst kr 9900" i stedet for "kr 99".
+    const dc = await seed({ code: `ORE-${suffix}`, minOrderValue: 9900 });
+    const res = await call(app, "/api/discount-codes/apply", {
+      code: dc.code,
+      orderAmount: 100, // 1 kr i øre
+    });
+    assert.equal(res.status, 400);
+    assert.match(String(res.body.error), /minst kr 99\b/);
+    assert.doesNotMatch(String(res.body.error), /9900/);
+  });
+
+  it("apply: avviser når kunden allerede har brukt koden (preview) + returnerer BRUKT_MAKS_PER_KUNDE", async () => {
+    const dc = await seed({ code: `MAXPC-${suffix}`, maxUsesPerCustomer: 1 });
+    // Seed én aktiv use-rad knyttet til e-post.
+    await db.insert(discountCodeUses).values({
+      discountCodeId: dc.id,
+      orderId: `fake-order-${suffix}-1`,
+      customerEmailNorm: `repeat-${suffix}@test.local`,
+      amountOre: 100,
+      status: "active",
+    });
+    const res = await call(app, "/api/discount-codes/apply", {
+      code: dc.code,
+      orderAmount: 1000,
+      email: `Repeat-${suffix}@TEST.local`, // case + trim normaliseres
+    });
+    assert.equal(res.status, 400);
+    assert.match(String(res.body.error), /allerede brukt/i);
+    assert.equal(res.body.errorCode, "BRUKT_MAKS_PER_KUNDE");
+
+    // Ny e-post slipper igjennom.
+    const ok = await call(app, "/api/discount-codes/apply", {
+      code: dc.code,
+      orderAmount: 1000,
+      email: `fresh-${suffix}@test.local`,
+    });
+    assert.equal(ok.status, 200);
+  });
+
+  it("countActiveDiscountCodeUsesForCustomer: matcher på e-post / telefon / customerId", async () => {
+    const dc = await seed({ code: `COUNT-${suffix}` });
+    await db.insert(discountCodeUses).values([
+      {
+        discountCodeId: dc.id,
+        orderId: `count-order-${suffix}-1`,
+        customerEmailNorm: `count-${suffix}@test.local`,
+        customerPhoneNorm: "4790000001",
+        amountOre: 100,
+        status: "active",
+      },
+      {
+        discountCodeId: dc.id,
+        orderId: `count-order-${suffix}-2`,
+        customerEmailNorm: `count-${suffix}@test.local`,
+        amountOre: 100,
+        status: "refunded", // skal IKKE telles
+      },
+    ]);
+
+    const byEmail = await countActiveDiscountCodeUsesForCustomer(dc.id, {
+      emailNorm: `count-${suffix}@test.local`,
+    });
+    assert.equal(byEmail, 1, "kun aktive innløsninger telles");
+
+    const byPhone = await countActiveDiscountCodeUsesForCustomer(dc.id, {
+      phoneNorm: "4790000001",
+    });
+    assert.equal(byPhone, 1);
+
+    const none = await countActiveDiscountCodeUsesForCustomer(dc.id, {
+      emailNorm: `someoneelse-${suffix}@test.local`,
+    });
+    assert.equal(none, 0);
+  });
+
+  it("refundDiscountCodeUsesForOrder: dekrementerer usesCount og er idempotent", async () => {
+    const dc = await seed({ code: `REFUND-${suffix}`, maxUses: 5 });
+    // Simuler to innløsninger (samme orderId blir blokkert av unique-
+    // indeksen, så vi bruker to forskjellige).
+    const orderA = `refund-order-${suffix}-A`;
+    const orderB = `refund-order-${suffix}-B`;
+    await incrementDiscountCodeUsesAtomic(dc.id, db, {
+      orderId: orderA,
+      customerEmailNorm: `a-${suffix}@test.local`,
+      amountOre: 5000,
+    });
+    await incrementDiscountCodeUsesAtomic(dc.id, db, {
+      orderId: orderB,
+      customerEmailNorm: `b-${suffix}@test.local`,
+      amountOre: 5000,
+    });
+
+    let [reread] = await db.select().from(discountCodes).where(eq(discountCodes.id, dc.id));
+    assert.equal(reread.usesCount, 2);
+
+    // Refund ordre A.
+    const movedFirst = await refundDiscountCodeUsesForOrder(orderA, "refunded");
+    assert.equal(movedFirst, 1);
+    [reread] = await db.select().from(discountCodes).where(eq(discountCodes.id, dc.id));
+    assert.equal(reread.usesCount, 1, "telleren dekrementeres ved refund");
+
+    // Idempotent: andre kall skal ikke dobbel-dekrementere.
+    const movedSecond = await refundDiscountCodeUsesForOrder(orderA, "refunded");
+    assert.equal(movedSecond, 0);
+    [reread] = await db.select().from(discountCodes).where(eq(discountCodes.id, dc.id));
+    assert.equal(reread.usesCount, 1, "ingen ny dekrementering ved gjentatt refund-kall");
+
+    // Etter refund: kunden A kan bruke koden på nytt (count=0).
+    const usedByA = await countActiveDiscountCodeUsesForCustomer(dc.id, {
+      emailNorm: `a-${suffix}@test.local`,
+    });
+    assert.equal(usedByA, 0);
+  });
+
+  it("incrementDiscountCodeUsesAtomic + audit: skriver discount_code_uses-rad med ON CONFLICT-trygg unique", async () => {
+    const dc = await seed({ code: `AUDIT-${suffix}`, maxUses: 3 });
+    const orderId = `audit-order-${suffix}`;
+    const updated = await incrementDiscountCodeUsesAtomic(dc.id, db, {
+      orderId,
+      customerEmailNorm: `audit-${suffix}@test.local`,
+      amountOre: 12345,
+      frontId: "front-X",
+    });
+    assert.ok(updated);
+    const rows = await db.select().from(discountCodeUses)
+      .where(eq(discountCodeUses.discountCodeId, dc.id));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].orderId, orderId);
+    assert.equal(rows[0].amountOre, 12345);
+    assert.equal(rows[0].status, "active");
+    assert.equal(rows[0].frontId, "front-X");
+  });
+
+  it("incrementDiscountCodeUsesAtomic: håndhever maxUsesPerCustomer atomisk under samtidige checkouts", async () => {
+    // Reproduserer race: to parallelle checkouts for samme e-post mot
+    // en kode med maxUsesPerCustomer=1. Pre-check + inkrement uten lås
+    // ville sluppet begge gjennom; FOR UPDATE-låsen skal serialisere
+    // og avvise den andre med DiscountPerCustomerLimitError.
+    const dc = await seed({ code: `RACE-PC-${suffix}`, maxUsesPerCustomer: 1, maxUses: 100 });
+    const { DiscountPerCustomerLimitError } = await import("../storage/system");
+    const email = `race-${suffix}@test.local`;
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, (_, i) =>
+        incrementDiscountCodeUsesAtomic(dc.id, db, {
+          orderId: `race-order-${suffix}-${i}`,
+          customerEmailNorm: email,
+          amountOre: 1000,
+          enforceMaxUsesPerCustomer: true,
+        }),
+      ),
+    );
+    const successes = results.filter(
+      (r) => r.status === "fulfilled" && r.value !== undefined,
+    ).length;
+    const perCustomerRejections = results.filter(
+      (r) => r.status === "rejected" && r.reason instanceof DiscountPerCustomerLimitError,
+    ).length;
+    assert.equal(successes, 1, "kun én innløsning skal lykkes for samme kunde");
+    assert.equal(perCustomerRejections, 4, "de øvrige skal avvises med BRUKT_MAKS_PER_KUNDE");
+
+    const [reread] = await db.select().from(discountCodes).where(eq(discountCodes.id, dc.id));
+    assert.equal(reread.usesCount, 1, "telleren skal ikke overstige maxUsesPerCustomer");
+
+    const activeUses = await db
+      .select()
+      .from(discountCodeUses)
+      .where(eq(discountCodeUses.discountCodeId, dc.id));
+    assert.equal(activeUses.length, 1, "kun én audit-rad skal være skrevet");
+    assert.equal(activeUses[0].status, "active");
+  });
+
+  it("refundDiscountCodeUsesForOrder: er trygg ved samtidige refund-kall (CTE)", async () => {
+    // Konkurrente refund-kall mot samme ordre skal ikke dobbel-
+    // dekrementere telleren. Den nye CTE-implementasjonen flipper
+    // status i én UPDATE — den taperen ser tomt RETURNING og
+    // dekrementerer 0.
+    const dc = await seed({ code: `RACE-REF-${suffix}`, maxUses: 5 });
+    const orderId = `race-refund-order-${suffix}`;
+    await incrementDiscountCodeUsesAtomic(dc.id, db, {
+      orderId,
+      customerEmailNorm: `refund-race-${suffix}@test.local`,
+      amountOre: 5000,
+    });
+    let [pre] = await db.select().from(discountCodes).where(eq(discountCodes.id, dc.id));
+    assert.equal(pre.usesCount, 1);
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => refundDiscountCodeUsesForOrder(orderId, "refunded")),
+    );
+    const totalMoved = results.reduce((s, n) => s + n, 0);
+    assert.equal(totalMoved, 1, "kun én refund-call skal flytte raden");
+
+    const [post] = await db.select().from(discountCodes).where(eq(discountCodes.id, dc.id));
+    assert.equal(post.usesCount, 0, "telleren skal være dekrementert nøyaktig én gang");
+  });
+
+  it("unique-indeks (code, frontId): samme kode kan brukes på to forskjellige fronter", async () => {
+    const codeStr = `MULTIFRONT-${suffix}`;
+    const a = await seed({ code: codeStr, frontId: "front-A" });
+    const b = await seed({ code: codeStr, frontId: "front-B" });
+    assert.notEqual(a.id, b.id);
+    // Men IKKE to ganger på samme front:
+    let dupErr: unknown = null;
+    try {
+      await db.insert(discountCodes).values({
+        code: codeStr.toUpperCase(),
+        discountType: "percentage",
+        discountValue: 10,
+        isActive: true,
+        scope: "all",
+        frontId: "front-A",
+      });
+    } catch (e) {
+      dupErr = e;
+    }
+    assert.ok(dupErr, "duplikat (code, front-A) skal feile");
   });
 });
