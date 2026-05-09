@@ -205,20 +205,24 @@ let cachedResend: ResendCredentials | null = null;
 
 async function getResendCredentials(): Promise<ResendCredentials> {
   if (cachedResend) return cachedResend;
-  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-  const xReplitToken = process.env.REPL_IDENTITY
-    ? "repl " + process.env.REPL_IDENTITY
-    : process.env.WEB_REPL_RENEWAL
-      ? "depl " + process.env.WEB_REPL_RENEWAL
-      : null;
-  if (!hostname || !xReplitToken) throw new EmailDispatcherError("Replit connector not configured", "no_connector");
-  const data = await fetch(
-    "https://" + hostname + "/api/v2/connection?include_secrets=true&connector_names=resend",
-    { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } },
-  ).then((r) => r.json()).then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
-  const apiKey = data?.settings?.api_key;
+  // Bevarer original feilklassifisering:
+  //   env mangler   → "no_connector"
+  //   alt annet     → "no_resend" (manglende settings, ugyldig token,
+  //                    nettverksfeil, manglende api_key)
+  // `requireConnectorSettings` skiller disse via ReplitConnectorError.code.
+  const { requireConnectorSettings, ReplitConnectorError } = await import("../../lib/replit-connector");
+  let settings: Record<string, string>;
+  try {
+    settings = await requireConnectorSettings("resend");
+  } catch (err) {
+    if (err instanceof ReplitConnectorError && err.code === "no_connector") {
+      throw new EmailDispatcherError("Replit connector not configured", "no_connector");
+    }
+    throw new EmailDispatcherError("Resend not connected", "no_resend");
+  }
+  const apiKey = settings.api_key;
   if (!apiKey) throw new EmailDispatcherError("Resend not connected", "no_resend");
-  cachedResend = { apiKey, fromEmail: data?.settings?.from_email ?? "Royal Tan <noreply@betakaroten.plus>" };
+  cachedResend = { apiKey, fromEmail: settings.from_email ?? "Royal Tan <noreply@betakaroten.plus>" };
   return cachedResend;
 }
 

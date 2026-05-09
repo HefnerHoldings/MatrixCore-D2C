@@ -14,19 +14,9 @@ let cached: { client: Resend; fromEmail: string } | null = null;
 async function loadResend(): Promise<{ client: Resend; fromEmail: string } | null> {
   if (cached) return cached;
   try {
-    const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-    const xReplitToken = process.env.REPL_IDENTITY
-      ? "repl " + process.env.REPL_IDENTITY
-      : process.env.WEB_REPL_RENEWAL
-        ? "depl " + process.env.WEB_REPL_RENEWAL
-        : null;
-    if (!hostname || !xReplitToken) return null;
-    const data = await fetch(
-      `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
-      { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
-    ).then((r) => r.json()).then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
-    const settings = data?.settings ?? {};
-    if (!settings.api_key) return null;
+    const { fetchConnectorSettings } = await import("../../lib/replit-connector");
+    const settings = await fetchConnectorSettings("resend");
+    if (!settings?.api_key) return null;
     cached = {
       client: makeResend(settings.api_key),
       fromEmail: settings.from_email || "Royal Tan <noreply@betakaroten.plus>",
