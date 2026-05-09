@@ -651,6 +651,11 @@ export function registerDriftKonsollRoutes(app: Express): void {
   // Wire-up for "Marker som løst". Vi bruker communication_logs som
   // sak-proxy inntil et eget ticket-modul finnes. status="resolved"
   // brukes av SLA-monitoren for å filtrere ut lukkede saker.
+  // Task #1891 — backward-compat shim. Den nye veien er
+  // POST /api/admin/support/threads/:id/close. Vi beholder denne én
+  // release-syklus så gamle UI-bygg ikke faller. I tillegg til å
+  // sette communication_logs.status='resolved' lukker vi også tråden
+  // som inneholder denne loggen, slik at SLA-monitoren ikke ser den.
   app.post("/api/admin/inbox/cases/:logId/close", requireAdmin, async (req, res) => {
     try {
       const id = req.params.logId;
@@ -660,10 +665,16 @@ export function registerDriftKonsollRoutes(app: Express): void {
         .where(eq(communicationLogs.id, id))
         .returning();
       if (!updated) return res.status(404).json({ error: "Sak ikke funnet" });
+      try {
+        const { closeThreadByLogId } = await import("./admin-support-threads");
+        await closeThreadByLogId(id);
+      } catch (err) {
+        logger.warn("Inbox", `Klarte ikke å lukke parallell support_thread for log ${id}: ${err}`);
+      }
       const expiresAt = Date.now() + CSAT_TTL_DAYS * 24 * 60 * 60 * 1000;
       const token = signCsatToken({ ticketRef, expiresAt });
       const csatPath = `/csat/${token}`;
-      logger.info("Inbox", `Sak ${id} markert som løst, CSAT-token utstedt (utløper ${new Date(expiresAt).toISOString()})`);
+      logger.info("Inbox", `Sak ${id} markert som løst (legacy shim), CSAT-token utstedt (utløper ${new Date(expiresAt).toISOString()})`);
       res.json({ ok: true, ticketRef, csatPath, expiresAt });
     } catch (err) { fail(res, "POST inbox/cases/:logId/close", err); }
   });

@@ -1,10 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { useCommunicationLog, useCommunicationLogStats, fetchJson, formatRelative, type CommunicationLogRow } from "@/hooks/useAdminApi";
+import { useSupportThreads, useCommunicationLogStats, fetchJson, formatRelative, type SupportThreadRow } from "@/hooks/useAdminApi";
+import { useQueryClient, useMutation } from "@tanstack/react-query";
 
 interface InboxSlaItem {
   logId: string;
@@ -32,8 +33,6 @@ function formatSlaMinutes(min: number): string {
 
 function SlaPill({ sla }: { sla: NonNullable<InboxSlaItem["sla"]> }) {
   const { t } = useTranslation();
-  // Vi viser den SLAen som er nærmest brudd / mest kritisk. Løsnings-SLA
-  // brutt = rød. Første-svar brutt = oransje. Mindre enn 25 % igjen = gul.
   let tone: "crit" | "warn" | "info" | "neutral" = "neutral";
   let label = "";
   let testIdSuffix = "ok";
@@ -64,6 +63,41 @@ function SlaPill({ sla }: { sla: NonNullable<InboxSlaItem["sla"]> }) {
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("innboks");
 
+const DISCLAIMER_KEY = "innboks-p1";
+
+function DisclaimerBanner() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const dismissedQ = useQuery<{ dismissed: Record<string, unknown> }>({
+    queryKey: ["/api/admin/support/disclaimer-dismissed"],
+    queryFn: () => fetchJson("/api/admin/support/disclaimer-dismissed"),
+    staleTime: 60_000,
+  });
+  const dismissMut = useMutation({
+    mutationFn: () => fetchJson("/api/admin/support/disclaimer-dismiss", {
+      method: "POST",
+      body: JSON.stringify({ key: DISCLAIMER_KEY, dismissed: true }),
+    }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/support/disclaimer-dismissed"] }),
+  });
+  const isDismissed = !!dismissedQ.data?.dismissed?.[DISCLAIMER_KEY];
+  if (dismissedQ.isLoading || isDismissed) return null;
+  return (
+    <div data-testid="state-disclaimer-innboks" className="flex items-start justify-between gap-3 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+      <span>{t("customers.serviceInbox.disclaimer")}</span>
+      <button
+        type="button"
+        onClick={() => dismissMut.mutate()}
+        disabled={dismissMut.isPending}
+        className="text-xs underline hover:no-underline disabled:opacity-50"
+        data-testid="btn-dismiss-disclaimer-innboks"
+      >
+        {t("customers.serviceInbox.disclaimerDismiss")}
+      </button>
+    </div>
+  );
+}
+
 type Channel = "Chat" | "E-post" | "Instagram" | "Facebook" | "Telefon" | "SMS" | "WhatsApp";
 type Priority = "Høy" | "Middels" | "Lav";
 
@@ -89,19 +123,18 @@ function mapChannel(raw: string): Channel {
   return "E-post";
 }
 
-function priorityFromLog(log: CommunicationLogRow): Priority {
-  if (log.status === "failed" || log.errorMessage) return "Høy";
-  if (log.type === "order_confirmation" || log.type === "shipping") return "Middels";
+function priorityFromThread(t: SupportThreadRow): Priority {
+  if (t.priority === "urgent" || t.priority === "high") return "Høy";
+  if (t.priority === "low") return "Lav";
+  if (t.slaCategory === "frakt" || t.slaCategory === "refusjon") return "Middels";
   return "Lav";
 }
 
 const tagChip: Record<string, string> = {
-  "order_confirmation": "bg-cyan-50 text-cyan-700",
-  "shipping":           "bg-amber-50 text-amber-700",
-  "marketing":          "bg-blue-50 text-blue-700",
-  "transactional":      "bg-emerald-50 text-emerald-700",
-  "review_request":     "bg-violet-50 text-violet-700",
-  "_default":           "bg-slate-100 text-slate-600",
+  "frakt":     "bg-amber-50 text-amber-700",
+  "refusjon":  "bg-rose-50 text-rose-700",
+  "faktura":   "bg-cyan-50 text-cyan-700",
+  "default":   "bg-slate-100 text-slate-600",
 };
 
 const prioTone: Record<Priority, "crit" | "warn" | "info" | "neutral"> = {
@@ -117,38 +150,35 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
 }
 
-function recipientName(log: CommunicationLogRow): string {
-  return log.recipientName?.trim() || log.recipientAddress || "—";
-}
-
-function recipientInitials(log: CommunicationLogRow): string {
-  const n = (log.recipientName || "").trim();
+function threadInitials(t: SupportThreadRow): string {
+  const n = (t.customerName || "").trim();
   if (n) {
     const parts = n.split(/\s+/);
     return ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "??";
   }
-  return (log.recipientAddress || "??").slice(0, 2).toUpperCase();
+  return (t.customerEmail || t.customerPhone || "??").slice(0, 2).toUpperCase();
 }
 
-function logToSak(log: CommunicationLogRow): SakRecord {
+function threadToSak(t: SupportThreadRow): SakRecord {
+  const ventet = t.lastCustomerMessageAt ?? t.lastAgentMessageAt ?? t.createdAt;
   return {
-    id: log.id,
-    navn: recipientName(log),
-    initialer: recipientInitials(log),
-    kanal: mapChannel(log.channel) as SakRecord["kanal"],
-    preview: log.subject || `[${log.type}]`,
-    tag: log.type,
-    ventet: formatRelative(log.createdAt),
-    prioritet: priorityFromLog(log),
-    tildelt: "—",
+    id: t.id,
+    navn: t.customerName || t.customerEmail || t.customerPhone || "—",
+    initialer: threadInitials(t),
+    kanal: mapChannel(t.channel) as SakRecord["kanal"],
+    preview: t.subject || `[${t.slaCategory}]`,
+    tag: t.slaCategory,
+    ventet: formatRelative(ventet),
+    prioritet: priorityFromThread(t),
+    tildelt: t.assignedTo || "—",
   };
 }
 
 const STATUS_FILTER_VALUES: { key: string; value: string | undefined }[] = [
   { key: "statusAll", value: undefined },
-  { key: "statusSent", value: "sent" },
-  { key: "statusFailed", value: "failed" },
-  { key: "statusDelivered", value: "delivered" },
+  { key: "statusOpen", value: "open" },
+  { key: "statusPending", value: "pending" },
+  { key: "statusResolved", value: "resolved" },
 ];
 
 export default function KundeserviceInnboks() {
@@ -159,45 +189,45 @@ export default function KundeserviceInnboks() {
     t("customers.serviceInbox.priorityLow");
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [channelFilter, setChannelFilter] = useState<string | undefined>(undefined);
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [searchFilter, setSearchFilter] = useState<string | undefined>(undefined);
+  // Debounce 300ms så vi ikke spammer API per tastetrykk.
+  useEffect(() => {
+    const id = setTimeout(() => setSearchFilter(searchInput.trim() || undefined), 300);
+    return () => clearTimeout(id);
+  }, [searchInput]);
 
-  const logsQ = useCommunicationLog({ status: statusFilter, channel: channelFilter, limit: 50 });
+  const threadsQ = useSupportThreads({ status: statusFilter, channel: channelFilter, search: searchFilter, limit: 50 });
   const statsQ = useCommunicationLogStats();
-  // SLA-statusen oppdaterer seg hvert minutt så countdown-pillerne i lista
-  // ikke "fryser". Live-tikker er bevisst ikke gjort i UI fordi serveren
-  // er den autoritative klokken (kategori-SLA + alder-på-sak).
   const slaStatusQ = useQuery<{ items: InboxSlaItem[]; configured: number }>({
     queryKey: ["/api/admin/inbox/sla-status"],
     queryFn: () => fetchJson("/api/admin/inbox/sla-status"),
     refetchInterval: 60_000,
   });
 
-  const logs = logsQ.data?.logs || [];
+  const threads = threadsQ.data?.threads || [];
   const stats = statsQ.data;
   const slaByLogId = useMemo(() => {
     const m = new Map<string, InboxSlaItem>();
     for (const it of slaStatusQ.data?.items || []) m.set(it.logId, it);
     return m;
   }, [slaStatusQ.data]);
-  const slaConfigured = (slaStatusQ.data?.configured ?? 0) > 0;
-  const slaBreachCount = useMemo(() => {
-    return (slaStatusQ.data?.items || []).filter((i) => i.sla?.firstResponseBreached || i.sla?.resolutionBreached).length;
-  }, [slaStatusQ.data]);
 
   const channelCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const log of logs) {
-      const ch = log.channel.toLowerCase();
+    for (const t of threads) {
+      const ch = t.channel.toLowerCase();
       counts.set(ch, (counts.get(ch) || 0) + 1);
     }
     return counts;
-  }, [logs]);
+  }, [threads]);
 
-  const failedLogs = useMemo(() => logs.filter((l) => l.status === "failed"), [logs]);
+  const failedThreads = useMemo(() => threads.filter((t) => t.status === "open" || t.status === "pending"), [threads]);
 
   const resolveSak = useCallback((id: string): SakRecord | null => {
-    const log = logs.find((l) => l.id === id);
-    return log ? logToSak(log) : null;
-  }, [logs]);
+    const th = threads.find((x) => x.id === id);
+    return th ? threadToSak(th) : null;
+  }, [threads]);
   const [valgtSak, setValgtSak] = useOverlayParam<SakRecord>("sak", resolveSak);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
@@ -220,9 +250,8 @@ export default function KundeserviceInnboks() {
         </>
       }
     >
-      <StateNote tone="warn" testId="state-disclaimer-innboks">
-        {t("customers.serviceInbox.disclaimer")}
-      </StateNote>
+      <DisclaimerBanner />
+
 
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">{t("customers.serviceInbox.logTitle")}</div>
@@ -233,7 +262,7 @@ export default function KundeserviceInnboks() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.sentTotal")}   value={stats ? String(stats.totalSent) : "—"} sub={t("customers.serviceInbox.kpi.sentSub")}      delta={stats ? t("customers.serviceInbox.kpi.sentDelta", { count: stats.last7d }) : "—"} deltaTone="up"   icon="✉" />
-        <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.failed")}         value={stats ? String(stats.totalFailed) : "—"} sub={stats ? t("customers.serviceInbox.kpi.failedSub", { rate: stats.failureRate.toFixed(1) }) : "—"} delta={failedLogs.length > 0 ? t("customers.serviceInbox.kpi.failedDeltaCheck") : t("customers.serviceInbox.kpi.failedDeltaOk")} deltaTone={stats && stats.failureRate > 5 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.failed")}         value={stats ? String(stats.totalFailed) : "—"} sub={stats ? t("customers.serviceInbox.kpi.failedSub", { rate: stats.failureRate.toFixed(1) }) : "—"} delta={failedThreads.length > 0 ? t("customers.serviceInbox.kpi.failedDeltaCheck") : t("customers.serviceInbox.kpi.failedDeltaOk")} deltaTone={stats && stats.failureRate > 5 ? "down" : "up"} icon="!" />
         <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.last24")}      value={stats ? String(stats.last24h) : "—"} sub={t("customers.serviceInbox.kpi.last24Sub")}        delta={stats && stats.last24h > 0 ? t("customers.serviceInbox.kpi.last24DeltaActive") : t("customers.serviceInbox.kpi.last24DeltaNone")} deltaTone="neutral" icon="◔" />
         <KpiCard accent={accent} label={t("customers.serviceInbox.kpi.last7d")}       value={stats ? String(stats.last7d) : "—"} sub={t("customers.serviceInbox.kpi.last7dSub")}      delta={stats ? t("customers.serviceInbox.kpi.last7dDelta", { count: Math.round(stats.last7d / 7) }) : "—"} deltaTone="up" icon="✓" />
       </div>
@@ -248,8 +277,8 @@ export default function KundeserviceInnboks() {
             text: stats ? t("customers.serviceInbox.ai.volumeText", { count: stats.last7d }) : t("customers.serviceInbox.ai.volumeFetching"),
             sub: t("customers.serviceInbox.ai.volumeSub"),
             onClick: goto("rapport"), testId: "ai-innboks-1" },
-          { tone: failedLogs.length > 0 ? "advarsel" : "advarsel", label: t("customers.serviceInbox.ai.casesLabel"),
-            text: t("customers.serviceInbox.ai.casesText", { count: logs.length }),
+          { tone: failedThreads.length > 0 ? "advarsel" : "advarsel", label: t("customers.serviceInbox.ai.casesLabel"),
+            text: t("customers.serviceInbox.ai.casesText", { count: threads.length }),
             sub: t("customers.serviceInbox.ai.casesSub"),
             onClick: goto("kunder"), testId: "ai-innboks-2" },
         ]}
@@ -268,7 +297,7 @@ export default function KundeserviceInnboks() {
                     data-testid="filter-kanal-alle"
                   >
                     <span>{t("customers.serviceInbox.channelAll")}</span>
-                    <span className="tabular-nums text-slate-400">{logs.length}</span>
+                    <span className="tabular-nums text-slate-400">{threads.length}</span>
                   </button>
                 </li>
                 {Array.from(channelCounts.entries()).map(([ch, n]) => (
@@ -284,6 +313,17 @@ export default function KundeserviceInnboks() {
                   </li>
                 ))}
               </ul>
+            </div>
+            <div>
+              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">{t("customers.serviceInbox.searchLabel")}</div>
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={t("customers.serviceInbox.searchPlaceholder")}
+                className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 focus:border-slate-400 focus:outline-none"
+                data-testid="input-soek-saker"
+              />
             </div>
             <div>
               <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">{t("customers.serviceInbox.statusLabel")}</div>
@@ -303,43 +343,43 @@ export default function KundeserviceInnboks() {
           </div>
         </Card>
 
-        <Card title={t("customers.serviceInbox.logListTitle")} subtitle={t("customers.serviceInbox.logListSubtitle", { count: logs.length })} className="col-span-9">
-          {logsQ.isLoading && <StateNote testId="state-logs-loading">{t("customers.serviceInbox.logsLoading")}</StateNote>}
-          {logsQ.isError && <StateNote testId="state-logs-error" tone="warn">{t("customers.serviceInbox.logsErrorPrefix")} {(logsQ.error as Error).message}</StateNote>}
-          {logsQ.isSuccess && logs.length === 0 && <StateNote testId="state-logs-empty">{t("customers.serviceInbox.logsEmpty")}</StateNote>}
-          {logs.length > 0 && (
+        <Card title={t("customers.serviceInbox.logListTitle")} subtitle={t("customers.serviceInbox.logListSubtitle", { count: threads.length })} className="col-span-9">
+          {threadsQ.isLoading && <StateNote testId="state-logs-loading">{t("customers.serviceInbox.logsLoading")}</StateNote>}
+          {threadsQ.isError && <StateNote testId="state-logs-error" tone="warn">{t("customers.serviceInbox.logsErrorPrefix")} {(threadsQ.error as Error).message}</StateNote>}
+          {threadsQ.isSuccess && threads.length === 0 && <StateNote testId="state-logs-empty">{t("customers.serviceInbox.logsEmpty")}</StateNote>}
+          {threads.length > 0 && (
             <ul className="divide-y divide-slate-100 -mx-1">
-              {logs.slice(0, 30).map((log) => {
-                const sak = logToSak(log);
-                const tagCls = tagChip[log.type] || tagChip._default;
-                const activate = () => setValgtSak(sak, log.id);
+              {threads.slice(0, 30).map((th) => {
+                const sak = threadToSak(th);
+                const tagCls = tagChip[th.slaCategory] || tagChip.default;
+                const activate = () => setValgtSak(sak, th.id);
+                // SLA-pill: speil mot første utgående melding (logId) hvis vi
+                // har den; ellers vis ingenting. (Tråd-SLA-detalj er på /:id.)
+                const meta = (th.metadata ?? {}) as Record<string, unknown>;
+                const firstLogId = (meta.firstLogId as string | undefined) ?? null;
+                const slaMatch = firstLogId ? slaByLogId.get(firstLogId) : null;
                 return (
-                  <li key={log.id}>
+                  <li key={th.id}>
                     <button
                       type="button"
                       onClick={activate}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
                       className="w-full text-left px-3 py-3 rounded-md flex items-start gap-3 hover:bg-slate-50 focus:outline-none focus:bg-slate-100"
                       aria-label={t("customers.serviceInbox.openMessageAria", { name: sak.navn })}
-                      data-testid={`sak-${log.id}`}
+                      data-testid={`sak-${th.id}`}
                     >
                       <div className={`w-8 h-8 rounded-full ${accent.bg} text-white text-[11px] grid place-items-center font-semibold shrink-0`}>{sak.initialer}</div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-slate-800 text-[13px] truncate">{sak.navn}</span>
                           <span className={`w-4 h-4 grid place-items-center rounded text-[10px] ${accent.soft} ${accent.text}`} aria-label={sak.kanal}>{channelIcon[sak.kanal as Channel] ?? "✉"}</span>
-                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${tagCls}`}>{log.type}</span>
-                          <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{log.status}</span>
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${tagCls}`}>{th.slaCategory}</span>
+                          <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{th.status}</span>
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5 truncate">{sak.preview}</div>
-                        {log.errorMessage && <div className="text-[11px] text-rose-600 mt-0.5 truncate">! {log.errorMessage}</div>}
                         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                           <StatusPill tone={prioTone[sak.prioritet]}>{priorityLabel(sak.prioritet)}</StatusPill>
-                          {(() => {
-                            const slaItem = slaByLogId.get(log.id);
-                            if (slaItem?.sla) return <SlaPill sla={slaItem.sla} />;
-                            return null;
-                          })()}
+                          {slaMatch?.sla && <SlaPill sla={slaMatch.sla} />}
                           <span className="text-[10px] text-slate-400">{sak.ventet}</span>
                         </div>
                       </div>
@@ -355,7 +395,7 @@ export default function KundeserviceInnboks() {
       <Card title={t("customers.serviceInbox.backendStatusTitle")} subtitle={t("customers.serviceInbox.backendStatusSubtitle")} className="col-span-12">
         <ul className="grid grid-cols-3 gap-4 text-[12px] text-slate-600">
           <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>{t("customers.serviceInbox.backendCommLog")}</span><span className="text-emerald-600 font-semibold">{t("customers.serviceInbox.statusOk")}</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>{t("customers.serviceInbox.backendCaseModule")}</span><span className="text-rose-600 font-semibold">{t("customers.serviceInbox.statusMissing")}</span></li>
+          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>{t("customers.serviceInbox.backendCaseModule")}</span><span className="text-emerald-600 font-semibold">{t("customers.serviceInbox.statusOk")}</span></li>
           <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>{t("customers.serviceInbox.backendAiDraft")}</span><span className="text-rose-600 font-semibold">{t("customers.serviceInbox.statusMissing")}</span></li>
         </ul>
       </Card>

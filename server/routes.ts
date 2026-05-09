@@ -86,6 +86,7 @@ import { registerContentCopilotRoutes } from "./routes/content-copilot";
 import { registerContentAutoFillRoutes } from "./routes/content-autofill";
 import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
+import { registerAdminSupportThreadsRoutes } from "./routes/admin-support-threads";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
 import { registerCommandChatRoutes } from "./routes/command-chat";
@@ -1033,6 +1034,19 @@ export async function registerRoutes(
   registerContentAutoFillRoutes(app);
   registerContentUpcomingRoutes(app);
   registerInboxAdminRoutes(app);
+  registerAdminSupportThreadsRoutes(app);
+  // Task #1891 — bootstrap support_threads fra communication_logs (kun
+  // første gang, idempotent). Kjører i bakgrunnen så boot ikke blokker.
+  void (async () => {
+    try {
+      const { ensureSupportThreadsBootstrap } = await import(
+        "./services/support-threads-bootstrap"
+      );
+      await ensureSupportThreadsBootstrap();
+    } catch (err) {
+      // Logges allerede inne i tjenesten; svelg her så boot ikke faller.
+    }
+  })();
   registerArticleAuditRoutes(app);
   registerArticleOptimizeRoutes(app);
   registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses OrbWidget

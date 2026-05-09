@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose, StatusPill } from "./_shell";
-import { getSakDrawerData } from "./drawerData";
-import { fetchJson } from "@/hooks/useAdminApi";
+import { fetchJson, useSupportThread } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
 import { useTranslation } from "react-i18next";
@@ -74,17 +73,31 @@ function fullSideUrl(r: SakRecord) {
   return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/KundeserviceInnboks?sak=${encodeURIComponent(r.id)}`;
 }
 
+function fmtTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return iso;
+  }
+}
+
+function fmtOreToKr(ore: number): string {
+  return `kr ${Math.round(ore / 100).toLocaleString("nb-NO")}`;
+}
+
 export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: SakRecord }) {
   useEscClose(onClose);
   const r: SakRecord = record ?? standardRecord;
-  const data = getSakDrawerData(r);
+  const detailQ = useSupportThread(record?.id);
   const qc = useQueryClient();
   const [closeStatus, setCloseStatus] = useState<{ kind: "ok" | "err"; msg: string; csatUrl?: string } | null>(null);
 
-  // Hent topp-3 kunnskapsbase-artikler som matcher kundens siste melding.
-  // Vi sender hele meldingsteksten inn — server-siden gjør ILIKE-søk i
-  // tittel + brødtekst og returnerer mest brukte/nyeste først.
-  const sisteKundeMelding = data.samtale.filter((m) => m.fra === "kunde").slice(-1)[0]?.tekst ?? r.preview;
+  const detail = detailQ.data;
+  const messages = detail?.messages ?? [];
+  const customer = detail?.customer ?? null;
+  const lastInbound = messages.filter((m) => m.direction === "in").slice(-1)[0];
+  const sisteKundeMelding = lastInbound?.body ?? r.preview;
+
   const kbQ = useQuery<{ rows: KbArticle[] }>({
     queryKey: ["/api/admin/kb/search", sisteKundeMelding],
     queryFn: () => fetchJson(`/api/admin/kb/search?q=${encodeURIComponent(sisteKundeMelding)}&limit=3`),
@@ -94,17 +107,28 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
 
   const closeM = useMutation<CloseCaseResult>({
     mutationFn: async () => {
-      const resp = await apiRequest("POST", `/api/admin/inbox/cases/${encodeURIComponent(r.id)}/close`);
+      // Task #1891 — bruk nye support_threads-route. Drawer.id er nå
+      // tråd-id (KundeserviceInnboks setter id = thread.id).
+      const resp = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(r.id)}/close`);
       return resp.json();
     },
     onSuccess: (res) => {
       const fullUrl = window.location.origin + res.csatPath;
       setCloseStatus({ kind: "ok", msg: "Sak markert som løst — CSAT-link generert.", csatUrl: fullUrl });
       qc.invalidateQueries({ queryKey: ["/api/admin/inbox/sla-status"] });
-      qc.invalidateQueries({ queryKey: ["communicationLogs"] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("/api/admin/support/threads") });
     },
     onError: (err) => setCloseStatus({ kind: "err", msg: (err as Error).message || "Kunne ikke lukke sak" }),
   });
+
+  const customerName = customer
+    ? [customer.firstName, customer.lastName].filter(Boolean).join(" ").trim() || r.navn
+    : r.navn;
+  const customerEmail = customer?.email ?? "—";
+  const customerPhone = customer?.phone ?? "—";
+  const klubb = customer?.club ?? "—";
+  const ordreAntall = customer?.orderCount ?? 0;
+  const clv = customer ? fmtOreToKr(customer.totalSpentOre) : "—";
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-sak-detalj">
@@ -116,7 +140,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               <span className="font-mono text-[11px] tracking-wider text-slate-500" data-testid="text-sak-id">{r.id}</span>
               <StatusPill tone={prioTone[r.prioritet]}>{r.prioritet}</StatusPill>
             </div>
-            <div className="text-base font-semibold text-slate-900 mt-1 truncate" data-testid="text-sak-navn">{r.navn}</div>
+            <div className="text-base font-semibold text-slate-900 mt-1 truncate" data-testid="text-sak-navn">{customerName}</div>
             <div className="text-[12px] text-slate-500 mt-0.5">{r.kanal} · {r.tag} · ventet {r.ventet}</div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -138,50 +162,66 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-blue-100 grid place-items-center text-blue-700 text-xs font-semibold shrink-0">{r.initialer}</div>
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-slate-900 truncate">{r.navn}</div>
-                <div className="text-[11px] text-slate-500 truncate" data-testid="text-kontakt-info">{data.kontakt.epost} · {data.kontakt.telefon}</div>
+                <div className="text-sm font-medium text-slate-900 truncate">{customerName}</div>
+                <div className="text-[11px] text-slate-500 truncate" data-testid="text-kontakt-info">{customerEmail} · {customerPhone}</div>
               </div>
-              <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700">{data.klubb === "Platina" ? "VIP" : data.klubb.toUpperCase()}</span>
+              <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700">{klubb === "Platina" ? "VIP" : String(klubb).toUpperCase()}</span>
             </div>
             <div className="grid grid-cols-3 gap-2 mt-3 text-center">
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">Klubb</div>
-                <div className="text-sm font-semibold text-slate-800 mt-0.5" data-testid="text-klubb">{data.klubb}</div>
+                <div className="text-sm font-semibold text-slate-800 mt-0.5" data-testid="text-klubb">{klubb}</div>
               </div>
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">Ordre</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-ordre-antall">{data.ordreAntall}</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-ordre-antall">{ordreAntall}</div>
               </div>
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">CLV</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-clv">{data.clv}</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-clv">{clv}</div>
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
               <span className="text-slate-500">Tildelt: <span className="font-semibold text-slate-700">{r.tildelt}</span></span>
               <span className="text-slate-500 flex items-center gap-1.5">
                 <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{r.tag}</span>
-                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">VIP-kunde</span>
+                {detail?.thread?.status === "resolved" && <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">Løst</span>}
               </span>
             </div>
           </div>
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Samtale</div>
-            <ul className="space-y-2">
-              {data.samtale.map((m, i) => (
-                <li
-                  key={i}
-                  className={`flex ${m.fra === "kunde" ? "justify-start" : "justify-end"}`}
-                  data-testid={`msg-${m.fra}-${i}`}
-                >
-                  <div className={`max-w-[78%] rounded-md px-3 py-2 text-[13px] leading-relaxed ${m.fra === "kunde" ? "bg-slate-100 text-slate-800" : "bg-blue-600 text-white"}`}>
-                    <div className="whitespace-pre-wrap">{m.tekst}</div>
-                    <div className={`text-[10px] mt-1 tabular-nums ${m.fra === "kunde" ? "text-slate-500" : "text-blue-100"}`}>{m.tid}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {detailQ.isLoading && (
+              <div className="text-[12px] text-slate-500" data-testid="state-samtale-loading">Henter samtale…</div>
+            )}
+            {detailQ.isError && (
+              <div className="text-[12px] text-rose-600" data-testid="state-samtale-error">
+                Feil: {(detailQ.error as Error).message}
+              </div>
+            )}
+            {detailQ.isSuccess && messages.length === 0 && (
+              <div className="text-[12px] text-slate-500" data-testid="state-samtale-empty">Ingen meldinger ennå.</div>
+            )}
+            {messages.length > 0 && (
+              <ul className="space-y-2" data-testid="list-samtale">
+                {messages.map((m, i) => {
+                  const fra = m.direction === "in" ? "kunde" : "agent";
+                  return (
+                    <li
+                      key={m.id}
+                      className={`flex ${fra === "kunde" ? "justify-start" : "justify-end"}`}
+                      data-testid={`msg-${fra}-${i}`}
+                    >
+                      <div className={`max-w-[78%] rounded-md px-3 py-2 text-[13px] leading-relaxed ${fra === "kunde" ? "bg-slate-100 text-slate-800" : "bg-blue-600 text-white"}`}>
+                        <div className="whitespace-pre-wrap">{m.body}</div>
+                        <div className={`text-[10px] mt-1 tabular-nums ${fra === "kunde" ? "text-slate-500" : "text-blue-100"}`}>{fmtTime(m.createdAt)}</div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
 
           <section className="rounded-md border border-blue-200 bg-blue-50 p-3">
@@ -191,11 +231,10 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               </span>
               <span className="text-[10px] text-slate-500">Sonnet · varm tone</span>
             </div>
-            <p className="text-[13px] text-slate-800 leading-relaxed bg-white border border-blue-100 rounded-md p-2.5" data-testid="text-ai-utkast">{data.aiUtkast}</p>
+            <p className="text-[13px] text-slate-800 leading-relaxed bg-white border border-blue-100 rounded-md p-2.5" data-testid="text-ai-utkast">
+              {sisteKundeMelding ? `Vi har mottatt henvendelsen din: «${sisteKundeMelding.slice(0, 120)}». En agent svarer snart.` : "Ingen kundemelding å svare på ennå."}
+            </p>
 
-            {/* KB-forslag: konkrete artikler fra kunnskapsbasen som matcher
-                kundens spørsmål. Klikk på en artikkel teller usageCount opp
-                så drift ser hvilke artikler som faktisk brukes. */}
             <div className="mt-3 pt-3 border-t border-blue-100">
               <div className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase mb-1.5 flex items-center gap-1.5">
                 <span>📚</span> {"Foreslåtte artikler fra kunnskapsbasen"}
@@ -244,9 +283,19 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Interne notater</div>
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-900" data-testid="text-internt-notat">
-              <span className="font-semibold">{data.internt.initialer}</span> {data.internt.tid} — {data.internt.tekst}
-            </div>
+            {(detail?.notes ?? []).length === 0 ? (
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[12px] text-slate-500" data-testid="text-internt-notat-empty">
+                Ingen notater ennå.
+              </div>
+            ) : (
+              <ul className="space-y-1.5" data-testid="list-interne-notater">
+                {(detail?.notes ?? []).map((n) => (
+                  <li key={n.id} className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-900">
+                    <span className="font-semibold">{n.authorName ?? "Agent"}</span> {fmtTime(n.createdAt)} — {n.body}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
 

@@ -4088,6 +4088,109 @@ export function useCommunicationLog(opts?: {
   });
 }
 
+// Task #1891 — Innboks P1: support_threads-modell.
+export interface SupportThreadRow {
+  id: string;
+  frontId: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  channel: string;
+  subject: string | null;
+  status: string;
+  priority: string;
+  slaCategory: string;
+  firstResponseAt: string | null;
+  resolvedAt: string | null;
+  lastCustomerMessageAt: string | null;
+  lastAgentMessageAt: string | null;
+  assignedTo: string | null;
+  createdAt: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface SupportThreadListResponse {
+  threads: SupportThreadRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface SupportThreadMessage {
+  id: string;
+  direction: "in" | "out" | string;
+  channel: string;
+  body: string;
+  sender: string | null;
+  communicationLogId: string | null;
+  createdAt: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface SupportThreadNote {
+  id: string;
+  authorId: string | null;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export interface SupportThreadCustomer {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  club: string | null;
+  orderCount: number;
+  totalSpentOre: number;
+  subscriptions: { id: string; status: string }[];
+}
+
+export interface SupportThreadDetail {
+  thread: SupportThreadRow;
+  messages: SupportThreadMessage[];
+  notes: SupportThreadNote[];
+  customer: SupportThreadCustomer | null;
+  sla: {
+    category: string;
+    firstResponseMinutes: number;
+    resolutionMinutes: number;
+    ageMinutes: number;
+    firstResponseRemainingMinutes: number;
+    resolutionRemainingMinutes: number;
+    firstResponseBreached: boolean;
+    resolutionBreached: boolean;
+    escalateOnBreach: boolean;
+  } | null;
+}
+
+export function useSupportThreads(opts?: { status?: string; channel?: string; search?: string; slaCategory?: string; assignedTo?: string; limit?: number; offset?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.search) params.set("search", opts.search);
+  if (opts?.slaCategory) params.set("slaCategory", opts.slaCategory);
+  if (opts?.assignedTo) params.set("assignedTo", opts.assignedTo);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.offset) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  const url = `/api/admin/support/threads${qs ? `?${qs}` : ""}`;
+  return useQuery<SupportThreadListResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SupportThreadListResponse>(url),
+  });
+}
+
+export function useSupportThread(id: string | null | undefined) {
+  return useQuery<SupportThreadDetail>({
+    queryKey: ["/api/admin/support/threads", id],
+    queryFn: () => fetchJson<SupportThreadDetail>(`/api/admin/support/threads/${encodeURIComponent(id!)}`),
+    enabled: !!id,
+  });
+}
+
 export interface CommunicationLogStats {
   totalSent: number;
   totalFailed: number;
