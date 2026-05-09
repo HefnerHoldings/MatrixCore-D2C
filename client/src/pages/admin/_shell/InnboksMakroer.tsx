@@ -237,11 +237,18 @@ function AgentLeaderboard() {
           <th className="text-right py-2">AI</th>
           <th className="text-right py-2">KB</th>
           <th className="text-right py-2">Makro</th>
+          <th className="text-right py-2">CSAT</th>
+          <th className="text-right py-2">Trend 30d</th>
         </tr>
       </thead>
       <tbody>
         {agents.map((a) => {
           const pct = (a.sends / maxSends) * 100;
+          const csatColor = a.csatAverage == null
+            ? "text-slate-400"
+            : a.csatAverage >= 4 ? "text-emerald-700"
+            : a.csatAverage >= 3 ? "text-amber-600"
+            : "text-rose-600";
           return (
             <tr key={a.agentId} className="border-b border-slate-100 last:border-0" data-testid={`row-agent-${a.agentId}`}>
               <td className="py-2 truncate max-w-[140px]">
@@ -254,11 +261,68 @@ function AgentLeaderboard() {
               <td className="py-2 text-right tabular-nums text-blue-700">{a.aiDraftUsed}</td>
               <td className="py-2 text-right tabular-nums text-emerald-700">{a.kbInserted}</td>
               <td className="py-2 text-right tabular-nums text-slate-600">{a.macroUsed}</td>
+              <td className={`py-2 text-right tabular-nums ${csatColor}`} data-testid={`agent-csat-${a.agentId}`}>
+                {a.csatAverage == null
+                  ? <span className="text-slate-300">—</span>
+                  : <>{a.csatAverage.toFixed(2)}<span className="text-slate-400 text-[11px] ml-1">({a.csatCount})</span></>}
+              </td>
+              <td className="py-2 text-right" data-testid={`agent-csat-trend-${a.agentId}`}>
+                <CsatSparkline values={a.csatTrend} />
+              </td>
             </tr>
           );
         })}
       </tbody>
     </table>
+  );
+}
+
+// Task #1923 — Liten inline SVG-sparkline. Skala 1..5 (CSAT).
+// Tegner en polyline med markører for dager som har svar; dager uten svar
+// (null) bryter linjen så vi ikke interpolerer over hull.
+function CsatSparkline({ values }: { values: Array<number | null> }) {
+  const w = 70;
+  const h = 22;
+  const pad = 2;
+  const n = values.length;
+  if (n === 0) return <span className="text-slate-300 text-[11px]">—</span>;
+  const hasAny = values.some((v) => v != null);
+  if (!hasAny) return <span className="text-slate-300 text-[11px]">—</span>;
+  const yFor = (v: number) => {
+    const clamped = Math.max(1, Math.min(5, v));
+    return h - pad - ((clamped - 1) / 4) * (h - pad * 2);
+  };
+  const xFor = (i: number) => (n === 1 ? w / 2 : pad + (i / (n - 1)) * (w - pad * 2));
+  // Bygg segmenter brutt på null.
+  const segments: Array<Array<{ x: number; y: number }>> = [];
+  let current: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const v = values[i];
+    if (v == null) {
+      if (current.length > 0) { segments.push(current); current = []; }
+    } else {
+      current.push({ x: xFor(i), y: yFor(v) });
+    }
+  }
+  if (current.length > 0) segments.push(current);
+  return (
+    <svg width={w} height={h} className="inline-block align-middle" role="img" aria-label="CSAT-trend siste 30 dager">
+      <line x1={pad} y1={yFor(3)} x2={w - pad} y2={yFor(3)} stroke="#e2e8f0" strokeWidth={1} strokeDasharray="2 2" />
+      {segments.map((seg, idx) => (
+        <polyline
+          key={idx}
+          fill="none"
+          stroke="#0ea5e9"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={seg.map((p) => `${p.x},${p.y}`).join(" ")}
+        />
+      ))}
+      {segments.flat().map((p, idx) => (
+        <circle key={idx} cx={p.x} cy={p.y} r={1.4} fill="#0284c7" />
+      ))}
+    </svg>
   );
 }
 

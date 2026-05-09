@@ -1807,11 +1807,24 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
 
   // ------------------------------------------------------------------
   // Task #1894 — Agent-leaderboard (snitt-tider, antall + send-events).
+  // Task #1923 — Beriket med CSAT-snitt + 30-dagers daglig trend per agent.
+  //   CSAT-svar lagres i `csat_responses` med `ticket_ref` på formen
+  //   `thread:<threadId>`. Vi kobler tilbake til `support_threads.assigned_to`
+  //   for å gruppere svar mot rett agent — `csat_responses.agent_id` settes
+  //   ikke alltid (public submit), så den joinen er kilden til sannhet.
   // ------------------------------------------------------------------
   app.get("/api/admin/support/agent-stats", requireAdmin, async (req, res) => {
     try {
       const days = Math.min(180, Math.max(1, parseInt(String(req.query.days ?? 30), 10) || 30));
+      // Event-vinduet beholder rullende 24t-grense (bakover-kompat).
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const sinceIso = since.toISOString();
+      // Trend-vinduet er kalender-dager: indeks 0 = (i dag - (days-1)) UTC-midnatt,
+      // siste indeks = i dag. Sikrer at dagens svar alltid havner i siste sparkline-punkt.
+      const todayMidnight = new Date();
+      todayMidnight.setUTCHours(0, 0, 0, 0);
+      const trendStart = new Date(todayMidnight.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+      const trendStartIso = trendStart.toISOString();
       await ensureSupportThreadEventsTable();
       const rows = await db.execute(sql`
         SELECT
@@ -1822,19 +1835,103 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
           COUNT(*) FILTER (WHERE kind = 'macro.used')::int AS macro_used,
           COALESCE(AVG((payload->>'latencyMs')::float) FILTER (WHERE kind = 'send'), 0)::float AS avg_send_latency_ms
         FROM support_thread_events
-        WHERE created_at >= ${since.toISOString()}::timestamp AND agent_id IS NOT NULL
+        WHERE created_at >= ${sinceIso}::timestamp AND agent_id IS NOT NULL
         GROUP BY agent_id
         ORDER BY sends DESC
         LIMIT 50
       `);
-      const list = ((rows as { rows?: any[] }).rows ?? (rows as unknown as any[])).map((r: any) => ({
-        agentId: String(r.agent_id),
-        sends: Number(r.sends ?? 0),
-        aiDraftUsed: Number(r.ai_draft_used ?? 0),
-        kbInserted: Number(r.kb_inserted ?? 0),
-        macroUsed: Number(r.macro_used ?? 0),
-        avgSendLatencyMs: Number(r.avg_send_latency_ms ?? 0),
-      }));
+
+      // CSAT-aggregat per agent (totalsnitt + antall siste N dager).
+      const csatTotals = await db.execute(sql`
+        SELECT
+          COALESCE(NULLIF(c.agent_id, ''), t.assigned_to) AS agent_id,
+          AVG(c.score)::float AS csat_avg,
+          COUNT(*)::int AS csat_count
+        FROM csat_responses c
+        LEFT JOIN support_threads t ON ('thread:' || t.id) = c.ticket_ref
+        WHERE c.submitted_at >= ${sinceIso}::timestamp
+        GROUP BY agent_id
+        HAVING COALESCE(NULLIF(c.agent_id, ''), t.assigned_to) IS NOT NULL
+      `);
+
+      // CSAT per agent per dag (for sparkline). Bruker trend-vinduet
+      // (kalender-dager fra trendStart til i dag) slik at indeks 0 alltid
+      // er trendStart og siste indeks alltid er i dag.
+      const csatDaily = await db.execute(sql`
+        SELECT
+          COALESCE(NULLIF(c.agent_id, ''), t.assigned_to) AS agent_id,
+          (date_trunc('day', c.submitted_at))::date AS day,
+          AVG(c.score)::float AS avg_score
+        FROM csat_responses c
+        LEFT JOIN support_threads t ON ('thread:' || t.id) = c.ticket_ref
+        WHERE c.submitted_at >= ${trendStartIso}::timestamp
+        GROUP BY agent_id, day
+        HAVING COALESCE(NULLIF(c.agent_id, ''), t.assigned_to) IS NOT NULL
+      `);
+
+      type CsatTotal = { agentId: string; csatAverage: number; csatCount: number; csatTrend: Array<number | null> };
+      const csatMap = new Map<string, CsatTotal>();
+
+      // Initialiser totalsraderne.
+      const csatTotalRows = ((csatTotals as { rows?: any[] }).rows ?? (csatTotals as unknown as any[]));
+      for (const r of csatTotalRows) {
+        const agentId = String(r.agent_id);
+        csatMap.set(agentId, {
+          agentId,
+          csatAverage: Number(r.csat_avg ?? 0),
+          csatCount: Number(r.csat_count ?? 0),
+          csatTrend: new Array(days).fill(null),
+        });
+      }
+
+      // Bygg sparkline-array (lengde = days, indeks 0 = trendStart, siste = i dag).
+      const csatDailyRows = ((csatDaily as { rows?: any[] }).rows ?? (csatDaily as unknown as any[]));
+      for (const r of csatDailyRows) {
+        const agentId = String(r.agent_id);
+        const entry = csatMap.get(agentId);
+        if (!entry) continue;
+        // `r.day` er en `date` fra Postgres → tolkes som UTC-midnatt.
+        const day = new Date(r.day);
+        const idx = Math.floor((day.getTime() - trendStart.getTime()) / (24 * 60 * 60 * 1000));
+        if (idx >= 0 && idx < days) {
+          entry.csatTrend[idx] = Number(r.avg_score ?? 0);
+        }
+      }
+
+      const eventRows = ((rows as { rows?: any[] }).rows ?? (rows as unknown as any[]));
+      const merged = new Map<string, any>();
+      for (const r of eventRows) {
+        const agentId = String(r.agent_id);
+        const csat = csatMap.get(agentId);
+        merged.set(agentId, {
+          agentId,
+          sends: Number(r.sends ?? 0),
+          aiDraftUsed: Number(r.ai_draft_used ?? 0),
+          kbInserted: Number(r.kb_inserted ?? 0),
+          macroUsed: Number(r.macro_used ?? 0),
+          avgSendLatencyMs: Number(r.avg_send_latency_ms ?? 0),
+          csatAverage: csat ? Number(csat.csatAverage.toFixed(2)) : null,
+          csatCount: csat?.csatCount ?? 0,
+          csatTrend: csat?.csatTrend ?? new Array(days).fill(null),
+        });
+      }
+      // Agenter som har CSAT-svar men ingen send-events skal også vises.
+      for (const [agentId, csat] of csatMap.entries()) {
+        if (merged.has(agentId)) continue;
+        merged.set(agentId, {
+          agentId,
+          sends: 0,
+          aiDraftUsed: 0,
+          kbInserted: 0,
+          macroUsed: 0,
+          avgSendLatencyMs: 0,
+          csatAverage: Number(csat.csatAverage.toFixed(2)),
+          csatCount: csat.csatCount,
+          csatTrend: csat.csatTrend,
+        });
+      }
+
+      const list = Array.from(merged.values()).sort((a, b) => b.sends - a.sends || b.csatCount - a.csatCount);
       res.json({ days, agents: list });
     } catch (err) { fail(res, "GET /api/admin/support/agent-stats", err); }
   });

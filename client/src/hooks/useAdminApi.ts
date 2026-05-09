@@ -8221,6 +8221,11 @@ export interface SupportAgentStats {
     kbInserted: number;
     macroUsed: number;
     avgSendLatencyMs: number;
+    // Task #1923 — CSAT per agent (snitt + antall + daglig sparkline-trend
+    // siste `days` dager, eldst → nyest, null der ingen svar finnes).
+    csatAverage: number | null;
+    csatCount: number;
+    csatTrend: Array<number | null>;
   }>;
 }
 
