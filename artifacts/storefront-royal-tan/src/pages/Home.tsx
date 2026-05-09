@@ -44,7 +44,28 @@ export default function Home() {
                 {p.imageUrl && <img src={p.imageUrl} alt={p.imageAlt ?? p.name} style={{ width: "100%", borderRadius: 4 }} />}
                 <h3>{p.name}</h3>
                 {p.shortDescription && <p className="rt-muted">{p.shortDescription}</p>}
-                <p><strong>{(p.priceMinor / 100).toFixed(0)} {p.currency}</strong></p>
+                <p style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong>{(p.priceMinor / 100).toFixed(0)} {p.currency}</strong>
+                  {p.comparePriceMinor != null && p.comparePriceMinor > p.priceMinor && (
+                    <span
+                      data-testid={`text-product-compare-price-${p.id}`}
+                      style={{ color: "#8a7a64", textDecoration: "line-through", fontSize: "0.9em" }}
+                    >
+                      {(p.comparePriceMinor / 100).toFixed(0)} {p.currency}
+                    </span>
+                  )}
+                  {/* Task #1952 — "Din avtalepris"-badge når serveren har
+                      overstyrt prisen via kundens tildelte prisliste. */}
+                  {p.priceSource?.kind === "price_list" && (
+                    <span
+                      data-testid={`badge-product-price-list-${p.id}`}
+                      title={`Prisliste: ${p.priceSource.priceListName}`}
+                      style={{ fontSize: "0.72em", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "#3f2a16", color: "#f5e9d6" }}
+                    >
+                      Din avtalepris
+                    </span>
+                  )}
+                </p>
                 <Link href={`/bestill?produkt=${p.slug}`} className="rt-button" data-testid={`link-bestill-${p.id}`}>Bestill</Link>
               </article>
             ))}

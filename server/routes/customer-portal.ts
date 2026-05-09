@@ -16,6 +16,7 @@ import * as subActions from "../services/subscription-actions";
 import * as subStorage from "../storage/subscriptions";
 import * as loyaltySvc from "../services/loyalty-service";
 import * as referralSvc from "../services/referral-service";
+import { resolvePriceListForCustomer } from "../storage/sales-engine";
 import {
   formatNorwegianPhone,
   sendLoginCodeSMS,
@@ -651,6 +652,21 @@ export function registerCustomerPortalRoutes(app: Express) {
       .limit(1)
       .then((rows) => rows[0]);
 
+    // Task #1952 — eksponér kundens tildelte prisliste på Min side så
+    // B2B-kunder ser hvilken avtale som styrer prisene de får i butikken.
+    // Slår opp via customer-id først, deretter org.nr (samme rekkefølge
+    // som storefront-pris-resolveren).
+    let priceListInfo: { id: string; name: string } | null = null;
+    try {
+      const pl = await resolvePriceListForCustomer({
+        customerId: customer.id,
+        orgNumber: customer.orgNumber ?? null,
+      });
+      if (pl) priceListInfo = { id: pl.id, name: pl.name };
+    } catch (err) {
+      logger.warn("CustomerPortal", "resolvePriceListForCustomer feilet", { error: String(err) });
+    }
+
     return res.json({
       customer: {
         id: customer.id,
@@ -662,6 +678,7 @@ export function registerCustomerPortalRoutes(app: Express) {
         zipCode: lastOrder?.zipCode ?? null,
         city: lastOrder?.city ?? null,
       },
+      priceList: priceListInfo,
       subscriptions: merged.map((s) => ({
         id: s.id,
         engine: s.engine,

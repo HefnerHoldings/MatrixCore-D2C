@@ -879,6 +879,12 @@ export function registerStorefrontV1Routes(app: Express): void {
         const effectiveCompare = override !== null && override < p.priceMinor
           ? p.priceMinor
           : p.comparePriceMinor;
+        // Task #1952 — markér eksplisitt at prisen kommer fra kundens
+        // tildelte prisliste slik at fronten kan rendre et "Din
+        // avtalepris"-badge i stedet for et generisk salgsmerke.
+        const priceSource = (priceList && override !== null && override < p.priceMinor)
+          ? { kind: "price_list" as const, priceListName: priceList.priceList.name }
+          : null;
         return {
         id: p.id,
         slug: p.slug,
@@ -922,6 +928,7 @@ export function registerStorefrontV1Routes(app: Express): void {
           p.comparePriceMinor,
           p.subscriptionDiscountPercent ?? null,
         ),
+        priceSource,
         };
       });
       // Task #1949 — `private` cache når en kunde har en personlig pris-
@@ -954,6 +961,10 @@ export function registerStorefrontV1Routes(app: Express): void {
       const effectiveCompareSingle = overrideSingle !== null && overrideSingle < product.priceMinor
         ? product.priceMinor
         : product.comparePriceMinor;
+      // Task #1952 — samme priceSource-markering som i listen.
+      const priceSourceSingle = (priceListSingle && overrideSingle !== null && overrideSingle < product.priceMinor)
+        ? { kind: "price_list" as const, priceListName: priceListSingle.priceList.name }
+        : null;
       const data = {
         id: product.id,
         slug: product.slug,
@@ -990,6 +1001,7 @@ export function registerStorefrontV1Routes(app: Express): void {
           product.comparePriceMinor,
           product.subscriptionDiscountPercent ?? null,
         ),
+        priceSource: priceSourceSingle,
       };
       // Task #1949 — `private` cache når kunden har en personlig pris-override.
       if (priceListSingle) {

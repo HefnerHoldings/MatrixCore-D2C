@@ -309,6 +309,28 @@ export default function Bestill() {
           {selectedProduct && (
             <p data-testid="text-total"><strong>Total:</strong> {(totalMinor / 100).toFixed(2)} {selectedProduct.currency}</p>
           )}
+          {/* Task #1952 — Tydelig markering når prisen kommer fra en
+              tildelt prisliste (B2B-avtalepris) i stedet for vanlig
+              kampanje. Vi viser også original base-pris over-streket
+              slik at kunden ser besparelsen. */}
+          {selectedProduct && selectedProduct.priceSource?.kind === "price_list" && (
+            <p data-testid="text-price-list-notice" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span
+                data-testid="badge-bestill-price-list"
+                style={{ fontSize: "0.78em", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "#3f2a16", color: "#f5e9d6" }}
+              >
+                Din avtalepris
+              </span>
+              <span className="rt-muted" style={{ fontSize: "0.85em" }}>
+                Pris fra prislisten «{selectedProduct.priceSource.priceListName}».
+              </span>
+              {selectedProduct.comparePriceMinor != null && selectedProduct.comparePriceMinor > selectedProduct.priceMinor && (
+                <span style={{ color: "#8a7a64", textDecoration: "line-through", fontSize: "0.85em" }}>
+                  Veil. {(selectedProduct.comparePriceMinor / 100).toFixed(0)} {selectedProduct.currency}
+                </span>
+              )}
+            </p>
+          )}
         </div>
 
         {meChecked && showLoyalty && preview?.available && preview.balance > 0 && (

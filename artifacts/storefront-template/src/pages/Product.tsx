@@ -228,6 +228,37 @@ export default function Product() {
         <p data-testid="text-product-description">{product.shortDescription}</p>
         <p style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong>
+          {/* Task #1952 — Når serveren har overstyrt prisen via en
+              kunde-tildelt prisliste (`priceSource.kind === "price_list"`)
+              viser vi over-streket base-pris og et tydelig
+              "Din avtalepris"-badge i stedet for et generisk salgsmerke.
+              Compare-pris kan også være satt for vanlige kampanjer; i
+              det tilfellet rendrer vi kun strek-over-prisen uten badge. */}
+          {product.comparePriceMinor != null && product.comparePriceMinor > product.priceMinor && (
+            <span
+              data-testid="text-product-compare-price"
+              style={{ color: "#64748b", textDecoration: "line-through", fontSize: "0.9em" }}
+            >
+              {formatPrice(product.comparePriceMinor, product.currency)}
+            </span>
+          )}
+          {product.priceSource?.kind === "price_list" && (
+            <span
+              data-testid="badge-product-price-list"
+              title={`Prisliste: ${product.priceSource.priceListName}`}
+              style={{
+                fontSize: "0.78em",
+                fontWeight: 600,
+                padding: "2px 8px",
+                borderRadius: 999,
+                background: "#0f172a",
+                color: "#f8fafc",
+                letterSpacing: 0.2,
+              }}
+            >
+              Din avtalepris
+            </span>
+          )}
           {/* Task #919 — diskret valuta-pille rett ved pris-elementet
               som åpner samme picker som headeren/kassen. Skjult når
               fronten kun støtter én valuta (CurrencyPill håndterer

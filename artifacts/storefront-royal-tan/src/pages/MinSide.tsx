@@ -137,23 +137,42 @@ export default function MinSide() {
   );
 }
 
+// Task #1952 — eksponeres på /api/customer-portal/me når kunden har en
+// aktiv prisliste-tildeling (via customer-id eller org.nr). Brukes til å
+// vise et "Din avtalepris"-kort på Min side så B2B-kunder ser hvilken
+// avtale som styrer prisene de får i butikken.
+interface PortalPriceList {
+  id: string;
+  name: string;
+}
+
+interface PortalMeResponse {
+  customer: { id: string; email?: string | null };
+  subscriptions: PortalSubscription[];
+  priceList?: PortalPriceList | null;
+}
+
 function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
   const [me, setMe] = useState<{ id: string; email?: string | null } | null>(null);
   const [orders, setOrders] = useState<PortalOrderSummary[] | null>(null);
   const [subs, setSubs] = useState<PortalSubscription[] | null>(null);
+  const [priceList, setPriceList] = useState<PortalPriceList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
 
   const reloadSubs = async () => {
-    const meRes = await portalFetch<{ customer: { id: string; email?: string | null }; subscriptions: PortalSubscription[] }>("/api/customer-portal/me");
-    if (meRes) setSubs(meRes.subscriptions ?? []);
+    const meRes = await portalFetch<PortalMeResponse>("/api/customer-portal/me");
+    if (meRes) {
+      setSubs(meRes.subscriptions ?? []);
+      setPriceList(meRes.priceList ?? null);
+    }
   };
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const meRes = await portalFetch<{ customer: { id: string; email?: string | null }; subscriptions: PortalSubscription[] }>("/api/customer-portal/me");
+        const meRes = await portalFetch<PortalMeResponse>("/api/customer-portal/me");
         if (cancelled) return;
         if (!meRes) {
           setMe(null);
@@ -162,6 +181,7 @@ function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
         }
         setMe(meRes.customer);
         setSubs(meRes.subscriptions ?? []);
+        setPriceList(meRes.priceList ?? null);
         const ordersRes = await portalFetch<{ orders: PortalOrderSummary[] }>("/api/customer-portal/orders");
         if (cancelled) return;
         setOrders(ordersRes?.orders ?? []);
@@ -203,6 +223,26 @@ function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
   return (
     <div data-testid="card-portal-orders">
       <p className="rt-muted">Logget inn{me.email ? ` som ${me.email}` : ""}.</p>
+      {/* Task #1952 — Vis tildelt prisliste-avtale når kunden har en
+          aktiv tildeling. Gjør det tydelig at "Din avtalepris"-merket
+          som vises på produkt-sider er knyttet til denne avtalen. */}
+      {priceList && (
+        <div className="rt-card" style={{ marginTop: 16 }} data-testid="card-min-side-price-list">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span
+              data-testid="badge-min-side-price-list"
+              style={{ fontSize: "0.78em", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "#3f2a16", color: "#f5e9d6" }}
+            >
+              Din avtalepris
+            </span>
+            <strong data-testid="text-min-side-price-list-name">{priceList.name}</strong>
+          </div>
+          <p className="rt-muted" style={{ marginTop: 8, marginBottom: 0, fontSize: "0.9em" }}>
+            Prisene du ser i butikken kommer fra denne prislisten. Kontakt oss
+            hvis du trenger å endre avtalen.
+          </p>
+        </div>
+      )}
       {subs && subs.length > 0 && (
         <div style={{ marginTop: 24 }}>
           <h2>Mine abonnementer</h2>
