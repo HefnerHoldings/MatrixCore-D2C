@@ -30,9 +30,11 @@ import {
   useDeletePriceListAssignment,
   useBulkImportPriceListItems,
   useSearchSalesCustomers,
+  useBundlesForPriceList,
   type SalesCustomerSuggestion,
   type PriceListRow,
   type PriceListBulkResult,
+  type BundleSummary,
 } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
@@ -157,6 +159,18 @@ export default function Prislister() {
   // i checkout/manuell ordre, faller vi tilbake til standard-pris.
   const [newItemMinQty, setNewItemMinQty] = useState("1");
 
+  // Task #1957 — pakke vs produkt-fane. Når "pakke" er valgt henter vi en
+  // liste med aktive bundles og lar admin velge én fra dropdown. Lagring
+  // fyller `sku` med pakkens `bundleSku` (oppslagsnøkkel server-side) og
+  // `productName` med pakkens navn — slik at server-siden i Task #1951
+  // gjenkjenner linjen som en pakke-overstyring.
+  const [itemKind, setItemKind] = useState<"product" | "bundle">("product");
+  const [newBundleId, setNewBundleId] = useState<string>("");
+  const bundlesQ = useBundlesForPriceList();
+  const allBundles: BundleSummary[] = bundlesQ.data?.bundles ?? [];
+  const activeBundles = allBundles.filter((b) => b.status === "active");
+  const bundleSkuSet = new Set(allBundles.map((b) => b.bundleSku));
+
   // Task #1944 — produkt-autosuggest for slug-feltet.
   const [productSuggestions, setProductSuggestions] = useState<ProductSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -239,8 +253,9 @@ export default function Prislister() {
   };
 
   const onAddItem = async () => {
-    if (!selectedId || !newItemPrice.trim() || !newItemName.trim()) {
-      toast({ title: t("prislister.toast.itemRequired", "Produktnavn og pris er påkrevd"), variant: "destructive" });
+    if (!selectedId) return;
+    if (!newItemPrice.trim()) {
+      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
       return;
     }
     const ore = Math.round(Number(newItemPrice) * 100);
@@ -250,6 +265,35 @@ export default function Prislister() {
     }
     const minQty = Math.max(1, parseInt(newItemMinQty, 10) || 1);
     setItemFieldError(null);
+
+    // Task #1957 — pakke-modus: hent bundle, sett sku=bundleSku og produktnavn
+    // automatisk så server-siden (Task #1951) finner pakke-linjen via SKU-oppslag.
+    if (itemKind === "bundle") {
+      const bundle = activeBundles.find((b) => b.id === newBundleId);
+      if (!bundle) {
+        toast({ title: t("prislister.toast.pickBundle", "Velg en pakke fra listen"), variant: "destructive" });
+        return;
+      }
+      try {
+        await createItem.mutateAsync({
+          priceListId: selectedId,
+          productName: bundle.name,
+          productSlug: null,
+          sku: bundle.bundleSku,
+          unitPriceExVat: ore,
+          minQty,
+        });
+        setNewBundleId(""); setNewItemPrice(""); setNewItemMinQty("1");
+      } catch (err) {
+        toast({ title: t("prislister.toast.addItemFailed", "Kunne ikke legge til linje"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      }
+      return;
+    }
+
+    if (!newItemName.trim()) {
+      toast({ title: t("prislister.toast.itemRequired", "Produktnavn og pris er påkrevd"), variant: "destructive" });
+      return;
+    }
     try {
       await createItem.mutateAsync({
         priceListId: selectedId,
@@ -510,6 +554,71 @@ export default function Prislister() {
                     <Upload size={12} /> {t("prislister.csv.openBtn", "Importer CSV")}
                   </button>
                 </div>
+                {/* Task #1957 — fane: produkt vs pakke. */}
+                <div className="flex gap-1 mb-2">
+                  <button
+                    type="button"
+                    data-testid="tab-item-kind-product"
+                    onClick={() => setItemKind("product")}
+                    className={`text-xs px-3 py-1 rounded-t border-b-2 ${itemKind === "product" ? "border-blue-600 text-blue-700 font-medium" : "border-transparent text-slate-500 hover:text-slate-700"}`}
+                  >
+                    {t("prislister.tab.product", "Produkt")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="tab-item-kind-bundle"
+                    onClick={() => setItemKind("bundle")}
+                    className={`text-xs px-3 py-1 rounded-t border-b-2 ${itemKind === "bundle" ? "border-blue-600 text-blue-700 font-medium" : "border-transparent text-slate-500 hover:text-slate-700"}`}
+                  >
+                    {t("prislister.tab.bundle", "Pakke")}
+                  </button>
+                </div>
+                {itemKind === "bundle" ? (
+                  <div className="grid grid-cols-12 gap-2 mb-2">
+                    <select
+                      data-testid="select-bundle"
+                      value={newBundleId}
+                      onChange={(e) => setNewBundleId(e.target.value)}
+                      className="col-span-6 px-2 py-1 border border-slate-200 rounded text-xs"
+                    >
+                      <option value="">{bundlesQ.isLoading ? t("common.loading", "Laster…") : t("prislister.bundle.pickPlaceholder", "Velg pakke…")}</option>
+                      {activeBundles.map((b) => (
+                        <option key={b.id} value={b.id} data-testid={`option-bundle-${b.id}`}>
+                          {b.name} · {b.bundleSku}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      data-testid="input-bundle-min-qty"
+                      type="number"
+                      min="1"
+                      placeholder="Min"
+                      value={newItemMinQty}
+                      onChange={(e) => setNewItemMinQty(e.target.value)}
+                      className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs"
+                    />
+                    <input
+                      data-testid="input-bundle-price"
+                      placeholder={t("adminPages.prislister.colPriceExVat")}
+                      value={newItemPrice}
+                      onChange={(e) => setNewItemPrice(e.target.value)}
+                      className="col-span-3 px-2 py-1 border border-slate-200 rounded text-xs"
+                    />
+                    <button
+                      data-testid="button-add-bundle-item"
+                      onClick={onAddItem}
+                      disabled={createItem.isPending}
+                      className="col-span-1 text-xs bg-blue-600 text-white rounded disabled:opacity-50"
+                    >
+                      {t("adminPages.prislister.addItemBtn")}
+                    </button>
+                    {activeBundles.length === 0 && !bundlesQ.isLoading && (
+                      <div className="col-span-12 text-[11px] text-slate-500">
+                        {t("prislister.bundle.noneActive", "Ingen aktive pakker funnet. Opprett en pakke under Lager → Pakker først.")}
+                      </div>
+                    )}
+                  </div>
+                ) : (
                 <div className="grid grid-cols-12 gap-2 mb-2">
                   <input data-testid="input-item-name" placeholder={t("adminPages.prislister.productNamePlaceholder")} value={newItemName} onChange={(e) => setNewItemName(e.target.value)} className="col-span-3 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <div className="col-span-3 relative">
@@ -561,6 +670,7 @@ export default function Prislister() {
                   <input data-testid="input-item-min-qty" type="number" min="1" placeholder="min antall" value={newItemMinQty} onChange={(e) => setNewItemMinQty(e.target.value)} className="col-span-1 px-2 py-1 border border-slate-200 rounded text-xs" title="Minimumsantall — pris gjelder bare hvis kunden bestiller minst dette" />
                   <button data-testid="button-add-item" onClick={onAddItem} disabled={createItem.isPending} className="col-span-1 text-xs bg-blue-600 text-white rounded disabled:opacity-50">{t("adminPages.prislister.addItemBtn")}</button>
                 </div>
+                )}
                 {itemFieldError && (
                   <div
                     data-testid={`error-item-${itemFieldError.field === "sku" ? "sku" : "slug"}`}
@@ -575,16 +685,29 @@ export default function Prislister() {
                     <tr><th className="text-left py-1">{t("adminPages.prislister.colProduct")}</th><th className="text-left">{t("adminPages.prislister.colSlug")}</th><th className="text-left">{t("adminPages.prislister.colSku")}</th><th className="text-right">Min</th><th className="text-right">{t("adminPages.prislister.colPriceExVat")}</th><th></th></tr>
                   </thead>
                   <tbody>
-                    {items.map((it) => (
+                    {items.map((it) => {
+                      const isBundle = !!it.sku && bundleSkuSet.has(it.sku);
+                      return (
                       <tr key={it.id} className="border-b border-slate-50" data-testid={`row-item-${it.id}`}>
-                        <td className="py-1">{it.productName}</td>
+                        <td className="py-1">
+                          {isBundle && (
+                            <span
+                              data-testid={`badge-bundle-${it.id}`}
+                              className="inline-block mr-1 text-[9px] uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded align-middle"
+                            >
+                              {t("prislister.bundle.badge", "Pakke")}
+                            </span>
+                          )}
+                          {it.productName}
+                        </td>
                         <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
                         <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
                         <td className="text-right font-mono text-slate-600" data-testid={`text-min-qty-${it.id}`}>{it.minQty ?? 1}</td>
                         <td className="text-right font-mono">{formatCurrency(it.unitPriceExVat, lists.find((l) => l.id === selectedId)?.currency ?? "NOK")}</td>
                         <td className="text-right"><button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.delete")}</button></td>
                       </tr>
-                    ))}
+                      );
+                    })}
                     {items.length === 0 && <tr><td colSpan={6} className="text-center py-3 text-slate-400">{t("adminPages.prislister.noItems")}</td></tr>}
                   </tbody>
                 </table>
