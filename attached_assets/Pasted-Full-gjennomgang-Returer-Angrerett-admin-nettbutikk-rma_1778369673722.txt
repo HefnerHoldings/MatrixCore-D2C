@@ -1,0 +1,245 @@
+Full gjennomgang — Returer / Angrerett (/admin/nettbutikk/rma)
+Hva som finnes i dag
+Klient
+Returbehandling.tsx (703 l) — admin-side. KPI: pending, åpne (approved/in_transit/received), refunderte, avviste. Status-flyt: pending → approved → in_transit → received → refunded/rejected. Handlinger: approve, reject, mark_refunded. Re-send/retry retur-label (PostNord/Bring), sanntids-tracking i WithdrawalDetailPanel, e-post-overstyring.
+AngrerettRetur.tsx (storefront-royal-tan) — informativ side fra CMS (sdk.getArticle("angrerett-retur")), instruerer kunde å sende e-post til retur@royaltan.no med ordrenummer. Ikke skjema, kun statisk tekst.
+min-side/ordre/Tidslinje.tsx — viser retur-status i ordretidslinjen (les-only).
+Server
+withdrawals-admin.ts (396 l) — angrerett (14-dg-regel):
+GET /api/admin/withdrawals (filter status/front)
+PATCH /api/admin/withdrawals/:id (status + e-post: withdrawal_approved, withdrawal_rejected, refund_receipt)
+POST /:id/retry-label (idempotent label-bestilling)
+admin-refunds.ts (849 l) — refusjon + RMA:
+POST /api/admin/refunds (full / partial — partial beregner fra valgte linjer)
+Lager-tilbakeføring ved received + restock=true → restockLine oppdaterer stock_per_warehouse + product_inventory
+Audit via logAudit() + logOrderEvent()
+refunds-ensure.ts (80 l) — idempotent DDL for refund-tabeller
+Schema (shared/schema/billing.ts)
+withdrawal_requests (linje 248): line_selections (JSONB), proposed_refund_amount, tracking_number, carrier_state, customer_photo_path, withdrawal_deadline
+refunds (linje 313): amount_ore, psp_refund_reference, restocked
+refund_line_items (linje 370): kobling mot order_items for delvis retur, stock_adjustment_id
+shipments.withdrawal_deadline (linje 136) — settes ved levering
+Kritiske gap mot ønsket flyt
+#	Område	Status i dag	Smerte
+R1	Ingen kunde-skjema	Royal-tan sender bare e-post-instruks	Brudd med all annen self-service
+R2	Ingen ordre-identifisering med flere felter	Skjema finnes ikke	Kunde må huske ordre-nr
+R3	Ingen auto-godkjennelse-regler	All approve manuell	Køen vokser ved volum
+R4	Ingen 14-dg-håndhevelse i skjema	Kun frontend-tekst, ingen server-validering	Risiko for feil-godkjenning
+R5	Abo-spesifikk regel (kun 1. leveranse) ikke kodet	withdrawal_deadline settes per shipment, men ingen logikk som kobler "kun første" til abo-status	Andre/tredje leveranser slipper gjennom som angrerett
+R6	Ingen "trenger god begrunnelse"-flyt for ikke-angrerett	Alt går samme vei	Kundeservice får ikke kontekst
+R7	Kreditering kan skje før mottatt vare	mark_refunded er admin-knapp uten gating mot received	Risiko: kunde får penger + beholder vare
+R8	Ingen tilstandskontroll ved mottak	received er ren status-toggle	Skadet/ikke-resellable vare krediteres fullt
+R9	Ingen restocking fee	Schema mangler felt	Kan ikke trekke fra ved bruk/skade
+R10	Ingen retur-frakt-policy	Hvem betaler? Settes ad-hoc	Inkonsistent kunde-løfte
+R11	E-post med metode først etter godkjenning	OK — finnes (withdrawal_approved-mal)	Innholdet er statisk, ikke regel-basert (label vs. drop-off vs. henting)
+R12	Foto-opplasting finnes i schema (customer_photo_path), ikke i UI for kunde	Bare admin ser felt	Kunde kan ikke dokumentere
+R13	Ingen tracking-status-sjekk før godkjennelse	Kan godkjenne før vare engang er levert	Kreditering på ikke-leverte ordrer
+R14	Ingen kobling retur ↔ subscription pause/cancel	Returnert første abo-leveranse → abo fortsetter	Genererer ny ordre for tomt produkt
+R15	Ingen retur-grunn-taxonomi standardisert	Fritekst-felt (begrunnelse)	Kan ikke aggregere innsikt
+R16	Ingen "retur-fingerprint" / fraud-sjekk	Kunder kan returnere serielt	Misbruks-vindu åpent
+R17	Ingen utløps-frist per retur	"in_transit" kan stå evig	Henger i kø
+R18	Ingen partial refund-UI for kunde-skjema	Kun admin kan velge linjer	Kunde må returnere alt eller intet
+R19	Ingen byttehandel ("erstattes med ny vare")	Kun refund	Tapt mersalg
+R20	Ingen kobling retur → support-thread	Returer og kundeservice-saker er parallelle	Manuell krysslesing
+R21	Ingen rapport over returrate per produkt/SKU	Refusjoner.tsx har grafer for grunn, ikke per produkt	Kan ikke identifisere kvalitetsproblem
+R22	Ingen self-serve status-side for kunde uten innlogging	Trengs min-side-login	Friksjon på første gang
+R23	AngrerettRetur.tsx er statisk CMS-tekst	Ingen interaktivitet	Inkonsistent med andre flyter
+R24	Ingen idempotency på refund-trigger	Dobbeltklikk-risiko	Dobbel kreditering
+Hvordan flyten BURDE fungere — referansemodell
+Basert på dine krav + norsk angrerettlov (Forbrukerkjøpsloven kap. 5, særskilt §41 for digitale ytelser og §22 for varer):
+
+┌─────────────────────────────────────────────────────────────────────┐
+│ STEG 1 — KUNDE STARTER FORESPØRSEL (storefront-skjema)              │
+└─────────────────────────────────────────────────────────────────────┘
+  Kunde fyller skjema:
+  ├─ Identifisering (ETT av flere alternativer):
+  │    • Ordrenummer
+  │    • E-post + dato (omtrentlig)
+  │    • Telefon + dato
+  │    • Navn + adresse
+  ├─ Server kjører "fuzzy match" mot ordre-databasen
+  │    • Eksakt match → fortsett
+  │    • Flere treff → spør om ordre-nr
+  │    • Ingen treff → "kontakt kundeservice"
+  ├─ Velg ordre + linjer (delvis retur støttes)
+  ├─ Velg type:
+  │    A. Angrerett (uten begrunnelse, 14 dg fra mottak)
+  │    B. Reklamasjon (mangel/skade — krever begrunnelse + foto)
+  │    C. Bytt (krever begrunnelse, "Jeg vil ha annen variant")
+  │    D. Annet (krever god begrunnelse → kundeservice)
+  ├─ Kategorisert grunn-taxonomi + fri-tekst-felt
+  ├─ Foto-opplasting (krev for B og evt. D)
+  └─ Innsendelse → opprett `withdrawal_request` med status=pending
+┌─────────────────────────────────────────────────────────────────────┐
+│ STEG 2 — AUTO-GODKJENNELSES-MOTOR (server, kjører umiddelbart)      │
+└─────────────────────────────────────────────────────────────────────┘
+  Hard-gates (alle må passere for auto-godkjenning):
+  ├─ ✓ Ordre eksisterer + tilhører kunde (identifisering verifisert)
+  ├─ ✓ Ordre er levert (tracking-status = delivered)
+  ├─ ✓ Innenfor frist (delivered_at + 14 dg ≥ now)
+  ├─ ✓ For ABO: er dette FØRSTE leveranse i abonnementet?
+  │     (sjekk `subscriptions.firstDeliveryOrderId === order.id`)
+  │     Hvis nei → BLOCK auto, ruter til kundeservice
+  ├─ ✓ Type = "angrerett" (B/C/D = manuell behandling)
+  ├─ ✓ Beløp ≤ X kr (terskel for auto)
+  ├─ ✓ Kunde har ikke > N returer siste 90 dg (fraud-buffer)
+  ├─ ✓ Ingen pågående reklamasjon på samme ordre
+  └─ Alle ✓ → status='approved' + e-post med retur-metode
+  Soft-gates (auto-flagg, ikke blokk):
+  ├─ "Stor ordre" → flagges for review
+  ├─ "Kunde har > 3 returer" → flagges
+  └─ "Tracking sier ikke levert ennå" → snooze, retry om 24t
+┌─────────────────────────────────────────────────────────────────────┐
+│ STEG 3 — KUNDE FÅR E-POST MED METODE                                │
+└─────────────────────────────────────────────────────────────────────┘
+  Mail-mal velges av regel:
+  ├─ "Skriv ut returlapp" (PDF vedlagt) — for store/tunge varer
+  ├─ "Lever på PostNord-utleveringssted" (QR-kode) — default
+  ├─ "Vi henter hos deg" (Bring Pickup) — VIP/storkunde
+  └─ "Send til adresse X" (manuell, fallback)
+  
+  E-post inkluderer:
+  ├─ Frist (14 dg fra mottatt e-post for å sende inn)
+  ├─ Tilstands-krav ("varen i original emballasje")
+  ├─ Hva som skjer videre
+  └─ Lenke til status-side (uten innlogging via signed-URL)
+┌─────────────────────────────────────────────────────────────────────┐
+│ STEG 4 — VARE I TRANSIT                                             │
+└─────────────────────────────────────────────────────────────────────┘
+  ├─ Tracking-poller oppdaterer carrier_state hvert 30. min
+  ├─ Status: in_transit → received_at_warehouse
+  └─ E-post til kunde: "Vi har mottatt pakken, kontrollerer nå"
+┌─────────────────────────────────────────────────────────────────────┐
+│ STEG 5 — TILSTANDSKONTROLL (admin/3PL ved mottak)                   │
+└─────────────────────────────────────────────────────────────────────┘
+  Lager-medarbeider/3PL åpner pakke + registrerer:
+  ├─ Tilstand: ☐ Som ny (re-stockable)
+  │            ☐ Brukt (delvis refusjon)
+  │            ☐ Skadet (avslag eller tvist)
+  │            ☐ Manglende deler
+  ├─ Foto-opplasting (3PL-app eller admin)
+  ├─ Beregnet refund:
+  │   - Som ny → 100% (minus evt. retur-frakt iht. policy)
+  │   - Brukt → 100% - X% restocking fee
+  │   - Skadet → admin må vurdere (egen kø)
+  └─ Status='received' med refund_calculated_amount
+┌─────────────────────────────────────────────────────────────────────┐
+│ STEG 6 — KREDITERING (PSP-refund — kun etter STEG 5)                │
+└─────────────────────────────────────────────────────────────────────┘
+  ├─ HARD-GATE: refund_calculated_amount må være satt
+  ├─ HARD-GATE: status må være 'received' (ikke 'approved')
+  ├─ Kall PSP-adapter (Stripe/Vipps/Klarna refund-API)
+  ├─ Ved suksess:
+  │   - status='refunded'
+  │   - decrement discount_code_uses (R-1-mekanikk)
+  │   - restock vare (hvis "som ny")
+  │   - oppdater regnskap (ny kreditnota)
+  │   - oppdater customer.totalRevenue, RFM, CLV
+  │   - hvis abo + retur av første leveranse → cancel subscription
+  │   - logg til audit + send refund_receipt-mail
+  └─ Ved feil: retry-kø + admin-varsel
+┌─────────────────────────────────────────────────────────────────────┐
+│ STEG 7 — KUNDESERVICE-RUTING (for type B/C/D eller manuell-flagg)   │
+└─────────────────────────────────────────────────────────────────────┘
+  ├─ Opprett support_thread automatisk med all kontekst
+  ├─ AI-assist genererer utkast til svar
+  ├─ Saksbehandler vurderer + svarer
+  └─ Kan eskalere til admin-godkjenning eller avvise med begrunnelse
+
+Forbedringsforslag — prioritert
+P0 — Skjema + identifisering + fraud-fundament
+Storefront-skjema /angrerett (begge fronter): erstatte CMS-tekst med interaktivt skjema
+Multi-felt-identifisering: backend-endpoint POST /api/storefront/v1/returns/lookup aksepterer { orderNumber? | email + approxDate? | phone + approxDate? | name + zipCode } og returnerer ordrer (med PII-maskering hvis flere treff)
+Type-velger (Angrerett / Reklamasjon / Bytt / Annet) med dynamisk skjema
+Standardisert grunn-taxonomi (enum: wrong_size, wrong_color, defective, not_as_described, changed_mind, arrived_late, other) + fri-tekst som tillegg
+Foto-opplasting for reklamasjon (bruk object_storage-integrasjon)
+return_requests-tabell-utvidelse: request_type (angrerett/reklamasjon/bytt/annet), customer_reason_code, customer_reason_text, auto_decision_reason (logg av regel-evaluering)
+return_fraud_signals-tabell: tellinger per kunde (siste 90 dg) for misbruks-deteksjon
+P1 — Auto-godkjennelses-motor + gates
+Ny server/services/return-auto-decision.ts:
+Hard-gates med tracking-poll-sjekk (delivered + innen 14 dg)
+Abo-regel: sjekk subscriptions.firstDeliveryOrderId (krever ny denormalisert kolonne på subscriptions)
+Beløps-terskel og fraud-grense konfigurerbar i system_settings.return_policy
+Returnerer { decision: 'auto_approve' | 'manual_review' | 'auto_reject', reasons: [] }
+Status-utvidelse: legg til received_inspecting mellom received og refund
+subscriptions.firstDeliveryOrderId (FK) — ny denormalisert kolonne, settes ved første shipped order
+subscriptions.firstDeliveryDeliveredAt — for å beregne 14-dg-vindu uten join
+Scheduler-job "snoozed returns" — retry hver 6t for forespørsler som venter på tracking-status
+P2 — Tilstandskontroll + kreditering-gate
+return_inspection-tabell: returnId, condition_code (as_new/used/damaged/incomplete), inspector_id, photos[], notes, restocking_fee_ore, calculated_refund_ore
+3PL/lager-app-flyt: enkel skjerm for "skann pakke → velg tilstand → ta foto → bekreft"
+Kreditering-gate: PSP-refund kan IKKE kalles uten tilhørende return_inspection-rad. Knapp i admin er disabled inntil mottatt+inspisert.
+Restocking fee: return_policies-tabell med regler per condition + per produkt-kategori (default 0%)
+Retur-frakt-policy: konfigurerbar — "kunden betaler" / "vi betaler" / "betinget" (over X kr gratis)
+Idempotency-key på refund-trigger (header eller body) for å hindre dobbel kreditering
+P3 — E-post + status-side + abo-kobling
+Regel-basert e-post-mal: "metode" velges av motor (PDF-label vs. QR vs. henting vs. adresse). Templates i email-templates-defaults.ts.
+Signed-URL status-side for kunde uten innlogging (/retur/status/<token>) — JWT med kort utløp
+Abo-pause/cancel-trigger: Når retur av første leveranse godkjennes → cancel subscription med årsak "withdrawn_first_delivery". Logg med audit. Andre/tredje retur → kun refund, abo fortsetter.
+Auto-utløps-job: Returer i approved > 21 dg uten "in_transit" → auto-cancel + e-post. Returer i in_transit > 30 dg → admin-varsel.
+Forhåndsvalidering av frist: skjemaet sjekker live mot leverings-dato før innsending; hvis utenfor 14 dg, viser "ikke kvalifisert for angrerett, vil bli sendt til kundeservice som reklamasjon"
+P4 — Bytte + admin-løft
+Type "Bytt": opprett ny ordre (variant/størrelse) når retur er mottatt. Krediter retur, debiter ny — netto 0 ved like priser.
+Admin-side-faner: separer "Angrerett (auto-flow)" / "Reklamasjoner (manuell)" / "Bytt" / "Inspeksjons-kø"
+Filter: dato, type, status, beløp, fraud-flagg, abo/engangs
+Massehandlinger: bulk-godkjenn (med bekreftelses-modal), bulk-avvis, eksporter
+Inspector-app for lager (PWA): minimum levedyktig — list ankomne returer, åpne, registrer tilstand
+Audit-tidslinje i drawer (alle event + hvem)
+P5 — Innsikt + strategisk
+Returrate-dashboard: % per produkt, kategori, kanal, kohort. Identifiser kvalitetsproblem.
+Grunn-aggregat: heatmap (produkt × grunn) for å se mønstre
+Fraud-rapport: kunder med høy retur-rate → flagg i Kunde360
+AI-assist: Orb foreslår "denne returen burde avslås fordi..." med begrunnelse
+NPS-kobling: trigge survey etter retur lukket
+Kobling retur ↔ support-thread: én tråd, alt på samme sted
+Quick wins (< 4 timer hver)
+Hard-gate på mark_refunded — disable knapp før status er received (R7)
+Idempotency-key på refund (R24)
+Standardisert grunn-taxonomi-enum (R15) — backwards-kompat med fri-tekst-felt
+Auto-utløps-cron for returer i approved > 21 dg
+Returrate-rapport i Returbehandling.tsx (gruppert på SKU)
+subscriptions.firstDeliveryOrderId + backfill-script (foundation for R5)
+Anbefalt parallell-strategi
+┌─ RR-1: Skjema + identifisering + fraud-fundament (P0) ──┐
+│   Storefront-skjema, multi-felt-lookup, type-velger,    │
+│   grunn-taxonomi, foto-upload, fraud-tabell             │
+└─┬────────────────────────────────────────────────────────┘
+  │
+  ├─→ RR-2: Auto-godkjennelses-motor + abo-regler (P1)
+  │      return-auto-decision.ts, subscriptions.firstDelivery*,
+  │      tracking-gate, snooze-job, abo-spesifikk regel
+  │
+  ├─→ RR-3: Tilstandskontroll + kreditering-gate (P2)  ←── parallelt med RR-2
+  │      return_inspection-tabell, 3PL-skjerm, kreditering-
+  │      hard-gate, restocking fee, idempotency
+  │
+  ├─→ RR-4: E-post + status-side + abo-pause (P3)
+  │      Regel-basert mail, signed-URL status, abo-cancel-
+  │      trigger på første retur, auto-utløp
+  │
+  └─→ RR-5: Bytte + admin-løft + innsikt (P4+P5)
+         Bytte-flow, admin-faner, inspector-PWA, returrate-
+         rapport, fraud-flagg i Kunde360
+
+Avhengigheter:
+
+RR-1 er foundation for alt
+RR-2 og RR-3 kan kjøre parallelt
+RR-4 trenger RR-2 (godkjennelses-motor)
+RR-5 trenger alt foregående
+Refleksjon — viktige policy-valg som må fastsettes FØR koding
+Hvem betaler retur-frakt? (Påvirker refund-beregning og e-post-mal)
+Forslag: Angrerett = kunde betaler (lov tillater dette hvis informert ved kjøp). Reklamasjon = vi betaler.
+Restocking fee ved brukt vare?
+Forslag: 0% for "som ny", 30% for "brukt" (åpnet emballasje), 100% (= ingen refund) for "skadet av kunde" — admin kan overstyre.
+Auto-godkjennelses-grense?
+Forslag: alle angrerett-saker < 2.000 kr som passerer hard-gates auto-godkjennes. Over → manual review.
+Abo-regel: "kun første leveranse" — hva med oppgraderinger?
+Hvis kunde bytter plan etter 3 mnd, regnes neste leveranse som "ny første"? Lov: nei (samme avtale). Forslag: vi følger loven, KUN aller første shipment etter signering.
+Angrerett-frist for digitale produkter / forbruksvarer?
+Beta-karoten er en forbruksvare — angrerett kan begrenses hvis åpnet (jfr §22 g). Forslag: Tillat angrerett kun for uåpnet vare; åpnet → reklamasjon.
+Multi-felt-identifisering vs. PII-eksponering?
+Risiko: noen kan misbruke "navn + zip" til å snoke. Forslag: rate-limit på IP, krev minst 2 felt, alltid maskering i respons (siste 4 av telefon, første bokstav i navn).
+Foreslår: Bytt til Plan-modus så lager jeg disse 5 tasks (RR-1 → RR-2/RR-3 parallelt → RR-4 → RR-5).
+
+Før vi committer — hvilken policy ønsker du på de 6 spørsmålene over? De påvirker scope direkte. Hvis du vil ta dem etter hvert, kan jeg bake inn antakelser (mine forslag over) som default + admin-konfigurerbart i system_settings.return_policy.
