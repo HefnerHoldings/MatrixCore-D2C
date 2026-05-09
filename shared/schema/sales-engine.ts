@@ -65,6 +65,17 @@ export const priceListItems = pgTable("price_list_items", {
   index("price_list_items_list_idx").on(table.priceListId),
   index("price_list_items_slug_idx").on(table.productSlug),
   index("price_list_items_sku_idx").on(table.sku),
+  // Task #1945 — partielle unique-indekser hindrer at samme SKU eller
+  // produkt-slug legges to ganger på samme prisliste. Begge kolonner er
+  // nullable (et produkt kan identifiseres med enten sku ELLER slug),
+  // derfor partial WHERE-klausul: NULL-er deltar ikke i unique-sjekken
+  // og blokkerer ikke "linje uten sku/slug".
+  uniqueIndex("price_list_items_list_sku_uq")
+    .on(table.priceListId, table.sku)
+    .where(sql`sku IS NOT NULL`),
+  uniqueIndex("price_list_items_list_slug_uq")
+    .on(table.priceListId, table.productSlug)
+    .where(sql`product_slug IS NOT NULL`),
 ]);
 
 export const insertPriceListItemSchema = createInsertSchema(priceListItems).omit({
@@ -87,6 +98,10 @@ export const priceListAssignments = pgTable("price_list_assignments", {
   orgNumber: text("org_number"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Task #1945 — `updatedAt` brukes som tie-breaker i
+  // `resolvePriceListForCustomer`: ved flere matchende tildelinger av
+  // samme type (kunde eller org.nr) vinner nyeste oppdaterte.
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("price_list_assignments_list_idx").on(table.priceListId),
   index("price_list_assignments_customer_idx").on(table.customerId),
@@ -96,7 +111,20 @@ export const priceListAssignments = pgTable("price_list_assignments", {
 export const insertPriceListAssignmentSchema = createInsertSchema(priceListAssignments).omit({
   id: true,
   createdAt: true,
+  updatedAt: true,
 });
+
+// Task #1945 — eksplisitt allow-list for PATCH /price-list-items/:id.
+// Hindrer at klienten kan endre `id`, `priceListId`, tidsstempler, eller
+// hoppe en linje over til en annen prisliste via en latskaps-bug.
+export const updatePriceListItemSchema = z.object({
+  productName: z.string().min(1).optional(),
+  productSlug: z.string().nullable().optional(),
+  sku: z.string().nullable().optional(),
+  unitPriceExVat: z.number().int().nonnegative().optional(),
+  minQty: z.number().int().min(1).optional(),
+}).strict();
+export type UpdatePriceListItem = z.infer<typeof updatePriceListItemSchema>;
 export type InsertPriceListAssignment = z.infer<typeof insertPriceListAssignmentSchema>;
 export type PriceListAssignment = typeof priceListAssignments.$inferSelect;
 

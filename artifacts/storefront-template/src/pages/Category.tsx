@@ -101,6 +101,25 @@ export default function Category() {
                         at hele grid-en er omregnet. */}
                     <div data-testid={`text-category-product-price-${p.slug}`} style={{ fontSize: "0.85em", color: "#475569", marginTop: 4, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                       <span>{formatPrice(p.priceMinor, p.currency)}</span>
+                      {p.comparePriceMinor != null && p.comparePriceMinor > p.priceMinor && (
+                        <span
+                          data-testid={`text-category-product-compare-price-${p.slug}`}
+                          style={{ color: "#64748b", textDecoration: "line-through", fontSize: "0.9em" }}
+                        >
+                          {formatPrice(p.comparePriceMinor, p.currency)}
+                        </span>
+                      )}
+                      {/* Task #1952 — "Din avtalepris"-badge når kunden har
+                          fått prisen via en tildelt prisliste (Task #1949). */}
+                      {p.priceSource?.kind === "price_list" && (
+                        <span
+                          data-testid={`badge-category-product-price-list-${p.slug}`}
+                          title={`Prisliste: ${p.priceSource.priceListName}`}
+                          style={{ fontSize: "0.72em", fontWeight: 600, padding: "1px 6px", borderRadius: 999, background: "#0f172a", color: "#f8fafc" }}
+                        >
+                          Din avtalepris
+                        </span>
+                      )}
                       {currency !== baseCurrency && (
                         <span
                           data-testid={`badge-category-product-currency-${p.slug}`}

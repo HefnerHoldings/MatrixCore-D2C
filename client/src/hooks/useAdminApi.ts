@@ -8634,6 +8634,22 @@ export function useDeletePriceListAssignment() {
   });
 }
 
+// Task #1957 — Bundles brukt i prisliste-editoren for å la admin velge en
+// aktiv pakke fra dropdown og angi prislistepris (lagrer bundleSku som sku).
+export interface BundleSummary {
+  id: string;
+  bundleSku: string;
+  name: string;
+  status: string;
+  priceOre: number | null;
+}
+export function useBundlesForPriceList() {
+  return useQuery<{ bundles: BundleSummary[] }>({
+    queryKey: ["/api/admin/bundles"],
+    queryFn: () => fetchJson<{ bundles: BundleSummary[] }>("/api/admin/bundles"),
+  });
+}
+
 export interface PriceListBulkResult { inserted: number; skipped: number; total: number; dryRun?: boolean }
 export function useBulkImportPriceListItems() {
   const qc = useQueryClient();

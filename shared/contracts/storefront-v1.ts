@@ -116,6 +116,17 @@ export const product = z.object({
     discountPercent: z.number().int().min(0).max(100).nullable(),
     cadenceLabel: z.string().nullable(),
   }).nullable().default(null),
+  // Task #1952 — eksplisitt markør for at `priceMinor` ble overstyrt av en
+  // kunde-spesifikk prisliste (Task #1949). Når feltet er satt vet fronten
+  // at "spar X kr"-merket faktisk er en personlig avtalepris og kan vise et
+  // tydelig "Din avtalepris"-badge i stedet for et generisk salgsmerke.
+  // `priceListName` propagerer det navn admin har gitt prislisten slik at
+  // B2B-kunden ser hvilken avtale som gjelder. Optional/nullable så eldre
+  // klienter og B2C-kunder uten override fortsetter uendret.
+  priceSource: z.object({
+    kind: z.literal("price_list"),
+    priceListName: z.string(),
+  }).nullable().optional(),
 });
 export type Product = z.infer<typeof product>;
 

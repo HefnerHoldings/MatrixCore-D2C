@@ -164,6 +164,69 @@ export function computeOverrideUnitPriceMinor(
   return null;
 }
 
+/** Task #1951 — beregn override-pris (i øre, eks. mva) for et BUNDLE.
+ *  Tre regler, evaluert i rekkefølge — første treff vinner:
+ *    1) Bundle-spesifikk linje via `bundleSku` (matchet i SKU-mappet,
+ *       krever `minQty <= 1` siden én "Legg alle"-trykk = én instans)
+ *       ⇒ returnerer linjens `unitPriceExVat`.
+ *    2) Komponent-sum: hvis hver komponent (matchet via `productSlug`
+ *       først, deretter `sku`) finnes i prislisten med oppfylt `minQty`,
+ *       returnerer vi summen av (komponent-pris × qty). Manglende
+ *       komponent ⇒ vi forkaster denne regelen og prøver (3).
+ *    3) Prislistens `defaultDiscountPct` på `basePriceMinor` (samme
+ *       fallback som standalone-produkter, jf. Task #1949).
+ *  Returnerer null når ingen regel slår inn, slik at standard
+ *  `bundles.priceOre` brukes uendret. */
+export interface BundleComponentForPricing {
+  sku: string | null;
+  productSlug: string | null;
+  quantity: number;
+}
+
+export function computeBundleOverridePriceMinor(
+  resolved: ResolvedPriceList,
+  identifier: { bundleSku: string | null; components?: BundleComponentForPricing[] },
+  basePriceMinor: number,
+): number | null {
+  // (1) Bundle-spesifikk linje
+  if (identifier.bundleSku) {
+    const hit = resolved.itemsBySku.get(identifier.bundleSku.toLowerCase()) ?? null;
+    if (hit && (hit.minQty ?? 1) <= 1) {
+      return hit.unitPriceExVat;
+    }
+  }
+  // (2) Komponent-sum — alle komponenter må ha en prislinje med
+  // oppfylt minQty. Mangler én, faller vi gjennom til (3).
+  const components = identifier.components ?? [];
+  if (components.length > 0) {
+    let sum = 0;
+    let allMatched = true;
+    for (const c of components) {
+      let item: PriceListItem | null = null;
+      if (c.productSlug) {
+        item = resolved.itemsBySlug.get(c.productSlug.toLowerCase()) ?? null;
+      }
+      if (!item && c.sku) {
+        item = resolved.itemsBySku.get(c.sku.toLowerCase()) ?? null;
+      }
+      if (!item || c.quantity < (item.minQty ?? 1)) {
+        allMatched = false;
+        break;
+      }
+      sum += item.unitPriceExVat * c.quantity;
+    }
+    if (allMatched && sum > 0) {
+      return sum;
+    }
+  }
+  // (3) Default-rabatt
+  const pct = resolved.priceList.defaultDiscountPct ?? 0;
+  if (pct > 0 && pct < 100 && basePriceMinor > 0) {
+    return Math.round(basePriceMinor * (100 - pct) / 100);
+  }
+  return null;
+}
+
 /** Test-only: tøm cachen mellom test-cases. */
 export function _resetPriceListResolverCacheForTests(): void {
   customerCache.clear();

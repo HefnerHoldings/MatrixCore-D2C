@@ -39,6 +39,14 @@ export type CacheScope =
   | "bundles"
   | "storefront-list"
   | "inventory-low-stock"
+  // Task #1944 — B2B-prislister. CRUD på price_lists / price_list_items /
+  // price_list_assignments påvirker hvilken pris en gitt kunde får ved
+  // checkout, manuell ordre og fornyelse. Storefront-listen leser ikke
+  // prislister direkte, men resolver dem ved request-tid — dermed er
+  // invalideringen først og fremst for å invalidere admin-react-query-
+  // cache via samme stikk. Aliaset til `storefront-list` for nå (inntil
+  // vi får en separat per-kunde-pris-cache).
+  | "price-lists"
   | { kind: "storefront-product"; slug: string };
 
 const STRING_SCOPES = new Set([
@@ -49,6 +57,7 @@ const STRING_SCOPES = new Set([
   "bundles",
   "storefront-list",
   "inventory-low-stock",
+  "price-lists",
 ]);
 
 function scopeKey(scope: CacheScope): string {
@@ -70,6 +79,7 @@ function applyScope(scope: CacheScope): void {
     case "bundles":
     case "storefront-list":
     case "storefront-product":
+    case "price-lists":
       // Alle disse påvirker storefront-listen. Per-produkt-cache er
       // ennå ikke separat — vi clearer hele listen, samme som
       // eksisterende kallere gjorde manuelt før Task #1883.
