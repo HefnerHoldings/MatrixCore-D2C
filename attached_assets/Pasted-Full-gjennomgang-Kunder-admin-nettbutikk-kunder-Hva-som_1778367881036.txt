@@ -1,0 +1,139 @@
+Full gjennomgang — Kunder (/admin/nettbutikk/kunder)
+Hva som finnes i dag
+Klient (~3.000 linjer fordelt på 5 filer)
+KundeVerkstedet.tsx (288 l) — hovedhub. KPI-kort: Aktive kunder, Nye i dag, VIP, Åpne ordre. Toppkunder-liste med Sparkline (LTV/Frekvens/Recency). AI-innsikt-rad (VIP Winback, RFM-muligheter, NPS/Frakt-varsler). Knapper: Eksport CSV, Bygg segment.
+Kunde360Drawer.tsx (1110 l) — 8 faner per kunde:
+Detaljer — KPI (LTV, AOV), tagger, ordrehistorikk, adresse
+Reise — sesjoner, UTM, enhet, fraud-signaler
+Fingerprint — enhets-hasher, last seen
+Sporing — identitets-graf + forsendelser
+Aktivitet — kommunikasjon, interne notater, system-endringer
+Reskontro — fakturaer, forfall, utestående
+Dokumenter & Vilkår — opplastede filer + samtykke-versjoner
+Eksport av saksmappe (DSAR-knapp)
+SegmentBygger.tsx (658 l) — visuell builder med AND/OR-klynger. Regel-typer: sist ordre, total kjøp, RFM, antall ordre, by, abo-status, CLV, UTM. Live forhåndsvisning (donut + topp 5).
+MalgruppeSegmentDetaljDrawer.tsx (100 l) — segment-detaljer + sync-status (Meta/Google/Klaviyo) + "Synk nå".
+KundeserviceInnboks.tsx (758 l) — saksbehandling med SLA, masseaksjoner, Smart Innsikt-fane, AI-svarutkast i SakDetaljDrawer.
+Server (~2.500 linjer kjernelogikk)
+customers-tabell (shared/schema/orders.ts:15): PII (phone unik, email, navn), B2B (companyName, orgNumber), RFM (recency/frequency/monetary/segment), CLV, totalRevenue (ØRE), 4 UTM-felter (first/last × source/campaign), countryCode, customerType, fraudScore, subscriptionStatus, trackingNotificationsEnabled.
+segment-service.ts (995 l) — boolske AND/OR-regler, atferdsbaserte (touchpoints), AI-genererte (dropout_profiles.conversion_probability, visitor_cluster).
+loyalty-service.ts (657 l) — poeng-opptjening (kjøp, anmeldelse, referral), tier-beregning fra lifetimePoints, innløsning blokkert for sourceKind='renewal'.
+identity-graph.ts — identity_nodes + identity_edges knytter telefon/e-post/adresse/navn med fraud-scoring og auto-svartelisting.
+customer-portal.ts — login (SMS/e-post-kode), endre leveringsdato, pause/avslutt abo, oppdater adresse.
+dsar-admin.ts — JSON-eksport av all kunde-data, anonymisering (ikke hard-delete), 30 dg grace.
+communication-log.ts — historikk for e-post/SMS, retry/requeue, engagement-filter.
+Kritiske gap
+#	Område	Status i dag	Smerte
+K1	Ingen Customer Health Score	RFM + churn-prob ligger separat, ingen unified 0-100-score	Admin må kombinere mentalt
+K2	Ingen churn-risk-tidslinje	Kun snapshot fra dropout_profiles	Ser ikke trend (forverring/bedring)
+K3	Ingen generell CRM-notat-logg på kunden	Aktivitet-fanen viser kommunikasjon + system, men admin kan ikke skrive fri-tekst-notat	Etter-telefon-notater går tapt
+K4	Ingen oppgave/follow-up per kunde	"Ring tilbake torsdag" må huskes	Tapt opportunity
+K5	NPS ikke denormalisert på kunde	Ligger i survey_responses, må joines hver gang	Treigt + ikke filtrerbart i segment
+K6	Ingen win-back-trigger fra dropping NPS / økt churn-risk	Må manuelt finne i Klaviyo	Reaktivt
+K7	Kunde-tabell mangler søk/filter på siden	Globalt søk via shell, men ikke i kontekst	Må kombinere flere verktøy
+K8	Ingen masseaksjoner på kunder	Tagging, segment-tildeling, e-post-blast	Manuell jobb
+K9	Ingen merge-flow for dupliserte kunder	Identity-graph finner dem, men admin kan ikke trykke "slå sammen"	Roter til kundeservice manuelt fikser i DB
+K10	Manglende kunde-tagging	customers-tabellen har ingen tags-kolonne	Tagger vises i UI som beregnede badges (VIP/Lojal), ikke admin-styrt
+K11	Ingen "neste-beste-handling"-anbefaling per kunde	AI-anbefalinger er på system-nivå	Hver kunde fortjener sin
+K12	Ingen consent-historikk-visning UI	Lagres i consent_log, vises lite	GDPR-revisjon vanskelig
+K13	Ingen B2B-spesifikk visning	customerType='b2b' men UI behandler likt som B2C	Mister bedrift-hierarki, kontaktpersoner, kreditt
+K14	Ingen kreditt-grense per kunde	Faktura-flyt antar fri kreditt	B2B-risiko
+K15	Ingen "predicted next order date"	Selv om RFM finnes	Brukes ikke til win-back-timing
+K16	Ingen kunde-LTV-prognose forover	clv er historisk, ikke predikert	Kan ikke prioritere riktig
+K17	Ingen lojalitets-balanse / -historikk i Kunde360	Egen lojalitets-tjeneste	Krever bytte av visning
+K18	Ingen segment-overlapps-analyse	Segmenter eksisterer isolert	Ser ikke at "VIP" og "Risiko-churn" overlapper 12%
+K19	Ingen filter-bar på toppkunder-listen	Kun radio LTV/Freq/Recency	Ingen periode, ingen front-filter
+K20	Ingen e-post/SMS direkte fra Kunde360	Må gå til kommunikasjons-modul	Kontekst-bytte
+K21	Ingen "cohort"-analyse	Kunder per måned, retention	Strategisk insight mangler
+K22	phone er unik nøkkel	Hva med kunder uten telefon (B2B kontaktpersoner)?	Constraint-feil ved opprettelse
+K23	Ingen "siste 5 saker fra kundeservice"-visning i Kunde360	Innboks er separat	Manuell krysslesing
+K24	Ingen kobling NPS-respons → segment-trigger	NPS finnes, segment-bygger har ingen NPS-regel	Kan ikke automatisere "send rabatt til alle som ga 9-10"
+K25	Ingen produkt-anbefaling i Kunde360	AI ligger der, vises ikke per kunde	Tapt cross-sell
+K26	Ingen "påminnelse om abo-fornyelse"-status	Må gå til Abo-modul	Splittet visning
+K27	Ingen geo-heatmap / by-fordeling	city/countryCode finnes	Strategisk markeds-innsikt mangler
+K28	Front-filter mangler i kunde-oversikt	Multi-front, men admin ser global	Vanskelig å segmentere per merke
+Forbedringsforslag — prioritert
+P0 — Datamodell + analytics-fundament
+customers.health_score (0-100, nullable) — denormalisert beregning fra RFM + churn-prob + NPS + open-tickets
+customers.predicted_next_order_at (timestamp) — fra ML-job
+customers.predicted_clv_12m_ore (bigint)
+customers.last_nps_score (int) + customers.last_nps_at (timestamp) — denormalisert fra survey_responses
+customers.tags (text[]) — admin-styrte tagger
+customers.credit_limit_ore (bigint, nullable, B2B)
+Ny customer_notes-tabell — fri-tekst-notater (admin_id, customer_id, body, pinned, created_at)
+Ny customer_tasks-tabell — follow-up (assignee, due_at, status, related_thread_id)
+Ny customer_health_history-tabell — daglig snapshot for tidslinje (K2)
+Daglig scheduler-job beregner health_score + predikert LTV + next-order-dato
+P1 — Kunde360-løft
+Ny "Notater & oppgaver"-fane — fri-tekst-notater, pin, oppgaveliste, @nevn
+Ny "Helse"-fane — Health Score-tidslinje, churn-risk-trend, NPS-graf, AI-forklaring "hvorfor scoren er X"
+Ny "Anbefalinger"-fane — produkt-anbefalinger, neste-beste-handling, win-back-forslag
+Inline e-post/SMS-sending i Aktivitet-fanen (gjenbruk Resend/Twilio + ferdige maler)
+"Siste 5 saker"-widget i Detaljer-fanen (kobling til KundeserviceInnboks)
+Lojalitets-balanse + historikk som widget i Detaljer
+Abo-status med fornyelse-countdown i Detaljer
+Merge duplikater-knapp i Sporing-fanen (identity-graph viser kandidater → trykk for merge)
+Consent-historikk-tidslinje i Dokumenter & Vilkår
+P2 — Hovedside-løft (KundeVerkstedet)
+Filter-bar: segment, RFM-tier, front, land, tag, abo-status, dato-range, fritekst
+URL-query-state for delbarhet
+Masseaksjoner: velg kunder → Tag, send e-post/SMS, eksporter, tildel segment, slett
+Front-filter når multi-front aktivt
+Geo-heatmap-widget (by/postnummer-fordeling)
+Cohort-analyse (heat-table: registrerings-måned × retention-mnd)
+Segment-overlapps-matrise ("VIP × Churn-risk = 12% overlap, klikk for å se")
+P3 — Segment + lojalitet + automation
+Segment-regel nps_score (>= X, < Y, dato-vindu)
+Segment-regel health_score (rang)
+Segment-regel tags include
+Segment-trigger-flow: når kunde entrer/forlater segment → utløs e-post/SMS/oppgave
+Win-back-templates med auto-trigger ved health-score-fall > X
+Lojalitet-tier-progress-widget i Kunde360 ("400 poeng til Gold")
+Lojalitets-belønning-katalog + admin-handlinger fra Kunde360
+P4 — B2B + kreditt + avansert
+B2B-spesifikk Kunde360-variant — bedrift som rot, kontaktpersoner som barn, felles ordre/faktura/kreditt
+Kreditt-grense + AR-aging (forfalt 0-30/30-60/60+)
+Bedrifts-hierarki (parent/child orgnummer)
+Bedrifts-spesifikke prislister (allerede koblet via prisliste-modul, men eksponer i Kunde360)
+B2B-rolle-/bruker-håndtering i kundeportal (innkjøper vs. godkjenner)
+P5 — Strategisk
+Customer Journey Map — visuell tidslinje per kunde (touchpoints + ordre + kommunikasjon + survey)
+AI Customer Insights — Orb genererer kvalitativ profil ("Denne kunden kjøper helst i januar, foretrekker e-post over SMS, klikker mest på avsnitt om ingredienser")
+Look-alike-segment — gitt et segment, finn lignende kunder via cluster-analyse
+A/B-test rapporten på kunde-nivå ("kunde fikk variant B, konverterte")
+Predictive Churn alert — push-varsling til admin når health < terskel
+Quick wins (< 4 timer hver)
+customers.tags (text[]) + tag-chip-editor i Kunde360 (K10)
+customer_notes-tabell + Notater-widget i Detaljer-fanen (K3)
+Filter-bar på toppkunder-listen (segment, periode, front) (K7, K19)
+Inline send-mail/SMS fra Aktivitet-fanen (K20)
+"Siste 5 saker"-widget i Detaljer (joiner allerede eksisterende support_threads) (K23)
+NPS-segment-regel i SegmentBygger (krever kun last_nps_score-felt → P0) (K24)
+CSV-eksport med valgte kolonner (i dag full-dump)
+Anbefalt parallell-strategi
+┌─ K-1: Datamodell + analytics-fundament (P0) ──────┐
+│   health_score, tags, notes, tasks, NPS-denorm,   │
+│   predicted_next_order, predicted_clv,            │
+│   daily snapshot-job                              │
+└─┬──────────────────────────────────────────────────┘
+  │
+  ├─→ K-2: Kunde360-løft (P1) — egne faner: Helse, 
+  │      Notater & oppgaver, Anbefalinger; merge-knapp,
+  │      inline mail/SMS, lojalitets-widget
+  │
+  ├─→ K-3: Hovedside + segment + automation (P2+P3)  ←── parallelt med K-2
+  │      Filter-bar, masseaksjoner, geo, cohort,
+  │      NPS/health-segment-regler, segment-trigger-flow
+  │
+  └─→ K-4: B2B + kreditt + journey + AI (P4+P5)
+         Bedrifts-hierarki, kreditt-grense, AR-aging,
+         journey map, AI-insights, look-alike
+
+Foreslår: Bytt til Plan-modus så lager jeg disse 4 tasks (K-1 → K-2 og K-3 parallelt → K-4 etter K-1).
+
+Et par avveininger som påvirker scope før vi committer:
+
+K-4 B2B-spor: Hvor stor andel av kundebasen er reelt B2B i dag? Hvis <5% er det smartere å vente til volumet rettferdiggjør dedikert UI.
+K-3 cohort/geo: Disse er vakre men strategiske — krever 6-12 mnd data for å være meningsfulle. Hvis Royal Tan er nylanseres, lønner det seg å nedprioritere til etter første år.
+Health Score-formel: Vi bør definere vekt-modellen sammen før implementasjon. Forslag: 40% RFM, 30% (1-churn_prob), 20% NPS, 10% support-friksjon. Riktig?
+Vil du at jeg setter opp tasks nå, eller diskuterer formelen / B2B-prioritering først?
