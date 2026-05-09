@@ -932,10 +932,21 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       // Task #301 — composite-score + signaturtreff (kolonnene legges til av
       // ensureBehavioralTables; ikke i Drizzle-schema for å unngå migrasjons-
       // krav på eksisterende tabell).
+      // Drizzle's `sql` template ekspanderer JS-arrays til komma-separerte
+      // params (`($1,$2)`), som Postgres tolker som record — ikke text[].
+      // Vi bygger derfor array-literalet eksplisitt, og bruker `'{}'::text[]`
+      // når det ikke finnes signaturtreff.
+      const sigArrSql =
+        signatureMatchIds.length === 0
+          ? sql`'{}'::text[]`
+          : sql`ARRAY[${sql.join(
+              signatureMatchIds.map((s) => sql`${s}`),
+              sql`, `,
+            )}]::text[]`;
       await tx.execute(sql`
         UPDATE orders
           SET composite_fraud_score = ${behavioralScore},
-              signature_match_ids = ${signatureMatchIds}::text[]
+              signature_match_ids = ${sigArrSql}
           WHERE id = ${orderId}
       `);
 
