@@ -1,0 +1,152 @@
+E2E-analyse: Kundeservice-innboks
+Filer gjennomgått: KundeserviceInnboks.tsx (366 l), SakDetaljDrawer.tsx (309 l), InboxAlt.tsx (430 l), InnboksMakroer.tsx (276 l), GdprSaker.tsx (262 l), InboxSignalInfo.tsx (122 l), server/routes/inbox-admin.ts (520 l), server/routes/communication-log.ts (538 l), server/routes/support.ts (140 l), server/services/inbox-signal-generator.ts (412 l), server/services/inbox-sla-monitor.ts (99 l), shared/schema/system.ts (communicationLogs), shared/schema/admin-modules.ts (inboxSignals), shared/schema/drift-konsoll.ts (kbArticles, csat, makroer, sla-konfig). Pluss /api/admin/inbox/cases/:logId/close i drift-konsoll.ts:654.
+
+Det viktigste først: arkitekturen er splittet i tre uten en eier
+Det fins per i dag tre separate innbokser som overlapper:
+
+KundeserviceInnboks (/admin/...innboks) — viser communication-log-rader (utgående e-post/SMS) som om de var saker. Disclaimeren "Backend har ikke en chat-/sak-modul ennå" er delvis utdatert — backend har faktisk fått inbox_macros, inbox_sla_configs, kb_articles, csat_responses, inbox_signals, og en /api/admin/inbox/cases/:logId/close — men siden bruker dem ikke ende-til-ende.
+InboxAlt / Smart inbox (/admin/...inboks — merk staving, en n!) — viser AI-genererte signaler fra inbox_signals. Bulk-handlinger, audit-historikk, dismiss/snooze/execute. Velpolert.
+GdprSaker + InnboksMakroer + WebhookInboxPanel — drift-flatene for sletting, makroer/SLA, og webhook-feil.
+Disse fire deler ingen felles "sak/tråd"-konsept. Bygg én bro, ikke fire.
+
+KRITISK
+1. SakDetaljDrawer kjører på MOCK-data
+SakDetaljDrawer.tsx:80 → getSakDrawerData(r) returnerer hardkodet samtale, kontakt, klubb, clv, aiUtkast, internt.notat (se drawerData.ts). Klikker en agent på en sak, ser hen en falsk samtale med en falsk VIP-kunde. Likevel finnes en ekte POST /api/admin/inbox/cases/:logId/close som lukker raden og genererer en CSAT-link og sender den til den falske mottakeren når agent trykker "Marker som løst".
+
+Dette er en regresjons-felle: knappen virker, raden lukkes, og en CSAT-e-post går ut basert på communication_log-radens ekte mottaker — selv om alt agenten ser i drawer-en er fiksjon. Risiko for å lukke saker uten faktisk svar, og sende CSAT til kunder som aldri fikk respons.
+
+Fiks: Drawer må vise ekte tråd. Trenger en support_threads + support_messages-tabell (under) — eller, som første steg, vise faktisk historikk fra communication_logs filtrert på recipientAddress + relatedEntityType.
+
+2. Ingen tråd/sak-modell — ett-til-ett mellom utsending og "sak"
+Hver communication_log-rad er én utsending. To e-poster til samme kunde = to saker i lista. Ingen gruppering, ingen tråd, ingen "vis kundens forrige sak". Sak-IDen er log-IDen. Når kunden svarer (gjennom Resend inbound webhook eller Twilio inbound SMS — ingen av disse er koblet inn) finnes ingen mekanisme for å feste svaret til den opprinnelige saken.
+
+Konsekvens: SLA-monitoren (inbox-sla-monitor.ts) regner firstResponseMinutes basert på communicationLogs.createdAt — som er da vi sendte ut (transactional, ikke en henvendelse fra kunden). SLA-en måler altså feil ting.
+
+Fiks: support_threads(id, customer_id, channel, subject, status, priority, assigned_to, sla_category, first_response_at, resolved_at, last_customer_message_at) + support_messages(id, thread_id, direction in/out, body, channel, sender, created_at, communication_log_id). Migrér eksisterende communication_log → bootstrap én tråd per (recipient, dag).
+
+3. Ingen innkommende kanal — kunden kan ikke svare
+E-post inbound: Vi har Resend-utgående og webhook for delivered/bounced/opened, men ingen inbound-route. Resend støtter inbound via /inbound-endpoint mot vår egen mottaker-domene; ikke implementert.
+SMS inbound: Twilio kan POST-e til en webhook ved svar; ingen inbound-sms.ts-route eksisterer.
+Chat: Ingen storefront-widget kobler mot noen real-time chat-bus.
+Alt vi har i dag er utgående monolog. En "innboks" som ikke kan motta meldinger er per definisjon ikke en innboks.
+
+4. Disclaimeren er løgn på begge måter
+nb.json:1147: "Backend har ikke en chat-/sak-modul ennå". Dette er
+
+For pessimistisk når det gjelder bygde-deler: makroer, SLA-konfig, KB-søk i drawer, CSAT-flow, signal-engine, audit-logg, bulk-dismiss, snooze — alt finnes.
+For optimistisk når det gjelder ekte saker: ingen tråd, ingen inbound, mock samtale.
+Resultat: en agent kan ikke vurdere hvor mye de kan stole på UI-en. Disclaimeren må enten fjernes (når vi har koblet ekte tråd) eller gjøres mer presis (når vi vet hva som faktisk mangler).
+
+HØY
+5. To inbox-URL-er som er én tegn fra hverandre
+KundeserviceInnboks lever på rute med innboks (2 n-er, norsk) og InboxAlt på inboks (1 n, anglisert). Brukeren skiller dem ikke. Bør konsolideres: én "Kundeservice-innboks" med en "Smart innsikt"-fane som viser AI-signalene.
+
+6. KPI-strip måler feil ting
+Strippen viser totalSent, totalFailed, last24h, last7d — alle utgående volum. Det er e-post-statistikk, ikke kundeservice-statistikk. En kundeservice-innboks bør vise:
+
+Åpne saker (med + uten svar)
+Snitt første-respons-tid (siste 7d) vs SLA-mål
+CSAT-snitt 30d (eksisterer i InnboksMakroer-siden, men gjentas ikke her)
+Saker brutt SLA (fra useQuery /api/admin/inbox/sla-status, allerede hentet)
+Backlog per agent (krever assigned_to)
+Kanal-mix av åpne saker
+slaBreachCount er beregnet i KundeserviceInnboks.tsx:182-184 men brukes ikke i UI. Bare hengt på.
+
+7. SLA-monitoren er fail-soft, men varsler ingen
+inbox-sla-monitor.ts:9-11 sier eksplisitt: "Eskalering er i denne første runden et logg-varsel. Når et eget notifikasjons-modul finnes (#465) kan vi her også sende e-post/SMS". Vi har nå dunning-state-maskinen (#1867) med 6 nye notifikasjons-typer og notifications-tabellen — den kan gjenbrukes. SLA-brudd skal trigge varsling til vakthavende, ikke bare en logger.warn.
+
+8. Ingen tildeling, ingen kø-disiplin
+SakRecord.tildelt er statisk "—" (KundeserviceInnboks.tsx:143). Ingen agent kan ta en sak, ingen ser hva andre jobber med, ingen unngår at to agenter svarer samme kunde. Krever assigned_to på support_threads + UI for "Plukk saken"/"Send til X" + collision-detect ("Henrik skriver svar nå …" på samme rad).
+
+9. AI-utkast er statisk demo-tekst
+Drawer viser data.aiUtkast (mock). Klikk "Bruk svar →" og "Send svar"-knappene gjør ingenting — ingen onClick, ingen mutation. Vi har Anthropic + OpenAI integrert ellers (Orb, ai-prompts-store, faq-match), men drawer-en er ikke koblet til verken Claude eller OpenAI for ekte utkast basert på samtalen.
+
+10. KB-søk har ingen "sett inn"-knapp
+SakDetaljDrawer.tsx:212-224 viser KB-treff, men ingen knapp for å lime inn artikkelen i svar-feltet eller telle usageCount opp. Kommentaren "Klikk på en artikkel teller usageCount opp" (linje 196-198) er ikke implementert — ingen onClick.
+
+11. Resend-creds caches uten utløp
+communication-log.ts:62 — cachedCreds: ResendCreds | null lever for prosessens levetid. Roterer Resend-API-nøkkelen i Replit-Connector → vi fortsetter med død nøkkel til neste server-restart. Bør time-boxes (15 min) eller invalideres ved 401.
+
+12. SLA-monitoren bruker log.type som "kategori"
+inbox-sla-monitor.ts:61 slaByCat.get(log.type). log.type er ting som order_confirmation, shipping, marketing — ikke kundeservice-kategorier som retur, frakt, reklamasjon. Det betyr at SLA-konfig som InnboksMakroer lar admin sette ("ordre", "retur", "frakt") aldri matcher noe og ingen SLA noensinne aktiveres unntatt via "default"-fallback. Stille feil.
+
+MEDIUM
+13. KundeserviceInnboks gjør 3 separate kall ved hver render
+useCommunicationLog + useCommunicationLogStats + useQuery sla-status — ingen batch, ingen prefetch på drawer-åpning. SLA refetcher hvert 60. sek; logs har ingen staleTime, så filterbytte refetcher.
+
+14. getSakDrawerData er importert fra ./drawerData — antagelig bare mock
+Bekreftet: drawer kontakt/klubb/CLV/samtale/AI-utkast er hardkodet. Ingen kobling til customers-tabellen via recipientAddress. Når vi har tråd-modellen må også kunde-360 hentes ekte (gjenbruk Kunde360-drawer-en fra Ordre).
+
+15. Ingen kanal-tildeling fra utgående til kundeprofil
+Et communication_log.recipientAddress matches ikke automatisk mot customers.email/phone. Drawer kan dermed ikke vise ordre-historikk, abonnement-status eller tidligere saker for samme kunde.
+
+16. Ingen WebSocket-push for nye saker eller SLA-brudd
+Vi har useWebSocket med order:tracking_updated-broadcast (#1862). Samme infra bør pushe support:new_message, support:sla_breach, support:assigned_to_you. I dag må agenten F5-e for å se at noen har skrevet.
+
+17. Audit på dismiss/snooze, men ikke på Innboks-handlinger
+inbox-admin.ts skriver audit på signal-dismiss/snooze. communication-log.ts:373 skriver audit på requeue/bulk-requeue. Men /api/admin/inbox/cases/:logId/close i drift-konsoll.ts:654 mangler audit (ikke verifisert i denne runden, men sjekk under). Lukker en agent en sak, må vi vite hvem og når.
+
+18. Bulk-handlinger i KundeserviceInnboks finnes ikke
+Sammenlignet med InboxAlt som har bulk-dismiss/snooze og Ordre (#1864) som har bulk-shipped/refund/export — Kundeservice-innboksen har ingenting. Mark N saker → "Tildel til X", "Sett prioritet", "Bulk-makro-svar", "Eksporter samtale-pdf".
+
+19. Ingen ressurs-merking ("denne saken handler om ordre #1234")
+Et svar om frakt bør lenkes til orders.id. I dag fritekst i interne notater (mock).
+
+20. Ingen kategori-utledning
+Hver sak har log.type (order_confirmation, etc) — det er utgangs-malen, ikke saks-kategorien. En innkommende henvendelse om retur er ikke en return_request-utsending. Trenger AI-klassifisering (gjenbruk support.ts:aiMatchFaq-mønsteret) eller manuell drop-down.
+
+21. CSAT-flyten er løs i begge ender
+SakDetaljDrawer.tsx:96-107 — CSAT-link genereres, kopieres til utklipp, men sendes ikke automatisk. Agenten må selv lime den inn i en oppfølgingsmail. CSAT-e-post bør sendes automatisk via Resend ved sak-lukking, ikke håndteres som copy-paste.
+
+22. Disclaimeren har ikke en "skjul"-knapp
+Hver eneste sideåpning ser admin den samme advarselen. Når den er lest én gang, bør den kunne dismisses (lokalstorage eller system_settings.disclaimers_dismissed).
+
+23. ARIA og keyboard
+KundeserviceInnboks.tsx:312-348 — radene er knapper (bra), men <ul> mangler role="list" (bra default) og det fins ingen aria-live på "ny sak"-strøm. Ingen pil-navigering mellom saker (j/k er etablert mønster fra Ordre).
+
+LAV
+24. Hardkodet "Royal Tan"
+KundeserviceInnboks.tsx:209 brand="Royal Tan". Når Vita Pura kommer må dette hentes fra defaultFront eller per-tenant.
+
+25. priorityFromLog regelen er primitiv
+Linje 92-96: failed → Høy, order_confirmation/shipping → Middels, ellers Lav. En failed ordre-bekreftelse er ikke per definisjon høyere prioritet enn en sint kunde-melding. Trenger ekte prioritet på sak-modellen.
+
+26. recipientInitials kan returnere ??
+Linje 124-131 — graceful fallback finnes, men "??" som avatar er stygt. Bruk e-post-første-bokstav.
+
+27. Channel-mapping ufullstendig
+mapChannel-funksjonen henter ikke "push" (vi har VAPID push-notifikasjoner) eller "in_app".
+
+28. Telemetri-hull
+Ingen tracking på hvor lang tid agent bruker per sak, hvor ofte de bruker AI-utkast vs skriver selv, hvilke makroer som faktisk konverterer. Krever event-logg per agent-handling.
+
+29. Eksport-knappen gjør ingenting
+btn-eksporter i header — ingen onClick. Skal sannsynligvis eksportere filtrert sak-liste til CSV (samme strømmet-CSV-mønster fra Ordre #1861).
+
+30. "Ny sak" gjør ingenting
+btn-ny-sak — ingen onClick. Skal trigge en "skriv outbound-melding"-modal (krever inbound for å lukke loop, men kan starte som ren outbound + spore svar).
+
+NICE-TO-HAVE
+AI-prioritering av innkommende meldinger basert på sentiment + kunde-LTV (gjenbruk OpenAI-flow).
+"Lik som forrige sak" — vis tidligere saker fra samme kunde med samme stikkord.
+Suggested macros — AI velger automatisk top 3 makroer basert på samtalen.
+Kunde-tilfredshets-prediksjon (CSAT) før sak lukkes.
+Co-pilot-modus der AI skriver utkast fortløpende mens kunden skriver.
+Agent-leaderboard (CSAT-snitt, snitt løsnings-tid, makro-bruk) på InnboksMakroer-siden.
+Voice-til-tekst for telefon-saker (Orb-transcribe finnes allerede — kan gjenbrukes).
+Slack/Teams-bro — kritiske saker pushes til en ops-kanal.
+Auto-translate — innkommende på engelsk → vises på norsk for agent (gjenbruk admin LLM-cache fra replit.md-gotchaen).
+Topp 5 å løse først
+Bygg ekte tråd-modell: support_threads + support_messages + bootstrap fra eksisterende communication_logs. Erstatt getSakDrawerData-mock med ekte query. Uten dette er resten kosmetikk.
+Koble inn inbound-kanaler: Resend /inbound webhook + Twilio inbound SMS-route. Match til tråd via subject [Sak #1234] + recipientAddress.
+Fiks SLA-kategori-bug + koble til varsling: SLA matcher på riktig kategori (ikke log.type = utgangs-mal), og brudd trigger e-post/SMS-notifikasjon via dunning-notifications-tabellen (#1867).
+Tildeling + collision-detect + WS-push: assigned_to på tråd + sanntids-broadcast (support:new_message, support:assigned, support:sla_breach) + "X skriver nå …"-indikator.
+AI-utkast som faktisk kjører + KB-sett-inn-knapp + CSAT-auto-send: Drawer-en blir et ekte agent-verktøy, ikke et speil.
+Vil du ha en parallelliserbar plan?
+Skissen er fire prosjekt-oppgaver i samme mønster som Ordre #1861-#1865 og Abo #1866-#1869, der P4 avhenger av P1:
+
+P1 (KRITISK): Tråd-modell + bootstrap + drawer på ekte data + audit på case-close.
+P2: Inbound-kanaler (Resend inbound, Twilio inbound, match-til-tråd, kvitterings-mail).
+P3: SLA-fiks + tildeling + WS-push + bulk-handlinger.
+P4 (avhenger P1): AI-utkast live, KB-sett-inn, CSAT-auto-send, agent-leaderboard, eksport, "ny sak"-modal, KPI-strip-rebuild med ekte sak-tall.
+Si ifra om du vil at jeg skal skrive plan-filene og foreslå oppgavene (vil kreve modus-skifte til Plan).
