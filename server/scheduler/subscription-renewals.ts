@@ -222,18 +222,20 @@ export async function processSubscriptionRenewals(
           continue;
         }
 
-        const [plan, livePhases, liveTiers, parentOrder, frozenVersion] = await Promise.all([
-          subStorage.getSubscriptionPlan(sub.planId),
-          subStorage.listPlanPhases(sub.planId),
-          subStorage.listLoyaltyTiers(sub.planId),
-          db.select().from(orders).where(eq(orders.id, sub.sourceOrderId)).then(r => r[0]),
-          // Task #1866 — when subscriptions.plan_version_id er satt har dette
-          // abonnementet frosset pris/faser/tiers fra en gammel versjon. Vi
-          // henter snapshot-en og bruker den i stedet for live-planen.
-          sub.planVersionId
-            ? subStorage.getSubscriptionPlanVersion(sub.planVersionId)
-            : Promise.resolve(null),
-        ]);
+        const plan = await subStorage.getSubscriptionPlan(sub.planId);
+          // Task #M-2 — fetch plan foerst saa effective-getters kan slaa opp
+          // via templateId (1 mal -> N produkt-instanser). PK-lookup er billig.
+          const [livePhases, liveTiers, parentOrder, frozenVersion] = await Promise.all([
+            plan ? subStorage.getEffectivePhasesForPlan(plan) : Promise.resolve([]),
+            plan ? subStorage.getEffectiveLoyaltyTiersForPlan(plan) : Promise.resolve([]),
+            db.select().from(orders).where(eq(orders.id, sub.sourceOrderId)).then(r => r[0]),
+            // Task #1866 — when subscriptions.plan_version_id er satt har dette
+            // abonnementet frosset pris/faser/tiers fra en gammel versjon. Vi
+            // henter snapshot-en og bruker den i stedet for live-planen.
+            sub.planVersionId
+              ? subStorage.getSubscriptionPlanVersion(sub.planVersionId)
+              : Promise.resolve(null),
+          ]);
 
         // Task #1866 — bygg priserings-kontekst fra snapshot om vi har en;
         // ellers fall tilbake til live-konfig. Snapshot-feltene er JSON
@@ -313,20 +315,59 @@ export async function processSubscriptionRenewals(
           label: p.label,
           id: p.id,
         }));
-        const price = computeRenewalPrice({
-          basePriceOre,
-          phases: pricingPhases,
-          loyaltyTiers: tiers as any,
-          subscription: {
-            startDate: sub.startDate,
-            currentCycleNumber: sub.currentCycleNumber,
-            totalRenewals: sub.totalRenewals,
-            nextPriceOverride: sub.nextPriceOverride,
-            startPhaseId: sub.startPhaseId,
-          },
-          cycleNumber,
-          now,
-        });
+        // Task #M-4 — beregn pause-justert lojalitets-streak. Henter maks-
+          // pause-policy fra plan-malen (default 180 dager). Persisterer
+          // resultatet paa subscription-raden saa admin-UI ogsaa ser det.
+          let pauseAdjustedDaysActive: number | null = null;
+          if (sub.startDate) {
+            const tplMaxPause = plan.templateId
+              ? (await subStorage.getSubscriptionPlanTemplate(plan.templateId))?.maxPauseDaysForLoyalty ?? 180
+              : 180;
+            pauseAdjustedDaysActive = await subStorage.computePauseAdjustedStreakDays(
+              sub.id,
+              new Date(sub.startDate),
+              now,
+              tplMaxPause,
+            );
+            if (pauseAdjustedDaysActive !== sub.loyaltyStreakDaysActive) {
+              await subStorage.updateLoyaltyStreakDaysActive(sub.id, pauseAdjustedDaysActive);
+            }
+          }
+
+          // Task #M-5 — kryss-abo-rabatt: tell customer's aktive abo paa samme front.
+          let multiSubDiscount: import("../services/subscription-pricing").MultiSubDiscount | null = null;
+          if (sub.customerId && sub.frontId) {
+            const activeCount = await subStorage.countActiveSubscriptionsForCustomerOnFront(
+              sub.customerId,
+              sub.frontId,
+            );
+            const rule = await subStorage.findApplicableMultiSubRule(sub.frontId, activeCount);
+            if (rule) {
+              multiSubDiscount = {
+                discountMode: rule.discountMode as "percent_off" | "amount_off",
+                value: rule.value,
+                label: rule.label ?? null,
+                matchedSubsCount: activeCount,
+              };
+            }
+          }
+
+          const price = computeRenewalPrice({
+            basePriceOre,
+            phases: pricingPhases,
+            loyaltyTiers: tiers as any,
+            subscription: {
+              startDate: sub.startDate,
+              currentCycleNumber: sub.currentCycleNumber,
+              totalRenewals: sub.totalRenewals,
+              nextPriceOverride: sub.nextPriceOverride,
+              startPhaseId: sub.startPhaseId,
+              pauseAdjustedDaysActive,
+            },
+            cycleNumber,
+            now,
+            multiSubDiscount,
+          });
 
         const quantity = sub.quantityPerDelivery || 1;
         // Task #1944 — prislisten vinner over default phase/loyalty-utregning

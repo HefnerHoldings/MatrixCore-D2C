@@ -64,6 +64,8 @@ export const ABO_HUB_TABS: HubTab[] = [
   { id: "abo", label: "Kunder", href: "/admin/nettbutikk/abo" },
   { id: "abo-kampanjer", label: "Abo-kampanjer", href: "/admin/nettbutikk/abo-kampanjer" },
   { id: "abo-planer", label: "Abo-planer", href: "/admin/nettbutikk/abo-planer" },
+  // Task #M-3 — delte plan-maler + multi-abo-rabatt-regler
+  { id: "abo-maler", label: "Maler & multi-rabatt", href: "/admin/nettbutikk/abo-maler" },
   // Task #1661 — Re-bestillings-invitasjoner flyttet inn som fane på
   // Abonnementer-flaten (var tidligere egen sidebar-rad under SERVICE).
   { id: "rebestillings-invitasjoner", label: "Re-bestillings-invitasjoner", href: "/admin/nettbutikk/rebestillings-invitasjoner" },
