@@ -300,6 +300,21 @@ if [ "$CACHE_INVALIDATION_EXIT" -ne 0 ]; then
   echo "::: Cache-invalideringssjekk FAILED (exit $CACHE_INVALIDATION_EXIT)."
 fi
 
+# Task #1912 — Regresjonstester for `isFunctionBody()`-scope-deteksjonen
+# i cache-invalideringslint-en. Fanger TS-konstruksjoner (generics,
+# intersection/union-retur-typer, type-literal-retur, overloads,
+# dekoratører) som tidligere lurte scope-walkeren og kunne maskere
+# uwrappede mutasjoner som ren-kode.
+echo
+echo "Kjører enhets-tester for isFunctionBody (cache-invalideringslint)..."
+npx tsx --test "$REPO_ROOT/scripts/check-cache-invalidation.test.mjs"
+CACHE_INVALIDATION_TEST_EXIT=$?
+if [ "$CACHE_INVALIDATION_TEST_EXIT" -ne 0 ]; then
+  OVERALL_EXIT=$CACHE_INVALIDATION_TEST_EXIT
+  echo
+  echo "::: isFunctionBody-tester FAILED (exit $CACHE_INVALIDATION_TEST_EXIT)."
+fi
+
 # Task #1728 — Lint-guard mot hardkodet norsk tekst (æ/ø/å) i admin-komponenter.
 # Bruker en ratchet-baseline (scripts/.norwegian-i18n-baseline.json) slik at
 # eksisterende violations er grandfathered inn, men nye regressions feiler CI.

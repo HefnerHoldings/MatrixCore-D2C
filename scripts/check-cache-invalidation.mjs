@@ -28,6 +28,7 @@
 
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 // Drizzle-symboler vi sjekker (matcher `db.update(<sym>)` / `tx.update(<sym>)`).
 const TABLES = [
@@ -84,8 +85,6 @@ const rawAlt = RAW_TABLES.join("|");
 const ALIASES = ["db", "tx", "trx", "txn", "ctx", "executor"];
 const aliasAlt = ALIASES.join("|");
 const grepCmd = `rg -l "(${aliasAlt})\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b" server --type ts || true`;
-const out = execSync(grepCmd, { encoding: "utf-8" });
-const files = out.split("\n").map((s) => s.trim()).filter(Boolean);
 
 // Regex som finner ENKELT-mutasjoner (med posisjon). Samme mønster som
 // fil-grep'et over, men kjøres lokalt mot hver fil for å få indeks.
@@ -163,6 +162,64 @@ function findBlocks(clean) {
   return blocks;
 }
 
+/** Skip backwards past a TS return-type annotation token-stream until
+ *  we either reach `)` (parameter list end) or hit a token we don't
+ *  recognize as part of a type. Recognised tokens: identifiers/dots,
+ *  balanced `<...>`, balanced `[...]`, balanced `{...}` (type literals),
+ *  and the operators `:`, `|`, `&`, `,`, `?`, `=` (default-types in
+ *  conditional/mapped types). Whitespace is skipped between tokens.
+ *
+ *  Returnerer den nye indeksen (peker på siste ikke-konsumerte tegn)
+ *  eller -1 hvis vi løp av kilden. */
+function skipTypeAnnotation(clean, i) {
+  while (i >= 0) {
+    while (i >= 0 && /\s/.test(clean[i])) i--;
+    if (i < 0) return -1;
+    const c = clean[i];
+    if (c === ")") return i;
+    if (c === ">") {
+      let depth = 1;
+      i--;
+      while (i >= 0 && depth > 0) {
+        if (clean[i] === ">") depth++;
+        else if (clean[i] === "<") depth--;
+        i--;
+      }
+      continue;
+    }
+    if (c === "]") {
+      let depth = 1;
+      i--;
+      while (i >= 0 && depth > 0) {
+        if (clean[i] === "]") depth++;
+        else if (clean[i] === "[") depth--;
+        i--;
+      }
+      continue;
+    }
+    if (c === "}") {
+      let depth = 1;
+      i--;
+      while (i >= 0 && depth > 0) {
+        if (clean[i] === "}") depth++;
+        else if (clean[i] === "{") depth--;
+        i--;
+      }
+      continue;
+    }
+    if (/[\w$.]/.test(c)) {
+      while (i >= 0 && /[\w$.]/.test(clean[i])) i--;
+      continue;
+    }
+    if (c === ":" || c === "|" || c === "&" || c === "," || c === "?" || c === "=") {
+      i--;
+      continue;
+    }
+    return i;
+  }
+  return -1;
+}
+
 /** Avgjør om en blokk er en FUNKSJONS-kropp (arrow/`function`/metode)
  *  eller en KONTROLL-blokk (if/for/while/try/switch/…). Funksjons-kropp
  *  isolerer scope; kontroll-blokk bobler opp til omsluttende funksjon. */
@@ -175,35 +232,20 @@ function isFunctionBody(clean, blockStart) {
   // Pil-funksjon: `=> {`
   if (i >= 1 && clean[i] === ">" && clean[i - 1] === "=") return true;
 
-  // TypeScript return-type-annotasjon: `function foo(...): Promise<{...}> {`
-  // ender på `>` rett før kropp-`{`. Hopp over balanserte `<...>`-grupper
-  // (inkludert nestede `{...}` inne i type-literals — de er allerede
-  // balansert i `findBlocks`, men teller ikke som funksjons-scope her)
-  // helt til vi kommer til `)` for parameter-listen.
-  while (i >= 0 && clean[i] === ">") {
-    let depth = 1;
-    i--;
-    while (i >= 0 && depth > 0) {
-      const ch = clean[i];
-      if (ch === ">") depth++;
-      else if (ch === "<") depth--;
-      i--;
-    }
-    while (i >= 0 && /\s/.test(clean[i])) i--;
-    // Hopp over identifier (type-navn, f.eks. `Promise`)
-    while (i >= 0 && /[\w$.]/.test(clean[i])) i--;
-    while (i >= 0 && /\s/.test(clean[i])) i--;
-    // `:` foran retur-type
-    if (i >= 0 && clean[i] === ":") {
-      i--;
-      while (i >= 0 && /\s/.test(clean[i])) i--;
-    }
-  }
+  // TypeScript return-type-annotasjon: `function foo(...): Promise<{...}> {`,
+  // arrow med retur-type `(): Promise<X> => {` (allerede fanget av
+  // `=>`-checken før vi kommer hit), intersection/union-typer
+  // `): Foo & Bar { … }`, type-literals `(): { a: number } { … }`,
+  // overload-impl med komplekse typer osv. Vi konsumerer alle slike
+  // type-tokens bakover til vi treffer `)` for parameter-listen.
+  i = skipTypeAnnotation(clean, i);
+  if (i < 0) return false;
 
-  // Hvis vi har en `)` rett før, hopp over balansert paren-gruppe og
-  // sjekk om det vi finner videre bakover er enten `function` (vanlig
-  // funksjon) eller en identifier som ser ut som en metode/funksjon-
-  // erklæring. Ellers (if/for/while/switch/catch) er det kontroll.
+  // Hvis vi har en `)` rett før (etter eventuell retur-type), hopp over
+  // balansert paren-gruppe og sjekk om det vi finner videre bakover er
+  // enten `function` (vanlig funksjon) eller en identifier som ser ut
+  // som en metode/funksjons-erklæring. Ellers (if/for/while/switch/
+  // catch) er det kontroll.
   if (clean[i] === ")") {
     let depth = 1;
     i--;
@@ -213,6 +255,19 @@ function isFunctionBody(clean, blockStart) {
       i--;
     }
     while (i >= 0 && /\s/.test(clean[i])) i--;
+    // Generic type-parameters: `function foo<T>(...) {}` eller
+    // `method<T extends X>(...) {}`. Hopp over balansert `<...>` slik
+    // at vi finner ident `foo` / `method` rett bak.
+    if (i >= 0 && clean[i] === ">") {
+      let d = 1;
+      i--;
+      while (i >= 0 && d > 0) {
+        if (clean[i] === ">") d++;
+        else if (clean[i] === "<") d--;
+        i--;
+      }
+      while (i >= 0 && /\s/.test(clean[i])) i--;
+    }
     // Identifier (metode-/funksjons-navn) — kan også være tomt for
     // anonyme `function () {}`.
     const idEnd = i;
@@ -259,6 +314,11 @@ function isFunctionBody(clean, blockStart) {
   return false;
 }
 
+// Eksporter hjelperne så `scripts/check-cache-invalidation.test.mjs`
+// kan reach-teste `isFunctionBody` direkte uten å re-implementere
+// preprocess/findBlocks.
+export { preprocess, findBlocks, isFunctionBody, skipTypeAnnotation };
+
 /** Returner teksten i blokken `B` med direkte funksjons-kropp-barn
  *  maskert ut (erstattet med mellomrom). Kontroll-barn beholdes som
  *  de er, slik at f.eks. `if (...) { invalidateStorefrontProductsCache(); }`
@@ -293,6 +353,9 @@ function lineOf(src, idx) {
   return line;
 }
 
+function runLint() {
+const out = execSync(grepCmd, { encoding: "utf-8" });
+const files = out.split("\n").map((s) => s.trim()).filter(Boolean);
 const failures = [];
 for (const file of files) {
   if (ALLOWLIST.has(file)) continue;
@@ -375,3 +438,9 @@ if (failures.length > 0) {
 console.log(
   `cache-invalidation lint OK — sjekket ${files.length} fil(er) per mutasjon`,
 );
+}
+
+// Kjør lint kun når fila er hovedmodul (ikke ved import fra tester).
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  runLint();
+}
