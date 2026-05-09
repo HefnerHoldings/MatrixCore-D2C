@@ -15,7 +15,7 @@
 
 import type { Express, Request, Response } from "express";
 import { db } from "../db";
-import { sql, eq, desc, and, inArray } from "drizzle-orm";
+import { sql, eq, desc, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 import * as XLSX from "xlsx";
 import {
@@ -45,6 +45,7 @@ import {
   purchaseOrderLines,
   poReceipts,
   stockAdjustments,
+  inventoryEvent,
   bulkPriceImports,
   bulkPriceImportDrafts,
   type BulkPriceDiffEntry,
@@ -544,6 +545,82 @@ export function registerInventoryV2Routes(app: Express) {
     } catch (err) {
       logger.error(TAG, "list adjustments failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke hente audit-logg" });
+    }
+  });
+
+  // Task #1886 — Inventory event historikk med før/etter-snapshots.
+  // Returnerer rader fra `inventory_event` med filter på SKU + dato-intervall
+  // og pagination. Partner-admins ser kun events for egne lagre. Med
+  // `before_qty/after_qty/before_version/after_version` lar dette lager-
+  // ansvarlig rekonstruere lager-tilstand på et gitt tidspunkt uten å
+  // summere alle delta fra start.
+  app.get("/api/admin/inventory/events", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const query = z.object({
+        sku: z.string().trim().min(1).optional(),
+        from: z.string().datetime().optional(),
+        to: z.string().datetime().optional(),
+        limit: z.coerce.number().int().positive().max(200).optional(),
+        offset: z.coerce.number().int().nonnegative().optional(),
+      }).parse(req.query);
+
+      const limit = query.limit ?? 50;
+      const offset = query.offset ?? 0;
+
+      const owned = await ownedWarehouseIds(req);
+      const conds: ReturnType<typeof eq>[] = [];
+      if (query.sku) conds.push(eq(inventoryEvent.sku, query.sku));
+      if (query.from) conds.push(gte(inventoryEvent.createdAt, new Date(query.from)));
+      if (query.to) conds.push(lte(inventoryEvent.createdAt, new Date(query.to)));
+      if (owned !== null) {
+        if (owned.length === 0) {
+          res.json({ events: [], total: 0, limit, offset });
+          return;
+        }
+        conds.push(inArray(inventoryEvent.warehouseId, owned));
+      }
+      const where = conds.length > 0 ? and(...conds) : undefined;
+
+      const baseSelect = db
+        .select({
+          id: inventoryEvent.id,
+          actor: inventoryEvent.actor,
+          sku: inventoryEvent.sku,
+          warehouseId: inventoryEvent.warehouseId,
+          warehouseCode: warehouses.code,
+          warehouseName: warehouses.name,
+          delta: inventoryEvent.delta,
+          beforeQty: inventoryEvent.beforeQty,
+          afterQty: inventoryEvent.afterQty,
+          beforeVersion: inventoryEvent.beforeVersion,
+          afterVersion: inventoryEvent.afterVersion,
+          reason: inventoryEvent.reason,
+          reference: inventoryEvent.reference,
+          notes: inventoryEvent.notes,
+          createdAt: inventoryEvent.createdAt,
+        })
+        .from(inventoryEvent)
+        .leftJoin(warehouses, eq(warehouses.id, inventoryEvent.warehouseId));
+
+      const rows = where
+        ? await baseSelect.where(where).orderBy(desc(inventoryEvent.createdAt)).limit(limit).offset(offset)
+        : await baseSelect.orderBy(desc(inventoryEvent.createdAt)).limit(limit).offset(offset);
+
+      const baseCount = db.select({ n: sql<number>`count(*)::int` }).from(inventoryEvent);
+      const [countRow] = where
+        ? await baseCount.where(where)
+        : await baseCount;
+      const total = Number(countRow?.n ?? 0);
+
+      res.json({ events: rows, total, limit, offset });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "list inventory events failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente lager-historikk" });
     }
   });
 
