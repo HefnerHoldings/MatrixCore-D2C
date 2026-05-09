@@ -47,7 +47,7 @@ interface PortalSubscription {
   status: string;
   planId: string | null;
   planName: string | null;
-  basePrice: number | null;
+  basePriceOre: number | null;
   recurringAmount: number | null;
   nextBillingAt: string | null;
   cycleFrequencyUnit: string | null;
@@ -58,7 +58,7 @@ interface PortalSubscription {
 interface SwapCandidate {
   id: string;
   name: string;
-  basePrice: number;
+  basePriceOre: number;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
   quantityPerDelivery: number;
@@ -916,7 +916,7 @@ function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChang
         <div>
           <strong data-testid={`text-sub-plan-${sub.id}`}>{sub.planName ?? "Abonnement"}</strong>
           <div className="rt-muted" style={{ fontSize: "0.85rem" }}>
-            {oreToKr(sub.recurringAmount ?? sub.basePrice)} / {periodLabel(sub.cycleFrequencyUnit, sub.cycleFrequencyValue)}
+            {oreToKr(sub.recurringAmount ?? sub.basePriceOre)} / {periodLabel(sub.cycleFrequencyUnit, sub.cycleFrequencyValue)}
             {sub.quantityPerDelivery && sub.quantityPerDelivery > 1 ? ` · ${sub.quantityPerDelivery} stk` : ""}
           </div>
         </div>
@@ -1052,7 +1052,7 @@ function SwapPlanDialog({ sub, onClose, onSuccess }: {
               >
                 {candidates.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} — {oreToKr(c.basePrice)} / {periodLabel(c.cycleFrequencyUnit, c.cycleFrequencyValue)}
+                    {c.name} — {oreToKr(c.basePriceOre)} / {periodLabel(c.cycleFrequencyUnit, c.cycleFrequencyValue)}
                   </option>
                 ))}
               </select>

@@ -55,7 +55,7 @@ import {
 } from "../services/drift-backup";
 import { z } from "zod";
 import crypto from "crypto";
-import { communicationLogs } from "@shared/schema";
+import { communicationLogs, supportThreads } from "@shared/schema";
 
 function getFrontId(req: Request): string | null {
   return req.front?.front?.id ?? null;
@@ -651,6 +651,11 @@ export function registerDriftKonsollRoutes(app: Express): void {
   // Wire-up for "Marker som løst". Vi bruker communication_logs som
   // sak-proxy inntil et eget ticket-modul finnes. status="resolved"
   // brukes av SLA-monitoren for å filtrere ut lukkede saker.
+  // Task #1891 — backward-compat shim. Den nye veien er
+  // POST /api/admin/support/threads/:id/close. Vi beholder denne én
+  // release-syklus så gamle UI-bygg ikke faller. I tillegg til å
+  // sette communication_logs.status='resolved' lukker vi også tråden
+  // som inneholder denne loggen, slik at SLA-monitoren ikke ser den.
   app.post("/api/admin/inbox/cases/:logId/close", requireAdmin, async (req, res) => {
     try {
       const id = req.params.logId;
@@ -660,10 +665,16 @@ export function registerDriftKonsollRoutes(app: Express): void {
         .where(eq(communicationLogs.id, id))
         .returning();
       if (!updated) return res.status(404).json({ error: "Sak ikke funnet" });
+      try {
+        const { closeThreadByLogId } = await import("./admin-support-threads");
+        await closeThreadByLogId(id);
+      } catch (err) {
+        logger.warn("Inbox", `Klarte ikke å lukke parallell support_thread for log ${id}: ${err}`);
+      }
       const expiresAt = Date.now() + CSAT_TTL_DAYS * 24 * 60 * 60 * 1000;
       const token = signCsatToken({ ticketRef, expiresAt });
       const csatPath = `/csat/${token}`;
-      logger.info("Inbox", `Sak ${id} markert som løst, CSAT-token utstedt (utløper ${new Date(expiresAt).toISOString()})`);
+      logger.info("Inbox", `Sak ${id} markert som løst (legacy shim), CSAT-token utstedt (utløper ${new Date(expiresAt).toISOString()})`);
       res.json({ ok: true, ticketRef, csatPath, expiresAt });
     } catch (err) { fail(res, "POST inbox/cases/:logId/close", err); }
   });
@@ -673,24 +684,36 @@ export function registerDriftKonsollRoutes(app: Express): void {
   // scheduler-jobben "inbox-sla-monitor".
   app.get("/api/admin/inbox/sla-status", requireAdmin, async (req, res) => {
     try {
+      // Task #1893 — Unified SLA-status: bygger nå direkte på
+      // support_threads.slaCategory (samme kilde som inbox-sla-monitor)
+      // i stedet for communication_logs.type. Returnerer både threadId
+      // (kanonisk) og logId (= metadata.firstLogId) for bakoverkompat
+      // med eksisterende UI-mapping.
       const frontId = getFrontId(req);
       const slas = await db.select().from(inboxSlaConfigs)
         .where(frontId ? or(eq(inboxSlaConfigs.frontId, frontId), isNull(inboxSlaConfigs.frontId)) : undefined);
       const slaByCat = new Map(slas.map((s) => [s.category, s]));
-      const openLogs = await db.select().from(communicationLogs)
-        .where(sql`${communicationLogs.status} NOT IN ('resolved', 'failed')`)
-        .orderBy(desc(communicationLogs.createdAt))
+      const openThreads = await db.select().from(supportThreads)
+        .where(sql`${supportThreads.status} NOT IN ('resolved', 'closed', 'failed')`)
+        .orderBy(desc(supportThreads.createdAt))
         .limit(200);
       const now = Date.now();
-      const items = openLogs.map((log) => {
-        const sla = slaByCat.get(log.type) ?? slaByCat.get("default") ?? null;
-        if (!sla) return { logId: log.id, type: log.type, sla: null };
-        const ageMs = now - new Date(log.createdAt).getTime();
+      const items = openThreads.map((th) => {
+        const sla = slaByCat.get(th.slaCategory) ?? slaByCat.get("default") ?? null;
+        const meta = (th.metadata ?? {}) as Record<string, unknown>;
+        const firstLogId = (meta.firstLogId as string | undefined) ?? null;
+        if (!sla) return { threadId: th.id, logId: firstLogId, slaCategory: th.slaCategory, sla: null };
+        // Task #1893 — første-svar-SLA måles fra siste kunde-melding
+        // (eller tråd-opprettelse hvis vi enda ikke har en innkommende
+        // melding loggført). Speiler inbox-sla-monitor.
+        const anchor = th.lastCustomerMessageAt ?? th.createdAt;
+        const ageMs = now - new Date(anchor).getTime();
         const respDeadlineMs = sla.firstResponseMinutes * 60 * 1000;
         const resDeadlineMs = sla.resolutionMinutes * 60 * 1000;
         return {
-          logId: log.id,
-          type: log.type,
+          threadId: th.id,
+          logId: firstLogId,
+          slaCategory: th.slaCategory,
           sla: {
             category: sla.category,
             firstResponseMinutes: sla.firstResponseMinutes,
@@ -698,8 +721,8 @@ export function registerDriftKonsollRoutes(app: Express): void {
             ageMinutes: Math.round(ageMs / 60_000),
             firstResponseRemainingMinutes: Math.round((respDeadlineMs - ageMs) / 60_000),
             resolutionRemainingMinutes: Math.round((resDeadlineMs - ageMs) / 60_000),
-            firstResponseBreached: ageMs > respDeadlineMs,
-            resolutionBreached: ageMs > resDeadlineMs,
+            firstResponseBreached: th.firstResponseAt ? false : ageMs > respDeadlineMs,
+            resolutionBreached: th.resolvedAt ? false : ageMs > resDeadlineMs,
             escalateOnBreach: sla.escalateOnBreach,
           },
         };
@@ -754,6 +777,21 @@ export function registerDriftKonsollRoutes(app: Express): void {
       await db.delete(kbArticles).where(eq(kbArticles.id, req.params.id));
       res.json({ ok: true });
     } catch (err) { fail(res, "DELETE kb", err); }
+  });
+
+  // Task #1894 — Eksplisitt "brukt"-teller når agenten faktisk setter
+  // inn et KB-svar i et utkast. Kalles fra SakDetaljDrawer "Sett inn"-knapp.
+  // Holdes adskilt fra /kb/search auto-counter slik at ekte bruks-rate
+  // måles uten støy fra eksplorative søk.
+  app.post("/api/admin/kb/:id/used", requireAdmin, async (req, res) => {
+    try {
+      const [row] = await db.update(kbArticles)
+        .set({ usageCount: sql`${kbArticles.usageCount} + 1`, updatedAt: new Date() })
+        .where(eq(kbArticles.id, req.params.id))
+        .returning({ id: kbArticles.id, usageCount: kbArticles.usageCount });
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json({ ok: true, usageCount: row.usageCount });
+    } catch (err) { fail(res, "POST kb/:id/used", err); }
   });
 
   // Søke-endepunkt brukt av AI-assistenten i innboksen.

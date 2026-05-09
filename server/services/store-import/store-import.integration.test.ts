@@ -208,8 +208,11 @@ async function countOrders(): Promise<number> {
 }
 
 async function getProductByExternalId(externalId: string): Promise<{ name: string; description: string | null; base_price: number | null } | undefined> {
+  // Task #1882 — kolonnen heter nå `base_price_ore`. Vi aliaserer tilbake
+  // til `base_price` i TS-laget for å unngå å berøre alle assertions
+  // nedenfor (de uttrykker semantisk det samme: pris i øre).
   const r = await db.execute(sql`
-    SELECT name, description, base_price FROM products
+    SELECT name, description, base_price_ore AS base_price FROM products
     WHERE source_front_id = ${FRONT_ID}
       AND source_platform = 'woocommerce'
       AND source_id = ${externalId}

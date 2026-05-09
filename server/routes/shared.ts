@@ -1,5 +1,5 @@
 import type { Express, Request, Response, NextFunction } from "express";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { z } from "zod";
 import { sql, type SQL } from "drizzle-orm";
 import type { AnyColumn } from "drizzle-orm";
@@ -54,6 +54,63 @@ export const publicLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
   message: { error: "For mange forespørsler. Prøv igjen om litt." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Task #1861 — per-admin throttle for /api/admin/orders/*. Default 60 list/min
+// og 600 detail/min, keyed på `req.session.userId` slik at to admin-er ikke
+// stenger hverandre ute. Faller tilbake på IP for ikke-innloggede kall (vil
+// uansett bli avvist av `requireAdmin`, men holder limiteren defensiv hvis
+// rekkefølgen byttes om). Ekspirer per-key telleverk via standard
+// express-rate-limit memory store.
+function adminRateKey(req: Request, res: Response): string {
+  const sid = (req as Request & { session?: { userId?: string } }).session?.userId;
+  if (sid) return `admin:${sid}`;
+  // ipKeyGenerator håndterer IPv6 korrekt (kollapser /64-prefix) slik at
+  // IPv6-klienter ikke kan unngå limiter ved å rotere lavere bits.
+  return `ip:${ipKeyGenerator(req.ip ?? "unknown")}`;
+}
+
+// Task #1861 — terskler hentes nå fra `system_settings.admin_orders_limits`
+// (med 30s-cache) i stedet for å være hardkodet, slik at drift kan justere
+// uten ny deploy. `windowMs` settes til default ved konstruksjon (express-
+// rate-limit krever statisk vindu); `max` evalueres pr. request via
+// snapshotet i `getAdminOrdersLimitsSync()`. Operatører som vil endre
+// windowMs må deploye, men det er en bevisst trade-off — skifte av
+// vindu-størrelse på et levende system gir misvisende telleverk uansett.
+import {
+  DEFAULT_ADMIN_ORDERS_LIMITS,
+  getAdminOrdersLimitsSync,
+} from "../services/admin-orders-limits";
+
+export const adminOrdersListLimiter = rateLimit({
+  windowMs: DEFAULT_ADMIN_ORDERS_LIMITS.listWindowMs,
+  max: () => getAdminOrdersLimitsSync().listMax,
+  keyGenerator: adminRateKey,
+  message: { error_code: "ORDER.RATE_LIMIT_LIST" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const adminOrdersDetailLimiter = rateLimit({
+  windowMs: DEFAULT_ADMIN_ORDERS_LIMITS.detailWindowMs,
+  max: () => getAdminOrdersLimitsSync().detailMax,
+  keyGenerator: adminRateKey,
+  message: { error_code: "ORDER.RATE_LIMIT_DETAIL" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Task #1861 — eksport-cooldown: standard 5 streamede CSV-eksporter per
+// admin per 15 min (justerbart via system_settings). Kombinert med
+// stream-handler-en sin "1 samtidig"-guard hindrer dette at en frustrert
+// klikkende admin slår ut DB-en med parallelle fulltabell-scans.
+export const adminOrdersExportLimiter = rateLimit({
+  windowMs: DEFAULT_ADMIN_ORDERS_LIMITS.exportWindowMs,
+  max: () => getAdminOrdersLimitsSync().exportMax,
+  keyGenerator: adminRateKey,
+  message: { error_code: "ORDER.EXPORT_COOLDOWN" },
   standardHeaders: true,
   legacyHeaders: false,
 });

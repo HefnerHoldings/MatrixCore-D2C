@@ -94,6 +94,15 @@ export const SYSTEM_SETTING_KEYS = {
   // Brukes av scheduleren til å sammenligne forrige kjøring med
   // gjeldende slik at vi kun varsler ved ekte status-overganger.
   TRACKING_HEALTH_WATCH: "tracking_health_watch",
+  // Task #1862 — Konfig for automatisk tracking-poller (scheduler).
+  // Skjema: trackingAutoPollSettingsSchema
+  // (`server/scheduler/tracking-auto-poll.ts`). Lagres som JSONB med
+  // { enabled, intervalMs, lookbackDays, perShipmentCooldownMs,
+  //   manualCooldownMs, maxPerRun, updatedAt, updatedBy }. Brukes av
+  // `processTrackingAutoPoll` (10-min batch) og av manuell refresh-
+  // rute i `server/routes/orders.ts`. Endringer trer i kraft uten
+  // restart — leses pr. tikk via `getSystemSetting`.
+  TRACKING_AUTO_POLL: "tracking_auto_poll",
   // Task #1014 — Konfig for ukentlig "topp gjentakende mappinger"-rapport.
   // Skjema: connectorWeeklyReportSettingsSchema
   // (`server/scheduler/connector-weekly-report.ts`).
@@ -106,6 +115,13 @@ export const SYSTEM_SETTING_KEYS = {
   // verdiene i stedet for hardkodede konstanter slik at vi kan tune
   // terskel og varighet uten ny deploy.
   CROSS_FRONT_AUTO_PAUSE_TUNING: "cross_front_auto_pause_tuning",
+  // Task #1861 — Tuning av per-admin rate limits på Ordre-API-et
+  // (`adminOrdersListLimiter`, `adminOrdersDetailLimiter`,
+  // `adminOrdersExportLimiter`). Skjema: adminOrdersLimitsSchema
+  // (`server/services/admin-orders-limits.ts`). Lar drift heve eller
+  // senke terskler uten ny deploy hvis admin-flåten vokser eller en
+  // ondsinnet bot finner en ekte admin-token.
+  ADMIN_ORDERS_LIMITS: "admin_orders_limits",
   // Task #1547 — Justerbar terskel for "for lite data" i signifikans-
   // beregningen for landingssider. Skjema: landingPageSignificanceSchema
   // (`server/services/landing-page-significance.ts`). Lagres som JSONB med

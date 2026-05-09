@@ -265,6 +265,37 @@ export const stockAdjustments = pgTable("stock_adjustments", {
 export type StockAdjustment = typeof stockAdjustments.$inferSelect;
 
 // ---------------------------------------------------------------------------
+// Task #1883 — Inventory event audit (rikere før/etter-snapshot).
+// Ny tabell, parallelt med stock_adjustments. Skiller seg ved å lagre
+// før/etter-quantity og før/etter-version slik at vi kan rekonstruere
+// lager-tilstand på et gitt tidspunkt uten å summere alle delta fra
+// start. stock_adjustments beholdes for bakover-kompatibilitet med
+// eksisterende admin-vy.
+// ---------------------------------------------------------------------------
+
+export const inventoryEvent = pgTable("inventory_event", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  actor: text("actor"),
+  sku: text("sku").notNull(),
+  warehouseId: varchar("warehouse_id").references(() => warehouses.id),
+  delta: integer("delta").notNull(),
+  beforeQty: integer("before_qty"),
+  afterQty: integer("after_qty"),
+  beforeVersion: integer("before_version"),
+  afterVersion: integer("after_version"),
+  reason: text("reason").notNull(),
+  reference: text("reference"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("inventory_event_sku_idx").on(table.sku),
+  index("inventory_event_created_idx").on(table.createdAt),
+  index("inventory_event_warehouse_idx").on(table.warehouseId),
+]);
+
+export type InventoryEvent = typeof inventoryEvent.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // Bulk price imports — historikk + diff-preview
 // ---------------------------------------------------------------------------
 
@@ -291,3 +322,59 @@ export const bulkPriceImports = pgTable("bulk_price_imports", {
 ]);
 
 export type BulkPriceImport = typeof bulkPriceImports.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Bulk price import drafts — to-stegs flyt med eksplisitt confirm + rollback
+// ---------------------------------------------------------------------------
+//
+// Task #1884 — `bulk_price_imports` mangler eksplisitt draft/confirm/rollback-
+// separasjon (alle rader er enten "preview" eller "applied" og har ingen
+// utløp eller forbindelse mellom forward- og reverse-import).
+//
+// `bulk_price_import_drafts`:
+//   - status: 'draft' | 'applied' | 'expired' | 'cancelled' | 'reversed'
+//   - file_hash: SHA-256 av kildefilen, hindrer dobbel-confirm av samme draft.
+//   - expires_at: 24 timer etter opprettelse (cron rydder utgåtte drafts).
+//   - applied_at: når confirm endelig kjørte SQL UPDATE-ene.
+//   - reverses_id: peker på den opprinnelige draften som denne ruller tilbake
+//     (NULL for vanlige drafts; satt for reverse-drafts).
+//   - rollback_until: 7 dager etter applied; etter dette nektes rollback.
+
+export interface BulkPriceDiffEntry {
+  sku: string;
+  productName: string | null;
+  oldPriceOre: number | null;
+  newPriceOre: number | null;
+  // Klassifisering for gruppering i UI:
+  //   'increase' — pris opp
+  //   'decrease' — pris ned
+  //   'new'      — SKU har ikke tidligere pris i product_inventory
+  //   'unknown'  — SKU finnes ikke i product_inventory (kan ikke oppdateres)
+  //   'unchanged' — pris uendret (vises ikke i confirm-modal, men telles)
+  kind: "increase" | "decrease" | "new" | "unknown" | "unchanged";
+}
+
+export const bulkPriceImportDrafts = pgTable("bulk_price_import_drafts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  filename: text("filename"),
+  fileHash: text("file_hash"),
+  status: text("status").notNull().default("draft"),
+  rowsTotal: integer("rows_total").default(0).notNull(),
+  rowsChanged: integer("rows_changed").default(0).notNull(),
+  rowsApplied: integer("rows_applied").default(0).notNull(),
+  diff: jsonb("diff").$type<BulkPriceDiffEntry[]>().default(sql`'[]'::jsonb`).notNull(),
+  createdBy: text("created_by"),
+  expiresAt: timestamp("expires_at"),
+  appliedAt: timestamp("applied_at"),
+  rollbackUntil: timestamp("rollback_until"),
+  reversesId: varchar("reverses_id"),
+  reversedById: varchar("reversed_by_id"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("bulk_price_import_drafts_status_idx").on(table.status),
+  index("bulk_price_import_drafts_created_idx").on(table.createdAt),
+  index("bulk_price_import_drafts_expires_idx").on(table.expiresAt),
+]);
+
+export type BulkPriceImportDraft = typeof bulkPriceImportDrafts.$inferSelect;

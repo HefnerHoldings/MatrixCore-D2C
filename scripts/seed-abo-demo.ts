@@ -15,7 +15,7 @@ interface PlanSeed {
   description: string;
   productName: string;
   productSlug: string;
-  basePrice: number;
+  basePriceOre: number;
   cycleFrequencyUnit: "day" | "week" | "month" | "year";
   cycleFrequencyValue: number;
   quantityPerDelivery: number;
@@ -45,7 +45,7 @@ const PLANS: PlanSeed[] = [
       "Klassisk månedslevering — én boks Royal Tan hver måned med fri frakt og fleksibel pause.",
     productName: "Royal Tan Original 250 ml",
     productSlug: "royaltan-original-250ml",
-    basePrice: 44900,
+    basePriceOre: 44900,
     cycleFrequencyUnit: "month",
     cycleFrequencyValue: 1,
     quantityPerDelivery: 1,
@@ -66,7 +66,7 @@ const PLANS: PlanSeed[] = [
       "To bokser per levering for storforbrukere — bedre pris per ml og raskere lojalitetsklatring.",
     productName: "Royal Tan Original 250 ml",
     productSlug: "royaltan-original-250ml",
-    basePrice: 79800,
+    basePriceOre: 79800,
     cycleFrequencyUnit: "month",
     cycleFrequencyValue: 1,
     quantityPerDelivery: 2,
@@ -86,7 +86,7 @@ const PLANS: PlanSeed[] = [
       "Tidsbegrenset pakke for brudefolk: ukentlig levering i 4 uker fram mot store-dagen.",
     productName: "Royal Tan Glow Bridal 250 ml",
     productSlug: "royaltan-bridal-250ml",
-    basePrice: 32400,
+    basePriceOre: 32400,
     cycleFrequencyUnit: "week",
     cycleFrequencyValue: 1,
     quantityPerDelivery: 1,
@@ -182,7 +182,7 @@ async function seedPlans(): Promise<Record<string, string>> {
       description: seed.description,
       productName: seed.productName,
       productSlug: seed.productSlug,
-      basePrice: seed.basePrice,
+      basePriceOre: seed.basePriceOre,
       status: "active",
       cycleFrequencyUnit: seed.cycleFrequencyUnit,
       cycleFrequencyValue: seed.cycleFrequencyValue,

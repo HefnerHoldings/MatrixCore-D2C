@@ -10,6 +10,18 @@ export type WsEventType =
   | "content:published"
   | "notification:critical"
   | "quality_alert:ack"
+  // Task #1862 — Carrier-tracking-poller (auto/manual) har skrevet
+  // nye events for en ordres shipment. data inkluderer orderId +
+  // shipmentId så vi kan målrette invaliderings-kallene.
+  | "order:tracking_updated"
+  // Task #1893 — Innboks: real-time push for sak-events.
+  | "support:new_thread"
+  | "support:new_message"
+  | "support:assigned"
+  | "support:priority_changed"
+  | "support:thread_closed"
+  | "support:sla_breach"
+  | "support:presence"
   | "connected"
   | "pong";
 
@@ -64,6 +76,33 @@ const EVENT_QUERY_MAP: Record<string, string[]> = {
   "quality_alert:ack": [
     "article-hub-quality-alerts",
   ],
+  // Task #1893 — Innboks-events. Alle invaliderer både tråd-listen og
+  // SLA-status-kortet så åpne admins ser endringer i sanntid uten poll.
+  "support:new_thread": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+  ],
+  "support:new_message": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+  ],
+  "support:assigned": [
+    "/api/admin/support/threads",
+  ],
+  "support:priority_changed": [
+    "/api/admin/support/threads",
+  ],
+  "support:thread_closed": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+  ],
+  "support:sla_breach": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+    "admin-notif-unread",
+    "admin-notifications",
+  ],
+  "support:presence": [],
 };
 
 export function useWebSocket() {
@@ -111,6 +150,56 @@ export function useWebSocket() {
             for (const key of queryKeys) {
               queryClient.invalidateQueries({ queryKey: [key] });
             }
+          }
+
+          // Task #1862 — Dynamisk invalidering pr. orderId for
+          // tracking-events. Drawer-en lytter på
+          // ["/api/admin/orders", orderId, "detail"] og shipment-
+          // queryen på `/api/admin/orders/${orderId}/shipment`. Vi
+          // invaliderer også Ordre-listen så status-badge oppdateres.
+          if (event.type === "order:tracking_updated") {
+            const orderId = typeof event.data?.orderId === "string"
+              ? event.data.orderId : null;
+            if (orderId) {
+              queryClient.invalidateQueries({
+                queryKey: ["/api/admin/orders", orderId, "detail"],
+              });
+            }
+            // Bredere invalidering for at Ordre-listen (useOrdersList:
+            // queryKey = [`/api/admin/orders?...`]), shipment-queries
+            // (`/api/admin/orders/${orderId}/shipment`) og status-
+            // baserte KPI-er (`/api/orders/stats?...`) re-fetcher
+            // umiddelbart — ikke bare drawer-en. Vi bruker predicate
+            // siden listene har URL-strenger med variable query-params
+            // som nøkkel og vi ikke vet eksakt hvilke som er montert.
+            queryClient.invalidateQueries({
+              predicate: (q) => {
+                const k = q.queryKey[0];
+                if (typeof k !== "string") return false;
+                return (
+                  k.startsWith("/api/admin/orders") ||
+                  k.startsWith("/api/orders/stats") ||
+                  k === "dashboard-orders" ||
+                  k === "dashboard-overview"
+                );
+              },
+            });
+          }
+
+          // Task #1893 — Innboks: predicate-invalidering for tråd-listen
+          // siden queryKey inkluderer URL med querystring (?status=...)
+          // som ikke matcher en hardkodet prefix-key.
+          if (event.type.startsWith("support:") && event.type !== "support:presence") {
+            queryClient.invalidateQueries({
+              predicate: (q) => {
+                const k = q.queryKey[0];
+                if (typeof k !== "string") return false;
+                return (
+                  k.startsWith("/api/admin/support/threads") ||
+                  k === "/api/admin/inbox/sla-status"
+                );
+              },
+            });
           }
 
           const handlers = handlersRef.current.get(event.type);

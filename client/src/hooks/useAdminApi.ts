@@ -1,14 +1,44 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
+import { apiRequest, ApiError } from "@/lib/queryClient";
 
+// Task #1861 — alle admin-fetcher går nå via `apiRequest` slik at
+// `error_code`-kontrakten fra Ordre-API-et (og resten av admin-stacken
+// etterhvert) kastes som `ApiError` med strukturert kode + melding.
+// Eldre kallsteder som leser `err.message` får fortsatt en lesbar
+// streng (apiRequest setter `Error.message` til server-meldingen), mens
+// nye komponenter kan `instanceof ApiError`-sjekke og slå opp i18n-nøkler
+// via `t("errors:" + err.code)`. Vi unngår dermed at hver feil her
+// degraderes til en ren `Error` som mister kode-informasjonen.
 export async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { credentials: "include" });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
-  }
+  const res = await apiRequest("GET", url);
   return res.json() as Promise<T>;
+}
+
+export { ApiError };
+
+// Task #1861 — sentralisert oppslag fra `ApiError.errorCode` til i18n-
+// nøkkel under `errors.ORDER.*`. Bruk fra alle Ordre-konsumenter (toast,
+// dialog, inline-error) slik at vi ikke har 30 ulike if/else-tre-er
+// rundt om i admin-pakken. Faller tilbake til `err.message` (som
+// allerede inneholder server-meldingen fra `apiRequest`) når koden ikke
+// matcher en kjent nøkkel — på den måten får vi alltid noe synlig, men
+// får brukt den lokaliserte teksten for ORDER-kontrakts-feil.
+export function resolveApiErrorMessage(
+  err: unknown,
+  t: (key: string, fallback?: string) => string,
+): string {
+  if (err instanceof ApiError && err.errorCode) {
+    if (err.errorCode.startsWith("ORDER.")) {
+      const sub = err.errorCode.slice("ORDER.".length);
+      const key = `errors.ORDER.${sub}`;
+      const localized = t(key, err.message);
+      if (localized && localized !== key) return localized;
+    }
+    return err.message || err.errorCode;
+  }
+  if (err instanceof Error) return err.message;
+  return String(err);
 }
 
 export interface CustomerStats {
@@ -85,11 +115,19 @@ export interface ProductRow {
   status: string;
   createdAt: string;
   updatedAt: string;
-  // Task #1101 — `basePrice` lagres i mindre enhet (øre) ved Woo/Shopify-
+  // Task #1101 + #1882 — `basePriceOre` lagres i mindre enhet (øre) ved Woo/Shopify-
   // import (se Task #1098). `currency` er null når kilden ikke sender
   // den; UI defaultes til NOK ved visning. Begge er null for produkter
   // som ennå ikke har blitt importert med pris.
-  basePrice: number | null;
+  basePriceOre: number | null;
+  // Task #1882 — Pris-grunnmur. `compareAtPriceOre` er strikethrough-pris,
+  // `costPriceOre` er kost-prisen vi måler margin mot. `marginPct` er
+  // server-beregnet (`(basePriceOre - costPriceOre) / basePriceOre`) når
+  // begge er satt; null ellers.
+  compareAtPriceOre: number | null;
+  costPriceOre: number | null;
+  costBasisSource: string;
+  marginPct: number | null;
   currency: string | null;
   // Task #949 / #958 — Primærbilde-URL beriket av admin-products-
   // endepunktet slik at katalog-grid'et og "Sist oppdatert"-listen kan
@@ -152,18 +190,126 @@ export function useOrders(opts?: { limit?: number }) {
   });
 }
 
-export function useProducts(opts?: { limit?: number; missingImage?: boolean }) {
+export function useProducts(opts?: { limit?: number; missingImage?: boolean; status?: string; search?: string }) {
   const params = new URLSearchParams();
   if (opts?.limit) params.set("limit", String(opts.limit));
-  // Task #1424 — `missingImage=true` gjør at backend returnerer kun
-  // produkter uten bilder, slik at admin raskt kan jobbe seg gjennom
-  // etterslepet uten å skumme hele katalogen.
   if (opts?.missingImage) params.set("missingImage", "true");
+  if (opts?.status && opts.status !== "all") params.set("status", opts.status);
+  if (opts?.search && opts.search.trim()) params.set("search", opts.search.trim());
   const qs = params.toString();
   const url = `/api/admin/products${qs ? `?${qs}` : ""}`;
   return useQuery<ProductRow[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ProductRow[]>(url),
+  });
+}
+
+// Task #1885 — Server-side cursor-paginert produktliste for store
+// kataloger. Bruker `useInfiniteQuery` så `Vis flere` fortsetter å
+// hente uten å re-laste alt fra start.
+export interface ProductsCursorPage { rows: ProductRow[]; nextCursor: string | null }
+export function useProductsCursor(opts?: { limit?: number; missingImage?: boolean; status?: string; search?: string }) {
+  const baseParams = new URLSearchParams();
+  baseParams.set("paginate", "cursor");
+  baseParams.set("limit", String(opts?.limit ?? 60));
+  if (opts?.missingImage) baseParams.set("missingImage", "true");
+  if (opts?.status && opts.status !== "all") baseParams.set("status", opts.status);
+  if (opts?.search && opts.search.trim()) baseParams.set("search", opts.search.trim());
+  return useInfiniteQuery<ProductsCursorPage, Error>({
+    queryKey: ["/api/admin/products/cursor", baseParams.toString()],
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams(baseParams);
+      if (pageParam) params.set("cursor", String(pageParam));
+      return fetchJson<ProductsCursorPage>(`/api/admin/products?${params.toString()}`);
+    },
+    getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+export interface SalesLeaderboardEntry { productId: string | null; productName: string; productSlug: string | null; unitsSold: number; revenueOre: number }
+export interface SalesLeaderboardResponse { days: number; hot: SalesLeaderboardEntry[]; slow: SalesLeaderboardEntry[] }
+export function useProductSalesLeaderboard(days = 30, limit = 5) {
+  const url = `/api/admin/products/sales-leaderboard?days=${days}&limit=${limit}`;
+  return useQuery<SalesLeaderboardResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SalesLeaderboardResponse>(url),
+  });
+}
+
+export interface InventoryPredictionItem { sku: string; productId: string | null; productName: string; stockQuantity: number; velocityPerDay: number; daysOfStock: number | null; stockoutAt: string | null; severity: "ok" | "warn" | "crit" }
+export interface InventoryPredictionResponse { lookbackDays: number; horizonDays: number; items: InventoryPredictionItem[] }
+export function useProductInventoryPrediction(opts?: { lookbackDays?: number; horizonDays?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.lookbackDays) params.set("lookbackDays", String(opts.lookbackDays));
+  if (opts?.horizonDays) params.set("horizonDays", String(opts.horizonDays));
+  const qs = params.toString();
+  const url = `/api/admin/products/inventory-prediction${qs ? `?${qs}` : ""}`;
+  return useQuery<InventoryPredictionResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<InventoryPredictionResponse>(url),
+  });
+}
+
+export interface MissingDataStats { totalActive: number; missingImage: number; missingDescription: number; missingPrice: number; productsWithMissingAlt: number; totalMissingAltImages: number }
+export function useProductMissingDataStats() {
+  return useQuery<MissingDataStats>({
+    queryKey: ["/api/admin/products/missing-data-stats"],
+    queryFn: () => fetchJson<MissingDataStats>("/api/admin/products/missing-data-stats"),
+  });
+}
+
+// Task #1885 — Bulk-handlinger: status + pris (absolutt, delta i øre,
+// eller prosent — backend tillater bare én pris-operasjon om gangen).
+export interface BulkUpdateProductsInput {
+  ids: string[];
+  status?: "active" | "draft" | "archived";
+  basePriceOre?: number;
+  priceDeltaOre?: number;
+  pricePercent?: number;
+}
+export function useBulkUpdateProducts() {
+  const qc = useQueryClient();
+  return useMutation<{ updated: number; ids: string[] }, Error, BulkUpdateProductsInput>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/products/bulk-update`, input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/products"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products/cursor"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products/stats"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/products/missing-data-stats"] });
+    },
+  });
+}
+
+// Task #1885 — Eksporter valgte (eller hele) katalogen som CSV.
+// Returnerer en Blob som kan trigges som nedlasting i UI-en.
+export function useExportProductsCsv() {
+  return useMutation<Blob, Error, { ids?: string[] }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/products/export-csv`, input);
+      return res.blob();
+    },
+  });
+}
+
+export function useCheckProductSlug() {
+  return useMutation<{ available: boolean; conflictsWith?: string }, Error, { slug: string; excludeId?: string }>({
+    mutationFn: async ({ slug, excludeId }) => {
+      const params = new URLSearchParams({ slug });
+      if (excludeId) params.set("excludeId", excludeId);
+      return fetchJson<{ available: boolean; conflictsWith?: string }>(`/api/admin/products/check-slug?${params.toString()}`);
+    },
+  });
+}
+
+export interface ProductCategoryRow { id: string; slug: string; name: string; description: string | null; sortOrder: number; createdAt: string; updatedAt: string; productCount: number }
+export function useProductCategories() {
+  return useQuery<{ categories: ProductCategoryRow[] }>({
+    queryKey: ["/api/admin/product-categories"],
+    queryFn: () => fetchJson<{ categories: ProductCategoryRow[] }>(`/api/admin/product-categories`),
   });
 }
 
@@ -1882,6 +2028,7 @@ export function useInternalLinkStats() {
   });
 }
 
+/** @deprecated Task #1863 — bruk `formatCurrency(amountInOre, currency)`. */
 export function formatNok(value: number): string {
   return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(Math.round(value));
 }
@@ -1897,6 +2044,34 @@ export function formatOreAsKr(valueOre: number | null | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(valueOre / 100);
+}
+
+/**
+ * Task #1863 — Sentralisert valuta-formatter for øre-aggregater i admin.
+ * Tar inn beløp i ØRE og rendrer via Intl.NumberFormat ("nb-NO", currency).
+ * Defaulter til NOK når raden ikke har eksplisitt valuta.
+ */
+export function formatCurrency(
+  amountInOre: number | null | undefined,
+  currency: string | null | undefined = "NOK",
+): string {
+  if (amountInOre == null || !Number.isFinite(amountInOre)) return "—";
+  const code = (currency ?? "NOK").toUpperCase();
+  try {
+    return new Intl.NumberFormat("nb-NO", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amountInOre / 100);
+  } catch {
+    // Ukjent valuta-kode — fall tilbake til NOK-stil med kode-suffiks.
+    const formatted = new Intl.NumberFormat("nb-NO", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amountInOre / 100);
+    return `${formatted} ${code}`;
+  }
 }
 
 export function formatRelative(iso: string | null | undefined): string {
@@ -2895,6 +3070,80 @@ export function useSubscriptionStats() {
   });
 }
 
+// ----- Task #1869 — Abo UX-løft analytics -----
+
+export interface MrrMovementRow {
+  month: string;
+  newMrrOre: number;
+  expansionMrrOre: number;
+  contractionMrrOre: number;
+  churnMrrOre: number;
+  netMrrOre: number;
+}
+
+export function useMrrMovement(months = 12) {
+  return useQuery<{ months: number; rows: MrrMovementRow[] }>({
+    queryKey: ["/api/admin/subscriptions/mrr-movement", months],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/mrr-movement?months=${months}`),
+  });
+}
+
+export interface ChurnSplitResponse {
+  days: number;
+  voluntary: number;
+  involuntary: number;
+  voluntaryRevenueOre: number;
+  involuntaryRevenueOre: number;
+}
+
+export function useChurnSplit(days = 30) {
+  return useQuery<ChurnSplitResponse>({
+    queryKey: ["/api/admin/subscriptions/churn-split", days],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/churn-split?days=${days}`),
+  });
+}
+
+export interface CohortRetentionRow {
+  cohortMonth: string;
+  cohortSize: number;
+  retained: number[];
+}
+
+export function useCohortRetention(months = 6) {
+  return useQuery<{ months: number; rows: CohortRetentionRow[] }>({
+    queryKey: ["/api/admin/subscriptions/cohort-retention", months],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/cohort-retention?months=${months}`),
+  });
+}
+
+export interface ClvTrendRow {
+  cohortMonth: string;
+  cohortSize: number;
+  avgClvOre: number;
+}
+
+export function useClvTrend(months = 12) {
+  return useQuery<{ months: number; rows: ClvTrendRow[] }>({
+    queryKey: ["/api/admin/subscriptions/clv-trend", months],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/clv-trend?months=${months}`),
+  });
+}
+
+// Lar ekstra-kort prefetche detalj-data når en rad hover-es i lista,
+// slik at drawer-åpningen oppleves momentan. Bruker queryClient direkte
+// så hooks-trærne ikke må endres for hver ny prefetch-trigger.
+export function usePrefetchInternalSubscription() {
+  const qc = useQueryClient();
+  return (id: string) => {
+    if (!id) return;
+    qc.prefetchQuery({
+      queryKey: internalSubscriptionDetailKey(id),
+      queryFn: () => fetchJson<InternalSubscriptionDetailResponse>(`/api/admin/internal-subscriptions/${encodeURIComponent(id)}`),
+      staleTime: 60_000,
+    });
+  };
+}
+
 // ----- Subscription plan editor (Task #386) -----
 
 export type SubscriptionPlanPhaseRow = {
@@ -2929,7 +3178,7 @@ export type SubscriptionPlanRow = {
   productId: string | null;
   productName: string;
   productSlug: string | null;
-  basePrice: number;
+  basePriceOre: number;
   status: string;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
@@ -2967,7 +3216,7 @@ export type UpsertSubscriptionPlanInput = {
   description: string | null;
   productName: string;
   productSlug: string | null;
-  basePrice: number;
+  basePriceOre: number;
   status: string;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
@@ -3016,6 +3265,51 @@ export function useUpsertSubscriptionPlan() {
       qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans", plan.id] });
       qc.invalidateQueries({ queryKey: ["admin", "subscription-plans"] });
+    },
+  });
+}
+
+// Task #1866 — Plan-versjonering
+export interface SubscriptionPlanVersionRow {
+  id: string;
+  planId: string;
+  versionNumber: number;
+  basePriceOre: number;
+  phases: Array<{ sequence: number; kind: string; cycles: number | null; priceMode: string; value: number; label: string | null }>;
+  loyaltyTiers: Array<{ sequence: number; name: string | null; thresholdKind: string; threshold: number; discountMode: string; value: number }>;
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  activeSubscriptionsCount?: number;
+}
+
+export function useSubscriptionPlanVersions(planId: string | null | undefined) {
+  return useQuery<SubscriptionPlanVersionRow[]>({
+    queryKey: ["/api/admin/subscription-plans", planId, "versions"],
+    queryFn: () => fetchJson<SubscriptionPlanVersionRow[]>(`/api/admin/subscription-plans/${planId}/versions`),
+    enabled: !!planId,
+  });
+}
+
+export function useCreateSubscriptionPlanVersion(planId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation<{ version: SubscriptionPlanVersionRow; migratedCount: number }, Error, { notes?: string; migrateExistingSubs?: boolean }>({
+    mutationFn: async (body) => {
+      const res = await fetch(`/api/admin/subscription-plans/${planId}/versions`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || `Versjons-opprettelse feilet (${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans", planId, "versions"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
     },
   });
 }
@@ -3142,7 +3436,7 @@ export interface SubscriptionPlanLite {
   id: string;
   name: string;
   slug: string;
-  basePrice: number;
+  basePriceOre: number;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
   active?: boolean;
@@ -3193,8 +3487,8 @@ export function useSkipNextSubscription() {
 
 export function useCancelSubscription() {
   const qc = useQueryClient();
-  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean }>({
-    mutationFn: ({ id, atPeriodEnd }) => postSubscriptionAction(id, "cancel", { atPeriodEnd }),
+  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean; reason?: string | null }>({
+    mutationFn: ({ id, atPeriodEnd, reason }) => postSubscriptionAction(id, "cancel", { atPeriodEnd, ...(reason ? { reason } : {}) }),
     onSuccess: () => invalidateInternalSubscriptionLists(qc),
   });
 }
@@ -3280,6 +3574,47 @@ export function useForceRunRenewals() {
 }
 
 // =====================================================================
+// Task #1867 — Dunning-pipeline snapshot (AbonnementsMotoren-widget).
+// =====================================================================
+
+export interface DunningPipelineSnapshot {
+  stages: {
+    attempt_1: number;
+    attempt_2: number;
+    attempt_3: number;
+    hard_cancel_7d: number;
+    recovered_7d: number;
+  };
+  totals: {
+    activeDunning: number;
+    recoveryRate7d: number;
+  };
+  rows: Array<{
+    subscriptionId: string;
+    currentStage: string;
+    attempts: number;
+    nextAttemptAt: string | null;
+    lastFailureReason: string | null;
+    enteredAt: string;
+  }>;
+}
+
+export const DUNNING_PIPELINE_QUERY_KEY = [
+  "/api/admin/internal-subscriptions/_dunning/pipeline",
+] as const;
+
+export function useDunningPipeline() {
+  return useQuery<DunningPipelineSnapshot>({
+    queryKey: DUNNING_PIPELINE_QUERY_KEY,
+    queryFn: () =>
+      fetchJson<DunningPipelineSnapshot>(
+        "/api/admin/internal-subscriptions/_dunning/pipeline",
+      ),
+    refetchOnWindowFocus: false,
+  });
+}
+
+// =====================================================================
 // Task #385 — Detalj-drawer for interne abonnementer.
 // =====================================================================
 
@@ -3312,7 +3647,7 @@ export interface SubscriptionPlanDetail {
   description: string | null;
   productName: string;
   productSlug: string | null;
-  basePrice: number;
+  basePriceOre: number;
   status: string;
   cycleFrequencyUnit: string;
   cycleFrequencyValue: number;
@@ -3751,6 +4086,350 @@ export function useCommunicationLog(opts?: {
     queryKey: [url],
     queryFn: () => fetchJson<CommunicationLogResponse>(url),
   });
+}
+
+// Task #1891 — Innboks P1: support_threads-modell.
+export interface SupportThreadRow {
+  id: string;
+  frontId: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  channel: string;
+  subject: string | null;
+  status: string;
+  priority: string;
+  slaCategory: string;
+  firstResponseAt: string | null;
+  resolvedAt: string | null;
+  lastCustomerMessageAt: string | null;
+  lastAgentMessageAt: string | null;
+  assignedTo: string | null;
+  createdAt: string;
+  metadata: Record<string, unknown> | null;
+  // Task #1915 — per-bruker lest-markør for innlogget agent. null = aldri lest.
+  readAt?: string | null;
+}
+
+export interface SupportThreadListResponse {
+  threads: SupportThreadRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+// Task #1918 + #1932 — vedlegg på lagrede meldinger (lest fra
+// `support_messages.metadata.attachments` / `communication_logs.metadata.attachments`).
+// `objectPath` er allerede normalisert til `/objects/<id>` av serveren,
+// og kan brukes direkte som nedlastings-URL.
+export interface SupportMessageAttachment {
+  filename: string;
+  contentType: string | null;
+  objectPath: string;
+  size: number;
+}
+
+export interface SupportThreadMessage {
+  id: string;
+  direction: "in" | "out" | string;
+  channel: string;
+  body: string;
+  sender: string | null;
+  communicationLogId: string | null;
+  createdAt: string;
+  metadata: (Record<string, unknown> & { attachments?: SupportMessageAttachment[] }) | null;
+}
+
+export interface SupportThreadNote {
+  id: string;
+  authorId: string | null;
+  authorName: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export interface SupportThreadCustomer {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  club: string | null;
+  orderCount: number;
+  totalSpentOre: number;
+  subscriptions: { id: string; status: string }[];
+}
+
+export interface SupportThreadDetail {
+  thread: SupportThreadRow;
+  messages: SupportThreadMessage[];
+  notes: SupportThreadNote[];
+  customer: SupportThreadCustomer | null;
+  sla: {
+    category: string;
+    firstResponseMinutes: number;
+    resolutionMinutes: number;
+    ageMinutes: number;
+    firstResponseRemainingMinutes: number;
+    resolutionRemainingMinutes: number;
+    firstResponseBreached: boolean;
+    resolutionBreached: boolean;
+    escalateOnBreach: boolean;
+  } | null;
+}
+
+export function useSupportThreads(opts?: { status?: string; channel?: string; search?: string; slaCategory?: string; assignedTo?: string; limit?: number; offset?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.search) params.set("search", opts.search);
+  if (opts?.slaCategory) params.set("slaCategory", opts.slaCategory);
+  if (opts?.assignedTo) params.set("assignedTo", opts.assignedTo);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.offset) params.set("offset", String(opts.offset));
+  const qs = params.toString();
+  const url = `/api/admin/support/threads${qs ? `?${qs}` : ""}`;
+  return useQuery<SupportThreadListResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SupportThreadListResponse>(url),
+  });
+}
+
+export function useSupportThread(id: string | null | undefined) {
+  return useQuery<SupportThreadDetail>({
+    queryKey: ["/api/admin/support/threads", id],
+    queryFn: () => fetchJson<SupportThreadDetail>(`/api/admin/support/threads/${encodeURIComponent(id!)}`),
+    enabled: !!id,
+  });
+}
+
+// Task #1893 — Innboks: tildeling, prioritet, presence, audit, bulk.
+function invalidateSupportThreads(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({
+    predicate: (q) => {
+      const k = q.queryKey[0];
+      return typeof k === "string" && (
+        k.startsWith("/api/admin/support/threads") ||
+        k === "/api/admin/inbox/sla-status"
+      );
+    },
+  });
+}
+
+export function useAssignSupportThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, userId }: { id: string; userId: string | null }) =>
+      fetchJson<{ ok: true; assignedTo: string | null }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/assign`,
+        { method: "POST", body: JSON.stringify({ userId }) },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useTakeSupportThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      fetchJson<{ ok: true; assignedTo: string }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/take`,
+        { method: "POST" },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useSetSupportThreadPriority() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, priority }: { id: string; priority: "low" | "normal" | "high" | "urgent" }) =>
+      fetchJson<{ ok: true; priority: string }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/priority`,
+        { method: "POST", body: JSON.stringify({ priority }) },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export interface SupportPresenceViewer {
+  userId: string;
+  userName: string;
+  lastSeenAt: string;
+  typing: boolean;
+  typingUpdatedAt: string | null;
+}
+
+export function useSupportThreadPresence(id: string | null | undefined) {
+  return useQuery<{ viewers: SupportPresenceViewer[] }>({
+    queryKey: ["/api/admin/support/threads", id, "presence"],
+    queryFn: () => fetchJson(`/api/admin/support/threads/${encodeURIComponent(id!)}/presence`),
+    enabled: !!id,
+    refetchInterval: 15_000,
+  });
+}
+
+// Task #1915 — Marker tråd som lest for innlogget agent. Invaliderer
+// support/threads-listene slik at unread-highlight + teller forsvinner.
+export function useMarkSupportThreadRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      fetchJson<{ ok: true; lastReadAt: string }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/read`,
+        { method: "POST" },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useSupportThreadHeartbeat() {
+  return useMutation({
+    mutationFn: async (input: string | { id: string; typing?: boolean }) => {
+      const id = typeof input === "string" ? input : input.id;
+      const typing = typeof input === "string" ? false : input.typing === true;
+      return fetchJson<{ ok: true }>(`/api/admin/support/threads/${encodeURIComponent(id)}/heartbeat`, {
+        method: "POST",
+        body: JSON.stringify({ typing }),
+      });
+    },
+  });
+}
+
+// Task #1918 — vedlegg-input for støtte-svar med filer.
+export interface SupportReplyAttachmentInput {
+  objectPath: string;
+  filename: string;
+  contentType?: string;
+  size?: number;
+}
+
+export interface SupportAiDraftResult {
+  draft: string;
+  basedOnMessageId: string;
+  generatedAt: string;
+  model: string;
+  cached: boolean;
+}
+
+export function useGenerateSupportAiDraft(threadId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation<SupportAiDraftResult, Error, { force?: boolean } | undefined>({
+    mutationFn: async (vars) => {
+      if (!threadId) throw new Error("Mangler tråd-id");
+      const force = vars?.force ? "?force=1" : "";
+      return fetchJson<SupportAiDraftResult>(
+        `/api/admin/support/threads/${encodeURIComponent(threadId)}/ai-draft${force}`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+    },
+    onSuccess: () => {
+      if (!threadId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/support/threads", threadId] });
+    },
+  });
+}
+
+export function useDismissSupportAiDraft(threadId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: true; dismissedForMessageId: string | null }, Error, void>({
+    mutationFn: async () => {
+      if (!threadId) throw new Error("Mangler tråd-id");
+      return fetchJson(
+        `/api/admin/support/threads/${encodeURIComponent(threadId)}/ai-draft/dismiss`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+    },
+    onSuccess: () => {
+      if (!threadId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/support/threads", threadId] });
+    },
+  });
+}
+
+export interface SupportThreadAuditEntry {
+  id: string;
+  adminUser: string;
+  action: string;
+  details: unknown;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export function useSupportThreadAudit(id: string | null | undefined) {
+  return useQuery<{ entries: SupportThreadAuditEntry[] }>({
+    queryKey: ["/api/admin/support/threads", id, "audit"],
+    queryFn: () => fetchJson(`/api/admin/support/threads/${encodeURIComponent(id!)}/audit`),
+    enabled: !!id,
+  });
+}
+
+export function useBulkAssignSupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, userId }: { ids: string[]; userId: string | null }) =>
+      fetchJson<{ ok: true; updated: number }>(`/api/admin/support/threads/bulk-assign`, {
+        method: "POST",
+        body: JSON.stringify({ ids, userId }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useBulkPrioritySupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, priority }: { ids: string[]; priority: "low" | "normal" | "high" | "urgent" }) =>
+      fetchJson<{ ok: true; updated: number }>(`/api/admin/support/threads/bulk-priority`, {
+        method: "POST",
+        body: JSON.stringify({ ids, priority }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useBulkCloseSupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids: string[]) =>
+      fetchJson<{ ok: true; closed: number }>(`/api/admin/support/threads/bulk-close`, {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useBulkMacroSupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, macroId }: { ids: string[]; macroId: string }) =>
+      fetchJson<{ ok: true; applied: number }>(`/api/admin/support/threads/bulk-macro`, {
+        method: "POST",
+        body: JSON.stringify({ ids, macroId }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export async function bulkExportSupportThreadsCsv(ids: string[]): Promise<void> {
+  const r = await fetch(`/api/admin/support/threads/bulk-export`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  if (!r.ok) throw new Error(`Eksport feilet (${r.status})`);
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `innboks-saker-${Date.now()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export interface CommunicationLogStats {
@@ -4795,6 +5474,13 @@ export interface CreateRefundInput {
   reasonText?: string | null;
   adminNote?: string | null;
   lines?: Array<{ orderItemId: string; quantity: number; warehouseId?: string | null }>;
+  // Task #1865 — admin-aktør som utfører refusjonen. Sendes til
+  // backend slik at audit-loggen viser hvem som trykket på knappen
+  // (i tillegg til evt. session-basert sporing). Backend ignorerer
+  // ukjente felter, så dette er trygt å sende selv om endepunktet
+  // ennå ikke har spesifikk støtte.
+  actorId?: string | null;
+  actorEmail?: string | null;
 }
 
 export function useCreateRefund() {
@@ -5187,6 +5873,64 @@ export function useOrderDetail(id?: string | null) {
       if (error instanceof OrderNotFoundError) return false;
       return failureCount < 2;
     },
+  });
+}
+
+// Task #1865 — prefetch ordre-detalj fra liste-rad-hover slik at åpningen
+// av drawer-en føles instant. Bruker samme key/staleTime som
+// useOrderDetail. Returnerer en stabil callback fra kaller-siden — kalleren
+// står for debounce (300 ms) for å unngå at vi piner backend ved skim.
+export function usePrefetchOrderDetail() {
+  const qc = useQueryClient();
+  return (id: string | null | undefined) => {
+    if (!id) return;
+    qc.prefetchQuery({
+      queryKey: ["/api/admin/orders", id, "detail"],
+      queryFn: () => fetchOrderDetail(id),
+      staleTime: 30_000,
+    });
+  };
+}
+
+// Task #1865 — Audit-tidslinje for sensitive handlinger (etikett,
+// refusjon, status-endring). Hentet fra backend-event-tabellen som lages i
+// en separat sak; her leser vi bare fra den. 404 og 501 (ikke implementert)
+// behandles som "ingen events ennå" slik at UI-en ikke viser feil før
+// backend-en er på plass.
+export type OrderEventActor = {
+  id: string | null;
+  email: string | null;
+  name: string | null;
+} | null;
+
+export interface OrderEventRow {
+  id: string;
+  ts: string;
+  kind: string;
+  summary: string | null;
+  actor: OrderEventActor;
+  diff: Record<string, { from: unknown; to: unknown }> | null;
+}
+
+async function fetchOrderEvents(id: string): Promise<OrderEventRow[]> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}/events`, { credentials: "include" });
+  if (res.status === 404 || res.status === 501) return [];
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+  }
+  const data = (await res.json()) as { events?: OrderEventRow[] } | OrderEventRow[];
+  return Array.isArray(data) ? data : (data.events ?? []);
+}
+
+export function useOrderEvents(id?: string | null) {
+  const enabled = !!id && id.length > 0;
+  return useQuery<OrderEventRow[], Error>({
+    queryKey: ["/api/admin/orders", id ?? "", "events"],
+    queryFn: () => fetchOrderEvents(id!),
+    enabled,
+    staleTime: 30_000,
+    retry: 1,
   });
 }
 
@@ -6501,6 +7245,8 @@ export interface AdminOrderRow {
   /** Task #451 — orders.kind (online/manual/draft/b2b). */
   kind: string;
   countryCode: string | null;
+  /** Task #1864 — tracking-firewall-status: pending/approved/rejected/null. */
+  trackingGateStatus?: string | null;
 }
 
 export interface AdminOrdersResult {
@@ -7397,4 +8143,218 @@ export function useResetGiftCardReminderSettings() {
       qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/reminder-settings"] });
     },
   });
+}
+
+// ===========================================================================
+// Task #1864 — Lagrede visninger (saved views) for admin-lister.
+// ===========================================================================
+export interface AdminSavedView {
+  id: string;
+  name: string;
+  scope: string;
+  query: string;
+  createdAt: string;
+  createdBy: string | null;
+}
+
+export function useSavedViews(scope: string) {
+  return useQuery<{ views: AdminSavedView[] }>({
+    queryKey: [`/api/admin/saved-views/${scope}`],
+    queryFn: () => fetchJson<{ views: AdminSavedView[] }>(`/api/admin/saved-views/${scope}`),
+  });
+}
+
+export function useCreateSavedView(scope: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; query: string }) => {
+      const res = await apiRequest("POST", `/api/admin/saved-views/${scope}`, input);
+      return res.json() as Promise<{ view: AdminSavedView; views: AdminSavedView[] }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/saved-views/${scope}`] });
+    },
+  });
+}
+
+export function useDeleteSavedView(scope: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("DELETE", `/api/admin/saved-views/${scope}/${id}`);
+      return res.json() as Promise<{ views: AdminSavedView[] }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/saved-views/${scope}`] });
+    },
+  });
+}
+
+// ===========================================================================
+// Task #1894 — Innboks P4: KPI, agent-leaderboard, send-svar, AI-utkast SSE,
+// KB-bruk-teller, telemetry-events.
+// ===========================================================================
+
+export interface SupportInboxKpi {
+  days: number;
+  open: number;
+  resolvedInWindow: number;
+  avgFirstResponseMinutes: number;
+  avgResolutionMinutes: number;
+  csat: { total: number; average: number };
+  openByCategory: Array<{ category: string; count: number }>;
+}
+
+export function useSupportInboxKpi(days = 7) {
+  return useQuery<SupportInboxKpi>({
+    queryKey: ["/api/admin/support/inbox-kpi", days],
+    queryFn: () => fetchJson<SupportInboxKpi>(`/api/admin/support/inbox-kpi?days=${days}`),
+  });
+}
+
+export interface SupportAgentStats {
+  days: number;
+  agents: Array<{
+    agentId: string;
+    sends: number;
+    aiDraftUsed: number;
+    kbInserted: number;
+    macroUsed: number;
+    avgSendLatencyMs: number;
+    // Task #1923 — CSAT per agent (snitt + antall + daglig sparkline-trend
+    // siste `days` dager, eldst → nyest, null der ingen svar finnes).
+    csatAverage: number | null;
+    csatCount: number;
+    csatTrend: Array<number | null>;
+  }>;
+}
+
+export function useSupportAgentStats(days = 30) {
+  return useQuery<SupportAgentStats>({
+    queryKey: ["/api/admin/support/agent-stats", days],
+    queryFn: () => fetchJson<SupportAgentStats>(`/api/admin/support/agent-stats?days=${days}`),
+  });
+}
+
+export function useSendSupportReply() {
+  const qc = useQueryClient();
+  return useMutation<
+    { ok: boolean; messageId?: string },
+    Error,
+    { threadId: string; body: string; channel?: "email" | "sms"; subject?: string; attachments?: SupportReplyAttachmentInput[] }
+  >({
+    mutationFn: async ({ threadId, body, channel, subject, attachments }) => {
+      // Task #1918 — når agenten har lagt ved filer, går vi via /reply
+      // (e-post-only, full Resend-vedleggs-pipeline). Ellers fortsetter
+      // vi via /messages som støtter både e-post og SMS.
+      if (attachments && attachments.length > 0) {
+        const res = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(threadId)}/reply`, {
+          body, attachments,
+        });
+        return res.json();
+      }
+      const res = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(threadId)}/messages`, {
+        body, channel, subject,
+      });
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/support/threads/${vars.threadId}`] });
+      qc.invalidateQueries({
+        predicate: (q) =>
+          Array.isArray(q.queryKey) &&
+          typeof q.queryKey[0] === "string" &&
+          q.queryKey[0].startsWith("/api/admin/support/threads"),
+      });
+    },
+  });
+}
+
+export function useInsertKb() {
+  // Best-effort POST — UI-en bryr seg ikke om svaret, og en 5xx skal
+  // ikke hindre at agenten faktisk får limt inn artikkelen.
+  return useMutation<{ ok: boolean; usageCount: number } | null, Error, string>({
+    mutationFn: async (id: string) => {
+      try {
+        const res = await apiRequest("POST", `/api/admin/kb/${encodeURIComponent(id)}/used`);
+        return res.json();
+      } catch {
+        return null;
+      }
+    },
+  });
+}
+
+export function useLogSupportEvent() {
+  return useMutation<void, Error, { threadId: string; kind: string; payload?: Record<string, unknown> }>({
+    mutationFn: async ({ threadId, kind, payload }) => {
+      try {
+        await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(threadId)}/events`, { kind, payload });
+      } catch {
+        // Telemetry skal aldri blokkere UI.
+      }
+    },
+  });
+}
+
+// SSE-wrapper rundt /threads/:id/ai-draft. Kalles imperativt fra
+// drawer-en (ikke en hook) — yielder delta-strenger og avsluttes med
+// done({text, kbIds}). Aborter via AbortSignal hvis brukeren lukker
+// drawer eller starter ny generering.
+export async function generateAiDraftStream(
+  threadId: string,
+  onToken: (delta: string) => void,
+  signal?: AbortSignal,
+): Promise<{ text: string; kbIds: string[] }> {
+  const res = await fetch(`/api/admin/support/threads/${encodeURIComponent(threadId)}/ai-draft`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+    credentials: "include",
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const txt = await res.text().catch(() => "");
+    throw new Error(`AI-utkast feilet: ${res.status} ${txt.slice(0, 200)}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let full = "";
+  let kbIds: string[] = [];
+  let done = false;
+  while (!done) {
+    const { value, done: streamDone } = await reader.read();
+    if (streamDone) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) !== -1) {
+      const block = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      const lines = block.split("\n");
+      let event = "message";
+      let data = "";
+      for (const ln of lines) {
+        if (ln.startsWith("event:")) event = ln.slice(6).trim();
+        else if (ln.startsWith("data:")) data += ln.slice(5).trim();
+      }
+      if (!data) continue;
+      try {
+        const parsed = JSON.parse(data);
+        if (event === "token" && typeof parsed.delta === "string") {
+          full += parsed.delta;
+          onToken(parsed.delta);
+        } else if (event === "done") {
+          full = parsed.text ?? full;
+          kbIds = Array.isArray(parsed.kbIds) ? parsed.kbIds : [];
+          done = true;
+        } else if (event === "error") {
+          throw new Error(String(parsed.error ?? "AI-utkast feilet"));
+        }
+      } catch (err) {
+        if (event === "error") throw err;
+      }
+    }
+  }
+  return { text: full, kbIds };
 }

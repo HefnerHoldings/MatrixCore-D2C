@@ -17,7 +17,14 @@ export type SubscriptionNotificationType =
   | "subscription_paused"
   | "subscription_resumed"
   | "subscription_cancelled"
-  | "subscription_swapped";
+  | "subscription_swapped"
+  // Task #1867 — dunning-flyt + tilhørende livsløps-varsler.
+  | "subscription_payment_failed_1"
+  | "subscription_payment_failed_2"
+  | "subscription_payment_failed_3"
+  | "subscription_payment_recovered"
+  | "subscription_card_expiring_30d"
+  | "subscription_pause_ending_7d";
 
 function buildSms(type: SubscriptionNotificationType, v: Record<string, string>): string | null {
   const firstName = v.firstName || "kunde";
@@ -34,6 +41,18 @@ function buildSms(type: SubscriptionNotificationType, v: Record<string, string>)
       return `Hei ${firstName}! Vi har registrert din oppsigelse. ${v.endingLine ?? ""} — Royal Tan`;
     case "subscription_swapped":
       return `Hei ${firstName}! Du har byttet til ${v.newPlanName}. Neste leveranse: ${v.newDate}. — Royal Tan`;
+    case "subscription_payment_failed_1":
+      return `Hei ${firstName}! Vi fikk ikke trukket betaling for abonnementet ditt. Vi prøver igjen ${v.newDate}. Sjekk gjerne kortet ditt på Min side. — Royal Tan`;
+    case "subscription_payment_failed_2":
+      return `Hei ${firstName}! Vi får fortsatt ikke trukket betaling. Nytt forsøk ${v.newDate}. Oppdater kortet på Min side. — Royal Tan`;
+    case "subscription_payment_failed_3":
+      return `Hei ${firstName}! Siste forsøk på å trekke betaling ${v.newDate}. Vi kansellerer abonnementet om det fortsatt feiler. — Royal Tan`;
+    case "subscription_payment_recovered":
+      return `Hei ${firstName}! Betalingen gikk i orden. Neste leveranse: ${v.newDate}. — Royal Tan`;
+    case "subscription_card_expiring_30d":
+      return `Hei ${firstName}! Kortet ditt utløper ${v.expiryMonth}/${v.expiryYear}. Oppdater det på Min side så du ikke mister leveranser. — Royal Tan`;
+    case "subscription_pause_ending_7d":
+      return `Hei ${firstName}! Pausen din avsluttes ${v.newDate} og leveransene starter igjen. — Royal Tan`;
   }
 }
 

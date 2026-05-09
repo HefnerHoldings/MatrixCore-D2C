@@ -7,7 +7,7 @@
 // /api/admin/products: isPrimary DESC, sortOrder ASC, createdAt ASC.
 
 import { db } from "../db";
-import { sql, inArray } from "drizzle-orm";
+import { sql, inArray, and, isNull } from "drizzle-orm";
 import { productImages, productInventory } from "@shared/schema";
 
 type Pick = { url: string; isPrimary: boolean; sortOrder: number; createdAt: number };
@@ -46,7 +46,9 @@ export async function getPrimaryImageMapByProductIds(
     isPrimary: productImages.isPrimary,
     sortOrder: productImages.sortOrder,
     createdAt: productImages.createdAt,
-  }).from(productImages).where(inArray(productImages.productId, clean));
+  }).from(productImages)
+    // Task #1884 — soft-delete: ignorer slettede bilder i primær-oppslag.
+    .where(and(inArray(productImages.productId, clean), isNull(productImages.deletedAt)));
   return pickPrimary(rows);
 }
 
@@ -64,6 +66,7 @@ export async function getPrimaryImageMapBySkus(
     JOIN ${productImages} im ON im.product_id = pi.product_id
     WHERE pi.sku IN (${sql.join(clean.map((s) => sql`${s}`), sql`, `)})
       AND pi.product_id IS NOT NULL
+      AND im.deleted_at IS NULL
   `);
   type Raw = { sku: string; url: string; is_primary: boolean; sort_order: number; created_at: Date | string | null };
   const grouped = new Map<string, Pick>();

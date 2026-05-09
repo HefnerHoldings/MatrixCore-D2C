@@ -130,6 +130,12 @@ export const subscriptions = pgTable("subscriptions", {
   pausedUntil: timestamp("paused_until"),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false),
   nextPriceOverride: integer("next_price_override"),
+  // Task #1866 — when satt peker abonnementet på en frosset versjon av
+  // planen (snapshot av grunnpris + faser + lojalitetsnivåer). Renewal-
+  // motoren leser snapshot-en når den er satt, ellers fall-back til
+  // live-planen. Lar oss endre planen for nye kunder uten å endre prisen
+  // for grandfatherede abonnement.
+  planVersionId: varchar("plan_version_id").references((): any => subscriptionPlanVersions.id, { onDelete: "set null" }),
   // Task #194: campaign that opened this subscription. Renewals inherit it
   // through the parent order so attribution flows the entire lifetime.
   subscriptionCampaignId: varchar("subscription_campaign_id"),
@@ -141,6 +147,11 @@ export const subscriptions = pgTable("subscriptions", {
   // Task #222: hvilken front abonnementet ble opprettet på. Backfilles til
   // default-front på startup. Holdes nullable for backward-compat.
   frontId: varchar("front_id"),
+  // Task #1868 — PSP-spesifikke felter (Vipps agreementId, Stripe
+  // customerId/subscriptionId, Klarna referanse). Valideres med
+  // discriminated union på `psp`-feltet før insert/update — se
+  // `shared/schema/subscription-metadata.ts`.
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -153,6 +164,12 @@ export const subscriptions = pgTable("subscriptions", {
   index("subscriptions_plan_idx").on(table.planId),
   index("subscriptions_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("subscriptions_front_idx").on(table.frontId),
+  // Task #1868 — Sammensatte indekser for hot queries. Scheduler henter
+  // due-abos via (engine,status,next_billing_at); admin-listen filtrerer
+  // ofte (front_id,status); kunde-360 viser (customer_id,status).
+  index("subscriptions_status_next_billing_idx").on(table.status, table.nextBillingAt),
+  index("subscriptions_front_status_idx").on(table.frontId, table.status),
+  index("subscriptions_customer_status_idx").on(table.customerId, table.status),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
@@ -178,7 +195,10 @@ export const subscriptionPlans = pgTable("subscription_plans", {
   productId: varchar("product_id"),
   productName: text("product_name").notNull(),
   productSlug: text("product_slug"),
-  basePrice: integer("base_price").notNull(),
+  // Task #1866 — pris i ØRE. Kolonnen het tidligere `base_price` med
+  // misvisende kommentar om kroner; rename til `base_price_ore` for å
+  // gjøre enheten eksplisitt på disk og i koden.
+  basePriceOre: integer("base_price_ore").notNull(),
   status: text("status").notNull().default("active"),
   cycleFrequencyUnit: text("cycle_frequency_unit").notNull().default("month"),
   cycleFrequencyValue: integer("cycle_frequency_value").notNull().default(1),
@@ -198,6 +218,37 @@ export const insertSubscriptionPlanSchema = createInsertSchema(subscriptionPlans
 });
 export type InsertSubscriptionPlan = z.infer<typeof insertSubscriptionPlanSchema>;
 export type SubscriptionPlan = typeof subscriptionPlans.$inferSelect;
+
+// =====================================================================
+// Task #1866 — Plan-versjonering.
+// Hver gang admin trykker «Lagre som ny versjon» fryser vi grunnpris,
+// faser og lojalitetsnivåer som JSON-snapshots i denne tabellen og setter
+// subscriptions.plan_version_id på de abonnementene som skal grandfatheres
+// eller migreres. Renewal-motoren leser snapshot-en når feltet er satt.
+// =====================================================================
+export const subscriptionPlanVersions = pgTable("subscription_plan_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
+  versionNumber: integer("version_number").notNull(),
+  basePriceOre: integer("base_price_ore").notNull(),
+  // Snapshot av faser (samme form som subscriptionPlanPhases-rader, uten DB-id-felter).
+  phasesSnapshot: jsonb("phases_snapshot").notNull().default(sql`'[]'::jsonb`),
+  // Snapshot av lojalitetsnivåer.
+  loyaltyTiersSnapshot: jsonb("loyalty_tiers_snapshot").notNull().default(sql`'[]'::jsonb`),
+  notes: text("notes"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscription_plan_versions_plan_idx").on(table.planId),
+  uniqueIndex("subscription_plan_versions_plan_version_uq").on(table.planId, table.versionNumber),
+]);
+
+export const insertSubscriptionPlanVersionSchema = createInsertSchema(subscriptionPlanVersions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSubscriptionPlanVersion = z.infer<typeof insertSubscriptionPlanVersionSchema>;
+export type SubscriptionPlanVersion = typeof subscriptionPlanVersions.$inferSelect;
 
 export const subscriptionPlanPhases = pgTable("subscription_plan_phases", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -555,7 +606,44 @@ export const orders = pgTable("orders", {
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("orders_tenant_idx").on(table.tenantId),
   index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
+  // Task #1861 — composite indexes for admin Ordre-listen.
+  // (status, createdAt desc) dekker default-listen som filtrerer på status
+  // og sorterer på `created_at desc`. (frontId, status) dekker per-front
+  // dashboards/IDOR-skoping når Vita Pura går live.
+  index("orders_status_created_idx").on(table.status, table.createdAt.desc()),
+  index("orders_front_status_idx").on(table.frontId, table.status),
 ]);
+
+// Task #1861 — Audit-spor for sensitive ordre-mutasjoner (etikett-utstedelse,
+// refusjon, status-endring osv.). Holdes adskilt fra `audit_logs` (som
+// dekker hele admin-flaten) for å gi en kompakt, ordre-sentrert tidslinje
+// som klienten kan vise i OrdreDetalj-drawer (egen klient-sak). `actorId`
+// peker på `users.id` (kan være null for system-jobber). `payload` holder
+// før/etter-diff og evt. ekstra metadata (carrier, trackingNumber, beløp).
+export const orderEvents = pgTable("order_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #1861 — `orderId` er nullbar for å støtte audit-rader som ikke
+  // peker på én konkret ordre (f.eks. `kind="export_run"` som logger en
+  // CSV-eksport av flere ordrer). Når satt har vi FK + cascade som før
+  // slik at sletting av en ordre rydder tidslinjen automatisk.
+  orderId: varchar("order_id").references(() => orders.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  actorId: varchar("actor_id"),
+  actorEmail: text("actor_email"),
+  payload: jsonb("payload"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("order_events_order_idx").on(table.orderId),
+  index("order_events_kind_idx").on(table.kind),
+  index("order_events_created_idx").on(table.createdAt),
+]);
+
+export const insertOrderEventSchema = createInsertSchema(orderEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertOrderEvent = z.infer<typeof insertOrderEventSchema>;
+export type OrderEvent = typeof orderEvents.$inferSelect;
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
   id: true,

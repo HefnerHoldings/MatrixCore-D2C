@@ -224,6 +224,14 @@ async function runQuickTasks(): Promise<void> {
     // sjekker passeres. Egen intern guard, så å kalle hvert quick-tick
     // er trygt.
     const { processStorefrontHealthCheck } = await import("./storefront-health-check");
+    // Task #1862 — Hyppigere (default 10 min) tracking-poller for ferske
+    // shipments (shippedAt < 14d). Pusher `order:tracking_updated` over
+    // WebSocket cross-instans slik at admin-drawer + Ordre-listen
+    // refetcher i sanntid uten manuell reload. Egen intern guard mot
+    // intervalMs så å kalle hvert quick-tikk er trygt.
+    const { processTrackingAutoPoll } = await import("./tracking-auto-poll");
+    // Task #1867 — dunning state-machine retry-tikk (1d/3d/7d eskalering).
+    const { runDunningTick } = await import("../services/subscription-dunning");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -255,9 +263,11 @@ async function runQuickTasks(): Promise<void> {
       processSurveyOfferReminders(),
       processSurveySentimentBucketing(),
       processStorefrontHealthCheck(),
+      processTrackingAutoPoll(),
+      runDunningTick(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "DunningTick"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -317,6 +327,10 @@ async function runHourlyTasks(): Promise<void> {
     // (med fallback til default-fronten for warehouses uten front_id).
     // No-op'er utenfor 06:xx Oslo, samme vindu som natt-rapporten.
     const { processLowStockReport } = await import("./low-stock-report");
+    // Task #1882 — daglig PO-vektet-snitt-rebuild av `products.cost_price_ore`.
+    // Idempotent pr. UTC-dag (egen `automation_runs`-rad), så å kalle den
+    // hver time er trygt.
+    const { processProductCostRecalc } = await import("./product-cost-recalc");
     // Task #1014 — ukentlig "topp gjentakende mappinger"-rapport på e-post
     // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
     // automation_runs, så å kalle den hver time er trygt.
@@ -340,6 +354,9 @@ async function runHourlyTasks(): Promise<void> {
     // `/api/reviews`, `/api/consent`) fortsatt blir truffet etter at de ble
     // hard 410 Gone. Throttlet til ett alert per sti per 24t.
     const { processLegacySunsetWatch } = await import("./legacy-sunset-watch");
+    // Task #1866 — varsler grandfatherede abonnenter 30 dager før et plan-
+    // prisbump treffer dem. Idempotent pr. (subscription, planVersion).
+    const { processSubscriptionPriceChangeNotice } = await import("./subscription-price-change-notice");
     // Task #941 — varsler drift når nyeste ECB-kurs er > 24t gammel
     // (eller helt mangler). Egen modul-state for throttling så vi ikke
     // spammer ved langvarige ECB-utfall. Kjøres sekvensielt ETTER
@@ -368,9 +385,11 @@ async function runHourlyTasks(): Promise<void> {
       processConnectorWeeklyReport(),
       processFraudAutoDiscard(),
       processLegacySunsetWatch(),
+      processSubscriptionPriceChangeNotice(),
+      processProductCostRecalc(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -471,6 +490,8 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`STOREFRONT_PRODUCT_EVENTS_RETENTION`,
     // default 365 dager) og hver kjøring loggføres i `automation_runs`.
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
+    // Task #1867 — proaktive abo-varsler.
+    const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -511,6 +532,8 @@ async function runDailyTasks(): Promise<void> {
       reconcileVippsSenerePayments(),
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
+      runCardExpiryWatch(),
+      runPauseEndingWatch(),
     ]);
 
     const tasks = [
@@ -543,6 +566,8 @@ async function runDailyTasks(): Promise<void> {
       "VippsSenereReconcile",
       "LpDailyPrune",
       "StorefrontProductEventsPrune",
+      "DunningCardExpiryWatch",
+      "DunningPauseEndingWatch",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

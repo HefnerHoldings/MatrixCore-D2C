@@ -51,10 +51,29 @@ export async function pollAllShipmentTracking(): Promise<PollResult> {
 }
 
 async function pollShipments(): Promise<number> {
+  // Task #1862 — Den nye 10-min auto-polleren håndterer "ferske"
+  // shipped-rader (shippedAt innenfor lookbackDays). For å unngå at
+  // begge jobbene treffer carrier-API-et på samme rader skipper vi
+  // dem her og lar hourly-jobben bare ta seg av:
+  //   - status='picking' (auto-poll dekker ikke disse)
+  //   - status='shipped' med shippedAt eldre enn auto-poll-vinduet
+  //     (carrier-events er sjeldne her, men vi vil fortsatt fange
+  //     en sen "delivered"-overgang).
+  // Vi respekterer også samme persistente cooldown via
+  // `last_tracking_poll_at` slik at restart eller manuell refresh
+  // ikke trigger umiddelbar re-poll.
+  const { getTrackingAutoPollSettings } = await import("../../scheduler/tracking-auto-poll");
+  const autoPoll = await getTrackingAutoPollSettings();
+  const now = Date.now();
+  const freshCutoff = new Date(now - autoPoll.lookbackDays * 24 * 60 * 60 * 1000);
+  const cooldownCutoff = new Date(now - autoPoll.perShipmentCooldownMs);
+
   const active = await db.select().from(shipments)
     .where(and(
       inArray(shipments.status, ["shipped", "picking"]),
       sql`${shipments.trackingNumber} IS NOT NULL`,
+      sql`(${shipments.status} = 'picking' OR ${shipments.shippedAt} IS NULL OR ${shipments.shippedAt} < ${freshCutoff})`,
+      sql`(${shipments.lastTrackingPollAt} IS NULL OR ${shipments.lastTrackingPollAt} < ${cooldownCutoff})`,
     ));
 
   let updated = 0;
@@ -62,6 +81,10 @@ async function pollShipments(): Promise<number> {
     const carrier = normalizeCarrier(s.carrier);
     if (!carrier || !s.trackingNumber) continue;
     try {
+      // Persister cooldown FØR carrier-call (matcher auto-poll-mønsteret).
+      await db.update(shipments)
+        .set({ lastTrackingPollAt: new Date() })
+        .where(eq(shipments.id, s.id));
       const resp = await shippingService.getTracking(carrier, s.trackingNumber);
       if (!resp.events || resp.events.length === 0) continue;
       const beforeEventCount = Array.isArray(s.events) ? s.events.length : 0;

@@ -216,6 +216,12 @@ export const subscriptionCampaigns = pgTable("subscription_campaigns", {
   metaTitle: text("meta_title"),
   metaDescription: text("meta_description"),
   ogImage: text("og_image"),
+  // Task #1869: Når flere kampanjer matcher samme path/utm velger
+  // resolveren den med høyest `priority`. Innenfor samme priority
+  // splittes trafikken vektet etter `weight` (deterministisk hash på
+  // visitor-id, slik at samme bruker ser samme variant).
+  priority: integer("priority").notNull().default(0),
+  weight: integer("weight").notNull().default(100),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -223,6 +229,7 @@ export const subscriptionCampaigns = pgTable("subscription_campaigns", {
   index("subscription_campaigns_plan_idx").on(table.planId),
   index("subscription_campaigns_status_idx").on(table.status),
   index("subscription_campaigns_utm_idx").on(table.utmCampaign),
+  index("subscription_campaigns_priority_idx").on(table.priority),
 ]);
 
 // =====================================================================

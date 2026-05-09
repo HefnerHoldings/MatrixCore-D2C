@@ -192,6 +192,16 @@ function gracefulShutdown(signal: string) {
     logger.warn("Boot", "Kunne ikke seede storefront-demo-fronten", { error: String(err) });
   }
 
+  // Task #1866 — Idempotent rename av subscription_plans.base_price →
+  // base_price_ore + opprettelse av subscription_plan_versions og
+  // subscriptions.plan_version_id, samt backfill av v1. Trygg å re-kjøre.
+  try {
+    const { ensureSubscriptionPlanVersionSchema } = await import("./seed-subscription-plan-versions");
+    await ensureSubscriptionPlanVersionSchema();
+  } catch (err) {
+    logger.warn("Boot", "Kunne ikke speile subscription_plan_versions-skjema", { error: String(err) });
+  }
+
   // Task #638 — Hello-Front: selv-dokumenterende admin-mal med trygg demo-data.
   // Restore-loop-vakten kjører ETTER ensureStorefrontDemoFront slik at vi ikke
   // dupliserer arbeid hvis demo-fronten allerede holder admin-flatene "i live".

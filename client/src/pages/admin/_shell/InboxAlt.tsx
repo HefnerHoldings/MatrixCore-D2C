@@ -69,6 +69,24 @@ function severityCls(s: InboxSeverity): string {
 }
 
 export default function InboxAlt() {
+  return (
+    <NerveShell
+      pageTitle="Smart inbox"
+      pageSubtitle={"AI-genererte handlings-signaler på tvers av abonnement, lager, ads og anmeldelser."}
+      nav={nettbutikkNav("inboks")}
+      accent={accent}
+    >
+      <InboxAltContent />
+    </NerveShell>
+  );
+}
+
+// Task #1894 — Eksportert inner-content slik at KundeserviceInnboks
+// kan re-bruke samme signal-liste i en "Smart innsikt"-tab uten å
+// duplisere logikk eller wrappe en ny NerveShell. Default-eksporten
+// over beholder den gamle full-side-varianten for direkte navigering
+// (slug-alias `smart-inboks` er beholdt for bakoverkompat).
+export function InboxAltContent() {
   const [sev, setSev] = useState<InboxSeverity | "all">("all");
   const [typeFilter, setTypeFilter] = useState<string>("");
   const [showDismissed, setShowDismissed] = useState<boolean>(false);

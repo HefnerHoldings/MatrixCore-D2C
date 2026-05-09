@@ -18,10 +18,13 @@ import {
   useSubscriptionPlan,
   useUpsertSubscriptionPlan,
   useDeleteSubscriptionPlan,
+  useSubscriptionPlanVersions,
+  useCreateSubscriptionPlanVersion,
   type SubscriptionPlanRow,
   type SubscriptionPlanPhaseInput,
   type LoyaltyTierInput,
   type UpsertSubscriptionPlanInput,
+  type SubscriptionPlanVersionRow,
 } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -101,7 +104,7 @@ function planToForm(plan: SubscriptionPlanRow): FormState {
     description: plan.description ?? "",
     productName: plan.productName,
     productSlug: plan.productSlug ?? "",
-    basePriceKr: (plan.basePrice / 100).toString(),
+    basePriceKr: (plan.basePriceOre / 100).toString(),
     status: (["active", "inactive", "archived"].includes(plan.status) ? plan.status : "active") as FormState["status"],
     cycleFrequencyUnit: (["day", "week", "month", "year"].includes(plan.cycleFrequencyUnit) ? plan.cycleFrequencyUnit : "month") as FormState["cycleFrequencyUnit"],
     cycleFrequencyValue: String(plan.cycleFrequencyValue ?? 1),
@@ -189,7 +192,7 @@ function validateForm(f: FormState): string | null {
 }
 
 function formToInput(f: FormState, id?: string): UpsertSubscriptionPlanInput {
-  const basePrice = Math.round(parseFloat(f.basePriceKr.replace(",", ".") || "0") * 100);
+  const basePriceOre = Math.round(parseFloat(f.basePriceKr.replace(",", ".") || "0") * 100);
   return {
     id,
     name: f.name.trim(),
@@ -197,7 +200,7 @@ function formToInput(f: FormState, id?: string): UpsertSubscriptionPlanInput {
     description: f.description.trim() || null,
     productName: f.productName.trim(),
     productSlug: f.productSlug.trim() || null,
-    basePrice,
+    basePriceOre,
     status: f.status,
     cycleFrequencyUnit: f.cycleFrequencyUnit,
     cycleFrequencyValue: Math.max(1, parseInt(f.cycleFrequencyValue || "1", 10) || 1),
@@ -283,7 +286,7 @@ export default function Abonnementsplaner() {
         description: plan.description,
         productName: plan.productName,
         productSlug: plan.productSlug,
-        basePrice: plan.basePrice,
+        basePriceOre: plan.basePriceOre,
         status: nextStatus,
         cycleFrequencyUnit: plan.cycleFrequencyUnit,
         cycleFrequencyValue: plan.cycleFrequencyValue,
@@ -432,7 +435,7 @@ export default function Abonnementsplaner() {
                             {p.cycleFrequencyValue} {FREQ_LABEL[p.cycleFrequencyUnit] ?? p.cycleFrequencyUnit}
                           </td>
                           <td className="py-2 px-2 text-right text-slate-700" data-testid={`text-plan-price-${p.id}`}>
-                            {formatKrFromOre(p.basePrice)}
+                            {formatKrFromOre(p.basePriceOre)}
                           </td>
                           <td className="py-2 px-2 text-right text-slate-700" data-testid={`text-plan-phases-${p.id}`}>
                             {p.phases?.length ?? 0}
@@ -472,22 +475,200 @@ export default function Abonnementsplaner() {
               <div className="text-sm text-slate-500" data-testid="text-empty-detail">Ingen plan valgt.</div>
             </Card>
           ) : (
-            <PlanEditor
-              key={creating ? "new" : selectedDetail?.id}
-              creating={creating}
-              activeSubscriptionsCount={selectedDetail?.activeSubscriptionsCount ?? 0}
-              form={form}
-              setForm={setForm}
-              isSaving={upsert.isPending}
-              isDeleting={remove.isPending}
-              onSave={handleSave}
-              onDelete={handleDelete}
-              onCancel={() => { setCreating(false); }}
-            />
+            <>
+              <PlanEditor
+                key={creating ? "new" : selectedDetail?.id}
+                creating={creating}
+                activeSubscriptionsCount={selectedDetail?.activeSubscriptionsCount ?? 0}
+                form={form}
+                setForm={setForm}
+                isSaving={upsert.isPending}
+                isDeleting={remove.isPending}
+                onSave={handleSave}
+                onDelete={handleDelete}
+                onCancel={() => { setCreating(false); }}
+              />
+              {!creating && selectedDetail && (
+                <PlanVersionHistoryCard
+                  planId={selectedDetail.id}
+                  livePlan={selectedDetail}
+                  activeSubscriptionsCount={selectedDetail.activeSubscriptionsCount ?? 0}
+                />
+              )}
+            </>
           )}
         </div>
       </div>
     </NerveShell>
+  );
+}
+
+// ---------- Versjons-historikk (Task #1866) ----------
+
+function PlanVersionHistoryCard({
+  planId,
+  livePlan,
+  activeSubscriptionsCount,
+}: {
+  planId: string;
+  livePlan: SubscriptionPlanRow;
+  activeSubscriptionsCount: number;
+}) {
+  const { toast } = useToast();
+  const versionsQ = useSubscriptionPlanVersions(planId);
+  const createVersion = useCreateSubscriptionPlanVersion(planId);
+  const [showModal, setShowModal] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [migrate, setMigrate] = useState(false);
+
+  const versions: SubscriptionPlanVersionRow[] = versionsQ.data ?? [];
+  const latest = versions[0];
+  const livePriceOre = livePlan.basePriceOre;
+  // Live-planen avviker fra siste snapshot ⇒ "Lagre som ny versjon" anbefales.
+  const drift = latest && latest.basePriceOre !== livePriceOre;
+
+  const handleCreate = () => {
+    createVersion.mutate(
+      { notes: notes.trim() || undefined, migrateExistingSubs: migrate },
+      {
+        onSuccess: ({ version, migratedCount }) => {
+          toast({
+            title: `Versjon v${version.versionNumber} opprettet`,
+            description: migrate
+              ? `${migratedCount} aktive abonnement migrert til ny versjon.`
+              : `Eksisterende abonnement beholder sin gamle versjon (grandfathered).`,
+          });
+          setShowModal(false);
+          setNotes("");
+          setMigrate(false);
+        },
+        onError: (err) => toast({ title: "Versjons-opprettelse feilet", description: err.message, variant: "destructive" }),
+      },
+    );
+  };
+
+  return (
+    <Card
+      title="Versjons-historikk"
+      subtitle="Hver versjon er en frosset snapshot av grunnpris, faser og lojalitetsnivåer. Abonnement med plan_version_id beholder sin pris ved fornying."
+      action={
+        <button
+          type="button"
+          className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+          data-testid="button-create-plan-version"
+          onClick={() => setShowModal(true)}
+        >
+          Lagre som ny versjon
+        </button>
+      }
+    >
+      {drift && (
+        <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="text-version-drift-hint">
+          Live-prisen ({(livePriceOre / 100).toLocaleString("nb-NO")} kr) avviker fra siste versjon v{latest.versionNumber} ({(latest.basePriceOre / 100).toLocaleString("nb-NO")} kr). Lagre en ny versjon for å fryse endringen.
+        </div>
+      )}
+      {versionsQ.isLoading ? (
+        <div className="text-sm text-slate-500" data-testid="text-versions-loading">Laster versjoner…</div>
+      ) : versions.length === 0 ? (
+        <div className="text-sm text-slate-500" data-testid="text-no-versions">Ingen versjoner ennå.</div>
+      ) : (
+        <table className="w-full text-sm" data-testid="table-plan-versions">
+          <thead>
+            <tr className="text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+              <th className="text-left py-2 px-2">Versjon</th>
+              <th className="text-right py-2 px-2">Grunnpris</th>
+              <th className="text-right py-2 px-2">Faser</th>
+              <th className="text-right py-2 px-2">Aktive abo</th>
+              <th className="text-left py-2 px-2">Opprettet</th>
+              <th className="text-left py-2 px-2">Notat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {versions.map((v) => (
+              <tr key={v.id} className="border-b border-slate-100" data-testid={`row-plan-version-${v.versionNumber}`}>
+                <td className="py-2 px-2 font-medium text-slate-900">v{v.versionNumber}</td>
+                <td className="py-2 px-2 text-right text-slate-700">{(v.basePriceOre / 100).toLocaleString("nb-NO")} kr</td>
+                <td className="py-2 px-2 text-right text-slate-700">{v.phases.length}</td>
+                <td className="py-2 px-2 text-right text-slate-700">{v.activeSubscriptionsCount ?? 0}</td>
+                <td className="py-2 px-2 text-slate-600 text-xs">{new Date(v.createdAt).toLocaleString("nb-NO")}</td>
+                <td className="py-2 px-2 text-slate-600 text-xs">{v.notes ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="modal-create-version">
+          <div className="bg-white rounded-lg shadow-lg w-full max-w-md p-5">
+            <h3 className="text-lg font-semibold text-slate-900 mb-2">Lagre ny versjon</h3>
+            <p className="text-sm text-slate-600 mb-3">
+              Fryser nåværende grunnpris ({(livePriceOre / 100).toLocaleString("nb-NO")} kr), faser og lojalitetsnivåer som v{(latest?.versionNumber ?? 0) + 1}.
+            </p>
+            <label className="block text-xs text-slate-500 uppercase tracking-wider mb-1">Notat (valgfri)</label>
+            <textarea
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5 mb-3"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Hvorfor opprettet du denne versjonen?"
+              data-testid="textarea-version-notes"
+            />
+            <div className="border border-slate-200 rounded-md p-3 mb-4 bg-slate-50">
+              <div className="text-sm font-medium text-slate-800 mb-1">
+                Hva skal skje med {activeSubscriptionsCount} aktive abonnement?
+              </div>
+              <label className="flex items-start gap-2 text-sm text-slate-700 mb-1.5">
+                <input
+                  type="radio"
+                  name="migrate-mode"
+                  checked={!migrate}
+                  onChange={() => setMigrate(false)}
+                  className="mt-0.5"
+                  data-testid="radio-keep-grandfathered"
+                />
+                <span>
+                  <strong>Behold på gammel versjon</strong> (grandfathering) — eksisterende kunder fornyes til gammel pris ved neste fornying.
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input
+                  type="radio"
+                  name="migrate-mode"
+                  checked={migrate}
+                  onChange={() => setMigrate(true)}
+                  className="mt-0.5"
+                  data-testid="radio-migrate-existing"
+                />
+                <span>
+                  <strong>Migrer alle til ny versjon</strong> — alle {activeSubscriptionsCount} aktive abo bumpes til den nye prisen ved neste fornying.
+                </span>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="text-sm border border-slate-300 rounded-md px-3 py-1.5"
+                onClick={() => { setShowModal(false); setNotes(""); setMigrate(false); }}
+                disabled={createVersion.isPending}
+                data-testid="button-cancel-create-version"
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+                onClick={handleCreate}
+                disabled={createVersion.isPending}
+                data-testid="button-confirm-create-version"
+              >
+                {createVersion.isPending ? "Lagrer…" : "Lagre versjon"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 

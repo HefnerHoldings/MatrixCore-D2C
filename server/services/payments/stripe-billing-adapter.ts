@@ -31,7 +31,7 @@ export class StripeBillingAdapter implements BillingAdapter {
   async chargeRenewal(order: Order): Promise<BillingAdapterResult> {
     const subscriptionId = order.subscriptionId;
     if (!subscriptionId) {
-      return { ok: true, reference: "noop-no-subscription" };
+      return { ok: true, chargeMethod: "psp_charge", reference: "noop-no-subscription" };
     }
 
     // Finn forrige vellykkede betaling for å gjenbruke customer/payment-method.
@@ -48,7 +48,7 @@ export class StripeBillingAdapter implements BillingAdapter {
 
     if (!prev || !prev.providerCustomerId) {
       logger.info(TAG, `Ingen tidligere Stripe-betaling for sub ${subscriptionId} — overlater til faktura-flyt`);
-      return { ok: true, reference: "noop-no-prior-payment" };
+      return { ok: true, chargeMethod: "psp_charge", reference: "noop-no-prior-payment" };
     }
 
     let provider;
@@ -57,13 +57,13 @@ export class StripeBillingAdapter implements BillingAdapter {
     } catch (err: unknown) {
       const code = err instanceof PaymentProviderError ? err.code : "unknown";
       logger.info(TAG, `Stripe ikke konfigurert for front ${order.frontId ?? "(default)"} (${code}) — faller tilbake til faktura`);
-      return { ok: true, reference: "noop-no-stripe-config" };
+      return { ok: true, chargeMethod: "psp_charge", reference: "noop-no-stripe-config" };
     }
 
     const paymentMethodId = (prev.metadata as Record<string, unknown> | null)?.paymentMethodId as string | undefined;
     if (!paymentMethodId) {
       logger.info(TAG, `Ingen lagret payment_method for sub ${subscriptionId} — kan ikke belaste off-session`);
-      return { ok: true, reference: "noop-no-payment-method" };
+      return { ok: true, chargeMethod: "psp_charge", reference: "noop-no-payment-method" };
     }
 
     try {
@@ -96,12 +96,12 @@ export class StripeBillingAdapter implements BillingAdapter {
         metadata: { source: "renewal", paymentMethodId },
       }).onConflictDoNothing();
 
-      return { ok: true, reference: intent.providerPaymentIntentId };
+      return { ok: true, chargeMethod: "psp_charge", reference: intent.providerPaymentIntentId };
     } catch (err: unknown) {
       const code = err instanceof PaymentProviderError ? err.code : "unknown";
       const msg = err instanceof Error ? err.message : String(err);
       logger.error(TAG, `Off-session belasting feilet for sub ${subscriptionId}`, { code, msg });
-      return { ok: false, error: `${code}: ${msg}` };
+      return { ok: false, chargeMethod: "psp_charge", error: `${code}: ${msg}` };
     }
   }
 }

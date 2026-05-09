@@ -142,7 +142,8 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
         createdAt: productImages.createdAt,
       })
       .from(productImages)
-      .where(inArray(productImages.productId, productIds))
+      // Task #1884 — soft-delete: ekskluder rader markert som slettet.
+      .where(and(inArray(productImages.productId, productIds), isNull(productImages.deletedAt)))
       .orderBy(
         productImages.productId,
         desc(productImages.isPrimary),
@@ -556,6 +557,9 @@ export interface ProductImageRecord {
   // Task #1651 — admin-overstyrt antall frames for spin360. `null`
   // betyr "utled fra bildet" (klientens fall-back).
   frameCount: number | null;
+  // Task #1884 — responsive Sharp-pipeline-varianter (kan være null
+  // for legacy-rader importert før pipelinen ble innført).
+  variants: import("@shared/schema").ProductImageVariantSet | null;
   createdAt: string;
 }
 
@@ -580,15 +584,20 @@ function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRec
     kind,
     posterUrl: row.posterUrl ?? null,
     frameCount,
+    variants: (row as { variants?: unknown }).variants
+      ? ((row as { variants: import("@shared/schema").ProductImageVariantSet }).variants)
+      : null,
     createdAt: row.createdAt.toISOString(),
   };
 }
 
 export async function listProductImages(productId: string): Promise<ProductImageRecord[]> {
+  // Task #1884 — soft-deleted rader filtreres bort. Lister/galleri ser
+  // dem aldri; cleanup-jobben fjerner dem permanent etter 30 dager.
   const rows = await db
     .select()
     .from(productImages)
-    .where(eq(productImages.productId, productId))
+    .where(and(eq(productImages.productId, productId), isNull(productImages.deletedAt)))
     .orderBy(desc(productImages.isPrimary), productImages.sortOrder, productImages.createdAt);
   return rows.map(mapImageRecord);
 }
@@ -728,6 +737,12 @@ export async function addProductImage(input: {
   // Task #1651 — admin kan overstyre antall frames for spin360-sprite.
   // `null`/`undefined`/0 betyr "utled fra bildet" (klientens fall-back).
   frameCount?: number | null;
+  // Task #1884 — Sharp-pipeline-output (responsive varianter). NULL
+  // for video/spin360 og legacy-rader.
+  variants?: import("@shared/schema").ProductImageVariantSet | null;
+  // Task #1884 — eksplisitt id (lar pipelinen velge en uuid før upload
+  // slik at object-storage-keys og DB-radens id matcher).
+  id?: string;
 }): Promise<ProductImageRecord> {
   const wantsPrimary = !!input.isPrimary;
   const kind: ProductMediaKind =
@@ -749,6 +764,7 @@ export async function addProductImage(input: {
     const [inserted] = await tx
       .insert(productImages)
       .values({
+        ...(input.id ? { id: input.id } : {}),
         productId: input.productId,
         url: input.url,
         alt: input.alt ?? null,
@@ -757,6 +773,7 @@ export async function addProductImage(input: {
         mediaKind: kind,
         posterUrl: input.posterUrl ?? null,
         mediaFrameCount: frameCount,
+        variants: input.variants ?? null,
       })
       .returning();
     // Hvis ingen primær finnes etter innsetting (typisk: første bildet,
@@ -910,9 +927,18 @@ export async function updateProductImage(
 }
 
 export async function deleteProductImage(productId: string, imageId: string): Promise<boolean> {
+  // Task #1884 — soft-delete: setter `deleted_at = NOW()` i stedet for
+  // å slette raden. Cleanup-jobben fjerner radene permanent etter 30
+  // dager. Object-storage-blobene ryddes i samme jobb (ikke her, fordi
+  // varianter kan være referert av cachede sider i kort tid etter slett).
   const result = await db
-    .delete(productImages)
-    .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+    .update(productImages)
+    .set({ deletedAt: new Date(), isPrimary: false })
+    .where(and(
+      eq(productImages.id, imageId),
+      eq(productImages.productId, productId),
+      isNull(productImages.deletedAt),
+    ))
     .returning({ id: productImages.id, wasPrimary: productImages.isPrimary });
   if (result.length === 0) return false;
   // Hvis vi slettet primær-bildet, forfremm neste i sortert rekkefølge.
@@ -920,7 +946,7 @@ export async function deleteProductImage(productId: string, imageId: string): Pr
     const [next] = await db
       .select({ id: productImages.id })
       .from(productImages)
-      .where(eq(productImages.productId, productId))
+      .where(and(eq(productImages.productId, productId), isNull(productImages.deletedAt)))
       .orderBy(productImages.sortOrder, productImages.createdAt)
       .limit(1);
     if (next) {

@@ -125,9 +125,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
     start: "EcomKommandoSentral",
     pages: {
       puls: "EcomKommandoSentral",
-      // Task #784 — Smart inbox-AI dedikert side med filtre på alvorsgrad/type.
-      // (Slug må ikke kollidere med "innboks" lenger nede, som peker på KundeserviceInnboks.)
-      "smart-inboks": "InboxAlt",
+      // Task #784 — Smart inbox-AI med filtre på alvorsgrad/type.
+      // Task #1894 — IA-konsolidering: smart-inboks-slugen rutes nå til
+      // KundeserviceInnboks der signalene vises som «Smart innsikt»-tab.
+      // Selve InboxAlt-komponenten beholdes for embedding (samme innhold).
+      "smart-inboks": "KundeserviceInnboks",
       ordre: "Ordre",
       // Task #451 — salgsmotor
       tilbud: "Tilbud",

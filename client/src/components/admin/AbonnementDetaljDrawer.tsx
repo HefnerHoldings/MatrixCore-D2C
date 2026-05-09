@@ -347,7 +347,7 @@ function ChangePlanModal({
   onConfirm: (planId: string) => void;
   busy: boolean;
   currentPlanId: string | null;
-  plans: { id: string; name: string; basePrice: number; cycleFrequencyUnit: string; cycleFrequencyValue: number; status?: string | null }[];
+  plans: { id: string; name: string; basePriceOre: number; cycleFrequencyUnit: string; cycleFrequencyValue: number; status?: string | null }[];
 }) {
   // `subscription_plans.status` er en streng-enum (default "active"), ikke et bool-flagg.
   // Vi behandler manglende status som aktiv (bakoverkompatibelt) men dropper alt
@@ -381,7 +381,7 @@ function ChangePlanModal({
           >
             {candidates.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} — {oreToKr(p.basePrice)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue, t)}
+                {p.name} — {oreToKr(p.basePriceOre)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue, t)}
               </option>
             ))}
           </select>
@@ -411,7 +411,7 @@ function SwapPlanModal({
   busy: boolean;
   currentPlanId: string | null;
   subscriptionId: string;
-  plans: { id: string; name: string; basePrice: number; cycleFrequencyUnit: string; cycleFrequencyValue: number; status?: string | null }[];
+  plans: { id: string; name: string; basePriceOre: number; cycleFrequencyUnit: string; cycleFrequencyValue: number; status?: string | null }[];
 }) {
   const candidates = useMemo(
     () => plans.filter((p) => (p.status ?? "active") === "active" && p.id !== currentPlanId),
@@ -469,7 +469,7 @@ function SwapPlanModal({
               >
                 {candidates.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} — {oreToKr(p.basePrice)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue, t)}
+                    {p.name} — {oreToKr(p.basePriceOre)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue, t)}
                   </option>
                 ))}
               </select>
@@ -930,7 +930,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                 <div className="grid grid-cols-2 gap-x-6">
                   <StatRow
                     label={t("abonnement.drawer.price.basePlan", "Grunnpris (plan)")}
-                    value={oreToKr(plan?.basePrice ?? null)}
+                    value={oreToKr(plan?.basePriceOre ?? null)}
                     testId="text-price-base"
                   />
                   <StatRow
@@ -1118,7 +1118,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
             open={overrideOpen}
             onClose={() => setOverrideOpen(false)}
             busy={overridePriceM.isPending}
-            basePrice={plan?.basePrice ?? sub.recurringAmount ?? null}
+            basePrice={plan?.basePriceOre ?? sub.recurringAmount ?? null}
             onConfirm={async (ore) => {
               await runMutation(`Engangspris satt til ${oreToKr(ore)}`, () => overridePriceM.mutateAsync({ id, amount: ore }));
               setOverrideOpen(false);

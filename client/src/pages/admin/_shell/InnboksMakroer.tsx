@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { ACCENTS, NerveShell, Card, matrixcoreNav } from "./_shell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchJson } from "@/hooks/useAdminApi";
+import { fetchJson, useSupportAgentStats } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
 import { useTranslation } from "react-i18next";
@@ -167,9 +167,12 @@ export default function InnboksMakroer() {
         </Card>
       </div>
 
-      <div className="mt-5">
-        <Card title="CSAT siste 30 dager" subtitle={"Kundetilfredshet samlet på tvers av alle tickets med svar."}>
+      <div className="mt-5 grid grid-cols-12 gap-4">
+        <Card title="CSAT siste 30 dager" subtitle={"Kundetilfredshet samlet på tvers av alle tickets med svar."} className="col-span-7">
           <CsatStats />
+        </Card>
+        <Card title="Agent-aktivitet siste 30 dager" subtitle={"Send, AI-utkast og KB-bruk per agent. Topp 10."} className="col-span-5">
+          <AgentLeaderboard />
         </Card>
       </div>
 
@@ -215,6 +218,111 @@ function CsatStats() {
         </div>
       </div>
     </div>
+  );
+}
+
+function AgentLeaderboard() {
+  const q = useSupportAgentStats(30);
+  if (q.isLoading) return <div className="text-sm text-slate-500" data-testid="state-leaderboard-loading">Laster …</div>;
+  if (q.isError) return <div className="text-sm text-rose-600" data-testid="state-leaderboard-error">Feil: {(q.error as Error).message}</div>;
+  const agents = (q.data?.agents ?? []).slice(0, 10);
+  if (agents.length === 0) return <div className="text-sm text-slate-500" data-testid="state-leaderboard-empty">Ingen agent-aktivitet siste 30 dager.</div>;
+  const maxSends = Math.max(...agents.map((a) => a.sends), 1);
+  return (
+    <table className="w-full text-sm" data-testid="table-agent-leaderboard">
+      <thead className="text-[11px] tracking-wider text-slate-500 uppercase">
+        <tr className="border-b border-slate-200">
+          <th className="text-left py-2">Agent</th>
+          <th className="text-right py-2">Send</th>
+          <th className="text-right py-2">AI</th>
+          <th className="text-right py-2">KB</th>
+          <th className="text-right py-2">Makro</th>
+          <th className="text-right py-2">CSAT</th>
+          <th className="text-right py-2">Trend 30d</th>
+        </tr>
+      </thead>
+      <tbody>
+        {agents.map((a) => {
+          const pct = (a.sends / maxSends) * 100;
+          const csatColor = a.csatAverage == null
+            ? "text-slate-400"
+            : a.csatAverage >= 4 ? "text-emerald-700"
+            : a.csatAverage >= 3 ? "text-amber-600"
+            : "text-rose-600";
+          return (
+            <tr key={a.agentId} className="border-b border-slate-100 last:border-0" data-testid={`row-agent-${a.agentId}`}>
+              <td className="py-2 truncate max-w-[140px]">
+                <div className="font-mono text-[12px] text-slate-700 truncate" title={a.agentId}>{a.agentId}</div>
+                <div className="h-1 mt-1 bg-slate-100 rounded overflow-hidden">
+                  <div className="h-1 bg-amber-500" style={{ width: `${pct}%` }} />
+                </div>
+              </td>
+              <td className="py-2 text-right tabular-nums" data-testid={`agent-sends-${a.agentId}`}>{a.sends}</td>
+              <td className="py-2 text-right tabular-nums text-blue-700">{a.aiDraftUsed}</td>
+              <td className="py-2 text-right tabular-nums text-emerald-700">{a.kbInserted}</td>
+              <td className="py-2 text-right tabular-nums text-slate-600">{a.macroUsed}</td>
+              <td className={`py-2 text-right tabular-nums ${csatColor}`} data-testid={`agent-csat-${a.agentId}`}>
+                {a.csatAverage == null
+                  ? <span className="text-slate-300">—</span>
+                  : <>{a.csatAverage.toFixed(2)}<span className="text-slate-400 text-[11px] ml-1">({a.csatCount})</span></>}
+              </td>
+              <td className="py-2 text-right" data-testid={`agent-csat-trend-${a.agentId}`}>
+                <CsatSparkline values={a.csatTrend} />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+// Task #1923 — Liten inline SVG-sparkline. Skala 1..5 (CSAT).
+// Tegner en polyline med markører for dager som har svar; dager uten svar
+// (null) bryter linjen så vi ikke interpolerer over hull.
+function CsatSparkline({ values }: { values: Array<number | null> }) {
+  const w = 70;
+  const h = 22;
+  const pad = 2;
+  const n = values.length;
+  if (n === 0) return <span className="text-slate-300 text-[11px]">—</span>;
+  const hasAny = values.some((v) => v != null);
+  if (!hasAny) return <span className="text-slate-300 text-[11px]">—</span>;
+  const yFor = (v: number) => {
+    const clamped = Math.max(1, Math.min(5, v));
+    return h - pad - ((clamped - 1) / 4) * (h - pad * 2);
+  };
+  const xFor = (i: number) => (n === 1 ? w / 2 : pad + (i / (n - 1)) * (w - pad * 2));
+  // Bygg segmenter brutt på null.
+  const segments: Array<Array<{ x: number; y: number }>> = [];
+  let current: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const v = values[i];
+    if (v == null) {
+      if (current.length > 0) { segments.push(current); current = []; }
+    } else {
+      current.push({ x: xFor(i), y: yFor(v) });
+    }
+  }
+  if (current.length > 0) segments.push(current);
+  return (
+    <svg width={w} height={h} className="inline-block align-middle" role="img" aria-label="CSAT-trend siste 30 dager">
+      <line x1={pad} y1={yFor(3)} x2={w - pad} y2={yFor(3)} stroke="#e2e8f0" strokeWidth={1} strokeDasharray="2 2" />
+      {segments.map((seg, idx) => (
+        <polyline
+          key={idx}
+          fill="none"
+          stroke="#0ea5e9"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={seg.map((p) => `${p.x},${p.y}`).join(" ")}
+        />
+      ))}
+      {segments.flat().map((p, idx) => (
+        <circle key={idx} cx={p.x} cy={p.y} r={1.4} fill="#0284c7" />
+      ))}
+    </svg>
   );
 }
 

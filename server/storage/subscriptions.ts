@@ -15,6 +15,26 @@ import {
   type RenewalRun, type InsertRenewalRun, renewalRuns,
   customers,
 } from "@shared/schema";
+import { assertSubscriptionMetadata } from "@shared/schema/subscription-metadata";
+
+// Task #1868 — sentral write-time validering. Kalles fra alle veier som
+// skriver `subscriptions.metadata` (storage-mutators + create-from-order).
+// Caster `ZodError` som routes-laget oversetter til 400 — slik at en
+// Vipps-rad uten agreementId aldri kan persisteres i utgangspunktet,
+// uavhengig av om den kommer fra admin-API, PSP-callback eller intern
+// migrasjon. Tom metadata håndteres som `none`-PSP via skjemaet.
+function validateMetadataIfPresent(data: { metadata?: unknown } | undefined | null): void {
+  if (!data || data.metadata === undefined) return;
+  if (data.metadata === null) return;
+  // Tom payload = legacy/none — skjemaet aksepterer { psp: 'none' } men
+  // tillater ikke en bar `{}`. Vi normaliserer til `none`-varianten her
+  // så caller ikke trenger å huske det.
+  if (typeof data.metadata === "object" && Object.keys(data.metadata as object).length === 0) {
+    (data as { metadata: unknown }).metadata = { psp: "none" };
+    return;
+  }
+  assertSubscriptionMetadata(data.metadata);
+}
 
 // ----- plans -----
 
@@ -340,8 +360,159 @@ export async function getSubscription(id: string): Promise<Subscription | undefi
 }
 
 export async function updateSubscription(id: string, data: UpdateSubscription): Promise<Subscription | undefined> {
+  validateMetadataIfPresent(data as { metadata?: unknown });
   const [updated] = await db.update(subscriptions).set({ ...data, updatedAt: new Date() }).where(eq(subscriptions.id, id)).returning();
   return updated;
+}
+
+// Task #1868 — atomisk oppdatering + audit-event i én transaksjon. Bruker
+// fra `subscription-actions.ts` så pause/resume/cancel/swap aldri kan
+// commite halve endringer hvis prosessen krasjer mellom UPDATE og INSERT.
+export async function updateSubscriptionWithEvent(
+  id: string,
+  updates: UpdateSubscription,
+  event: Omit<InsertSubscriptionEvent, "subscriptionId">,
+): Promise<Subscription | undefined> {
+  validateMetadataIfPresent(updates as { metadata?: unknown });
+  return db.transaction(async (tx) => {
+    const [updated] = await tx.update(subscriptions)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(subscriptions.id, id))
+      .returning();
+    if (!updated) return undefined;
+    await tx.insert(subscriptionEvents).values({ ...event, subscriptionId: id });
+    return updated;
+  });
+}
+
+// Task #1868 — én aggregert SQL for plan-listen: leser alle planer +
+// telt antall aktive abos via LEFT JOIN GROUP BY i ett kall, og henter
+// alle phases/loyalty-tiers i to batch-queries (én pr. tabell). Erstatter
+// tidligere N+1 (Promise.all over hver plan).
+export interface SubscriptionPlanListRow extends SubscriptionPlan {
+  activeSubscriptionsCount: number;
+  phases: SubscriptionPlanPhase[];
+  loyaltyTiers: LoyaltyTier[];
+}
+
+export async function listSubscriptionPlansWithCounts(): Promise<SubscriptionPlanListRow[]> {
+  const planRows = await db
+    .select({
+      plan: subscriptionPlans,
+      activeSubscriptionsCount: sql<number>`coalesce(count(${subscriptions.id}) filter (where ${subscriptions.engine} = 'internal' and ${subscriptions.status} in ('active','paused','on-hold','pending-cancel')), 0)::int`,
+    })
+    .from(subscriptionPlans)
+    .leftJoin(subscriptions, eq(subscriptions.planId, subscriptionPlans.id))
+    .groupBy(subscriptionPlans.id)
+    .orderBy(desc(subscriptionPlans.createdAt));
+
+  if (planRows.length === 0) return [];
+
+  const planIds = planRows.map((r) => r.plan.id);
+  const [phaseRows, tierRows] = await Promise.all([
+    db.select().from(subscriptionPlanPhases)
+      .where(inArray(subscriptionPlanPhases.planId, planIds))
+      .orderBy(asc(subscriptionPlanPhases.sequence)),
+    db.select().from(loyaltyTiers)
+      .where(inArray(loyaltyTiers.planId, planIds))
+      .orderBy(asc(loyaltyTiers.sequence)),
+  ]);
+
+  const phasesByPlan = new Map<string, SubscriptionPlanPhase[]>();
+  for (const p of phaseRows) {
+    const arr = phasesByPlan.get(p.planId) ?? [];
+    arr.push(p);
+    phasesByPlan.set(p.planId, arr);
+  }
+  const tiersByPlan = new Map<string, LoyaltyTier[]>();
+  for (const t of tierRows) {
+    const arr = tiersByPlan.get(t.planId) ?? [];
+    arr.push(t);
+    tiersByPlan.set(t.planId, arr);
+  }
+
+  return planRows.map((r) => ({
+    ...r.plan,
+    activeSubscriptionsCount: r.activeSubscriptionsCount,
+    phases: phasesByPlan.get(r.plan.id) ?? [],
+    loyaltyTiers: tiersByPlan.get(r.plan.id) ?? [],
+  }));
+}
+
+// Task #1868 — Streamet eksport. Henter abonnements-rader i sider på 500,
+// joiner inn kunde-info, og yielder rad-for-rad slik at routes-laget kan
+// `res.write(...)` direkte uten å laste hele resultatet i minnet.
+export async function* streamSubscriptionsForExport(
+  params: AdminListParams & { engine?: string; now?: Date; frontId?: string | null },
+): AsyncGenerator<AdminSubscriptionRow> {
+  const conds = [] as ReturnType<typeof eq>[];
+  if (params.engine) conds.push(eq(subscriptions.engine, params.engine));
+  if (params.status) conds.push(eq(subscriptions.status, params.status));
+  if (params.planId) conds.push(eq(subscriptions.planId, params.planId));
+  if (params.frontId) conds.push(eq(subscriptions.frontId, params.frontId));
+  if (params.search) {
+    const term = `%${params.search.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
+    conds.push(or(
+      ilike(customers.firstName, term),
+      ilike(customers.lastName, term),
+      ilike(customers.email, term),
+      ilike(customers.phone, term),
+      ilike(subscriptions.phone, term),
+      sql`(${customers.firstName} || ' ' || ${customers.lastName}) ILIKE ${term}`,
+    )!);
+  }
+  const range = buildNextWindowRange(params.nextWindow, params.now ?? new Date());
+  if (range) {
+    if (range.start && range.end) {
+      conds.push(and(gte(subscriptions.nextBillingAt, range.start), lt(subscriptions.nextBillingAt, range.end))!);
+    } else if (range.end) {
+      conds.push(and(lt(subscriptions.nextBillingAt, range.end), inArray(subscriptions.status, ["active", "on-hold"]))!);
+    } else if (range.start) {
+      conds.push(gte(subscriptions.nextBillingAt, range.start));
+    }
+  }
+  const whereExpr = conds.length > 0 ? and(...conds) : undefined;
+
+  const PAGE = 500;
+  const HARD_CAP = 50_000;
+  let offset = 0;
+  let yielded = 0;
+  while (yielded < HARD_CAP) {
+    const baseQ = db.select({
+      id: subscriptions.id,
+      status: subscriptions.status,
+      cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+      cancelledDate: subscriptions.cancelledDate,
+      nextBillingAt: subscriptions.nextBillingAt,
+      recurringAmount: subscriptions.recurringAmount,
+      billingPeriod: subscriptions.billingPeriod,
+      totalRenewals: subscriptions.totalRenewals,
+      engine: subscriptions.engine,
+      planId: subscriptions.planId,
+      startDate: subscriptions.startDate,
+      updatedAt: subscriptions.updatedAt,
+      createdAt: subscriptions.createdAt,
+      customerId: customers.id,
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      email: customers.email,
+      phone: customers.phone,
+      rfmSegment: customers.rfmSegment,
+      clv: customers.clv,
+    })
+      .from(subscriptions)
+      .leftJoin(customers, eq(customers.id, subscriptions.customerId));
+    const q = whereExpr ? baseQ.where(whereExpr) : baseQ;
+    const rows = await q.orderBy(desc(subscriptions.updatedAt)).limit(PAGE).offset(offset);
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      yield row as AdminSubscriptionRow;
+      yielded++;
+      if (yielded >= HARD_CAP) return;
+    }
+    if (rows.length < PAGE) break;
+    offset += rows.length;
+  }
 }
 
 // Compute the next billing date for a cycle config relative to a base date.
@@ -376,11 +547,32 @@ export async function createSubscriptionFromOrder(args: {
   customerId: string | null;
   subscriptionCampaignId?: string | null;
   startPhaseId?: string | null;
+  // Task #1868 — Valgfri PSP-metadata satt ved opprettelse (Vipps callback
+  // setter agreementId her). Valideres mot diskriminert union før insert
+  // — manglende agreementId for Vipps gir ZodError som routes-laget
+  // returnerer som 400.
+  metadata?: unknown;
   tx?: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 }): Promise<Subscription> {
-  const { plan, order, customerId, subscriptionCampaignId = null, startPhaseId = null, tx: outerTx } = args;
+  const { plan, order, customerId, subscriptionCampaignId = null, startPhaseId = null, metadata, tx: outerTx } = args;
+  const validatedMetadata = metadata !== undefined
+    ? assertSubscriptionMetadata(metadata)
+    : undefined;
   const startDate = order.createdAt ?? new Date();
   const nextBillingAt = computeNextBillingAt(startDate, plan.cycleFrequencyUnit, plan.cycleFrequencyValue);
+
+  // Task #1866: Nye abonnement pinnes til nyeste plan-versjon. Hvis planen
+  // (mot formodning) ikke har noen versjon ennå, freezes en v1 nå slik at
+  // renewal-resolveren alltid finner et snapshot. Bevarer grandfathering-
+  // kontrakten: et eksisterende abo bytter aldri versjon uten eksplisitt
+  // migrate-kall.
+  let pinnedVersion = await getLatestSubscriptionPlanVersion(plan.id);
+  if (!pinnedVersion) {
+    pinnedVersion = await createSubscriptionPlanVersionSnapshot(plan.id, {
+      notes: "Auto-snapshot ved første abo (Task #1866)",
+      createdBy: "system",
+    });
+  }
 
   const run = async (tx: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<Subscription> => {
     const [created] = await tx.insert(subscriptions).values({
@@ -392,9 +584,10 @@ export async function createSubscriptionFromOrder(args: {
       billingPeriod: plan.cycleFrequencyUnit,
       billingInterval: plan.cycleFrequencyValue,
       totalRenewals: 0,
-      recurringAmount: plan.basePrice,
+      recurringAmount: plan.basePriceOre,
       engine: "internal",
       planId: plan.id,
+      planVersionId: pinnedVersion.id,
       sourceOrderId: order.id,
       cycleFrequencyUnit: plan.cycleFrequencyUnit,
       cycleFrequencyValue: plan.cycleFrequencyValue,
@@ -404,6 +597,7 @@ export async function createSubscriptionFromOrder(args: {
       cancelAtPeriodEnd: false,
       subscriptionCampaignId,
       startPhaseId,
+      ...(validatedMetadata !== undefined ? { metadata: validatedMetadata } : {}),
     }).returning();
 
     // Tag the parent order so the chain is queryable in both directions.
@@ -730,4 +924,188 @@ export async function listSubscriptionOrders(subscriptionId: string): Promise<Or
   return db.select().from(orders)
     .where(eq(orders.subscriptionId, subscriptionId))
     .orderBy(asc(orders.createdAt));
+}
+
+// =====================================================================
+// Task #1866 — Plan-versjonering.
+// `subscriptionPlanVersions` lagrer en frosset snapshot av grunnpris,
+// faser og lojalitetsnivåer for en plan. `subscriptions.plan_version_id`
+// peker på en versjon når abonnementet er grandfathered. Renewal-motoren
+// leser snapshot-en når feltet er satt — se `subscription-renewals.ts`.
+// =====================================================================
+
+import {
+  subscriptionPlanVersions,
+  type SubscriptionPlanVersion,
+  type InsertSubscriptionPlanVersion,
+} from "@shared/schema";
+
+export type PlanVersionPhaseSnapshot = {
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+  id?: string;
+};
+
+export type PlanVersionTierSnapshot = {
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+  id?: string;
+};
+
+export type PlanVersionRow = {
+  id: string;
+  planId: string;
+  versionNumber: number;
+  basePriceOre: number;
+  phases: PlanVersionPhaseSnapshot[];
+  loyaltyTiers: PlanVersionTierSnapshot[];
+  notes: string | null;
+  createdBy: string | null;
+  createdAt: Date;
+  activeSubscriptionsCount?: number;
+};
+
+function normalizePlanVersion(row: SubscriptionPlanVersion): PlanVersionRow {
+  return {
+    id: row.id,
+    planId: row.planId,
+    versionNumber: row.versionNumber,
+    basePriceOre: row.basePriceOre,
+    phases: Array.isArray(row.phasesSnapshot) ? (row.phasesSnapshot as PlanVersionPhaseSnapshot[]) : [],
+    loyaltyTiers: Array.isArray(row.loyaltyTiersSnapshot) ? (row.loyaltyTiersSnapshot as PlanVersionTierSnapshot[]) : [],
+    notes: row.notes,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+  };
+}
+
+export async function getSubscriptionPlanVersion(id: string): Promise<PlanVersionRow | null> {
+  const [row] = await db.select().from(subscriptionPlanVersions).where(eq(subscriptionPlanVersions.id, id));
+  return row ? normalizePlanVersion(row) : null;
+}
+
+export async function listSubscriptionPlanVersions(planId: string): Promise<PlanVersionRow[]> {
+  const rows = await db.select().from(subscriptionPlanVersions)
+    .where(eq(subscriptionPlanVersions.planId, planId))
+    .orderBy(desc(subscriptionPlanVersions.versionNumber));
+  // Tell aktive abonnement per versjon slik at admin ser hvor mange kunder
+  // som ennå er på hver gamle versjon (for "migrer / behold"-vurdering).
+  const counts = await db.execute(sql`
+    SELECT plan_version_id, COUNT(*)::int AS n
+    FROM subscriptions
+    WHERE plan_version_id IS NOT NULL AND status IN ('active','past_due','paused')
+    GROUP BY plan_version_id
+  `);
+  const countMap = new Map<string, number>();
+  for (const r of counts.rows as Array<{ plan_version_id: string; n: number }>) {
+    countMap.set(r.plan_version_id, Number(r.n));
+  }
+  return rows.map((r) => ({ ...normalizePlanVersion(r), activeSubscriptionsCount: countMap.get(r.id) ?? 0 }));
+}
+
+export async function getLatestSubscriptionPlanVersion(planId: string): Promise<PlanVersionRow | null> {
+  const [row] = await db.select().from(subscriptionPlanVersions)
+    .where(eq(subscriptionPlanVersions.planId, planId))
+    .orderBy(desc(subscriptionPlanVersions.versionNumber))
+    .limit(1);
+  return row ? normalizePlanVersion(row) : null;
+}
+
+export async function createSubscriptionPlanVersionSnapshot(
+  planId: string,
+  opts?: { notes?: string | null; createdBy?: string | null },
+): Promise<PlanVersionRow> {
+  const plan = await getSubscriptionPlan(planId);
+  if (!plan) throw new Error(`Plan ${planId} finnes ikke`);
+  const [phases, tiers, latest] = await Promise.all([
+    listPlanPhases(planId),
+    listLoyaltyTiers(planId),
+    getLatestSubscriptionPlanVersion(planId),
+  ]);
+  const nextVersion = (latest?.versionNumber ?? 0) + 1;
+  const phasesSnapshot: PlanVersionPhaseSnapshot[] = phases.map((p) => ({
+    sequence: p.sequence,
+    kind: p.kind,
+    cycles: p.cycles,
+    priceMode: p.priceMode,
+    value: p.value,
+    label: p.label,
+    id: p.id,
+  }));
+  const tiersSnapshot: PlanVersionTierSnapshot[] = tiers.map((t) => ({
+    sequence: t.sequence,
+    name: t.name,
+    thresholdKind: t.thresholdKind,
+    threshold: t.threshold,
+    discountMode: t.discountMode,
+    value: t.value,
+    id: t.id,
+  }));
+  const [created] = await db.insert(subscriptionPlanVersions).values({
+    planId,
+    versionNumber: nextVersion,
+    basePriceOre: plan.basePriceOre,
+    phasesSnapshot,
+    loyaltyTiersSnapshot: tiersSnapshot,
+    notes: opts?.notes ?? null,
+    createdBy: opts?.createdBy ?? null,
+  } satisfies InsertSubscriptionPlanVersion).returning();
+  return normalizePlanVersion(created);
+}
+
+/**
+ * Migrer alle aktive abonnement på en plan til oppgitt versjon.
+ *
+ * Skriver én `subscription_events`-rad pr. flyttet abo med kind=
+ * `plan_version_migrated` og payload som inneholder forrige snapshot-pris.
+ * 30-dagers prisendrings-varselet leser disse eventene for å vite hvilke
+ * (sub, ny-versjon)-par som skal varsles før første fornying.
+ */
+export async function migrateActiveSubscriptionsToVersion(
+  planId: string,
+  versionId: string,
+): Promise<number> {
+  const target = await getSubscriptionPlanVersion(versionId);
+  if (!target) throw new Error(`Plan-versjon ${versionId} finnes ikke`);
+
+  const candidates = await db.execute<{ id: string; plan_version_id: string | null }>(sql`
+    SELECT id, plan_version_id FROM subscriptions
+    WHERE plan_id = ${planId}
+      AND status IN ('active','past_due','paused')
+      AND (plan_version_id IS NULL OR plan_version_id <> ${versionId})
+  `);
+
+  let migrated = 0;
+  for (const row of candidates.rows) {
+    const fromVersionId = row.plan_version_id;
+    const fromVersion = fromVersionId ? await getSubscriptionPlanVersion(fromVersionId) : null;
+    await db.execute(sql`
+      UPDATE subscriptions
+      SET plan_version_id = ${versionId}, updated_at = NOW()
+      WHERE id = ${row.id}
+    `);
+    await recordSubscriptionEvent({
+      subscriptionId: row.id,
+      kind: "plan_version_migrated",
+      payload: {
+        planId,
+        fromVersionId,
+        toVersionId: versionId,
+        oldBasePriceOre: fromVersion?.basePriceOre ?? null,
+        newBasePriceOre: target.basePriceOre,
+        migratedAt: new Date().toISOString(),
+      },
+      actor: "admin",
+    });
+    migrated += 1;
+  }
+  return migrated;
 }

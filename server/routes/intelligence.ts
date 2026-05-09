@@ -4,9 +4,11 @@ import { requireAdmin, currentSessionFrontId } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
 import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
-import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
+import { eq, sql, count, desc, or, and, inArray, gte, lte, type SQLWrapper } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
+import { withCacheInvalidation } from "../services/cache-invalidation";
+import { InventoryVersionMismatchError } from "../services/inventory-service";
 
 import {
   handleFraudReviewApprove,
@@ -135,6 +137,11 @@ export function registerIntelligenceRoutes(app: Express) {
 
       // Tillat enten lowStockThreshold, expiresAt (ISO eller null), eller begge.
       // expiresAt = null betyr "fjern utløpsdato".
+      // Task #1887 — `expectedVersion` aktiverer optimistic-locking-guard
+      // mot `product_inventory.version`. Når satt og DB-versjonen er
+      // forskjellig, returnerer vi 409 INVENTORY_VERSION_MISMATCH istedenfor
+      // å overskrive en parallell endring (samme mønster som
+      // /api/admin/inventory/adjustments i inventory-v2.ts).
       const bodySchema = z.object({
         lowStockThreshold: z.coerce.number().int().min(0).max(1_000_000).optional(),
         expiresAt: z.union([
@@ -142,6 +149,7 @@ export function registerIntelligenceRoutes(app: Express) {
           z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
           z.null(),
         ]).optional(),
+        expectedVersion: z.number().int().nonnegative().optional(),
       }).refine((v) => v.lowStockThreshold !== undefined || v.expiresAt !== undefined, {
         message: "Må sende lowStockThreshold eller expiresAt",
       });
@@ -158,26 +166,87 @@ export function registerIntelligenceRoutes(app: Express) {
       if (parsed.data.expiresAt !== undefined) {
         updates.expiresAt = parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt);
       }
+      const expectedVersion = parsed.data.expectedVersion;
 
-      const [row] = await db.update(productInventory)
-        .set(updates)
-        .where(eq(productInventory.sku, sku))
-        .returning({
+      // Task #1883 — Tidligere glemte denne PATCHen å kalle
+      // `invalidateStorefrontProductsCache()` selv om endring av
+      // `lowStockThreshold` påvirker `inStock`-utlededelsen i
+      // `mapRow()` (når terskel-svinging tar et produkt inn/ut av
+      // "lite på lager"-varsling). Vi pakker mutasjonen i den nye
+      // helperen så scope-en er eksplisitt og lint-scriptet kan
+      // verifisere kontrakten på tvers av alle inventory-mutasjoner.
+      // Task #1887 — bumper også `version` og logger til
+      // `inventory_event` slik at endringen er sporbar og parallelle
+      // skrivinger kan oppdages.
+      const row = await withCacheInvalidation("inventory", async () => {
+        // Snapshot før-tilstand for audit + version-conflict-check.
+        const [before] = await db.select({
           sku: productInventory.sku,
-          lowStockThreshold: productInventory.lowStockThreshold,
-          expiresAt: productInventory.expiresAt,
-        });
+          stockQuantity: productInventory.stockQuantity,
+          version: productInventory.version,
+        }).from(productInventory).where(eq(productInventory.sku, sku)).limit(1);
+        if (!before) return { conflict: false as const, row: undefined };
+        if (expectedVersion !== undefined && before.version !== expectedVersion) {
+          return { conflict: true as const, currentVersion: before.version };
+        }
 
-      if (!row) {
+        const [updated] = await db.update(productInventory)
+          .set({ ...updates, version: sql`${productInventory.version} + 1` })
+          .where(
+            and(
+              eq(productInventory.sku, sku),
+              expectedVersion !== undefined
+                ? eq(productInventory.version, expectedVersion)
+                : sql`true`,
+            ),
+          )
+          .returning({
+            sku: productInventory.sku,
+            lowStockThreshold: productInventory.lowStockThreshold,
+            expiresAt: productInventory.expiresAt,
+            stockQuantity: productInventory.stockQuantity,
+            version: productInventory.version,
+          });
+
+        if (!updated) {
+          // Konflikt etter snapshot (race mellom select og update).
+          const [latest] = await db.select({ version: productInventory.version })
+            .from(productInventory).where(eq(productInventory.sku, sku)).limit(1);
+          return { conflict: true as const, currentVersion: latest?.version ?? -1 };
+        }
+
+        await db.execute(sql`
+          INSERT INTO inventory_event
+            (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+          VALUES
+            (${"admin"}, ${sku}, NULL, 0, ${before.stockQuantity}, ${updated.stockQuantity}, ${before.version}, ${updated.version}, ${"threshold_update"}, NULL, NULL)
+        `);
+
+        return { conflict: false as const, row: updated };
+      });
+
+      if (row.conflict) {
+        throw new InventoryVersionMismatchError(sku, expectedVersion ?? -1, row.currentVersion);
+      }
+      if (!row.row) {
         return res.status(404).json({ error: "SKU ikke funnet", sku });
       }
 
       res.json({
-        sku: row.sku,
-        lowStockThreshold: Number(row.lowStockThreshold ?? 0),
-        expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+        sku: row.row.sku,
+        lowStockThreshold: Number(row.row.lowStockThreshold ?? 0),
+        expiresAt: row.row.expiresAt ? row.row.expiresAt.toISOString() : null,
+        version: row.row.version,
       });
     } catch (error) {
+      if (error instanceof InventoryVersionMismatchError) {
+        return res.status(409).json({
+          error_code: "INVENTORY_VERSION_MISMATCH",
+          error: error.message,
+          sku: error.sku,
+          currentVersion: error.currentVersion,
+        });
+      }
       console.error("Update inventory threshold error:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere lagerterskel" });
     }
@@ -352,6 +421,24 @@ export function registerIntelligenceRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
       const search = String(req.query.search ?? "").trim();
+      // Task #1885 — Server-side cursor-paginering. Når `cursor` er sendt
+      // returnerer vi `{ rows, nextCursor }`-form for useInfiniteQuery,
+      // ellers beholder vi den eksisterende flate array-responsen for
+      // bakoverkompatibilitet med den gamle Produkter.tsx hooken.
+      const cursorRaw = String(req.query.cursor ?? "").trim();
+      const useCursor = cursorRaw.length > 0 || String(req.query.paginate ?? "") === "cursor";
+      const statusFilter = String(req.query.status ?? "").trim();
+      let cursorUpdatedAt: Date | null = null;
+      let cursorId: string | null = null;
+      if (cursorRaw.length > 0) {
+        try {
+          const decoded = JSON.parse(Buffer.from(cursorRaw, "base64url").toString("utf8")) as { u?: string; i?: string };
+          if (decoded?.u) cursorUpdatedAt = new Date(decoded.u);
+          if (decoded?.i) cursorId = decoded.i;
+        } catch {
+          // Ugyldig cursor → start fra toppen.
+        }
+      }
       // Task #1424 — `missingImage=true` filtrerer katalogen til kun
       // produkter uten bilder slik at admin kan jobbe seg gjennom
       // etterslepet av bildeløse produkter uten å skumme hele listen.
@@ -365,6 +452,7 @@ export function registerIntelligenceRoutes(app: Express) {
         SELECT ${productImages.url}
         FROM ${productImages}
         WHERE ${productImages.productId} = ${products.id}
+          AND ${productImages.deletedAt} IS NULL
         ORDER BY ${productImages.isPrimary} DESC,
                  ${productImages.sortOrder} ASC,
                  ${productImages.createdAt} ASC
@@ -378,7 +466,10 @@ export function registerIntelligenceRoutes(app: Express) {
         status: products.status,
         createdAt: products.createdAt,
         updatedAt: products.updatedAt,
-        basePrice: products.basePrice,
+        basePriceOre: products.basePriceOre,
+        compareAtPriceOre: products.compareAtPriceOre,
+        costPriceOre: products.costPriceOre,
+        costBasisSource: products.costBasisSource,
         currency: products.currency,
         primaryImageUrl,
       }).from(products);
@@ -388,6 +479,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const missingImageCond = sql`NOT EXISTS (
         SELECT 1 FROM ${productImages}
         WHERE ${productImages.productId} = ${products.id}
+          AND ${productImages.deletedAt} IS NULL
       )`;
       const searchCond = search.length > 0
         ? or(
@@ -395,14 +487,22 @@ export function registerIntelligenceRoutes(app: Express) {
             sql`${products.slug} ILIKE ${"%" + search + "%"}`,
           )
         : undefined;
-      const whereCond = missingImage && searchCond
-        ? and(searchCond, missingImageCond)
-        : missingImage
-          ? missingImageCond
-          : searchCond;
-      const rows = whereCond
-        ? await baseQuery.where(whereCond).orderBy(desc(products.updatedAt)).limit(limit)
-        : await baseQuery.orderBy(desc(products.updatedAt)).limit(limit);
+      const statusCond = statusFilter && ["active", "draft", "archived"].includes(statusFilter)
+        ? eq(products.status, statusFilter)
+        : undefined;
+      const cursorCond = cursorUpdatedAt && cursorId
+        ? sql`(${products.updatedAt}, ${products.id}) < (${cursorUpdatedAt.toISOString()}::timestamptz, ${cursorId})`
+        : undefined;
+      const candidateConds = [missingImage ? missingImageCond : undefined, searchCond, statusCond, cursorCond];
+      const conds: SQLWrapper[] = candidateConds.filter((c): c is SQLWrapper => c !== undefined && c !== null);
+      const whereCond = conds.length === 0 ? undefined : conds.length === 1 ? conds[0] : and(...conds);
+      // Hent +1 for å avgjøre om det finnes flere sider.
+      const fetchLimit = useCursor ? limit + 1 : limit;
+      const rawRows = whereCond
+        ? await baseQuery.where(whereCond).orderBy(desc(products.updatedAt), desc(products.id)).limit(fetchLimit)
+        : await baseQuery.orderBy(desc(products.updatedAt), desc(products.id)).limit(fetchLimit);
+      const hasMore = useCursor && rawRows.length > limit;
+      const rows = hasMore ? rawRows.slice(0, limit) : rawRows;
 
       // Task #949 — Beriker hver produktrad med `primaryImageUrl` slik at
       // admin-tabellen kan vise et thumbnail uten å åpne drawer per rad.
@@ -423,7 +523,8 @@ export function registerIntelligenceRoutes(app: Express) {
           alt: productImages.alt,
           isPrimary: productImages.isPrimary,
           sortOrder: productImages.sortOrder,
-        }).from(productImages).where(inArray(productImages.productId, ids));
+        }).from(productImages)
+          .where(and(inArray(productImages.productId, ids), isNull(productImages.deletedAt)));
         // Velg primær først, ellers laveste sortOrder, ellers første treff.
         const grouped = new Map<string, { url: string; isPrimary: boolean; sortOrder: number }>();
         for (const img of imageRows) {
@@ -450,11 +551,358 @@ export function registerIntelligenceRoutes(app: Express) {
         primaryImageUrl: imageMap.get(r.id) ?? null,
         imageCount: imageCountMap.get(r.id) ?? 0,
         missingAltCount: missingAltCountMap.get(r.id) ?? 0,
+        // Task #1882 — Margin = (basePrice - costPrice) / basePrice. Beregnes
+        // server-side så hver UI-konsument får samme tall (ingen avrundings-
+        // diskrepans mellom katalog-grid, drawer og rapporter).
+        marginPct: r.basePriceOre && r.basePriceOre > 0 && r.costPriceOre !== null
+          ? Number((((r.basePriceOre - r.costPriceOre) / r.basePriceOre) * 100).toFixed(1))
+          : null,
       }));
-      res.json(enriched);
+      if (useCursor) {
+        const last = enriched[enriched.length - 1];
+        const nextCursor = hasMore && last
+          ? Buffer.from(JSON.stringify({ u: new Date(last.updatedAt as Date).toISOString(), i: last.id }), "utf8").toString("base64url")
+          : null;
+        res.json({ rows: enriched, nextCursor });
+      } else {
+        res.json(enriched);
+      }
     } catch (error) {
       console.error("Get products error:", error);
       res.status(500).json({ error: "Kunne ikke hente produkter" });
+    }
+  });
+
+  // Task #1885 — Slug-unikhetssjekk for nye/eksisterende produkter.
+  // Returnerer `{ available: boolean, conflictsWith?: string }` så
+  // skjemaet kan vise inline-feedback før POST/PUT.
+  app.get("/api/admin/products/check-slug", requireAdmin, async (req, res) => {
+    try {
+      const slug = String(req.query.slug ?? "").trim().toLowerCase();
+      const excludeId = String(req.query.excludeId ?? "").trim();
+      if (!slug) {
+        res.status(400).json({ error: "Mangler slug" });
+        return;
+      }
+      const [row] = await db.select({ id: products.id, name: products.name })
+        .from(products).where(eq(products.slug, slug)).limit(1);
+      if (!row || (excludeId && row.id === excludeId)) {
+        res.json({ available: true });
+        return;
+      }
+      res.json({ available: false, conflictsWith: row.name });
+    } catch (error) {
+      console.error("Check slug error:", error);
+      res.status(500).json({ error: "Kunne ikke validere slug" });
+    }
+  });
+
+  // Task #1885 — Topp-/bunn-selgere siste N dager basert på order_items.
+  // Returnerer `{ hot, slow }`-lister med 5 produkter hver, sortert etter
+  // antall solgte enheter siste perioden.
+  app.get("/api/admin/products/sales-leaderboard", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const limit = clampInt(req.query.limit as string | undefined, 5, 1, 50);
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+      const sold = await db.select({
+        productId: orderItems.productId,
+        productName: orderItems.productName,
+        productSlug: orderItems.productSlug,
+        unitsSold: sql<number>`sum(${orderItems.quantity})::int`,
+        revenueOre: sql<number>`sum(${orderItems.unitPrice} * ${orderItems.quantity})::bigint`,
+      })
+        .from(orderItems)
+        .innerJoin(orders, eq(orderItems.orderId, orders.id))
+        .where(and(
+          gte(orders.createdAt, since),
+          sql`${orders.status} NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')`,
+        ))
+        .groupBy(orderItems.productId, orderItems.productName, orderItems.productSlug);
+      const sortedDesc = [...sold].sort((a, b) => Number(b.unitsSold) - Number(a.unitsSold));
+      const sortedAsc = [...sold].sort((a, b) => Number(a.unitsSold) - Number(b.unitsSold));
+      // For "slow": ta også med aktive produkter med 0 salg
+      const allActive = await db.select({ id: products.id, name: products.name, slug: products.slug })
+        .from(products).where(eq(products.status, "active"));
+      const sellerIds = new Set(sold.map((r) => r.productId));
+      const zeroSellers = allActive
+        .filter((p) => !sellerIds.has(p.id))
+        .map((p) => ({ productId: p.id, productName: p.name, productSlug: p.slug, unitsSold: 0, revenueOre: 0 }));
+      const slow = [...zeroSellers, ...sortedAsc].slice(0, limit);
+      res.json({
+        days,
+        hot: sortedDesc.slice(0, limit).map((r) => ({ ...r, unitsSold: Number(r.unitsSold), revenueOre: Number(r.revenueOre) })),
+        slow: slow.map((r) => ({ ...r, unitsSold: Number(r.unitsSold), revenueOre: Number(r.revenueOre) })),
+      });
+    } catch (error) {
+      console.error("Sales leaderboard error:", error);
+      res.status(500).json({ error: "Kunne ikke hente salgs-leaderboard" });
+    }
+  });
+
+  // Task #1885 — Lager-prediksjon: estimat for antall dager med lager
+  // basert på snitt-salg siste 30 dager. Returnerer alle produkter med
+  // lager < 60 dager fremover, sortert etter mest kritiske først.
+  app.get("/api/admin/products/inventory-prediction", requireAdmin, async (req, res) => {
+    try {
+      const lookbackDays = clampInt(req.query.lookbackDays as string | undefined, 30, 7, 180);
+      const horizonDays = clampInt(req.query.horizonDays as string | undefined, 60, 7, 365);
+      const since = new Date();
+      since.setDate(since.getDate() - lookbackDays);
+      const sales = await db.select({
+        productId: orderItems.productId,
+        productSlug: orderItems.productSlug,
+        sku: orderItems.sku,
+        units: sql<number>`sum(${orderItems.quantity})::int`,
+      })
+        .from(orderItems)
+        .innerJoin(orders, eq(orderItems.orderId, orders.id))
+        .where(and(
+          gte(orders.createdAt, since),
+          sql`${orders.status} NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')`,
+        ))
+        .groupBy(orderItems.productId, orderItems.productSlug, orderItems.sku);
+
+      const inventoryRows = await db.select({
+        sku: productInventory.sku,
+        productId: productInventory.productId,
+        productName: productInventory.productName,
+        stockQuantity: productInventory.stockQuantity,
+        lowStockThreshold: productInventory.lowStockThreshold,
+      }).from(productInventory);
+
+      const velocityById = new Map<string, number>();
+      const velocityBySku = new Map<string, number>();
+      for (const s of sales) {
+        const perDay = Number(s.units) / lookbackDays;
+        if (s.productId) velocityById.set(s.productId, (velocityById.get(s.productId) ?? 0) + perDay);
+        if (s.sku) velocityBySku.set(s.sku, (velocityBySku.get(s.sku) ?? 0) + perDay);
+      }
+
+      const predictions = inventoryRows.map((inv) => {
+        const v = (inv.productId ? velocityById.get(inv.productId) : 0) ?? velocityBySku.get(inv.sku) ?? 0;
+        const daysOfStock = v > 0 ? Math.floor(inv.stockQuantity / v) : null;
+        const stockoutAt = daysOfStock !== null
+          ? new Date(Date.now() + daysOfStock * 86400000).toISOString()
+          : null;
+        let severity: "ok" | "warn" | "crit" = "ok";
+        if (daysOfStock !== null && daysOfStock <= 7) severity = "crit";
+        else if (daysOfStock !== null && daysOfStock <= 21) severity = "warn";
+        else if (inv.stockQuantity <= inv.lowStockThreshold) severity = "warn";
+        return {
+          sku: inv.sku,
+          productId: inv.productId,
+          productName: inv.productName,
+          stockQuantity: inv.stockQuantity,
+          velocityPerDay: Number(v.toFixed(2)),
+          daysOfStock,
+          stockoutAt,
+          severity,
+        };
+      });
+
+      const filtered = predictions
+        .filter((p) => p.daysOfStock !== null && p.daysOfStock <= horizonDays)
+        .sort((a, b) => (a.daysOfStock ?? Infinity) - (b.daysOfStock ?? Infinity));
+
+      res.json({ lookbackDays, horizonDays, items: filtered });
+    } catch (error) {
+      console.error("Inventory prediction error:", error);
+      res.status(500).json({ error: "Kunne ikke hente lager-prediksjon" });
+    }
+  });
+
+  // Task #1885 — Missing-data-strip: aggregerer hvor mange produkter
+  // som mangler hva (bilde, beskrivelse, pris, alt-tekst) for visning
+  // som rød/gul stripe øverst i Produkter-siden.
+  app.get("/api/admin/products/missing-data-stats", requireAdmin, async (_req, res) => {
+    try {
+      const [agg] = await db.select({
+        total: count(),
+        missingImage: sql<number>`count(*) filter (where not exists (
+          select 1 from ${productImages} where ${productImages.productId} = ${products.id}
+        ))`,
+        missingDescription: sql<number>`count(*) filter (where ${products.description} IS NULL OR length(trim(${products.description})) = 0)`,
+        missingPrice: sql<number>`count(*) filter (where ${products.basePriceOre} IS NULL)`,
+      }).from(products).where(eq(products.status, "active"));
+
+      const [altAgg] = await db.select({
+        productsWithMissingAlt: sql<number>`count(distinct ${productImages.productId}) filter (where ${productImages.alt} IS NULL OR length(trim(${productImages.alt})) = 0)`,
+        totalMissingAltImages: sql<number>`count(*) filter (where ${productImages.alt} IS NULL OR length(trim(${productImages.alt})) = 0)`,
+      }).from(productImages);
+
+      res.json({
+        totalActive: Number(agg?.total || 0),
+        missingImage: Number(agg?.missingImage || 0),
+        missingDescription: Number(agg?.missingDescription || 0),
+        missingPrice: Number(agg?.missingPrice || 0),
+        productsWithMissingAlt: Number(altAgg?.productsWithMissingAlt || 0),
+        totalMissingAltImages: Number(altAgg?.totalMissingAltImages || 0),
+      });
+    } catch (error) {
+      console.error("Missing data stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente missing-data" });
+    }
+  });
+
+  // Task #1885 — Bulk-handlinger: sett status og/eller pris på flere
+  // produkter samtidig. Returnerer antall oppdaterte rader.
+  // Task #1885 — Bulk-handlinger:
+  //   - status (active/draft/archived)
+  //   - pris: enten absolutt (`basePriceOre`) eller delta i øre
+  //     (`priceDeltaOre`, kan være negativt) eller prosent
+  //     (`pricePercent`, f.eks. -10 for 10% rabatt). Pris låses til ≥ 0.
+  app.post("/api/admin/products/bulk-update", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        ids: z.array(z.string().min(1)).min(1).max(500),
+        status: z.enum(["active", "draft", "archived"]).optional(),
+        basePriceOre: z.number().int().nonnegative().optional(),
+        priceDeltaOre: z.number().int().optional(),
+        pricePercent: z.number().min(-100).max(1000).optional(),
+      });
+      const parsed = schema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig request", details: parsed.error.format() });
+        return;
+      }
+      const { ids, status, basePriceOre, priceDeltaOre, pricePercent } = parsed.data;
+      const priceOps = [basePriceOre, priceDeltaOre, pricePercent].filter((v) => v !== undefined).length;
+      if (priceOps > 1) {
+        res.status(400).json({ error: "Velg kun én pris-operasjon (absolutt, delta eller prosent)" });
+        return;
+      }
+      if (status === undefined && priceOps === 0) {
+        res.status(400).json({ error: "Ingen endringer angitt" });
+        return;
+      }
+      // Hvis vi gjør delta/prosent må vi lese eksisterende priser først.
+      // Task #1907 — pakker hele bulk-mutasjonen i
+      // withCacheInvalidation("products") så storefront-list-cachen
+      // bumpes etter commit. Tidligere lint kjørte per fil og
+      // godkjente denne handler-en falskt fordi en annen PATCH-rute
+      // i samme fil bruker helperen.
+      const updatedIds: string[] = await withCacheInvalidation(
+        "products",
+        async () => {
+          const collected: string[] = [];
+          if (priceDeltaOre !== undefined || pricePercent !== undefined) {
+            const rows = await db.select({ id: products.id, basePriceOre: products.basePriceOre })
+              .from(products).where(inArray(products.id, ids));
+            for (const row of rows) {
+              const current = row.basePriceOre ?? 0;
+              let next = current;
+              if (priceDeltaOre !== undefined) next = current + priceDeltaOre;
+              else if (pricePercent !== undefined) next = Math.round(current * (1 + pricePercent / 100));
+              if (next < 0) next = 0;
+              const updates: Record<string, unknown> = { updatedAt: new Date(), basePriceOre: next };
+              if (status !== undefined) updates.status = status;
+              await db.update(products).set(updates).where(eq(products.id, row.id));
+              collected.push(row.id);
+            }
+          } else {
+            const updates: Record<string, unknown> = { updatedAt: new Date() };
+            if (status !== undefined) updates.status = status;
+            if (basePriceOre !== undefined) updates.basePriceOre = basePriceOre;
+            const updated = await db.update(products).set(updates).where(inArray(products.id, ids)).returning({ id: products.id });
+            for (const u of updated) collected.push(u.id);
+          }
+          return collected;
+        },
+      );
+      res.json({ updated: updatedIds.length, ids: updatedIds });
+    } catch (error) {
+      console.error("Bulk update error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere produkter" });
+    }
+  });
+
+  // Task #1885 — CSV-eksport av valgte produkter (eller hele katalogen
+  // hvis `ids` er tom). Brukes av bulk-baren og av admin som vil dele
+  // katalog-utdrag med leverandør / regnskap.
+  app.post("/api/admin/products/export-csv", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({ ids: z.array(z.string().min(1)).max(5000).optional() });
+      const parsed = schema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig request", details: parsed.error.format() });
+        return;
+      }
+      const ids = parsed.data.ids;
+      const rows = (ids && ids.length > 0)
+        ? await db.select().from(products).where(inArray(products.id, ids))
+        : await db.select().from(products).limit(5000);
+      const escape = (v: unknown): string => {
+        if (v === null || v === undefined) return "";
+        const s = String(v).replace(/"/g, '""');
+        return /[",\n\r;]/.test(s) ? `"${s}"` : s;
+      };
+      const header = ["id", "slug", "name", "status", "base_price_ore", "currency", "updated_at"].join(",");
+      const lines = rows.map((r) => [
+        escape(r.id), escape(r.slug), escape(r.name), escape(r.status),
+        escape(r.basePriceOre ?? ""), escape(r.currency), escape(r.updatedAt instanceof Date ? r.updatedAt.toISOString() : r.updatedAt),
+      ].join(","));
+      const csv = [header, ...lines].join("\n");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="produkter-${new Date().toISOString().slice(0, 10)}.csv"`);
+      res.send(csv);
+    } catch (error) {
+      console.error("Bulk CSV export error:", error);
+      res.status(500).json({ error: "Kunne ikke eksportere CSV" });
+    }
+  });
+
+  // Task #1885 — Produkt-kategorier (DB-basert; erstatter
+  // hardkodet vita-pura-mapping på sikt).
+  app.get("/api/admin/product-categories", requireAdmin, async (_req, res) => {
+    try {
+      const { productCategories, productCategoryAssignments } = await import("@shared/schema");
+      const cats = await db.select().from(productCategories).orderBy(productCategories.sortOrder, productCategories.name);
+      const assignments = await db.select({
+        categoryId: productCategoryAssignments.categoryId,
+        productId: productCategoryAssignments.productId,
+      }).from(productCategoryAssignments);
+      const productCount = new Map<string, number>();
+      for (const a of assignments) productCount.set(a.categoryId, (productCount.get(a.categoryId) ?? 0) + 1);
+      res.json({
+        categories: cats.map((c) => ({ ...c, productCount: productCount.get(c.id) ?? 0 })),
+      });
+    } catch (error) {
+      console.error("Get categories error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kategorier" });
+    }
+  });
+
+  app.post("/api/admin/product-categories", requireAdmin, async (req, res) => {
+    try {
+      const { productCategories } = await import("@shared/schema");
+      const schema = z.object({
+        slug: z.string().min(1).max(80).regex(/^[a-z0-9-]+$/),
+        name: z.string().min(1).max(120),
+        description: z.string().max(500).optional().nullable(),
+        sortOrder: z.number().int().optional(),
+      });
+      const parsed = schema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "Ugyldig request", details: parsed.error.format() });
+        return;
+      }
+      const [row] = await db.insert(productCategories).values({
+        slug: parsed.data.slug,
+        name: parsed.data.name,
+        description: parsed.data.description ?? null,
+        sortOrder: parsed.data.sortOrder ?? 0,
+      }).returning();
+      res.json({ category: row });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes("duplicate") || msg.includes("unique")) {
+        res.status(409).json({ error: "Slug allerede i bruk" });
+        return;
+      }
+      console.error("Create category error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette kategori" });
     }
   });
 
@@ -469,6 +917,7 @@ export function registerIntelligenceRoutes(app: Express) {
         // på "Mangler bilde"-filterchipet i Produkter-katalogen.
         missingImages: sql<number>`count(*) filter (where not exists (
           select 1 from ${productImages} where ${productImages.productId} = ${products.id}
+            and ${productImages.deletedAt} is null
         ))`,
       }).from(products);
       res.json({
@@ -604,13 +1053,15 @@ export function registerIntelligenceRoutes(app: Express) {
           expiresAt: inventory.expiresAt ? inventory.expiresAt.toISOString() : null,
           lastSyncedAt: inventory.lastSyncedAt ? inventory.lastSyncedAt.toISOString() : null,
         } : null,
-        // Task #1098 — `basePrice` (i øre) lagres direkte på produktet ved
-        // store-import slik at admin ser pris uten å først måtte fylle ut
-        // Pris- og Margin-Hub manuelt. `currency` er null når kilden ikke
-        // sender den (Woo/Shopify har valuta på butikk-nivå); UI defaultes
-        // til NOK ved visning.
-        basePrice: product.basePrice ?? null,
-        currency: product.currency ?? null,
+        // Task #1098 + #1882 — `basePriceOre` (eksplisitt øre i kolonne-
+        // navnet) lagres direkte på produktet ved store-import slik at
+        // admin ser pris uten å først måtte fylle ut Pris- og Margin-Hub
+        // manuelt. `currency` er nå NOT NULL DEFAULT 'NOK'.
+        basePriceOre: product.basePriceOre ?? null,
+        compareAtPriceOre: product.compareAtPriceOre ?? null,
+        costPriceOre: product.costPriceOre ?? null,
+        costBasisSource: product.costBasisSource,
+        currency: product.currency,
         economics: economics ? {
           introPrice: Number(economics.introPrice ?? 0),
           monthlyPrice: Number(economics.monthlyPrice ?? 0),
@@ -1009,6 +1460,70 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // Task #1882 — PATCH /api/admin/products/:id/price oppdaterer
+  // basis-/sammenlignings-/kost-pris og logger en historikk-rad.
+  app.patch("/api/admin/products/:id/price", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const body = req.body as {
+        basePriceOre?: number | null;
+        compareAtPriceOre?: number | null;
+        costPriceOre?: number | null;
+        costBasisSource?: "manual" | "po_weighted_avg" | "import";
+        reason?: string;
+      };
+
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let product = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+      if (!product && isUuid) {
+        product = (await db.select().from(products).where(eq(products.id, idRaw)).limit(1))[0];
+      }
+      if (!product) return res.status(404).json({ error: "Produkt ikke funnet" });
+
+      const { updateProductPrice } = await import("../services/product-price-service");
+      const adminUser = (req as unknown as { adminUser?: { id?: string; email?: string } }).adminUser;
+      const result = await updateProductPrice({
+        productId: product.id,
+        basePriceOre: body.basePriceOre,
+        compareAtPriceOre: body.compareAtPriceOre,
+        costPriceOre: body.costPriceOre,
+        costBasisSource: body.costBasisSource,
+        actorId: adminUser?.id,
+        actorEmail: adminUser?.email,
+        reason: body.reason ?? "admin-manual-edit",
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      console.error("Update product price error:", error);
+      res.status(500).json({ error: error instanceof Error ? error.message : "Kunne ikke oppdatere pris" });
+    }
+  });
+
+  // Task #1882 — GET /api/admin/products/:id/price-history — siste 50 endringer.
+  app.get("/api/admin/products/:id/price-history", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let product = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+      if (!product && isUuid) {
+        product = (await db.select().from(products).where(eq(products.id, idRaw)).limit(1))[0];
+      }
+      if (!product) return res.status(404).json({ error: "Produkt ikke funnet" });
+
+      const { productPriceHistory } = await import("@shared/schema/intelligence");
+      const rows = await db.select().from(productPriceHistory)
+        .where(eq(productPriceHistory.productId, product.id))
+        .orderBy(desc(productPriceHistory.createdAt))
+        .limit(50);
+      res.json(rows);
+    } catch (error) {
+      console.error("Get price history error:", error);
+      res.status(500).json({ error: "Kunne ikke hente pris-historikk" });
+    }
+  });
+
   // POST /api/admin/products/:id/images — registrer et nytt bilde.
   // Body: { url: string, alt?: string, isPrimary?: boolean, sortOrder?: number }
   app.post("/api/admin/products/:id/images", requireAdmin, async (req, res) => {
@@ -1025,7 +1540,58 @@ export function registerIntelligenceRoutes(app: Express) {
         productId = found.id;
       }
 
-      const url = String(req.body?.url ?? "").trim();
+      // Task #1884 — to inputs: enten en pre-uploaded `/objects/`-URL,
+      // eller en ekstern `sourceUrl` som vi henter SSRF-trygt. Når
+      // `processVariants` er true (eller `sourceUrl` er gitt), kjøres
+      // Sharp-pipelinen som genererer responsive WebP+AVIF-varianter
+      // og lagrer dem på `products/{productId}/{imageId}-{size}.{format}`.
+      let url = String(req.body?.url ?? "").trim();
+      const sourceUrlRaw = String(req.body?.sourceUrl ?? "").trim();
+      const wantsProcess =
+        req.body?.processVariants === true ||
+        req.body?.processVariants === "true" ||
+        sourceUrlRaw.length > 0;
+      let pipelineVariants: import("@shared/schema").ProductImageVariantSet | null = null;
+      let pipelineImageId: string | undefined;
+      if (wantsProcess) {
+        const { processAndUploadProductImage, fetchExternalImage, InvalidImageError } =
+          await import("../services/product-image-pipeline");
+        try {
+          let buffer: Buffer | null = null;
+          if (sourceUrlRaw) {
+            const fetched = await fetchExternalImage(sourceUrlRaw);
+            buffer = fetched.buffer;
+          } else if (url.startsWith("/objects/")) {
+            const { ObjectStorageService } = await import(
+              "../replit_integrations/object_storage/objectStorage"
+            );
+            const svc = new ObjectStorageService();
+            const file = await svc.getObjectEntityFile(url);
+            const [buf] = await file.download();
+            buffer = buf;
+          } else if (/^https?:\/\//i.test(url)) {
+            const fetched = await fetchExternalImage(url);
+            buffer = fetched.buffer;
+          }
+          if (!buffer) {
+            return res.status(400).json({
+              error: "processVariants krever sourceUrl eller en /objects/-URL",
+            });
+          }
+          const result = await processAndUploadProductImage({ buffer, productId });
+          pipelineVariants = result.variants;
+          pipelineImageId = result.imageId;
+          // Bytt URL-en til medium-WebP-varianten — det er den admin-thumbs
+          // og fall-back i klienter uten srcset bruker.
+          if (result.primaryUrl) url = result.primaryUrl;
+        } catch (e) {
+          if (e instanceof InvalidImageError) {
+            return res.status(e.statusCode).json({ error: e.message });
+          }
+          console.error("Image pipeline failed:", e);
+          return res.status(500).json({ error: "Bilde-prosessering feilet" });
+        }
+      }
       if (!url) return res.status(400).json({ error: "Mangler url" });
       const alt = req.body?.alt === undefined || req.body?.alt === null ? null : String(req.body.alt);
       const isPrimary = req.body?.isPrimary === true || req.body?.isPrimary === "true";
@@ -1096,6 +1662,9 @@ export function registerIntelligenceRoutes(app: Express) {
         kind,
         posterUrl,
         frameCount,
+        // Task #1884 — variants persisteres når pipelinen kjørte.
+        variants: pipelineVariants,
+        id: pipelineImageId,
       });
       res.status(201).json(created);
     } catch (error) {

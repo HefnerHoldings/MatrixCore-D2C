@@ -1,6 +1,6 @@
 // Task #1187 — Felles formatterings-helper for produktpriser i admin-UI.
 //
-// Produkter lagrer pris i mindre enhet (øre/cent) på `products.basePrice`
+// Produkter lagrer pris i mindre enhet (øre/cent) på `products.base_price_ore`
 // og valuta på `products.currency`. UI MÅ bruke valutaen som faktisk
 // ligger på raden (ikke en hardkodet NOK-konstant) slik at multi-front-
 // oppsett (Royal Tan / Vita Pura / Shopify-import) viser riktig

@@ -228,6 +228,35 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_component_idx ON bundle_component_clicks (component_sku)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_created_idx ON bundle_component_clicks (created_at)`);
 
+      // Task #1884 — to-stegs bulk-pris-import med rollback.
+      // Tabellen er separat fra `bulk_price_imports` for å gi en klar
+      // grense mellom legacy (én-stegs) og ny flyt; eksisterende
+      // historikk berøres ikke. Cleanup av utgåtte drafts skjer via
+      // periodisk job (status='draft' AND expires_at < NOW()).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS bulk_price_import_drafts (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          filename TEXT,
+          file_hash TEXT,
+          status TEXT NOT NULL DEFAULT 'draft',
+          rows_total INTEGER DEFAULT 0 NOT NULL,
+          rows_changed INTEGER DEFAULT 0 NOT NULL,
+          rows_applied INTEGER DEFAULT 0 NOT NULL,
+          diff JSONB DEFAULT '[]'::jsonb NOT NULL,
+          created_by TEXT,
+          expires_at TIMESTAMP,
+          applied_at TIMESTAMP,
+          rollback_until TIMESTAMP,
+          reverses_id VARCHAR,
+          reversed_by_id VARCHAR,
+          notes TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_import_drafts_status_idx ON bulk_price_import_drafts (status)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_import_drafts_created_idx ON bulk_price_import_drafts (created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bulk_price_import_drafts_expires_idx ON bulk_price_import_drafts (expires_at)`);
+
       // Bulk-pris-flyten trenger en kanonisk pris-kolonne. Vi legger
       // den på product_inventory så SKU forblir den naturlige nøkkelen
       // for både lager og pris i admin-flyten. ALTER TABLE ... ADD
@@ -236,6 +265,39 @@ export async function ensureInventoryExtTables(): Promise<void> {
         ALTER TABLE product_inventory
         ADD COLUMN IF NOT EXISTS price_ore INTEGER
       `);
+
+      // Task #1883 — optimistic-locking-versjon på product_inventory.
+      // Bumpes for hver mutasjon. NOT NULL DEFAULT 0 så eksisterende
+      // rader får en gyldig start-verdi uten å trenge backfill.
+      await db.execute(sql`
+        ALTER TABLE product_inventory
+        ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 0
+      `);
+
+      // Task #1883 — rikere audit av lager-bevegelser. Speiler
+      // `stock_adjustments` (som er beholdt for bakover-kompatibilitet)
+      // men logger before/after-tilstand så vi kan rekonstruere lager
+      // ved et gitt tidspunkt uten å summere alle delta fra start.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS inventory_event (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          actor TEXT,
+          sku TEXT NOT NULL,
+          warehouse_id VARCHAR REFERENCES warehouses(id),
+          delta INTEGER NOT NULL,
+          before_qty INTEGER,
+          after_qty INTEGER,
+          before_version INTEGER,
+          after_version INTEGER,
+          reason TEXT NOT NULL,
+          reference TEXT,
+          notes TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_sku_idx ON inventory_event (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_created_idx ON inventory_event (created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_warehouse_idx ON inventory_event (warehouse_id)`);
 
       logger.info(TAG, "inventory-ext tables ensured");
     } catch (err) {

@@ -2,6 +2,7 @@ import { db } from "../db";
 import { pageViews, sessions, orders, productEconomics } from "@shared/schema";
 import { eq, gte, and, sql, desc, count, lte } from "drizzle-orm";
 import { z } from "zod";
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 
 export const productEconomicsSchema = z.object({
   productName: z.string().min(1).max(200),
@@ -68,6 +69,10 @@ export async function seedProductEconomics() {
         expectedRetentionMonths: 5,
         notes: "Standard Royal Tan abonnement. Intro-tilbud 179kr + 49kr frakt, deretter 299kr/mnd fri frakt.",
       });
+      // Task #1901 — productEconomics inngår i storefront-list-joinen,
+      // så bump cachen etter at seed-raden er på plass. Idempotent
+      // seed → kun første kall faktisk muterer.
+      invalidateStorefrontProductsCache();
       console.log("[Seed] Royal Tan product economics seeded");
     }
   } catch (error) {

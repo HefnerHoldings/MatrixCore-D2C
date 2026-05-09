@@ -397,22 +397,22 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
           referralCode = code;
           referralUrl = `${ctx.baseUrl}/?ref=${encodeURIComponent(code)}`;
         }
-        // Anbefal to aktive produkter fra katalogen — pris hentes fra
-        // productProfiles.priceInfo. Faller tilbake til undefined slik at
-        // templaten viser "Se hele utvalget" hvis katalogen er tom.
+        // Task #1882 — Anbefal to aktive produkter fra katalogen. Pris
+        // hentes nå direkte fra `products.base_price_ore` (én sannhetskilde
+        // for pris; den gamle `product_profiles.price_info`-jsonb-en er
+        // droppet). Konverterer øre → kroner for templaten som forventer
+        // major units.
         try {
-          const { productProfiles } = await import("@shared/schema/intelligence");
           const top = await db
-            .select({ name: products.name, slug: products.slug, priceInfo: productProfiles.priceInfo })
+            .select({ name: products.name, slug: products.slug, basePriceOre: products.basePriceOre })
             .from(products)
-            .leftJoin(productProfiles, eq(productProfiles.productId, products.id))
             .where(eq(products.status, "active"))
             .orderBy(desc(products.createdAt))
             .limit(2);
           if (top.length > 0) {
             recommendedProducts = top.map((p) => ({
               name: p.name,
-              price: p.priceInfo?.price ?? 0,
+              price: p.basePriceOre !== null ? Math.round(p.basePriceOre / 100) : 0,
               url: p.slug ? `${ctx.baseUrl}/produkter/${p.slug}` : undefined,
             }));
           }

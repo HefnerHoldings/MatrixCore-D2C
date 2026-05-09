@@ -23,11 +23,13 @@ import { registerContentCategoryRoutes } from "./routes/content-categories";
 import { registerContentArticleRoutes } from "./routes/content-articles";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerSubscriptionAdminRoutes } from "./routes/subscriptions-admin";
+import { registerSubscriptionAnalyticsRoutes } from "./routes/subscriptions-analytics";
 import { registerSalesEngineRoutes } from "./routes/sales-engine";
 import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
 import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
 import { registerRefundsAdminRoutes } from "./routes/admin-refunds";
+import { registerAdminSavedViewsRoutes } from "./routes/admin-saved-views";
 import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
 import { registerTwilioWebhookRoutes } from "./routes/webhooks-twilio";
 import { registerPaymentRoutes } from "./routes/payments";
@@ -84,6 +86,7 @@ import { registerContentCopilotRoutes } from "./routes/content-copilot";
 import { registerContentAutoFillRoutes } from "./routes/content-autofill";
 import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
+import { registerAdminSupportThreadsRoutes } from "./routes/admin-support-threads";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
 import { registerCommandChatRoutes } from "./routes/command-chat";
@@ -993,6 +996,7 @@ export async function registerRoutes(
   registerTrackingRoutes(app);
   registerOrderRoutes(app);
   registerSubscriptionAdminRoutes(app);
+  registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
@@ -1030,6 +1034,19 @@ export async function registerRoutes(
   registerContentAutoFillRoutes(app);
   registerContentUpcomingRoutes(app);
   registerInboxAdminRoutes(app);
+  registerAdminSupportThreadsRoutes(app);
+  // Task #1891 — bootstrap support_threads fra communication_logs (kun
+  // første gang, idempotent). Kjører i bakgrunnen så boot ikke blokker.
+  void (async () => {
+    try {
+      const { ensureSupportThreadsBootstrap } = await import(
+        "./services/support-threads-bootstrap"
+      );
+      await ensureSupportThreadsBootstrap();
+    } catch (err) {
+      // Logges allerede inne i tjenesten; svelg her så boot ikke faller.
+    }
+  })();
   registerArticleAuditRoutes(app);
   registerArticleOptimizeRoutes(app);
   registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses OrbWidget
@@ -1111,6 +1128,7 @@ export async function registerRoutes(
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
   registerRefundsAdminRoutes(app);
+  registerAdminSavedViewsRoutes(app);
   // Task #486 — SaaS-økonomi: tenant-fakturering + per-front rate-limit.
   registerTenantBillingRoutes(app);
   // Task #449 — GDPR/DSAR-køens admin-API + CMP-redaktørens admin/public-API.
@@ -1121,6 +1139,11 @@ export async function registerRoutes(
   const { registerShippingWebhookRoutes } = await import("./routes/shipping-webhooks");
   registerShippingWebhookRoutes(app);
   registerResendWebhookRoutes(app);
+  // Task #1892 — Innboks P2: separat route for Resend Inbound (kunde-svar
+  // på utgående e-post). Registreres rett etter den eksisterende
+  // delivered/bounced-webhooken så body-parser-rekkefølgen er stabil.
+  const { registerResendInboundWebhookRoute } = await import("./routes/webhooks-resend-inbound");
+  registerResendInboundWebhookRoute(app);
   registerTwilioWebhookRoutes(app);
   registerPaymentRoutes(app);
   registerBnplRoutes(app);

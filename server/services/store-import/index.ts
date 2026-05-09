@@ -52,6 +52,11 @@ import {
   type ShopifyImportCredentials,
 } from "./types";
 import { normalizeShopifyShop } from "./url-guard";
+// Task #1883 — alle stier som UPDATE products må invalidere
+// storefront-list-cachen, ellers viser fronten gamle priser/navn i
+// opp til 60s etter en re-import. Vi kaller én gang per `upsertProduct`-
+// invokasjon (ikke per felt) for å unngå unødig cache-traffic.
+import { invalidateStorefrontProductsCache } from "../../storage/storefront";
 
 const TAG = "StoreImport";
 const MAX_FAILED_SAMPLES = 50;
@@ -860,19 +865,32 @@ async function upsertProductBySource(
     slug = `${data.slug}-${platform}-${externalId.slice(-6)}`;
   }
 
+  // Task #1882 — Eksplisitt enhets-logging: `data.basePrice` er allerede
+  // i øre (parseMinorPrice gjør Math.round(price*100) på Woo/Shopify-
+  // decimalstrenger). Vi logger her at vi skriver til `base_price_ore`-
+  // kolonnen, slik at en jobb-feilsøking aldri trenger å gjette på
+  // enheten. Logges på info-nivå (ikke trace) for å være synlig i
+  // import-event-loggen som task #1882 krever.
+  if (data.basePrice !== null) {
+    logger.info(TAG, `upsertProductBySource ${platform}:${externalId} base_price_ore=${data.basePrice} currency=${data.currency ?? "(unchanged)"}`);
+  }
   if (existingId) {
-    // Task #1098 — `base_price`/`currency` oppdateres kun når kilden faktisk
-    // sendte en verdi. COALESCE(${data.basePrice}, base_price) bevarer
-    // eksisterende pris dersom kilden plutselig slutter å sende den (f.eks.
-    // ved variabel-produkt uten effektiv pris). Re-import med en NY pris
-    // skal derimot oppdatere — derfor sender vi inn parametern direkte.
+    // Task #1098 — `base_price_ore`/`currency` oppdateres kun når kilden
+    // faktisk sendte en verdi. COALESCE bevarer eksisterende pris dersom
+    // kilden plutselig slutter å sende den (f.eks. ved variabel-produkt
+    // uten effektiv pris). Re-import med en NY pris skal oppdatere —
+    // derfor sender vi inn parametern direkte.
+    // Task #1883 — bump cachen ved produkt-mutasjon (gjøres én gang per
+    // upsert nedenfor i scope der dette UPDATE-et alltid følges av
+    // funksjons-retur).
+    invalidateStorefrontProductsCache();
     await db.execute(sql`
       UPDATE products SET
         name = ${data.name},
         slug = ${slug},
         description = ${data.description},
         status = ${data.status},
-        base_price = COALESCE(${data.basePrice}, base_price),
+        base_price_ore = COALESCE(${data.basePrice}, base_price_ore),
         currency = COALESCE(${data.currency}, currency),
         weight_grams = ${data.weightGrams},
         length_cm = ${data.lengthCm},
@@ -884,11 +902,11 @@ async function upsertProductBySource(
   } else {
     await db.execute(sql`
       INSERT INTO products (name, slug, description, status,
-                            base_price, currency,
+                            base_price_ore, currency,
                             weight_grams, length_cm, width_cm, height_cm,
                             source_platform, source_id, source_front_id)
       VALUES (${data.name}, ${slug}, ${data.description}, ${data.status},
-              ${data.basePrice}, ${data.currency},
+              ${data.basePrice}, ${data.currency ?? "NOK"},
               ${data.weightGrams}, ${data.lengthCm}, ${data.widthCm}, ${data.heightCm},
               ${platform}, ${externalId}, ${frontId})
     `);

@@ -11,6 +11,7 @@ import * as subStorage from "../storage/subscriptions";
 import { computeRenewalPrice } from "../services/subscription-pricing";
 import { getBillingAdapter } from "../services/billing-adapter";
 import { invalidateOrderCaches } from "../cache";
+import { parseSubscriptionMetadata } from "@shared/schema/subscription-metadata";
 
 let isRunning = false;
 
@@ -126,6 +127,83 @@ export async function processSubscriptionRenewals(
 
     for (const sub of due) {
       try {
+        // Task #1868 — Diskriminert validering av PSP-metadata. For Vipps
+        // KREVER vi `agreementId` før vi prøver å kreve renewal-en (uten
+        // den faller charge-kallet stille gjennom og vi mister både
+        // betaling og audit-spor). Manglende/ugyldig metadata loggføres
+        // som skipped med tydelig grunn så ops kan rette opp i sub-en.
+        const meta = parseSubscriptionMetadata((sub as unknown as { metadata?: unknown }).metadata);
+        if (meta === null) {
+          logger.warn("SubRenewals", `Skipping ${sub.id} — invalid metadata payload`);
+          // Task #1868 — strukturert ops-signal: én subscription_event pr.
+          // detect så admin-panelet kan vise "X abos har ugyldig metadata"
+          // uten å avhenge av server-loggen. Idempotensen håndteres av at
+          // skjemaet låser fra videre fornying til metadata fikses.
+          if (!dryRun) {
+            try {
+              await subStorage.recordSubscriptionEvent({
+                subscriptionId: sub.id,
+                kind: "metadata_invalid",
+                payload: {
+                  reason: "invalid_payload",
+                  rawMetadataKeys: Object.keys(((sub as unknown as { metadata?: object }).metadata as object | undefined) ?? {}),
+                  detectedAt: now.toISOString(),
+                },
+                actor: "system",
+              });
+            } catch (err) {
+              logger.warn("SubRenewals", `Failed to record metadata_invalid event for ${sub.id}: ${String(err)}`);
+            }
+          }
+          result.skipped += 1;
+          if (dryRun) {
+            result.previews.push({
+              subscriptionId: sub.id,
+              customerName: null,
+              unitPriceOre: 0,
+              quantity: 0,
+              totalAmountOre: 0,
+              nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+              status: "skipped",
+              reason: "Ugyldig PSP-metadata",
+            });
+          }
+          continue;
+        }
+        if (meta.psp === "vipps" && !meta.agreementId) {
+          logger.warn("SubRenewals", `Skipping ${sub.id} — Vipps subscription missing agreementId`);
+          if (!dryRun) {
+            try {
+              await subStorage.recordSubscriptionEvent({
+                subscriptionId: sub.id,
+                kind: "metadata_invalid",
+                payload: {
+                  reason: "vipps_missing_agreement_id",
+                  psp: "vipps",
+                  detectedAt: now.toISOString(),
+                },
+                actor: "system",
+              });
+            } catch (err) {
+              logger.warn("SubRenewals", `Failed to record metadata_invalid event for ${sub.id}: ${String(err)}`);
+            }
+          }
+          result.skipped += 1;
+          if (dryRun) {
+            result.previews.push({
+              subscriptionId: sub.id,
+              customerName: null,
+              unitPriceOre: 0,
+              quantity: 0,
+              totalAmountOre: 0,
+              nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+              status: "skipped",
+              reason: "Vipps-abonnement mangler agreementId",
+            });
+          }
+          continue;
+        }
+
         if (!sub.planId || !sub.cycleFrequencyUnit || !sub.cycleFrequencyValue || !sub.sourceOrderId) {
           logger.warn("SubRenewals", `Skipping ${sub.id} — missing plan/cycle/source order config`);
           result.skipped += 1;
@@ -144,12 +222,25 @@ export async function processSubscriptionRenewals(
           continue;
         }
 
-        const [plan, phases, tiers, parentOrder] = await Promise.all([
+        const [plan, livePhases, liveTiers, parentOrder, frozenVersion] = await Promise.all([
           subStorage.getSubscriptionPlan(sub.planId),
           subStorage.listPlanPhases(sub.planId),
           subStorage.listLoyaltyTiers(sub.planId),
           db.select().from(orders).where(eq(orders.id, sub.sourceOrderId)).then(r => r[0]),
+          // Task #1866 — when subscriptions.plan_version_id er satt har dette
+          // abonnementet frosset pris/faser/tiers fra en gammel versjon. Vi
+          // henter snapshot-en og bruker den i stedet for live-planen.
+          sub.planVersionId
+            ? subStorage.getSubscriptionPlanVersion(sub.planVersionId)
+            : Promise.resolve(null),
         ]);
+
+        // Task #1866 — bygg priserings-kontekst fra snapshot om vi har en;
+        // ellers fall tilbake til live-konfig. Snapshot-feltene er JSON
+        // med samme form som de live-tabellene.
+        const basePriceOre = frozenVersion?.basePriceOre ?? plan?.basePriceOre ?? 0;
+        const phases = frozenVersion ? frozenVersion.phases : livePhases;
+        const tiers = frozenVersion ? frozenVersion.loyaltyTiers : liveTiers;
 
         if (!plan) {
           logger.warn("SubRenewals", `Skipping ${sub.id} — plan ${sub.planId} not found`);
@@ -187,7 +278,7 @@ export async function processSubscriptionRenewals(
         }
 
         const cycleNumber = (sub.currentCycleNumber || 0) + 1;
-        const pricingPhases = phases.map(p => ({
+        const pricingPhases = phases.map((p: any) => ({
           sequence: p.sequence,
           kind: p.kind,
           cycles: p.cycles,
@@ -197,9 +288,9 @@ export async function processSubscriptionRenewals(
           id: p.id,
         }));
         const price = computeRenewalPrice({
-          basePrice: plan.basePrice,
+          basePriceOre,
           phases: pricingPhases,
-          loyaltyTiers: tiers,
+          loyaltyTiers: tiers as any,
           subscription: {
             startDate: sub.startDate,
             currentCycleNumber: sub.currentCycleNumber,
@@ -259,9 +350,32 @@ export async function processSubscriptionRenewals(
           continue;
         }
 
-        // Hand off to billing adapter (no-op in v1).
+        // Hand off to billing adapter (no-op in v1, PSP-charge i Stripe/Vipps-adapterne).
+        // Task #1867: vi feeder resultatet inn i dunning-state-machinen slik at
+        // PSP-feil eskalerer til retry/cancel og en vellykket recovery rydder opp
+        // en eventuell aktiv dunning-flyt.
         try {
-          await getBillingAdapter().chargeRenewal(recorded.order);
+          const charge = await getBillingAdapter().chargeRenewal(recorded.order);
+          if (charge.ok) {
+            try {
+              const { markDunningRecovered } = await import("../services/subscription-dunning");
+              await markDunningRecovered(sub.id, now);
+            } catch (err) {
+              logger.warn("SubRenewals", `Dunning recovery hook failed for ${sub.id}: ${String(err)}`);
+            }
+          } else if (charge.chargeMethod === "psp_charge") {
+            try {
+              const { triggerDunning } = await import("../services/subscription-dunning");
+              await triggerDunning({
+                subscriptionId: sub.id,
+                failureReason: charge.error || "unknown_psp_failure",
+                chargeMethod: "psp_charge",
+                now,
+              });
+            } catch (err) {
+              logger.warn("SubRenewals", `Dunning trigger failed for ${sub.id}: ${String(err)}`);
+            }
+          }
         } catch (err) {
           logger.warn("SubRenewals", `Billing adapter failed for order ${recorded.order.id}: ${String(err)}`);
         }

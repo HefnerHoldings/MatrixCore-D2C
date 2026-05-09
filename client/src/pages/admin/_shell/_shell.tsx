@@ -1445,7 +1445,7 @@ export function NerveShell({
     sub: `Smart-inbox · ${s.severity} — ${s.body.slice(0, 80)}`,
     kind: "signal",
     hub: "nettbutikk",
-    href: `/admin/nettbutikk/smart-inboks?focus=${encodeURIComponent(s.id)}`,
+    href: `/admin/nettbutikk/smart-inboks?tab=smart&focus=${encodeURIComponent(s.id)}`,
   });
 
   // Task #1111 — Brukerens favoritter og siste besøkte ruter for tom-søk-
@@ -3377,11 +3377,11 @@ export function useEscClose(onClose: () => void) {
 
 export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | "info" | "neutral"; children: ReactNode }) {
   const map = {
-    ok: "bg-emerald-50 text-emerald-700",
-    warn: "bg-amber-50 text-amber-700",
-    crit: "bg-rose-50 text-rose-700",
-    info: "bg-blue-50 text-blue-700",
-    neutral: "bg-slate-100 text-slate-600",
+    ok: "bg-emerald-50 text-emerald-800",
+    warn: "bg-amber-100 text-amber-900",
+    crit: "bg-rose-100 text-rose-900",
+    info: "bg-blue-50 text-blue-800",
+    neutral: "bg-slate-100 text-slate-700",
   };
   return <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${map[tone]}`}>{children}</span>;
 }

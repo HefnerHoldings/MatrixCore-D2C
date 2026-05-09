@@ -283,6 +283,38 @@ if [ "$I18N_EXIT" -ne 0 ]; then
   echo "::: Admin i18n-lint FAILED (exit $I18N_EXIT)."
 fi
 
+# Task #1888 — Cache-invalideringssjekk. Fanger opp katalog-mutasjoner
+# (products / product_images / product_inventory / product_economics /
+# bundles / stock_per_warehouse) som glemmer å kalle
+# `invalidateStorefrontProductsCache()` eller `withCacheInvalidation(scope, fn)`.
+# Bygget bryter med tydelig norsk feilmelding hvis en ny fil glemmer
+# invalidering — uten dette ville en stale storefront-list-cache (60s TTL)
+# vist gamle priser/lager helt til neste evict.
+echo
+echo "Sjekker at katalog-mutasjoner kaller cache-invalidering..."
+node "$REPO_ROOT/scripts/check-cache-invalidation.mjs"
+CACHE_INVALIDATION_EXIT=$?
+if [ "$CACHE_INVALIDATION_EXIT" -ne 0 ]; then
+  OVERALL_EXIT=$CACHE_INVALIDATION_EXIT
+  echo
+  echo "::: Cache-invalideringssjekk FAILED (exit $CACHE_INVALIDATION_EXIT)."
+fi
+
+# Task #1912 — Regresjonstester for `isFunctionBody()`-scope-deteksjonen
+# i cache-invalideringslint-en. Fanger TS-konstruksjoner (generics,
+# intersection/union-retur-typer, type-literal-retur, overloads,
+# dekoratører) som tidligere lurte scope-walkeren og kunne maskere
+# uwrappede mutasjoner som ren-kode.
+echo
+echo "Kjører enhets-tester for isFunctionBody (cache-invalideringslint)..."
+npx tsx --test "$REPO_ROOT/scripts/check-cache-invalidation.test.mjs"
+CACHE_INVALIDATION_TEST_EXIT=$?
+if [ "$CACHE_INVALIDATION_TEST_EXIT" -ne 0 ]; then
+  OVERALL_EXIT=$CACHE_INVALIDATION_TEST_EXIT
+  echo
+  echo "::: isFunctionBody-tester FAILED (exit $CACHE_INVALIDATION_TEST_EXIT)."
+fi
+
 # Task #1728 — Lint-guard mot hardkodet norsk tekst (æ/ø/å) i admin-komponenter.
 # Bruker en ratchet-baseline (scripts/.norwegian-i18n-baseline.json) slik at
 # eksisterende violations er grandfathered inn, men nye regressions feiler CI.

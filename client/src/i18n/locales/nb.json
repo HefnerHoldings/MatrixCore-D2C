@@ -120,7 +120,31 @@
     "serverError": "Serverfeil",
     "loadFailed": "Kunne ikke laste",
     "saveFailed": "Kunne ikke lagre",
-    "deleteFailed": "Kunne ikke slette"
+    "deleteFailed": "Kunne ikke slette",
+    "ORDER": {
+      "NOT_FOUND": "Ordren finnes ikke",
+      "MISSING_ADDRESS": "Ordren mangler leveringsadresse",
+      "MISSING_EMAIL": "Ordren mangler e-post — angi mottaker manuelt",
+      "PHONE_REQUIRED": "Telefonnummer er påkrevd",
+      "LOOKUP_TOKEN_MISSING": "Token mangler",
+      "LOOKUP_TOKEN_INVALID": "Token er ugyldig eller utløpt",
+      "LOOKUP_FAILED": "Kunne ikke slå opp telefonnummer",
+      "FETCH_FAILED": "Kunne ikke hente ordre",
+      "CURRENCY_BREAKDOWN_FAILED": "Kunne ikke hente valuta-fordeling",
+      "SHIPMENT_FETCH_FAILED": "Kunne ikke hente forsendelses-status",
+      "LABEL_CREATE_FAILED": "Kunne ikke bestille fraktlapp",
+      "LABEL_RESEND_FAILED": "Kunne ikke sende e-post på nytt",
+      "LABEL_NOT_FOUND": "Ingen fraktlapp er bestilt for denne ordren ennå",
+      "TRACKING_NO_SHIPMENT": "Ingen aktiv forsendelse med tracking-nummer å refreshe",
+      "TRACKING_CARRIER_UNSUPPORTED": "Carrier støtter ikke poll",
+      "TRACKING_COOLDOWN": "Sporing ble nettopp oppdatert — vent litt før neste poll",
+      "FRONT_MISMATCH": "Du har ikke tilgang til denne ordren",
+      "RATE_LIMIT_LIST": "For mange ordre-oppslag — prøv igjen om litt",
+      "RATE_LIMIT_DETAIL": "For mange detalj-oppslag — prøv igjen om litt",
+      "EXPORT_COOLDOWN": "Vent litt før neste eksport",
+      "EXPORT_FAILED": "Kunne ikke eksportere ordre",
+      "INTERNAL_ERROR": "Noe gikk galt på server"
+    }
   },
   "shell": {
     "loadingMatrixCore": "Laster MatrixCORE …",
@@ -357,6 +381,74 @@
     "filterCustomer": "Kunde:",
     "resetFilters": "Nullstill",
     "currencyRevenue": "Omsetning per valuta:",
+    "resetColumns": "Tilbakestill kolonner",
+    "suspectFilter": "Kun mistenkelige (≥70)",
+    "savedViews": {
+      "label": "Lagrede visninger",
+      "save": "Lagre nåværende",
+      "saveTitle": "Gi visningen et navn",
+      "saved": "Lagret «{{name}}»",
+      "delete": "Slett",
+      "confirmDelete": "Slette visningen «{{name}}»?",
+      "noViews": "Ingen lagrede visninger ennå",
+      "applyAria": "Bruk visning {{name}}"
+    },
+    "shortcuts": {
+      "title": "Tastatursnarveier",
+      "rowDown": "Neste rad",
+      "rowUp": "Forrige rad",
+      "open": "Åpne ordre",
+      "export": "Eksporter CSV",
+      "search": "Fokuser søk",
+      "markShipped": "Marker sendt",
+      "help": "Vis snarveier",
+      "close": "Lukk"
+    },
+    "bulk": {
+      "selected": "{{count}} valgt",
+      "label": "Lag fraktlapper",
+      "markShipped": "Marker sendt",
+      "refund": "Refunder",
+      "exportSelected": "Eksporter valgte",
+      "clear": "Tøm valg",
+      "selectAllAria": "Velg alle synlige rader",
+      "selectRowAria": "Velg ordre {{id}}",
+      "running": "{{done}} / {{total}} fullført…",
+      "done": "Ferdig: {{ok}} OK, {{fail}} feilet",
+      "progressTitle": "Bulkhandling pågår",
+      "close": "Lukk",
+      "labelConfirm": "Lage fraktlapper for {{count}} ordre?",
+      "shippedConfirm": "Markere {{count}} ordre som sendt?",
+      "refundConfirm": "Full refusjon for {{count}} ordre? Kan ikke angres."
+    },
+    "emptySystem": {
+      "title": "Ingen ordre ennå",
+      "body": "Når kunder kjøper noe i nettbutikken dukker ordrene opp her.",
+      "newManual": "Opprett manuell ordre",
+      "openStore": "Åpne nettbutikken"
+    },
+    "fraud": {
+      "high": "Høy svindel-score ({{score}})",
+      "medium": "Forhøyet svindel-score ({{score}})",
+      "openCenter": "Åpne svindel-senter"
+    },
+    "trackingGate": {
+      "pending": "Tracking-firewall venter på godkjenning",
+      "approved": "Tracking godkjent",
+      "rejected": "Tracking avvist",
+      "review": "Vurder i svindel-senter"
+    },
+    "sla": {
+      "due": "Pakke-frist {{relative}}",
+      "overdue": "Frist passert ({{relative}})",
+      "ok": "Innen frist"
+    },
+    "smartEmpty": {
+      "title": "Ingen ordre matcher filteret",
+      "active": "Aktive filtre:",
+      "remove": "Fjern",
+      "clearAll": "Nullstill alle filtre"
+    },
     "advanced": {
       "campaign": "Kampanje",
       "campaignPlaceholder": "utm_campaign inneholder…",
@@ -625,8 +717,27 @@
         "viewReceipt": "▤ Vis kvittering"
       }
     },
+    "tabs": {
+      "label": "Visning",
+      "details": "Detaljer",
+      "events": "Hendelser"
+    },
+    "events": {
+      "title": "Hendelseslogg",
+      "subtitle": "Audit-spor for sensitive handlinger på denne ordren.",
+      "loading": "Henter hendelser…",
+      "error": "Kunne ikke hente hendelser.",
+      "errorRetry": "Prøv igjen",
+      "none": "Ingen hendelser registrert ennå.",
+      "empty": "Ingen hendelser registrert ennå.",
+      "missingId": "Hendelser er ikke tilgjengelig for denne ordren.",
+      "actorSystem": "System",
+      "actorUnknown": "Ukjent aktør",
+      "diffLabel": "{{count}} endring(er)"
+    },
     "refundModal": {
       "title": "Refunder linjer",
+      "actorLine": "Utføres av {{actor}}",
       "orderLabel": "Ordre {{id}}",
       "close": "Lukk",
       "linesHeader": "Linjer å refundere",
@@ -1033,7 +1144,13 @@
       "pageSubtitle": "Henvendelser fra alle kanaler — chat, e-post, sosiale, telefon",
       "btnExport": "↗ Eksporter",
       "btnNewCase": "+ Ny manuell sak",
-      "disclaimer": "Backend har ikke en chat-/sak-modul ennå — siden viser utgående kommunikasjon fra communication-log som proxy for kundekontakt.",
+      "disclaimer": "Trådene under kommer fra støtte-tråd-modellen (support_threads). Bootstrap-tråder fra eldre kommunikasjons-logg er merket i metadata.",
+      "disclaimerDismiss": "Skjul",
+      "statusOpen": "Åpen",
+      "statusPending": "Venter",
+      "statusResolved": "Løst",
+      "searchLabel": "Søk",
+      "searchPlaceholder": "Søk i emne …",
       "logTitle": "Kommunikasjons-logg",
       "statsLine": "{{sent}} sendt totalt · {{failed}} feilet ({{rate}} %) · {{last24}} siste 24t.",
       "statsLoading": "Henter statistikk…",
@@ -1094,7 +1211,37 @@
       "slaRemaining": "SLA {{time}} igjen",
       "priorityHigh": "Høy",
       "priorityMedium": "Middels",
-      "priorityLow": "Lav"
+      "priorityLow": "Lav",
+      "statusNew": "Ny",
+      "categoryLabel": "Kategori (AI)",
+      "priorityLabel": "Prioritet (AI)",
+      "categoryAll": "Alle",
+      "priorityAll": "Alle",
+      "category": {
+        "frakt": "Frakt",
+        "refusjon": "Refusjon",
+        "faktura": "Faktura",
+        "reklamasjon": "Reklamasjon",
+        "ordre": "Ordre",
+        "default": "Annet"
+      },
+      "priority": {
+        "urgent": "Akutt",
+        "high": "Høy",
+        "normal": "Normal",
+        "low": "Lav"
+      },
+      "unreadCounter": "{{count}} ulest fra kunde",
+      "unreadBadge": "Ulest",
+      "inboundBadge": "Innkommende",
+      "channelEmail": "E-post",
+      "channelSms": "SMS",
+      "drawer": {
+        "directionInbound": "Fra kunde",
+        "directionOutbound": "Fra agent",
+        "autoAckBadge": "Auto-kvittering",
+        "autoAckHelp": "Sendt automatisk når henvendelsen ble mottatt."
+      }
     },
     "drawer": {
       "close": "Lukk",

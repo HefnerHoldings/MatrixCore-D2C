@@ -15,7 +15,7 @@
 
 import type { Express, Request, Response } from "express";
 import { db } from "../db";
-import { sql, eq, desc, and, inArray } from "drizzle-orm";
+import { sql, eq, desc, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 import * as XLSX from "xlsx";
 import {
@@ -32,6 +32,8 @@ import { requireAdmin, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
 import { invalidateStorefrontProductsCache } from "../storage/storefront";
+import { withCacheInvalidation } from "../services/cache-invalidation";
+import { InventoryVersionMismatchError } from "../services/inventory-service";
 import {
   warehouses,
   stockPerWarehouse,
@@ -43,10 +45,14 @@ import {
   purchaseOrderLines,
   poReceipts,
   stockAdjustments,
+  inventoryEvent,
   bulkPriceImports,
+  bulkPriceImportDrafts,
+  type BulkPriceDiffEntry,
   productInventory,
   fronts,
 } from "@shared/schema";
+import { createHash } from "crypto";
 
 const TAG = "InventoryV2";
 
@@ -457,6 +463,14 @@ export function registerInventoryV2Routes(app: Express) {
   // Manuell justering — logges i stock_adjustments + oppdaterer
   // stock_per_warehouse (og holder product_inventory som sum-speil
   // implicitly via separate justering).
+  //
+  // Task #1883: Hele justeringen kjører nå i én db.transaction så
+  // stock_per_warehouse, product_inventory og audit-loggen aldri
+  // havner i ulike tilstander ved crash midt i flyten. `expectedVersion`
+  // (valgfri) brukes som optimistic-locking-guard mot
+  // product_inventory.version — ved mismatch returnerer vi 409 med
+  // error_code=INVENTORY_VERSION_MISMATCH istedenfor å overskrive
+  // en parallell endring.
   app.post("/api/admin/inventory/adjustments", requireAdmin, async (req, res) => {
     try {
       const body = z.object({
@@ -466,6 +480,7 @@ export function registerInventoryV2Routes(app: Express) {
         reason: z.string().min(1),
         reference: z.string().nullish(),
         notes: z.string().nullish(),
+        expectedVersion: z.number().int().nonnegative().optional(),
       }).parse(req.body);
       await ensureInventoryExtTables();
       // Task #736 — Partner-admin kan kun justere lager innenfor egen front.
@@ -474,17 +489,31 @@ export function registerInventoryV2Routes(app: Express) {
         res.status(scope.status).json({ error: scope.error });
         return;
       }
-      await applyStockMovement({
-        warehouseId: body.warehouseId ?? null,
-        sku: body.sku,
-        delta: body.delta,
-        reason: body.reason,
-        reference: body.reference ?? null,
-        notes: body.notes ?? null,
-        performedBy: adminUser(req),
-      });
+      await withCacheInvalidation("inventory", () =>
+        db.transaction(async (tx) => {
+          await applyStockMovement({
+            warehouseId: body.warehouseId ?? null,
+            sku: body.sku,
+            delta: body.delta,
+            reason: body.reason,
+            reference: body.reference ?? null,
+            notes: body.notes ?? null,
+            performedBy: adminUser(req),
+            expectedVersion: body.expectedVersion,
+          }, tx);
+        }),
+      );
       res.json({ ok: true });
     } catch (err) {
+      if (err instanceof InventoryVersionMismatchError) {
+        res.status(409).json({
+          error_code: "INVENTORY_VERSION_MISMATCH",
+          error: err.message,
+          sku: err.sku,
+          currentVersion: err.currentVersion,
+        });
+        return;
+      }
       if (err instanceof z.ZodError) {
         res.status(400).json({ error: "Ugyldig input", details: err.issues });
         return;
@@ -516,6 +545,82 @@ export function registerInventoryV2Routes(app: Express) {
     } catch (err) {
       logger.error(TAG, "list adjustments failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke hente audit-logg" });
+    }
+  });
+
+  // Task #1886 — Inventory event historikk med før/etter-snapshots.
+  // Returnerer rader fra `inventory_event` med filter på SKU + dato-intervall
+  // og pagination. Partner-admins ser kun events for egne lagre. Med
+  // `before_qty/after_qty/before_version/after_version` lar dette lager-
+  // ansvarlig rekonstruere lager-tilstand på et gitt tidspunkt uten å
+  // summere alle delta fra start.
+  app.get("/api/admin/inventory/events", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const query = z.object({
+        sku: z.string().trim().min(1).optional(),
+        from: z.string().datetime().optional(),
+        to: z.string().datetime().optional(),
+        limit: z.coerce.number().int().positive().max(200).optional(),
+        offset: z.coerce.number().int().nonnegative().optional(),
+      }).parse(req.query);
+
+      const limit = query.limit ?? 50;
+      const offset = query.offset ?? 0;
+
+      const owned = await ownedWarehouseIds(req);
+      const conds: ReturnType<typeof eq>[] = [];
+      if (query.sku) conds.push(eq(inventoryEvent.sku, query.sku));
+      if (query.from) conds.push(gte(inventoryEvent.createdAt, new Date(query.from)));
+      if (query.to) conds.push(lte(inventoryEvent.createdAt, new Date(query.to)));
+      if (owned !== null) {
+        if (owned.length === 0) {
+          res.json({ events: [], total: 0, limit, offset });
+          return;
+        }
+        conds.push(inArray(inventoryEvent.warehouseId, owned));
+      }
+      const where = conds.length > 0 ? and(...conds) : undefined;
+
+      const baseSelect = db
+        .select({
+          id: inventoryEvent.id,
+          actor: inventoryEvent.actor,
+          sku: inventoryEvent.sku,
+          warehouseId: inventoryEvent.warehouseId,
+          warehouseCode: warehouses.code,
+          warehouseName: warehouses.name,
+          delta: inventoryEvent.delta,
+          beforeQty: inventoryEvent.beforeQty,
+          afterQty: inventoryEvent.afterQty,
+          beforeVersion: inventoryEvent.beforeVersion,
+          afterVersion: inventoryEvent.afterVersion,
+          reason: inventoryEvent.reason,
+          reference: inventoryEvent.reference,
+          notes: inventoryEvent.notes,
+          createdAt: inventoryEvent.createdAt,
+        })
+        .from(inventoryEvent)
+        .leftJoin(warehouses, eq(warehouses.id, inventoryEvent.warehouseId));
+
+      const rows = where
+        ? await baseSelect.where(where).orderBy(desc(inventoryEvent.createdAt)).limit(limit).offset(offset)
+        : await baseSelect.orderBy(desc(inventoryEvent.createdAt)).limit(limit).offset(offset);
+
+      const baseCount = db.select({ n: sql<number>`count(*)::int` }).from(inventoryEvent);
+      const [countRow] = where
+        ? await baseCount.where(where)
+        : await baseCount;
+      const total = Number(countRow?.n ?? 0);
+
+      res.json({ events: rows, total, limit, offset });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "list inventory events failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente lager-historikk" });
     }
   });
 
@@ -663,67 +768,77 @@ export function registerInventoryV2Routes(app: Express) {
         }
         // Atomisk: alle utgående bevegelser + status-endring i én tx, så
         // partial failure ikke etterlater status og stock i ulike tilstander.
-        await db.transaction(async (tx) => {
-          for (const it of items) {
-            await applyStockMovement({
-              warehouseId: transfer.fromWarehouseId,
-              sku: it.sku,
-              delta: -it.quantity,
-              reason: "transfer_out",
-              reference: transfer.reference,
-              notes: null,
-              performedBy: adminUser(req),
-            }, tx);
-          }
-          await tx.update(stockTransfers)
-            .set({ status: "in_transit", shippedAt: new Date(), updatedAt: new Date() })
-            .where(eq(stockTransfers.id, transfer.id));
-        });
-      } else if (body.action === "receive") {
-        // Bruk lagrede linje-mengder (det som faktisk ble shipet) — aldri
-        // klient-input ved mottak. Atomisk i én tx.
-        await db.transaction(async (tx) => {
-          for (const it of items) {
-            await applyStockMovement({
-              warehouseId: transfer.toWarehouseId,
-              sku: it.sku,
-              delta: it.quantity,
-              reason: "transfer_in",
-              reference: transfer.reference,
-              notes: null,
-              performedBy: adminUser(req),
-            }, tx);
-            await tx.update(stockTransferItems)
-              .set({ receivedQuantity: it.quantity })
-              .where(eq(stockTransferItems.id, it.id));
-          }
-          await tx.update(stockTransfers)
-            .set({ status: "received", receivedAt: new Date(), updatedAt: new Date() })
-            .where(eq(stockTransfers.id, transfer.id));
-        });
-      } else {
-        // cancel — hvis overføringen er in_transit må vi reversere
-        // bevegelsen tilbake til fra-lokasjon for å bevare
-        // stock-conservation. canTransitionTransfer har allerede sperret
-        // cancel fra received/cancelled. Atomisk i én tx.
-        await db.transaction(async (tx) => {
-          if (transfer.status === "in_transit") {
+        // Task #1883 — wrappes i withCacheInvalidation slik at storefront-
+        // list-cachen bumpes etter commit (ellers ville lager-tall vist
+        // gammel verdi i opp til 60s etter en transfer-ship).
+        await withCacheInvalidation("inventory", () =>
+          db.transaction(async (tx) => {
             for (const it of items) {
               await applyStockMovement({
                 warehouseId: transfer.fromWarehouseId,
                 sku: it.sku,
-                delta: it.quantity,
-                reason: "transfer_cancel_reverse",
+                delta: -it.quantity,
+                reason: "transfer_out",
                 reference: transfer.reference,
                 notes: null,
                 performedBy: adminUser(req),
               }, tx);
             }
-          }
-          await tx.update(stockTransfers)
-            .set({ status: "cancelled", updatedAt: new Date() })
-            .where(eq(stockTransfers.id, transfer.id));
-        });
+            await tx.update(stockTransfers)
+              .set({ status: "in_transit", shippedAt: new Date(), updatedAt: new Date() })
+              .where(eq(stockTransfers.id, transfer.id));
+          }),
+        );
+      } else if (body.action === "receive") {
+        // Bruk lagrede linje-mengder (det som faktisk ble shipet) — aldri
+        // klient-input ved mottak. Atomisk i én tx + cache-invalidering
+        // etter commit (samme begrunnelse som ship).
+        await withCacheInvalidation("inventory", () =>
+          db.transaction(async (tx) => {
+            for (const it of items) {
+              await applyStockMovement({
+                warehouseId: transfer.toWarehouseId,
+                sku: it.sku,
+                delta: it.quantity,
+                reason: "transfer_in",
+                reference: transfer.reference,
+                notes: null,
+                performedBy: adminUser(req),
+              }, tx);
+              await tx.update(stockTransferItems)
+                .set({ receivedQuantity: it.quantity })
+                .where(eq(stockTransferItems.id, it.id));
+            }
+            await tx.update(stockTransfers)
+              .set({ status: "received", receivedAt: new Date(), updatedAt: new Date() })
+              .where(eq(stockTransfers.id, transfer.id));
+          }),
+        );
+      } else {
+        // cancel — hvis overføringen er in_transit må vi reversere
+        // bevegelsen tilbake til fra-lokasjon for å bevare
+        // stock-conservation. canTransitionTransfer har allerede sperret
+        // cancel fra received/cancelled. Atomisk i én tx + invalidering.
+        await withCacheInvalidation("inventory", () =>
+          db.transaction(async (tx) => {
+            if (transfer.status === "in_transit") {
+              for (const it of items) {
+                await applyStockMovement({
+                  warehouseId: transfer.fromWarehouseId,
+                  sku: it.sku,
+                  delta: it.quantity,
+                  reason: "transfer_cancel_reverse",
+                  reference: transfer.reference,
+                  notes: null,
+                  performedBy: adminUser(req),
+                }, tx);
+              }
+            }
+            await tx.update(stockTransfers)
+              .set({ status: "cancelled", updatedAt: new Date() })
+              .where(eq(stockTransfers.id, transfer.id));
+          }),
+        );
       }
       res.json({ ok: true });
     } catch (err) {
@@ -763,20 +878,31 @@ export function registerInventoryV2Routes(app: Express) {
     try {
       const body = bundleInput.parse(req.body);
       await ensureInventoryExtTables();
-      const [created] = await db.insert(bundles).values({
-        bundleSku: body.bundleSku,
-        name: body.name,
-        description: body.description ?? null,
-        status: body.status ?? "active",
-        priceOre: body.priceOre ?? null,
-      }).returning();
-      const components = await db.insert(bundleComponents).values(
-        body.components.map((c) => ({
-          bundleId: created.id,
-          componentSku: c.componentSku,
-          quantity: c.quantity,
-        })),
-      ).returning();
+      // Task #1907 — pakker hele opprett-sekvensen i
+      // withCacheInvalidation("bundles") så storefront-list-cachen
+      // bumpes etter commit. Tidligere lint kjørte per fil og
+      // godkjente denne handler-en falskt fordi andre handlere i
+      // samme fil bruker helperen.
+      const { created, components } = await withCacheInvalidation(
+        ["bundles"],
+        async () => {
+          const [createdBundle] = await db.insert(bundles).values({
+            bundleSku: body.bundleSku,
+            name: body.name,
+            description: body.description ?? null,
+            status: body.status ?? "active",
+            priceOre: body.priceOre ?? null,
+          }).returning();
+          const createdComponents = await db.insert(bundleComponents).values(
+            body.components.map((c) => ({
+              bundleId: createdBundle.id,
+              componentSku: c.componentSku,
+              quantity: c.quantity,
+            })),
+          ).returning();
+          return { created: createdBundle, components: createdComponents };
+        },
+      );
       res.status(201).json({ ...created, components });
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -798,24 +924,36 @@ export function registerInventoryV2Routes(app: Express) {
       if (body.description !== undefined) updates.description = body.description;
       if (body.status !== undefined) updates.status = body.status;
       if (body.priceOre !== undefined) updates.priceOre = body.priceOre;
-      const [updated] = await db.update(bundles).set(updates).where(eq(bundles.id, req.params.id)).returning();
-      if (!updated) {
+      // Task #1907 — pakker oppdatering + komponent-rebuild i
+      // withCacheInvalidation("bundles") så storefront-list-cachen
+      // bumpes etter commit. Returner både `updated` og en 404-flagg
+      // ut av callbacken så vi kan sende riktig HTTP-status uten å
+      // hoppe ut av wrapperen midt i.
+      const result = await withCacheInvalidation(
+        "bundles",
+        async () => {
+          const [updatedBundle] = await db.update(bundles).set(updates).where(eq(bundles.id, req.params.id)).returning();
+          if (!updatedBundle) return { updated: null as typeof updatedBundle | null };
+          if (body.components) {
+            await db.delete(bundleComponents).where(eq(bundleComponents.bundleId, updatedBundle.id));
+            if (body.components.length > 0) {
+              await db.insert(bundleComponents).values(
+                body.components.map((c) => ({
+                  bundleId: updatedBundle.id,
+                  componentSku: c.componentSku,
+                  quantity: c.quantity,
+                })),
+              );
+            }
+          }
+          return { updated: updatedBundle };
+        },
+      );
+      if (!result.updated) {
         res.status(404).json({ error: "Bundle ikke funnet" });
         return;
       }
-      if (body.components) {
-        await db.delete(bundleComponents).where(eq(bundleComponents.bundleId, updated.id));
-        if (body.components.length > 0) {
-          await db.insert(bundleComponents).values(
-            body.components.map((c) => ({
-              bundleId: updated.id,
-              componentSku: c.componentSku,
-              quantity: c.quantity,
-            })),
-          );
-        }
-      }
-      res.json(updated);
+      res.json(result.updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ error: "Ugyldig input", details: err.issues });
@@ -1116,8 +1254,11 @@ export function registerInventoryV2Routes(app: Express) {
 
       // Atomisk: receipt + linje-oppdateringer + stock-bevegelser + status
       // i én tx, så et midt-i-løpet-feil ikke etterlater receivedQuantity
-      // ute av sync med stock_per_warehouse.
-      const { receipt, newStatus } = await db.transaction(async (tx) => {
+      // ute av sync med stock_per_warehouse. Task #1883 — wrappes i
+      // withCacheInvalidation så storefront-list-cachen bumpes etter
+      // commit (PO-mottak øker lager → må reflekteres på fronten).
+      const { receipt, newStatus } = await withCacheInvalidation("inventory", () =>
+        db.transaction(async (tx) => {
         const [created] = await tx.insert(poReceipts).values({
           purchaseOrderId: po.id,
           receivedBy: adminUser(req),
@@ -1154,7 +1295,8 @@ export function registerInventoryV2Routes(app: Express) {
         }).where(eq(purchaseOrders.id, po.id));
 
         return { receipt: created, newStatus: next };
-      });
+      }),
+      );
 
       res.status(201).json({ receipt, status: newStatus });
     } catch (err) {
@@ -1283,24 +1425,36 @@ export function registerInventoryV2Routes(app: Express) {
         return;
       }
 
-      let applied = 0;
-      for (const d of imp.diff) {
-        if (d.newPriceOre == null) continue;
-        const result = await db.update(productInventory)
-          .set({ priceOre: d.newPriceOre, updatedAt: new Date() })
-          .where(eq(productInventory.sku, d.sku))
-          .returning({ id: productInventory.id });
-        if (result.length > 0) applied += 1;
-      }
+      // Task #1883 — alle pris-UPDATEs + status-oppdatering på import-
+      // raden i én tx så vi ikke ender opp med "applied"-status mens
+      // halvparten av prisene mangler. Versjonen bumpes på samme
+      // måte som ved stock-bevegelser, slik at klient som har lest
+      // gamle priser oppdager parallell endring.
+      const applied = await withCacheInvalidation(["inventory", "products"], () =>
+        db.transaction(async (tx) => {
+          let appliedCount = 0;
+          for (const d of imp.diff) {
+            if (d.newPriceOre == null) continue;
+            const result = await tx.update(productInventory)
+              .set({
+                priceOre: d.newPriceOre,
+                version: sql`${productInventory.version} + 1`,
+                updatedAt: new Date(),
+              })
+              .where(eq(productInventory.sku, d.sku))
+              .returning({ id: productInventory.id });
+            if (result.length > 0) appliedCount += 1;
+          }
 
-      await db.update(bulkPriceImports).set({
-        status: "applied",
-        rowsApplied: applied,
-        appliedAt: new Date(),
-      }).where(eq(bulkPriceImports.id, imp.id));
+          await tx.update(bulkPriceImports).set({
+            status: "applied",
+            rowsApplied: appliedCount,
+            appliedAt: new Date(),
+          }).where(eq(bulkPriceImports.id, imp.id));
 
-      // Task #1061 — bulk-prisendringer påvirker storefront-listen.
-      if (applied > 0) invalidateStorefrontProductsCache();
+          return appliedCount;
+        }),
+      );
 
       res.json({ ok: true, applied });
     } catch (err) {
@@ -1323,6 +1477,316 @@ export function registerInventoryV2Routes(app: Express) {
     } catch (err) {
       logger.error(TAG, "bulk-price history failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1884 — Two-step bulk price import med eksplisitt confirm + rollback
+  // -------------------------------------------------------------------------
+
+  // Klassifiser et diff-element. Brukes både i preview og rollback-konstruksjon.
+  function classifyDiff(oldOre: number | null, newOre: number | null, knownSku: boolean): BulkPriceDiffEntry["kind"] {
+    if (!knownSku) return "unknown";
+    if (oldOre == null && newOre != null) return "new";
+    if (oldOre === newOre) return "unchanged";
+    if (oldOre != null && newOre != null && newOre > oldOre) return "increase";
+    return "decrease";
+  }
+
+  // POST /api/admin/inventory/bulk-price-imports — last opp fil, lag draft.
+  // Body: multipart med `file` (Excel/CSV). Returnerer draft-id + diff.
+  app.post("/api/admin/inventory/bulk-price-imports", requireAdmin, upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: "Mangler fil" });
+        return;
+      }
+      await ensureInventoryExtTables();
+      const fileHash = createHash("sha256").update(req.file.buffer).digest("hex");
+      const wb = XLSX.read(req.file.buffer, { type: "buffer" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
+
+      const inventoryRows = await db.select({
+        sku: productInventory.sku,
+        productName: productInventory.productName,
+        priceOre: productInventory.priceOre,
+      }).from(productInventory);
+      const invBySku = new Map(inventoryRows.map((r) => [r.sku, r]));
+
+      const diff: BulkPriceDiffEntry[] = [];
+      let rowsTotal = 0;
+      let rowsChanged = 0;
+
+      for (const row of parsed) {
+        rowsTotal += 1;
+        const sku = String(row.SKU ?? row.sku ?? "").trim();
+        if (!sku) continue;
+        const priceCell = row["Pris (kr)"] ?? row.pris ?? row.price ?? row.price_kr;
+        const priceOreCell = row.price_ore ?? row.priceOre;
+        let newPriceOre: number | null = null;
+        if (priceOreCell != null && priceOreCell !== "") {
+          newPriceOre = Math.round(Number(priceOreCell));
+        } else if (priceCell != null && priceCell !== "") {
+          const parsedNum = Number(String(priceCell).replace(",", "."));
+          if (Number.isFinite(parsedNum)) newPriceOre = Math.round(parsedNum * 100);
+        }
+        if (newPriceOre == null || !Number.isFinite(newPriceOre)) continue;
+
+        const existing = invBySku.get(sku);
+        const oldPriceOre = existing?.priceOre ?? null;
+        const knownSku = !!existing;
+        const kind = classifyDiff(oldPriceOre, newPriceOre, knownSku);
+        if (kind !== "unchanged") rowsChanged += 1;
+        diff.push({
+          sku,
+          productName: existing?.productName ?? null,
+          oldPriceOre,
+          newPriceOre,
+          kind,
+        });
+      }
+
+      const expiresAt = new Date(Date.now() + 24 * 3600 * 1000);
+      const [created] = await db.insert(bulkPriceImportDrafts).values({
+        filename: req.file.originalname ?? null,
+        fileHash,
+        status: "draft",
+        rowsTotal,
+        rowsChanged,
+        rowsApplied: 0,
+        diff,
+        createdBy: adminUser(req),
+        expiresAt,
+      }).returning();
+
+      res.json({
+        id: created.id,
+        rowsTotal,
+        rowsChanged,
+        diff,
+        fileHash,
+        expiresAt: expiresAt.toISOString(),
+      });
+    } catch (err) {
+      logger.error(TAG, "bulk-price draft failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke lage utkast" });
+    }
+  });
+
+  // GET /api/admin/inventory/bulk-price-imports — historikk + audit.
+  app.get("/api/admin/inventory/bulk-price-imports", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const rows = await db.select().from(bulkPriceImportDrafts)
+        .orderBy(desc(bulkPriceImportDrafts.createdAt))
+        .limit(100);
+      res.json({ drafts: rows });
+    } catch (err) {
+      logger.error(TAG, "bulk-price drafts list failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
+  // GET /api/admin/inventory/bulk-price-imports/:id — full draft (for modal).
+  app.get("/api/admin/inventory/bulk-price-imports/:id", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [d] = await db.select().from(bulkPriceImportDrafts).where(eq(bulkPriceImportDrafts.id, req.params.id)).limit(1);
+      if (!d) return res.status(404).json({ error: "Ikke funnet" });
+      res.json({ draft: d });
+    } catch (err) {
+      logger.error(TAG, "bulk-price draft get failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente utkast" });
+    }
+  });
+
+  // POST /api/admin/inventory/bulk-price-imports/:id/confirm — kjør UPDATE.
+  // Body: { fileHash } — hindrer at en draft commits etter at filen er endret.
+  app.post("/api/admin/inventory/bulk-price-imports/:id/confirm", requireAdmin, async (req, res) => {
+    try {
+      const body = z.object({ fileHash: z.string().optional() }).parse(req.body ?? {});
+      await ensureInventoryExtTables();
+      const [draft] = await db.select().from(bulkPriceImportDrafts)
+        .where(eq(bulkPriceImportDrafts.id, req.params.id)).limit(1);
+      if (!draft) return res.status(404).json({ error: "Ikke funnet" });
+      if (draft.status !== "draft") {
+        return res.status(400).json({ error: `Kan ikke aktivere — status er '${draft.status}'` });
+      }
+      if (draft.expiresAt && draft.expiresAt.getTime() < Date.now()) {
+        await db.update(bulkPriceImportDrafts).set({ status: "expired" }).where(eq(bulkPriceImportDrafts.id, draft.id));
+        return res.status(410).json({ error: "Utkastet er utgått" });
+      }
+      if (body.fileHash && draft.fileHash && body.fileHash !== draft.fileHash) {
+        return res.status(409).json({ error: "Filhash matcher ikke draften" });
+      }
+
+      let applied = 0;
+      // Atomisk: alle pris-oppdateringer i én tx så et midt-i-løpet-feil
+      // ikke etterlater priser halvveis applied.
+      // Task #1887 — bumper også `version` og logger til `inventory_event`
+      // (delta=0 fordi qty ikke endres) så bulk-prisendringer er sporbare
+      // og last-write-wins-konflikter er synlige i auditen.
+      await db.transaction(async (tx) => {
+        for (const d of draft.diff) {
+          if (d.newPriceOre == null) continue;
+          if (d.kind === "unchanged" || d.kind === "unknown") continue;
+          const [before] = await tx.select({
+            stockQuantity: productInventory.stockQuantity,
+            version: productInventory.version,
+          }).from(productInventory).where(eq(productInventory.sku, d.sku)).limit(1);
+          const result = await tx.update(productInventory)
+            .set({
+              priceOre: d.newPriceOre,
+              version: sql`${productInventory.version} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(eq(productInventory.sku, d.sku))
+            .returning({ id: productInventory.id, version: productInventory.version });
+          if (result.length > 0) {
+            applied += 1;
+            if (before) {
+              try {
+                await tx.execute(sql`
+                  INSERT INTO inventory_event
+                    (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+                  VALUES
+                    (${adminUser(req)}, ${d.sku}, NULL, 0,
+                     ${before.stockQuantity}, ${before.stockQuantity},
+                     ${before.version}, ${result[0].version},
+                     ${"bulk_price_apply"}, ${`bulk_price_draft:${draft.id}`},
+                     ${`price_ore:${before ? "" : "?"}→${d.newPriceOre}`})
+                `);
+              } catch (logErr) {
+                logger.error(TAG, "inventory_event insert failed (bulk-price apply)", { sku: d.sku, err: String(logErr) });
+              }
+            }
+          }
+        }
+        await tx.update(bulkPriceImportDrafts).set({
+          status: "applied",
+          rowsApplied: applied,
+          appliedAt: new Date(),
+          rollbackUntil: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+        }).where(eq(bulkPriceImportDrafts.id, draft.id));
+      });
+
+      if (applied > 0) invalidateStorefrontProductsCache();
+      res.json({ ok: true, applied });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig input", details: err.issues });
+      }
+      logger.error(TAG, "bulk-price confirm failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke aktivere prisene" });
+    }
+  });
+
+  // POST /api/admin/inventory/bulk-price-imports/:id/rollback — auto-reverse.
+  // Lager en ny draft (`reverses_id` = original) som umiddelbart applies.
+  // Tillates kun innen 7 dager etter applied (rollback_until).
+  app.post("/api/admin/inventory/bulk-price-imports/:id/rollback", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [original] = await db.select().from(bulkPriceImportDrafts)
+        .where(eq(bulkPriceImportDrafts.id, req.params.id)).limit(1);
+      if (!original) return res.status(404).json({ error: "Ikke funnet" });
+      if (original.status !== "applied") {
+        return res.status(400).json({ error: `Kan ikke rulle tilbake — status er '${original.status}'` });
+      }
+      if (original.reversesId) {
+        return res.status(400).json({ error: "Kan ikke rulle tilbake en reverse-draft" });
+      }
+      if (original.reversedById) {
+        return res.status(400).json({ error: "Allerede rullet tilbake" });
+      }
+      if (original.rollbackUntil && original.rollbackUntil.getTime() < Date.now()) {
+        return res.status(410).json({ error: "Rollback-vinduet (7 dager) er utløpt" });
+      }
+
+      // Bygg reverse-diff: gammel pris ↔ ny pris byttet, kun for entries
+      // som faktisk ble applied (kind ∈ increase|decrease|new).
+      const reverseDiff: BulkPriceDiffEntry[] = original.diff
+        .filter((d) => d.kind === "increase" || d.kind === "decrease" || d.kind === "new")
+        .map((d) => ({
+          sku: d.sku,
+          productName: d.productName,
+          oldPriceOre: d.newPriceOre,
+          newPriceOre: d.oldPriceOre,
+          kind: d.oldPriceOre == null
+            ? "decrease"
+            : d.newPriceOre == null || d.oldPriceOre < d.newPriceOre
+              ? "decrease"
+              : "increase",
+        }));
+
+      let applied = 0;
+      const reverseId = await db.transaction(async (tx) => {
+        const [reverse] = await tx.insert(bulkPriceImportDrafts).values({
+          filename: `rollback-of-${original.id.slice(0, 8)}`,
+          status: "applied",
+          rowsTotal: reverseDiff.length,
+          rowsChanged: reverseDiff.length,
+          rowsApplied: 0,
+          diff: reverseDiff,
+          createdBy: adminUser(req),
+          appliedAt: new Date(),
+          reversesId: original.id,
+          notes: `Reverserer ${original.filename ?? original.id}`,
+        }).returning();
+
+        // Task #1884 — symmetrisk rollback: når original.kind='new'
+        // (oldPriceOre=null) skal reversen sette price_ore tilbake til null.
+        // Vi tillater derfor newPriceOre=null her (price_ore er nullable).
+        // Task #1887 — bumper også `version` og logger til `inventory_event`
+        // så rollback er sporbar og last-write-wins-konflikter er synlige.
+        for (const d of reverseDiff) {
+          const [before] = await tx.select({
+            stockQuantity: productInventory.stockQuantity,
+            version: productInventory.version,
+          }).from(productInventory).where(eq(productInventory.sku, d.sku)).limit(1);
+          const result = await tx.update(productInventory)
+            .set({
+              priceOre: d.newPriceOre,
+              version: sql`${productInventory.version} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(eq(productInventory.sku, d.sku))
+            .returning({ id: productInventory.id, version: productInventory.version });
+          if (result.length > 0) {
+            applied += 1;
+            if (before) {
+              try {
+                await tx.execute(sql`
+                  INSERT INTO inventory_event
+                    (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+                  VALUES
+                    (${adminUser(req)}, ${d.sku}, NULL, 0,
+                     ${before.stockQuantity}, ${before.stockQuantity},
+                     ${before.version}, ${result[0].version},
+                     ${"bulk_price_rollback"}, ${`bulk_price_draft:${reverse.id}`},
+                     ${`reverses:${original.id}`})
+                `);
+              } catch (logErr) {
+                logger.error(TAG, "inventory_event insert failed (bulk-price rollback)", { sku: d.sku, err: String(logErr) });
+              }
+            }
+          }
+        }
+        await tx.update(bulkPriceImportDrafts)
+          .set({ rowsApplied: applied })
+          .where(eq(bulkPriceImportDrafts.id, reverse.id));
+        await tx.update(bulkPriceImportDrafts)
+          .set({ status: "reversed", reversedById: reverse.id })
+          .where(eq(bulkPriceImportDrafts.id, original.id));
+        return reverse.id;
+      });
+
+      if (applied > 0) invalidateStorefrontProductsCache();
+      res.json({ ok: true, applied, reverseId });
+    } catch (err) {
+      logger.error(TAG, "bulk-price rollback failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke rulle tilbake" });
     }
   });
 }
@@ -1349,17 +1813,32 @@ interface StockMovementInput {
   reference: string | null;
   notes: string | null;
   performedBy: string;
+  // Task #1883: Optimistic-locking. Når satt sjekker vi mot
+  // product_inventory.version FØR vi muterer; mismatch → 409.
+  expectedVersion?: number;
 }
 
 // Aksepterer enten global `db` eller en transaksjons-`tx` så kallere kan
 // bokføre flere bevegelser + status-oppdateringer atomisk.
 type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+// Task #1883 — eksponert under et test-only-alias nederst i fila
+// (`applyStockMovementForTests`) så integrasjons-testen kan kjøre
+// race-/rollback-scenarier uten å sette opp hele Express-laget.
 async function applyStockMovement(
   input: StockMovementInput,
   executor: DbExecutor = db,
 ): Promise<void> {
-  const { warehouseId, sku, delta, reason, reference, notes, performedBy } = input;
+  // cache-invalidation-lint: caller-wraps — alle kallere av denne
+  // helperen pakker bevegelsen i `withCacheInvalidation("inventory", …)`
+  // (transfer ship/receive/cancel, bulk-price apply, PO receipt). Vi
+  // gjør IKKE invalidering her selv fordi funksjonen kjører inne i en
+  // åpen tx (executor=tx) og en mid-transaksjons-invalidering ville
+  // bumpe cachen før commit — en parallell SELECT kunne da fylle
+  // cachen med pre-commit-data. Lint-en (`scripts/check-cache-
+  // invalidation.mjs`, task #1907) leter etter denne markøren i
+  // funksjons-kroppen for å akseptere de raw-SQL-mutasjonene under.
+  const { warehouseId, sku, delta, reason, reference, notes, performedBy, expectedVersion } = input;
 
   if (warehouseId) {
     // UPSERT på stock_per_warehouse. Hvis ny rad → quantity = max(0, delta).
@@ -1374,19 +1853,66 @@ async function applyStockMovement(
     `);
   }
 
-  // Speil totalen i product_inventory så lager-alerts og decrement-flyten
-  // alltid har riktig sum. Vi rører kun rader der manage_stock=true så
-  // digitale produkter ikke påvirkes.
-  await executor.execute(sql`
-    UPDATE product_inventory
-    SET stock_quantity = GREATEST(0, stock_quantity + ${delta}),
-        stock_status = CASE
-          WHEN GREATEST(0, stock_quantity + ${delta}) = 0 THEN 'outofstock'
-          ELSE 'instock'
-        END,
-        updated_at = NOW()
-    WHERE sku = ${sku} AND manage_stock = true
-  `);
+  // Task #1883 — True optimistic locking via predikat i selve UPDATE-en
+  // istedenfor "SELECT FOR UPDATE → if-check → UPDATE". Vi gjør én
+  // CTE-spørring som a) snapshotter før-tilstand for audit, b) gjør
+  // UPDATE betinget av at version matcher expectedVersion (hvis
+  // klienten sendte den), og c) returnerer både før- og etter-rad.
+  // Hvis `before` finnes men `after` mangler → versjonen i DB var
+  // forskjellig fra `expectedVersion` → 409 INVENTORY_VERSION_MISMATCH.
+  // Hvis `before` mangler → SKU finnes ikke / manage_stock=false →
+  // ingen rad å oppdatere; vi gjør ingenting (samme adferd som før).
+  const expVer = expectedVersion ?? null;
+  const result = (await executor.execute<{
+    before_qty: number | string | null;
+    before_version: number | string | null;
+    after_qty: number | string | null;
+    after_version: number | string | null;
+  }>(sql`
+    WITH before_row AS (
+      SELECT stock_quantity, version
+      FROM product_inventory
+      WHERE sku = ${sku} AND manage_stock = true
+    ),
+    upd AS (
+      UPDATE product_inventory
+      SET stock_quantity = GREATEST(0, stock_quantity + ${delta}),
+          stock_status = CASE
+            WHEN GREATEST(0, stock_quantity + ${delta}) = 0 THEN 'outofstock'
+            ELSE 'instock'
+          END,
+          version = version + 1,
+          updated_at = NOW()
+      WHERE sku = ${sku}
+        AND manage_stock = true
+        AND (${expVer}::int IS NULL OR version = ${expVer}::int)
+      RETURNING stock_quantity AS new_qty, version AS new_version
+    )
+    SELECT
+      before_row.stock_quantity AS before_qty,
+      before_row.version       AS before_version,
+      upd.new_qty              AS after_qty,
+      upd.new_version          AS after_version
+    FROM before_row
+    LEFT JOIN upd ON true
+  `)) as unknown as { rows: Array<{
+    before_qty: number | string | null;
+    before_version: number | string | null;
+    after_qty: number | string | null;
+    after_version: number | string | null;
+  }> };
+
+  const row = result.rows?.[0] ?? null;
+  const beforeQty = row?.before_qty != null ? Number(row.before_qty) : null;
+  const beforeVersion = row?.before_version != null ? Number(row.before_version) : null;
+  const afterQty = row?.after_qty != null ? Number(row.after_qty) : null;
+  const afterVersion = row?.after_version != null ? Number(row.after_version) : null;
+
+  // Optimistic conflict: rad finnes, men UPDATE-en plukket den ikke opp
+  // (version-predikatet feilet). Kast — ruten mapper dette til 409.
+  if (row && beforeVersion !== null && afterVersion === null) {
+    throw new InventoryVersionMismatchError(sku, expectedVersion ?? -1, beforeVersion);
+  }
 
   await executor.insert(stockAdjustments).values({
     warehouseId,
@@ -1397,6 +1923,16 @@ async function applyStockMovement(
     notes,
     performedBy,
   });
+
+  // Task #1883 — rikere audit i inventory_event (before/after-snapshot).
+  // stock_adjustments beholdes for bakover-kompatibilitet med eksisterende
+  // admin-vy.
+  await executor.execute(sql`
+    INSERT INTO inventory_event
+      (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+    VALUES
+      (${performedBy}, ${sku}, ${warehouseId}, ${delta}, ${beforeQty}, ${afterQty}, ${beforeVersion}, ${afterVersion}, ${reason}, ${reference}, ${notes})
+  `);
 }
 
 // Slår opp aktuell tilgjengelig (quantity − reserved) for én SKU på en
@@ -1415,3 +1951,10 @@ async function getAvailableStock(warehouseId: string, sku: string): Promise<numb
   const a = r[0].available;
   return typeof a === "number" ? a : Number(a) || 0;
 }
+
+// Task #1883 — Test-only re-eksport. Vi vil ikke gjøre `applyStockMovement`
+// til en del av det offentlige API-et (det forutsetter at kallere kjenner
+// til `inventory_event` + version-bumping), men integrasjons-testen for
+// race + rollback må kunne kalle helperen direkte. Suffikset signaliserer
+// "ikke for produksjonskode".
+export const applyStockMovementForTests = applyStockMovement;

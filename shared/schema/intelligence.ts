@@ -5,6 +5,13 @@ import { z } from "zod";
 import { productEconomics } from "./marketing";
 import { adCreativeVariants } from "./marketing";
 
+// Task #1882 — Pris-grunnmur. `basePriceOre` (omdøpt fra `base_price` via
+// direkte ALTER TABLE — Drizzle-rename er blokkert per replit.md) tvinger
+// enheten i kolonne-navnet slik at vi unngår 100x-feilfaktur-risiko ved
+// multi-valuta. `compareAtPriceOre` er kampanje-/strikethrough-pris.
+// `costPriceOre` er kost-prisen vi måler margin mot; `costBasisSource`
+// styrer om verdien settes manuelt eller overskrives av den daglige
+// PO-vektet-snitt-jobben.
 export const products = pgTable("products", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
@@ -12,8 +19,11 @@ export const products = pgTable("products", {
   description: text("description"),
   economicsId: varchar("economics_id").references(() => productEconomics.id),
   status: text("status").notNull().default("active"),
-  basePrice: integer("base_price"),
-  currency: text("currency"),
+  basePriceOre: integer("base_price_ore"),
+  compareAtPriceOre: integer("compare_at_price_ore"),
+  costPriceOre: integer("cost_price_ore"),
+  costBasisSource: text("cost_basis_source").notNull().default("po_weighted_avg"),
+  currency: text("currency").notNull().default("NOK"),
   weightGrams: integer("weight_grams"),
   lengthCm: integer("length_cm"),
   widthCm: integer("width_cm"),
@@ -24,6 +34,25 @@ export const products = pgTable("products", {
 }, (table) => [
   index("products_slug_idx").on(table.slug),
 ]);
+
+// Task #1882 — Pris-historikk. Insertes ved hver pris-mutasjon
+// (`updateProductPrice` i `server/services/product-price-service.ts`),
+// og brukes til margin-trend-grafen i ProduktDetaljDrawer.
+export const productPriceHistory = pgTable("product_price_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  basePriceOre: integer("base_price_ore"),
+  compareAtPriceOre: integer("compare_at_price_ore"),
+  costPriceOre: integer("cost_price_ore"),
+  actorId: varchar("actor_id"),
+  actorEmail: text("actor_email"),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_price_history_product_idx").on(table.productId, table.createdAt),
+]);
+
+export type ProductPriceHistory = typeof productPriceHistory.$inferSelect;
 
 export const insertProductSchema = createInsertSchema(products).omit({
   id: true,
@@ -43,6 +72,17 @@ export type Product = typeof products.$inferSelect;
 // 360°-spinn. `posterUrl` brukes til thumbnail/poster (video første-bilde
 // eller spin360-default-frame). Eldre rader uten `media_kind` regnes som
 // `image` via DEFAULT — alle gamle radene er allerede statiske bilder.
+// Task #1884 — `variants` lagrer responsive bilde-varianter (thumb/medium/full
+// i WebP+AVIF) generert av Sharp-pipelinen. `deleted_at` er soft-delete-
+// markøren; lister filtrerer bort `deleted_at IS NOT NULL` slik at en
+// uhellsslett kan rulles tilbake innen 30 dagers cleanup-vindu.
+export interface ProductImageVariantSet {
+  thumb?: { webp?: string; avif?: string; width: number; height: number };
+  medium?: { webp?: string; avif?: string; width: number; height: number };
+  full?: { webp?: string; avif?: string; width: number; height: number };
+  original?: { width: number; height: number; bytes: number };
+}
+
 export const productImages = pgTable("product_images", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
@@ -57,10 +97,16 @@ export const productImages = pgTable("product_images", {
   // gamle oppførsel der frames antas kvadratiske). Kun relevant for
   // `media_kind = 'spin360'`; ignoreres for image/video.
   mediaFrameCount: integer("media_frame_count"),
+  // Task #1884 — Sharp-pipeline-output. NULL for rader som er importert
+  // før pipelinen ble innført (de bruker fortsatt rå-URL).
+  variants: jsonb("variants").$type<ProductImageVariantSet | null>(),
+  // Task #1884 — soft-delete. Cleanup-jobben fjerner rader > 30 dager.
+  deletedAt: timestamp("deleted_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("product_images_product_idx").on(table.productId),
   index("product_images_primary_idx").on(table.productId, table.isPrimary),
+  index("product_images_deleted_idx").on(table.deletedAt),
 ]);
 
 export const insertProductImageSchema = createInsertSchema(productImages).omit({
@@ -82,7 +128,9 @@ export const productProfiles = pgTable("product_profiles", {
   purchaseDrivers: jsonb("purchase_drivers").$type<string[]>().default(sql`'[]'::jsonb`),
   visualPriorityRule: text("visual_priority_rule"),
   ingredients: jsonb("ingredients").$type<Array<{ name: string; amount: string }>>(),
-  priceInfo: jsonb("price_info").$type<{ price: number; currency: string }>(),
+  // Task #1882 — `price_info` jsonb fjernet. Pris er nå utelukkende
+  // `products.base_price_ore` + `products.currency`. Dropp-kolonnen
+  // håndteres i `ensureStoreImportColumns` (DROP IF EXISTS).
   version: integer("version").default(1),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -637,6 +685,12 @@ export const productInventory = pgTable("product_inventory", {
   // SKU-nøklet sannhetskilde for pris i admin-flyten. NULL = ikke satt.
   priceOre: integer("price_ore"),
   expiresAt: timestamp("expires_at"),
+  // Task #1883: optimistic-locking-versjon. Bumpes for hver mutasjon
+  // (manuell justering, transfer ship/receive, PO-mottak, ordre-
+  // decrement). Klienten sender inn forventet versjon i `If-Match`-
+  // stil; ved mismatch returnerer serveren 409 INVENTORY_VERSION_
+  // MISMATCH istedenfor å overskrive en parallell endring.
+  version: integer("version").default(0).notNull(),
   lastSyncedAt: timestamp("last_synced_at").defaultNow().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -653,6 +707,91 @@ export const insertProductInventorySchema = createInsertSchema(productInventory)
 });
 export type InsertProductInventory = z.infer<typeof insertProductInventorySchema>;
 export type ProductInventory = typeof productInventory.$inferSelect;
+
+// =====================================================================
+// Task #1885 — Produkt-varianter (bak feature flag).
+// Lar et produkt ha 1..N varianter (størrelse, smak, farge etc.) hvor
+// hver variant har egen SKU og pris. UI ikke bygget enda — tabellen
+// finnes så storefront/checkout/inventory kan kobles på senere uten
+// nytt schema-løft.
+// =====================================================================
+export const productVariants = pgTable("product_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  sku: text("sku").notNull().unique(),
+  name: text("name").notNull(),
+  // `priceOre` = absolutt pris for varianten. `priceOverrideOre` = positivt
+  // eller negativt øre-delta som legges til foreldrepris (lar admin sette
+  // "+ 50 kr for L-størrelse" uten å duplisere hele prisstrukturen).
+  // Storefront skal foretrekke `priceOre` når den er satt; ellers
+  // `parent.basePriceOre + priceOverrideOre`.
+  priceOre: integer("price_ore"),
+  priceOverrideOre: integer("price_override_ore"),
+  currency: text("currency"),
+  // `inventoryOffset` lar varianten dele lager med foreldreproduktet, men
+  // reservere/legge til et tilleggslager (positivt = mer, negativt = mindre).
+  // 0 = identisk med foreldrelager.
+  inventoryOffset: integer("inventory_offset").default(0).notNull(),
+  attributes: jsonb("attributes").$type<Record<string, string>>().default(sql`'{}'::jsonb`),
+  isDefault: boolean("is_default").default(false).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_variants_product_idx").on(table.productId),
+  index("product_variants_sku_idx").on(table.sku),
+]);
+
+export const insertProductVariantSchema = createInsertSchema(productVariants).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProductVariant = z.infer<typeof insertProductVariantSchema>;
+export type ProductVariant = typeof productVariants.$inferSelect;
+
+// =====================================================================
+// Task #1885 — Produkt-kategorier i DB (erstatter hardkodet
+// vita-pura-product-categories.ts mapping). Mange-til-mange kobles via
+// product_category_assignments. Inntil migrering er fullført fungerer
+// begge i parallell.
+// =====================================================================
+export const productCategories = pgTable("product_categories", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description"),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_categories_slug_idx").on(table.slug),
+]);
+
+export const insertProductCategorySchema = createInsertSchema(productCategories).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProductCategory = z.infer<typeof insertProductCategorySchema>;
+export type ProductCategory = typeof productCategories.$inferSelect;
+
+export const productCategoryAssignments = pgTable("product_category_assignments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  categoryId: varchar("category_id").references(() => productCategories.id, { onDelete: "cascade" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_category_assignments_product_idx").on(table.productId),
+  index("product_category_assignments_category_idx").on(table.categoryId),
+]);
+
+export const insertProductCategoryAssignmentSchema = createInsertSchema(productCategoryAssignments).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductCategoryAssignment = z.infer<typeof insertProductCategoryAssignmentSchema>;
+export type ProductCategoryAssignment = typeof productCategoryAssignments.$inferSelect;
 
 // =====================================================================
 // Task #612 — AI-pulsen / Insights-motor (Bolk 6)

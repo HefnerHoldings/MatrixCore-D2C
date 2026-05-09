@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, markedNav } from "./_shell";
 import { useAdminNavSelect } from "../navBridge";
-import { formatNok, formatOreAsKr, useAttribution } from "@/hooks/useAdminApi";
+import { formatCurrency, useAttribution } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
@@ -81,7 +81,7 @@ export default function Attribusjon() {
           {attribution.isSuccess && (
             <>
               {t("attribusjon.konverteringerFordeltPaaKanaler", { orders: totalLastTouchOrders, channels: (attribution.data!.lastTouch ?? []).length })}
-              {" · "}kr {formatNok(totalLastTouchRevenue)} {"attribuert omsetning."}
+              {" · "}{formatCurrency(totalLastTouchRevenue)} {"attribuert omsetning."}
             </>
           )}
         </div>
@@ -89,7 +89,7 @@ export default function Attribusjon() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="ATTRIBUERT-OMS-30D"
-          value={attribution.isSuccess ? `kr ${formatOreAsKr(totalLastTouchRevenue)}` : attribution.isError ? "—" : "…"}
+          value={attribution.isSuccess ? `${formatCurrency(totalLastTouchRevenue)}` : attribution.isError ? "—" : "…"}
           sub="siste-klikk-modell"
           delta={attribution.isError ? "feil" : "live"} deltaTone={attribution.isError ? "down" : "up"} icon="$" />
         <KpiCard accent={accent} label="KONVERSJONER"
@@ -98,7 +98,7 @@ export default function Attribusjon() {
           delta={attribution.isError ? "feil" : "live"} deltaTone="up" icon="◉" />
         <KpiCard accent={accent} label="TOPP-KANAL"
           value={attribution.isSuccess && topLastTouch ? topLastTouch.source : attribution.isError ? "—" : "…"}
-          sub={attribution.isSuccess && topLastTouch ? `${topLastTouch.orders} ordre · kr ${formatOreAsKr(topLastTouch.revenue)}` : "henter …"}
+          sub={attribution.isSuccess && topLastTouch ? `${topLastTouch.orders} ordre · ${formatCurrency(topLastTouch.revenue)}` : "henter …"}
           delta={attribution.isError ? "feil" : "live"} deltaTone="neutral" icon="◎" />
         <KpiCard accent={accent} label={"FØRSTE-KLIKK-TOPP"}
           value={attribution.isSuccess && topFirstTouch ? topFirstTouch.source : attribution.isError ? "—" : "…"}
@@ -109,7 +109,7 @@ export default function Attribusjon() {
       {attribution.isSuccess ? (
         <AiInsightRow
           items={[
-            { tone: "mulighet", label: "INNSIKT", text: topLastTouch ? `${topLastTouch.source} dominerer siste-klikk med ${totalLastTouchRevenue > 0 ? Math.round((topLastTouch.revenue / totalLastTouchRevenue) * 100) : 0}% av omsetningen` : "Ingen siste-klikk-konverteringer i perioden", sub: topLastTouch ? `Total siste-klikk-omsetning kr ${formatNok(totalLastTouchRevenue)}.` : "Sjekk at konverteringssporing er aktiv." },
+            { tone: "mulighet", label: "INNSIKT", text: topLastTouch ? `${topLastTouch.source} dominerer siste-klikk med ${totalLastTouchRevenue > 0 ? Math.round((topLastTouch.revenue / totalLastTouchRevenue) * 100) : 0}% av omsetningen` : "Ingen siste-klikk-konverteringer i perioden", sub: topLastTouch ? `Total siste-klikk-omsetning ${formatCurrency(totalLastTouchRevenue)}.` : "Sjekk at konverteringssporing er aktiv." },
             { tone: "advarsel", label: "FØRSTE VS SISTE", text: topFirstTouch && topLastTouch && topFirstTouch.source !== topLastTouch.source ? t("attribusjon.foersteVsSisteKlikk", { first: topFirstTouch.source, last: topLastTouch.source }) : "Første- og siste-klikk-topper er like", sub: timeRows[0] ? t("attribusjon.snittTidTilKonvertering", { source: timeRows[0].source, varighet: formatVarighet(timeRows[0].avgSeconds) }) : "Ikke nok data for tids-analyse." },
           ]}
         />
@@ -169,7 +169,7 @@ export default function Attribusjon() {
                   <div className={`${accent.bg} text-white rounded-md p-4`} data-testid="conv-total">
                     <div className="text-[10px] tracking-wider uppercase opacity-80">Konv. siste 30 d</div>
                     <div className="text-3xl font-semibold mt-1 tabular-nums">{totalLastTouchOrders}</div>
-                    <div className="text-[11px] mt-1 opacity-90">Snitt-ordre kr {totalLastTouchOrders > 0 ? formatOreAsKr(totalLastTouchRevenue / totalLastTouchOrders) : "—"} · kr {formatOreAsKr(totalLastTouchRevenue)} total</div>
+                    <div className="text-[11px] mt-1 opacity-90">Snitt-ordre {totalLastTouchOrders > 0 ? formatCurrency(totalLastTouchRevenue / totalLastTouchOrders) : "—"} · {formatCurrency(totalLastTouchRevenue)} total</div>
                   </div>
                   <div className="bg-slate-50 border border-slate-200 rounded-md p-3">
                     <div className="text-[10px] tracking-wider text-slate-500 uppercase">Returnerende kanaler</div>
@@ -255,7 +255,7 @@ export default function Attribusjon() {
                         </td>
                         <td className="text-right tabular-nums font-semibold text-slate-800">{p.orders}</td>
                         <td className="text-right tabular-nums text-slate-600">{andel}%</td>
-                        <td className="text-right tabular-nums font-semibold text-slate-800">kr {formatOreAsKr(p.revenue)}</td>
+                        <td className="text-right tabular-nums font-semibold text-slate-800">{formatCurrency(p.revenue)}</td>
                       </tr>
                     );
                   })}

@@ -4,8 +4,7 @@ import { NerveShell, AiInsightRow, Card, ACCENTS, matrixcoreNav, type ReactNode 
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import {
   customerName,
-  formatNok,
-  formatOreAsKr,
+  formatCurrency,
   formatRelative,
   useGlobalSearch,
   type GlobalSearchArticle,
@@ -84,7 +83,7 @@ function useRowBuilders() {
           components={{ hl: <>{highlight(navn, q)}</> }}
         />
       ),
-      ctxNode: t("globalSearch.row.orderCtx", { status: o.status, value: formatOreAsKr(o.orderValue) }),
+      ctxNode: t("globalSearch.row.orderCtx", { status: o.status, value: formatCurrency(o.orderValue) }),
       meta: `${formatRelative(o.createdAt)} · ${o.email ?? o.phone}`,
     };
   };
@@ -106,7 +105,7 @@ function useRowBuilders() {
       titleNode: <>{highlight(navn, q)}</>,
       ctxNode: t("globalSearch.row.customerCtx", {
         orders: c.totalOrders,
-        revenue: formatOreAsKr(c.totalRevenue),
+        revenue: formatCurrency(c.totalRevenue),
         segment: c.rfmSegment ?? t("globalSearch.row.noSegment"),
       }),
       meta: c.email ?? c.phone,

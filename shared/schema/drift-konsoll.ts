@@ -5,7 +5,7 @@
 // pluss den offentlige /status-siden. Hver ressurs er scoped på `frontId`
 // der det gir mening — null = global / system-default.
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -249,6 +249,10 @@ export const inboxSlaConfigs = pgTable("inbox_sla_configs", {
   firstResponseMinutes: integer("first_response_minutes").notNull().default(60),
   resolutionMinutes: integer("resolution_minutes").notNull().default(1440),
   escalateOnBreach: boolean("escalate_on_breach").notNull().default(true),
+  // Task #1893 — Mottakere som skal varsles ved SLA-brudd. Format:
+  // { email: string[], sms: string[] }. Brukes av inbox-sla-monitor
+  // i tillegg til admin_notifications-feeden.
+  escalationRecipients: jsonb("escalation_recipients").default(sql`'{}'::jsonb`).notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("inbox_sla_scope_idx").on(table.frontId, table.category),

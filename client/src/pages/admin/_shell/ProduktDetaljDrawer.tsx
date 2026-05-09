@@ -109,6 +109,11 @@ export type ProduktRecord = {
   // visningen til NOK uansett hva `products.currency` er.
   basePrice: number | null;
   currency: string | null;
+  // Task #1882 — Margin-felter beriket fra `/api/admin/products` slik at
+  // drawer-headeren kan vise margin-pill ved siden av prisen uten å åpne
+  // Pris- og Margin-Hub. Begge er null når kost-pris ikke er satt.
+  marginPct?: number | null;
+  costPriceOre?: number | null;
 };
 
 // Task #1600 — Hjelper for å bygge en ProduktRecord fra de minimums-feltene
@@ -273,9 +278,31 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
               <div className="text-[9px] tracking-wider text-slate-500 uppercase">Solgt 30d</div>
               <div className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5" data-testid="kpi-solgt">{data.kpi.solgt}</div>
             </div>
+            {/* Task #1882 — Margin-KPI bruker server-beregnet `marginPct`
+                fra produkt-raden hvis tilgjengelig (rød < 30 %, gul 30–50 %,
+                grønn ≥ 50 %). Faller tilbake til den eksisterende demo-KPI-
+                strengen for preview-records uten ekte produkt. */}
             <div className="rounded-md border border-slate-200 px-2.5 py-2">
               <div className="text-[9px] tracking-wider text-slate-500 uppercase">Margin</div>
-              <div className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5" data-testid="kpi-margin">{data.kpi.margin}</div>
+              <div
+                className={`text-sm font-semibold tabular-nums mt-0.5 ${
+                  record.marginPct === null || record.marginPct === undefined
+                    ? "text-slate-900"
+                    : record.marginPct < 30
+                      ? "text-rose-600"
+                      : record.marginPct < 50
+                        ? "text-amber-600"
+                        : "text-emerald-600"
+                }`}
+                data-testid="kpi-margin"
+                title={record.costPriceOre !== null && record.costPriceOre !== undefined
+                  ? `Kost ${formatOreAsKr(record.costPriceOre)} av basis ${formatOreAsKr(record.basePrice)}`
+                  : "Kost-pris ikke registrert"}
+              >
+                {record.marginPct !== null && record.marginPct !== undefined
+                  ? `${record.marginPct.toFixed(1)} %`
+                  : data.kpi.margin}
+              </div>
             </div>
             <div className="rounded-md border border-slate-200 px-2.5 py-2">
               <div className="text-[9px] tracking-wider text-slate-500 uppercase">Lager</div>

@@ -36,8 +36,12 @@ import { payments } from "@shared/schema/payments";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
+import { logOrderEvent } from "../services/order-events";
 import { ensureRefundsTables } from "../services/refunds-ensure";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+// Task #1883 — refund-restocking muterer product_inventory; vi må
+// bumpe storefront-list-cachen så fronten ser oppdaterte lager-tall.
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 import { sendOrderEmail, type EmailAttachment } from "../services/email/dispatcher";
 import { buildSingleAmountVar } from "../email";
 import { getRateAtDate } from "../storage/i18n";
@@ -114,16 +118,61 @@ async function restockLine(opts: {
 
   // Speil totalen i product_inventory så lager-alerts og decrement-flyten
   // alltid har riktig sum. Vi rører kun rader der manage_stock=true.
-  await db.execute(sql`
-    UPDATE product_inventory
-    SET stock_quantity = GREATEST(0, stock_quantity + ${delta}),
-        stock_status = CASE
-          WHEN GREATEST(0, stock_quantity + ${delta}) > 0 THEN 'instock'
-          ELSE stock_status
-        END,
-        updated_at = NOW()
-    WHERE sku = ${sku} AND manage_stock = true
-  `);
+  // Task #1887 — bumper `version` og logger til `inventory_event` med
+  // før/etter-snapshot så restocking er sporbar og parallelle skrivinger
+  // oppdager versjonskonflikt.
+  const restockResult = (await db.execute<{
+    before_qty: number | string | null;
+    before_version: number | string | null;
+    after_qty: number | string | null;
+    after_version: number | string | null;
+  }>(sql`
+    WITH before_row AS (
+      SELECT stock_quantity, version
+      FROM product_inventory
+      WHERE sku = ${sku} AND manage_stock = true
+    ),
+    upd AS (
+      UPDATE product_inventory
+      SET stock_quantity = GREATEST(0, stock_quantity + ${delta}),
+          stock_status = CASE
+            WHEN GREATEST(0, stock_quantity + ${delta}) > 0 THEN 'instock'
+            ELSE stock_status
+          END,
+          version = version + 1,
+          updated_at = NOW()
+      WHERE sku = ${sku} AND manage_stock = true
+      RETURNING stock_quantity AS new_qty, version AS new_version
+    )
+    SELECT
+      before_row.stock_quantity AS before_qty,
+      before_row.version       AS before_version,
+      upd.new_qty              AS after_qty,
+      upd.new_version          AS after_version
+    FROM before_row
+    LEFT JOIN upd ON true
+  `)) as unknown as { rows: Array<{
+    before_qty: number | string | null;
+    before_version: number | string | null;
+    after_qty: number | string | null;
+    after_version: number | string | null;
+  }> };
+  const restockRow = restockResult.rows?.[0];
+  if (restockRow && restockRow.after_qty != null) {
+    try {
+      await db.execute(sql`
+        INSERT INTO inventory_event
+          (actor, sku, warehouse_id, delta, before_qty, after_qty, before_version, after_version, reason, reference, notes)
+        VALUES
+          (${performedBy}, ${sku}, ${warehouseId}, ${delta},
+           ${Number(restockRow.before_qty)}, ${Number(restockRow.after_qty)},
+           ${Number(restockRow.before_version)}, ${Number(restockRow.after_version)},
+           ${"rma_return"}, ${`refund:${refundId}`}, NULL)
+      `);
+    } catch (logErr) {
+      logger.error(TAG, "inventory_event insert failed (rma_return)", { sku, refundId, error: String(logErr) });
+    }
+  }
 
   const [adj] = await db.insert(stockAdjustments).values({
     warehouseId,
@@ -134,6 +183,11 @@ async function restockLine(opts: {
     notes: null,
     performedBy,
   }).returning({ id: stockAdjustments.id });
+
+  // Task #1883 — refund-restocking endret product_inventory ovenfor.
+  // Bump storefront-list-cachen så fronten ser nye lager-tall innen
+  // TTL-vinduet (samme mønster som inventory-service.restoreStockForOrder).
+  invalidateStorefrontProductsCache();
 
   return adj.id;
 }
@@ -480,6 +534,23 @@ export function registerRefundsAdminRoutes(app: Express): void {
         lineCount: lineRows.length,
       });
 
+      // Task #1861 — ordre-sentrert audit-spor: hver refusjon som
+      // utstedes mot en ordre logges som `refund_issued` i
+      // `order_events` slik at OrdreDetalj-tidslinjen viser hvem som
+      // opprettet refusjonen, beløp i øre og hvilken type (full/partial).
+      await logOrderEvent(req, {
+        orderId: data.orderId,
+        kind: "refund_issued",
+        payload: {
+          refundId: created.id,
+          type: data.type,
+          amountOre,
+          currency: created.currency,
+          reason: data.reason,
+          lineCount: lineRows.length,
+        },
+      }).catch(() => undefined);
+
       res.status(201).json({ refund: created });
     } catch (err: unknown) {
       logger.error(TAG, "create failed", { error: String(err) });
@@ -612,6 +683,30 @@ export function registerRefundsAdminRoutes(app: Express): void {
         pspRefundReference: data.pspRefundReference,
         restock: data.action === "receive_restock" ? data.restock : undefined,
       });
+
+      // Task #1861 — ordre-tidslinje: hver refusjons-status-overgang
+      // (approve/reject/receive_restock/mark_done/set_psp_reference)
+      // logges som `status_changed` mot ordren slik at admin-er ser når
+      // og av hvem en refusjon ble godkjent, mottatt eller avsluttet.
+      // Vi logger kun når status faktisk endret seg (set_psp_reference
+      // beholder samme status, men er fortsatt en sensitive mutasjon
+      // og logges også for sporbarhet).
+      if (row.status !== updated.status || data.action === "set_psp_reference") {
+        await logOrderEvent(req, {
+          orderId: updated.orderId,
+          kind: "status_changed",
+          payload: {
+            entity: "refund",
+            refundId: row.id,
+            action: data.action,
+            previousStatus: row.status,
+            newStatus: updated.status,
+            pspRefundReference: data.pspRefundReference,
+            restock: data.action === "receive_restock" ? data.restock : undefined,
+            rejectionReason: data.action === "reject" ? (data.rejectionReason ?? null) : undefined,
+          },
+        }).catch(() => undefined);
+      }
 
       // -----------------------------------------------------------------
       // Task #1093 — kunde-varsel per action. Speiler mønsteret fra

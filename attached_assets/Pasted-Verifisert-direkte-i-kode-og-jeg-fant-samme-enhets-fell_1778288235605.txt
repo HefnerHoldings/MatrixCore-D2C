@@ -1,0 +1,103 @@
+Verifisert direkte i kode — og jeg fant samme enhets-fellen som i Abonnement pluss en duplisert pris-felt-konflikt. Her er den fulle analysen.
+
+Produkter / Lager e2e-analyse
+Filer gjennomgått: Produkter.tsx (568 l), ProduktDetaljDrawer.tsx (975 l), Lager.tsx (1119 l), LagerDetaljDrawer.tsx (208 l), server/routes/inventory-v2.ts (1417 l), server/services/inventory-service.ts (527 l) + støtte-services for bilder, alt-tekst, Vita Pura-kategorier, og skjemaene intelligence.ts (products + product_images) og inventory-ext.ts (warehouses, bundles, purchase_orders, bulk_price_imports).
+
+KRITISK
+1. products.base_price — samme enhets-konflikt som subscription_plans (Abo-A1)
+
+Verifisert:
+
+shared/schema/intelligence.ts:15 — basePrice: integer("base_price") uten enhets-suffix.
+Linje 16 — currency: text("currency") (ingen default).
+Linje 85 — priceInfo: jsonb("price_info").$type<{ price: number; currency: string }>() — duplisert pris-felt i jsonb. Hvilken er sannheten?
+Til sammenligning er inventory-ext.ts rent: bundles.price_ore (131), purchase_orders.total_ore (192), purchase_order_lines.unit_price_ore (221) — alle eksplisitt øre. Bare products-tabellen er ambivalent.
+
+Konsekvens: WooCommerce-import kan lagre kroner i base_price mens en ny abo-flyt antar øre — eller motsatt. priceInfo-jsonb-en er en parallell sannhet uten constraint som synkroniserer den med base_price. Dette er samme 100x-feilfaktur-risiko som Abo-A1, og bør løses i samme operasjon hvis A1 ikke allerede har dratt opp standarden.
+
+Forslag: Rename base_price → base_price_ore (direkte ALTER TABLE — Drizzle-rename er blokkert per replit.md), dropp price_info-jsonb-en og introduser compare_at_price_ore for kampanjepris. Migrasjons-test som verifiserer at eksisterende rader er øre (de kan være kroner — dette må sjekkes i prod-DB med en spørring først).
+
+2. Manglende DB-transaksjoner ved lager-overføringer og PO-mottak
+
+server/routes/inventory-v2.ts:615+ — PATCH /api/admin/inventory/transfers/:id oppdaterer transfer-status og to lager-rader (kilde + mål) i sekvensielle kall. Hvis serveren krasjer mellom de to UPDATE-ene har vi tapt eller dobbelt lager-tellingen — direkte tap av varer i regnskapet.
+
+Samme problem ved PO-mottak (purchase_orders + purchase_order_lines.received_quantity + inventory.quantity).
+
+Forslag: Pakk inn i db.transaction(...) med optimistic locking (version-kolonne på inventory) så samtidig manuell justering ikke skriver over hverandre.
+
+HØY
+3. Cache-invalidering inkonsistent
+
+server/routes/intelligence.ts:129 (PATCH /api/admin/inventory/:sku for lager-terskel) kaller ikke invalidateStorefrontProductsCache(). "Få på lager"-badge på storefront blir utdatert.
+Verifiser at hver PATCH/POST/DELETE på products, product_images, bundles, inventory invaliderer cachen — replit.md-gotcha sier eksplisitt at endringer på fire områder må invalidere storefront-list-cache. Bygg en helper withCacheInvalidation() så det blir umulig å glemme.
+4. Dupliserte pris-kilder uten constraint
+products.basePrice + products.priceInfo.price — ingen DB-constraint som tvinger dem til å være like. Triumfen som vinner er den som leses sist. Dette er en data-quality-bug som vil eksplodere når Vita Pura legges til (annen valuta-mix).
+
+Forslag: Dropp priceInfo. Hvis vi trenger valuta per produkt, gjør currency til notNull().default("NOK"). Hvis vi trenger pris-historikk, lag egen product_price_history-tabell (samme mønster som plan-versjonering i Abo-A1).
+
+5. Bilde-upload ingen EXIF-stripping eller dimensjons-validering
+product-images-ensure.ts — verifisert at det ikke finnes sharp().rotate().withMetadata({...}) for å fjerne EXIF (GPS/kamera-info). I tillegg lastes bilder rått inn uten max-dimensjon-sjekk; én 50 MB stockfoto kan tette opp object-storage-kvoten.
+
+Forslag: Sharp-pipeline ved upload: strip EXIF, max 4096×4096, generer WebP+AVIF-varianter (-thumb, -medium, -full), lagre alle i object-storage. Admin-listen bruker -thumb-varianten, ikke rå-URL.
+
+6. Bulk-pris-import mangler dry-run i UI-flyten
+inventory-v2.ts:1085+ har diff-preview, men Lager.tsx-flyten ser ikke ut til å gi admin en eksplisitt "Vis 47 endringer / Bekreft / Avbryt"-modal med fullt diff-table. Én feil CSV kan endre alle priser uten retur-mulighet.
+
+Forslag: Tving to-stegs flyt: upload → server lagrer som "draft import" med diff → admin ser tabell med før/etter pr. SKU → eksplisitt "Bekreft N endringer". Audit-log med actor + import-fil-hash.
+
+MEDIUM
+7. Frontend-paginering på 16 elementer med klient-side slice
+Produkter.tsx:167 — slice(0, visibleCount) antar at hele katalogen lastes i minnet. Bryter sammen ved >1000 SKU. Bytt til server-side cursor-paginering (samme mønster som Ordre-T1 streamet CSV).
+
+8. Ingen bulk-handlinger på Produkter.tsx
+Mangler: marker N → "Sett til utkast", "Marker som utgått", "Bulk pris ±%", "Eksporter utvalg". Eksisterende admin må endre 50 produkter én etter én.
+
+9. Ingen pris-historikk eller marginvisning
+products-tabellen har ingen cost_price_ore (kostpris) eller link til kostpris fra siste PO. Margin pr. produkt vises ikke noe sted i admin. For et premium-produkt med subscription-modell er marginsporing kritisk.
+
+Forslag: Beregn rullerende kostpris som vektet snitt av siste 90 d PO-mottak. Vis margin% pr. produkt, og advarsel når margin faller > 10 % vs. forrige måned.
+
+10. Manglende widgets for forretningsinnsikt
+KPI-strip viser "2 produkter — 2 aktive, 0 utkast, 0 utgått" — flat info. Mangler:
+
+Hot sellers (toppselgende siste 30 d)
+Slow movers (ingen salg siste 60 d)
+Lager-prediksjon ("tom om 12 d ved nåværende salgstakt")
+Manglende bilder / alt-tekst per produkt
+Manglende SEO-meta (title, description, slug-kollisjoner)
+11. Variants-håndtering lever utenfor products-skjemaet
+Søk etter product_variants returnerte tomt — vi har ingen variant-tabell. For Royal Tan single-product er det OK, men når Vita Pura-katalogen utvides med varianter (smak, størrelse) må dette inn fra dag 1, ikke som ettertanke.
+
+12. SEO-felt mangler kvalitetssjekk
+Ingen synlig validering på slug-unikhet på tvers av fronts (kun per produkt-id). To produkter på samme front med kollisjon kan oppstå.
+
+13. Auto-restordre ved PO mangler
+purchase_orders-mottak bekreftes manuelt. Når mottatt-mengde < bestilt-mengde, finnes ingen automatisk "restordre"-generering eller alert til innkjøp.
+
+14. Lager-overføring uten ARIA-status
+Lager.tsx-matrisen — verifiser at status-endringer (in-transit → received) varsles med aria-live="polite" for skjermleser. Sannsynligvis ikke, basert på mønster i andre admin-sider.
+
+LAV
+15. Manglende SSRF-guard ved bilde-upload via URL
+Hvis admin kan lime inn ekstern bilde-URL → server fetcher den → klassisk SSRF. replit.md sier vi har SSRF-guards i WooCommerce-flyten — verifiser at samme guard brukes i bilde-fetch.
+
+16. Vita Pura-kategori-mapping er hardkodet
+vita-pura-product-categories.ts — kategori-tre lever i kode, ikke i DB. Endring krever deploy.
+
+17. Drag-reorder bilder uten optimistic update
+product-images-reorder.real-db.integration.test.ts finnes — men sjekk at klienten viser ny rekkefølge umiddelbart og ruller tilbake ved feil.
+
+NICE-TO-HAVE
+AI-generert SEO meta-description (gjenbruk Anthropic-flyt som finnes i ai-prompts-store).
+Auto-tag-foreslåing basert på alt-tekst og produktbeskrivelse.
+A/B-test produktbilder (storefront-side, men trigger fra produkt-detalj).
+"Snakker også om dette" — link fra produkt til artikler som nevner det (vi har scroll-engasjement-data fra replit.md gotcha).
+Lager-heatmap per uke per warehouse — visuell forecast.
+Auto-publisering ved første PO-mottak med valgbar threshold.
+Topp 5 å løse først
+Pris-enhet på products + dropp price_info-jsonb — kritisk konsistens, må sambehandles med Abo-A1.
+DB-transaksjoner på lager-overføringer og PO-mottak — direkte risiko for tapt/dobbelt lager.
+Cache-invalidering-helper + audit av alle mutasjons-routes — unngå utdatert storefront.
+Bilde-pipeline med Sharp (EXIF-strip, WebP/AVIF-varianter, max-dim) — sikkerhet + ytelse + kvote.
+Bulk-pris-import to-stegs bekreftelse + audit + rollback — beskytter mot katastrofale CSV-feil.
+Skal jeg sette opp parallelliserbar plan for disse fem (samme mønster som Ordre #1861–#1865 og Abo #1866–#1869)?

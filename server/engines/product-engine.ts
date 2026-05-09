@@ -93,7 +93,9 @@ export function buildProductProfile(productConfig: Record<string, unknown>): Par
     purchaseDrivers,
     visualPriorityRule: "product-hero",
     ingredients: config.activeIngredients || [],
-    priceInfo: config.price ? { price: config.price, currency: config.currency || "kr" } : undefined,
+    // Task #1882 — `priceInfo` er fjernet fra `product_profiles`. Pris er
+    // nå utelukkende `products.base_price_ore` + `products.currency`.
+    // Konsumenter (anbefalings-blokk i ordre-mail) leser direkte derfra.
   };
 }
 
@@ -130,6 +132,11 @@ function inferPurchaseDrivers(config: Record<string, unknown>): string[] {
 }
 
 export async function seedRoyalTanProfile(txCtx?: DbContext): Promise<{ product: Product; profile: ProductProfile }> {
+  // cache-invalidation-lint: caller-wraps — kalles fra
+  // POST /api/creative-intelligence/seed-royal-tan inne i en
+  // db.transaction(...) der ruten kaller invalidateStorefrontProductsCache()
+  // etter commit. Invalidering kan ikke skje her inne fordi mutasjonene
+  // ligger i kaller-ens transaksjon (ville fyrt før commit).
   const ctx = txCtx || db;
   const { productConfig } = await import("../../client/src/lib/productConfig");
 

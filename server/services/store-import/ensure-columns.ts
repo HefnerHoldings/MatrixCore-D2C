@@ -40,6 +40,68 @@ export async function ensureStoreImportColumns(): Promise<void> {
   // nullable: priser som mangler i kilden skrives ikke over til 0.
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS base_price INTEGER`);
   await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS currency TEXT`);
+
+  // Task #1882 — Pris-grunnmur. Rename `base_price` → `base_price_ore` for
+  // å tvinge enheten i kolonne-navnet (samme mønster som `inventory-ext.ts`
+  // der hele PO/bundle/transfer-laget er rent øre). Drizzle-rename er
+  // blokkert per replit.md, så vi bruker direkte ALTER. Alle eksisterende
+  // verdier audites først via SQL-sjekken under: hvis vi finner rader som
+  // ser ut som *kroner* (heuristikk: > 0 og < 1000) konverterer vi dem
+  // ved å gange med 100 før rename. Idempotent og safe å re-kjøre.
+  const baseRename = await db.execute<{ has_old: boolean; has_new: boolean }>(sql`
+    SELECT
+      EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='base_price') AS has_old,
+      EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='base_price_ore') AS has_new
+  `);
+  const renameRow = (baseRename.rows as unknown as Array<{ has_old: boolean; has_new: boolean }>)[0];
+  if (renameRow?.has_old && !renameRow?.has_new) {
+    // Audit: tell rader som ser ut som kroner (verdi mellom 1 og 999) før
+    // rename. Disse oppskaleres med ×100 så de havner riktig i øre-kolonnen.
+    const audit = await db.execute<{ kroner_count: number }>(sql`
+      SELECT COUNT(*)::int AS kroner_count FROM products
+      WHERE base_price IS NOT NULL AND base_price > 0 AND base_price < 1000
+    `);
+    const kronerCount = Number((audit.rows as unknown as Array<{ kroner_count: number }>)[0]?.kroner_count ?? 0);
+    if (kronerCount > 0) {
+      await db.execute(sql`
+        UPDATE products SET base_price = base_price * 100
+        WHERE base_price IS NOT NULL AND base_price > 0 AND base_price < 1000
+      `);
+    }
+    await db.execute(sql`ALTER TABLE products RENAME COLUMN base_price TO base_price_ore`);
+  } else if (!renameRow?.has_old && !renameRow?.has_new) {
+    // Helt nytt miljø — bare opprett øre-kolonnen direkte.
+    await db.execute(sql`ALTER TABLE products ADD COLUMN base_price_ore INTEGER`);
+  }
+  await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS compare_at_price_ore INTEGER`);
+  await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_price_ore INTEGER`);
+  await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_basis_source TEXT NOT NULL DEFAULT 'po_weighted_avg'`);
+  // currency oppgraderes til NOT NULL DEFAULT 'NOK' så multi-front-koden
+  // alltid har en valuta å formatere mot.
+  await db.execute(sql`UPDATE products SET currency = 'NOK' WHERE currency IS NULL`);
+  await db.execute(sql`ALTER TABLE products ALTER COLUMN currency SET DEFAULT 'NOK'`);
+  await db.execute(sql`ALTER TABLE products ALTER COLUMN currency SET NOT NULL`);
+
+  // Task #1882 — Drop redundant `product_profiles.price_info` jsonb. Pris
+  // er fra nå av utelukkende `products.base_price_ore` + `products.currency`
+  // — én sannhetskilde, ingen "siste skriving vinner".
+  await db.execute(sql`ALTER TABLE product_profiles DROP COLUMN IF EXISTS price_info`);
+
+  // Task #1882 — Pris-historikk. Inserts ved hver pris-mutasjon i
+  // `updateProductPrice`. Indekseres på (product_id, created_at) så
+  // 12-mnd margin-trend i drawer'en kan paginere effektivt.
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS product_price_history (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    product_id VARCHAR NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    base_price_ore INTEGER,
+    compare_at_price_ore INTEGER,
+    cost_price_ore INTEGER,
+    actor_id VARCHAR,
+    actor_email TEXT,
+    reason TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+  )`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS product_price_history_product_idx ON product_price_history (product_id, created_at)`);
   // Migrer bort fra eventuell tidligere global unique-indeks som ikke
   // inkluderte front-id (ville krasje to fronter mot samme source-id).
   await db.execute(sql`DROP INDEX IF EXISTS products_source_uq`);
