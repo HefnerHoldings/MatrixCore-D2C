@@ -138,16 +138,17 @@ export async function skipNextCycle(id: string, opts: { actor?: ActionActor }): 
   return { ok: true, subscription: updated };
 }
 
-export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolean; actor?: ActionActor }): Promise<ActionResult> {
+export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolean; actor?: ActionActor; reason?: string | null }): Promise<ActionResult> {
   const sub = ensureInternal(await subStorage.getSubscription(id));
   if (!sub) return { ok: false, error: "Abonnement finnes ikke eller er ikke internt" };
   if (sub.status === "cancelled") return { ok: false, error: "Allerede kansellert" };
   const updates = opts.atPeriodEnd
     ? { cancelAtPeriodEnd: true }
     : { status: "cancelled" as const, cancelledDate: new Date(), cancelAtPeriodEnd: false };
+  const reason = (opts.reason ?? "").trim() || null;
   const updated = await subStorage.updateSubscriptionWithEvent(id, updates, {
     kind: opts.atPeriodEnd ? "cancel_at_period_end" : "cancelled",
-    payload: withAuditContext({ atPeriodEnd: opts.atPeriodEnd }, sub, updates, opts.actor),
+    payload: withAuditContext({ atPeriodEnd: opts.atPeriodEnd, reason }, sub, updates, opts.actor),
     actor: actorLabel(opts.actor),
   });
 

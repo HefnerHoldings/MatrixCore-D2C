@@ -217,6 +217,7 @@ export async function findCampaignByPath(path: string): Promise<SubscriptionCamp
       eq(subscriptionCampaignPages.pagePath, normalized),
       eq(subscriptionCampaigns.status, "active"),
     ))
+    .orderBy(desc(subscriptionCampaigns.priority))
     .limit(1);
   return row?.campaign;
 }
@@ -230,8 +231,41 @@ export async function findCampaignByUtm(utmCampaign: string): Promise<Subscripti
       eq(subscriptionCampaigns.utmCampaign, trimmed),
       eq(subscriptionCampaigns.status, "active"),
     ))
+    .orderBy(desc(subscriptionCampaigns.priority))
     .limit(1);
   return row;
+}
+
+/**
+ * Task #1869 — A/B-split. Returnerer ALLE aktive kampanjer for en path
+ * sortert etter `priority` DESC. Resolveren plukker høyest priority,
+ * og dersom flere deler topp-priority gjør den vektet random på
+ * `weight` med deterministisk hash på visitor-id.
+ */
+export async function findActiveCampaignsByPath(path: string): Promise<SubscriptionCampaign[]> {
+  const normalized = normalizePagePath(path);
+  if (!normalized) return [];
+  const rows = await db
+    .select({ campaign: subscriptionCampaigns })
+    .from(subscriptionCampaignPages)
+    .innerJoin(subscriptionCampaigns, eq(subscriptionCampaigns.id, subscriptionCampaignPages.campaignId))
+    .where(and(
+      eq(subscriptionCampaignPages.pagePath, normalized),
+      eq(subscriptionCampaigns.status, "active"),
+    ))
+    .orderBy(desc(subscriptionCampaigns.priority));
+  return rows.map((r) => r.campaign);
+}
+
+export async function findActiveCampaignsByUtm(utmCampaign: string): Promise<SubscriptionCampaign[]> {
+  const trimmed = utmCampaign.trim();
+  if (!trimmed) return [];
+  return db.select().from(subscriptionCampaigns)
+    .where(and(
+      eq(subscriptionCampaigns.utmCampaign, trimmed),
+      eq(subscriptionCampaigns.status, "active"),
+    ))
+    .orderBy(desc(subscriptionCampaigns.priority));
 }
 
 // ----- Stats -----

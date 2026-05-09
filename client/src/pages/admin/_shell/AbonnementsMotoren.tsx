@@ -30,6 +30,11 @@ import {
   useForceRunRenewals,
   useRenewalRuns,
   useDunningPipeline,
+  useMrrMovement,
+  useChurnSplit,
+  useCohortRetention,
+  useClvTrend,
+  usePrefetchInternalSubscription,
   formatNok,
   type AtRiskSubscriptionRow,
   type InternalSubscriptionNextWindow,
@@ -37,6 +42,9 @@ import {
   type RenewalRunResult,
   type RenewalRunRow,
   type SubscriptionPlanLite,
+  type MrrMovementRow,
+  type CohortRetentionRow,
+  type ClvTrendRow,
 } from "@/hooks/useAdminApi";
 import {
   AlertDialog,
@@ -151,6 +159,11 @@ function getStatusFilters(t: TFunction): { id: string; label: string }[] {
     { id: "on-hold", label: t("abonnement.statusLabels.onHold", "Fakturahold") },
     { id: "cancelled", label: t("abonnement.statusLabels.cancelled", "Kansellert") },
     { id: "expired", label: t("abonnement.statusLabels.expired", "Utløpt") },
+    // Task #1869 — virtuelt klient-side filter: ufrivillig churn
+    // (status='expired' ELLER status='cancelled' & cape=false). Backend
+    // har ikke et eget endepunkt for dette ennå — vi henter bare
+    // cancelled+expired og filtrerer `cancelAtPeriodEnd` lokalt.
+    { id: "involuntary", label: t("abonnement.statusLabels.involuntary", "Kun ufrivillig churn") },
   ];
 }
 
@@ -246,9 +259,9 @@ function FilterChip({ active, onClick, children, testId }: { active: boolean; on
   );
 }
 
-function StateRow({ children, testId }: { children: React.ReactNode; testId: string }) {
+function StateRow({ children, testId, colSpan = 8 }: { children: React.ReactNode; testId: string; colSpan?: number }) {
   return (
-    <tr><td colSpan={7} className="py-6 text-center text-[12px] text-slate-500" data-testid={testId}>{children}</td></tr>
+    <tr><td colSpan={colSpan} className="py-6 text-center text-[12px] text-slate-500" data-testid={testId}>{children}</td></tr>
   );
 }
 
@@ -284,6 +297,478 @@ function exportSubscriptionsCsv(filters: {
   window.location.href = `/api/admin/subscriptions/export?${qs.toString()}`;
 }
 
+// =====================================================================
+// Task #1869 — Stacked bars for MRR-movement (egen helper fordi
+// _shell.Bars kun støtter én serie). Renderer 4 stable serier per
+// måned + en signert net-linje under. Tooltip via title-attributtet
+// holder DOM-en lett uten å dra inn et chart-bibliotek.
+// =====================================================================
+const MRR_COLORS = {
+  newMrr: "#10B981",       // emerald — positivt
+  expansion: "#3B82F6",    // blue — positivt
+  contraction: "#F59E0B",  // amber — negativt (vises under akse)
+  churn: "#F43F5E",        // rose — negativt
+};
+
+function StackedMrrBars({ rows, height = 160 }: { rows: MrrMovementRow[]; height?: number }) {
+  // Vi tegner positive serier oppover (ny + ekspansjon) og negative
+  // nedover (kontraksjon + churn) fra felles 0-akse. Skalering på
+  // største absolutt-verdi i hele perioden så månedene er sammenlignbare.
+  const maxAbs = Math.max(
+    1,
+    ...rows.map((r) => Math.max(
+      r.newMrrOre + r.expansionMrrOre,
+      r.contractionMrrOre + r.churnMrrOre,
+    )),
+  );
+  // Halve høyden brukes hver vei.
+  const half = Math.floor(height / 2);
+  return (
+    <div className="w-full" data-testid="chart-mrr-movement">
+      <div className="flex items-stretch gap-1.5" style={{ height }}>
+        {rows.map((r) => {
+          const newH = (r.newMrrOre / maxAbs) * half;
+          const expH = (r.expansionMrrOre / maxAbs) * half;
+          const conH = (r.contractionMrrOre / maxAbs) * half;
+          const churnH = (r.churnMrrOre / maxAbs) * half;
+          const tip = `${r.month}\n+ Ny: ${formatNok(Math.round(r.newMrrOre / 100))} kr\n+ Ekspansjon: ${formatNok(Math.round(r.expansionMrrOre / 100))} kr\n− Kontraksjon: ${formatNok(Math.round(r.contractionMrrOre / 100))} kr\n− Churn: ${formatNok(Math.round(r.churnMrrOre / 100))} kr\n= Netto: ${formatNok(Math.round(r.netMrrOre / 100))} kr`;
+          return (
+            <div key={r.month} className="flex-1 flex flex-col items-stretch" title={tip} data-testid={`bar-mrr-${r.month}`}>
+              <div className="flex flex-col justify-end" style={{ height: half }}>
+                <div style={{ height: expH, background: MRR_COLORS.expansion }} />
+                <div style={{ height: newH, background: MRR_COLORS.newMrr }} />
+              </div>
+              <div className="border-t border-slate-300" />
+              <div className="flex flex-col justify-start" style={{ height: half }}>
+                <div style={{ height: churnH, background: MRR_COLORS.churn }} />
+                <div style={{ height: conH, background: MRR_COLORS.contraction }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex gap-1.5 mt-2">
+        {rows.map((r) => (
+          <div key={r.month} className="flex-1 text-center text-[10px] text-slate-500">{r.month.slice(5)}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MrrMovementCard() {
+  const { t } = useTranslation();
+  const q = useMrrMovement(12);
+  const rows = q.data?.rows ?? [];
+  const last = rows[rows.length - 1];
+  return (
+    <Card
+      title={t("abonnement.engine.mrrMovementTitle", "MRR-bevegelse")}
+      subtitle={t("abonnement.engine.mrrMovementSub", "Ny + ekspansjon vs kontraksjon + churn (siste 12 mnd)")}
+      action={
+        <div className="flex gap-3 text-[10px] text-slate-500">
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.newMrr }} />{t("abonnement.engine.mrrLegendNew", "Ny")}</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.expansion }} />{t("abonnement.engine.mrrLegendExpansion", "Ekspansjon")}</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.contraction }} />{t("abonnement.engine.mrrLegendContraction", "Kontraksjon")}</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.churn }} />{t("abonnement.engine.mrrLegendChurn", "Churn")}</span>
+        </div>
+      }
+    >
+      {q.isLoading && <StateNote testId="state-mrr-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-mrr-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && rows.length === 0 && (
+        <StateNote testId="state-mrr-empty">{t("abonnement.engine.mrrEmpty", "Ingen MRR-bevegelse registrert ennå.")}</StateNote>
+      )}
+      {rows.length > 0 && <StackedMrrBars rows={rows} />}
+      {last && (
+        <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+          <span>{t("abonnement.engine.mrrLatestMonth", "Siste måned")} ({last.month}):</span>
+          <span className={`font-semibold tabular-nums ${last.netMrrOre >= 0 ? "text-emerald-600" : "text-rose-600"}`} data-testid="text-mrr-net">
+            {last.netMrrOre >= 0 ? "+" : "−"}{formatNok(Math.round(Math.abs(last.netMrrOre) / 100))} kr {t("abonnement.engine.mrrNet", "netto")}
+          </span>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ChurnSplitCard() {
+  const { t } = useTranslation();
+  const q = useChurnSplit(30);
+  const data = q.data;
+  const total = (data?.voluntary ?? 0) + (data?.involuntary ?? 0);
+  const volPct = total > 0 ? Math.round(((data?.voluntary ?? 0) / total) * 100) : 0;
+  const invPct = total > 0 ? 100 - volPct : 0;
+  return (
+    <Card
+      title={t("abonnement.engine.churnSplitTitle", "Frivillig vs ufrivillig churn")}
+      subtitle={t("abonnement.engine.churnSplitSub", "Siste 30 dager")}
+    >
+      {q.isLoading && <StateNote testId="state-churn-split-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-churn-split-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {data && (
+        <>
+          <div className="flex items-center justify-between text-[12px] text-slate-600 mb-2">
+            <span>{total} {t("abonnement.engine.churnSplitTotal", "kanselleringer")}</span>
+            <span className="text-slate-500">{formatNok(Math.round(((data.voluntaryRevenueOre ?? 0) + (data.involuntaryRevenueOre ?? 0)) / 100))} kr {t("abonnement.engine.mrrAtRisk", "MRR berørt")}</span>
+          </div>
+          <div className="w-full h-3 rounded-full overflow-hidden bg-slate-100 flex" data-testid="bar-churn-split">
+            <div className="h-full bg-amber-500" style={{ width: `${volPct}%` }} title={`Frivillig ${volPct}%`} />
+            <div className="h-full bg-rose-600" style={{ width: `${invPct}%` }} title={`Ufrivillig ${invPct}%`} />
+          </div>
+          <div className="grid grid-cols-2 gap-3 mt-3 text-[12px]">
+            <div className="border border-amber-200 bg-amber-50/60 rounded-md p-2.5" data-testid="card-voluntary">
+              <div className="text-[10px] uppercase tracking-wider text-amber-700">{t("abonnement.engine.churnVoluntary", "Frivillig")}</div>
+              <div className="text-[18px] font-semibold text-amber-800 tabular-nums">{data.voluntary}</div>
+              <div className="text-[11px] text-amber-700/80">{formatNok(Math.round(data.voluntaryRevenueOre / 100))} kr</div>
+              <div className="text-[10px] text-amber-700/70 mt-1">{t("abonnement.engine.churnVoluntaryHint", "Kunden sa opp — vinn dem tilbake.")}</div>
+            </div>
+            <div className="border border-rose-200 bg-rose-50/60 rounded-md p-2.5" data-testid="card-involuntary">
+              <div className="text-[10px] uppercase tracking-wider text-rose-700">{t("abonnement.engine.churnInvoluntary", "Ufrivillig")}</div>
+              <div className="text-[18px] font-semibold text-rose-800 tabular-nums">{data.involuntary}</div>
+              <div className="text-[11px] text-rose-700/80">{formatNok(Math.round(data.involuntaryRevenueOre / 100))} kr</div>
+              <div className="text-[10px] text-rose-700/70 mt-1">{t("abonnement.engine.churnInvoluntaryHint", "Mislykket betaling — manuell oppfølging.")}</div>
+            </div>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function CohortRetentionCard() {
+  const { t } = useTranslation();
+  const q = useCohortRetention(6);
+  const rows = q.data?.rows ?? [];
+  // Heatmap-celler — fargestyrke skalerer på %-retensjon, ikke absolutt antall.
+  const cellClass = (pct: number): string => {
+    if (pct >= 90) return "bg-emerald-600 text-white";
+    if (pct >= 75) return "bg-emerald-400 text-white";
+    if (pct >= 50) return "bg-emerald-200 text-emerald-900";
+    if (pct >= 25) return "bg-amber-200 text-amber-900";
+    if (pct > 0) return "bg-rose-200 text-rose-900";
+    return "bg-slate-100 text-slate-400";
+  };
+  return (
+    <Card
+      title={t("abonnement.engine.cohortTitle", "Kohort-retensjon")}
+      subtitle={t("abonnement.engine.cohortSub", "Andel aktive abo per måned siden start")}
+    >
+      {q.isLoading && <StateNote testId="state-cohort-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-cohort-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && rows.length === 0 && (
+        <StateNote testId="state-cohort-empty">{t("abonnement.engine.cohortEmpty", "Ingen kohorter ennå — venter på første abo.")}</StateNote>
+      )}
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="text-[11px] w-full" data-testid="table-cohort-retention">
+            <thead>
+              <tr className="text-slate-500">
+                <th className="text-left py-1 pr-2">{t("abonnement.engine.cohortMonth", "Kohort")}</th>
+                <th className="text-right pr-3">N</th>
+                {Array.from({ length: q.data?.months ?? 6 }).map((_, i) => (
+                  <th key={i} className="text-center px-1">M{i}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r: CohortRetentionRow) => (
+                <tr key={r.cohortMonth} className="border-t border-slate-100" data-testid={`row-cohort-${r.cohortMonth}`}>
+                  <td className="py-1 pr-2 text-slate-700 tabular-nums">{r.cohortMonth}</td>
+                  <td className="text-right pr-3 text-slate-500 tabular-nums">{r.cohortSize}</td>
+                  {Array.from({ length: q.data?.months ?? 6 }).map((_, i) => {
+                    const retained = r.retained[i];
+                    if (retained === undefined) {
+                      return <td key={i} className="px-0.5"><div className="h-6" /></td>;
+                    }
+                    const pct = r.cohortSize > 0 ? Math.round((retained / r.cohortSize) * 100) : 0;
+                    return (
+                      <td key={i} className="px-0.5">
+                        <div
+                          className={`h-6 rounded text-center text-[10px] font-medium grid place-items-center ${cellClass(pct)}`}
+                          title={`${retained} av ${r.cohortSize} (${pct}%)`}
+                        >{pct}%</div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ClvTrendCard() {
+  const { t } = useTranslation();
+  const q = useClvTrend(12);
+  const rows = q.data?.rows ?? [];
+  const series = rows.map((r: ClvTrendRow) => Math.round(r.avgClvOre / 100));
+  const labels = rows.map((r) => r.cohortMonth.slice(5));
+  return (
+    <Card
+      title={t("abonnement.engine.clvTrendTitle", "CLV-trend per kohort")}
+      subtitle={t("abonnement.engine.clvTrendSub", "Snitt-CLV (kr) for abo-kunder etter kohort-måned")}
+    >
+      {q.isLoading && <StateNote testId="state-clv-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-clv-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && rows.length === 0 && (
+        <StateNote testId="state-clv-empty">{t("abonnement.engine.clvEmpty", "Ingen CLV-data ennå.")}</StateNote>
+      )}
+      {rows.length > 0 && (
+        <>
+          <LineChart series={series} labels={labels} color={accent.hex} />
+          <div className="text-[11px] text-slate-500 text-center mt-2">
+            {t("abonnement.engine.clvLatest", "Siste kohort")} ({rows[rows.length - 1].cohortMonth}):
+            <span className="font-semibold text-slate-800 ml-1" data-testid="text-clv-latest">
+              {formatNok(series[series.length - 1] || 0)} kr
+            </span>
+            <span className="text-slate-400 ml-1">· N = {rows[rows.length - 1].cohortSize}</span>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// =====================================================================
+// Task #1869 — Stacked bars for MRR-movement (egen helper fordi
+// _shell.Bars kun støtter én serie). Renderer 4 stable serier per
+// måned + en signert net-linje under. Tooltip via title-attributtet
+// holder DOM-en lett uten å dra inn et chart-bibliotek.
+// =====================================================================
+const MRR_COLORS = {
+  newMrr: "#10B981",       // emerald — positivt
+  expansion: "#3B82F6",    // blue — positivt
+  contraction: "#F59E0B",  // amber — negativt (vises under akse)
+  churn: "#F43F5E",        // rose — negativt
+};
+
+function StackedMrrBars({ rows, height = 160 }: { rows: MrrMovementRow[]; height?: number }) {
+  // Vi tegner positive serier oppover (ny + ekspansjon) og negative
+  // nedover (kontraksjon + churn) fra felles 0-akse. Skalering på
+  // største absolutt-verdi i hele perioden så månedene er sammenlignbare.
+  const maxAbs = Math.max(
+    1,
+    ...rows.map((r) => Math.max(
+      r.newMrrOre + r.expansionMrrOre,
+      r.contractionMrrOre + r.churnMrrOre,
+    )),
+  );
+  // Halve høyden brukes hver vei.
+  const half = Math.floor(height / 2);
+  return (
+    <div className="w-full" data-testid="chart-mrr-movement">
+      <div className="flex items-stretch gap-1.5" style={{ height }}>
+        {rows.map((r) => {
+          const newH = (r.newMrrOre / maxAbs) * half;
+          const expH = (r.expansionMrrOre / maxAbs) * half;
+          const conH = (r.contractionMrrOre / maxAbs) * half;
+          const churnH = (r.churnMrrOre / maxAbs) * half;
+          const tip = `${r.month}\n+ Ny: ${formatNok(Math.round(r.newMrrOre / 100))} kr\n+ Ekspansjon: ${formatNok(Math.round(r.expansionMrrOre / 100))} kr\n− Kontraksjon: ${formatNok(Math.round(r.contractionMrrOre / 100))} kr\n− Churn: ${formatNok(Math.round(r.churnMrrOre / 100))} kr\n= Netto: ${formatNok(Math.round(r.netMrrOre / 100))} kr`;
+          return (
+            <div key={r.month} className="flex-1 flex flex-col items-stretch" title={tip} data-testid={`bar-mrr-${r.month}`}>
+              <div className="flex flex-col justify-end" style={{ height: half }}>
+                <div style={{ height: expH, background: MRR_COLORS.expansion }} />
+                <div style={{ height: newH, background: MRR_COLORS.newMrr }} />
+              </div>
+              <div className="border-t border-slate-300" />
+              <div className="flex flex-col justify-start" style={{ height: half }}>
+                <div style={{ height: churnH, background: MRR_COLORS.churn }} />
+                <div style={{ height: conH, background: MRR_COLORS.contraction }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex gap-1.5 mt-2">
+        {rows.map((r) => (
+          <div key={r.month} className="flex-1 text-center text-[10px] text-slate-500">{r.month.slice(5)}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MrrMovementCard() {
+  const { t } = useTranslation();
+  const q = useMrrMovement(12);
+  const rows = q.data?.rows ?? [];
+  const last = rows[rows.length - 1];
+  return (
+    <Card
+      title={t("abonnement.engine.mrrMovementTitle", "MRR-bevegelse")}
+      subtitle={t("abonnement.engine.mrrMovementSub", "Ny + ekspansjon vs kontraksjon + churn (siste 12 mnd)")}
+      action={
+        <div className="flex gap-3 text-[10px] text-slate-500">
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.newMrr }} />{t("abonnement.engine.mrrLegendNew", "Ny")}</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.expansion }} />{t("abonnement.engine.mrrLegendExpansion", "Ekspansjon")}</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.contraction }} />{t("abonnement.engine.mrrLegendContraction", "Kontraksjon")}</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ background: MRR_COLORS.churn }} />{t("abonnement.engine.mrrLegendChurn", "Churn")}</span>
+        </div>
+      }
+    >
+      {q.isLoading && <StateNote testId="state-mrr-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-mrr-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && rows.length === 0 && (
+        <StateNote testId="state-mrr-empty">{t("abonnement.engine.mrrEmpty", "Ingen MRR-bevegelse registrert ennå.")}</StateNote>
+      )}
+      {rows.length > 0 && <StackedMrrBars rows={rows} />}
+      {last && (
+        <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+          <span>{t("abonnement.engine.mrrLatestMonth", "Siste måned")} ({last.month}):</span>
+          <span className={`font-semibold tabular-nums ${last.netMrrOre >= 0 ? "text-emerald-600" : "text-rose-600"}`} data-testid="text-mrr-net">
+            {last.netMrrOre >= 0 ? "+" : "−"}{formatNok(Math.round(Math.abs(last.netMrrOre) / 100))} kr {t("abonnement.engine.mrrNet", "netto")}
+          </span>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ChurnSplitCard() {
+  const { t } = useTranslation();
+  const q = useChurnSplit(30);
+  const data = q.data;
+  const total = (data?.voluntary ?? 0) + (data?.involuntary ?? 0);
+  const volPct = total > 0 ? Math.round(((data?.voluntary ?? 0) / total) * 100) : 0;
+  const invPct = total > 0 ? 100 - volPct : 0;
+  return (
+    <Card
+      title={t("abonnement.engine.churnSplitTitle", "Frivillig vs ufrivillig churn")}
+      subtitle={t("abonnement.engine.churnSplitSub", "Siste 30 dager")}
+    >
+      {q.isLoading && <StateNote testId="state-churn-split-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-churn-split-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {data && (
+        <>
+          <div className="flex items-center justify-between text-[12px] text-slate-600 mb-2">
+            <span>{total} {t("abonnement.engine.churnSplitTotal", "kanselleringer")}</span>
+            <span className="text-slate-500">{formatNok(Math.round(((data.voluntaryRevenueOre ?? 0) + (data.involuntaryRevenueOre ?? 0)) / 100))} kr {t("abonnement.engine.mrrAtRisk", "MRR berørt")}</span>
+          </div>
+          <div className="w-full h-3 rounded-full overflow-hidden bg-slate-100 flex" data-testid="bar-churn-split">
+            <div className="h-full bg-amber-500" style={{ width: `${volPct}%` }} title={`Frivillig ${volPct}%`} />
+            <div className="h-full bg-rose-600" style={{ width: `${invPct}%` }} title={`Ufrivillig ${invPct}%`} />
+          </div>
+          <div className="grid grid-cols-2 gap-3 mt-3 text-[12px]">
+            <div className="border border-amber-200 bg-amber-50/60 rounded-md p-2.5" data-testid="card-voluntary">
+              <div className="text-[10px] uppercase tracking-wider text-amber-700">{t("abonnement.engine.churnVoluntary", "Frivillig")}</div>
+              <div className="text-[18px] font-semibold text-amber-800 tabular-nums">{data.voluntary}</div>
+              <div className="text-[11px] text-amber-700/80">{formatNok(Math.round(data.voluntaryRevenueOre / 100))} kr</div>
+              <div className="text-[10px] text-amber-700/70 mt-1">{t("abonnement.engine.churnVoluntaryHint", "Kunden sa opp — vinn dem tilbake.")}</div>
+            </div>
+            <div className="border border-rose-200 bg-rose-50/60 rounded-md p-2.5" data-testid="card-involuntary">
+              <div className="text-[10px] uppercase tracking-wider text-rose-700">{t("abonnement.engine.churnInvoluntary", "Ufrivillig")}</div>
+              <div className="text-[18px] font-semibold text-rose-800 tabular-nums">{data.involuntary}</div>
+              <div className="text-[11px] text-rose-700/80">{formatNok(Math.round(data.involuntaryRevenueOre / 100))} kr</div>
+              <div className="text-[10px] text-rose-700/70 mt-1">{t("abonnement.engine.churnInvoluntaryHint", "Mislykket betaling — manuell oppfølging.")}</div>
+            </div>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function CohortRetentionCard() {
+  const { t } = useTranslation();
+  const q = useCohortRetention(6);
+  const rows = q.data?.rows ?? [];
+  // Heatmap-celler — fargestyrke skalerer på %-retensjon, ikke absolutt antall.
+  const cellClass = (pct: number): string => {
+    if (pct >= 90) return "bg-emerald-600 text-white";
+    if (pct >= 75) return "bg-emerald-400 text-white";
+    if (pct >= 50) return "bg-emerald-200 text-emerald-900";
+    if (pct >= 25) return "bg-amber-200 text-amber-900";
+    if (pct > 0) return "bg-rose-200 text-rose-900";
+    return "bg-slate-100 text-slate-400";
+  };
+  return (
+    <Card
+      title={t("abonnement.engine.cohortTitle", "Kohort-retensjon")}
+      subtitle={t("abonnement.engine.cohortSub", "Andel aktive abo per måned siden start")}
+    >
+      {q.isLoading && <StateNote testId="state-cohort-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-cohort-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && rows.length === 0 && (
+        <StateNote testId="state-cohort-empty">{t("abonnement.engine.cohortEmpty", "Ingen kohorter ennå — venter på første abo.")}</StateNote>
+      )}
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="text-[11px] w-full" data-testid="table-cohort-retention">
+            <thead>
+              <tr className="text-slate-500">
+                <th className="text-left py-1 pr-2">{t("abonnement.engine.cohortMonth", "Kohort")}</th>
+                <th className="text-right pr-3">N</th>
+                {Array.from({ length: q.data?.months ?? 6 }).map((_, i) => (
+                  <th key={i} className="text-center px-1">M{i}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r: CohortRetentionRow) => (
+                <tr key={r.cohortMonth} className="border-t border-slate-100" data-testid={`row-cohort-${r.cohortMonth}`}>
+                  <td className="py-1 pr-2 text-slate-700 tabular-nums">{r.cohortMonth}</td>
+                  <td className="text-right pr-3 text-slate-500 tabular-nums">{r.cohortSize}</td>
+                  {Array.from({ length: q.data?.months ?? 6 }).map((_, i) => {
+                    const retained = r.retained[i];
+                    if (retained === undefined) {
+                      return <td key={i} className="px-0.5"><div className="h-6" /></td>;
+                    }
+                    const pct = r.cohortSize > 0 ? Math.round((retained / r.cohortSize) * 100) : 0;
+                    return (
+                      <td key={i} className="px-0.5">
+                        <div
+                          className={`h-6 rounded text-center text-[10px] font-medium grid place-items-center ${cellClass(pct)}`}
+                          title={`${retained} av ${r.cohortSize} (${pct}%)`}
+                        >{pct}%</div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ClvTrendCard() {
+  const { t } = useTranslation();
+  const q = useClvTrend(12);
+  const rows = q.data?.rows ?? [];
+  const series = rows.map((r: ClvTrendRow) => Math.round(r.avgClvOre / 100));
+  const labels = rows.map((r) => r.cohortMonth.slice(5));
+  return (
+    <Card
+      title={t("abonnement.engine.clvTrendTitle", "CLV-trend per kohort")}
+      subtitle={t("abonnement.engine.clvTrendSub", "Snitt-CLV (kr) for abo-kunder etter kohort-måned")}
+    >
+      {q.isLoading && <StateNote testId="state-clv-loading">{t("abonnement.engine.kpiFetching", "Henter…")}</StateNote>}
+      {q.isError && <StateNote testId="state-clv-error" tone="warn">Feil: {(q.error as Error).message}</StateNote>}
+      {q.isSuccess && rows.length === 0 && (
+        <StateNote testId="state-clv-empty">{t("abonnement.engine.clvEmpty", "Ingen CLV-data ennå.")}</StateNote>
+      )}
+      {rows.length > 0 && (
+        <>
+          <LineChart series={series} labels={labels} color={accent.hex} />
+          <div className="text-[11px] text-slate-500 text-center mt-2">
+            {t("abonnement.engine.clvLatest", "Siste kohort")} ({rows[rows.length - 1].cohortMonth}):
+            <span className="font-semibold text-slate-800 ml-1" data-testid="text-clv-latest">
+              {formatNok(series[series.length - 1] || 0)} kr
+            </span>
+            <span className="text-slate-400 ml-1">· N = {rows[rows.length - 1].cohortSize}</span>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
 function AlleAbonnementerSeksjon({
   onOpenAbo,
 }: {
@@ -302,8 +787,12 @@ function AlleAbonnementerSeksjon({
   useEffect(() => { setOffset(0); }, [statusFilter, planFilter.join(","), windowFilter, debouncedSearch]);
 
   const planFilterId = planFilter.length === 1 ? planFilter[0] : undefined;
+  // Task #1869 — "involuntary" er et klient-side filter; serveren får
+  // ingen status-parameter (vi trenger både cancelled+expired-rader
+  // for å derivere det), og vi filtrerer på `cancelAtPeriodEnd` etterpå.
+  const isInvoluntaryFilter = statusFilter === "involuntary";
   const listQ = useInternalSubscriptions({
-    status: statusFilter ?? undefined,
+    status: isInvoluntaryFilter ? undefined : (statusFilter ?? undefined),
     planId: planFilterId,
     nextWindow: windowFilter ?? undefined,
     search: debouncedSearch || undefined,
@@ -312,13 +801,22 @@ function AlleAbonnementerSeksjon({
   });
   const plansQ = useSubscriptionPlansLite();
 
-  // Klient-side filtrering for multi-plan (backend støtter bare én planId).
+  // Klient-side filtrering for multi-plan (backend støtter bare én planId)
+  // og for "involuntary"-virtual-filter.
   const filteredRows = useMemo(() => {
-    const rows = listQ.data?.rows ?? [];
-    if (planFilter.length <= 1) return rows;
-    const set = new Set(planFilter);
-    return rows.filter((r) => r.planId && set.has(r.planId));
-  }, [listQ.data, planFilter]);
+    let rows = listQ.data?.rows ?? [];
+    if (isInvoluntaryFilter) {
+      rows = rows.filter((r) =>
+        r.status === "expired" ||
+        (r.status === "cancelled" && !r.cancelAtPeriodEnd),
+      );
+    }
+    if (planFilter.length > 1) {
+      const set = new Set(planFilter);
+      rows = rows.filter((r) => r.planId && set.has(r.planId));
+    }
+    return rows;
+  }, [listQ.data, planFilter, isInvoluntaryFilter]);
 
   const totalRaw = listQ.data?.total ?? 0;
   // Når vi multi-filtrerer på plan klientsiden er totalen vanskelig å regne
@@ -332,6 +830,117 @@ function AlleAbonnementerSeksjon({
   const cancelM = useCancelSubscription();
   const forceRenewM = useForceRunRenewals();
   const [forceTarget, setForceTarget] = useState<InternalSubscriptionRow | null>(null);
+  const prefetchAbo = usePrefetchInternalSubscription();
+
+  // Task #1869 — bulk-select-state. Holdes som Set-i-state for O(1)
+  // toggle. Flytende handlings-bar dukker opp når noe er valgt.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState<null | "pause" | "cancel" | "export">(null);
+  // Task #1869 — Bulk pause støtter eksplisitt varighet (1/7/30 dager
+  // eller "ubestemt"). Bulk cancel viser et lite reason-felt før
+  // bekreftelse — lagres i `subscription_events.payload.reason`.
+  const [pauseDays, setPauseDays] = useState<number | null>(null);
+  const [cancelReason, setCancelReason] = useState<string>("");
+  const [showCancelForm, setShowCancelForm] = useState(false);
+  const allOnPageSelected = filteredRows.length > 0 && filteredRows.every((r) => selected.has(r.id));
+  const someOnPageSelected = filteredRows.some((r) => selected.has(r.id));
+  const toggleRowSelected = useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+  const togglePageSelected = useCallback(() => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allOnPageSelected) {
+        for (const r of filteredRows) next.delete(r.id);
+      } else {
+        for (const r of filteredRows) next.add(r.id);
+      }
+      return next;
+    });
+  }, [allOnPageSelected, filteredRows]);
+  const clearSelected = useCallback(() => setSelected(new Set()), []);
+
+  // Task #1869 — Smart tom-tilstand: skill mellom "ingen abo i det
+  // hele tatt" og "ingen treff for filteret". Den første gir CTA for
+  // å lansere en abo-plan; den andre gir en "nullstill filter"-knapp.
+  const hasAnyFilter = !!(statusFilter || planFilter.length > 0 || windowFilter || debouncedSearch);
+  const clearAllFilters = useCallback(() => {
+    setStatusFilter(null);
+    setPlanFilter([]);
+    setWindowFilter(null);
+    setSearchInput("");
+  }, []);
+
+  // Task #1869 — bulk-handlinger med eksplisitte parametre. Pause støtter
+  // 1/7/30 dager (eller "ubestemt" = null), cancel støtter en valgfri
+  // begrunnelse som lagres i `subscription_events.payload.reason`.
+  const runBulk = useCallback(async (
+    action: "pause" | "cancel" | "export",
+    opts?: { pauseDays?: number | null; cancelReason?: string | null },
+  ) => {
+    if (selected.size === 0) return;
+    setBulkBusy(action);
+    const ids = Array.from(selected);
+    try {
+      if (action === "export") {
+        // Eksport for de valgte rad-ene: gjenbruker CSV-bygger ved å
+        // filtrere allRows (vi har dem allerede paginert i query-cachen,
+        // så vi henter bare detaljen for de valgte ID-ene fra row-listen).
+        const selectedRows = filteredRows.filter((r) => selected.has(r.id));
+        // Bruk samme header-format som full-eksport.
+        const headers = ["abo_id","status","kunde","epost","plan_id","engine","neste_fornying","belop_ore"];
+        const lines = [headers.join(",")];
+        for (const r of selectedRows) {
+          lines.push([
+            r.id, r.status, [r.firstName, r.lastName].filter(Boolean).join(" "),
+            r.email ?? "", r.planId ?? "", r.engine, r.nextBillingAt ?? "", r.recurringAmount ?? "",
+          ].map(csvEscape).join(","));
+        }
+        const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `abo-utvalg-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        toast({ title: t("abonnement.engine.bulkExportDone", "Eksportert {{count}} rader", { count: selectedRows.length }) });
+      } else if (action === "pause") {
+        // Kjør sekvensielt så vi ikke ddos-er adapter — bra nok for typiske 5–50-utvalg.
+        const days = opts?.pauseDays ?? null;
+        const until = days && days > 0
+          ? new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+          : null;
+        let ok = 0, fail = 0;
+        for (const id of ids) {
+          try { await pauseM.mutateAsync({ id, until }); ok++; } catch { fail++; }
+        }
+        toast({
+          title: t("abonnement.engine.bulkPauseDone", "Pauset {{ok}} av {{total}}", { ok, total: ids.length }),
+          description: fail > 0 ? t("abonnement.engine.bulkSomeFailed", "{{fail}} feilet — sjekk hver enkelt rad.", { fail }) : undefined,
+          variant: fail > 0 ? "destructive" : undefined,
+        });
+        clearSelected();
+      } else if (action === "cancel") {
+        const reason = (opts?.cancelReason ?? "").trim() || null;
+        let ok = 0, fail = 0;
+        for (const id of ids) {
+          try { await cancelM.mutateAsync({ id, atPeriodEnd: true, reason }); ok++; } catch { fail++; }
+        }
+        toast({
+          title: t("abonnement.engine.bulkCancelDone", "Sa opp {{ok}} av {{total}}", { ok, total: ids.length }),
+          description: fail > 0 ? t("abonnement.engine.bulkSomeFailed", "{{fail}} feilet — sjekk hver enkelt rad.", { fail }) : undefined,
+          variant: fail > 0 ? "destructive" : undefined,
+        });
+        clearSelected();
+      }
+    } finally {
+      setBulkBusy(null);
+    }
+  }, [selected, filteredRows, pauseM, cancelM, toast, t, clearSelected]);
 
   const togglePlan = (id: string) => {
     setPlanFilter((prev) => prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]);
@@ -475,10 +1084,122 @@ function AlleAbonnementerSeksjon({
         )}
       </div>
 
+      {selected.size > 0 && (
+        <div
+          className="sticky top-0 z-10 mb-3 flex flex-col gap-2 px-4 py-2.5 rounded-md border border-blue-200 bg-blue-50/80 backdrop-blur"
+          data-testid="bulk-action-bar"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[12px] text-slate-700">
+              <span className="font-semibold tabular-nums" data-testid="text-bulk-count">{selected.size}</span>{" "}
+              {t("abonnement.engine.bulkSelected", "valgt")}
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => runBulk("export")}
+                disabled={bulkBusy !== null}
+                className="text-[12px] px-3 py-1.5 border border-slate-300 bg-white rounded-md hover:bg-slate-50 disabled:opacity-50"
+                data-testid="button-bulk-export"
+              >
+                {bulkBusy === "export" ? "…" : t("abonnement.engine.bulkExport", "↧ Eksporter utvalg")}
+              </button>
+              {/* Pause-varighet velges inline; "Pause" trigger-knappen sender valgt antall dager. */}
+              <div className="flex items-center gap-1 border border-amber-300 bg-amber-50 rounded-md px-1 py-1">
+                <span className="text-[11px] text-amber-800 px-1">{t("abonnement.engine.bulkPauseDuration", "Pause:")}</span>
+                {([
+                  { v: 1, l: "1d" },
+                  { v: 7, l: "7d" },
+                  { v: 30, l: "30d" },
+                  { v: null as number | null, l: t("abonnement.engine.bulkPauseUntilResumed", "ubestemt") },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.l}
+                    type="button"
+                    onClick={() => setPauseDays(opt.v)}
+                    className={`text-[11px] px-2 py-0.5 rounded ${pauseDays === opt.v ? "bg-amber-600 text-white" : "text-amber-800 hover:bg-amber-100"}`}
+                    data-testid={`button-bulk-pause-days-${opt.v ?? "indef"}`}
+                  >
+                    {opt.l}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => runBulk("pause", { pauseDays })}
+                  disabled={bulkBusy !== null}
+                  className="text-[12px] px-2.5 py-1 ml-1 border border-amber-400 bg-amber-100 text-amber-900 rounded hover:bg-amber-200 disabled:opacity-50 font-medium"
+                  data-testid="button-bulk-pause"
+                >
+                  {bulkBusy === "pause" ? "…" : t("abonnement.engine.bulkPause", "⏸ Pause valgte")}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCancelForm((v) => !v)}
+                disabled={bulkBusy !== null}
+                className="text-[12px] px-3 py-1.5 border border-rose-300 bg-rose-50 text-rose-800 rounded-md hover:bg-rose-100 disabled:opacity-50"
+                data-testid="button-bulk-cancel"
+              >
+                {bulkBusy === "cancel" ? "…" : t("abonnement.engine.bulkCancel", "✕ Si opp alle…")}
+              </button>
+              <button
+                type="button"
+                onClick={clearSelected}
+                disabled={bulkBusy !== null}
+                className="text-[12px] px-2 py-1.5 text-slate-500 hover:text-slate-700 disabled:opacity-50"
+                data-testid="button-bulk-clear"
+                aria-label={t("abonnement.engine.bulkClearAria", "Tøm utvalg")}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          {showCancelForm && (
+            <div className="flex items-start gap-2 border-t border-blue-200 pt-2" data-testid="bulk-cancel-form">
+              <textarea
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder={t("abonnement.engine.bulkCancelReasonPlaceholder", "Begrunnelse (valgfritt — lagres på event)")}
+                rows={2}
+                maxLength={500}
+                className="flex-1 text-[12px] px-2 py-1.5 border border-rose-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-rose-400"
+                data-testid="textarea-bulk-cancel-reason"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(t("abonnement.engine.bulkCancelConfirm", "Si opp {{count}} abonnementer ved periodeslutt?", { count: selected.size }))) {
+                    runBulk("cancel", { cancelReason });
+                    setShowCancelForm(false);
+                    setCancelReason("");
+                  }
+                }}
+                disabled={bulkBusy !== null}
+                className="text-[12px] px-3 py-1.5 border border-rose-400 bg-rose-600 text-white rounded-md hover:bg-rose-700 disabled:opacity-50"
+                data-testid="button-bulk-cancel-confirm"
+              >
+                {t("abonnement.engine.bulkCancelConfirmButton", "Bekreft oppsigelse")}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-testid="table-internal-subscriptions">
           <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
             <tr>
+              <th className="text-left w-8 pl-1" onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  className="cursor-pointer"
+                  aria-label={t("abonnement.engine.selectAll", "Velg alle på siden")}
+                  checked={allOnPageSelected}
+                  ref={(el) => { if (el) el.indeterminate = !allOnPageSelected && someOnPageSelected; }}
+                  onChange={togglePageSelected}
+                  data-testid="checkbox-select-all"
+                />
+              </th>
               <th className="text-left py-2">{t("abonnement.engine.tableCustomer", "Kunde")}</th>
               <th className="text-left">{t("abonnement.engine.tablePlan", "Plan")}</th>
               <th className="text-left">{t("abonnement.engine.tableStatus", "Status")}</th>
@@ -492,23 +1213,57 @@ function AlleAbonnementerSeksjon({
             {listQ.isLoading && <StateRow testId="state-list-loading">{t("abonnement.engine.loadingRow", "Henter abonnementer…")}</StateRow>}
             {listQ.isError && <StateRow testId="state-list-error">Feil: {(listQ.error as Error).message}</StateRow>}
             {listQ.isSuccess && filteredRows.length === 0 && (
-              <StateRow testId="state-list-empty">{t("abonnement.engine.emptyRow", "Ingen abonnementer matcher filteret.")}</StateRow>
+              <tr>
+                <td colSpan={8} className="py-10 text-center" data-testid="state-list-empty">
+                  {hasAnyFilter ? (
+                    <div className="space-y-3">
+                      <div className="text-[12px] text-slate-500">{t("abonnement.engine.emptyFiltered", "Ingen abonnementer matcher filteret.")}</div>
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="text-[12px] px-3 py-1.5 border border-slate-300 rounded-md hover:bg-slate-100"
+                        data-testid="button-clear-filters"
+                      >
+                        {t("abonnement.engine.clearFilters", "Nullstill filtre")}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 max-w-md mx-auto">
+                      <div className="text-[14px] font-semibold text-slate-700">{t("abonnement.engine.emptyTitle", "Ingen abonnementer ennå")}</div>
+                      <div className="text-[12px] text-slate-500">{t("abonnement.engine.emptyHint", "Lag en plan i Sales Engine, så dukker første abonnement opp her etter første betaling.")}</div>
+                    </div>
+                  )}
+                </td>
+              </tr>
             )}
             {filteredRows.map((s) => {
               const isCancelled = s.status === "cancelled" || s.status === "expired";
               const isPaused = s.status === "paused";
+              const isSelected = selected.has(s.id);
               const openDrawer = () => onOpenAbo(s.id, rowName(s, t));
               return (
                 <tr
                   key={s.id}
-                  className="border-b border-slate-50 last:border-0 hover:bg-slate-50 cursor-pointer focus:outline-none focus:bg-slate-100 transition"
+                  className={`border-b border-slate-50 last:border-0 hover:bg-slate-50 cursor-pointer focus:outline-none focus:bg-slate-100 transition ${isSelected ? "bg-blue-50/40" : ""}`}
                   onClick={openDrawer}
+                  onMouseEnter={() => prefetchAbo(s.id)}
+                  onFocus={() => prefetchAbo(s.id)}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(); } }}
                   role="button"
                   tabIndex={0}
                   aria-label={`${t("abonnement.engine.openDetails", "Åpne detaljer for")} ${rowName(s, t)}`}
                   data-testid={`row-subscription-${s.id}`}
                 >
+                  <td className="pl-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      className="cursor-pointer"
+                      checked={isSelected}
+                      onChange={() => toggleRowSelected(s.id)}
+                      aria-label={`${t("abonnement.engine.selectRow", "Velg")} ${rowName(s, t)}`}
+                      data-testid={`checkbox-row-${s.id}`}
+                    />
+                  </td>
                   <td className="py-2.5">
                     <div className="font-medium text-slate-800" data-testid={`text-name-${s.id}`}>{rowName(s, t)}</div>
                     <div className="text-[11px] text-slate-500">{s.email || s.phone || "—"}</div>
@@ -1104,6 +1859,44 @@ export default function AbonnementsMotoren() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
+  // Task #1869 — Globale tastatur-snarveier på siden:
+  //   `/`  → fokuser søke-feltet i abo-listen
+  //   `?`  → vis liten hjelpe-toast med shortcut-oversikt
+  //   `g`+`a` → scroll til "Alle abonnementer"-seksjonen
+  // Vi unngår å trigge når brukeren skriver i input/textarea/contenteditable
+  // for å ikke kapre vanlig skrivebehandling.
+  useEffect(() => {
+    let lastG = 0;
+    function isTypingTarget(el: EventTarget | null): boolean {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+      if (el.isContentEditable) return true;
+      return false;
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e.target)) return;
+      if (e.key === "/") {
+        const el = document.querySelector<HTMLInputElement>('[data-testid="input-subscription-search"]');
+        if (el) { e.preventDefault(); el.focus(); el.select(); }
+      } else if (e.key === "?") {
+        e.preventDefault();
+        toast({
+          title: t("abonnement.engine.shortcutsTitle", "Hurtigtaster"),
+          description: t("abonnement.engine.shortcutsDesc", "/ fokuser søk · g+a hopp til abo-listen · Enter åpne valgt rad · Esc lukk drawer"),
+        });
+      } else if (e.key.toLowerCase() === "g") {
+        lastG = Date.now();
+      } else if (e.key.toLowerCase() === "a" && Date.now() - lastG < 1200) {
+        const el = document.querySelector('[data-testid="table-internal-subscriptions"]');
+        if (el) { e.preventDefault(); el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toast, t]);
+
   const subs = subStatsQ.data;
   const customerStats = customerStatsQ.data;
   const revenue = revenueQ.data;
@@ -1317,6 +2110,18 @@ export default function AbonnementsMotoren() {
             </>
           )}
         </Card>
+      </div>
+
+      {/* Task #1869 — MRR-bevegelse (stacked) + Frivillig vs ufrivillig churn */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="col-span-2"><MrrMovementCard /></div>
+        <div className="col-span-1"><ChurnSplitCard /></div>
+      </div>
+
+      {/* Task #1869 — Kohort-retensjon + CLV-trend */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="col-span-2"><CohortRetentionCard /></div>
+        <div className="col-span-1"><ClvTrendCard /></div>
       </div>
 
       <AlleAbonnementerSeksjon onOpenAbo={onOpenAbo} />

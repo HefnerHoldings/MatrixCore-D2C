@@ -23,6 +23,7 @@ import { registerContentCategoryRoutes } from "./routes/content-categories";
 import { registerContentArticleRoutes } from "./routes/content-articles";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerSubscriptionAdminRoutes } from "./routes/subscriptions-admin";
+import { registerSubscriptionAnalyticsRoutes } from "./routes/subscriptions-analytics";
 import { registerSalesEngineRoutes } from "./routes/sales-engine";
 import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
@@ -994,6 +995,7 @@ export async function registerRoutes(
   registerTrackingRoutes(app);
   registerOrderRoutes(app);
   registerSubscriptionAdminRoutes(app);
+  registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);

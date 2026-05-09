@@ -2954,6 +2954,80 @@ export function useSubscriptionStats() {
   });
 }
 
+// ----- Task #1869 — Abo UX-løft analytics -----
+
+export interface MrrMovementRow {
+  month: string;
+  newMrrOre: number;
+  expansionMrrOre: number;
+  contractionMrrOre: number;
+  churnMrrOre: number;
+  netMrrOre: number;
+}
+
+export function useMrrMovement(months = 12) {
+  return useQuery<{ months: number; rows: MrrMovementRow[] }>({
+    queryKey: ["/api/admin/subscriptions/mrr-movement", months],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/mrr-movement?months=${months}`),
+  });
+}
+
+export interface ChurnSplitResponse {
+  days: number;
+  voluntary: number;
+  involuntary: number;
+  voluntaryRevenueOre: number;
+  involuntaryRevenueOre: number;
+}
+
+export function useChurnSplit(days = 30) {
+  return useQuery<ChurnSplitResponse>({
+    queryKey: ["/api/admin/subscriptions/churn-split", days],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/churn-split?days=${days}`),
+  });
+}
+
+export interface CohortRetentionRow {
+  cohortMonth: string;
+  cohortSize: number;
+  retained: number[];
+}
+
+export function useCohortRetention(months = 6) {
+  return useQuery<{ months: number; rows: CohortRetentionRow[] }>({
+    queryKey: ["/api/admin/subscriptions/cohort-retention", months],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/cohort-retention?months=${months}`),
+  });
+}
+
+export interface ClvTrendRow {
+  cohortMonth: string;
+  cohortSize: number;
+  avgClvOre: number;
+}
+
+export function useClvTrend(months = 12) {
+  return useQuery<{ months: number; rows: ClvTrendRow[] }>({
+    queryKey: ["/api/admin/subscriptions/clv-trend", months],
+    queryFn: () => fetchJson(`/api/admin/subscriptions/clv-trend?months=${months}`),
+  });
+}
+
+// Lar ekstra-kort prefetche detalj-data når en rad hover-es i lista,
+// slik at drawer-åpningen oppleves momentan. Bruker queryClient direkte
+// så hooks-trærne ikke må endres for hver ny prefetch-trigger.
+export function usePrefetchInternalSubscription() {
+  const qc = useQueryClient();
+  return (id: string) => {
+    if (!id) return;
+    qc.prefetchQuery({
+      queryKey: internalSubscriptionDetailKey(id),
+      queryFn: () => fetchJson<InternalSubscriptionDetailResponse>(`/api/admin/internal-subscriptions/${encodeURIComponent(id)}`),
+      staleTime: 60_000,
+    });
+  };
+}
+
 // ----- Subscription plan editor (Task #386) -----
 
 export type SubscriptionPlanPhaseRow = {
@@ -3252,8 +3326,8 @@ export function useSkipNextSubscription() {
 
 export function useCancelSubscription() {
   const qc = useQueryClient();
-  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean }>({
-    mutationFn: ({ id, atPeriodEnd }) => postSubscriptionAction(id, "cancel", { atPeriodEnd }),
+  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean; reason?: string | null }>({
+    mutationFn: ({ id, atPeriodEnd, reason }) => postSubscriptionAction(id, "cancel", { atPeriodEnd, ...(reason ? { reason } : {}) }),
     onSuccess: () => invalidateInternalSubscriptionLists(qc),
   });
 }

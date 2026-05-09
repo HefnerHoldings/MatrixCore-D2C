@@ -44,6 +44,10 @@ const upsertSchema = z.object({
   utmCampaign: z.string().max(120).nullish(),
   notes: z.string().max(2000).nullish(),
   pages: z.array(z.string().min(1).max(255)).default([]),
+  // Task #1869 — A/B-rangering. `priority` rangerer kandidatene
+  // (høyeste vinner); ved tie A/B-velges på `weight`.
+  priority: z.number().int().min(0).max(1000).default(0),
+  weight: z.number().int().min(1).max(10000).default(100),
   // Task #623 — SEO-meta brukt av storefront i `/landing/:slug`-responsen.
   metaTitle: z.string().max(200).nullish(),
   metaDescription: z.string().max(500).nullish(),
@@ -107,7 +111,16 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
     const slug = typeof req.query.slug === "string" ? req.query.slug : null;
     const landingPage = typeof req.query.landingPage === "string" ? req.query.landingPage : null;
     const utmCampaign = typeof req.query.utmCampaign === "string" ? req.query.utmCampaign : null;
-    const offer = await resolveOfferForRequest({ slug, landingPage, utmCampaign });
+    // Task #1869 — Stabil visitorKey for deterministisk A/B-split. Vi
+    // foretrekker en eksplisitt `visitorId` i sesjonen (settes av
+    // tracking-pixel), faller tilbake til `req.sessionID` så samme
+    // bruker konsekvent får samme variant innen samme nettleser-
+    // sesjon. Klienten kan også sende `?visitorKey=` direkte hvis de
+    // vil deterministiske svar uten cookies.
+    const sessionVisitor = (req as { session?: { visitorId?: string } }).session?.visitorId;
+    const queryVisitor = typeof req.query.visitorKey === "string" ? req.query.visitorKey : null;
+    const visitorKey = queryVisitor || sessionVisitor || (req as { sessionID?: string }).sessionID || null;
+    const offer = await resolveOfferForRequest({ slug, landingPage, utmCampaign, visitorKey });
     if (!offer) {
       return res.json({ offer: null });
     }
@@ -185,6 +198,8 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
       metaTitle: parsed.data.metaTitle ?? null,
       metaDescription: parsed.data.metaDescription ?? null,
       ogImage: parsed.data.ogImage ?? null,
+      priority: parsed.data.priority,
+      weight: parsed.data.weight,
     });
 
     const pages = await campaigns.replaceCampaignPages(created.id, parsed.data.pages);
@@ -236,6 +251,8 @@ export function registerSubscriptionCampaignRoutes(app: Express): void {
       metaTitle: parsed.data.metaTitle ?? null,
       metaDescription: parsed.data.metaDescription ?? null,
       ogImage: parsed.data.ogImage ?? null,
+      priority: parsed.data.priority,
+      weight: parsed.data.weight,
     });
 
     const pages = await campaigns.replaceCampaignPages(existing.id, parsed.data.pages);

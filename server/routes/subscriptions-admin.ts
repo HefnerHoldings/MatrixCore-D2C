@@ -259,9 +259,9 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   app.post("/api/admin/internal-subscriptions/:id/cancel", requireAdmin, mutationLimit, asyncHandler(async (req, res) => {
     const sub = await loadInternalSubscription(req, res);
     if (!sub) return;
-    const schema = z.object({ atPeriodEnd: z.boolean().default(false) });
-    const { atPeriodEnd } = schema.parse(req.body || {});
-    const result = await actions.cancelSubscription(sub.id, { atPeriodEnd, actor: actorOf(req) });
+    const schema = z.object({ atPeriodEnd: z.boolean().default(false), reason: z.string().max(500).optional() });
+    const { atPeriodEnd, reason } = schema.parse(req.body || {});
+    const result = await actions.cancelSubscription(sub.id, { atPeriodEnd, reason, actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
     res.json(result);
   }));

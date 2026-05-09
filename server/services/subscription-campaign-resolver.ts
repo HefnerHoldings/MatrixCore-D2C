@@ -36,6 +36,59 @@ export interface ResolveOfferRequest {
   slug?: string | null;
   landingPage?: string | null;
   utmCampaign?: string | null;
+  // Task #1869 — Stabil identifikator (anonId / customerId / visitor-cookie)
+  // brukes som seed for vektet A/B-valg når flere kampanjer deler samme
+  // høyeste `priority`. Når null faller vi tilbake på Math.random.
+  visitorKey?: string | null;
+}
+
+// Task #1869: Deterministisk hash → 0..1 brukes som seed for vektet
+// A/B-valg. Bruker FNV-1a 32-bit varianten — rask, ingen avhengigheter,
+// god nok spredning for trafikk-splitting.
+export function hashToUnit(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  // Konverter til positivt 32-bit tall og normaliser til [0,1).
+  return ((h >>> 0) / 0x1_0000_0000);
+}
+
+/** Vektet utvalg — `seed` skal være 0..1 (deterministisk per visitor). */
+export function pickWeighted<T>(items: T[], weight: (item: T) => number, seed: number): T | null {
+  if (items.length === 0) return null;
+  if (items.length === 1) return items[0];
+  const weights = items.map((it) => Math.max(0, weight(it) | 0));
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (total <= 0) return items[0];
+  const target = Math.min(1, Math.max(0, seed)) * total;
+  let acc = 0;
+  for (let i = 0; i < items.length; i++) {
+    acc += weights[i];
+    if (target < acc) return items[i];
+  }
+  return items[items.length - 1];
+}
+
+/**
+ * Plukker beste kampanje fra en kandidat-liste etter `priority` DESC og
+ * deretter vektet A/B på `weight`. `bucketKey` er en stabil streng som
+ * binder splittet til selve nøkkelen (path/utm), slik at en bruker
+ * kan se ulike varianter på ulike landinger uten at vi mister
+ * deterministisk valg innenfor samme landing.
+ */
+export function pickByPriorityAndWeight(
+  candidates: SubscriptionCampaign[],
+  visitorKey: string | null,
+  bucketKey: string,
+): SubscriptionCampaign | null {
+  if (candidates.length === 0) return null;
+  const topPriority = candidates[0].priority;
+  const tied = candidates.filter((c) => c.priority === topPriority);
+  if (tied.length === 1) return tied[0];
+  const seed = visitorKey ? hashToUnit(`${bucketKey}|${visitorKey}`) : Math.random();
+  return pickWeighted(tied, (c) => c.weight, seed) ?? tied[0];
 }
 
 /** Format the cycle in Norwegian based on the plan's cadence. */
@@ -90,14 +143,19 @@ export async function resolveOfferForRequest(req: ResolveOfferRequest): Promise<
   const now = new Date();
   let campaign: SubscriptionCampaign | undefined;
 
+  // Eksplisitt slug pinner alltid kampanje 1:1 (ingen A/B-split).
   if (req.slug) {
     campaign = await campaigns.getSubscriptionCampaignBySlug(req.slug);
   }
+  // Path og utm støtter flere aktive kampanjer på samme nøkkel — i så fall
+  // velger vi høyeste `priority` og A/B-splitter etter `weight`.
   if (!campaign && req.landingPage) {
-    campaign = await campaigns.findCampaignByPath(req.landingPage);
+    const matches = await campaigns.findActiveCampaignsByPath(req.landingPage);
+    campaign = pickByPriorityAndWeight(matches, req.visitorKey ?? null, `path:${req.landingPage}`) ?? undefined;
   }
   if (!campaign && req.utmCampaign) {
-    campaign = await campaigns.findCampaignByUtm(req.utmCampaign);
+    const matches = await campaigns.findActiveCampaignsByUtm(req.utmCampaign);
+    campaign = pickByPriorityAndWeight(matches, req.visitorKey ?? null, `utm:${req.utmCampaign}`) ?? undefined;
   }
 
   if (!campaign) return null;
