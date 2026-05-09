@@ -53,7 +53,10 @@ async function getResend(): Promise<{ client: Resend; fromEmail: string } | null
     if (!hostname || !xReplitToken) return null;
     const data = await fetch(
       `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
-      { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
+      {
+        headers: { Accept: "application/json", "X-Replit-Token": xReplitToken },
+        signal: AbortSignal.timeout(5000),
+      },
     ).then((r) => r.json()).then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
     const settings = data?.settings ?? {};
     if (!settings.api_key) return null;

@@ -356,7 +356,7 @@ async function downloadAssetBuffer(url: string): Promise<Buffer | null> {
       return Buffer.from(data);
     }
     if (url.startsWith("http")) {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (!response.ok) return null;
       return Buffer.from(await response.arrayBuffer());
     }

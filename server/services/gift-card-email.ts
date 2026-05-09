@@ -35,7 +35,10 @@ async function getResendCreds(): Promise<ResendCreds> {
   if (!hostname || !xReplitToken) throw new Error("Replit connector not configured");
   const data = await fetch(
     "https://" + hostname + "/api/v2/connection?include_secrets=true&connector_names=resend",
-    { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } },
+    {
+      headers: { Accept: "application/json", "X-Replit-Token": xReplitToken },
+      signal: AbortSignal.timeout(5000),
+    },
   ).then((r) => r.json()).then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
   const apiKey = data?.settings?.api_key;
   if (!apiKey) throw new Error("Resend not connected");
