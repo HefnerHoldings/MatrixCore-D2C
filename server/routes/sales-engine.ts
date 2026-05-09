@@ -184,8 +184,17 @@ export function registerSalesEngineRoutes(app: Express): void {
   app.get("/api/admin/sales/offers", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
     const status = (req.query.status as string | undefined)?.split(",").filter(Boolean);
     const search = req.query.q as string | undefined;
-    const limit = parseInt((req.query.limit as string) ?? "200", 10);
-    const rows = await salesStore.listSalesOffers({ status, search, limit });
+    const limit = parseInt((req.query.limit as string) ?? "50", 10);
+    const offset = parseInt((req.query.offset as string) ?? "0", 10);
+    const sortByRaw = req.query.sortBy as string | undefined;
+    const sortDirRaw = req.query.sortDir as string | undefined;
+    const sortBy = sortByRaw === "expiresAt" || sortByRaw === "totalIncVat" || sortByRaw === "createdAt"
+      ? sortByRaw
+      : "createdAt";
+    const sortDir = sortDirRaw === "asc" ? "asc" : "desc";
+    const { rows, total } = await salesStore.listSalesOffers({
+      status, search, limit, offset, sortBy, sortDir,
+    });
     // Map til stabilt frontend-DTO. Beløp er ØRE i DB (integer-felter på sales_offers).
     const offers = rows.map((r) => ({
       id: r.id,
@@ -208,8 +217,10 @@ export function registerSalesEngineRoutes(app: Express): void {
       acceptedAt: r.acceptedAt,
       paymentLinkUrl: r.paymentLinkUrl ?? null,
       publicUrl: buildOfferPublicUrl(r.token),
+      // Task #1941 — UI skjuler "Til ordre" og viser "Se ordre →" når satt.
+      convertedOrderId: r.convertedOrderId ?? null,
     }));
-    res.json({ offers });
+    res.json({ offers, total, limit, offset });
   }));
 
   app.get("/api/admin/sales/offers/:id", requireAdmin, asyncHandler(async (req, res) => {

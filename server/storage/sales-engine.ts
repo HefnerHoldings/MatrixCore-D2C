@@ -252,9 +252,16 @@ export interface ListSalesOffersOptions {
   customerId?: string;
   search?: string;
   limit?: number;
+  offset?: number;
+  // Task #1941 — server-side sortering for Tilbud-siden. Tillater bare
+  // kjente kolonner; ukjent verdi defaulter til createdAt.
+  sortBy?: "createdAt" | "expiresAt" | "totalIncVat";
+  sortDir?: "asc" | "desc";
 }
 
-export async function listSalesOffers(opts: ListSalesOffersOptions = {}): Promise<SalesOffer[]> {
+export async function listSalesOffers(
+  opts: ListSalesOffersOptions = {},
+): Promise<{ rows: SalesOffer[]; total: number }> {
   const conds = [];
   if (opts.status && opts.status.length > 0) conds.push(inArray(salesOffers.status, opts.status));
   if (opts.customerId) conds.push(eq(salesOffers.customerId, opts.customerId));
@@ -268,11 +275,24 @@ export async function listSalesOffers(opts: ListSalesOffersOptions = {}): Promis
     )!);
   }
   const where = conds.length ? and(...conds) : undefined;
-  const q = where
-    ? db.select().from(salesOffers).where(where).orderBy(desc(salesOffers.createdAt))
-    : db.select().from(salesOffers).orderBy(desc(salesOffers.createdAt));
-  const rows = await q.limit(Math.min(opts.limit ?? 200, 500));
-  return rows;
+
+  const sortCol =
+    opts.sortBy === "expiresAt" ? salesOffers.expiresAt :
+    opts.sortBy === "totalIncVat" ? salesOffers.totalIncVat :
+    salesOffers.createdAt;
+  const orderExpr = opts.sortDir === "asc" ? sortCol : desc(sortCol);
+
+  const limit = Math.min(opts.limit ?? 200, 500);
+  const offset = Math.max(opts.offset ?? 0, 0);
+
+  const baseQ = where ? db.select().from(salesOffers).where(where) : db.select().from(salesOffers);
+  const rows = await baseQ.orderBy(orderExpr).limit(limit).offset(offset);
+
+  const countQ = where
+    ? db.select({ count: sql<number>`count(*)::int` }).from(salesOffers).where(where)
+    : db.select({ count: sql<number>`count(*)::int` }).from(salesOffers);
+  const [{ count }] = await countQ;
+  return { rows, total: Number(count ?? 0) };
 }
 
 export async function getSalesOffer(id: string): Promise<SalesOffer | undefined> {

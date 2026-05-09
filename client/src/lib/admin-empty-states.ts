@@ -227,6 +227,24 @@ export const ADMIN_EMPTY_STATES: Record<string, EmptyStateContent> = {
     adminPath: "matrixCORE → Nettbutikk → Produkter",
     illustration: "□",
   },
+  Tilbud: {
+    title: "Tilbud / Drafts",
+    oneLineWhat:
+      "Salgs-tilbud og utkast med betalingslenke — kunder kan akseptere uten innlogging.",
+    useCases: [
+      { title: "Send tilbud til B2B-kunder", body: "med org.nr og MVA-snapshot." },
+      { title: "Generer betalingslenke", body: "Stripe / Vipps / Klarna eller manuell faktura." },
+      { title: "Konverter aksepterte tilbud til ordre", body: "med automatisk faktura-utstedelse." },
+      { title: "Følg sendt → sett → akseptert", body: "i én tabell med status-pil." },
+    ],
+    setupSteps: [
+      { label: "Trykk «Opprett tilbud» og fyll ut kunde, linjer, MVA og betaling." },
+      { label: "Send tilbudet — du får en offentlig lenke å dele med kunden." },
+      { label: "Når kunden aksepterer (eller du markerer det), trykk «Til ordre»." },
+    ],
+    adminPath: "matrixCORE → Nettbutikk → Tilbud",
+    illustration: "▤",
+  },
   Ordre: {
     title: "Ordre",
     oneLineWhat:
