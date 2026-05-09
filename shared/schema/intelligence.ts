@@ -668,6 +668,12 @@ export const productInventory = pgTable("product_inventory", {
   // SKU-nøklet sannhetskilde for pris i admin-flyten. NULL = ikke satt.
   priceOre: integer("price_ore"),
   expiresAt: timestamp("expires_at"),
+  // Task #1883: optimistic-locking-versjon. Bumpes for hver mutasjon
+  // (manuell justering, transfer ship/receive, PO-mottak, ordre-
+  // decrement). Klienten sender inn forventet versjon i `If-Match`-
+  // stil; ved mismatch returnerer serveren 409 INVENTORY_VERSION_
+  // MISMATCH istedenfor å overskrive en parallell endring.
+  version: integer("version").default(0).notNull(),
   lastSyncedAt: timestamp("last_synced_at").defaultNow().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

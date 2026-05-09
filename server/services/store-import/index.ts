@@ -52,6 +52,11 @@ import {
   type ShopifyImportCredentials,
 } from "./types";
 import { normalizeShopifyShop } from "./url-guard";
+// Task #1883 — alle stier som UPDATE products må invalidere
+// storefront-list-cachen, ellers viser fronten gamle priser/navn i
+// opp til 60s etter en re-import. Vi kaller én gang per `upsertProduct`-
+// invokasjon (ikke per felt) for å unngå unødig cache-traffic.
+import { invalidateStorefrontProductsCache } from "../../storage/storefront";
 
 const TAG = "StoreImport";
 const MAX_FAILED_SAMPLES = 50;
@@ -875,6 +880,10 @@ async function upsertProductBySource(
     // kilden plutselig slutter å sende den (f.eks. ved variabel-produkt
     // uten effektiv pris). Re-import med en NY pris skal oppdatere —
     // derfor sender vi inn parametern direkte.
+    // Task #1883 — bump cachen ved produkt-mutasjon (gjøres én gang per
+    // upsert nedenfor i scope der dette UPDATE-et alltid følges av
+    // funksjons-retur).
+    invalidateStorefrontProductsCache();
     await db.execute(sql`
       UPDATE products SET
         name = ${data.name},

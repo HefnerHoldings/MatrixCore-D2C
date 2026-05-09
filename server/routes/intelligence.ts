@@ -7,6 +7,7 @@ import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceS
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
+import { withCacheInvalidation } from "../services/cache-invalidation";
 
 import {
   handleFraudReviewApprove,
@@ -159,14 +160,24 @@ export function registerIntelligenceRoutes(app: Express) {
         updates.expiresAt = parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt);
       }
 
-      const [row] = await db.update(productInventory)
-        .set(updates)
-        .where(eq(productInventory.sku, sku))
-        .returning({
-          sku: productInventory.sku,
-          lowStockThreshold: productInventory.lowStockThreshold,
-          expiresAt: productInventory.expiresAt,
-        });
+      // Task #1883 — Tidligere glemte denne PATCHen å kalle
+      // `invalidateStorefrontProductsCache()` selv om endring av
+      // `lowStockThreshold` påvirker `inStock`-utlededelsen i
+      // `mapRow()` (når terskel-svinging tar et produkt inn/ut av
+      // "lite på lager"-varsling). Vi pakker mutasjonen i den nye
+      // helperen så scope-en er eksplisitt og lint-scriptet kan
+      // verifisere kontrakten på tvers av alle inventory-mutasjoner.
+      const row = await withCacheInvalidation("inventory", async () => {
+        const [updated] = await db.update(productInventory)
+          .set(updates)
+          .where(eq(productInventory.sku, sku))
+          .returning({
+            sku: productInventory.sku,
+            lowStockThreshold: productInventory.lowStockThreshold,
+            expiresAt: productInventory.expiresAt,
+          });
+        return updated;
+      });
 
       if (!row) {
         return res.status(404).json({ error: "SKU ikke funnet", sku });

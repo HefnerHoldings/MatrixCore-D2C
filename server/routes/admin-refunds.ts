@@ -39,6 +39,9 @@ import { logAudit } from "../audit";
 import { logOrderEvent } from "../services/order-events";
 import { ensureRefundsTables } from "../services/refunds-ensure";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+// Task #1883 — refund-restocking muterer product_inventory; vi må
+// bumpe storefront-list-cachen så fronten ser oppdaterte lager-tall.
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 import { sendOrderEmail, type EmailAttachment } from "../services/email/dispatcher";
 import { buildSingleAmountVar } from "../email";
 import { getRateAtDate } from "../storage/i18n";
@@ -135,6 +138,11 @@ async function restockLine(opts: {
     notes: null,
     performedBy,
   }).returning({ id: stockAdjustments.id });
+
+  // Task #1883 — refund-restocking endret product_inventory ovenfor.
+  // Bump storefront-list-cachen så fronten ser nye lager-tall innen
+  // TTL-vinduet (samme mønster som inventory-service.restoreStockForOrder).
+  invalidateStorefrontProductsCache();
 
   return adj.id;
 }

@@ -237,6 +237,39 @@ export async function ensureInventoryExtTables(): Promise<void> {
         ADD COLUMN IF NOT EXISTS price_ore INTEGER
       `);
 
+      // Task #1883 — optimistic-locking-versjon på product_inventory.
+      // Bumpes for hver mutasjon. NOT NULL DEFAULT 0 så eksisterende
+      // rader får en gyldig start-verdi uten å trenge backfill.
+      await db.execute(sql`
+        ALTER TABLE product_inventory
+        ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 0
+      `);
+
+      // Task #1883 — rikere audit av lager-bevegelser. Speiler
+      // `stock_adjustments` (som er beholdt for bakover-kompatibilitet)
+      // men logger before/after-tilstand så vi kan rekonstruere lager
+      // ved et gitt tidspunkt uten å summere alle delta fra start.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS inventory_event (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          actor TEXT,
+          sku TEXT NOT NULL,
+          warehouse_id VARCHAR REFERENCES warehouses(id),
+          delta INTEGER NOT NULL,
+          before_qty INTEGER,
+          after_qty INTEGER,
+          before_version INTEGER,
+          after_version INTEGER,
+          reason TEXT NOT NULL,
+          reference TEXT,
+          notes TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_sku_idx ON inventory_event (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_created_idx ON inventory_event (created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_warehouse_idx ON inventory_event (warehouse_id)`);
+
       logger.info(TAG, "inventory-ext tables ensured");
     } catch (err) {
       logger.error(TAG, "ensureInventoryExtTables failed", { err: err instanceof Error ? err.message : String(err) });

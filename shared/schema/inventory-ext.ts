@@ -265,6 +265,37 @@ export const stockAdjustments = pgTable("stock_adjustments", {
 export type StockAdjustment = typeof stockAdjustments.$inferSelect;
 
 // ---------------------------------------------------------------------------
+// Task #1883 — Inventory event audit (rikere før/etter-snapshot).
+// Ny tabell, parallelt med stock_adjustments. Skiller seg ved å lagre
+// før/etter-quantity og før/etter-version slik at vi kan rekonstruere
+// lager-tilstand på et gitt tidspunkt uten å summere alle delta fra
+// start. stock_adjustments beholdes for bakover-kompatibilitet med
+// eksisterende admin-vy.
+// ---------------------------------------------------------------------------
+
+export const inventoryEvent = pgTable("inventory_event", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  actor: text("actor"),
+  sku: text("sku").notNull(),
+  warehouseId: varchar("warehouse_id").references(() => warehouses.id),
+  delta: integer("delta").notNull(),
+  beforeQty: integer("before_qty"),
+  afterQty: integer("after_qty"),
+  beforeVersion: integer("before_version"),
+  afterVersion: integer("after_version"),
+  reason: text("reason").notNull(),
+  reference: text("reference"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("inventory_event_sku_idx").on(table.sku),
+  index("inventory_event_created_idx").on(table.createdAt),
+  index("inventory_event_warehouse_idx").on(table.warehouseId),
+]);
+
+export type InventoryEvent = typeof inventoryEvent.$inferSelect;
+
+// ---------------------------------------------------------------------------
 // Bulk price imports — historikk + diff-preview
 // ---------------------------------------------------------------------------
 

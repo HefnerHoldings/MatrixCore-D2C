@@ -25,8 +25,37 @@ import { paymentEvents } from "@shared/schema/fronts";
 import { productInventory, systemSettings } from "@shared/schema";
 import { stockAdjustments } from "@shared/schema/inventory-ext";
 import { logger } from "../logger";
+// Task #1883 — alle stier som muterer product_inventory må bumpe
+// storefront-list-cachen, ellers viser fronten gammel lager-status i
+// opp til 60s etter en ordre-decrement / refund-restore.
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 
 const TAG = "InventoryService";
+
+/**
+ * Task #1883 — Optimistic-locking-feil. Kastes av `applyStockMovement` når
+ * `expectedVersion` er satt og ikke matcher gjeldende
+ * `product_inventory.version`. Routes mapper dette til
+ * 409 Conflict + `error_code: "INVENTORY_VERSION_MISMATCH"` så klienter
+ * kan re-fetche og vise en konflikt-dialog istedenfor å overskrive en
+ * parallell endring.
+ */
+export class InventoryVersionMismatchError extends Error {
+  readonly sku: string;
+  readonly expectedVersion: number;
+  readonly currentVersion: number;
+  constructor(sku: string, expectedVersion: number, currentVersion: number) {
+    super(
+      `Lager-versjon for SKU '${sku}' har endret seg ` +
+      `(forventet ${expectedVersion}, er nå ${currentVersion}). ` +
+      `Last inn på nytt og prøv igjen.`,
+    );
+    this.name = "InventoryVersionMismatchError";
+    this.sku = sku;
+    this.expectedVersion = expectedVersion;
+    this.currentVersion = currentVersion;
+  }
+}
 
 export type StockMode = "woo_only" | "hybrid" | "standalone";
 
@@ -438,6 +467,13 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
     }
   }
 
+  // Task #1883 — bump storefront-list-cachen så fronten ser oppdatert
+  // lager etter at en ordre er bokført. Vi kaller én gang etter loopen
+  // (ikke per SKU) for å unngå unødig støy på cache-bussen.
+  if (adjustments.some((a) => a.applied > 0)) {
+    invalidateStorefrontProductsCache();
+  }
+
   return { ok: true, deduped: false, mode, adjustments };
 }
 
@@ -521,6 +557,12 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
     } catch (err: unknown) {
       logger.error(TAG, `restore failed for sku=${sku}`, { orderId, error: String(err) });
     }
+  }
+
+  // Task #1883 — bump cachen etter restore (samme begrunnelse som
+  // decrement: fronten må se nye lager-tall innen TTL-vinduet).
+  if (adjustments.some((a) => a.applied > 0)) {
+    invalidateStorefrontProductsCache();
   }
 
   return { ok: true, deduped: false, mode, adjustments };
