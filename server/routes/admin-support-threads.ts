@@ -25,6 +25,7 @@ import {
   supportMessages,
   supportThreadNotes,
   supportThreadPresence,
+  supportThreadReads,
   customers,
   orders,
   subscriptions,
@@ -229,6 +230,20 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
         .limit(limit)
         .offset(offset);
 
+      // Task #1915 — hent per-bruker lest-markører for synlige tråder.
+      const callerId = (req.session?.userId as string | undefined) ?? null;
+      const readMap = new Map<string, string>();
+      if (callerId && rows.length > 0) {
+        const reads = await db
+          .select({ threadId: supportThreadReads.threadId, lastReadAt: supportThreadReads.lastReadAt })
+          .from(supportThreadReads)
+          .where(and(
+            eq(supportThreadReads.userId, callerId),
+            inArray(supportThreadReads.threadId, rows.map((r) => r.id)),
+          ));
+        for (const r of reads) readMap.set(r.threadId, r.lastReadAt.toISOString());
+      }
+
       const customerIds = Array.from(new Set(rows.map((r) => r.customerId).filter((x): x is string => !!x)));
       const customerMap = new Map<string, { id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null }>();
       if (customerIds.length > 0) {
@@ -279,6 +294,7 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
             assignedTo: r.assignedTo,
             createdAt: r.createdAt.toISOString(),
             metadata: r.metadata,
+            readAt: readMap.get(r.id) ?? null,
           };
         }),
         total,
@@ -603,6 +619,31 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
       } catch {}
       res.json({ ok: true, priority: parsed.data.priority });
     } catch (err) { fail(res, "POST /api/admin/support/threads/:id/priority", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #1915 — Marker tråd som lest for innlogget agent. Setter
+  // *kun* lastReadAt i support_thread_reads — status og andre felter
+  // røres ikke. Idempotent (siste vinner via ON CONFLICT).
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads/:id/read", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const userId = adminUserOf(req);
+      if (!userId || userId === "unknown-admin") {
+        return res.status(401).json({ error: "Ingen sesjon" });
+      }
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+      const now = new Date();
+      await db.execute(sql`
+        INSERT INTO support_thread_reads (thread_id, user_id, last_read_at)
+        VALUES (${id}, ${userId}, ${now})
+        ON CONFLICT (thread_id, user_id) DO UPDATE
+        SET last_read_at = EXCLUDED.last_read_at
+      `);
+      res.json({ ok: true, lastReadAt: now.toISOString() });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/read", err); }
   });
 
   // ------------------------------------------------------------------

@@ -14,6 +14,7 @@ import {
   useSendSupportReply,
   useGenerateSupportAiDraft,
   useDismissSupportAiDraft,
+  useMarkSupportThreadRead,
 } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -158,6 +159,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const presenceQ = useSupportThreadPresence(record?.id);
   const auditQ = useSupportThreadAudit(record?.id);
   const heartbeatM = useSupportThreadHeartbeat();
+  const markReadM = useMarkSupportThreadRead();
   const assignM = useAssignSupportThread();
   const takeM = useTakeSupportThread();
   const priorityM = useSetSupportThreadPriority();
@@ -175,6 +177,18 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const typingActive = replyDraft.trim().length > 0;
   const typingRef = useRef(typingActive);
   typingRef.current = typingActive;
+  // Task #1915 — Marker tråden som lest for innlogget agent når
+  // drawer-en åpnes. Setter kun lastReadAt; status endres ikke.
+  // Bruk en ref slik at re-renders i drawer-en ikke trigger ny POST.
+  const markedReadFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!record?.id) return;
+    if (markedReadFor.current === record.id) return;
+    markedReadFor.current = record.id;
+    markReadM.mutate(record.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record?.id]);
+
   useEffect(() => {
     if (!record?.id) return;
     const tid = record.id;

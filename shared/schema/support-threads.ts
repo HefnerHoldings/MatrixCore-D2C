@@ -131,3 +131,24 @@ export const supportThreadPresence = pgTable("support_thread_presence", {
 ]);
 
 export type SupportThreadPresence = typeof supportThreadPresence.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #1915 — support_thread_reads:
+// Per-bruker "lest"-markør for tråder. Brukes til å skille mellom
+// «agent har sett tråden» (markøren her) og «agent har svart»
+// (lastAgentMessageAt). Innboks-listas unread-heuristikk slutter å
+// høyligghere når kalleren har en lastReadAt nyere enn
+// lastCustomerMessageAt. Setter status er IKKE en bivirkning av å
+// markere lest — kun denne tabellen oppdateres.
+// PK = (threadId, userId) for naturlig upsert.
+// ---------------------------------------------------------------------
+export const supportThreadReads = pgTable("support_thread_reads", {
+  threadId: varchar("thread_id").notNull().references(() => supportThreads.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull(),
+  lastReadAt: timestamp("last_read_at").defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.threadId, table.userId], name: "support_thread_reads_pk" }),
+  index("support_thread_reads_user_idx").on(table.userId, table.lastReadAt),
+]);
+
+export type SupportThreadRead = typeof supportThreadReads.$inferSelect;

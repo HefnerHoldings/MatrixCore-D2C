@@ -4108,6 +4108,8 @@ export interface SupportThreadRow {
   assignedTo: string | null;
   createdAt: string;
   metadata: Record<string, unknown> | null;
+  // Task #1915 — per-bruker lest-markør for innlogget agent. null = aldri lest.
+  readAt?: string | null;
 }
 
 export interface SupportThreadListResponse {
@@ -4254,6 +4256,20 @@ export function useSupportThreadPresence(id: string | null | undefined) {
     queryFn: () => fetchJson(`/api/admin/support/threads/${encodeURIComponent(id!)}/presence`),
     enabled: !!id,
     refetchInterval: 15_000,
+  });
+}
+
+// Task #1915 — Marker tråd som lest for innlogget agent. Invaliderer
+// support/threads-listene slik at unread-highlight + teller forsvinner.
+export function useMarkSupportThreadRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      fetchJson<{ ok: true; lastReadAt: string }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/read`,
+        { method: "POST" },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
   });
 }
 

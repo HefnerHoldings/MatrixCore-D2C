@@ -221,10 +221,16 @@ const priorityChip: Record<string, "crit" | "warn" | "info" | "neutral"> = {
 
 function isUnread(t: SupportThreadRow): boolean {
   if (t.status === "resolved" || t.status === "closed") return false;
+  // Task #1915 — eksplisitt lest-markør (per innlogget agent) overstyrer
+  // heuristikken: hvis agenten har sett tråden etter siste kundemelding
+  // er den lest, selv om status fortsatt er "new" og det ikke er svart.
+  const lastCustomer = t.lastCustomerMessageAt ? new Date(t.lastCustomerMessageAt).getTime() : 0;
+  const readAt = t.readAt ? new Date(t.readAt).getTime() : 0;
+  if (readAt > 0 && readAt >= lastCustomer) return false;
   if (t.status === "new") return true;
   if (!t.lastCustomerMessageAt) return false;
   if (!t.lastAgentMessageAt) return true;
-  return new Date(t.lastCustomerMessageAt).getTime() > new Date(t.lastAgentMessageAt).getTime();
+  return lastCustomer > new Date(t.lastAgentMessageAt).getTime();
 }
 
 export default function KundeserviceInnboks() {
