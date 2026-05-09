@@ -29,6 +29,7 @@ import { sendOfferEmail } from "../services/sales/offer-notifications";
 import {
   orders, orderItems, customers, salesOffers, auditLogs,
   insertPriceListSchema, insertPriceListItemSchema, insertPriceListAssignmentSchema,
+  updatePriceListItemSchema,
   insertCountryVatRateSchema,
 } from "@shared/schema";
 import { logger } from "../logger";
@@ -130,6 +131,59 @@ export const PUBLIC_OFFER_AUDIT_USER = "public:offer-token";
  * @param adminId session.userId hvis admin trigger; null for public-token
  * @param meta    valgfri JSON-payload (orderId, invoiceId, …)
  */
+/**
+ * Task #1945 — sentral audit-logger for prislister/items/assignments.
+ * Speiler `logOfferAction` slik at alle CRUD-mutasjoner i prisliste-modulen
+ * havner i `audit_logs` med konsistent `entity_type` ("price_list" |
+ * "price_list_item" | "price_list_assignment") og handlingsnavn på
+ * formen "<entity>.created|updated|deleted". Errors swallow'es med en
+ * warn-log så en feilet audit-skriving aldri blokkerer selve mutasjonen.
+ */
+export async function logPriceListAction(
+  action: string,
+  entityType: "price_list" | "price_list_item" | "price_list_assignment",
+  entityId: string,
+  adminId: string | null,
+  meta?: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await db.insert(auditLogs).values({
+      adminUser: adminId ?? "unknown",
+      action,
+      entityType,
+      entityId,
+      details: meta ? (meta as Record<string, unknown>) : null,
+    });
+  } catch (err) {
+    logger.warn(TAG, "Failed to write price-list audit log", {
+      action,
+      entityType,
+      entityId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+// Task #1945 — gjenkjenn Postgres unique-violation (23505) på
+// price_list_items-unike-indekser. Brukes av POST/PATCH-rutene for å gi
+// et tydelig 409 i stedet for en silent crash når samme SKU/slug legges
+// to ganger på samme prisliste.
+function isPriceListItemUniqueViolation(err: unknown): { field: "sku" | "productSlug" } | null {
+  if (!err || typeof err !== "object") return null;
+  const e = err as { code?: string; constraint?: string; message?: string; cause?: { code?: string; constraint?: string; message?: string } };
+  const code = e.code ?? e.cause?.code;
+  if (code !== "23505") return null;
+  const constraint = e.constraint ?? e.cause?.constraint ?? "";
+  const message = e.message ?? e.cause?.message ?? "";
+  if (constraint.includes("price_list_items_list_sku_uq") || /price_list_items_list_sku_uq/.test(message)) {
+    return { field: "sku" };
+  }
+  if (constraint.includes("price_list_items_list_slug_uq") || /price_list_items_list_slug_uq/.test(message)) {
+    return { field: "productSlug" };
+  }
+  return null;
+}
+
 export async function logOfferAction(
   action: string,
   offerId: string,
@@ -744,6 +798,11 @@ export function registerSalesEngineRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await withCacheInvalidation("price-lists", () => salesStore.createPriceList(parsed.data));
     invalidatePriceListResolverCache();
+    await logPriceListAction("price_list.created", "price_list", created.id, req.session?.userId ?? null, {
+      name: created.name,
+      currency: created.currency,
+      customerType: created.customerType,
+    });
     res.status(201).json({ priceList: created });
   }));
 
@@ -754,12 +813,19 @@ export function registerSalesEngineRoutes(app: Express): void {
     const updated = await withCacheInvalidation("price-lists", () => salesStore.updatePriceList(req.params.id, parsed.data));
     if (!updated) return res.status(404).json({ error: "not_found" });
     invalidatePriceListResolverCache();
+    await logPriceListAction("price_list.updated", "price_list", updated.id, req.session?.userId ?? null, {
+      changedFields: Object.keys(parsed.data),
+    });
     res.json({ priceList: updated });
   }));
 
   app.delete("/api/admin/sales/price-lists/:id", requireAdmin, asyncHandler(async (req, res) => {
+    const before = await salesStore.getPriceList(req.params.id);
     await withCacheInvalidation("price-lists", () => salesStore.deletePriceList(req.params.id));
     invalidatePriceListResolverCache();
+    await logPriceListAction("price_list.deleted", "price_list", req.params.id, req.session?.userId ?? null, {
+      name: before?.name ?? null,
+    });
     res.status(204).end();
   }));
 
@@ -767,9 +833,29 @@ export function registerSalesEngineRoutes(app: Express): void {
   app.post("/api/admin/sales/price-lists/:id/items", requireAdmin, asyncHandler(async (req, res) => {
     const parsed = insertPriceListItemSchema.safeParse({ ...req.body, priceListId: req.params.id });
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
-    const created = await withCacheInvalidation("price-lists", () => salesStore.upsertPriceListItem(parsed.data));
-    invalidatePriceListResolverCache();
-    res.status(201).json({ item: created });
+    try {
+      const created = await withCacheInvalidation("price-lists", () => salesStore.upsertPriceListItem(parsed.data));
+      invalidatePriceListResolverCache();
+      await logPriceListAction("price_list_item.created", "price_list_item", created.id, req.session?.userId ?? null, {
+        priceListId: created.priceListId,
+        productName: created.productName,
+        sku: created.sku,
+        productSlug: created.productSlug,
+      });
+      return res.status(201).json({ item: created });
+    } catch (err) {
+      const dup = isPriceListItemUniqueViolation(err);
+      if (dup) {
+        return res.status(409).json({
+          error: "duplicate_item",
+          field: dup.field,
+          message: dup.field === "sku"
+            ? "Denne SKU-en finnes allerede i prislisten."
+            : "Denne produkt-slugen finnes allerede i prislisten.",
+        });
+      }
+      throw err;
+    }
   }));
 
   // Task #1943 — bulk-import av prislinjer fra CSV (dry-run + commit).
@@ -824,15 +910,48 @@ export function registerSalesEngineRoutes(app: Express): void {
   }));
 
   app.patch("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
-    const updated = await withCacheInvalidation("price-lists", () => salesStore.updatePriceListItem(req.params.itemId, req.body));
-    if (!updated) return res.status(404).json({ error: "not_found" });
-    invalidatePriceListResolverCache();
-    res.json({ item: updated });
+    // Task #1945 — Zod-allow-list. Avviser `id`, `priceListId`,
+    // tidsstempler og enhver annen ukjent nøkkel via `.strict()` så en
+    // klient ikke kan flytte en linje til en annen liste eller endre
+    // primærnøkkelen via PATCH.
+    const parsed = updatePriceListItemSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    try {
+      const updated = await withCacheInvalidation("price-lists", () => salesStore.updatePriceListItem(req.params.itemId, parsed.data));
+      if (!updated) return res.status(404).json({ error: "not_found" });
+      invalidatePriceListResolverCache();
+      await logPriceListAction("price_list_item.updated", "price_list_item", updated.id, req.session?.userId ?? null, {
+        priceListId: updated.priceListId,
+        changedFields: Object.keys(parsed.data),
+      });
+      return res.json({ item: updated });
+    } catch (err) {
+      const dup = isPriceListItemUniqueViolation(err);
+      if (dup) {
+        return res.status(409).json({
+          error: "duplicate_item",
+          field: dup.field,
+          message: dup.field === "sku"
+            ? "Denne SKU-en finnes allerede i prislisten."
+            : "Denne produkt-slugen finnes allerede i prislisten.",
+        });
+      }
+      throw err;
+    }
   }));
 
   app.delete("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
+    const before = await salesStore.getPriceListItem(req.params.itemId);
     await withCacheInvalidation("price-lists", () => salesStore.deletePriceListItem(req.params.itemId));
     invalidatePriceListResolverCache();
+    await logPriceListAction("price_list_item.deleted", "price_list_item", req.params.itemId, req.session?.userId ?? null, {
+      priceListId: before?.priceListId ?? null,
+      productName: before?.productName ?? null,
+      sku: before?.sku ?? null,
+      productSlug: before?.productSlug ?? null,
+    });
     res.status(204).end();
   }));
 
@@ -848,12 +967,23 @@ export function registerSalesEngineRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await withCacheInvalidation("price-lists", () => salesStore.createPriceListAssignment(parsed.data));
     invalidatePriceListResolverCache();
+    await logPriceListAction("price_list_assignment.created", "price_list_assignment", created.id, req.session?.userId ?? null, {
+      priceListId: created.priceListId,
+      customerId: created.customerId,
+      orgNumber: created.orgNumber,
+    });
     res.status(201).json({ assignment: created });
   }));
 
   app.delete("/api/admin/sales/price-list-assignments/:id", requireAdmin, asyncHandler(async (req, res) => {
+    const before = await salesStore.getPriceListAssignment(req.params.id);
     await withCacheInvalidation("price-lists", () => salesStore.deletePriceListAssignment(req.params.id));
     invalidatePriceListResolverCache();
+    await logPriceListAction("price_list_assignment.deleted", "price_list_assignment", req.params.id, req.session?.userId ?? null, {
+      priceListId: before?.priceListId ?? null,
+      customerId: before?.customerId ?? null,
+      orgNumber: before?.orgNumber ?? null,
+    });
     res.status(204).end();
   }));
 

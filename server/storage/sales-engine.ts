@@ -21,13 +21,20 @@ import { randomBytes } from "crypto";
 export type PriceListWithCounts = PriceList & { itemCount: number; assignmentCount: number };
 
 export async function listPriceLists(opts: { activeOnly?: boolean } = {}): Promise<PriceListWithCounts[]> {
+  // Task #1945 — drizzle's `${table.column}`-interpolasjon i sql``-tags
+  // produserer UNQUALIFIED kolonnenavn (`"price_list_id" = "id"`), så den
+  // korrelerte subspørringen sammenliknet inner-tabellens FK med seg selv
+  // i stedet for outer `price_lists.id`. Resultatet ble at `itemCount` og
+  // `assignmentCount` alltid var 0. Vi bygger derfor SQL-en med eksplisitte
+  // table-kvalifiserte navn via `sql.identifier` så outer-/inner-referansen
+  // er entydig.
   const itemCountSql = sql<number>`(
     SELECT COUNT(*)::int FROM ${priceListItems}
-    WHERE ${priceListItems.priceListId} = ${priceLists.id}
+    WHERE ${sql.identifier("price_list_items")}.${sql.identifier("price_list_id")} = ${sql.identifier("price_lists")}.${sql.identifier("id")}
   )`;
   const assignmentCountSql = sql<number>`(
     SELECT COUNT(*)::int FROM ${priceListAssignments}
-    WHERE ${priceListAssignments.priceListId} = ${priceLists.id}
+    WHERE ${sql.identifier("price_list_assignments")}.${sql.identifier("price_list_id")} = ${sql.identifier("price_lists")}.${sql.identifier("id")}
   )`;
   const baseSelect = {
     id: priceLists.id,
@@ -120,10 +127,31 @@ export async function bulkInsertPriceListItems(
 }
 
 export async function updatePriceListItem(id: string, data: Partial<InsertPriceListItem>): Promise<PriceListItem | undefined> {
+  // Task #1945 — sikkerhets-strip: aldri tillat at PATCH endrer `id` eller
+  // flytter linja til en annen prisliste, selv om kalleren skulle ha sendt
+  // det med (Zod-allow-listen i route-laget gjør dette i praksis umulig,
+  // men vi har belt-and-braces her i tilfelle en framtidig caller bypasser
+  // route-skjemaet).
+  const safe = { ...data } as Record<string, unknown>;
+  delete safe.id;
+  delete safe.priceListId;
   const [row] = await db.update(priceListItems)
-    .set({ ...data, updatedAt: new Date() })
+    .set({ ...safe, updatedAt: new Date() })
     .where(eq(priceListItems.id, id))
     .returning();
+  return row;
+}
+
+// Task #1945 — slå opp et items priceListId før mutasjoner så audit-log
+// kan referere til parent-listen, og slett-ruten kan invalidere cachen
+// med riktig scope.
+export async function getPriceListItem(id: string): Promise<PriceListItem | undefined> {
+  const [row] = await db.select().from(priceListItems).where(eq(priceListItems.id, id));
+  return row;
+}
+
+export async function getPriceListAssignment(id: string): Promise<PriceListAssignment | undefined> {
+  const [row] = await db.select().from(priceListAssignments).where(eq(priceListAssignments.id, id));
   return row;
 }
 
@@ -156,6 +184,11 @@ export async function listPriceListAssignments(priceListId?: string): Promise<Pr
     orgNumber: priceListAssignments.orgNumber,
     notes: priceListAssignments.notes,
     createdAt: priceListAssignments.createdAt,
+    // Task #1945 — `updatedAt` ble lagt til på price_list_assignments som
+    // tie-breaker i `resolvePriceListForCustomer`. Vi må også selecte og
+    // returnere kolonnen her, ellers driver mapper-typen ut av synk med
+    // `PriceListAssignment.$inferSelect` (compile-error i strict TS).
+    updatedAt: priceListAssignments.updatedAt,
     customerFirstName: customers.firstName,
     customerLastName: customers.lastName,
     companyName: customers.companyName,
@@ -186,6 +219,7 @@ export async function listPriceListAssignments(priceListId?: string): Promise<Pr
       orgNumber: r.orgNumber,
       notes: r.notes,
       createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
       customerName: fullName,
       companyName: r.companyName ?? null,
     });
@@ -194,7 +228,15 @@ export async function listPriceListAssignments(priceListId?: string): Promise<Pr
 }
 
 export async function createPriceListAssignment(data: InsertPriceListAssignment): Promise<PriceListAssignment> {
-  const [row] = await db.insert(priceListAssignments).values(data).returning();
+  // Task #1945 — sett `updatedAt` eksplisitt så tie-breakeren i
+  // `resolvePriceListForCustomer` kan stole på at nylig opprettede
+  // assignments faktisk har en frisk timestamp (default-now() på kolonnen
+  // dekker dette, men vi er eksplisitte i tilfelle data sendes via en
+  // path som setter andre tidspunkter).
+  const now = new Date();
+  const [row] = await db.insert(priceListAssignments)
+    .values({ ...data, updatedAt: now })
+    .returning();
   return row;
 }
 
@@ -211,28 +253,38 @@ export async function resolvePriceListForCustomer(opts: {
   customerId?: string | null;
   orgNumber?: string | null;
 }): Promise<PriceList | null> {
-  const orParts = [];
-  if (opts.customerId) orParts.push(eq(priceListAssignments.customerId, opts.customerId));
-  if (opts.orgNumber) orParts.push(eq(priceListAssignments.orgNumber, opts.orgNumber));
-  if (orParts.length === 0) return null;
-
-  // Task #1949 — deterministisk presedens: en direkte customer-tildeling skal
-  // alltid vinne over en org.nr-tildeling. Vi sorterer derfor slik at rader
-  // hvor `customer_id` er satt sorteres først (NULLs LAST), og bryter likeskap
-  // ved nyeste `created_at` så den siste registrerte tildelingen vinner.
-  const rows = await db.select({
-    pl: priceLists,
-  })
-    .from(priceListAssignments)
-    .innerJoin(priceLists, eq(priceLists.id, priceListAssignments.priceListId))
-    .where(and(or(...orParts), eq(priceLists.isActive, true)))
-    .orderBy(
-      sql`${priceListAssignments.customerId} IS NULL`,
-      sql`${priceListAssignments.createdAt} DESC NULLS LAST`,
-    )
-    .limit(1);
-
-  return rows[0]?.pl ?? null;
+  // Task #1945 — deterministisk presedens via TO separate spørringer:
+  //   1) en kunde-tildeling (customer_id-match) vinner ALLTID over en
+  //      org.nr-tildeling, uavhengig av tidspunkt.
+  //   2) innen samme type bryter vi likeskap på nyeste
+  //      `priceListAssignments.updatedAt`, deretter på listas
+  //      `priceLists.updatedAt`. Det gir et stabilt resultat også når
+  //      en kunde har flere overlappende tildelinger.
+  if (opts.customerId) {
+    const [row] = await db.select({ pl: priceLists })
+      .from(priceListAssignments)
+      .innerJoin(priceLists, eq(priceLists.id, priceListAssignments.priceListId))
+      .where(and(
+        eq(priceListAssignments.customerId, opts.customerId),
+        eq(priceLists.isActive, true),
+      ))
+      .orderBy(desc(priceListAssignments.updatedAt), desc(priceLists.updatedAt))
+      .limit(1);
+    if (row) return row.pl;
+  }
+  if (opts.orgNumber) {
+    const [row] = await db.select({ pl: priceLists })
+      .from(priceListAssignments)
+      .innerJoin(priceLists, eq(priceLists.id, priceListAssignments.priceListId))
+      .where(and(
+        eq(priceListAssignments.orgNumber, opts.orgNumber),
+        eq(priceLists.isActive, true),
+      ))
+      .orderBy(desc(priceListAssignments.updatedAt), desc(priceLists.updatedAt))
+      .limit(1);
+    if (row) return row.pl;
+  }
+  return null;
 }
 
 /**
