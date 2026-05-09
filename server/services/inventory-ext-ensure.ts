@@ -299,6 +299,176 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_created_idx ON inventory_event (created_at)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS inventory_event_warehouse_idx ON inventory_event (warehouse_id)`);
 
+      // -------------------------------------------------------------------
+      // Task #1969 — multi-warehouse / 3PL / suppliers fundament.
+      // Idempotente ALTER + CREATE. Sirkulær FK mellom warehouses og
+      // threepl_partners legges til etter at begge tabellene eksisterer.
+      // -------------------------------------------------------------------
+
+      // 1) suppliers-tabellen (ingen FK-er ut, så trygg å lage først).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS suppliers (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          name TEXT NOT NULL,
+          country TEXT,
+          contact_email TEXT,
+          contact_phone TEXT,
+          default_transport_modes TEXT[],
+          lead_time_min_days INTEGER,
+          lead_time_max_days INTEGER,
+          currency TEXT NOT NULL DEFAULT 'NOK',
+          incoterm TEXT,
+          notes TEXT,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS suppliers_active_idx ON suppliers (is_active)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS suppliers_country_idx ON suppliers (country)`);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS suppliers_name_uq ON suppliers (name)`);
+
+      // 2) threepl_partners-tabellen.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS threepl_partners (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          code TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          api_key_hash TEXT,
+          hmac_secret TEXT,
+          allowed_fronts TEXT[],
+          rate_limit_per_min INTEGER NOT NULL DEFAULT 120,
+          contact_email TEXT,
+          contact_phone TEXT,
+          default_warehouse_id VARCHAR,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          notes TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS threepl_partners_active_idx ON threepl_partners (is_active)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS threepl_partners_warehouse_idx ON threepl_partners (default_warehouse_id)`);
+
+      // 3) Utvid warehouses med 3PL-/multi-warehouse-felter.
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS is_3pl BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS threepl_partner_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS serves_countries TEXT[]`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 100`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_name TEXT`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_street TEXT`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_zip TEXT`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_city TEXT`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_country TEXT`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_email TEXT`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_phone TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_threepl_partner_idx ON warehouses (threepl_partner_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_priority_idx ON warehouses (priority)`);
+
+      // 4) Sirkulær FK warehouses.threepl_partner_id → threepl_partners.id
+      //    og threepl_partners.default_warehouse_id → warehouses.id.
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'warehouses'
+              AND constraint_name = 'warehouses_threepl_partner_id_fk'
+          ) THEN
+            ALTER TABLE warehouses
+              ADD CONSTRAINT warehouses_threepl_partner_id_fk
+              FOREIGN KEY (threepl_partner_id) REFERENCES threepl_partners(id) ON DELETE SET NULL;
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'threepl_partners'
+              AND constraint_name = 'threepl_partners_default_warehouse_id_fk'
+          ) THEN
+            ALTER TABLE threepl_partners
+              ADD CONSTRAINT threepl_partners_default_warehouse_id_fk
+              FOREIGN KEY (default_warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL;
+          END IF;
+        END$$;
+      `);
+
+      // 5) Utvid purchase_orders med supplier-FK + transport/toll-felter.
+      await db.execute(sql`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS transport_mode TEXT`);
+      await db.execute(sql`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS etd TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS eta TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS incoterm TEXT`);
+      await db.execute(sql`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS customs_value_ore INTEGER`);
+      await db.execute(sql`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS customs_currency TEXT`);
+
+      // CHECK-constraint for transport_mode (speiler TRANSPORT_MODES i schema).
+      // NULL er fortsatt gyldig (legacy-PO-er + "ikke valgt" i UI).
+      // Brukes både her og på suppliers.default_transport_modes-elementer.
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'purchase_orders'
+              AND constraint_name = 'purchase_orders_transport_mode_chk'
+          ) THEN
+            ALTER TABLE purchase_orders
+              ADD CONSTRAINT purchase_orders_transport_mode_chk
+              CHECK (transport_mode IS NULL OR transport_mode IN (
+                'air_express', 'air_freight', 'sea_freight', 'truck_eu'
+              ));
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'suppliers'
+              AND constraint_name = 'suppliers_default_transport_modes_chk'
+          ) THEN
+            ALTER TABLE suppliers
+              ADD CONSTRAINT suppliers_default_transport_modes_chk
+              CHECK (
+                default_transport_modes IS NULL
+                OR default_transport_modes <@ ARRAY[
+                  'air_express', 'air_freight', 'sea_freight', 'truck_eu'
+                ]::text[]
+              );
+          END IF;
+        END$$;
+      `);
+
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS purchase_orders_supplier_idx ON purchase_orders (supplier_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS purchase_orders_eta_idx ON purchase_orders (eta)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'purchase_orders'
+              AND constraint_name = 'purchase_orders_supplier_id_fk'
+          ) THEN
+            ALTER TABLE purchase_orders
+              ADD CONSTRAINT purchase_orders_supplier_id_fk
+              FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL;
+          END IF;
+        END$$;
+      `);
+
+      // 6) Per-SKU per-warehouse-innstillinger.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS inventory_settings_per_sku_warehouse (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          warehouse_id VARCHAR NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+          safety_stock INTEGER,
+          reorder_point INTEGER,
+          max_stock INTEGER,
+          lead_time_days_override INTEGER,
+          notes TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS inv_settings_sku_wh_uq ON inventory_settings_per_sku_warehouse (sku, warehouse_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_settings_warehouse_idx ON inventory_settings_per_sku_warehouse (warehouse_id)`);
+
       logger.info(TAG, "inventory-ext tables ensured");
     } catch (err) {
       logger.error(TAG, "ensureInventoryExtTables failed", { err: err instanceof Error ? err.message : String(err) });

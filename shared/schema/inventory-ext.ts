@@ -13,10 +13,27 @@
 // være trygg å rulle ut uten at standalone-decrement endrer adferd.
 
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, index, jsonb, boolean, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, index, jsonb, boolean, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { fronts } from "./fronts";
+
+// ---------------------------------------------------------------------------
+// Task #1969 — Transport-modus enum (delt mellom suppliers + purchaseOrders).
+// DB-håndheves via CHECK-constraint i `inventory-ext-ensure.ts` (codebase
+// bruker ikke pgEnum-typer for å unngå drizzle-kit ALTER TYPE-friksjon ved
+// senere utvidelse). Speiles av `transportModeSchema` Zod-validator under,
+// som rutene MÅ bruke ved create/update av PO-er og leverandører.
+// ---------------------------------------------------------------------------
+
+export const TRANSPORT_MODES = [
+  "air_express",
+  "air_freight",
+  "sea_freight",
+  "truck_eu",
+] as const;
+export type TransportMode = (typeof TRANSPORT_MODES)[number];
+export const transportModeSchema = z.enum(TRANSPORT_MODES);
 
 // ---------------------------------------------------------------------------
 // Warehouses + per-warehouse stock
@@ -40,11 +57,34 @@ export const warehouses = pgTable("warehouses", {
   // ON DELETE SET NULL — sletting av en front skal ikke kaskadere til
   // selve warehouse-recorden; lageret faller tilbake til default-front.
   frontId: varchar("front_id").references(() => fronts.id, { onDelete: "set null" }),
+  // Task #1969 — 3PL/multi-warehouse-fundament:
+  //   isThreepl: er lageret operert av en ekstern 3PL-partner?
+  //   threeplPartnerId: peker til `threepl_partners` (FK definert idempotent
+  //     i ensure-skriptet for å unngå sirkulær Drizzle-introspeksjon ved
+  //     `db:push`).
+  //   servesCountries: ISO 3166-1 alpha-2-koder lageret betjener (NULL = arv
+  //     fra default eller "alle"). Brukes av routing-engine i L-3.
+  //   priority: lavere tall = høyere prioritet (default 100). Routing-engine
+  //     velger lager med (a) dekker land, (b) har lager, (c) lavest priority.
+  //   shipFrom*: overstyrer SHIPPING_FROM_*-env per lager. NULL = arv.
+  isThreepl: boolean("is_3pl").default(false).notNull(),
+  threeplPartnerId: varchar("threepl_partner_id"),
+  servesCountries: text("serves_countries").array(),
+  priority: integer("priority").default(100).notNull(),
+  shipFromName: text("ship_from_name"),
+  shipFromStreet: text("ship_from_street"),
+  shipFromZip: text("ship_from_zip"),
+  shipFromCity: text("ship_from_city"),
+  shipFromCountry: text("ship_from_country"),
+  shipFromEmail: text("ship_from_email"),
+  shipFromPhone: text("ship_from_phone"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("warehouses_active_idx").on(table.isActive),
   index("warehouses_front_idx").on(table.frontId),
+  index("warehouses_threepl_partner_idx").on(table.threeplPartnerId),
+  index("warehouses_priority_idx").on(table.priority),
 ]);
 
 export const insertWarehouseSchema = createInsertSchema(warehouses).omit({
@@ -185,9 +225,26 @@ export const purchaseOrders = pgTable("purchase_orders", {
   supplierName: text("supplier_name").notNull(),
   supplierEmail: text("supplier_email"),
   supplierContact: text("supplier_contact"),
+  // Task #1969 — strukturert FK mot suppliers-katalog. Beholder
+  // `supplierName/Email/Contact` for bakover-kompatibilitet (free-text PO-er
+  // fra før katalogen eksisterte). Backfill setter `supplierId` på
+  // eksisterende rader basert på supplierName.
+  supplierId: varchar("supplier_id").references((): AnyPgColumn => suppliers.id, { onDelete: "set null" }),
   warehouseId: varchar("warehouse_id").references(() => warehouses.id),
   status: text("status").notNull().default("draft"),
   // 'draft' | 'sent' | 'partially_received' | 'received' | 'cancelled'
+  // Task #1969 — transport- og toll-felter. NULL er gyldig for legacy-PO-er
+  // og styres i UI som "ikke valgt". Routing/auto-PO-modul i L-4 fyller
+  // disse automatisk basert på supplier-default + lead-time-vinduer.
+  // Constrained via DB CHECK i `inventory-ext-ensure.ts` (codebase bruker
+  // ikke pgEnum-typer for å unngå drizzle-kit ALTER TYPE-friksjon ved
+  // utvidelse). Validering speiles av `transportModeSchema` Zod under.
+  transportMode: text("transport_mode").$type<TransportMode>(),
+  etd: timestamp("etd"), // estimated time of departure (fra leverandør)
+  eta: timestamp("eta"), // estimated time of arrival (på lager)
+  incoterm: text("incoterm"), // 'EXW' | 'FCA' | 'FOB' | 'CIF' | 'DDP' | ...
+  customsValueOre: integer("customs_value_ore"),
+  customsCurrency: text("customs_currency"),
   expectedDelivery: timestamp("expected_delivery"),
   totalOre: integer("total_ore").default(0).notNull(),
   currency: text("currency").default("NOK").notNull(),
@@ -201,12 +258,18 @@ export const purchaseOrders = pgTable("purchase_orders", {
   index("purchase_orders_status_idx").on(table.status),
   index("purchase_orders_warehouse_idx").on(table.warehouseId),
   index("purchase_orders_expected_idx").on(table.expectedDelivery),
+  index("purchase_orders_supplier_idx").on(table.supplierId),
+  index("purchase_orders_eta_idx").on(table.eta),
 ]);
 
 export const insertPurchaseOrderSchema = createInsertSchema(purchaseOrders).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+}).extend({
+  // Speil DB-CHECK på purchase_orders.transport_mode — håndhev enum
+  // også på API-grensen (ikke bare i DB).
+  transportMode: transportModeSchema.nullish(),
 });
 export type InsertPurchaseOrder = z.infer<typeof insertPurchaseOrderSchema>;
 export type PurchaseOrder = typeof purchaseOrders.$inferSelect;
@@ -378,3 +441,119 @@ export const bulkPriceImportDrafts = pgTable("bulk_price_import_drafts", {
 ]);
 
 export type BulkPriceImportDraft = typeof bulkPriceImportDrafts.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Task #1969 — Suppliers, 3PL-partners, per-SKU per-warehouse innstillinger
+// ---------------------------------------------------------------------------
+//
+// Disse tre tabellene danner fundamentet for L-2..L-5 (forecast, routing,
+// transport/toll). De er bevisst tomme på funksjonalitet i denne tasken —
+// kun datamodell + backfill. UI og forretningslogikk kommer i senere tasks.
+
+export const suppliers = pgTable("suppliers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  country: text("country"), // ISO-alpha-2 hvor leverandøren befinner seg
+  contactEmail: text("contact_email"),
+  contactPhone: text("contact_phone"),
+  // Default transport-modi rangert (mest brukt først). Auto-PO i L-4
+  // velger første modus som passer lead-time-vinduet.
+  defaultTransportModes: text("default_transport_modes").array(),
+  // Lead-time bånd (kalenderdager fra ordre til levering på lager).
+  // NULL = ukjent, da brukes 30/45 som konservativ default i L-4.
+  leadTimeMinDays: integer("lead_time_min_days"),
+  leadTimeMaxDays: integer("lead_time_max_days"),
+  currency: text("currency").default("NOK").notNull(),
+  incoterm: text("incoterm"), // default incoterm for nye PO-er
+  notes: text("notes"),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("suppliers_active_idx").on(table.isActive),
+  index("suppliers_country_idx").on(table.country),
+  uniqueIndex("suppliers_name_uq").on(table.name),
+]);
+
+export const insertSupplierSchema = createInsertSchema(suppliers).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  // Speil DB-CHECK på suppliers.default_transport_modes — kun gyldige
+  // transport-modi tillates inn via API.
+  defaultTransportModes: z.array(transportModeSchema).nullish(),
+});
+export type InsertSupplier = z.infer<typeof insertSupplierSchema>;
+export type Supplier = typeof suppliers.$inferSelect;
+
+// 3PL-partners — migrert fra `system_settings.threepl_partners`.
+// `defaultWarehouseId` peker tilbake på det fysiske lageret partneren
+// pakker fra, slik at pull-API-et i `server/routes/threepl.ts` vet hvor
+// inkommende shipped/cancelled-events hører til. Sirkulær FK
+// (warehouses.threepl_partner_id ↔ threepl_partners.default_warehouse_id)
+// er løst ved at begge sider er nullable og FK-ene legges til idempotent
+// av `ensureInventoryExtTables()` etter at begge tabellene eksisterer.
+export const threeplPartners = pgTable("threepl_partners", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  apiKeyHash: text("api_key_hash"),       // sha256(apiKey)
+  hmacSecret: text("hmac_secret"),
+  // Begrens partner til disse front-id-ene. NULL = alle fronter.
+  allowedFronts: text("allowed_fronts").array(),
+  rateLimitPerMin: integer("rate_limit_per_min").default(120).notNull(),
+  contactEmail: text("contact_email"),
+  contactPhone: text("contact_phone"),
+  // Hvilket fysisk lager partneren pakker fra. Hver 3PL-partner har
+  // typisk ett primært lager; sjeldne unntak håndteres ved å la flere
+  // warehouses peke på samme partner via warehouses.threepl_partner_id.
+  defaultWarehouseId: varchar("default_warehouse_id"),
+  isActive: boolean("is_active").default(true).notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("threepl_partners_active_idx").on(table.isActive),
+  index("threepl_partners_warehouse_idx").on(table.defaultWarehouseId),
+]);
+
+export const insertThreeplPartnerSchema = createInsertSchema(threeplPartners).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertThreeplPartner = z.infer<typeof insertThreeplPartnerSchema>;
+export type ThreeplPartner = typeof threeplPartners.$inferSelect;
+
+// Per-SKU per-warehouse-innstillinger. Brukes av forecast (L-2) og
+// routing-engine (L-3). NULL/manglende rad = arv fra globale defaults
+// på `product_inventory.low_stock_threshold` og leverandørens lead-time.
+export const inventorySettingsPerSkuWarehouse = pgTable("inventory_settings_per_sku_warehouse", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sku: text("sku").notNull(),
+  warehouseId: varchar("warehouse_id").notNull().references(() => warehouses.id, { onDelete: "cascade" }),
+  safetyStock: integer("safety_stock"),
+  reorderPoint: integer("reorder_point"),
+  maxStock: integer("max_stock"),
+  // Override per-SKU per-warehouse; NULL = arv fra supplier.leadTimeMaxDays.
+  leadTimeDaysOverride: integer("lead_time_days_override"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("inv_settings_sku_wh_uq").on(table.sku, table.warehouseId),
+  index("inv_settings_warehouse_idx").on(table.warehouseId),
+]);
+
+export const insertInventorySettingsPerSkuWarehouseSchema = createInsertSchema(
+  inventorySettingsPerSkuWarehouse,
+).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertInventorySettingsPerSkuWarehouse = z.infer<
+  typeof insertInventorySettingsPerSkuWarehouseSchema
+>;
+export type InventorySettingsPerSkuWarehouse = typeof inventorySettingsPerSkuWarehouse.$inferSelect;
