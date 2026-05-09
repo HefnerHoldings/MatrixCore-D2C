@@ -75,14 +75,22 @@ const ALLOWLIST = new Set([
 
 const tableAlt = TABLES.join("|");
 const rawAlt = RAW_TABLES.join("|");
-const grepCmd = `rg -l "(db|tx|executor)\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b" server --type ts || true`;
+// Alias-listen: alle vanlige tx-/db-aliaser brukt i kodebasen.
+// `ctx`/`trx`/`txn` brukes typisk når en helper tar inn en valgfri
+// transaction-context (jf. `seedRoyalTanProfile(txCtx?: DbContext)` i
+// `server/engines/product-engine.ts` som faller tilbake til `db`).
+// Hvis vi finner enda en alias i fremtiden: legg den til her, IKKE i
+// allowlist.
+const ALIASES = ["db", "tx", "trx", "txn", "ctx", "executor"];
+const aliasAlt = ALIASES.join("|");
+const grepCmd = `rg -l "(${aliasAlt})\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b" server --type ts || true`;
 const out = execSync(grepCmd, { encoding: "utf-8" });
 const files = out.split("\n").map((s) => s.trim()).filter(Boolean);
 
 // Regex som finner ENKELT-mutasjoner (med posisjon). Samme mønster som
 // fil-grep'et over, men kjøres lokalt mot hver fil for å få indeks.
 const MUTATION_RE = new RegExp(
-  `(db|tx|executor)\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b`,
+  `(${aliasAlt})\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b`,
   "g",
 );
 
@@ -166,6 +174,31 @@ function isFunctionBody(clean, blockStart) {
 
   // Pil-funksjon: `=> {`
   if (i >= 1 && clean[i] === ">" && clean[i - 1] === "=") return true;
+
+  // TypeScript return-type-annotasjon: `function foo(...): Promise<{...}> {`
+  // ender på `>` rett før kropp-`{`. Hopp over balanserte `<...>`-grupper
+  // (inkludert nestede `{...}` inne i type-literals — de er allerede
+  // balansert i `findBlocks`, men teller ikke som funksjons-scope her)
+  // helt til vi kommer til `)` for parameter-listen.
+  while (i >= 0 && clean[i] === ">") {
+    let depth = 1;
+    i--;
+    while (i >= 0 && depth > 0) {
+      const ch = clean[i];
+      if (ch === ">") depth++;
+      else if (ch === "<") depth--;
+      i--;
+    }
+    while (i >= 0 && /\s/.test(clean[i])) i--;
+    // Hopp over identifier (type-navn, f.eks. `Promise`)
+    while (i >= 0 && /[\w$.]/.test(clean[i])) i--;
+    while (i >= 0 && /\s/.test(clean[i])) i--;
+    // `:` foran retur-type
+    if (i >= 0 && clean[i] === ":") {
+      i--;
+      while (i >= 0 && /\s/.test(clean[i])) i--;
+    }
+  }
 
   // Hvis vi har en `)` rett før, hopp over balansert paren-gruppe og
   // sjekk om det vi finner videre bakover er enten `function` (vanlig

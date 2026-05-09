@@ -159,6 +159,7 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
         const brandResult = await brandbookEngine.seedRoyalTanBrandbook(seedResult.product.id, tx as any);
         return { ...seedResult, brandbook: brandResult.brandbook, brandRulesCount: brandResult.rules.length };
       });
+      invalidateStorefrontProductsCache();
       res.json(result);
     } catch (e) {
       res.status(500).json({ error: "Failed to seed Royal Tan data" });
