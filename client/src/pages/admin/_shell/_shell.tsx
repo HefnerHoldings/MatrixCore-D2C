@@ -37,6 +37,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useToast } from "@/hooks/use-toast";
+import { BadgeDollarSign } from "lucide-react";
 // Task #1668 — Admin i18n: språkbytter i utility-baren + oversettelser
 // for de mest synlige strengene (søk-placeholder, system-status,
 // hjelp/varsler/bruker-aria). Resten av nav-etikettene migreres
@@ -46,6 +47,7 @@ import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
+import { FileText } from "lucide-react";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -201,8 +203,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       // Selve sidene/URL-ene består.
       items: [
         { id: "ordre",    label: "nav.items.orders",                icon: <span>$</span>, active: isActive("ordre") },
-        { id: "tilbud",   label: "nav.items.offersDrafts",          icon: <span>✎</span>, active: isActive("tilbud") },
-        { id: "prislister", label: "nav.items.priceListsB2B",       icon: <span>≡</span>, active: isActive("prislister") },
+        { id: "tilbud",   label: "nav.items.offersDrafts",          icon: <FileText size={14} strokeWidth={1.75} />, active: isActive("tilbud") },
+        { id: "prislister", label: "nav.items.priceListsB2B",       icon: <BadgeDollarSign size={14} strokeWidth={1.6} />, active: isActive("prislister") },
         { id: "abo",      label: "nav.items.subscriptions",         icon: <span>↻</span>, active: isActive("abo") },
         { id: "svindel",  label: "nav.items.fraudAndRisk",          icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "nav.items.discountsAndGiftCards", icon: <span>%</span>, active: isActive("rabatt") },

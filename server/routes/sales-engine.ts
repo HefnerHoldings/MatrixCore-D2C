@@ -11,9 +11,13 @@ import { eq, and, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { asyncHandler, publicLimiter } from "./shared";
 import * as salesStore from "../storage/sales-engine";
+// Task #1949 — invalider storefront-side prisliste-cache når admin endrer
+// lister, linjer eller tildelinger så endringene er synlige umiddelbart.
+import { invalidatePriceListResolverCache } from "../services/storefront/price-resolver";
 import {
   computeOfferTotals,
   createOfferInputSchema,
+  updateOfferInputSchema,
   validateNorwegianOrgNumber,
   defaultOfferExpiry,
   buildOfferPublicUrl,
@@ -21,8 +25,9 @@ import {
   type OfferLine,
 } from "../services/sales/offers";
 import { issueInvoice } from "../services/billing/invoice-service";
+import { sendOfferEmail } from "../services/sales/offer-notifications";
 import {
-  orders, orderItems, customers, salesOffers,
+  orders, orderItems, customers, salesOffers, auditLogs,
   insertPriceListSchema, insertPriceListItemSchema, insertPriceListAssignmentSchema,
   insertCountryVatRateSchema,
 } from "@shared/schema";
@@ -92,6 +97,236 @@ async function ensureCustomer(input: z.infer<typeof manualOrderSchema>): Promise
     countryCode: input.countryCode,
   }).returning();
   return created.id;
+}
+
+// Task #1940 — sentinel-bruker som lagres i `audit_logs.admin_user` når
+// public-token-flowen (kunden) trigger en handling. Tabellen har NOT NULL
+// på admin_user, så vi kan ikke skrive null. Vi trenger en stabil
+// streng som kan filtreres på i etterforskning.
+export const PUBLIC_OFFER_AUDIT_USER = "public:offer-token";
+
+/**
+ * Task #1940 — sentral audit-logger for salgs-tilbud. Brukes av både
+ * admin-route-handlerne og public-token-aksept slik at alle tilbud-
+ * lifecycle-hendelser (sent/cancelled/converted) havner i `audit_logs`
+ * med samme `entity_type`-streng. Errors swallow'es med en warn-log slik
+ * at en feilende audit-skriving aldri blokkerer selve forretnings-
+ * handlingen — det er bedre å miste en linje i loggen enn å feile en
+ * faktura-utstedelse.
+ *
+ * @param action  fritekst-handlingsnavn (f.eks. "offer.sent")
+ * @param offerId ID-en på sales_offer-raden
+ * @param adminId session.userId hvis admin trigger; null for public-token
+ * @param meta    valgfri JSON-payload (orderId, invoiceId, …)
+ */
+export async function logOfferAction(
+  action: string,
+  offerId: string,
+  adminId: string | null,
+  meta?: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await db.insert(auditLogs).values({
+      adminUser: adminId ?? PUBLIC_OFFER_AUDIT_USER,
+      action,
+      entityType: "sales_offer",
+      entityId: offerId,
+      details: meta ? (meta as Record<string, unknown>) : null,
+    });
+  } catch (err) {
+    logger.warn(TAG, "Failed to write offer audit log", {
+      action,
+      offerId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+// Task #1940 — ensureCustomer-variant for tilbud-konvertering. Tilbud
+// har snapshot av kunde-feltene (ikke nødvendigvis et komplett
+// manualOrderSchema-payload), så vi kan ikke gjenbruke ensureCustomer()
+// over direkte. Returnerer eksisterende customerId hvis offer.customerId
+// er satt; ellers slår vi opp på telefon (unique) og oppretter hvis
+// nødvendig. Hvis tilbudet mangler både customerId OG telefon
+// returnerer vi null — orders.customerId er nullable, så ordren kan
+// fortsatt opprettes. Bruker `tx` slik at oppslag/insert på customers
+// deltar i samme transaksjon som offer-låsing (ingen race der to
+// parallelle konverteringer av samme telefonnummer-løse offer
+// dobbeltoppretter en customer).
+async function ensureCustomerForOffer(
+  tx: typeof db,
+  offer: typeof salesOffers.$inferSelect,
+): Promise<string> {
+  if (offer.customerId) return offer.customerId;
+  // Task #1940 — KREVER alltid en customer-rad på konverterte ordre
+  // (code-review feedback). Hvis tilbudet mangler både customerId OG
+  // telefon, syntetiserer vi en deterministisk placeholder-telefon
+  // bundet til offer.id slik at:
+  //   1. orders.customerId er ALDRI null fra denne flowen
+  //      (gjør downstream-kode — RFM, fraud-engine, kunde-360 —
+  //      enklere og hindrer NULL-feller).
+  //   2. customers.phone (notnull + unique) holder.
+  //   3. Idempotent: gjentatt convert av samme offer treffer den
+  //      samme placeholder-raden via UNIQUE(phone).
+  // Admin kan rette opp telefonen i etterkant via kunde-CRUD.
+  const phone = offer.customerPhone?.trim() || `offer:${offer.id}`;
+
+  const [existing] = await tx.select().from(customers).where(eq(customers.phone, phone));
+  if (existing) return existing.id;
+
+  const firstName = offer.customerName.split(" ")[0] || offer.customerName;
+  const lastName = offer.customerName.split(" ").slice(1).join(" ") || "";
+  const isB2B = !!offer.customerOrgNumber;
+  const [created] = await tx.insert(customers).values({
+    phone,
+    email: offer.customerEmail ?? null,
+    firstName,
+    lastName,
+    customerType: isB2B ? "b2b" : "b2c",
+    companyName: offer.customerCompanyName ?? null,
+    orgNumber: offer.customerOrgNumber ?? null,
+    countryCode: offer.customerCountryCode,
+  }).returning();
+  return created.id;
+}
+
+// Task #1940 — kjernen i convert/accept. Brukes av både admin-flowen
+// og public-token-flowen slik at race-håndtering og audit-logging er
+// implementert ett sted. Returnerer { orderId, invoiceId, alreadyConverted }
+// — caller-en bestemmer status-koden.
+//
+// Idempotens: vi låser sales_offers-raden med `SELECT ... FOR UPDATE`
+// og re-leser `convertedOrderId` etter låsen. Hvis raden allerede er
+// konvertert returnerer vi den eksisterende ordren uten å lage en ny.
+// Dette dekker race-en der to klienter sender samme aksept-request
+// nesten samtidig (den første låser, den andre venter, og når den
+// andre får låsen ser den at convertedOrderId allerede er satt).
+//
+// Faktura-utstedelse skjer UTENFOR transaksjonen fordi `issueInvoice`
+// gjør egne db-skrivinger (invoice-nummer-sekvens, pdf-rendring) som
+// vi ikke vil rulle tilbake hvis vi senere bestemmer oss for å feile.
+// Hvis fakturaen feiler etter at ordren er opprettet beholdes
+// convertedOrderId, og en admin kan trigge faktura manuelt fra
+// ordre-siden — bedre enn å rulle tilbake hele konverteringen.
+async function convertOfferToOrder(
+  offerId: string,
+  adminId: string | null,
+): Promise<{
+  orderId: string;
+  invoiceId: string | null;
+  alreadyConverted: boolean;
+}> {
+  const txResult = await db.transaction(async (tx) => {
+    // Lock raden så ingen annen samtidig convert/accept slipper inn.
+    const [locked] = await tx
+      .select()
+      .from(salesOffers)
+      .where(eq(salesOffers.id, offerId))
+      .for("update");
+
+    if (!locked) {
+      throw new Error("offer_not_found");
+    }
+
+    if (locked.convertedOrderId) {
+      return {
+        orderId: locked.convertedOrderId,
+        invoiceId: locked.convertedInvoiceId ?? null,
+        alreadyConverted: true,
+      };
+    }
+
+    if (locked.status === "cancelled" || locked.status === "expired") {
+      throw new Error(`offer_locked:${locked.status}`);
+    }
+
+    const customerId = await ensureCustomerForOffer(tx, locked);
+    const lines = locked.lines as OfferLine[];
+    const isB2B = !!locked.customerOrgNumber || locked.vatTreatment === "reverse_charge";
+    const kind = isB2B ? "b2b" : "draft";
+
+    const [order] = await tx.insert(orders).values({
+      tenantId: "matrixcore",
+      firstName: locked.customerName.split(" ")[0] || locked.customerName,
+      lastName: locked.customerName.split(" ").slice(1).join(" ") || "",
+      email: locked.customerEmail ?? "",
+      phone: locked.customerPhone ?? "",
+      address: locked.customerAddress ?? null,
+      zipCode: locked.customerZipCode ?? null,
+      city: locked.customerCity ?? null,
+      orderValue: locked.totalIncVat,
+      currency: locked.currency ?? "NOK",
+      status: "pending",
+      customerId,
+      frontId: locked.frontId ?? null,
+      paymentMethod: locked.paymentMethod ?? "invoice",
+      paymentStatus: "pending",
+      engine: "internal",
+      deliveryMethod: "email",
+      kind,
+      countryCode: locked.customerCountryCode,
+      ossScheme: locked.ossScheme ?? null,
+      orgNumber: locked.customerOrgNumber ?? null,
+      salesOfferId: locked.id,
+      sourceKind: "manual",
+      createdByAdmin: adminId,
+      internalNote: locked.internalNotes ?? null,
+    }).returning();
+
+    if (lines.length > 0) {
+      await tx.insert(orderItems).values(lines.map((l) => ({
+        orderId: order.id,
+        productId: null,
+        productName: l.productName,
+        productSlug: l.productSlug ?? null,
+        sku: l.sku ?? null,
+        quantity: l.qty,
+        unitPrice: l.unitPriceExVat, // EKS. mva (øre) — invoice-service legger på mva
+      })));
+    }
+
+    // Markér akseptert + lagre order-id MENS vi fortsatt holder låsen.
+    await tx.update(salesOffers)
+      .set({
+        status: "accepted",
+        acceptedAt: new Date(),
+        convertedOrderId: order.id,
+        updatedAt: new Date(),
+      })
+      .where(eq(salesOffers.id, offerId));
+
+    return { orderId: order.id, invoiceId: null as string | null, alreadyConverted: false };
+  });
+
+  // Allerede konvertert i en tidligere kjøring — ingen audit/invoice-
+  // utstedelse behøves nå.
+  if (txResult.alreadyConverted) return txResult;
+
+  // Faktura-utstedelse utenfor tx (egen db-skriving).
+  let invoiceId: string | null = null;
+  const offer = await salesStore.getSalesOffer(offerId);
+  if (offer && offer.paymentMethod === "invoice") {
+    try {
+      const inv = await issueInvoice(txResult.orderId);
+      invoiceId = inv.invoice.id;
+      await db.update(salesOffers)
+        .set({ convertedInvoiceId: invoiceId, updatedAt: new Date() })
+        .where(eq(salesOffers.id, offerId));
+    } catch (err) {
+      logger.error(TAG, "Convert: invoice issue failed", {
+        orderId: txResult.orderId,
+        offerId,
+        error: String(err),
+      });
+    }
+  }
+
+  await logOfferAction("offer.converted", offerId, adminId, {
+    orderId: txResult.orderId,
+    invoiceId,
+  });
+
+  return { orderId: txResult.orderId, invoiceId, alreadyConverted: false };
 }
 
 export function registerSalesEngineRoutes(app: Express): void {
@@ -183,9 +418,43 @@ export function registerSalesEngineRoutes(app: Express): void {
   app.get("/api/admin/sales/offers", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
     const status = (req.query.status as string | undefined)?.split(",").filter(Boolean);
     const search = req.query.q as string | undefined;
-    const limit = parseInt((req.query.limit as string) ?? "200", 10);
-    const rows = await salesStore.listSalesOffers({ status, search, limit });
-    res.json({ offers: rows });
+    const limit = parseInt((req.query.limit as string) ?? "50", 10);
+    const offset = parseInt((req.query.offset as string) ?? "0", 10);
+    const sortByRaw = req.query.sortBy as string | undefined;
+    const sortDirRaw = req.query.sortDir as string | undefined;
+    const sortBy = sortByRaw === "expiresAt" || sortByRaw === "totalIncVat" || sortByRaw === "createdAt"
+      ? sortByRaw
+      : "createdAt";
+    const sortDir = sortDirRaw === "asc" ? "asc" : "desc";
+    const { rows, total } = await salesStore.listSalesOffers({
+      status, search, limit, offset, sortBy, sortDir,
+    });
+    // Map til stabilt frontend-DTO. Beløp er ØRE i DB (integer-felter på sales_offers).
+    const offers = rows.map((r) => ({
+      id: r.id,
+      token: r.token,
+      customerName: r.customerName ?? null,
+      companyName: r.customerCompanyName ?? null,
+      orgNumber: r.customerOrgNumber ?? null,
+      email: r.customerEmail ?? null,
+      phone: r.customerPhone ?? null,
+      subtotalExVatOre: r.subtotalExVat,
+      vatTotalOre: r.vatTotal,
+      totalIncVatOre: r.totalIncVat,
+      currency: r.currency,
+      status: r.status,
+      kind: r.kind,
+      expiresAt: r.expiresAt,
+      createdAt: r.createdAt,
+      sentAt: r.sentAt,
+      viewedAt: r.viewedAt,
+      acceptedAt: r.acceptedAt,
+      paymentLinkUrl: r.paymentLinkUrl ?? null,
+      publicUrl: buildOfferPublicUrl(r.token),
+      // Task #1941 — UI skjuler "Til ordre" og viser "Se ordre →" når satt.
+      convertedOrderId: r.convertedOrderId ?? null,
+    }));
+    res.json({ offers, total, limit, offset });
   }));
 
   app.get("/api/admin/sales/offers/:id", requireAdmin, asyncHandler(async (req, res) => {
@@ -243,13 +512,41 @@ export function registerSalesEngineRoutes(app: Express): void {
     res.status(201).json({ offer, publicUrl: buildOfferPublicUrl(offer.token) });
   }));
 
+  // Task #1940 — strikt PATCH: kun trygge felter (notes, customer-snapshot,
+  // expiresAt, payment*, lines). Body valideres med `updateOfferInputSchema`
+  // (`.strict()`), så ukjente felter — inkludert `id`/`token`/
+  // `convertedOrderId`/`convertedInvoiceId`/`status` — får valideringsfeil
+  // (400) i stedet for å bli skrevet til DB. Hvis caller-en sender
+  // `lines`, beregnes totalene på nytt så body-totaler ikke kan brukes
+  // for å skrive falske summer.
   app.patch("/api/admin/sales/offers/:id", requireAdmin, asyncHandler(async (req, res) => {
     const offer = await salesStore.getSalesOffer(req.params.id);
     if (!offer) return res.status(404).json({ error: "not_found" });
     if (offer.status === "accepted" || offer.status === "expired") {
       return res.status(409).json({ error: "offer_locked", status: offer.status });
     }
-    const updated = await salesStore.updateSalesOffer(req.params.id, req.body);
+    const parsed = updateOfferInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const data = parsed.data;
+    const updates: Record<string, unknown> = { ...data };
+    if (data.lines) {
+      const totals = computeOfferTotals(data.lines);
+      updates.lines = data.lines as unknown as object;
+      updates.subtotalExVat = totals.subtotalExVat;
+      updates.vatTotal = totals.vatTotal;
+      updates.totalIncVat = totals.totalIncVat;
+    }
+    if (data.expiresAt !== undefined) {
+      updates.expiresAt = data.expiresAt === null ? null : new Date(data.expiresAt as string | Date);
+    }
+    if (data.customerOrgNumber) {
+      const v = validateNorwegianOrgNumber(data.customerOrgNumber);
+      if (!v.ok) return res.status(400).json({ error: "invalid_org_number", reason: v.reason });
+      updates.customerOrgNumber = v.normalized;
+    }
+    const updated = await salesStore.updateSalesOffer(req.params.id, updates as never);
     res.json({ offer: updated });
   }));
 
@@ -260,85 +557,51 @@ export function registerSalesEngineRoutes(app: Express): void {
       return res.status(409).json({ error: "cannot_send", status: offer.status });
     }
     const updated = await salesStore.markOfferStatus(req.params.id, "sent", { sentAt: new Date() });
-    res.json({ offer: updated, publicUrl: buildOfferPublicUrl(offer.token) });
+    // Task #1939 — send faktisk e-post med public-lenken. Feiler aldri
+    // /send-endepunktet; ved manglende e-post returneres warning slik at
+    // UI kan vise det. Andre feil logges men status forblir 'sent'.
+    const emailResult = await sendOfferEmail(req.params.id);
+    const warning = emailResult.ok ? undefined : emailResult.reason;
+    await logOfferAction("offer.sent", req.params.id, req.session?.userId ?? null, {
+      previousStatus: offer.status,
+      emailOk: emailResult.ok,
+      emailWarning: warning,
+    });
+    res.json({ offer: updated, publicUrl: buildOfferPublicUrl(offer.token), warning });
   }));
 
   app.post("/api/admin/sales/offers/:id/cancel", requireAdmin, asyncHandler(async (req, res) => {
+    const existing = await salesStore.getSalesOffer(req.params.id);
+    if (!existing) return res.status(404).json({ error: "not_found" });
     const updated = await salesStore.markOfferStatus(req.params.id, "cancelled");
     if (!updated) return res.status(404).json({ error: "not_found" });
+    await logOfferAction("offer.cancelled", req.params.id, req.session?.userId ?? null, {
+      previousStatus: existing.status,
+    });
     res.json({ offer: updated });
   }));
 
   // Konverter tilbud → ordre (manuell aksept fra admin).
   app.post("/api/admin/sales/offers/:id/convert", requireAdmin, asyncHandler(async (req, res) => {
-    const offer = await salesStore.getSalesOffer(req.params.id);
-    if (!offer) return res.status(404).json({ error: "not_found" });
-    if (offer.convertedOrderId) {
-      return res.json({ offer, orderId: offer.convertedOrderId, alreadyConverted: true });
-    }
-
-    const lines = offer.lines as OfferLine[];
     const adminId = req.session?.userId ?? null;
-    const isB2B = !!offer.customerOrgNumber || (offer.vatTreatment === "reverse_charge");
-    const kind = isB2B ? "b2b" : "draft";
-
-    const [order] = await db.insert(orders).values({
-      tenantId: "matrixcore",
-      firstName: offer.customerName.split(" ")[0] || offer.customerName,
-      lastName: offer.customerName.split(" ").slice(1).join(" ") || "",
-      email: offer.customerEmail ?? "",
-      phone: offer.customerPhone ?? "",
-      address: offer.customerAddress ?? null,
-      zipCode: offer.customerZipCode ?? null,
-      city: offer.customerCity ?? null,
-      orderValue: offer.totalIncVat,
-      currency: offer.currency ?? "NOK",
-      status: "pending",
-      customerId: offer.customerId ?? null,
-      frontId: offer.frontId ?? null,
-      paymentMethod: offer.paymentMethod ?? "invoice",
-      paymentStatus: "pending",
-      engine: "internal",
-      deliveryMethod: "email",
-      kind,
-      countryCode: offer.customerCountryCode,
-      ossScheme: offer.ossScheme ?? null,
-      orgNumber: offer.customerOrgNumber ?? null,
-      salesOfferId: offer.id,
-      sourceKind: "manual",
-      createdByAdmin: adminId,
-      internalNote: offer.internalNotes ?? null,
-    }).returning();
-
-    if (lines.length > 0) {
-      await db.insert(orderItems).values(lines.map((l) => ({
-        orderId: order.id,
-        productId: null,
-        productName: l.productName,
-        productSlug: l.productSlug ?? null,
-        sku: l.sku ?? null,
-        quantity: l.qty,
-        unitPrice: l.unitPriceExVat, // EKS. mva (øre) — invoice-service legger på mva
-      })));
-    }
-
-    let invoiceId: string | null = null;
-    if (offer.paymentMethod === "invoice") {
-      try {
-        const inv = await issueInvoice(order.id);
-        invoiceId = inv.invoice.id;
-      } catch (err) {
-        logger.error(TAG, "Convert: invoice issue failed", { orderId: order.id, error: String(err) });
+    try {
+      const result = await convertOfferToOrder(req.params.id, adminId);
+      if (result.alreadyConverted) {
+        return res.json({
+          orderId: result.orderId,
+          invoiceId: result.invoiceId,
+          alreadyConverted: true,
+        });
       }
+      res.status(201).json({ orderId: result.orderId, invoiceId: result.invoiceId });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === "offer_not_found") return res.status(404).json({ error: "not_found" });
+      if (msg.startsWith("offer_locked:")) {
+        return res.status(409).json({ error: "offer_locked", status: msg.split(":")[1] });
+      }
+      throw err;
     }
-
-    await salesStore.markOfferStatus(offer.id, "accepted", {
-      acceptedAt: new Date(),
-      convertedOrderId: order.id,
-      convertedInvoiceId: invoiceId,
-    });
-
-    res.status(201).json({ orderId: order.id, invoiceId });
   }));
 
   // Public — kunde åpner tilbudet via token-URL.
@@ -381,72 +644,28 @@ export function registerSalesEngineRoutes(app: Express): void {
   app.post("/api/sales/offers/by-token/:token/accept", publicLimiter, asyncHandler(async (req, res) => {
     const offer = await salesStore.getSalesOfferByToken(req.params.token);
     if (!offer) return res.status(404).json({ error: "not_found" });
-    if (offer.status === "accepted") return res.json({ alreadyAccepted: true });
-    if (offer.status === "cancelled" || offer.status === "expired") {
-      return res.status(409).json({ error: "offer_locked", status: offer.status });
-    }
-    if (offer.expiresAt && offer.expiresAt < new Date()) {
+    if (offer.expiresAt && offer.expiresAt < new Date() && offer.status !== "accepted") {
       await salesStore.markOfferStatus(offer.id, "expired");
       return res.status(410).json({ error: "expired" });
     }
-
-    const lines = offer.lines as OfferLine[];
-    const isB2B = !!offer.customerOrgNumber;
-    const [order] = await db.insert(orders).values({
-      tenantId: "matrixcore",
-      firstName: offer.customerName.split(" ")[0] || offer.customerName,
-      lastName: offer.customerName.split(" ").slice(1).join(" ") || "",
-      email: offer.customerEmail ?? "",
-      phone: offer.customerPhone ?? "",
-      address: offer.customerAddress ?? null,
-      zipCode: offer.customerZipCode ?? null,
-      city: offer.customerCity ?? null,
-      orderValue: offer.totalIncVat,
-      currency: offer.currency ?? "NOK",
-      status: "pending",
-      customerId: offer.customerId ?? null,
-      frontId: offer.frontId ?? null,
-      paymentMethod: offer.paymentMethod ?? "invoice",
-      paymentStatus: "pending",
-      engine: "internal",
-      deliveryMethod: "email",
-      kind: isB2B ? "b2b" : "draft",
-      countryCode: offer.customerCountryCode,
-      ossScheme: offer.ossScheme ?? null,
-      orgNumber: offer.customerOrgNumber ?? null,
-      salesOfferId: offer.id,
-      sourceKind: "manual",
-    }).returning();
-
-    if (lines.length > 0) {
-      await db.insert(orderItems).values(lines.map((l) => ({
-        orderId: order.id,
-        productId: null,
-        productName: l.productName,
-        productSlug: l.productSlug ?? null,
-        sku: l.sku ?? null,
-        quantity: l.qty,
-        unitPrice: l.unitPriceExVat, // EKS. mva (øre) — invoice-service legger på mva
-      })));
-    }
-
-    let invoiceId: string | null = null;
-    if (offer.paymentMethod === "invoice") {
-      try {
-        const inv = await issueInvoice(order.id);
-        invoiceId = inv.invoice.id;
-      } catch (err) {
-        logger.error(TAG, "Public accept: invoice issue failed", { orderId: order.id, error: String(err) });
+    try {
+      const result = await convertOfferToOrder(offer.id, null);
+      if (result.alreadyConverted) {
+        return res.json({
+          orderId: result.orderId,
+          invoiceId: result.invoiceId,
+          alreadyAccepted: true,
+        });
       }
+      res.json({ orderId: result.orderId, invoiceId: result.invoiceId });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === "offer_not_found") return res.status(404).json({ error: "not_found" });
+      if (msg.startsWith("offer_locked:")) {
+        return res.status(409).json({ error: "offer_locked", status: msg.split(":")[1] });
+      }
+      throw err;
     }
-
-    await salesStore.markOfferStatus(offer.id, "accepted", {
-      acceptedAt: new Date(),
-      convertedOrderId: order.id,
-      convertedInvoiceId: invoiceId,
-    });
-
-    res.json({ orderId: order.id, invoiceId });
   }));
 
   // ====================================================================
@@ -472,17 +691,23 @@ export function registerSalesEngineRoutes(app: Express): void {
     const parsed = insertPriceListSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await salesStore.createPriceList(parsed.data);
+    invalidatePriceListResolverCache();
     res.status(201).json({ priceList: created });
   }));
 
   app.patch("/api/admin/sales/price-lists/:id", requireAdmin, asyncHandler(async (req, res) => {
-    const updated = await salesStore.updatePriceList(req.params.id, req.body);
+    const patchSchema = insertPriceListSchema.partial();
+    const parsed = patchSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    const updated = await salesStore.updatePriceList(req.params.id, parsed.data);
     if (!updated) return res.status(404).json({ error: "not_found" });
+    invalidatePriceListResolverCache();
     res.json({ priceList: updated });
   }));
 
   app.delete("/api/admin/sales/price-lists/:id", requireAdmin, asyncHandler(async (req, res) => {
     await salesStore.deletePriceList(req.params.id);
+    invalidatePriceListResolverCache();
     res.status(204).end();
   }));
 
@@ -491,17 +716,71 @@ export function registerSalesEngineRoutes(app: Express): void {
     const parsed = insertPriceListItemSchema.safeParse({ ...req.body, priceListId: req.params.id });
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await salesStore.upsertPriceListItem(parsed.data);
+    invalidatePriceListResolverCache();
     res.status(201).json({ item: created });
+  }));
+
+  // Task #1943 — bulk-import av prislinjer fra CSV (dry-run + commit).
+  app.post("/api/admin/sales/price-lists/:id/items/bulk", requireAdmin, asyncHandler(async (req, res) => {
+    const bulkSchema = z.object({
+      items: z.array(z.object({
+        productName: z.string().min(1),
+        productSlug: z.string().nullable().optional(),
+        sku: z.string().nullable().optional(),
+        unitPriceExVat: z.number().int().nonnegative(),
+        minQty: z.number().int().min(1).optional(),
+      })).min(1).max(2000),
+      dryRun: z.boolean().optional(),
+    });
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    const list = await salesStore.getPriceList(req.params.id);
+    if (!list) return res.status(404).json({ error: "not_found" });
+
+    const rows = parsed.data.items.map((r) => ({
+      productName: r.productName.trim(),
+      productSlug: r.productSlug?.trim() || null,
+      sku: r.sku?.trim() || null,
+      unitPriceExVat: r.unitPriceExVat,
+      minQty: r.minQty ?? 1,
+    }));
+
+    if (parsed.data.dryRun) {
+      // Beregn duplikater uten å skrive.
+      const existing = await salesStore.listPriceListItems(req.params.id);
+      const seen = new Set<string>();
+      for (const e of existing) {
+        if (e.productSlug) seen.add(`slug:${e.productSlug.toLowerCase()}`);
+        if (e.sku) seen.add(`sku:${e.sku.toLowerCase()}`);
+        if (!e.productSlug && !e.sku) seen.add(`name:${e.productName.toLowerCase()}`);
+      }
+      let inserted = 0; let skipped = 0;
+      for (const r of rows) {
+        const key = r.productSlug ? `slug:${r.productSlug.toLowerCase()}`
+          : r.sku ? `sku:${r.sku.toLowerCase()}`
+          : `name:${r.productName.toLowerCase()}`;
+        if (seen.has(key)) { skipped++; continue; }
+        seen.add(key);
+        inserted++;
+      }
+      return res.json({ dryRun: true, inserted, skipped, total: rows.length });
+    }
+
+    const result = await salesStore.bulkInsertPriceListItems(req.params.id, rows);
+    invalidatePriceListResolverCache();
+    res.status(201).json({ ...result, total: rows.length });
   }));
 
   app.patch("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
     const updated = await salesStore.updatePriceListItem(req.params.itemId, req.body);
     if (!updated) return res.status(404).json({ error: "not_found" });
+    invalidatePriceListResolverCache();
     res.json({ item: updated });
   }));
 
   app.delete("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {
     await salesStore.deletePriceListItem(req.params.itemId);
+    invalidatePriceListResolverCache();
     res.status(204).end();
   }));
 
@@ -516,11 +795,13 @@ export function registerSalesEngineRoutes(app: Express): void {
     const parsed = insertPriceListAssignmentSchema.safeParse(body);
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await salesStore.createPriceListAssignment(parsed.data);
+    invalidatePriceListResolverCache();
     res.status(201).json({ assignment: created });
   }));
 
   app.delete("/api/admin/sales/price-list-assignments/:id", requireAdmin, asyncHandler(async (req, res) => {
     await salesStore.deletePriceListAssignment(req.params.id);
+    invalidatePriceListResolverCache();
     res.status(204).end();
   }));
 

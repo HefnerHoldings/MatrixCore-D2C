@@ -18,12 +18,38 @@ import { randomBytes } from "crypto";
 
 // ===== Price lists =====
 
-export async function listPriceLists(opts: { activeOnly?: boolean } = {}): Promise<PriceList[]> {
-  const where = opts.activeOnly ? eq(priceLists.isActive, true) : undefined;
-  const q = where
-    ? db.select().from(priceLists).where(where).orderBy(desc(priceLists.createdAt))
-    : db.select().from(priceLists).orderBy(desc(priceLists.createdAt));
-  return q;
+export type PriceListWithCounts = PriceList & { itemCount: number; assignmentCount: number };
+
+export async function listPriceLists(opts: { activeOnly?: boolean } = {}): Promise<PriceListWithCounts[]> {
+  const itemCountSql = sql<number>`(
+    SELECT COUNT(*)::int FROM ${priceListItems}
+    WHERE ${priceListItems.priceListId} = ${priceLists.id}
+  )`;
+  const assignmentCountSql = sql<number>`(
+    SELECT COUNT(*)::int FROM ${priceListAssignments}
+    WHERE ${priceListAssignments.priceListId} = ${priceLists.id}
+  )`;
+  const baseSelect = {
+    id: priceLists.id,
+    name: priceLists.name,
+    description: priceLists.description,
+    currency: priceLists.currency,
+    customerType: priceLists.customerType,
+    defaultDiscountPct: priceLists.defaultDiscountPct,
+    isActive: priceLists.isActive,
+    createdAt: priceLists.createdAt,
+    updatedAt: priceLists.updatedAt,
+    itemCount: itemCountSql,
+    assignmentCount: assignmentCountSql,
+  };
+  const rows = opts.activeOnly
+    ? await db.select(baseSelect).from(priceLists).where(eq(priceLists.isActive, true)).orderBy(desc(priceLists.createdAt))
+    : await db.select(baseSelect).from(priceLists).orderBy(desc(priceLists.createdAt));
+  return rows.map((r) => ({
+    ...r,
+    itemCount: Number(r.itemCount ?? 0),
+    assignmentCount: Number(r.assignmentCount ?? 0),
+  }));
 }
 
 export async function getPriceList(id: string): Promise<PriceList | undefined> {
@@ -61,6 +87,38 @@ export async function upsertPriceListItem(data: InsertPriceListItem): Promise<Pr
   return row;
 }
 
+// Task #1943 — bulk-importer linjer fra CSV. Dedupliserer mot eksisterende
+// `(productSlug | sku | productName)` i samme prisliste slik at flere
+// importer av samme fil ikke dobler radene.
+export async function bulkInsertPriceListItems(
+  priceListId: string,
+  rows: Array<Omit<InsertPriceListItem, "priceListId">>,
+): Promise<{ inserted: number; skipped: number }> {
+  if (rows.length === 0) return { inserted: 0, skipped: 0 };
+  const existing = await db.select().from(priceListItems).where(eq(priceListItems.priceListId, priceListId));
+  const seen = new Set<string>();
+  for (const e of existing) {
+    if (e.productSlug) seen.add(`slug:${e.productSlug.toLowerCase()}`);
+    if (e.sku) seen.add(`sku:${e.sku.toLowerCase()}`);
+    if (!e.productSlug && !e.sku) seen.add(`name:${e.productName.toLowerCase()}`);
+  }
+  const fresh: Array<Omit<InsertPriceListItem, "priceListId"> & { priceListId: string }> = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const key = r.productSlug
+      ? `slug:${r.productSlug.toLowerCase()}`
+      : r.sku
+      ? `sku:${r.sku.toLowerCase()}`
+      : `name:${r.productName.toLowerCase()}`;
+    if (seen.has(key)) { skipped++; continue; }
+    seen.add(key);
+    fresh.push({ ...r, priceListId });
+  }
+  if (fresh.length === 0) return { inserted: 0, skipped };
+  await db.insert(priceListItems).values(fresh);
+  return { inserted: fresh.length, skipped };
+}
+
 export async function updatePriceListItem(id: string, data: Partial<InsertPriceListItem>): Promise<PriceListItem | undefined> {
   const [row] = await db.update(priceListItems)
     .set({ ...data, updatedAt: new Date() })
@@ -75,11 +133,64 @@ export async function deletePriceListItem(id: string): Promise<void> {
 
 // ===== Assignments =====
 
-export async function listPriceListAssignments(priceListId?: string): Promise<PriceListAssignment[]> {
-  const q = priceListId
-    ? db.select().from(priceListAssignments).where(eq(priceListAssignments.priceListId, priceListId))
-    : db.select().from(priceListAssignments);
-  return q.orderBy(desc(priceListAssignments.createdAt));
+export type PriceListAssignmentWithCustomer = PriceListAssignment & {
+  customerName: string | null;
+  companyName: string | null;
+};
+
+export async function listPriceListAssignments(priceListId?: string): Promise<PriceListAssignmentWithCustomer[]> {
+  // Join customers både på direkte customerId-match OG på orgNumber-match.
+  // Det dekker org.nr-tildelinger (uten customerId) der det finnes en
+  // customer-rad med samme org.nr — slik at companyName fortsatt vises.
+  const joinCond = or(
+    eq(customers.id, priceListAssignments.customerId),
+    and(
+      sql`${priceListAssignments.orgNumber} IS NOT NULL`,
+      eq(customers.orgNumber, priceListAssignments.orgNumber),
+    ),
+  );
+  const sel = {
+    id: priceListAssignments.id,
+    priceListId: priceListAssignments.priceListId,
+    customerId: priceListAssignments.customerId,
+    orgNumber: priceListAssignments.orgNumber,
+    notes: priceListAssignments.notes,
+    createdAt: priceListAssignments.createdAt,
+    customerFirstName: customers.firstName,
+    customerLastName: customers.lastName,
+    companyName: customers.companyName,
+  };
+  const rows = priceListId
+    ? await db.select(sel).from(priceListAssignments)
+        .leftJoin(customers, joinCond)
+        .where(eq(priceListAssignments.priceListId, priceListId))
+        .orderBy(desc(priceListAssignments.createdAt))
+    : await db.select(sel).from(priceListAssignments)
+        .leftJoin(customers, joinCond)
+        .orderBy(desc(priceListAssignments.createdAt));
+  // Join kan gi flere rader pr. assignment hvis flere customers deler
+  // samme org.nr — dedupliser og behold første ikke-tomme felt.
+  const byId = new Map<string, PriceListAssignmentWithCustomer>();
+  for (const r of rows) {
+    const fullName = [r.customerFirstName, r.customerLastName].filter(Boolean).join(" ").trim() || null;
+    const existing = byId.get(r.id);
+    if (existing) {
+      existing.customerName = existing.customerName ?? fullName;
+      existing.companyName = existing.companyName ?? r.companyName ?? null;
+      continue;
+    }
+    byId.set(r.id, {
+      id: r.id,
+      priceListId: r.priceListId,
+      customerId: r.customerId,
+      orgNumber: r.orgNumber,
+      notes: r.notes,
+      createdAt: r.createdAt,
+      customerName: fullName,
+      companyName: r.companyName ?? null,
+    });
+  }
+  return Array.from(byId.values());
 }
 
 export async function createPriceListAssignment(data: InsertPriceListAssignment): Promise<PriceListAssignment> {
@@ -105,12 +216,20 @@ export async function resolvePriceListForCustomer(opts: {
   if (opts.orgNumber) orParts.push(eq(priceListAssignments.orgNumber, opts.orgNumber));
   if (orParts.length === 0) return null;
 
+  // Task #1949 — deterministisk presedens: en direkte customer-tildeling skal
+  // alltid vinne over en org.nr-tildeling. Vi sorterer derfor slik at rader
+  // hvor `customer_id` er satt sorteres først (NULLs LAST), og bryter likeskap
+  // ved nyeste `created_at` så den siste registrerte tildelingen vinner.
   const rows = await db.select({
     pl: priceLists,
   })
     .from(priceListAssignments)
     .innerJoin(priceLists, eq(priceLists.id, priceListAssignments.priceListId))
     .where(and(or(...orParts), eq(priceLists.isActive, true)))
+    .orderBy(
+      sql`${priceListAssignments.customerId} IS NULL`,
+      sql`${priceListAssignments.createdAt} DESC NULLS LAST`,
+    )
     .limit(1);
 
   return rows[0]?.pl ?? null;
@@ -141,9 +260,16 @@ export interface ListSalesOffersOptions {
   customerId?: string;
   search?: string;
   limit?: number;
+  offset?: number;
+  // Task #1941 — server-side sortering for Tilbud-siden. Tillater bare
+  // kjente kolonner; ukjent verdi defaulter til createdAt.
+  sortBy?: "createdAt" | "expiresAt" | "totalIncVat";
+  sortDir?: "asc" | "desc";
 }
 
-export async function listSalesOffers(opts: ListSalesOffersOptions = {}): Promise<SalesOffer[]> {
+export async function listSalesOffers(
+  opts: ListSalesOffersOptions = {},
+): Promise<{ rows: SalesOffer[]; total: number }> {
   const conds = [];
   if (opts.status && opts.status.length > 0) conds.push(inArray(salesOffers.status, opts.status));
   if (opts.customerId) conds.push(eq(salesOffers.customerId, opts.customerId));
@@ -157,11 +283,24 @@ export async function listSalesOffers(opts: ListSalesOffersOptions = {}): Promis
     )!);
   }
   const where = conds.length ? and(...conds) : undefined;
-  const q = where
-    ? db.select().from(salesOffers).where(where).orderBy(desc(salesOffers.createdAt))
-    : db.select().from(salesOffers).orderBy(desc(salesOffers.createdAt));
-  const rows = await q.limit(Math.min(opts.limit ?? 200, 500));
-  return rows;
+
+  const sortCol =
+    opts.sortBy === "expiresAt" ? salesOffers.expiresAt :
+    opts.sortBy === "totalIncVat" ? salesOffers.totalIncVat :
+    salesOffers.createdAt;
+  const orderExpr = opts.sortDir === "asc" ? sortCol : desc(sortCol);
+
+  const limit = Math.min(opts.limit ?? 200, 500);
+  const offset = Math.max(opts.offset ?? 0, 0);
+
+  const baseQ = where ? db.select().from(salesOffers).where(where) : db.select().from(salesOffers);
+  const rows = await baseQ.orderBy(orderExpr).limit(limit).offset(offset);
+
+  const countQ = where
+    ? db.select({ count: sql<number>`count(*)::int` }).from(salesOffers).where(where)
+    : db.select({ count: sql<number>`count(*)::int` }).from(salesOffers);
+  const [{ count }] = await countQ;
+  return { rows, total: Number(count ?? 0) };
 }
 
 export async function getSalesOffer(id: string): Promise<SalesOffer | undefined> {
@@ -286,9 +425,13 @@ export async function searchCustomersForSales(opts: CustomerSearchOptions): Prom
     )!);
   }
   const where = conds.length ? and(...conds) : undefined;
+  // Task #1940 — deterministisk ORDER BY så samme spørring alltid gir
+  // samme rekkefølge. `updatedAt DESC` matcher resten av admin-listene
+  // (sist oppdatert øverst) og hindrer at integrasjonstestene blir
+  // flaky pga. Postgres sin internal-rekkefølge.
   const q = where
-    ? db.select().from(customers).where(where)
-    : db.select().from(customers);
+    ? db.select().from(customers).where(where).orderBy(desc(customers.updatedAt))
+    : db.select().from(customers).orderBy(desc(customers.updatedAt));
   return q.limit(Math.min(opts.limit ?? 25, 100));
 }
 

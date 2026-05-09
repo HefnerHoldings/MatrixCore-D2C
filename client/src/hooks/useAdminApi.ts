@@ -8358,3 +8358,377 @@ export async function generateAiDraftStream(
   }
   return { text: full, kbIds };
 }
+
+// =====================================================================
+// Task #1943 — Prislister (B2B). Erstatter rå fetch i Prislister.tsx.
+// =====================================================================
+
+export interface PriceListRow {
+  id: string;
+  name: string;
+  description?: string | null;
+  currency: string;
+  customerType: string;
+  defaultDiscountPct?: number;
+  isActive: boolean;
+  itemCount: number;
+  assignmentCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PriceListItemRow {
+  id: string;
+  productSlug: string | null;
+  sku: string | null;
+  productName: string;
+  unitPriceExVat: number;
+  minQty: number;
+}
+
+export interface PriceListAssignmentRow {
+  id: string;
+  customerId: string | null;
+  orgNumber: string | null;
+  customerName: string | null;
+  companyName: string | null;
+}
+
+export interface PriceListDetail {
+  priceList: PriceListRow;
+  items: PriceListItemRow[];
+  assignments: PriceListAssignmentRow[];
+}
+
+export function usePriceLists() {
+  return useQuery<{ priceLists: PriceListRow[] }>({
+    queryKey: ["/api/admin/sales/price-lists"],
+    queryFn: () => fetchJson<{ priceLists: PriceListRow[] }>("/api/admin/sales/price-lists"),
+  });
+}
+
+export function usePriceListDetail(id: string | null) {
+  const url = id ? `/api/admin/sales/price-lists/${id}` : "";
+  return useQuery<PriceListDetail>({
+    queryKey: [url],
+    queryFn: () => fetchJson<PriceListDetail>(url),
+    enabled: !!id,
+  });
+}
+
+// ===========================================================================
+// Task #1941 — Tilbud / Sales offers (NerveShell-side)
+// ===========================================================================
+//
+// Hookene under speiler resten av admin-stacken (React Query, sentralisert
+// invalidation) slik at Tilbud-siden deler cache med Ordre-siden. Mutations
+// (Send/Cancel/Convert) invaliderer både offer-listene OG /api/orders så
+// konvertering reflekteres umiddelbart i ordretabellen.
+
+export type SalesOfferStatus = "draft" | "sent" | "viewed" | "accepted" | "expired" | "cancelled" | "declined";
+
+export interface SalesOfferRow {
+  id: string;
+  token: string;
+  customerName: string | null;
+  companyName: string | null;
+  orgNumber: string | null;
+  email: string | null;
+  phone: string | null;
+  subtotalExVatOre: number;
+  vatTotalOre: number;
+  totalIncVatOre: number;
+  currency: string | null;
+  status: SalesOfferStatus;
+  kind: string;
+  expiresAt: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  viewedAt: string | null;
+  acceptedAt: string | null;
+  paymentLinkUrl: string | null;
+  publicUrl: string | null;
+  convertedOrderId: string | null;
+}
+
+export interface SalesOfferListResponse {
+  offers: SalesOfferRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface SalesOfferLine {
+  productName?: string;
+  sku?: string | null;
+  productSlug?: string | null;
+  qty?: number;
+  unitPriceExVat?: number;
+  vatRate?: number;
+  sum?: number;
+  [key: string]: unknown;
+}
+
+export interface SalesOfferDetail {
+  id: string;
+  token: string;
+  customerId: string | null;
+  customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  customerCompanyName: string | null;
+  customerOrgNumber: string | null;
+  customerAddress: string | null;
+  customerZipCode: string | null;
+  customerCity: string | null;
+  customerCountryCode: string;
+  status: SalesOfferStatus;
+  kind: string;
+  lines: SalesOfferLine[];
+  subtotalExVat: number;
+  vatTotal: number;
+  totalIncVat: number;
+  currency: string;
+  vatTreatment: string;
+  ossScheme: string | null;
+  expiresAt: string | null;
+  paymentLinkUrl: string | null;
+  paymentMethod: string | null;
+  paymentTerms: string | null;
+  sentAt: string | null;
+  viewedAt: string | null;
+  acceptedAt: string | null;
+  convertedOrderId: string | null;
+  convertedInvoiceId: string | null;
+  notes: string | null;
+  internalNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UseSalesOffersOptions {
+  status?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+  sortBy?: "createdAt" | "expiresAt" | "totalIncVat";
+  sortDir?: "asc" | "desc";
+}
+
+function buildSalesOffersUrl(opts: UseSalesOffersOptions): string {
+  const params = new URLSearchParams();
+  if (opts.status) params.set("status", opts.status);
+  if (opts.search && opts.search.trim()) params.set("q", opts.search.trim());
+  params.set("limit", String(opts.limit ?? 50));
+  params.set("offset", String(opts.offset ?? 0));
+  params.set("sortBy", opts.sortBy ?? "createdAt");
+  params.set("sortDir", opts.sortDir ?? "desc");
+  return `/api/admin/sales/offers?${params.toString()}`;
+}
+
+export function useSalesOffers(opts: UseSalesOffersOptions = {}) {
+  const url = buildSalesOffersUrl(opts);
+  return useQuery<SalesOfferListResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SalesOfferListResponse>(url),
+  });
+}
+
+export function useSalesOfferDetail(id: string | null | undefined) {
+  return useQuery<{ offer: SalesOfferDetail; publicUrl: string | null }>({
+    queryKey: [`/api/admin/sales/offers/${id ?? ""}`],
+    queryFn: () => fetchJson<{ offer: SalesOfferDetail; publicUrl: string | null }>(
+      `/api/admin/sales/offers/${id}`,
+    ),
+    enabled: !!id,
+  });
+}
+
+function invalidatePriceLists(qc: ReturnType<typeof useQueryClient>, id?: string | null) {
+  qc.invalidateQueries({ queryKey: ["/api/admin/sales/price-lists"] });
+  if (id) qc.invalidateQueries({ queryKey: [`/api/admin/sales/price-lists/${id}`] });
+}
+
+export function useCreatePriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ priceList: PriceListRow }, Error, { name: string; currency: string; customerType: "b2b" | "b2c" | "wholesale"; isActive?: boolean }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/sales/price-lists", body);
+      return res.json();
+    },
+    onSuccess: () => invalidatePriceLists(qc),
+  });
+}
+
+export function useUpdatePriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ priceList: PriceListRow }, Error, { id: string; patch: Partial<{ name: string; currency: string; customerType: "b2b" | "b2c" | "wholesale"; isActive: boolean }> }>({
+    mutationFn: async ({ id, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/sales/price-lists/${id}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.id),
+  });
+}
+
+export function useDeletePriceList() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiRequest("DELETE", `/api/admin/sales/price-lists/${id}`);
+    },
+    onSuccess: () => invalidatePriceLists(qc),
+  });
+}
+
+export function useCreatePriceListItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: PriceListItemRow }, Error, { priceListId: string; productName: string; productSlug?: string | null; sku?: string | null; unitPriceExVat: number; minQty?: number }>({
+    mutationFn: async ({ priceListId, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/items`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useUpdatePriceListItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: PriceListItemRow }, Error, { priceListId: string; itemId: string; patch: Partial<{ productName: string; productSlug: string | null; sku: string | null; unitPriceExVat: number; minQty: number }> }>({
+    mutationFn: async ({ itemId, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/sales/price-list-items/${itemId}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useDeletePriceListItem() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; itemId: string }>({
+    mutationFn: async ({ itemId }) => {
+      await apiRequest("DELETE", `/api/admin/sales/price-list-items/${itemId}`);
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useCreatePriceListAssignment() {
+  const qc = useQueryClient();
+  return useMutation<{ assignment: PriceListAssignmentRow }, Error, { priceListId: string; customerId?: string | null; orgNumber?: string | null }>({
+    mutationFn: async ({ priceListId, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/assignments`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useDeletePriceListAssignment() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; assignmentId: string }>({
+    mutationFn: async ({ assignmentId }) => {
+      await apiRequest("DELETE", `/api/admin/sales/price-list-assignments/${assignmentId}`);
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export interface PriceListBulkResult { inserted: number; skipped: number; total: number; dryRun?: boolean }
+export function useBulkImportPriceListItems() {
+  const qc = useQueryClient();
+  return useMutation<PriceListBulkResult, Error, { priceListId: string; items: Array<{ productName: string; productSlug?: string | null; sku?: string | null; unitPriceExVat: number; minQty?: number }>; dryRun?: boolean }>({
+    mutationFn: async ({ priceListId, items, dryRun }) => {
+      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/items/bulk`, { items, dryRun: !!dryRun });
+      return res.json();
+    },
+    onSuccess: (_d, vars) => { if (!vars.dryRun) invalidatePriceLists(qc, vars.priceListId); },
+  });
+}
+
+// Task #1943 — kunde-autosuggest for prislister (samme endepunkt som NyOrdreModal).
+export interface SalesCustomerSuggestion {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  customerType: string | null;
+  companyName: string | null;
+  orgNumber: string | null;
+}
+export function useSearchSalesCustomers(search: string, customerType?: "b2b" | "b2c") {
+  const trimmed = search.trim();
+  const params = new URLSearchParams();
+  params.set("q", trimmed);
+  if (customerType) params.set("type", customerType);
+  const url = `/api/admin/sales/customers/search?${params.toString()}`;
+  return useQuery<{ customers: SalesCustomerSuggestion[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ customers: SalesCustomerSuggestion[] }>(url),
+    enabled: trimmed.length >= 2,
+  });
+}
+
+function invalidateSalesOffers(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({
+    predicate: (q) => {
+      const k = q.queryKey?.[0];
+      return typeof k === "string" && k.startsWith("/api/admin/sales/offers");
+    },
+  });
+  // Konvertering oppretter en ny ordre — invalider ordre-cachen så
+  // Ordre-siden viser den uten manuell refresh.
+  qc.invalidateQueries({
+    predicate: (q) => {
+      const k = q.queryKey?.[0];
+      return typeof k === "string" && (k.startsWith("/api/orders") || k.startsWith("/api/admin/orders"));
+    },
+  });
+}
+
+export function useSendSalesOffer() {
+  const qc = useQueryClient();
+  return useMutation<{ offer: SalesOfferDetail; publicUrl: string | null }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/sales/offers/${id}/send`);
+      return res.json();
+    },
+    onSuccess: () => invalidateSalesOffers(qc),
+  });
+}
+
+export function useCancelSalesOffer() {
+  const qc = useQueryClient();
+  return useMutation<{ offer: SalesOfferDetail }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/sales/offers/${id}/cancel`);
+      return res.json();
+    },
+    onSuccess: () => invalidateSalesOffers(qc),
+  });
+}
+
+export interface ConvertSalesOfferResponse {
+  orderId?: string;
+  invoiceId?: string | null;
+  alreadyConverted?: boolean;
+  offer?: SalesOfferDetail;
+}
+
+export function useConvertSalesOffer() {
+  const qc = useQueryClient();
+  return useMutation<
+    ConvertSalesOfferResponse,
+    Error,
+    { id: string; issueInvoice?: boolean }
+  >({
+    mutationFn: async ({ id, issueInvoice }) => {
+      const res = await apiRequest("POST", `/api/admin/sales/offers/${id}/convert`, {
+        issueInvoice: issueInvoice ?? true,
+      });
+      return res.json();
+    },
+    onSuccess: () => invalidateSalesOffers(qc),
+  });
+}

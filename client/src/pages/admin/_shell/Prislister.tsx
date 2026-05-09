@@ -1,190 +1,313 @@
-// B2B-prislister (Task #451). Lar admin opprette navngitte prislister
-// (per kunde-type/valuta), legge til produktlinjer (slug/sku + enhetspris)
-// og knytte dem til kunder eller hele org.nr-er.
+// B2B-prislister (Task #451 + UX-løft Task #1943).
+//
+// Task #1943 — løft til samme nivå som resten av NerveShell:
+//   - useAdminApi/React Query istedenfor rå fetch
+//   - kunde-autosuggest (skriv navn → få kunde, lagrer UUID under panseret)
+//   - rediger / slett / aktiver-toggle per prisliste
+//   - CSV-import (drag-drop, headers, dry-run, confirm)
+//   - EmptyState når katalogen er tom
+//   - lucide-ikon i navet (se _shell.tsx)
+//   - radio "tildel via kunde / org.nr" + valuta-dropdown på opprett
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
-import { formatNok } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
+import { formatCurrency } from "@/hooks/useAdminApi";
+import {
+  usePriceLists,
+  usePriceListDetail,
+  useCreatePriceList,
+  useUpdatePriceList,
+  useDeletePriceList,
+  useCreatePriceListItem,
+  useDeletePriceListItem,
+  useCreatePriceListAssignment,
+  useDeletePriceListAssignment,
+  useBulkImportPriceListItems,
+  useSearchSalesCustomers,
+  type SalesCustomerSuggestion,
+  type PriceListRow,
+  type PriceListBulkResult,
+} from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
+import { Pencil, Trash2, Power, Upload, X, Check } from "lucide-react";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("prislister");
 
-interface PriceList {
-  id: string;
-  name: string;
-  currency: string;
-  customerType: string;
-  isActive: boolean;
-  itemCount: number;
-  assignmentCount: number;
-}
+const CURRENCIES = ["NOK", "EUR", "SEK", "USD"] as const;
+type Currency = (typeof CURRENCIES)[number];
 
-interface PriceListItem {
-  id: string;
+interface CsvRow {
+  productName: string;
   productSlug: string | null;
   sku: string | null;
-  productName: string;
-  unitPriceExVat: number;
+  unitPriceExVatOre: number;
   minQty: number;
 }
 
-interface Assignment {
-  id: string;
-  customerId: string | null;
-  orgNumber: string | null;
-  customerName: string | null;
-  companyName: string | null;
+function parseCsv(text: string): { rows: CsvRow[]; errors: string[] } {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return { rows: [], errors: ["CSV-fil er tom"] };
+  const headerLine = lines[0];
+  const sep = headerLine.includes(";") ? ";" : ",";
+  const headers = headerLine.split(sep).map((h) => h.trim());
+  const required = ["productName", "unitPriceExVatOre"];
+  const missing = required.filter((r) => !headers.includes(r));
+  if (missing.length) return { rows: [], errors: [`Mangler kolonne(r): ${missing.join(", ")}`] };
+
+  const idx = (name: string) => headers.indexOf(name);
+  const iName = idx("productName");
+  const iSlug = idx("productSlug");
+  const iSku = idx("sku");
+  const iPrice = idx("unitPriceExVatOre");
+  const iMin = idx("minQty");
+
+  const rows: CsvRow[] = [];
+  const errors: string[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(sep).map((c) => c.trim());
+    const name = cols[iName] ?? "";
+    const priceRaw = cols[iPrice] ?? "";
+    if (!name) { errors.push(`Linje ${i + 1}: mangler productName`); continue; }
+    const price = parseInt(priceRaw, 10);
+    if (!Number.isFinite(price) || price < 0) { errors.push(`Linje ${i + 1}: ugyldig unitPriceExVatOre "${priceRaw}"`); continue; }
+    rows.push({
+      productName: name,
+      productSlug: iSlug >= 0 && cols[iSlug] ? cols[iSlug] : null,
+      sku: iSku >= 0 && cols[iSku] ? cols[iSku] : null,
+      unitPriceExVatOre: price,
+      minQty: iMin >= 0 && cols[iMin] ? Math.max(1, parseInt(cols[iMin], 10) || 1) : 1,
+    });
+  }
+  return { rows, errors };
 }
 
 export default function Prislister() {
   const { t } = useTranslation();
-  const [lists, setLists] = useState<PriceList[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [items, setItems] = useState<PriceListItem[]>([]);
-  const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+  const { toast } = useToast();
 
+  const listsQ = usePriceLists();
+  const lists = listsQ.data?.priceLists ?? [];
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const detailQ = usePriceListDetail(selectedId);
+  const detail = detailQ.data;
+  const items = detail?.items ?? [];
+  const assignments = detail?.assignments ?? [];
+
+  // Auto-velg første liste når detalj-id ikke lenger eksisterer.
+  useEffect(() => {
+    if (!selectedId && lists.length > 0) setSelectedId(lists[0].id);
+    if (selectedId && lists.length > 0 && !lists.find((l) => l.id === selectedId)) {
+      setSelectedId(lists[0].id);
+    }
+  }, [lists, selectedId]);
+
+  // Skjema — opprett liste
   const [newListName, setNewListName] = useState("");
   const [newListType, setNewListType] = useState<"b2c" | "b2b">("b2b");
+  const [newListCurrency, setNewListCurrency] = useState<Currency>("NOK");
+
+  // Skjema — legg til linje
   const [newItemName, setNewItemName] = useState("");
   const [newItemSlug, setNewItemSlug] = useState("");
   const [newItemSku, setNewItemSku] = useState("");
   const [newItemPrice, setNewItemPrice] = useState("");
+
+  // Skjema — tildelinger
+  const [assignMode, setAssignMode] = useState<"customer" | "org">("customer");
+  const [assignCustomer, setAssignCustomer] = useState<SalesCustomerSuggestion | null>(null);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [newAssignOrg, setNewAssignOrg] = useState("");
-  const [newAssignCustomer, setNewAssignCustomer] = useState("");
 
-  const loadLists = async () => {
-    setLoading(true);
-    try {
-      const r = await fetch("/api/admin/sales/price-lists", { credentials: "include" });
-      if (r.ok) {
-        const j = await r.json();
-        setLists(j.priceLists ?? []);
-      }
-    } finally { setLoading(false); }
-  };
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(customerSearch), 220);
+    return () => clearTimeout(t);
+  }, [customerSearch]);
+  const customerSuggestQ = useSearchSalesCustomers(debouncedSearch);
+  const customerSuggestions = customerSuggestQ.data?.customers ?? [];
 
-  const loadDetail = async (id: string) => {
-    setSelectedId(id);
-    const r = await fetch(`/api/admin/sales/price-lists/${id}`, { credentials: "include" });
-    if (r.ok) {
-      const j = await r.json();
-      setItems(j.items ?? []);
-      setAssignments(j.assignments ?? []);
-    }
-  };
+  // Edit-drawer
+  const [editingList, setEditingList] = useState<PriceListRow | null>(null);
 
-  useEffect(() => { void loadLists(); }, []);
+  // CSV-import
+  const [csvOpen, setCsvOpen] = useState(false);
+
+  // Mutations
+  const createList = useCreatePriceList();
+  const updateList = useUpdatePriceList();
+  const deleteList = useDeletePriceList();
+  const createItem = useCreatePriceListItem();
+  const deleteItem = useDeletePriceListItem();
+  const createAssignment = useCreatePriceListAssignment();
+  const deleteAssignment = useDeletePriceListAssignment();
 
   const onCreate = async () => {
     if (!newListName.trim()) return;
-    const r = await fetch("/api/admin/sales/price-lists", {
-      method: "POST", credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: newListName, currency: "NOK", customerType: newListType, isActive: true }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) {
-      setFeedback({ kind: "ok", msg: "Prisliste opprettet" });
+    try {
+      const r = await createList.mutateAsync({
+        name: newListName.trim(),
+        currency: newListCurrency,
+        customerType: newListType,
+        isActive: true,
+      });
+      toast({ title: t("prislister.toast.created", "Prisliste opprettet") });
       setNewListName("");
-      await loadLists();
-      if (j.priceList?.id) await loadDetail(j.priceList.id);
-    } else {
-      setFeedback({ kind: "err", msg: j.error ?? "Feil" });
+      setSelectedId(r.priceList.id);
+    } catch (err) {
+      toast({ title: t("prislister.toast.createFailed", "Kunne ikke opprette prisliste"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     }
   };
 
   const onAddItem = async () => {
     if (!selectedId || !newItemPrice.trim() || !newItemName.trim()) {
-      setFeedback({ kind: "err", msg: t("prislister.feedbackProduktnavnOgPrisErPaakrevd", "Produktnavn og pris er påkrevd") });
+      toast({ title: t("prislister.toast.itemRequired", "Produktnavn og pris er påkrevd"), variant: "destructive" });
       return;
     }
     const ore = Math.round(Number(newItemPrice) * 100);
     if (!Number.isFinite(ore) || ore < 0) {
-      setFeedback({ kind: "err", msg: "Ugyldig pris" });
+      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
       return;
     }
-    const r = await fetch(`/api/admin/sales/price-lists/${selectedId}/items`, {
-      method: "POST", credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    try {
+      await createItem.mutateAsync({
+        priceListId: selectedId,
         productName: newItemName.trim(),
         productSlug: newItemSlug.trim() || null,
         sku: newItemSku.trim() || null,
         unitPriceExVat: ore,
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) {
+      });
       setNewItemName(""); setNewItemSlug(""); setNewItemSku(""); setNewItemPrice("");
-      await loadDetail(selectedId);
-      await loadLists();
-    } else {
-      setFeedback({ kind: "err", msg: j.error ?? "Feil" });
+    } catch (err) {
+      toast({ title: t("prislister.toast.addItemFailed", "Kunne ikke legge til linje"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     }
   };
 
   const onDeleteItem = async (id: string) => {
     if (!selectedId) return;
-    const r = await fetch(`/api/admin/sales/price-list-items/${id}`, { method: "DELETE", credentials: "include" });
-    if (r.ok) {
-      await loadDetail(selectedId);
-      await loadLists();
+    try {
+      await deleteItem.mutateAsync({ priceListId: selectedId, itemId: id });
+    } catch (err) {
+      toast({ title: t("prislister.toast.deleteItemFailed", "Sletting feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     }
   };
 
   const onAddAssignment = async () => {
     if (!selectedId) return;
-    const body: Record<string, string | null> = {};
-    if (newAssignCustomer.trim()) body.customerId = newAssignCustomer.trim();
-    if (newAssignOrg.trim()) body.orgNumber = newAssignOrg.trim();
-    if (!body.customerId && !body.orgNumber) {
-      setFeedback({ kind: "err", msg: "Oppgi enten kunde-ID eller org.nr" });
-      return;
-    }
-    const r = await fetch(`/api/admin/sales/price-lists/${selectedId}/assignments`, {
-      method: "POST", credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) {
-      setNewAssignCustomer(""); setNewAssignOrg("");
-      await loadDetail(selectedId);
-      await loadLists();
+    const body: { customerId?: string; orgNumber?: string } = {};
+    if (assignMode === "customer") {
+      if (!assignCustomer) {
+        toast({ title: t("prislister.toast.pickCustomer", "Velg en kunde fra autosuggest"), variant: "destructive" });
+        return;
+      }
+      body.customerId = assignCustomer.id;
     } else {
-      setFeedback({ kind: "err", msg: j.error ?? "Feil" });
+      const orgClean = newAssignOrg.replace(/\D/g, "");
+      if (orgClean.length !== 9) {
+        toast({ title: t("prislister.toast.invalidOrg", "Org.nr må være 9 siffer"), variant: "destructive" });
+        return;
+      }
+      body.orgNumber = orgClean;
+    }
+    try {
+      await createAssignment.mutateAsync({ priceListId: selectedId, ...body });
+      setAssignCustomer(null); setCustomerSearch(""); setNewAssignOrg("");
+      toast({ title: t("prislister.toast.assignmentCreated", "Tildeling opprettet") });
+    } catch (err) {
+      toast({ title: t("prislister.toast.assignFailed", "Tildeling feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     }
   };
 
   const onDeleteAssignment = async (id: string) => {
     if (!selectedId) return;
-    const r = await fetch(`/api/admin/sales/price-list-assignments/${id}`, { method: "DELETE", credentials: "include" });
-    if (r.ok) {
-      await loadDetail(selectedId);
-      await loadLists();
+    try { await deleteAssignment.mutateAsync({ priceListId: selectedId, assignmentId: id }); } catch (err) {
+      toast({ title: t("prislister.toast.removeAssignFailed", "Fjerning feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    }
+  };
+
+  const onSaveEdit = async () => {
+    if (!editingList) return;
+    try {
+      await updateList.mutateAsync({
+        id: editingList.id,
+        patch: {
+          name: editingList.name,
+          currency: editingList.currency,
+          customerType: editingList.customerType as "b2b" | "b2c" | "wholesale",
+          isActive: editingList.isActive,
+        },
+      });
+      toast({ title: t("prislister.toast.updated", "Prislisten ble oppdatert") });
+      setEditingList(null);
+    } catch (err) {
+      toast({ title: t("prislister.toast.updateFailed", "Oppdatering feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    }
+  };
+
+  const onToggleActive = async (l: PriceListRow) => {
+    try {
+      await updateList.mutateAsync({ id: l.id, patch: { isActive: !l.isActive } });
+      toast({ title: l.isActive ? t("prislister.toast.deactivated", "Prisliste deaktivert") : t("prislister.toast.activated", "Prisliste aktivert") });
+    } catch (err) {
+      toast({ title: t("prislister.toast.updateFailed", "Oppdatering feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    }
+  };
+
+  const onDeleteList = async (l: PriceListRow) => {
+    if (!confirm(t("prislister.confirmDelete", "Slett prisliste \"{{name}}\"? Linjer og tildelinger forsvinner.", { name: l.name }))) return;
+    try {
+      await deleteList.mutateAsync(l.id);
+      toast({ title: t("prislister.toast.deleted", "Prisliste slettet") });
+      if (selectedId === l.id) setSelectedId(null);
+      setEditingList(null);
+    } catch (err) {
+      toast({ title: t("prislister.toast.deleteFailed", "Sletting feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
     }
   };
 
   return (
-    <NerveShell activeHub="nettbutikk" sidebar={nav} title="Prislister (B2B)" subtitle="Egne priser per kunde eller org.nr (Task #451)">
+    <NerveShell
+      activeHub="nettbutikk"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "Prislister"]}
+      pageTitle="Prislister (B2B)"
+      pageSubtitle={t("prislister.subtitle", "Egne priser per kunde eller org.nr")}
+      nav={nav}
+      accent={accent}
+    >
       <div className="grid grid-cols-3 gap-3 mb-4">
         <KpiCard label={t("adminPages.prislister.kpiCount")} value={String(lists.length)} accent={accent} testId="kpi-list-count" />
         <KpiCard label={t("adminPages.prislister.kpiItems")} value={String(lists.reduce((s, l) => s + l.itemCount, 0))} accent={accent} testId="kpi-item-count" />
         <KpiCard label={t("adminPages.prislister.kpiAssignments")} value={String(lists.reduce((s, l) => s + l.assignmentCount, 0))} accent={accent} testId="kpi-assignment-count" />
       </div>
 
+      {!listsQ.isLoading && lists.length === 0 ? (
+        <AdminEmptyState
+          pageKey="Prislister"
+          primaryAction={{
+            label: t("prislister.empty.cta", "Opprett din første prisliste"),
+            onClick: () => {
+              const el = document.querySelector<HTMLInputElement>("[data-testid=input-new-list-name]");
+              el?.focus();
+            },
+            testId: "button-empty-create",
+          }}
+        />
+      ) : null}
+
       <div className="grid grid-cols-12 gap-4">
-        <Card title={t("adminPages.prislister.listTitle")} subtitle={loading ? t("common.loading") : t("adminPages.prislister.subtitlePcs", { count: lists.length })} className="col-span-5">
-          <div className="flex gap-2 mb-3">
+        <Card title={t("adminPages.prislister.listTitle")} subtitle={listsQ.isLoading ? t("common.loading") : t("adminPages.prislister.subtitlePcs", { count: lists.length })} className="col-span-5">
+          <div className="flex flex-wrap gap-2 mb-3">
             <input
               data-testid="input-new-list-name"
               placeholder={t("adminPages.prislister.newListPlaceholder")}
               value={newListName}
               onChange={(e) => setNewListName(e.target.value)}
-              className="px-3 py-1.5 border border-slate-200 rounded text-sm flex-1"
+              className="px-3 py-1.5 border border-slate-200 rounded text-sm flex-1 min-w-[160px]"
             />
             <select
               data-testid="select-new-list-type"
@@ -195,23 +318,69 @@ export default function Prislister() {
               <option value="b2b">B2B</option>
               <option value="b2c">B2C</option>
             </select>
-            <button data-testid="button-create-list" onClick={onCreate} className="text-sm bg-blue-600 text-white rounded px-3 py-1.5">{t("adminPages.prislister.newBtn")}</button>
+            <select
+              data-testid="select-new-list-currency"
+              value={newListCurrency}
+              onChange={(e) => setNewListCurrency(e.target.value as Currency)}
+              className="px-2 py-1.5 border border-slate-200 rounded text-sm"
+            >
+              {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <button
+              data-testid="button-create-list"
+              onClick={onCreate}
+              disabled={createList.isPending}
+              className="text-sm bg-blue-600 text-white rounded px-3 py-1.5 disabled:opacity-50"
+            >
+              {t("adminPages.prislister.newBtn")}
+            </button>
           </div>
+
           <div className="space-y-1">
             {lists.map((l) => (
-              <button
+              <div
                 key={l.id}
                 data-testid={`row-list-${l.id}`}
-                onClick={() => void loadDetail(l.id)}
-                className={`w-full text-left text-sm px-3 py-2 rounded border ${selectedId === l.id ? "border-blue-400 bg-blue-50" : "border-slate-200 hover:bg-slate-50"}`}
+                className={`group flex items-center gap-2 text-sm px-3 py-2 rounded border ${selectedId === l.id ? "border-blue-400 bg-blue-50" : "border-slate-200 hover:bg-slate-50"} ${!l.isActive ? "opacity-60" : ""}`}
               >
-                <div className="font-medium text-slate-800">{l.name}</div>
-                <div className="text-xs text-slate-500">
-                  {l.customerType.toUpperCase()} · {l.currency} · {l.itemCount} linjer · {l.assignmentCount} tildelinger
-                </div>
-              </button>
+                <button onClick={() => setSelectedId(l.id)} className="flex-1 text-left">
+                  <div className="font-medium text-slate-800 flex items-center gap-2">
+                    {l.name}
+                    {!l.isActive && <span className="text-[10px] uppercase tracking-wider text-slate-500 border border-slate-300 px-1.5 rounded">{t("prislister.inactive", "Inaktiv")}</span>}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {l.customerType.toUpperCase()} · {l.currency} · {l.itemCount} {t("prislister.lines", "linjer")} · {l.assignmentCount} {t("prislister.assignmentsShort", "tildelinger")}
+                  </div>
+                </button>
+                <button
+                  data-testid={`button-toggle-active-${l.id}`}
+                  onClick={() => void onToggleActive(l)}
+                  title={l.isActive ? t("prislister.deactivate", "Deaktiver") : t("prislister.activate", "Aktiver")}
+                  className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100"
+                >
+                  <Power size={14} />
+                </button>
+                <button
+                  data-testid={`button-edit-list-${l.id}`}
+                  onClick={() => setEditingList(l)}
+                  title={t("prislister.edit", "Rediger")}
+                  className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100"
+                >
+                  <Pencil size={14} />
+                </button>
+                <button
+                  data-testid={`button-delete-list-${l.id}`}
+                  onClick={() => void onDeleteList(l)}
+                  title={t("prislister.delete", "Slett")}
+                  className="text-red-500 hover:text-red-700 p-1 opacity-0 group-hover:opacity-100"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             ))}
-            {lists.length === 0 && !loading && <div className="text-xs text-slate-400 text-center py-4">{t("adminPages.prislister.noLists")}</div>}
+            {lists.length === 0 && !listsQ.isLoading && (
+              <div className="text-xs text-slate-400 text-center py-4">{t("adminPages.prislister.noLists")}</div>
+            )}
           </div>
         </Card>
 
@@ -221,13 +390,22 @@ export default function Prislister() {
           ) : (
             <>
               <div className="mb-4">
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.prislister.productLines")}</div>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("adminPages.prislister.productLines")}</div>
+                  <button
+                    data-testid="button-open-csv-import"
+                    onClick={() => setCsvOpen(true)}
+                    className="text-xs flex items-center gap-1 text-blue-700 hover:text-blue-900"
+                  >
+                    <Upload size={12} /> {t("prislister.csv.openBtn", "Importer CSV")}
+                  </button>
+                </div>
                 <div className="grid grid-cols-12 gap-2 mb-2">
                   <input data-testid="input-item-name" placeholder={t("adminPages.prislister.productNamePlaceholder")} value={newItemName} onChange={(e) => setNewItemName(e.target.value)} className="col-span-4 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <input data-testid="input-item-slug" placeholder="slug" value={newItemSlug} onChange={(e) => setNewItemSlug(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <input data-testid="input-item-sku" placeholder="SKU" value={newItemSku} onChange={(e) => setNewItemSku(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
                   <input data-testid="input-item-price" placeholder={t("adminPages.prislister.colPriceExVat")} value={newItemPrice} onChange={(e) => setNewItemPrice(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <button data-testid="button-add-item" onClick={onAddItem} className="col-span-2 text-xs bg-blue-600 text-white rounded">{t("adminPages.prislister.addItemBtn")}</button>
+                  <button data-testid="button-add-item" onClick={onAddItem} disabled={createItem.isPending} className="col-span-2 text-xs bg-blue-600 text-white rounded disabled:opacity-50">{t("adminPages.prislister.addItemBtn")}</button>
                 </div>
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
@@ -239,7 +417,7 @@ export default function Prislister() {
                         <td className="py-1">{it.productName}</td>
                         <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
                         <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
-                        <td className="text-right font-mono">kr {formatNok(it.unitPriceExVat)}</td>
+                        <td className="text-right font-mono">{formatCurrency(it.unitPriceExVat, lists.find((l) => l.id === selectedId)?.currency ?? "NOK")}</td>
                         <td className="text-right"><button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.delete")}</button></td>
                       </tr>
                     ))}
@@ -250,11 +428,83 @@ export default function Prislister() {
 
               <div>
                 <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.prislister.assignments")}</div>
-                <div className="grid grid-cols-12 gap-2 mb-2">
-                  <input data-testid="input-assign-customer" placeholder={t("adminPages.prislister.customerIdPlaceholder")} value={newAssignCustomer} onChange={(e) => setNewAssignCustomer(e.target.value)} className="col-span-5 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <input data-testid="input-assign-org" placeholder={t("adminPages.prislister.orgNrPlaceholder")} value={newAssignOrg} onChange={(e) => setNewAssignOrg(e.target.value)} className="col-span-5 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <button data-testid="button-add-assignment" onClick={onAddAssignment} className="col-span-2 text-xs bg-blue-600 text-white rounded">{t("adminPages.prislister.assignBtn")}</button>
+
+                <div className="flex gap-3 mb-2 text-xs">
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input type="radio" checked={assignMode === "customer"} onChange={() => setAssignMode("customer")} data-testid="radio-assign-customer" />
+                    <span>{t("prislister.assign.viaCustomer", "Via kunde (søk)")}</span>
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input type="radio" checked={assignMode === "org"} onChange={() => setAssignMode("org")} data-testid="radio-assign-org" />
+                    <span>{t("prislister.assign.viaOrg", "Via org.nr")}</span>
+                  </label>
                 </div>
+
+                <div className="grid grid-cols-12 gap-2 mb-2 relative">
+                  {assignMode === "customer" ? (
+                    <div className="col-span-10 relative">
+                      {assignCustomer ? (
+                        <div className="flex items-center justify-between border border-slate-300 rounded px-2 py-1.5 text-xs bg-slate-50">
+                          <div>
+                            <span className="font-medium">{assignCustomer.companyName ?? (`${assignCustomer.firstName ?? ""} ${assignCustomer.lastName ?? ""}`.trim() || "—")}</span>
+                            <span className="text-slate-500"> · {assignCustomer.phone ?? "—"} · {assignCustomer.email ?? "—"}</span>
+                          </div>
+                          <button data-testid="button-clear-customer" onClick={() => { setAssignCustomer(null); setCustomerSearch(""); }} className="text-slate-400 hover:text-slate-700">
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <input
+                            data-testid="input-customer-autosuggest"
+                            placeholder={t("prislister.assign.searchPlaceholder", "Skriv navn, e-post, telefon eller firma…")}
+                            value={customerSearch}
+                            onChange={(e) => setCustomerSearch(e.target.value)}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs"
+                            autoComplete="off"
+                          />
+                          {debouncedSearch.trim().length >= 2 && customerSuggestions.length > 0 && (
+                            <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-slate-200 rounded shadow max-h-56 overflow-y-auto">
+                              {customerSuggestions.map((c) => (
+                                <button
+                                  key={c.id}
+                                  data-testid={`suggestion-customer-${c.id}`}
+                                  onClick={() => { setAssignCustomer(c); setCustomerSearch(""); }}
+                                  className="w-full text-left px-2 py-1.5 text-xs hover:bg-slate-50 border-b border-slate-50"
+                                >
+                                  <div className="font-medium">{c.companyName ?? (`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "—")}</div>
+                                  <div className="text-slate-500">{c.phone ?? "—"} · {c.email ?? "—"} {c.orgNumber ? `· ${c.orgNumber}` : ""}</div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {debouncedSearch.trim().length >= 2 && !customerSuggestQ.isLoading && customerSuggestions.length === 0 && (
+                            <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-slate-200 rounded shadow text-xs px-2 py-2 text-slate-500">
+                              {t("prislister.assign.noResults", "Ingen treff")}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <input
+                      data-testid="input-assign-org"
+                      placeholder={t("adminPages.prislister.orgNrPlaceholder")}
+                      value={newAssignOrg}
+                      onChange={(e) => setNewAssignOrg(e.target.value.replace(/\D/g, "").slice(0, 9))}
+                      className="col-span-10 px-2 py-1.5 border border-slate-200 rounded text-xs font-mono"
+                    />
+                  )}
+                  <button
+                    data-testid="button-add-assignment"
+                    onClick={onAddAssignment}
+                    disabled={createAssignment.isPending}
+                    className="col-span-2 text-xs bg-blue-600 text-white rounded disabled:opacity-50"
+                  >
+                    {t("adminPages.prislister.assignBtn")}
+                  </button>
+                </div>
+
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
                     <tr><th className="text-left py-1">{t("adminPages.prislister.colCustomer")}</th><th className="text-left">{t("adminPages.prislister.colOrgNr")}</th><th></th></tr>
@@ -276,9 +526,252 @@ export default function Prislister() {
         </Card>
       </div>
 
-      {feedback && (
-        <div className={`mt-3 text-xs ${feedback.kind === "ok" ? "text-green-700" : "text-red-700"}`} data-testid={`text-feedback-${feedback.kind}`}>{feedback.msg}</div>
+      {editingList && (
+        <EditDrawer
+          list={editingList}
+          onChange={(l) => setEditingList(l)}
+          onClose={() => setEditingList(null)}
+          onSave={onSaveEdit}
+          onDelete={() => void onDeleteList(editingList)}
+          isSaving={updateList.isPending}
+        />
+      )}
+
+      {csvOpen && selectedId && (
+        <CsvImportModal
+          priceListId={selectedId}
+          onClose={() => setCsvOpen(false)}
+        />
       )}
     </NerveShell>
+  );
+}
+
+function EditDrawer({
+  list, onChange, onClose, onSave, onDelete, isSaving,
+}: {
+  list: PriceListRow;
+  onChange: (l: PriceListRow) => void;
+  onClose: () => void;
+  onSave: () => void;
+  onDelete: () => void;
+  isSaving: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose} data-testid="overlay-edit-list">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <div className="font-medium text-slate-800">{t("prislister.edit", "Rediger")} — {list.name}</div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
+        </div>
+        <div className="p-4 space-y-3">
+          <div>
+            <label className="text-[11px] uppercase tracking-wider text-slate-500">{t("prislister.edit.name", "Navn")}</label>
+            <input
+              data-testid="input-edit-name"
+              value={list.name}
+              onChange={(e) => onChange({ ...list, name: e.target.value })}
+              className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500">{t("prislister.edit.currency", "Valuta")}</label>
+              <select
+                data-testid="select-edit-currency"
+                value={list.currency}
+                onChange={(e) => onChange({ ...list, currency: e.target.value })}
+                className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm"
+              >
+                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500">{t("prislister.edit.type", "Kunde-type")}</label>
+              <select
+                data-testid="select-edit-type"
+                value={list.customerType}
+                onChange={(e) => onChange({ ...list, customerType: e.target.value })}
+                className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm"
+              >
+                <option value="b2b">B2B</option>
+                <option value="b2c">B2C</option>
+                <option value="wholesale">Wholesale</option>
+              </select>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              data-testid="checkbox-edit-active"
+              checked={list.isActive}
+              onChange={(e) => onChange({ ...list, isActive: e.target.checked })}
+            />
+            <span>{t("prislister.edit.active", "Aktiv")}</span>
+          </label>
+        </div>
+        <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <button data-testid="button-edit-delete" onClick={onDelete} className="text-xs text-red-600 hover:text-red-800 flex items-center gap-1">
+            <Trash2 size={12} /> {t("prislister.edit.deletePermanent", "Slett permanent")}
+          </button>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="text-sm px-3 py-1.5 border border-slate-200 rounded">{t("common.cancel", "Avbryt")}</button>
+            <button data-testid="button-edit-save" onClick={onSave} disabled={isSaving} className="text-sm px-3 py-1.5 bg-blue-600 text-white rounded disabled:opacity-50">{t("common.save", "Lagre")}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CsvImportModal({ priceListId, onClose }: { priceListId: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [parsed, setParsed] = useState<{ rows: CsvRow[]; errors: string[] } | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [dryRun, setDryRun] = useState<PriceListBulkResult | null>(null);
+  const bulkM = useBulkImportPriceListItems();
+
+  const handleFile = async (file: File) => {
+    setFileName(file.name);
+    const text = await file.text();
+    const result = parseCsv(text);
+    setParsed(result);
+    setDryRun(null);
+    if (result.errors.length === 0 && result.rows.length > 0) {
+      try {
+        const r = await bulkM.mutateAsync({
+          priceListId,
+          items: result.rows.map((r) => ({ productName: r.productName, productSlug: r.productSlug, sku: r.sku, unitPriceExVat: r.unitPriceExVatOre, minQty: r.minQty })),
+          dryRun: true,
+        });
+        setDryRun(r);
+      } catch (err) {
+        toast({ title: t("prislister.csv.dryRunFailed", "Forhåndsvisning feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      }
+    }
+  };
+
+  const onDrop = async (e: React.DragEvent) => {
+    e.preventDefault(); setDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) await handleFile(file);
+  };
+
+  const onConfirm = async () => {
+    if (!parsed || parsed.errors.length > 0) return;
+    try {
+      const r = await bulkM.mutateAsync({
+        priceListId,
+        items: parsed.rows.map((r) => ({ productName: r.productName, productSlug: r.productSlug, sku: r.sku, unitPriceExVat: r.unitPriceExVatOre, minQty: r.minQty })),
+        dryRun: false,
+      });
+      toast({ title: t("prislister.csv.imported", "Importert {{inserted}} linjer ({{skipped}} duplikater hoppet over)", { inserted: r.inserted, skipped: r.skipped }) });
+      onClose();
+    } catch (err) {
+      toast({ title: t("prislister.csv.importFailed", "Import feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose} data-testid="overlay-csv-import">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white">
+          <div className="font-medium text-slate-800 flex items-center gap-2"><Upload size={16} /> {t("prislister.csv.title", "Importer prislinjer fra CSV")}</div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
+        </div>
+        <div className="p-4 space-y-3">
+          <div className="text-xs text-slate-600">
+            {t("prislister.csv.headers", "Forventet header (komma- eller semikolon-separert):")}
+            <code className="block mt-1 p-2 bg-slate-50 rounded font-mono">productName,productSlug,sku,unitPriceExVatOre,minQty</code>
+            <p className="mt-1 text-slate-500">{t("prislister.csv.priceNote", "unitPriceExVatOre er i øre (49900 = 499 kr).")}</p>
+          </div>
+
+          <div
+            data-testid="dropzone-csv"
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={onDrop}
+            onClick={() => inputRef.current?.click()}
+            className={`border-2 border-dashed rounded p-6 text-center cursor-pointer ${dragOver ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-slate-50"}`}
+          >
+            <Upload size={20} className="mx-auto text-slate-400 mb-2" />
+            <div className="text-sm text-slate-700">
+              {fileName ? fileName : t("prislister.csv.dropHint", "Slipp CSV-fil her, eller klikk for å velge")}
+            </div>
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              data-testid="input-csv-file"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); }}
+            />
+          </div>
+
+          {parsed && parsed.errors.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded p-3 text-xs text-red-800" data-testid="csv-errors">
+              <div className="font-semibold mb-1">{t("prislister.csv.errors", "Feil i CSV:")}</div>
+              <ul className="list-disc list-inside space-y-0.5">
+                {parsed.errors.slice(0, 8).map((e, i) => <li key={i}>{e}</li>)}
+                {parsed.errors.length > 8 && <li>… {parsed.errors.length - 8} flere</li>}
+              </ul>
+            </div>
+          )}
+
+          {parsed && parsed.errors.length === 0 && parsed.rows.length > 0 && (
+            <div className="space-y-2">
+              <div className="bg-blue-50 border border-blue-200 rounded p-3 text-xs text-blue-900" data-testid="csv-dryrun">
+                {dryRun
+                  ? t("prislister.csv.dryRunSummary", "{{inserted}} nye linjer · {{skipped}} duplikater hoppes over · totalt {{total}} parsed", { inserted: dryRun.inserted, skipped: dryRun.skipped, total: dryRun.total })
+                  : t("prislister.csv.dryRunPending", "Beregner forhåndsvisning…")}
+              </div>
+              <div className="border border-slate-200 rounded max-h-60 overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 sticky top-0">
+                    <tr>
+                      <th className="text-left px-2 py-1">productName</th>
+                      <th className="text-left px-2 py-1">slug</th>
+                      <th className="text-left px-2 py-1">sku</th>
+                      <th className="text-right px-2 py-1">øre</th>
+                      <th className="text-right px-2 py-1">min</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parsed.rows.slice(0, 50).map((r, i) => (
+                      <tr key={i} className="border-b border-slate-50" data-testid={`csv-row-${i}`}>
+                        <td className="px-2 py-1">{r.productName}</td>
+                        <td className="px-2 py-1 font-mono text-slate-500">{r.productSlug ?? "—"}</td>
+                        <td className="px-2 py-1 font-mono text-slate-500">{r.sku ?? "—"}</td>
+                        <td className="px-2 py-1 text-right font-mono">{r.unitPriceExVatOre}</td>
+                        <td className="px-2 py-1 text-right">{r.minQty}</td>
+                      </tr>
+                    ))}
+                    {parsed.rows.length > 50 && (
+                      <tr><td colSpan={5} className="text-center py-2 text-slate-400 text-[11px]">… {parsed.rows.length - 50} flere</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-end gap-2 sticky bottom-0 bg-white">
+          <button onClick={onClose} className="text-sm px-3 py-1.5 border border-slate-200 rounded">{t("common.cancel", "Avbryt")}</button>
+          <button
+            data-testid="button-confirm-csv-import"
+            disabled={!parsed || parsed.errors.length > 0 || parsed.rows.length === 0 || bulkM.isPending}
+            onClick={onConfirm}
+            className="text-sm px-3 py-1.5 bg-blue-600 text-white rounded disabled:opacity-50 flex items-center gap-1"
+          >
+            <Check size={14} /> {t("prislister.csv.confirm", "Importer")}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

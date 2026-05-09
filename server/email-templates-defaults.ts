@@ -1233,6 +1233,33 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// Task #1939 — Tilbud sendt til kunde. Inneholder kort sammendrag og
+// public-lenken til /tilbud/:token. Sendes via `sendOfferEmail` etter at
+// admin-trykker "Send" og status er satt til 'sent'. Selve aksept skjer
+// på public-siden — denne malen er kun "her er tilbudet ditt".
+DEFAULT_TEMPLATES.push({
+  type: "offer_sent",
+  name: "Tilbud sendt",
+  subject: "Tilbud fra Royal Tan — {{totalKr}}",
+  variables: ["customerName", "totalKr", "expiresAt", "publicUrl", "notes"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{customerName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Du har mottatt et tilbud fra oss. Trykk på knappen under for å se detaljene og akseptere tilbudet på nettsiden.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:22px 24px;margin-bottom:18px">
+    <p style="margin:0 0 4px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Totalbeløp</p>
+    <p style="margin:0 0 14px;color:#1C1C1C;font-size:22px;font-family:Georgia,serif">{{totalKr}}</p>
+    <p style="margin:0;color:#666;font-size:13px">Gyldig til: <strong style="color:#1C1C1C">{{expiresAt}}</strong></p>
+  </div>
+  {{notes}}
+  <div style="text-align:center;margin:24px 0 8px">
+    <a href="{{publicUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Se og aksepter tilbud</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:14px 0 0;text-align:center;word-break:break-all">{{publicUrl}}</p>
+</div>`),
+});
+
 // Task #1127 — AI-copilot-handlingen `reactivate_cancelled_subscription`
 // (server/ai-copilot.ts) køer en `communication_logs`-rad med
 // `type='subscription_winback'` og status='queued'. Outbox-flushen i

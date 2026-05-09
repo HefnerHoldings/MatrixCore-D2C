@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ACCENTS } from "./_shell";
-import { formatNok } from "@/hooks/useAdminApi";
+import { formatCurrency } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 
@@ -327,9 +327,9 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
               <button data-testid="button-add-line" onClick={addLine} className="text-xs px-3 py-1 border border-slate-200 rounded hover:bg-slate-50">{t("orders.newOrderModal.addLine")}</button>
 
               <div className="mt-3 p-3 bg-slate-50 rounded text-sm">
-                <div className="flex justify-between"><span>{t("orders.newOrderModal.totals.subtotal")}</span><span className="font-mono" data-testid="text-subtotal">kr {formatNok(totals.subtotal)}</span></div>
-                <div className="flex justify-between"><span>{t("orders.newOrderModal.totals.vat")}</span><span className="font-mono" data-testid="text-vat">kr {formatNok(totals.vat)}</span></div>
-                <div className="flex justify-between font-semibold border-t border-slate-200 pt-1 mt-1"><span>{t("orders.newOrderModal.totals.total")}</span><span className="font-mono" data-testid="text-total">kr {formatNok(totals.total)}</span></div>
+                <div className="flex justify-between"><span>{t("orders.newOrderModal.totals.subtotal")}</span><span className="font-mono" data-testid="text-subtotal">{formatCurrency(totals.subtotal, "NOK")}</span></div>
+                <div className="flex justify-between"><span>{t("orders.newOrderModal.totals.vat")}</span><span className="font-mono" data-testid="text-vat">{formatCurrency(totals.vat, "NOK")}</span></div>
+                <div className="flex justify-between font-semibold border-t border-slate-200 pt-1 mt-1"><span>{t("orders.newOrderModal.totals.total")}</span><span className="font-mono" data-testid="text-total">{formatCurrency(totals.total, "NOK")}</span></div>
               </div>
             </div>
           )}
@@ -399,7 +399,7 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
               <div className="p-3 bg-blue-50 rounded text-xs">
                 <div className="flex justify-between"><span>{t("orders.newOrderModal.payment.summary.type")}</span><span className="font-medium">{createAsDraft ? t("orders.newOrderModal.payment.summary.typeQuote") : customerType === "b2b" ? t("orders.newOrderModal.payment.summary.typeB2bOrder") : t("orders.newOrderModal.payment.summary.typeManualOrder")}</span></div>
                 <div className="flex justify-between"><span>{t("orders.newOrderModal.payment.summary.country")}</span><span>{countryCode} {selectedCountry ? `(${(selectedCountry.standardRate / 100).toFixed(2)}%)` : ""} {ossNote ? "· OSS" : ""}</span></div>
-                <div className="flex justify-between font-semibold mt-1"><span>{t("orders.newOrderModal.payment.summary.totalIncl")}</span><span className="font-mono">kr {formatNok(totals.total)}</span></div>
+                <div className="flex justify-between font-semibold mt-1"><span>{t("orders.newOrderModal.payment.summary.totalIncl")}</span><span className="font-mono">{formatCurrency(totals.total, "NOK")}</span></div>
               </div>
             </div>
           )}
