@@ -232,6 +232,8 @@ export interface AdminOrderRow {
   kind: string;
   /** Task #451 — destinasjonsland for MVA-beregning. */
   countryCode: string | null;
+  /** Task #1864 — tracking-firewall-status: pending/approved/rejected/null. */
+  trackingGateStatus: string | null;
 }
 
 export interface ListOrdersForAdminOptions {
@@ -449,6 +451,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       o.subscription_id,
       o.fraud_score,
       o.composite_fraud_score,
+      o.tracking_gate_status,
       COALESCE(o.kind, 'online') AS kind,
       o.country_code,
       COALESCE(c.total_orders, 0) AS customer_total_orders,
@@ -505,6 +508,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
     subscription_id: string | null;
     fraud_score: number | string | null;
     composite_fraud_score: number | string | null;
+    tracking_gate_status: string | null;
     customer_total_orders: number | string | null;
     customer_subscription_status: string | null;
     item_count: number | string | null;
@@ -579,6 +583,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       utmCampaign: r.utm_campaign,
       fraudScore: Number(r.fraud_score ?? 0),
       compositeFraudScore: r.composite_fraud_score === null || r.composite_fraud_score === undefined ? null : Number(r.composite_fraud_score),
+      trackingGateStatus: r.tracking_gate_status ?? null,
       itemCount: Number(r.item_count ?? 0),
       primaryProductName: r.primary_product_name,
       primaryProductSlug: r.primary_product_slug,

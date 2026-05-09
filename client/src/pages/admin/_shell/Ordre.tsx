@@ -7,15 +7,18 @@ import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from ".
 import { ProductThumb } from "./_thumb";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
+import { apiRequest } from "@/lib/queryClient";
 import {
   useOrdersList,
   useOrdersCurrencyBreakdown,
   useOrderStats,
+  useSavedViews,
+  useCreateSavedView,
+  useDeleteSavedView,
   formatOreAsKr,
   formatRelative,
   rowKeyboardProps,
   buildOrdersListQuery,
-  usePrefetchOrderDetail,
   type AdminOrderRow,
   type AdminOrderSortBy,
   type UseOrdersListParams,
@@ -46,6 +49,11 @@ const nav = nettbutikkNav("ordre");
 
 const PENDING_STATUSES = new Set(["pending", "woo_created", "processing"]);
 const CANCELLED_STATUSES = new Set(["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"]);
+
+// Task #1864 — SLA-konfig: pakke-frist i timer fra ordre opprettet for
+// pendende/processing-statuser. Konstant fram til per-front-config kommer
+// (se docs/architecture/05-3pl-integration.md). 24 t er Royal Tan-default.
+const SLA_PACK_HOURS = 24;
 
 type StatusLabelKey = "new" | "processing" | "shipped" | "delivered" | "returned" | "cancelled";
 
@@ -135,6 +143,10 @@ function columnLabel(t: (key: string) => string, id: ColumnId): string {
 
 const COLUMN_LS_KEY = "admin:ordre:columns:v1";
 
+function defaultColumns(): Set<ColumnId> {
+  return new Set<ColumnId>(ALL_COLUMNS.filter((c) => c.defaultOn || c.alwaysOn).map((c) => c.id));
+}
+
 function loadColumns(): Set<ColumnId> {
   try {
     const raw = localStorage.getItem(COLUMN_LS_KEY);
@@ -146,7 +158,7 @@ function loadColumns(): Set<ColumnId> {
       return set;
     }
   } catch { /* ignore */ }
-  return new Set<ColumnId>(ALL_COLUMNS.filter((c) => c.defaultOn).map((c) => c.id));
+  return defaultColumns();
 }
 
 function saveColumns(set: Set<ColumnId>) {
@@ -191,7 +203,7 @@ const PAGE_SIZE_OPTIONS = [20, 50, 100, 200];
 
 // Leser ren state ut av URL ved montering. Holder filter-shapen liten:
 // bare ikke-default verdier serialiseres for kortere URL.
-function readFiltersFromUrl(): UseOrdersListParams & { page: number } {
+function readFiltersFromUrl(): UseOrdersListParams & { page: number; suspectOnly?: boolean } {
   const sp = new URLSearchParams(window.location.search);
   const num = (k: string, fallback: number) => {
     const v = sp.get(k);
@@ -223,10 +235,11 @@ function readFiltersFromUrl(): UseOrdersListParams & { page: number } {
     customerType: (sp.get("customerType") as UseOrdersListParams["customerType"]) ?? undefined,
     isRenewal: sp.get("isRenewal") === "true" ? true : sp.get("isRenewal") === "false" ? false : undefined,
     hasSubscription: sp.get("hasSubscription") === "true" ? true : sp.get("hasSubscription") === "false" ? false : undefined,
+    suspectOnly: sp.get("suspectOnly") === "true" ? true : undefined,
   };
 }
 
-function writeFiltersToUrl(state: { page: number } & UseOrdersListParams) {
+function buildFiltersUrlQuery(state: { page: number; suspectOnly?: boolean } & UseOrdersListParams): string {
   const sp = new URLSearchParams();
   if (state.page !== 1) sp.set("page", String(state.page));
   if (state.limit && state.limit !== 20) sp.set("limit", String(state.limit));
@@ -244,7 +257,12 @@ function writeFiltersToUrl(state: { page: number } & UseOrdersListParams) {
   if (state.customerType) sp.set("customerType", state.customerType);
   if (state.isRenewal !== undefined) sp.set("isRenewal", String(state.isRenewal));
   if (state.hasSubscription !== undefined) sp.set("hasSubscription", String(state.hasSubscription));
-  const qs = sp.toString();
+  if (state.suspectOnly) sp.set("suspectOnly", "true");
+  return sp.toString();
+}
+
+function writeFiltersToUrl(state: { page: number; suspectOnly?: boolean } & UseOrdersListParams) {
+  const qs = buildFiltersUrlQuery(state);
   const newUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
   window.history.replaceState(null, "", newUrl);
 }
@@ -260,6 +278,53 @@ function csvEscape(v: unknown): string {
   const s = String(v);
   if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+const CSV_HEADERS = [
+  "ordrenummer", "opprettet", "status", "belop", "valuta", "visningsvaluta", "kunde_navn", "epost", "telefon",
+  "kundetype", "tidligere_ordre", "fornyelse", "abo_id",
+  "kilde", "utm_source", "utm_medium", "utm_campaign",
+  "produkt", "sku", "antall_linjer", "fraud_score",
+];
+
+function rowToCsvLine(r: AdminOrderRow): string {
+  return [
+    r.orderNumber ?? r.id,
+    r.createdAt,
+    r.status,
+    r.orderValue,
+    r.currency ?? "NOK",
+    r.displayCurrency ?? "",
+    [r.firstName, r.lastName].filter(Boolean).join(" "),
+    r.email ?? "",
+    r.phone,
+    r.customerType,
+    r.customerTotalOrders,
+    r.isRenewal ? "ja" : "nei",
+    r.subscriptionId ?? "",
+    r.sourceKind ?? "",
+    r.utmSource ?? "",
+    r.utmMedium ?? "",
+    r.utmCampaign ?? "",
+    r.primaryProductName ?? "",
+    r.primarySku ?? "",
+    r.itemCount,
+    r.compositeFraudScore ?? r.fraudScore,
+  ].map(csvEscape).join(",");
+}
+
+function downloadCsv(rows: AdminOrderRow[], filename: string) {
+  const lines = [CSV_HEADERS.join(",")];
+  for (const r of rows) lines.push(rowToCsvLine(r));
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 // Eksporterer det filteret brukeren akkurat ser — uten paginering. Backend
@@ -292,52 +357,74 @@ async function exportCsv(
       break;
     }
   }
-  const headers = [
-    "ordrenummer", "opprettet", "status", "belop", "valuta", "visningsvaluta", "kunde_navn", "epost", "telefon",
-    "kundetype", "tidligere_ordre", "fornyelse", "abo_id",
-    "kilde", "utm_source", "utm_medium", "utm_campaign",
-    "produkt", "sku", "antall_linjer", "fraud_score",
-  ];
-  const lines = [headers.join(",")];
-  for (const r of allRows) {
-    lines.push([
-      r.orderNumber ?? r.id,
-      r.createdAt,
-      r.status,
-      r.orderValue,
-      r.currency ?? "NOK",
-      r.displayCurrency ?? "",
-      [r.firstName, r.lastName].filter(Boolean).join(" "),
-      r.email ?? "",
-      r.phone,
-      r.customerType,
-      r.customerTotalOrders,
-      r.isRenewal ? "ja" : "nei",
-      r.subscriptionId ?? "",
-      r.sourceKind ?? "",
-      r.utmSource ?? "",
-      r.utmMedium ?? "",
-      r.utmCampaign ?? "",
-      r.primaryProductName ?? "",
-      r.primarySku ?? "",
-      r.itemCount,
-      r.compositeFraudScore ?? r.fraudScore,
-    ].map(csvEscape).join(","));
-  }
-  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
   const today = new Date().toISOString().slice(0, 10);
-  a.download = `ordre-${today}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadCsv(allRows, `ordre-${today}.csv`);
   if (truncated) {
-    // Synlig melding når eksporten ble klippet av sikkerhetsgrunner.
     alert(msgs.truncated(allRows.length.toLocaleString("nb-NO"), total.toLocaleString("nb-NO")));
   }
+}
+
+// Task #1864 — SLA-badge for pendende ordre. Returnerer null når ordren
+// er ferdig (sendt/levert/avbrutt) eller når status faller utenfor pakke-
+// flyten. Sammenligner createdAt + SLA_PACK_HOURS mot now().
+type SlaInfo = { state: "ok" | "warn" | "overdue"; remainingMs: number; relative: string };
+
+function slaInfoFor(o: AdminOrderRow): SlaInfo | null {
+  if (!PENDING_STATUSES.has(o.status)) return null;
+  const dueAt = new Date(o.createdAt).getTime() + SLA_PACK_HOURS * 3600_000;
+  const now = Date.now();
+  const remainingMs = dueAt - now;
+  const abs = Math.abs(remainingMs);
+  const hrs = Math.floor(abs / 3600_000);
+  const mins = Math.floor((abs % 3600_000) / 60_000);
+  const relative = hrs >= 1 ? `${hrs} t ${mins} min` : `${mins} min`;
+  if (remainingMs < 0) return { state: "overdue", remainingMs, relative };
+  if (remainingMs < 4 * 3600_000) return { state: "warn", remainingMs, relative };
+  return { state: "ok", remainingMs, relative };
+}
+
+// Task #1864 — Bulk-handlingskø med begrenset samtidighet. Kjører `task`
+// for hver id sekvensielt i batcher av maks `concurrency` for ikke å
+// drukne backend.
+async function runBulk<T>(
+  ids: string[],
+  task: (id: string) => Promise<T>,
+  onProgress: (done: number, ok: number, fail: number) => void,
+  concurrency = 3,
+): Promise<{ ok: number; fail: number }> {
+  let done = 0; let ok = 0; let fail = 0;
+  let cursor = 0;
+  async function worker() {
+    while (cursor < ids.length) {
+      const i = cursor++;
+      try { await task(ids[i]); ok++; } catch { fail++; }
+      done++; onProgress(done, ok, fail);
+    }
+  }
+  const workers: Promise<void>[] = [];
+  for (let i = 0; i < Math.min(concurrency, ids.length); i++) workers.push(worker());
+  await Promise.all(workers);
+  return { ok, fail };
+}
+
+// Task #1864 — Tracking-firewall-ikon ved siden av status-pillen. Vises
+// kun når orders.tracking_gate_status er satt. Klikk åpner svindel-senter.
+function TrackingGateIcon({ status, t, onOpen }: { status: string; t: (k: string, opts?: Record<string, unknown>) => string; onOpen: () => void }) {
+  const tone = status === "approved" ? "text-emerald-700" : status === "rejected" ? "text-rose-800" : "text-amber-800";
+  const tip = status === "approved" ? t("orders.trackingGate.approved")
+    : status === "rejected" ? t("orders.trackingGate.rejected")
+    : t("orders.trackingGate.pending");
+  const symbol = status === "approved" ? "✓" : status === "rejected" ? "✕" : "◐";
+  return (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); onOpen(); }}
+      className={`ml-1 inline-grid place-items-center w-4 h-4 rounded-full border border-current ${tone} text-[9px] font-bold hover:bg-slate-100`}
+      title={`${tip} — ${t("orders.trackingGate.review")}`}
+      aria-label={tip}
+      data-testid={`tracking-gate-${status}`}
+    >{symbol}</button>
+  );
 }
 
 export default function Ordre() {
@@ -347,8 +434,7 @@ export default function Ordre() {
   const showManualOrderButton = platformMode === null || platformMode !== "woo_only";
 
   // Filter-state. Initialiseres fra URL slik at kopiering av URL gir
-  // identisk visning. Holder `page` adskilt fra `offset` så UI-knapper kan
-  // jobbe med 1-baserte sidetall mens API mottar 0-basert offset.
+  // identisk visning.
   const initial = useRef(readFiltersFromUrl()).current;
   const [page, setPage] = useState<number>(initial.page);
   const [pageSize, setPageSize] = useState<number>(initial.limit ?? 20);
@@ -358,9 +444,7 @@ export default function Ordre() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">(initial.sortDir ?? "desc");
   const [statusFilter, setStatusFilter] = useState<string[]>(initial.status ?? []);
   const [sourceFilter, setSourceFilter] = useState<string[]>(initial.source ?? []);
-  // Task #451 — orders.kind (online/manual/draft/b2b).
   const [kindFilter, setKindFilter] = useState<string[]>(initial.kind ?? []);
-  // Task #896 — orders.display_currency (vist valuta i kassen).
   const [displayCurrencyFilter, setDisplayCurrencyFilter] = useState<string[]>(initial.displayCurrency ?? []);
   const [campaign, setCampaign] = useState<string>(initial.campaign ?? "");
   const [dateFrom, setDateFrom] = useState<string>(initial.dateFrom ?? "");
@@ -369,76 +453,35 @@ export default function Ordre() {
   const [customerType, setCustomerType] = useState<UseOrdersListParams["customerType"] | "">(initial.customerType ?? "");
   const [isRenewal, setIsRenewal] = useState<boolean | undefined>(initial.isRenewal);
   const [hasSubscription, setHasSubscription] = useState<boolean | undefined>(initial.hasSubscription);
+  const [suspectOnly, setSuspectOnly] = useState<boolean>(!!initial.suspectOnly);
   const [showAdvanced, setShowAdvanced] = useState<boolean>(
     !!(initial.campaign || initial.dateFrom || initial.dateTo || initial.sku || initial.isRenewal !== undefined || initial.hasSubscription !== undefined)
   );
   const [columns, setColumns] = useState<Set<ColumnId>>(() => loadColumns());
   const [showColumnPicker, setShowColumnPicker] = useState(false);
-  const columnPickerRef = useRef<HTMLDivElement | null>(null);
-  const columnPickerButtonRef = useRef<HTMLButtonElement | null>(null);
-  const prefetchOrderDetail = usePrefetchOrderDetail();
-  const prefetchTimerRef = useRef<number | null>(null);
-  const prefetchedRef = useRef<Set<string>>(new Set());
+  const [showSavedViews, setShowSavedViews] = useState(false);
 
-  // Task #1865 — debounced hover/focus prefetch av ordre-detalj. 300 ms
-  // debouncing demper støy fra rask musbevegelse over rader, og en lokal
-  // dedup-set sørger for at vi ikke spør samme ordre flere ganger pr.
-  // sesjon (TanStack-cachen håndterer videre dedup).
-  const schedulePrefetch = useCallback((dbId: string) => {
-    if (!dbId || prefetchedRef.current.has(dbId)) return;
-    if (prefetchTimerRef.current !== null) {
-      window.clearTimeout(prefetchTimerRef.current);
-    }
-    prefetchTimerRef.current = window.setTimeout(() => {
-      prefetchTimerRef.current = null;
-      if (prefetchedRef.current.has(dbId)) return;
-      prefetchedRef.current.add(dbId);
-      void prefetchOrderDetail(dbId);
-    }, 300);
-  }, [prefetchOrderDetail]);
-  const cancelPrefetch = useCallback(() => {
-    if (prefetchTimerRef.current !== null) {
-      window.clearTimeout(prefetchTimerRef.current);
-      prefetchTimerRef.current = null;
-    }
-  }, []);
-  useEffect(() => () => cancelPrefetch(), [cancelPrefetch]);
+  // Task #1864 — bulk-utvalg. Holder Map fra ordre-id (UUID) til row-snapshot
+  // slik at eksport kan inkludere rader fra andre sider enn den synlige.
+  const [selected, setSelected] = useState<Map<string, AdminOrderRow>>(new Map());
+  const [bulkProgress, setBulkProgress] = useState<{ kind: string; done: number; total: number; ok: number; fail: number } | null>(null);
 
-  // Lukk kolonne-velgeren ved klikk utenfor og ved Escape, og gi den
-  // korrekt menu-rolle for skjermlesere.
-  useEffect(() => {
-    if (!showColumnPicker) return;
-    const onDown = (ev: MouseEvent) => {
-      const target = ev.target as Node | null;
-      if (
-        columnPickerRef.current?.contains(target!) ||
-        columnPickerButtonRef.current?.contains(target!)
-      ) return;
-      setShowColumnPicker(false);
-    };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        setShowColumnPicker(false);
-        columnPickerButtonRef.current?.focus();
-      }
-    };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [showColumnPicker]);
+  // Task #1864 — keyboard shortcut state.
+  const [activeRowIdx, setActiveRowIdx] = useState<number>(-1);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+
+  // Refs for søke-input (snarvei /).
+  const searchRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce søk slik at vi ikke spør backend ved hvert tastetrykk.
   useEffect(() => {
-    const t = setTimeout(() => {
+    const tm = setTimeout(() => {
       if (searchInput !== search) {
         setSearch(searchInput);
         setPage(1);
       }
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(tm);
   }, [searchInput, search]);
 
   const filters: UseOrdersListParams = useMemo(() => ({
@@ -462,15 +505,16 @@ export default function Ordre() {
 
   // URL-sync uten å gjøre full navigasjon.
   useEffect(() => {
-    writeFiltersToUrl({ ...filters, page });
-  }, [filters, page]);
+    writeFiltersToUrl({ ...filters, page, suspectOnly });
+  }, [filters, page, suspectOnly]);
 
   const ordersQ = useOrdersList(filters);
   const currencyBreakdownQ = useOrdersCurrencyBreakdown(filters);
   const statsQ = useOrderStats(30);
+  const savedViewsQ = useSavedViews("orders");
+  const createView = useCreateSavedView("orders");
+  const deleteView = useDeleteSavedView("orders");
 
-  // Task #932 — map valuta → antall ordrer (respekterer øvrige filtre, men
-  // ikke selve valuta-filteret) for å vise et lite tellertall på chipsene.
   const currencyCounts = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of currencyBreakdownQ.data?.rows ?? []) {
@@ -480,9 +524,6 @@ export default function Ordre() {
     return map;
   }, [currencyBreakdownQ.data]);
 
-  // Task #1442 — sum omsetning per visningsvaluta (uten konvertering). Vises
-  // i et lite panel under chipsene slik at admin ser både volum og verdi
-  // per valuta uten å måtte klikke seg inn på en valuta.
   const currencyRevenue = useMemo(() => {
     const rows: { currency: string; count: number; revenue: number }[] = [];
     for (const r of currencyBreakdownQ.data?.rows ?? []) {
@@ -497,7 +538,14 @@ export default function Ordre() {
   }, [currencyBreakdownQ.data]);
 
   const data = ordersQ.data;
-  const rows = data?.rows ?? [];
+  const allRows = data?.rows ?? [];
+  // Task #1864 — klient-side filter på fraud-score for "Kun mistenkelige".
+  // Backend mangler eget felt-filter for composite_fraud_score, så vi
+  // filtrerer den synlige siden lokalt.
+  const rows = useMemo(
+    () => suspectOnly ? allRows.filter((o) => (o.compositeFraudScore ?? o.fraudScore) >= 70) : allRows,
+    [allRows, suspectOnly],
+  );
   const total = data?.total ?? 0;
   const stats = statsQ.data;
 
@@ -515,14 +563,9 @@ export default function Ordre() {
     const o = rows.find((x) => x.id === id);
     if (!o) return null;
     const navn = customerNameOf(o, unknownCustomer);
-    // dbId = orders.id (UUID) — drawer-en bruker dette for å hente ekte
-    // detaljer (linjer, tidslinje, betaling, adresse, kontakt) fra
-    // /api/admin/orders/:id i stedet for mock-tabellen. Task #804.
     return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatOreAsKr(o.orderValue)}`, status: t(`orders.statusLabel.${statusLabelKey(o.status)}`), valuta: o.currency, visningsValuta: o.displayCurrency };
   }, [rows, t, unknownCustomer]);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
-  // Task #1600 — produkt-drawer kan åpnes ved å klikke på produkt-thumbnailen
-  // i ordre-raden uten å trigge selve rad-onClick (som åpner ordre-drawer).
   const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
     const o = rows.find((x) => (x.primarySku ?? x.primaryProductSlug) === id);
     if (!o || !o.primaryProductName) return null;
@@ -537,8 +580,6 @@ export default function Ordre() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
-  // Sort-knapp veksler retning hvis kolonnen allerede er aktiv, ellers setter
-  // den ny kolonne med fornuftig default-retning.
   const sortClick = (col: AdminOrderSortBy) => {
     if (sortBy === col) {
       setSortDir(sortDir === "asc" ? "desc" : "asc");
@@ -565,6 +606,12 @@ export default function Ordre() {
     saveColumns(next);
   };
 
+  const resetColumns = () => {
+    const next = defaultColumns();
+    setColumns(next);
+    saveColumns(next);
+  };
+
   const resetFilters = () => {
     setSearch("");
     setSearchInput("");
@@ -581,19 +628,182 @@ export default function Ordre() {
     setCustomerType("");
     setIsRenewal(undefined);
     setHasSubscription(undefined);
+    setSuspectOnly(false);
     setPage(1);
   };
 
-  const activeFilterCount = (statusFilter.length > 0 ? 1 : 0)
-    + (sourceFilter.length > 0 ? 1 : 0)
-    + (kindFilter.length > 0 ? 1 : 0)
-    + (displayCurrencyFilter.length > 0 ? 1 : 0)
-    + (campaign ? 1 : 0)
-    + (dateFrom ? 1 : 0) + (dateTo ? 1 : 0)
-    + (sku ? 1 : 0)
-    + (customerType ? 1 : 0)
-    + (isRenewal !== undefined ? 1 : 0)
-    + (hasSubscription !== undefined ? 1 : 0);
+  // Task #1864 — Aktive filter-chips for smart empty state. Hver chip har
+  // en label + en remove-callback som tømmer akkurat det filteret.
+  type ActiveChip = { id: string; label: string; remove: () => void };
+  const activeChips = useMemo<ActiveChip[]>(() => {
+    const chips: ActiveChip[] = [];
+    if (search) chips.push({ id: "search", label: `${t("orders.searchPlaceholder")}: ${search}`, remove: () => { setSearch(""); setSearchInput(""); setPage(1); } });
+    for (const s of statusFilter) chips.push({ id: `status:${s}`, label: t(`orders.statusOptions.${s}`), remove: () => { setStatusFilter((c) => c.filter((x) => x !== s)); setPage(1); } });
+    for (const s of sourceFilter) chips.push({ id: `source:${s}`, label: t(`orders.sourceOptions.${s}`), remove: () => { setSourceFilter((c) => c.filter((x) => x !== s)); setPage(1); } });
+    for (const k of kindFilter) chips.push({ id: `kind:${k}`, label: t(`orders.kindOptions.${k}`), remove: () => { setKindFilter((c) => c.filter((x) => x !== k)); setPage(1); } });
+    for (const c of displayCurrencyFilter) chips.push({ id: `ccy:${c}`, label: c, remove: () => { setDisplayCurrencyFilter((curr) => curr.filter((x) => x !== c)); setPage(1); } });
+    if (customerType) chips.push({ id: `ct:${customerType}`, label: t(`orders.customerTypeOptions.${customerType}`), remove: () => { setCustomerType(""); setPage(1); } });
+    if (campaign) chips.push({ id: "campaign", label: `${t("orders.advanced.campaign")}: ${campaign}`, remove: () => { setCampaign(""); setPage(1); } });
+    if (dateFrom) chips.push({ id: "dateFrom", label: `${t("orders.advanced.dateFrom")}: ${dateFrom}`, remove: () => { setDateFrom(""); setPage(1); } });
+    if (dateTo) chips.push({ id: "dateTo", label: `${t("orders.advanced.dateTo")}: ${dateTo}`, remove: () => { setDateTo(""); setPage(1); } });
+    if (sku) chips.push({ id: "sku", label: `SKU: ${sku}`, remove: () => { setSku(""); setPage(1); } });
+    if (isRenewal !== undefined) chips.push({ id: "renewal", label: `${t("orders.advanced.renewal")}: ${isRenewal ? t("orders.advanced.yes") : t("orders.advanced.no")}`, remove: () => { setIsRenewal(undefined); setPage(1); } });
+    if (hasSubscription !== undefined) chips.push({ id: "hasSub", label: `${t("orders.advanced.hasSubscription")}: ${hasSubscription ? t("orders.advanced.yes") : t("orders.advanced.no")}`, remove: () => { setHasSubscription(undefined); setPage(1); } });
+    if (suspectOnly) chips.push({ id: "suspect", label: t("orders.suspectFilter"), remove: () => setSuspectOnly(false) });
+    return chips;
+  }, [t, search, statusFilter, sourceFilter, kindFilter, displayCurrencyFilter, customerType, campaign, dateFrom, dateTo, sku, isRenewal, hasSubscription, suspectOnly]);
+
+  const activeFilterCount = activeChips.length;
+
+  // Task #1864 — bulk-utvalg helpers. Map-store gjør at eksport av "valgte"
+  // også inkluderer rader fra andre sider (selektoren persisterer på tvers
+  // av paginering).
+  const allVisibleSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const toggleSelect = (row: AdminOrderRow) => {
+    const next = new Map(selected);
+    if (next.has(row.id)) next.delete(row.id); else next.set(row.id, row);
+    setSelected(next);
+  };
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      const next = new Map(selected);
+      for (const r of rows) next.delete(r.id);
+      setSelected(next);
+    } else {
+      const next = new Map(selected);
+      for (const r of rows) next.set(r.id, r);
+      setSelected(next);
+    }
+  };
+  const clearSelection = () => setSelected(new Map());
+
+  const selectedRows = useMemo(() => Array.from(selected.values()), [selected]);
+
+  // Task #1864 — bulk-handlinger. Felles wrapper som kjører `task` over alle
+  // valgte ordre-id med konsurrens 3 og oppdaterer fremdrifts-modalen.
+  async function runBulkAction(kind: string, confirmMsg: string, task: (id: string) => Promise<void>) {
+    const ids = Array.from(selected.keys());
+    if (ids.length === 0) return;
+    if (!confirm(confirmMsg)) return;
+    setBulkProgress({ kind, done: 0, total: ids.length, ok: 0, fail: 0 });
+    const result = await runBulk(ids, task, (done, ok, fail) =>
+      setBulkProgress({ kind, done, total: ids.length, ok, fail }),
+    );
+    setBulkProgress({ kind, done: ids.length, total: ids.length, ok: result.ok, fail: result.fail });
+    ordersQ.refetch();
+  }
+
+  async function bulkCreateLabels() {
+    await runBulkAction("label", t("orders.bulk.labelConfirm", { count: selected.size }), async (id) => {
+      const res = await apiRequest("POST", `/api/admin/orders/${id}/shipping-label`, {});
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    });
+  }
+
+  async function bulkMarkShipped() {
+    await runBulkAction("shipped", t("orders.bulk.shippedConfirm", { count: selected.size }), async (id) => {
+      const res = await apiRequest("POST", `/api/admin/orders/${id}/mark-shipped`, {});
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    });
+  }
+
+  async function bulkRefund() {
+    await runBulkAction("refund", t("orders.bulk.refundConfirm", { count: selected.size }), async (id) => {
+      const res = await apiRequest("POST", `/api/admin/refunds`, { orderId: id, type: "full", reason: "other" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    });
+  }
+
+  function bulkExport() {
+    if (selectedRows.length === 0) return;
+    const today = new Date().toISOString().slice(0, 10);
+    downloadCsv(selectedRows, `ordre-utvalg-${today}.csv`);
+  }
+
+  // Task #1864 — keyboard shortcuts.
+  useEffect(() => {
+    function handler(ev: KeyboardEvent) {
+      const target = ev.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      const isTyping = tag === "input" || tag === "textarea" || tag === "select" || (target?.isContentEditable ?? false);
+      if (ev.key === "/" && !isTyping) { ev.preventDefault(); searchRef.current?.focus(); return; }
+      if (ev.key === "?" && !isTyping) { ev.preventDefault(); setShowShortcuts((v) => !v); return; }
+      if (ev.key === "Escape" && showShortcuts) { setShowShortcuts(false); return; }
+      if (isTyping) return;
+      if (ev.key === "j") { ev.preventDefault(); setActiveRowIdx((i) => Math.min(rows.length - 1, i + 1)); return; }
+      if (ev.key === "k") { ev.preventDefault(); setActiveRowIdx((i) => Math.max(0, i - 1)); return; }
+      if (ev.key === "Enter" && activeRowIdx >= 0 && activeRowIdx < rows.length) {
+        ev.preventDefault();
+        const o = rows[activeRowIdx];
+        const display = `#${o.orderNumber || o.id.slice(0, 6).toUpperCase()}`;
+        const navn = customerNameOf(o, unknownCustomer);
+        setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatOreAsKr(o.orderValue)}`, status: t(`orders.statusLabel.${statusLabelKey(o.status)}`), valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
+        return;
+      }
+      if (ev.key === "e" && !ev.metaKey && !ev.ctrlKey) {
+        ev.preventDefault();
+        // Hvis brukeren har valgt rader: eksporter utvalget. Ellers
+        // eksporter hele filtrerte settet.
+        if (selected.size > 0) {
+          const today = new Date().toISOString().slice(0, 10);
+          downloadCsv(Array.from(selected.values()), `ordre-utvalg-${today}.csv`);
+        } else {
+          exportCsv(filters, { exportFailed: t("orders.exportFailed"), truncated: (rs, tt) => t("orders.exportTruncated", { rows: rs, total: tt }) }).catch(() => undefined);
+        }
+        return;
+      }
+      if (ev.key === "s" && activeRowIdx >= 0 && activeRowIdx < rows.length) {
+        ev.preventDefault();
+        const o = rows[activeRowIdx];
+        apiRequest("POST", `/api/admin/orders/${o.id}/mark-shipped`, {}).then(() => ordersQ.refetch()).catch(() => undefined);
+        return;
+      }
+    }
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [rows, activeRowIdx, filters, t, unknownCustomer, setValgtOrdre, ordersQ, showShortcuts, selected]);
+
+  // Reset rad-cursor når data endres.
+  useEffect(() => { setActiveRowIdx(-1); }, [rows.length, page]);
+
+  // Saved views — apply oversetter query-streng tilbake til filter-state
+  // ved å pushe URL og rerefreshe state via readFiltersFromUrl().
+  function applyView(query: string) {
+    const url = `${window.location.pathname}${query ? `?${query}` : ""}`;
+    window.history.replaceState(null, "", url);
+    const f = readFiltersFromUrl();
+    setPage(f.page);
+    setPageSize(f.limit ?? 20);
+    setSearch(f.search ?? "");
+    setSearchInput(f.search ?? "");
+    setSortBy(f.sortBy ?? "createdAt");
+    setSortDir(f.sortDir ?? "desc");
+    setStatusFilter(f.status ?? []);
+    setSourceFilter(f.source ?? []);
+    setKindFilter(f.kind ?? []);
+    setDisplayCurrencyFilter(f.displayCurrency ?? []);
+    setCampaign(f.campaign ?? "");
+    setDateFrom(f.dateFrom ?? "");
+    setDateTo(f.dateTo ?? "");
+    setSku(f.sku ?? "");
+    setCustomerType(f.customerType ?? "");
+    setIsRenewal(f.isRenewal);
+    setHasSubscription(f.hasSubscription);
+    setSuspectOnly(!!f.suspectOnly);
+    setShowSavedViews(false);
+  }
+
+  async function saveCurrentView() {
+    const name = window.prompt(t("orders.savedViews.saveTitle"));
+    if (!name || !name.trim()) return;
+    const query = buildFiltersUrlQuery({ ...filters, page, suspectOnly });
+    await createView.mutateAsync({ name: name.trim(), query });
+  }
+
+  function openSvindelSenter(orderId: string) {
+    const url = `/admin/nettbutikk/svindel?ordre=${encodeURIComponent(orderId)}`;
+    window.open(url, "_blank", "noopener");
+  }
 
   return (
     <>
@@ -608,7 +818,14 @@ export default function Ordre() {
         accent={accent}
         headerActions={
           <>
-            <button onClick={() => exportCsv(filters, { exportFailed: t("orders.exportFailed"), truncated: (rows, total) => t("orders.exportTruncated", { rows, total }) })} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">{t("orders.exportCsv")}</button>
+            <button
+              onClick={() => setShowShortcuts(true)}
+              className="text-sm border border-slate-200 rounded-md px-2 py-1.5 hover:bg-slate-50 text-slate-600"
+              title={t("orders.shortcuts.help")}
+              data-testid="btn-shortcuts-help"
+              aria-label={t("orders.shortcuts.help")}
+            >?</button>
+            <button onClick={() => exportCsv(filters, { exportFailed: t("orders.exportFailed"), truncated: (rs, tt) => t("orders.exportTruncated", { rows: rs, total: tt }) })} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">{t("orders.exportCsv")}</button>
             {showManualOrderButton && (
               <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">{t("orders.newManualOrder")}</button>
             )}
@@ -648,12 +865,20 @@ export default function Ordre() {
           action={
             <div className="flex items-center gap-2">
               <input
+                ref={searchRef}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder={t("orders.searchPlaceholder")}
                 className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-72 focus:outline-none focus:border-slate-400"
                 data-testid="input-search"
+                aria-label={t("orders.searchPlaceholder")}
               />
+              <button
+                onClick={() => setSuspectOnly((v) => !v)}
+                className={`text-[11px] px-2.5 py-1 rounded-md border ${suspectOnly ? "bg-rose-100 text-rose-900 border-transparent" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid="btn-suspect-only"
+                aria-pressed={suspectOnly}
+              >{t("orders.suspectFilter")}</button>
               <button
                 onClick={() => setShowAdvanced((v) => !v)}
                 className={`text-[11px] px-2.5 py-1 rounded-md border ${showAdvanced || activeFilterCount > 0 ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
@@ -663,35 +888,82 @@ export default function Ordre() {
               </button>
               <div className="relative">
                 <button
-                  ref={columnPickerButtonRef}
-                  onClick={() => setShowColumnPicker((v) => !v)}
+                  onClick={() => setShowSavedViews((v) => !v)}
                   className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50"
-                  data-testid="btn-columns"
+                  data-testid="btn-saved-views"
                   aria-haspopup="menu"
-                  aria-expanded={showColumnPicker}
-                  aria-controls="popover-columns"
-                >{t("orders.columnsBtn")}</button>
-                {showColumnPicker && (
-                  <div
-                    ref={columnPickerRef}
-                    id="popover-columns"
-                    role="menu"
-                    aria-label={t("orders.showColumns")}
-                    className="absolute right-0 top-full mt-1 z-10 w-56 bg-white border border-slate-200 rounded-md shadow-lg p-2"
-                    data-testid="popover-columns"
-                  >
-                    <div className="text-[10px] tracking-wider text-slate-500 uppercase px-1 pb-1">{t("orders.showColumns")}</div>
-                    {ALL_COLUMNS.map((c) => (
-                      <label
-                        key={c.id}
-                        role="menuitemcheckbox"
-                        aria-checked={columns.has(c.id)}
-                        className={`flex items-center gap-2 px-2 py-1 text-xs rounded hover:bg-slate-50 ${c.alwaysOn ? "opacity-50" : "cursor-pointer"}`}
-                      >
-                        <input type="checkbox" checked={columns.has(c.id)} disabled={c.alwaysOn} onChange={() => toggleColumn(c.id)} data-testid={`checkbox-col-${c.id}`} />
-                        <span>{columnLabel(t, c.id)}</span>
-                      </label>
+                  aria-expanded={showSavedViews}
+                >{t("orders.savedViews.label")}</button>
+                {showSavedViews && (
+                  <div role="menu" className="absolute right-0 top-full mt-1 z-10 w-72 bg-white border border-slate-200 rounded-md shadow-lg p-2" data-testid="popover-saved-views">
+                    <button
+                      onClick={saveCurrentView}
+                      className={`w-full text-left text-[12px] px-2 py-1 rounded ${accent.text} font-medium hover:bg-slate-50`}
+                      data-testid="btn-save-view"
+                    >+ {t("orders.savedViews.save")}</button>
+                    <div className="h-px bg-slate-100 my-1" />
+                    {(savedViewsQ.data?.views ?? []).length === 0 && (
+                      <div className="text-[11px] text-slate-400 px-2 py-1.5" data-testid="text-no-views">{t("orders.savedViews.noViews")}</div>
+                    )}
+                    {(savedViewsQ.data?.views ?? []).map((v) => (
+                      <div key={v.id} className="flex items-center gap-1 group">
+                        <button
+                          onClick={() => applyView(v.query)}
+                          className="flex-1 text-left text-[12px] px-2 py-1 rounded hover:bg-slate-50 truncate"
+                          data-testid={`btn-apply-view-${v.id}`}
+                          aria-label={t("orders.savedViews.applyAria", { name: v.name })}
+                          title={v.query}
+                        >{v.name}</button>
+                        <button
+                          onClick={() => { if (confirm(t("orders.savedViews.confirmDelete", { name: v.name }))) deleteView.mutate(v.id); }}
+                          className="text-[10px] text-slate-400 hover:text-rose-700 px-1"
+                          data-testid={`btn-delete-view-${v.id}`}
+                          aria-label={`${t("orders.savedViews.delete")} ${v.name}`}
+                        >×</button>
+                      </div>
                     ))}
+                  </div>
+                )}
+              </div>
+              <div className="relative">
+                <button onClick={() => setShowColumnPicker((v) => !v)} className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50" data-testid="btn-columns" aria-haspopup="menu" aria-expanded={showColumnPicker}>{t("orders.columnsBtn")}</button>
+                {showColumnPicker && (
+                  <div role="menu" className="absolute right-0 top-full mt-1 z-10 w-56 bg-white border border-slate-200 rounded-md shadow-lg p-2" data-testid="popover-columns">
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase px-1 pb-1">{t("orders.showColumns")}</div>
+                    {ALL_COLUMNS.map((c) => {
+                      const checked = columns.has(c.id);
+                      return (
+                        <div
+                          key={c.id}
+                          role="menuitemcheckbox"
+                          aria-checked={checked}
+                          aria-disabled={c.alwaysOn || undefined}
+                          tabIndex={c.alwaysOn ? -1 : 0}
+                          onClick={() => toggleColumn(c.id)}
+                          onKeyDown={(ev) => { if ((ev.key === " " || ev.key === "Enter") && !c.alwaysOn) { ev.preventDefault(); toggleColumn(c.id); } }}
+                          className={`flex items-center gap-2 px-2 py-1 text-xs rounded hover:bg-slate-50 ${c.alwaysOn ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+                          data-testid={`menuitemcheckbox-col-${c.id}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={c.alwaysOn}
+                            onChange={() => toggleColumn(c.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            tabIndex={-1}
+                            aria-hidden="true"
+                            data-testid={`checkbox-col-${c.id}`}
+                          />
+                          <span>{columnLabel(t, c.id)}</span>
+                        </div>
+                      );
+                    })}
+                    <div className="h-px bg-slate-100 my-1" />
+                    <button
+                      onClick={resetColumns}
+                      className="w-full text-left text-[11px] text-slate-600 hover:text-slate-900 px-2 py-1 rounded hover:bg-slate-50"
+                      data-testid="btn-reset-columns"
+                    >↺ {t("orders.resetColumns")}</button>
                   </div>
                 )}
               </div>
@@ -706,6 +978,7 @@ export default function Ordre() {
                 onClick={() => { setStatusFilter((c) => toggleArr(c, s.value)); setPage(1); }}
                 className={`text-[11px] px-2 py-0.5 rounded-full border ${statusFilter.includes(s.value) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid={`chip-status-${s.value}`}
+                aria-pressed={statusFilter.includes(s.value)}
               >{t(`orders.statusOptions.${s.key}`)}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
@@ -716,6 +989,7 @@ export default function Ordre() {
                 onClick={() => { setSourceFilter((c) => toggleArr(c, s.value)); setPage(1); }}
                 className={`text-[11px] px-2 py-0.5 rounded-full border ${sourceFilter.includes(s.value) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid={`chip-source-${s.value}`}
+                aria-pressed={sourceFilter.includes(s.value)}
               >{t(`orders.sourceOptions.${s.key}`)}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
@@ -726,6 +1000,7 @@ export default function Ordre() {
                 onClick={() => { setKindFilter((c) => toggleArr(c, k)); setPage(1); }}
                 className={`text-[11px] px-2 py-0.5 rounded-full border ${kindFilter.includes(k) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid={`chip-kind-${k}`}
+                aria-pressed={kindFilter.includes(k)}
               >{t(`orders.kindOptions.${k}`)}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
@@ -734,8 +1009,6 @@ export default function Ordre() {
               const count = currencyCounts.get(c.value) ?? 0;
               const isSelected = displayCurrencyFilter.includes(c.value);
               const isEmpty = count === 0 && !isSelected;
-              // Task #932 — chips med 0 ordrer rendres dimmet (men fortsatt
-              // klikkbare så admin kan «slå av» et utvalg igjen).
               return (
                 <button
                   key={c.value}
@@ -743,6 +1016,7 @@ export default function Ordre() {
                   className={`text-[11px] px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${isSelected ? `${accent.soft} ${accent.text} border-transparent` : isEmpty ? "border-slate-200 text-slate-300 hover:bg-slate-50" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                   data-testid={`chip-display-currency-${c.value}`}
                   title={`${c.label} · ${count} ordre${count === 1 ? "" : "r"}`}
+                  aria-pressed={isSelected}
                 >
                   <span>{c.label}</span>
                   <span
@@ -760,16 +1034,14 @@ export default function Ordre() {
                 onClick={() => { setCustomerType(customerType === c ? "" : c); setPage(1); }}
                 className={`text-[11px] px-2 py-0.5 rounded-full border ${customerType === c ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid={`chip-customertype-${c}`}
+                aria-pressed={customerType === c}
               >{t(`orders.customerTypeOptions.${c}`)}</button>
             ))}
             {activeFilterCount > 0 && (
-              <button onClick={resetFilters} className="ml-auto text-[11px] text-slate-500 hover:text-slate-700 underline" data-testid="btn-reset-filters">{t("orders.resetFilters")}</button>
+              <button onClick={resetFilters} className="ml-auto text-[11px] text-slate-600 hover:text-slate-900 underline" data-testid="btn-reset-filters">{t("orders.resetFilters")}</button>
             )}
           </div>
 
-          {/* Task #1442 — Omsetning per visningsvaluta (uten konvertering).
-              Speiler øvrige aktive filtre via samme breakdown-spørring som
-              chipsene over, så admin ser både volum og verdi per valuta. */}
           {currencyRevenue.length > 0 && (
             <div
               className="mb-3 px-3 py-2 rounded-md border border-slate-100 bg-slate-50/60 flex flex-wrap items-center gap-x-4 gap-y-1"
@@ -840,10 +1112,66 @@ export default function Ordre() {
             </div>
           )}
 
+          {/* Task #1864 — bulk-handlingsbar når brukeren har valgt rader. */}
+          {selected.size > 0 && (
+            <div
+              className="sticky top-0 z-10 flex items-center gap-2 px-3 py-2 mb-2 bg-blue-50 border border-blue-200 rounded-md"
+              data-testid="bar-bulk-actions"
+              role="region"
+              aria-label="bulk-handlinger"
+            >
+              <span className="text-[12px] font-medium text-blue-900" data-testid="text-bulk-count">{t("orders.bulk.selected", { count: selected.size })}</span>
+              <button onClick={bulkCreateLabels} disabled={!!bulkProgress} className="text-[11px] px-2 py-1 rounded bg-white border border-blue-200 text-blue-900 hover:bg-blue-100 disabled:opacity-50" data-testid="btn-bulk-label">{t("orders.bulk.label")}</button>
+              <button onClick={bulkMarkShipped} disabled={!!bulkProgress} className="text-[11px] px-2 py-1 rounded bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50" data-testid="btn-bulk-mark-shipped">{t("orders.bulk.markShipped")}</button>
+              <button onClick={bulkExport} className="text-[11px] px-2 py-1 rounded bg-white border border-blue-200 text-blue-900 hover:bg-blue-100" data-testid="btn-bulk-export">{t("orders.bulk.exportSelected")}</button>
+              <button onClick={bulkRefund} disabled={!!bulkProgress} className="text-[11px] px-2 py-1 rounded bg-white border border-rose-200 text-rose-900 hover:bg-rose-100 disabled:opacity-50" data-testid="btn-bulk-refund">{t("orders.bulk.refund")}</button>
+              <button onClick={() => { clearSelection(); setBulkProgress(null); }} className="ml-auto text-[11px] text-blue-900 hover:underline" data-testid="btn-bulk-clear">{t("orders.bulk.clear")}</button>
+            </div>
+          )}
+
           {ordersQ.isLoading && !data && <StateNote testId="state-ordre-loading">{t("orders.state.loading")}</StateNote>}
           {ordersQ.isError && <StateNote testId="state-ordre-error">{t("orders.state.errorPrefix")} {String((ordersQ.error as Error).message)}</StateNote>}
           {data && rows.length === 0 && (
-            <StateNote testId="state-ordre-empty">{t("orders.state.empty")}</StateNote>
+            activeChips.length === 0 && total === 0 ? (
+              // Task #1864 — onboarding-CTA: systemet er helt tomt (ingen
+              // ordre uavhengig av filter). Tilby manuell ordre + lenke
+              // til storefront.
+              <div className="px-6 py-10 bg-slate-50 border border-slate-100 rounded text-center" data-testid="state-ordre-empty-system">
+                <div className="text-base font-semibold text-slate-800 mb-1">{t("orders.emptySystem.title")}</div>
+                <div className="text-sm text-slate-500 mb-4">{t("orders.emptySystem.body")}</div>
+                <div className="flex items-center justify-center gap-2">
+                  {showManualOrderButton && (
+                    <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-new-manual">{t("orders.emptySystem.newManual")}</button>
+                  )}
+                  <a href="/" target="_blank" rel="noopener noreferrer" className="text-sm border border-slate-300 text-slate-700 rounded-md px-4 py-2 hover:bg-white" data-testid="link-empty-open-store">{t("orders.emptySystem.openStore")}</a>
+                </div>
+              </div>
+            ) : (
+              <div className="px-4 py-6 bg-slate-50 border border-slate-100 rounded text-center" data-testid="state-ordre-empty">
+                <div className="text-sm font-medium text-slate-700 mb-2">{t("orders.smartEmpty.title")}</div>
+                {activeChips.length > 0 && (
+                  <>
+                    <div className="text-[11px] text-slate-500 mb-2">{t("orders.smartEmpty.active")}</div>
+                    <div className="flex flex-wrap items-center justify-center gap-1.5 mb-3">
+                      {activeChips.map((chip) => (
+                        <button
+                          key={chip.id}
+                          onClick={chip.remove}
+                          className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-900 inline-flex items-center gap-1"
+                          data-testid={`chip-active-${chip.id}`}
+                          aria-label={`${t("orders.smartEmpty.remove")} ${chip.label}`}
+                          title={t("orders.smartEmpty.remove")}
+                        >
+                          <span>{chip.label}</span>
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      ))}
+                    </div>
+                    <button onClick={resetFilters} className="text-[11px] text-slate-600 hover:text-slate-900 underline" data-testid="btn-empty-clear-all">{t("orders.smartEmpty.clearAll")}</button>
+                  </>
+                )}
+              </div>
+            )
           )}
 
           {rows.length > 0 && (
@@ -851,6 +1179,15 @@ export default function Ordre() {
               <table className="w-full text-sm">
                 <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                   <tr>
+                    <th className="text-left py-2 w-6">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        aria-label={t("orders.bulk.selectAllAria")}
+                        data-testid="checkbox-select-all"
+                      />
+                    </th>
                     {columns.has("ordre") && <th className="text-left py-2">#</th>}
                     {columns.has("tid") && <th className="text-left">
                       <button onClick={() => sortClick("createdAt")} className="hover:text-slate-700" data-testid="btn-sort-tid">{t("orders.columns.tid")}{sortIndicator("createdAt")}</button>
@@ -880,7 +1217,7 @@ export default function Ordre() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((o) => {
+                  {rows.map((o, idx) => {
                     const display = `#${o.orderNumber || o.id.slice(0, 6).toUpperCase()}`;
                     const lab = t(`orders.statusLabel.${statusLabelKey(o.status)}`);
                     const navn = customerNameOf(o, unknownCustomer);
@@ -891,23 +1228,58 @@ export default function Ordre() {
                       : "—";
                     const kilde = o.utmSource || (o.sourceKind === "wordpress_woocommerce" ? "woo" : "direkte");
                     const fraud = o.compositeFraudScore ?? o.fraudScore ?? 0;
-                    const fraudTone = fraud >= 70 ? "text-red-600" : fraud >= 40 ? "text-amber-600" : "text-slate-500";
+                    const fraudTone = fraud >= 70 ? "text-rose-800" : fraud >= 40 ? "text-amber-800" : "text-slate-500";
+                    // Task #1864 — synlig fraud-flag (venstre kant + a11y label).
+                    const fraudFlag = fraud >= 70 ? "high" : fraud >= 40 ? "medium" : null;
+                    const flagBorder = fraudFlag === "high" ? "border-l-4 border-l-rose-700"
+                      : fraudFlag === "medium" ? "border-l-4 border-l-amber-700"
+                      : "";
+                    const flagTitle = fraudFlag === "high" ? t("orders.fraud.high", { score: fraud.toFixed(0) })
+                      : fraudFlag === "medium" ? t("orders.fraud.medium", { score: fraud.toFixed(0) })
+                      : "";
+                    const sla = slaInfoFor(o);
+                    const isSelected = selected.has(o.id);
+                    const isActiveCursor = idx === activeRowIdx;
                     const activate = () => setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatOreAsKr(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
+                    const rowClasses = [
+                      "border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100",
+                      flagBorder,
+                      isSelected ? "bg-blue-50/60" : "",
+                      isActiveCursor ? "ring-2 ring-inset ring-blue-300" : "",
+                    ].filter(Boolean).join(" ");
                     return (
                       <tr
                         key={o.id}
-                        className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
+                        className={rowClasses}
                         onClick={activate}
-                        onMouseEnter={() => schedulePrefetch(o.id)}
-                        onMouseLeave={cancelPrefetch}
-                        onFocus={() => schedulePrefetch(o.id)}
-                        onBlur={cancelPrefetch}
                         {...rowKeyboardProps(activate)}
-                        aria-label={t("orders.openOrderAria", { id: display })}
+                        aria-label={fraudFlag ? `${t("orders.openOrderAria", { id: display })} — ${flagTitle}` : t("orders.openOrderAria", { id: display })}
                         data-testid={`row-ordre-${o.id.slice(0, 8)}`}
                       >
+                        <td className="py-2.5" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelect(o)}
+                            aria-label={t("orders.bulk.selectRowAria", { id: display })}
+                            data-testid={`checkbox-row-${o.id.slice(0, 8)}`}
+                          />
+                        </td>
                         {columns.has("ordre") && <td className="py-2.5 font-medium text-slate-800 tabular-nums">{display}</td>}
-                        {columns.has("tid") && <td className="text-slate-500 text-xs whitespace-nowrap">{formatRelative(o.createdAt)}</td>}
+                        {columns.has("tid") && (
+                          <td className="text-slate-500 text-xs whitespace-nowrap">
+                            {formatRelative(o.createdAt)}
+                            {sla && (
+                              <div
+                                className={`mt-0.5 inline-block text-[10px] font-medium px-1.5 py-0.5 rounded ${sla.state === "overdue" ? "bg-rose-100 text-rose-900" : sla.state === "warn" ? "bg-amber-100 text-amber-900" : "bg-emerald-50 text-emerald-800"}`}
+                                title={sla.state === "overdue" ? t("orders.sla.overdue", { relative: sla.relative }) : sla.state === "warn" ? t("orders.sla.due", { relative: sla.relative }) : t("orders.sla.ok")}
+                                data-testid={`sla-${o.id.slice(0, 8)}-${sla.state}`}
+                              >
+                                ⏱ {sla.relative}
+                              </div>
+                            )}
+                          </td>
+                        )}
                         {columns.has("kunde") && <td className="text-slate-800">{navn}{o.isRenewal && <span className="ml-1 text-[10px] text-slate-400">↻</span>}</td>}
                         {columns.has("kundetype") && <td><StatusPill tone={customerTypeTone(o.customerType)}>{t(`orders.customerLabels.${customerTypeLabelKey(o.customerType)}`)}</StatusPill></td>}
                         {columns.has("produkt") && (
@@ -938,7 +1310,16 @@ export default function Ordre() {
                         {columns.has("valuta") && (
                           <td className="pl-4 text-slate-600 text-xs tabular-nums" data-testid={`text-display-currency-${o.id.slice(0, 8)}`}>{o.displayCurrency ?? "—"}</td>
                         )}
-                        {columns.has("status") && <td className="pl-4"><StatusPill tone={statusTone(o.status)}>{lab}</StatusPill></td>}
+                        {columns.has("status") && (
+                          <td className="pl-4">
+                            <span className="inline-flex items-center">
+                              <StatusPill tone={statusTone(o.status)}>{lab}</StatusPill>
+                              {o.trackingGateStatus && (
+                                <TrackingGateIcon status={o.trackingGateStatus} t={t} onOpen={() => openSvindelSenter(o.id)} />
+                              )}
+                            </span>
+                          </td>
+                        )}
                         {columns.has("kilde") && <td className="text-slate-600 text-xs">{kilde}</td>}
                         {columns.has("kampanje") && <td className="text-slate-500 text-xs max-w-[160px] truncate" title={o.utmCampaign ?? ""}>{o.utmCampaign ?? "—"}</td>}
                         {columns.has("fraud") && <td className={`text-right text-xs tabular-nums ${fraudTone}`}>{fraud > 0 ? fraud.toFixed(0) : "—"}</td>}
@@ -968,20 +1349,80 @@ export default function Ordre() {
                 onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
                 className="border border-slate-200 rounded px-1.5 py-0.5"
                 data-testid="select-page-size"
+                aria-label={t("orders.pageSizeLabel")}
               >
                 {PAGE_SIZE_OPTIONS.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
             <div className="flex items-center gap-1">
-              <button onClick={() => setPage(1)} disabled={page === 1} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-first">«</button>
-              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-prev">‹</button>
+              <button onClick={() => setPage(1)} disabled={page === 1} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-first" aria-label="Første side">«</button>
+              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-prev" aria-label="Forrige side">‹</button>
               <span className="px-2 tabular-nums" data-testid="text-page-indicator">{page} / {totalPages}</span>
-              <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-next">›</button>
-              <button onClick={() => setPage(totalPages)} disabled={page >= totalPages} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-last">»</button>
+              <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-next" aria-label="Neste side">›</button>
+              <button onClick={() => setPage(totalPages)} disabled={page >= totalPages} className="px-2 py-1 border border-slate-200 rounded disabled:opacity-40" data-testid="btn-page-last" aria-label="Siste side">»</button>
             </div>
           </div>
         </Card>
       </NerveShell>
+
+      {/* Task #1864 — Bulk-fremdrifts-modal. Vises mens en bulk-handling
+          kjører og holdes oppe etter ferdig så brukeren kan se OK/feilet
+          før modal lukkes manuelt. */}
+      {bulkProgress && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center" data-testid="modal-bulk-progress" role="dialog" aria-label={t("orders.bulk.progressTitle")} aria-live="polite">
+          <div className="bg-white rounded-lg shadow-xl p-5 w-96">
+            <div className="text-sm font-semibold text-slate-900 mb-3">{t("orders.bulk.progressTitle")}</div>
+            <div className="text-[12px] text-slate-700 mb-2" data-testid="text-bulk-progress">
+              {bulkProgress.done < bulkProgress.total
+                ? t("orders.bulk.running", { done: bulkProgress.done, total: bulkProgress.total })
+                : t("orders.bulk.done", { ok: bulkProgress.ok, fail: bulkProgress.fail })}
+            </div>
+            <div className="w-full h-2 bg-slate-100 rounded overflow-hidden mb-4" aria-hidden="true">
+              <div
+                className={`h-full ${bulkProgress.fail > 0 && bulkProgress.done === bulkProgress.total ? "bg-rose-600" : "bg-blue-600"} transition-all`}
+                style={{ width: `${bulkProgress.total === 0 ? 0 : Math.round((bulkProgress.done / bulkProgress.total) * 100)}%` }}
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                onClick={() => setBulkProgress(null)}
+                disabled={bulkProgress.done < bulkProgress.total}
+                className={`text-sm px-3 py-1.5 rounded ${bulkProgress.done < bulkProgress.total ? "bg-slate-200 text-slate-500 cursor-not-allowed" : `${accent.bg} text-white`}`}
+                data-testid="btn-bulk-progress-close"
+              >{t("orders.bulk.close")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Task #1864 — Tastatursnarvei-overlay (åpnes med ?). */}
+      {showShortcuts && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center" onClick={() => setShowShortcuts(false)} data-testid="modal-shortcuts">
+          <div className="bg-white rounded-lg shadow-xl p-5 w-80" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("orders.shortcuts.title")}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-slate-900">{t("orders.shortcuts.title")}</h3>
+              <button onClick={() => setShowShortcuts(false)} className="text-slate-500 hover:text-slate-900" data-testid="btn-shortcuts-close" aria-label={t("orders.shortcuts.close")}>×</button>
+            </div>
+            <ul className="space-y-1.5 text-[12px] text-slate-700">
+              {[
+                { key: "j", label: t("orders.shortcuts.rowDown") },
+                { key: "k", label: t("orders.shortcuts.rowUp") },
+                { key: "Enter", label: t("orders.shortcuts.open") },
+                { key: "/", label: t("orders.shortcuts.search") },
+                { key: "e", label: t("orders.shortcuts.export") },
+                { key: "s", label: t("orders.shortcuts.markShipped") },
+                { key: "?", label: t("orders.shortcuts.help") },
+              ].map((s) => (
+                <li key={s.key} className="flex items-center justify-between">
+                  <span>{s.label}</span>
+                  <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 border border-slate-200 rounded">{s.key}</kbd>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {showNyOrdre && <NyOrdreModalOverlay onClose={() => setShowNyOrdre(false)} />}
       {valgtOrdre && <OrdreDetaljDrawerOverlay record={valgtOrdre} onClose={() => setValgtOrdre(null)} />}
       {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}

@@ -357,6 +357,74 @@
     "filterCustomer": "Kunde:",
     "resetFilters": "Nullstill",
     "currencyRevenue": "Omsetning per valuta:",
+    "resetColumns": "Tilbakestill kolonner",
+    "suspectFilter": "Kun mistenkelige (≥70)",
+    "savedViews": {
+      "label": "Lagrede visninger",
+      "save": "Lagre nåværende",
+      "saveTitle": "Gi visningen et navn",
+      "saved": "Lagret «{{name}}»",
+      "delete": "Slett",
+      "confirmDelete": "Slette visningen «{{name}}»?",
+      "noViews": "Ingen lagrede visninger ennå",
+      "applyAria": "Bruk visning {{name}}"
+    },
+    "shortcuts": {
+      "title": "Tastatursnarveier",
+      "rowDown": "Neste rad",
+      "rowUp": "Forrige rad",
+      "open": "Åpne ordre",
+      "export": "Eksporter CSV",
+      "search": "Fokuser søk",
+      "markShipped": "Marker sendt",
+      "help": "Vis snarveier",
+      "close": "Lukk"
+    },
+    "bulk": {
+      "selected": "{{count}} valgt",
+      "label": "Lag fraktlapper",
+      "markShipped": "Marker sendt",
+      "refund": "Refunder",
+      "exportSelected": "Eksporter valgte",
+      "clear": "Tøm valg",
+      "selectAllAria": "Velg alle synlige rader",
+      "selectRowAria": "Velg ordre {{id}}",
+      "running": "{{done}} / {{total}} fullført…",
+      "done": "Ferdig: {{ok}} OK, {{fail}} feilet",
+      "progressTitle": "Bulkhandling pågår",
+      "close": "Lukk",
+      "labelConfirm": "Lage fraktlapper for {{count}} ordre?",
+      "shippedConfirm": "Markere {{count}} ordre som sendt?",
+      "refundConfirm": "Full refusjon for {{count}} ordre? Kan ikke angres."
+    },
+    "emptySystem": {
+      "title": "Ingen ordre ennå",
+      "body": "Når kunder kjøper noe i nettbutikken dukker ordrene opp her.",
+      "newManual": "Opprett manuell ordre",
+      "openStore": "Åpne nettbutikken"
+    },
+    "fraud": {
+      "high": "Høy svindel-score ({{score}})",
+      "medium": "Forhøyet svindel-score ({{score}})",
+      "openCenter": "Åpne svindel-senter"
+    },
+    "trackingGate": {
+      "pending": "Tracking-firewall venter på godkjenning",
+      "approved": "Tracking godkjent",
+      "rejected": "Tracking avvist",
+      "review": "Vurder i svindel-senter"
+    },
+    "sla": {
+      "due": "Pakke-frist {{relative}}",
+      "overdue": "Frist passert ({{relative}})",
+      "ok": "Innen frist"
+    },
+    "smartEmpty": {
+      "title": "Ingen ordre matcher filteret",
+      "active": "Aktive filtre:",
+      "remove": "Fjern",
+      "clearAll": "Nullstill alle filtre"
+    },
     "advanced": {
       "campaign": "Kampanje",
       "campaignPlaceholder": "utm_campaign inneholder…",

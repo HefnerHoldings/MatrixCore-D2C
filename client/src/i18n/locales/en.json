@@ -357,6 +357,74 @@
     "filterCurrency": "Currency:",
     "filterCustomer": "Customer:",
     "resetFilters": "Reset",
+    "resetColumns": "Reset columns",
+    "suspectFilter": "Suspicious only (≥70)",
+    "savedViews": {
+      "label": "Saved views",
+      "save": "Save current",
+      "saveTitle": "Name this view",
+      "saved": "Saved «{{name}}»",
+      "delete": "Delete",
+      "confirmDelete": "Delete view «{{name}}»?",
+      "noViews": "No saved views yet",
+      "applyAria": "Apply view {{name}}"
+    },
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "rowDown": "Next row",
+      "rowUp": "Previous row",
+      "open": "Open order",
+      "export": "Export CSV",
+      "search": "Focus search",
+      "markShipped": "Mark as shipped",
+      "help": "Show shortcuts",
+      "close": "Close"
+    },
+    "bulk": {
+      "selected": "{{count}} selected",
+      "label": "Create labels",
+      "markShipped": "Mark as shipped",
+      "refund": "Refund",
+      "exportSelected": "Export selected",
+      "clear": "Clear selection",
+      "selectAllAria": "Select all visible rows",
+      "selectRowAria": "Select order {{id}}",
+      "running": "{{done}} / {{total}} done…",
+      "done": "Done: {{ok}} OK, {{fail}} failed",
+      "progressTitle": "Bulk action in progress",
+      "close": "Close",
+      "labelConfirm": "Create shipping labels for {{count}} orders?",
+      "shippedConfirm": "Mark {{count}} orders as shipped?",
+      "refundConfirm": "Full refund for {{count}} orders? Cannot be undone."
+    },
+    "emptySystem": {
+      "title": "No orders yet",
+      "body": "Orders will appear here once customers start buying.",
+      "newManual": "Create manual order",
+      "openStore": "Open storefront"
+    },
+    "fraud": {
+      "high": "High fraud score ({{score}})",
+      "medium": "Elevated fraud score ({{score}})",
+      "openCenter": "Open fraud center"
+    },
+    "trackingGate": {
+      "pending": "Tracking firewall awaiting approval",
+      "approved": "Tracking approved",
+      "rejected": "Tracking rejected",
+      "review": "Review in fraud center"
+    },
+    "sla": {
+      "due": "Pack due {{relative}}",
+      "overdue": "Overdue ({{relative}})",
+      "ok": "Within SLA"
+    },
+    "smartEmpty": {
+      "title": "No orders match this filter",
+      "active": "Active filters:",
+      "remove": "Remove",
+      "clearAll": "Clear all filters"
+    },
     "currencyRevenue": "Revenue per currency:",
     "advanced": {
       "campaign": "Campaign",

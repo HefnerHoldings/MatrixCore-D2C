@@ -369,6 +369,26 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
+  // POST /api/admin/orders/:id/mark-shipped — Task #1864. Setter status
+  // til "shipped" uten å generere fraktlapp (typisk når 3PL allerede har
+  // sendt pakken eller for manuelle kanaler). Idempotent: hvis status
+  // allerede er "shipped" returneres rad uendret.
+  app.post("/api/admin/orders/:id/mark-shipped", requireAdmin, async (req, res) => {
+    try {
+      const orderId = req.params.id;
+      const updated = await storage.updateOrderStatus(orderId, "shipped");
+      if (!updated) {
+        res.status(404).json({ error: "Ordre ikke funnet" });
+        return;
+      }
+      invalidateOrderCaches();
+      res.json({ success: true, order: updated });
+    } catch (err) {
+      logger.error("Orders", "mark-shipped feilet", { err });
+      res.status(500).json({ error: "Kunne ikke markere ordre som sendt" });
+    }
+  });
+
   // POST /api/admin/orders/:id/shipping-label — Task #611. Genererer
   // utgående fraktlapp via PostNord/Bring og lagrer en shipments-rad.
   // Idempotent: returnerer eksisterende shipments-rad hvis vi allerede

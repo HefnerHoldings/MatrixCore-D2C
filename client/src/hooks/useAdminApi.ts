@@ -6566,6 +6566,8 @@ export interface AdminOrderRow {
   /** Task #451 — orders.kind (online/manual/draft/b2b). */
   kind: string;
   countryCode: string | null;
+  /** Task #1864 — tracking-firewall-status: pending/approved/rejected/null. */
+  trackingGateStatus?: string | null;
 }
 
 export interface AdminOrdersResult {
@@ -7460,6 +7462,51 @@ export function useResetGiftCardReminderSettings() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/reminder-settings"] });
+    },
+  });
+}
+
+// ===========================================================================
+// Task #1864 — Lagrede visninger (saved views) for admin-lister.
+// ===========================================================================
+export interface AdminSavedView {
+  id: string;
+  name: string;
+  scope: string;
+  query: string;
+  createdAt: string;
+  createdBy: string | null;
+}
+
+export function useSavedViews(scope: string) {
+  return useQuery<{ views: AdminSavedView[] }>({
+    queryKey: [`/api/admin/saved-views/${scope}`],
+    queryFn: () => fetchJson<{ views: AdminSavedView[] }>(`/api/admin/saved-views/${scope}`),
+  });
+}
+
+export function useCreateSavedView(scope: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; query: string }) => {
+      const res = await apiRequest("POST", `/api/admin/saved-views/${scope}`, input);
+      return res.json() as Promise<{ view: AdminSavedView; views: AdminSavedView[] }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/saved-views/${scope}`] });
+    },
+  });
+}
+
+export function useDeleteSavedView(scope: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("DELETE", `/api/admin/saved-views/${scope}/${id}`);
+      return res.json() as Promise<{ views: AdminSavedView[] }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/saved-views/${scope}`] });
     },
   });
 }
