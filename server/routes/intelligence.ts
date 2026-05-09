@@ -778,28 +778,39 @@ export function registerIntelligenceRoutes(app: Express) {
         return;
       }
       // Hvis vi gjør delta/prosent må vi lese eksisterende priser først.
-      let updatedIds: string[] = [];
-      if (priceDeltaOre !== undefined || pricePercent !== undefined) {
-        const rows = await db.select({ id: products.id, basePriceOre: products.basePriceOre })
-          .from(products).where(inArray(products.id, ids));
-        for (const row of rows) {
-          const current = row.basePriceOre ?? 0;
-          let next = current;
-          if (priceDeltaOre !== undefined) next = current + priceDeltaOre;
-          else if (pricePercent !== undefined) next = Math.round(current * (1 + pricePercent / 100));
-          if (next < 0) next = 0;
-          const updates: Record<string, unknown> = { updatedAt: new Date(), basePriceOre: next };
-          if (status !== undefined) updates.status = status;
-          await db.update(products).set(updates).where(eq(products.id, row.id));
-          updatedIds.push(row.id);
-        }
-      } else {
-        const updates: Record<string, unknown> = { updatedAt: new Date() };
-        if (status !== undefined) updates.status = status;
-        if (basePriceOre !== undefined) updates.basePriceOre = basePriceOre;
-        const updated = await db.update(products).set(updates).where(inArray(products.id, ids)).returning({ id: products.id });
-        updatedIds = updated.map((u) => u.id);
-      }
+      // Task #1907 — pakker hele bulk-mutasjonen i
+      // withCacheInvalidation("products") så storefront-list-cachen
+      // bumpes etter commit. Tidligere lint kjørte per fil og
+      // godkjente denne handler-en falskt fordi en annen PATCH-rute
+      // i samme fil bruker helperen.
+      const updatedIds: string[] = await withCacheInvalidation(
+        "products",
+        async () => {
+          const collected: string[] = [];
+          if (priceDeltaOre !== undefined || pricePercent !== undefined) {
+            const rows = await db.select({ id: products.id, basePriceOre: products.basePriceOre })
+              .from(products).where(inArray(products.id, ids));
+            for (const row of rows) {
+              const current = row.basePriceOre ?? 0;
+              let next = current;
+              if (priceDeltaOre !== undefined) next = current + priceDeltaOre;
+              else if (pricePercent !== undefined) next = Math.round(current * (1 + pricePercent / 100));
+              if (next < 0) next = 0;
+              const updates: Record<string, unknown> = { updatedAt: new Date(), basePriceOre: next };
+              if (status !== undefined) updates.status = status;
+              await db.update(products).set(updates).where(eq(products.id, row.id));
+              collected.push(row.id);
+            }
+          } else {
+            const updates: Record<string, unknown> = { updatedAt: new Date() };
+            if (status !== undefined) updates.status = status;
+            if (basePriceOre !== undefined) updates.basePriceOre = basePriceOre;
+            const updated = await db.update(products).set(updates).where(inArray(products.id, ids)).returning({ id: products.id });
+            for (const u of updated) collected.push(u.id);
+          }
+          return collected;
+        },
+      );
       res.json({ updated: updatedIds.length, ids: updatedIds });
     } catch (error) {
       console.error("Bulk update error:", error);

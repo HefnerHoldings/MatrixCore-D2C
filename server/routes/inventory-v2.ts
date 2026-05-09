@@ -878,20 +878,31 @@ export function registerInventoryV2Routes(app: Express) {
     try {
       const body = bundleInput.parse(req.body);
       await ensureInventoryExtTables();
-      const [created] = await db.insert(bundles).values({
-        bundleSku: body.bundleSku,
-        name: body.name,
-        description: body.description ?? null,
-        status: body.status ?? "active",
-        priceOre: body.priceOre ?? null,
-      }).returning();
-      const components = await db.insert(bundleComponents).values(
-        body.components.map((c) => ({
-          bundleId: created.id,
-          componentSku: c.componentSku,
-          quantity: c.quantity,
-        })),
-      ).returning();
+      // Task #1907 — pakker hele opprett-sekvensen i
+      // withCacheInvalidation("bundles") så storefront-list-cachen
+      // bumpes etter commit. Tidligere lint kjørte per fil og
+      // godkjente denne handler-en falskt fordi andre handlere i
+      // samme fil bruker helperen.
+      const { created, components } = await withCacheInvalidation(
+        ["bundles"],
+        async () => {
+          const [createdBundle] = await db.insert(bundles).values({
+            bundleSku: body.bundleSku,
+            name: body.name,
+            description: body.description ?? null,
+            status: body.status ?? "active",
+            priceOre: body.priceOre ?? null,
+          }).returning();
+          const createdComponents = await db.insert(bundleComponents).values(
+            body.components.map((c) => ({
+              bundleId: createdBundle.id,
+              componentSku: c.componentSku,
+              quantity: c.quantity,
+            })),
+          ).returning();
+          return { created: createdBundle, components: createdComponents };
+        },
+      );
       res.status(201).json({ ...created, components });
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -913,24 +924,36 @@ export function registerInventoryV2Routes(app: Express) {
       if (body.description !== undefined) updates.description = body.description;
       if (body.status !== undefined) updates.status = body.status;
       if (body.priceOre !== undefined) updates.priceOre = body.priceOre;
-      const [updated] = await db.update(bundles).set(updates).where(eq(bundles.id, req.params.id)).returning();
-      if (!updated) {
+      // Task #1907 — pakker oppdatering + komponent-rebuild i
+      // withCacheInvalidation("bundles") så storefront-list-cachen
+      // bumpes etter commit. Returner både `updated` og en 404-flagg
+      // ut av callbacken så vi kan sende riktig HTTP-status uten å
+      // hoppe ut av wrapperen midt i.
+      const result = await withCacheInvalidation(
+        "bundles",
+        async () => {
+          const [updatedBundle] = await db.update(bundles).set(updates).where(eq(bundles.id, req.params.id)).returning();
+          if (!updatedBundle) return { updated: null as typeof updatedBundle | null };
+          if (body.components) {
+            await db.delete(bundleComponents).where(eq(bundleComponents.bundleId, updatedBundle.id));
+            if (body.components.length > 0) {
+              await db.insert(bundleComponents).values(
+                body.components.map((c) => ({
+                  bundleId: updatedBundle.id,
+                  componentSku: c.componentSku,
+                  quantity: c.quantity,
+                })),
+              );
+            }
+          }
+          return { updated: updatedBundle };
+        },
+      );
+      if (!result.updated) {
         res.status(404).json({ error: "Bundle ikke funnet" });
         return;
       }
-      if (body.components) {
-        await db.delete(bundleComponents).where(eq(bundleComponents.bundleId, updated.id));
-        if (body.components.length > 0) {
-          await db.insert(bundleComponents).values(
-            body.components.map((c) => ({
-              bundleId: updated.id,
-              componentSku: c.componentSku,
-              quantity: c.quantity,
-            })),
-          );
-        }
-      }
-      res.json(updated);
+      res.json(result.updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ error: "Ugyldig input", details: err.issues });
@@ -1806,6 +1829,15 @@ async function applyStockMovement(
   input: StockMovementInput,
   executor: DbExecutor = db,
 ): Promise<void> {
+  // cache-invalidation-lint: caller-wraps — alle kallere av denne
+  // helperen pakker bevegelsen i `withCacheInvalidation("inventory", …)`
+  // (transfer ship/receive/cancel, bulk-price apply, PO receipt). Vi
+  // gjør IKKE invalidering her selv fordi funksjonen kjører inne i en
+  // åpen tx (executor=tx) og en mid-transaksjons-invalidering ville
+  // bumpe cachen før commit — en parallell SELECT kunne da fylle
+  // cachen med pre-commit-data. Lint-en (`scripts/check-cache-
+  // invalidation.mjs`, task #1907) leter etter denne markøren i
+  // funksjons-kroppen for å akseptere de raw-SQL-mutasjonene under.
   const { warehouseId, sku, delta, reason, reference, notes, performedBy, expectedVersion } = input;
 
   if (warehouseId) {

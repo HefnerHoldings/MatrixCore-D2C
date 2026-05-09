@@ -1,27 +1,30 @@
 #!/usr/bin/env node
-// Task #1883 — Lint: Sørger for at hver fil som muterer
-// products / product_images / product_inventory / product_economics /
-// bundles enten kaller `invalidateStorefrontProductsCache()` direkte
-// eller pakker mutasjonen i `withCacheInvalidation(scope, fn)`.
+// Task #1883 / #1901 / #1907 — Lint: hver enkelt katalog-MUTASJON
+// (products / product_images / product_inventory / product_economics /
+// bundles, samt raw SQL mot product_inventory / product_images /
+// products / product_economics / bundles / stock_per_warehouse) MÅ
+// ligge i en funksjons-scope som kaller `withCacheInvalidation()`,
+// `invalidateStorefrontProductsCache()` eller `invalidateScopes()`.
 //
 // Bakgrunn: Storefront-list-cachen (60s TTL, SharedCache) blir stale
 // hvis en mutasjon glemmer å invalidere — gotcha "Cache Invalidation"
-// i replit.md. Tidligere hadde `intelligence.ts:129` (PATCH terskel)
-// glemt kallet; dette scriptet skal forhindre at det skjer igjen.
+// i `replit.md`. Tidligere fanget lint-en bare per FIL: hvis filen
+// importerte/brukte en av helperne ÉN gang, regnes hele filen som ren,
+// selv om en av flere mutasjoner i samme fil ikke var pakket inn.
+// Konkret eksempel funnet under task #1901: `POST /api/admin/bundles`
+// i `server/routes/inventory-v2.ts` gjorde `db.insert(bundles)` uten
+// invalidering, men filen som helhet var "OK" fordi andre handlere
+// kalte `withCacheInvalidation`.
 //
-// Strategi: enkel grep. Vi finner alle `db.update(<TABLE>)` /
-// `db.insert(<TABLE>)` / `db.delete(<TABLE>)` (samt `tx.`/`executor.`-
-// varianter) for de aktuelle tabellene under server/, samt raw SQL
-// `UPDATE`/`INSERT INTO`/`DELETE FROM <tbl>` i `sql\`…\``-blokker, og
-// krever at samme fil importerer en av de to godkjente helperne.
-// Allowlist-en under er for filer som er teknisk safe pga kontekst
-// (test-filer, schema-bootstrap, lese-spesifikke speil).
-//
-// Task #1901 — utvidelse fra ren `update` til også å fange `insert` /
-// `delete` (samt `INSERT INTO` / `DELETE FROM` raw SQL). Bakgrunn:
-// lint-en før task #1901 fanget bare grove `update`-mønstre, og en
-// route som slettet et produkt eller satte inn en ny pris uten å
-// bumpe storefront-list-cachen ville sluppet gjennom.
+// Task #1907 — lint kjører nå per mutasjon: for hver mutasjon finner
+// vi nærmeste omsluttende funksjons-kropp (arrow / `function` / metode)
+// og krever at minst én ancestor-funksjons-kropp inneholder en
+// invalidator-call (med søsken-funksjons-kropper maskert ut, slik at
+// en wrappet sibling-handler IKKE kvalifiserer en uwrappet handler).
+// Kontroll-blokker (if/for/while/try/switch) er ikke funksjons-scope
+// og bobler opp til sin omsluttende funksjon — det matcher hvordan
+// `invalidateStorefrontProductsCache()` typisk kalles inne i en
+// `if (applied > 0) { ... }` etter en for-loop med mutasjoner.
 
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -36,9 +39,6 @@ const TABLES = [
 ];
 
 // Raw SQL-tabeller vi også overvåker (matcher `UPDATE <tbl>` i `sql\`…\``-blokker).
-// applyStockMovement i inventory-v2.ts gjør raw SQL UPDATE mot
-// product_inventory; uten dette mønsteret ville lint-en gått glipp av
-// stier som muterer lager via raw SQL (blokkerende funn fra code-review).
 const RAW_TABLES = [
   "product_inventory",
   "product_images",
@@ -75,36 +75,270 @@ const ALLOWLIST = new Set([
 
 const tableAlt = TABLES.join("|");
 const rawAlt = RAW_TABLES.join("|");
-// Søker etter `db.update|insert|delete(<TBL>)` (samt `tx.`/`executor.`)
-// ELLER raw `UPDATE|INSERT INTO|DELETE FROM <raw>` i samme fil
-// (raw SQL inne i `sql\`...\``-blokker fanges også).
 const grepCmd = `rg -l "(db|tx|executor)\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b" server --type ts || true`;
 const out = execSync(grepCmd, { encoding: "utf-8" });
 const files = out.split("\n").map((s) => s.trim()).filter(Boolean);
+
+// Regex som finner ENKELT-mutasjoner (med posisjon). Samme mønster som
+// fil-grep'et over, men kjøres lokalt mot hver fil for å få indeks.
+const MUTATION_RE = new RegExp(
+  `(db|tx|executor)\\.(update|insert|delete)\\((${tableAlt})\\)|(UPDATE|INSERT\\s+INTO|DELETE\\s+FROM)\\s+(${rawAlt})\\b`,
+  "g",
+);
+
+const INVALIDATOR_RE =
+  /(withCacheInvalidation|invalidateStorefrontProductsCache|invalidateScopes)\s*\(/;
+
+// Eksplisitt opt-out-markør for low-level helpere som ALLTID kalles fra
+// en wrappet kontekst (typisk: `applyStockMovement` kjøres inne i en
+// `withCacheInvalidation("inventory", () => db.transaction(...))`-blokk
+// hos kaller). Markøren MÅ ligge i samme funksjons-kropp som mutasjonen
+// og skal forklare hvorfor invalidering skjer hos kaller — IKKE bruk
+// den for å gjøre en ekte glipp grønn.
+const CALLER_WRAPS_MARKER = "cache-invalidation-lint: caller-wraps";
+
+/** Maskér ut kommentarer og enkelt-/dobbelt-strenger så `{`/`}` i dem
+ *  ikke teller som blokk-grenser. Returnerer en streng med samme lengde
+ *  som `src` (indeksene matcher 1:1) der maskerte tegn er erstattet
+ *  med mellomrom. Template-literals (backticks) lar vi stå — SQL-en vi
+ *  leter etter ligger ofte inni `sql\`…\``. */
+function preprocess(src) {
+  const N = src.length;
+  const out = src.split("");
+  let i = 0;
+  while (i < N) {
+    const c = src[i];
+    const n = i + 1 < N ? src[i + 1] : "";
+    if (c === "/" && n === "/") {
+      while (i < N && src[i] !== "\n") { out[i] = " "; i++; }
+      continue;
+    }
+    if (c === "/" && n === "*") {
+      out[i] = " "; out[i + 1] = " "; i += 2;
+      while (i < N - 1 && !(src[i] === "*" && src[i + 1] === "/")) {
+        if (src[i] !== "\n") out[i] = " ";
+        i++;
+      }
+      if (i < N - 1) { out[i] = " "; out[i + 1] = " "; i += 2; }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      const q = c;
+      out[i] = " "; i++;
+      while (i < N && src[i] !== q) {
+        if (src[i] === "\\" && i + 1 < N) {
+          out[i] = " "; out[i + 1] = " "; i += 2;
+          continue;
+        }
+        if (src[i] !== "\n") out[i] = " ";
+        i++;
+      }
+      if (i < N) { out[i] = " "; i++; }
+      continue;
+    }
+    i++;
+  }
+  return out.join("");
+}
+
+/** Finn alle balanserte `{...}`-blokker i den maskerte kilden. */
+function findBlocks(clean) {
+  const blocks = [];
+  const stack = [];
+  for (let i = 0; i < clean.length; i++) {
+    if (clean[i] === "{") stack.push(i);
+    else if (clean[i] === "}") {
+      const start = stack.pop();
+      if (start !== undefined) blocks.push({ start, end: i });
+    }
+  }
+  return blocks;
+}
+
+/** Avgjør om en blokk er en FUNKSJONS-kropp (arrow/`function`/metode)
+ *  eller en KONTROLL-blokk (if/for/while/try/switch/…). Funksjons-kropp
+ *  isolerer scope; kontroll-blokk bobler opp til omsluttende funksjon. */
+function isFunctionBody(clean, blockStart) {
+  // Hopp over whitespace bakover fra `{`.
+  let i = blockStart - 1;
+  while (i >= 0 && /\s/.test(clean[i])) i--;
+  if (i < 0) return false;
+
+  // Pil-funksjon: `=> {`
+  if (i >= 1 && clean[i] === ">" && clean[i - 1] === "=") return true;
+
+  // Hvis vi har en `)` rett før, hopp over balansert paren-gruppe og
+  // sjekk om det vi finner videre bakover er enten `function` (vanlig
+  // funksjon) eller en identifier som ser ut som en metode/funksjon-
+  // erklæring. Ellers (if/for/while/switch/catch) er det kontroll.
+  if (clean[i] === ")") {
+    let depth = 1;
+    i--;
+    while (i >= 0 && depth > 0) {
+      if (clean[i] === ")") depth++;
+      else if (clean[i] === "(") depth--;
+      i--;
+    }
+    while (i >= 0 && /\s/.test(clean[i])) i--;
+    // Identifier (metode-/funksjons-navn) — kan også være tomt for
+    // anonyme `function () {}`.
+    const idEnd = i;
+    while (i >= 0 && /[\w$]/.test(clean[i])) i--;
+    const idStart = i + 1;
+    const ident = idEnd >= idStart ? clean.slice(idStart, idEnd + 1) : "";
+    // Kontroll-keywords skal IKKE telles som funksjons-kropp.
+    if (
+      ident === "if" || ident === "for" || ident === "while" ||
+      ident === "switch" || ident === "catch" || ident === "return" ||
+      ident === "yield" || ident === "await" || ident === "typeof" ||
+      ident === "in" || ident === "of"
+    ) {
+      return false;
+    }
+    while (i >= 0 && /\s/.test(clean[i])) i--;
+    // `function name(...)` eller `async function name(...)`
+    if (
+      i >= 7 &&
+      clean.slice(i - 7, i + 1) === "function" &&
+      (i - 8 < 0 || !/[\w$]/.test(clean[i - 8]))
+    ) {
+      return true;
+    }
+    if (
+      ident.length === 0 &&
+      i >= 7 &&
+      clean.slice(i - 7, i + 1) === "function" &&
+      (i - 8 < 0 || !/[\w$]/.test(clean[i - 8]))
+    ) {
+      return true;
+    }
+    // Identifier(args) { ... } — metode-shorthand eller fun.expr
+    // assignment. Behandles som funksjons-kropp så søsken-metoder
+    // isoleres fra hverandre.
+    if (ident.length > 0) return true;
+    return false;
+  }
+
+  // `else { ... }`, `try { ... }`, `do { ... }`, `finally { ... }` —
+  // alt sammen kontroll-blokker.
+  // `function () { ... }` (anonym, ingen identifier mellom keyword og
+  // paren) ble håndtert over.
+  return false;
+}
+
+/** Returner teksten i blokken `B` med direkte funksjons-kropp-barn
+ *  maskert ut (erstattet med mellomrom). Kontroll-barn beholdes som
+ *  de er, slik at f.eks. `if (...) { invalidateStorefrontProductsCache(); }`
+ *  rett etter en for-loop med mutasjoner fortsatt er synlig. */
+function fnDirectText(B, fnBlocks, src) {
+  const childFns = fnBlocks.filter(
+    (b) => b !== B && b.start > B.start && b.end < B.end,
+  );
+  // Kun direkte fn-barn (ikke nestet i en annen fn-barn).
+  const direct = childFns.filter(
+    (b) =>
+      !childFns.some(
+        (p) => p !== b && p.start < b.start && p.end > b.end,
+      ),
+  );
+  const arr = src.slice(B.start + 1, B.end).split("");
+  for (const ch of direct) {
+    const lo = ch.start - B.start - 1;
+    const hi = ch.end - B.start - 1;
+    for (let i = lo; i <= hi; i++) {
+      if (i >= 0 && i < arr.length) arr[i] = " ";
+    }
+  }
+  return arr.join("");
+}
+
+function lineOf(src, idx) {
+  let line = 1;
+  for (let i = 0; i < idx && i < src.length; i++) {
+    if (src[i] === "\n") line++;
+  }
+  return line;
+}
 
 const failures = [];
 for (const file of files) {
   if (ALLOWLIST.has(file)) continue;
   if (file.endsWith(".test.ts") || file.includes("/__tests__/")) continue;
-  // Schema-bootstrap-filer som kjører idempotent ALTER/CREATE TABLE er
-  // ikke katalog-mutasjoner per se — de endrer ikke storefront-data.
   if (file.endsWith("-ensure.ts")) continue;
+
   const src = readFileSync(file, "utf-8");
-  const hasInvalidator = /invalidateStorefrontProductsCache\s*\(/.test(src);
-  const hasHelper = /withCacheInvalidation\s*\(/.test(src) || /invalidateScopes\s*\(/.test(src);
-  if (!hasInvalidator && !hasHelper) {
-    failures.push(file);
+  const clean = preprocess(src);
+  const blocks = findBlocks(clean);
+  const fnBlocks = blocks.filter((b) => isFunctionBody(clean, b.start));
+
+  // Topp-nivå "scope" = filen som helhet med alle topp-fn-blokker
+  // maskert ut. Brukes som siste fallback for mutasjoner uten noen
+  // omsluttende funksjons-kropp (sjeldent — ville være toppnivå-
+  // execute-kall som vi normalt ikke har).
+  const topFns = fnBlocks.filter(
+    (b) =>
+      !fnBlocks.some(
+        (p) => p !== b && p.start < b.start && p.end > b.end,
+      ),
+  );
+  const topMaskedArr = src.split("");
+  for (const ch of topFns) {
+    for (let i = ch.start; i <= ch.end; i++) topMaskedArr[i] = " ";
+  }
+  const topMasked = topMaskedArr.join("");
+
+  // Reset regex state per fil.
+  MUTATION_RE.lastIndex = 0;
+  let m;
+  while ((m = MUTATION_RE.exec(clean)) !== null) {
+    const idx = m.index;
+    // Klatre opp omsluttende funksjons-kropper, innerst først.
+    const ancestors = fnBlocks
+      .filter((b) => b.start < idx && b.end > idx)
+      .sort((a, b) => a.end - a.start - (b.end - b.start));
+    let ok = false;
+    for (const B of ancestors) {
+      const txt = fnDirectText(B, fnBlocks, src);
+      if (INVALIDATOR_RE.test(txt)) { ok = true; break; }
+      // `src.slice(...)` her (ikke `txt`) fordi markør-kommentaren
+      // ligger i den umaskerte kilden — `preprocess()` har strippet
+      // strenger, men beholdt kommentar-substring i ureguleret form
+      // er enklere å sjekke direkte mot original-src.
+      if (src.slice(B.start, B.end + 1).includes(CALLER_WRAPS_MARKER)) {
+        ok = true;
+        break;
+      }
+    }
+    if (!ok && INVALIDATOR_RE.test(topMasked)) ok = true;
+    if (!ok) {
+      failures.push({ file, line: lineOf(src, idx), snippet: m[0] });
+    }
   }
 }
 
 if (failures.length > 0) {
-  console.error("::: cache-invalidation lint FAILED — disse filene muterer katalog-tabeller");
-  console.error("::: men kaller verken invalidateStorefrontProductsCache() eller withCacheInvalidation():");
-  for (const f of failures) console.error(`:::   - ${f}`);
+  console.error(
+    "::: cache-invalidation lint FAILED — disse mutasjonene ligger ikke i en funksjons-scope",
+  );
+  console.error(
+    "::: som kaller invalidateStorefrontProductsCache() / withCacheInvalidation() / invalidateScopes():",
+  );
+  for (const f of failures) {
+    console.error(`:::   - ${f.file}:${f.line}  (${f.snippet})`);
+  }
   console.error(":::");
-  console.error("::: Løsning: pakk mutasjonen i withCacheInvalidation(scope, () => ...)");
-  console.error("::: fra server/services/cache-invalidation.ts.");
+  console.error(
+    "::: Løsning: pakk hver mutasjon i withCacheInvalidation(scope, () => ...)",
+  );
+  console.error(
+    "::: fra server/services/cache-invalidation.ts, eller kall",
+  );
+  console.error(
+    "::: invalidateStorefrontProductsCache() i samme funksjons-kropp etter mutasjonen.",
+  );
   process.exit(1);
 }
 
-console.log(`cache-invalidation lint OK — sjekket ${files.length} fil(er)`);
+console.log(
+  `cache-invalidation lint OK — sjekket ${files.length} fil(er) per mutasjon`,
+);
