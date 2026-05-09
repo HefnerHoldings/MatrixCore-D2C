@@ -283,6 +283,22 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const logEventM = useLogSupportEvent();
   const sendReplyM = useSendSupportReply();
 
+  // Task #1921 — Bekreftelses-flyt: confirm-modal + 5-sek angre-toast
+  // før utsendelse faktisk skjer. Forhindrer feilsendte SMS/e-post.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  type PendingAttachment = { objectPath: string; filename: string; contentType: string; size: number };
+  const [pendingSend, setPendingSend] = useState<{ body: string; channel: "email" | "sms"; attachments: PendingAttachment[] } | null>(null);
+  const [undoSecondsLeft, setUndoSecondsLeft] = useState(0);
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undoTickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Rydd opp ved unmount så vi ikke fyrer en send etter at drawer-en lukkes.
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+      if (undoTickRef.current) clearInterval(undoTickRef.current);
+    };
+  }, []);
+
   const closeM = useMutation<CloseCaseResult>({
     mutationFn: async () => {
       const resp = await apiRequest("POST", `/api/admin/support/threads/${encodeURIComponent(r.id)}/close`);
@@ -311,31 +327,87 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
       return;
     }
     setSendStatus(null);
-    // Task #1918 — videresend kun ferdig-opplastede vedlegg.
-    const ready = attachments.filter((a) => !a.uploading && !a.error && a.objectPath);
-    sendReplyM.mutate(
-      {
-        threadId: r.id,
-        body,
-        channel: sendChannel,
-        attachments: ready.length > 0
-          ? ready.map((a) => ({
-              objectPath: a.objectPath,
-              filename: a.filename,
-              contentType: a.contentType,
-              size: a.size,
-            }))
-          : undefined,
-      },
-      {
-        onSuccess: () => {
-          setSendStatus({ kind: "ok", msg: `Svar sendt på ${sendChannel === "sms" ? "SMS" : "e-post"}.` });
-          setDraft("");
-          setAttachments([]);
+    setConfirmOpen(true);
+  }
+
+  // Bekreft i modal → skjul modal, scheduler faktisk send 5 sek frem
+  // i tid og vis angre-toast med nedtelling. Tømmer draft umiddelbart
+  // så agenten ikke tror den må sendes på nytt.
+  function confirmAndSchedule() {
+    const body = draft.trim();
+    if (!body || !record?.id) {
+      setConfirmOpen(false);
+      return;
+    }
+    const channel = sendChannel;
+    // Task #1918 — snapshot kun ferdig-opplastede vedlegg ved bekreftelse.
+    const ready: PendingAttachment[] = attachments
+      .filter((a) => !a.uploading && !a.error && a.objectPath)
+      .map((a) => ({
+        objectPath: a.objectPath,
+        filename: a.filename,
+        contentType: a.contentType,
+        size: a.size,
+      }));
+    setConfirmOpen(false);
+    setPendingSend({ body, channel, attachments: ready });
+    setUndoSecondsLeft(5);
+    if (undoTickRef.current) clearInterval(undoTickRef.current);
+    undoTickRef.current = setInterval(() => {
+      setUndoSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = setTimeout(() => {
+      if (undoTickRef.current) {
+        clearInterval(undoTickRef.current);
+        undoTickRef.current = null;
+      }
+      pendingTimerRef.current = null;
+      setUndoSecondsLeft(0);
+      sendReplyM.mutate(
+        {
+          threadId: r.id,
+          body,
+          channel,
+          attachments: ready.length > 0 ? ready : undefined,
         },
-        onError: (err) => setSendStatus({ kind: "err", msg: err.message || "Kunne ikke sende svar." }),
-      },
-    );
+        {
+          onSuccess: () => {
+            setSendStatus({ kind: "ok", msg: `Svar sendt på ${channel === "sms" ? "SMS" : "e-post"}.` });
+            setDraft("");
+            setAttachments([]);
+            setPendingSend(null);
+          },
+          onError: (err) => {
+            setSendStatus({ kind: "err", msg: err.message || "Kunne ikke sende svar." });
+            setPendingSend(null);
+          },
+        },
+      );
+    }, 5000);
+  }
+
+  // Angre i toast → kanseller scheduler, behold draft, logg telemetri.
+  function undoPendingSend() {
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+    if (undoTickRef.current) {
+      clearInterval(undoTickRef.current);
+      undoTickRef.current = null;
+    }
+    const pending = pendingSend;
+    setUndoSecondsLeft(0);
+    setPendingSend(null);
+    setSendStatus({ kind: "ok", msg: "Svar angret — meldingen ble ikke sendt." });
+    if (record?.id && pending) {
+      logEventM.mutate({
+        threadId: record.id,
+        kind: "reply_undone",
+        payload: { channel: pending.channel, length: pending.body.length },
+      });
+    }
   }
 
   const customerName = customer
@@ -849,7 +921,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               onChange={(e) => setDraft(e.target.value)}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               maxLength={16000}
-              disabled={sendReplyM.isPending}
+              disabled={sendReplyM.isPending || pendingSend !== null}
               data-testid="textarea-sak-svar"
             />
             {sendChannel === "email" && (
@@ -973,14 +1045,90 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
             onClick={sendReply}
             disabled={
               sendReplyM.isPending
+              || pendingSend !== null
               || draft.trim().length === 0
               || !record?.id
               || attachments.some((a) => a.uploading || a.error || !a.objectPath)
             }
           >
-            {sendReplyM.isPending ? "Sender…" : "Send svar"}
+            {sendReplyM.isPending ? "Sender…" : pendingSend !== null ? "Sender om litt…" : "Send svar"}
           </button>
         </div>
+
+        {confirmOpen && (
+          <div
+            className="absolute inset-0 z-10 flex items-center justify-center bg-black/30"
+            data-testid="overlay-bekreft-svar"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="w-[480px] max-w-[92%] bg-white rounded-lg shadow-xl border border-slate-200 flex flex-col max-h-[80%]">
+              <div className="px-5 py-3 border-b border-slate-200">
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Bekreft utgående svar</div>
+                <div className="text-sm font-semibold text-slate-900 mt-0.5" data-testid="text-bekreft-tittel">
+                  Send {sendChannel === "sms" ? "SMS" : "e-post"} til {customerName}
+                </div>
+              </div>
+              <div className="px-5 py-3 space-y-2 overflow-auto">
+                <div className="text-[11px] text-slate-500">
+                  Kanal: <span className="font-semibold text-slate-800">{sendChannel === "sms" ? "SMS" : "E-post"}</span>
+                  {" · "}Mottaker: <span className="font-mono text-slate-700" data-testid="text-bekreft-mottaker">
+                    {sendChannel === "sms" ? customerPhone : customerEmail}
+                  </span>
+                </div>
+                {sendChannel === "sms" && (
+                  <div
+                    className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900"
+                    data-testid="text-bekreft-sms-varsel"
+                  >
+                    SMS er betalt og kan ikke trekkes tilbake etter utsendelse.
+                  </div>
+                )}
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-800 whitespace-pre-wrap" data-testid="text-bekreft-render">
+                  {draft.trim()}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-slate-50/60">
+                <button
+                  className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+                  onClick={() => setConfirmOpen(false)}
+                  data-testid="btn-bekreft-avbryt"
+                >
+                  Avbryt
+                </button>
+                <button
+                  className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800"
+                  onClick={confirmAndSchedule}
+                  data-testid="btn-bekreft-send"
+                >
+                  Bekreft og send
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {pendingSend && (
+          <div
+            className="absolute left-1/2 -translate-x-1/2 bottom-20 z-10 rounded-md bg-slate-900 text-white shadow-lg px-4 py-2.5 text-[12px] flex items-center gap-3"
+            role="status"
+            data-testid="toast-angre-svar"
+          >
+            <span>
+              Sender på {pendingSend.channel === "sms" ? "SMS" : "e-post"} om{" "}
+              <span className="font-semibold tabular-nums" data-testid="text-angre-nedtelling">
+                {undoSecondsLeft}s
+              </span>
+            </span>
+            <button
+              className="text-[12px] font-semibold text-amber-300 hover:text-amber-200 underline-offset-2 hover:underline"
+              onClick={undoPendingSend}
+              data-testid="btn-angre-svar"
+            >
+              Angre
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
