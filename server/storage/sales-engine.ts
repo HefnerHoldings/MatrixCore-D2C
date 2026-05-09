@@ -87,6 +87,38 @@ export async function upsertPriceListItem(data: InsertPriceListItem): Promise<Pr
   return row;
 }
 
+// Task #1943 — bulk-importer linjer fra CSV. Dedupliserer mot eksisterende
+// `(productSlug | sku | productName)` i samme prisliste slik at flere
+// importer av samme fil ikke dobler radene.
+export async function bulkInsertPriceListItems(
+  priceListId: string,
+  rows: Array<Omit<InsertPriceListItem, "priceListId">>,
+): Promise<{ inserted: number; skipped: number }> {
+  if (rows.length === 0) return { inserted: 0, skipped: 0 };
+  const existing = await db.select().from(priceListItems).where(eq(priceListItems.priceListId, priceListId));
+  const seen = new Set<string>();
+  for (const e of existing) {
+    if (e.productSlug) seen.add(`slug:${e.productSlug.toLowerCase()}`);
+    if (e.sku) seen.add(`sku:${e.sku.toLowerCase()}`);
+    if (!e.productSlug && !e.sku) seen.add(`name:${e.productName.toLowerCase()}`);
+  }
+  const fresh: Array<Omit<InsertPriceListItem, "priceListId"> & { priceListId: string }> = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const key = r.productSlug
+      ? `slug:${r.productSlug.toLowerCase()}`
+      : r.sku
+      ? `sku:${r.sku.toLowerCase()}`
+      : `name:${r.productName.toLowerCase()}`;
+    if (seen.has(key)) { skipped++; continue; }
+    seen.add(key);
+    fresh.push({ ...r, priceListId });
+  }
+  if (fresh.length === 0) return { inserted: 0, skipped };
+  await db.insert(priceListItems).values(fresh);
+  return { inserted: fresh.length, skipped };
+}
+
 export async function updatePriceListItem(id: string, data: Partial<InsertPriceListItem>): Promise<PriceListItem | undefined> {
   const [row] = await db.update(priceListItems)
     .set({ ...data, updatedAt: new Date() })

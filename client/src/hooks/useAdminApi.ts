@@ -8358,3 +8358,186 @@ export async function generateAiDraftStream(
   }
   return { text: full, kbIds };
 }
+
+// =====================================================================
+// Task #1943 — Prislister (B2B). Erstatter rå fetch i Prislister.tsx.
+// =====================================================================
+
+export interface PriceListRow {
+  id: string;
+  name: string;
+  description?: string | null;
+  currency: string;
+  customerType: string;
+  defaultDiscountPct?: number;
+  isActive: boolean;
+  itemCount: number;
+  assignmentCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PriceListItemRow {
+  id: string;
+  productSlug: string | null;
+  sku: string | null;
+  productName: string;
+  unitPriceExVat: number;
+  minQty: number;
+}
+
+export interface PriceListAssignmentRow {
+  id: string;
+  customerId: string | null;
+  orgNumber: string | null;
+  customerName: string | null;
+  companyName: string | null;
+}
+
+export interface PriceListDetail {
+  priceList: PriceListRow;
+  items: PriceListItemRow[];
+  assignments: PriceListAssignmentRow[];
+}
+
+export function usePriceLists() {
+  return useQuery<{ priceLists: PriceListRow[] }>({
+    queryKey: ["/api/admin/sales/price-lists"],
+    queryFn: () => fetchJson<{ priceLists: PriceListRow[] }>("/api/admin/sales/price-lists"),
+  });
+}
+
+export function usePriceListDetail(id: string | null) {
+  const url = id ? `/api/admin/sales/price-lists/${id}` : "";
+  return useQuery<PriceListDetail>({
+    queryKey: [url],
+    queryFn: () => fetchJson<PriceListDetail>(url),
+    enabled: !!id,
+  });
+}
+
+function invalidatePriceLists(qc: ReturnType<typeof useQueryClient>, id?: string | null) {
+  qc.invalidateQueries({ queryKey: ["/api/admin/sales/price-lists"] });
+  if (id) qc.invalidateQueries({ queryKey: [`/api/admin/sales/price-lists/${id}`] });
+}
+
+export function useCreatePriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ priceList: PriceListRow }, Error, { name: string; currency: string; customerType: "b2b" | "b2c" | "wholesale"; isActive?: boolean }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/sales/price-lists", body);
+      return res.json();
+    },
+    onSuccess: () => invalidatePriceLists(qc),
+  });
+}
+
+export function useUpdatePriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ priceList: PriceListRow }, Error, { id: string; patch: Partial<{ name: string; currency: string; customerType: "b2b" | "b2c" | "wholesale"; isActive: boolean }> }>({
+    mutationFn: async ({ id, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/sales/price-lists/${id}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.id),
+  });
+}
+
+export function useDeletePriceList() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiRequest("DELETE", `/api/admin/sales/price-lists/${id}`);
+    },
+    onSuccess: () => invalidatePriceLists(qc),
+  });
+}
+
+export function useCreatePriceListItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: PriceListItemRow }, Error, { priceListId: string; productName: string; productSlug?: string | null; sku?: string | null; unitPriceExVat: number; minQty?: number }>({
+    mutationFn: async ({ priceListId, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/items`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useUpdatePriceListItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: PriceListItemRow }, Error, { priceListId: string; itemId: string; patch: Partial<{ productName: string; productSlug: string | null; sku: string | null; unitPriceExVat: number; minQty: number }> }>({
+    mutationFn: async ({ itemId, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/sales/price-list-items/${itemId}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useDeletePriceListItem() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; itemId: string }>({
+    mutationFn: async ({ itemId }) => {
+      await apiRequest("DELETE", `/api/admin/sales/price-list-items/${itemId}`);
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useCreatePriceListAssignment() {
+  const qc = useQueryClient();
+  return useMutation<{ assignment: PriceListAssignmentRow }, Error, { priceListId: string; customerId?: string | null; orgNumber?: string | null }>({
+    mutationFn: async ({ priceListId, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/assignments`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export function useDeletePriceListAssignment() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; assignmentId: string }>({
+    mutationFn: async ({ assignmentId }) => {
+      await apiRequest("DELETE", `/api/admin/sales/price-list-assignments/${assignmentId}`);
+    },
+    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
+  });
+}
+
+export interface PriceListBulkResult { inserted: number; skipped: number; total: number; dryRun?: boolean }
+export function useBulkImportPriceListItems() {
+  const qc = useQueryClient();
+  return useMutation<PriceListBulkResult, Error, { priceListId: string; items: Array<{ productName: string; productSlug?: string | null; sku?: string | null; unitPriceExVat: number; minQty?: number }>; dryRun?: boolean }>({
+    mutationFn: async ({ priceListId, items, dryRun }) => {
+      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/items/bulk`, { items, dryRun: !!dryRun });
+      return res.json();
+    },
+    onSuccess: (_d, vars) => { if (!vars.dryRun) invalidatePriceLists(qc, vars.priceListId); },
+  });
+}
+
+// Task #1943 — kunde-autosuggest for prislister (samme endepunkt som NyOrdreModal).
+export interface SalesCustomerSuggestion {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  customerType: string | null;
+  companyName: string | null;
+  orgNumber: string | null;
+}
+export function useSearchSalesCustomers(search: string, customerType?: "b2b" | "b2c") {
+  const trimmed = search.trim();
+  const params = new URLSearchParams();
+  params.set("q", trimmed);
+  if (customerType) params.set("type", customerType);
+  const url = `/api/admin/sales/customers/search?${params.toString()}`;
+  return useQuery<{ customers: SalesCustomerSuggestion[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ customers: SalesCustomerSuggestion[] }>(url),
+    enabled: trimmed.length >= 2,
+  });
+}

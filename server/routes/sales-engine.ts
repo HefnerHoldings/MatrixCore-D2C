@@ -505,7 +505,10 @@ export function registerSalesEngineRoutes(app: Express): void {
   }));
 
   app.patch("/api/admin/sales/price-lists/:id", requireAdmin, asyncHandler(async (req, res) => {
-    const updated = await salesStore.updatePriceList(req.params.id, req.body);
+    const patchSchema = insertPriceListSchema.partial();
+    const parsed = patchSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    const updated = await salesStore.updatePriceList(req.params.id, parsed.data);
     if (!updated) return res.status(404).json({ error: "not_found" });
     res.json({ priceList: updated });
   }));
@@ -521,6 +524,56 @@ export function registerSalesEngineRoutes(app: Express): void {
     if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
     const created = await salesStore.upsertPriceListItem(parsed.data);
     res.status(201).json({ item: created });
+  }));
+
+  // Task #1943 — bulk-import av prislinjer fra CSV (dry-run + commit).
+  app.post("/api/admin/sales/price-lists/:id/items/bulk", requireAdmin, asyncHandler(async (req, res) => {
+    const bulkSchema = z.object({
+      items: z.array(z.object({
+        productName: z.string().min(1),
+        productSlug: z.string().nullable().optional(),
+        sku: z.string().nullable().optional(),
+        unitPriceExVat: z.number().int().nonnegative(),
+        minQty: z.number().int().min(1).optional(),
+      })).min(1).max(2000),
+      dryRun: z.boolean().optional(),
+    });
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    const list = await salesStore.getPriceList(req.params.id);
+    if (!list) return res.status(404).json({ error: "not_found" });
+
+    const rows = parsed.data.items.map((r) => ({
+      productName: r.productName.trim(),
+      productSlug: r.productSlug?.trim() || null,
+      sku: r.sku?.trim() || null,
+      unitPriceExVat: r.unitPriceExVat,
+      minQty: r.minQty ?? 1,
+    }));
+
+    if (parsed.data.dryRun) {
+      // Beregn duplikater uten å skrive.
+      const existing = await salesStore.listPriceListItems(req.params.id);
+      const seen = new Set<string>();
+      for (const e of existing) {
+        if (e.productSlug) seen.add(`slug:${e.productSlug.toLowerCase()}`);
+        if (e.sku) seen.add(`sku:${e.sku.toLowerCase()}`);
+        if (!e.productSlug && !e.sku) seen.add(`name:${e.productName.toLowerCase()}`);
+      }
+      let inserted = 0; let skipped = 0;
+      for (const r of rows) {
+        const key = r.productSlug ? `slug:${r.productSlug.toLowerCase()}`
+          : r.sku ? `sku:${r.sku.toLowerCase()}`
+          : `name:${r.productName.toLowerCase()}`;
+        if (seen.has(key)) { skipped++; continue; }
+        seen.add(key);
+        inserted++;
+      }
+      return res.json({ dryRun: true, inserted, skipped, total: rows.length });
+    }
+
+    const result = await salesStore.bulkInsertPriceListItems(req.params.id, rows);
+    res.status(201).json({ ...result, total: rows.length });
   }));
 
   app.patch("/api/admin/sales/price-list-items/:itemId", requireAdmin, asyncHandler(async (req, res) => {

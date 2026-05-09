@@ -1011,6 +1011,24 @@ export const ADMIN_EMPTY_STATES: Record<string, EmptyStateContent> = {
     adminPath: "matrixCORE → MatrixCore → Plattform-fakturering",
     illustration: "₪",
   },
+  Prislister: {
+    title: "Prislister (B2B)",
+    oneLineWhat:
+      "Egne priser per kunde eller organisasjonsnummer — for B2B-avtaler, salongspris og volumrabatter.",
+    useCases: [
+      { title: "Forhandlede B2B-priser per kunde" },
+      { title: "Salongs-/grossist-prislister" },
+      { title: "Tildele samme prisliste til alle kunder under et org.nr" },
+      { title: "Bulk-importere lange prislister fra CSV" },
+    ],
+    setupSteps: [
+      { label: "Opprett en ny prisliste (navn + valuta + B2B/B2C)." },
+      { label: "Legg til linjer manuelt eller importer CSV-fil." },
+      { label: "Knytt prislisten til kunde via søk eller til org.nr." },
+    ],
+    adminPath: "matrixCORE → Salg → Prislister (B2B)",
+    illustration: "₪",
+  },
   PrisImport: {
     title: "Prisimport",
     oneLineWhat: "Bulk-oppdatering av priser fra CSV/Excel — med diff og forhåndsvisning.",
