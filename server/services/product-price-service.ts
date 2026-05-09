@@ -8,6 +8,7 @@ import { db } from "../db";
 import { products, productPriceHistory } from "@shared/schema/intelligence";
 import { eq } from "drizzle-orm";
 import { logger } from "../logger";
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 
 const TAG = "ProductPriceService";
 
@@ -67,6 +68,11 @@ export async function updateProductPrice(input: PriceUpdateInput): Promise<Price
   }).where(eq(products.id, input.productId));
 
   if (changed) {
+    // Storefront-list-cachen (60s TTL) inkluderer pris pr. produkt — uten
+    // invalidering her ville en pris-endring i admin trigget en stale visning
+    // i opp til ett minutt. Cache-invalidation-lint
+    // (`scripts/check-cache-invalidation.mjs`) håndhever dette kallet.
+    invalidateStorefrontProductsCache();
     await db.insert(productPriceHistory).values({
       productId: input.productId,
       basePriceOre: next.basePriceOre,

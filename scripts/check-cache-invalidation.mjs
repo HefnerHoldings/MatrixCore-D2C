@@ -40,12 +40,29 @@ const RAW_TABLES = [
   "stock_per_warehouse",
 ];
 
+// Allowlist — filer som er teknisk safe pga kontekst.
+//
+// Regler for å legge til en fil her:
+//   1) Filen er HELPER-en/cachen selv (ingen mutasjon å invalidere).
+//   2) Filen kjører kun ved boot/sync som idempotent ALTER/UPDATE for
+//      kolonne-bootstrap; storefront-cachen er tom på dette tidspunktet
+//      og kan ikke bli stale.
+//   3) Filen er en test-fil (`*.test.ts` / `__tests__/`) — egen exclude
+//      under, men kan eksplisitt listes her hvis nødvendig.
+//
+// IKKE legg til en fil her bare for å gjøre lint grønn — fix-en er
+// nesten alltid å legge til `invalidateStorefrontProductsCache()`
+// eller `withCacheInvalidation(scope, fn)` på riktig sted.
 const ALLOWLIST = new Set([
   // Selve helperen + cachen er trivielt safe — de eksporterer kontrakten.
   "server/services/cache-invalidation.ts",
   "server/storage/storefront.ts",
   // Schema-/sync-bootstrap som ikke endrer storefront-relevante kolonner.
   "server/services/inventory-ext-ensure.ts",
+  // Idempotent kolonne-bootstrap (ALTER + ett `UPDATE products SET
+  // currency='NOK' WHERE currency IS NULL` som fyller NULL ved boot).
+  // Storefront-cachen er tom på dette tidspunktet, så stale-risiko = 0.
+  "server/services/store-import/ensure-columns.ts",
 ]);
 
 const tableAlt = TABLES.join("|");
