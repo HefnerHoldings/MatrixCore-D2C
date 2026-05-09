@@ -1,0 +1,133 @@
+Full gjennomgang — Lager (/admin/nettbutikk/lager)
+Hva som finnes i dag
+Klient (~1970 linjer)
+
+Lager.tsx (1762 linjer) — 7 faner via LAGER_HUB_TABS: Lager, Lokasjoner, Overføringer, Innkjøp, Bundles, Prisimport, Audit. KPI-kort (Totalt SKUer, Utgått, Utkast, Lager-kobling). Tabell over katalog-status. Inline-redigering av lowStockThreshold. Modal NyTransferOverlay.
+LagerDetaljDrawer.tsx — Beholdning, salgshastighet (stk/dag), ETA til tomt, sparkline 30 dager, fordeling per lokasjon, foreslått PO med leverandør+ledetid+kostnad.
+Server
+
+inventory-service.ts (633 l) — kjernemotor: decrementStockForOrder (atomisk SQL GREATEST(0, qty-x)), restoreStockForOrder, bundle-ekspansjon, transfer-validering.
+inventory-v2.ts — admin-routes: /api/admin/warehouses (CRUD), /api/admin/inventory/by-warehouse, /inventory/adjustments, /inventory/transfers.
+income-forecast.ts (1307 l) — Holt-Winters + lineær regresjon på OMSETNING (ikke stykktall), splittet organisk/ads, MRR fra abo.
+3PL: PostNord-/Bring-adaptere + felles /api/3pl/v1/-API (pull-modell), tracking-poller hvert 30 min.
+Schema (shared/schema/inventory-ext.ts, 380 l)
+
+warehouses (code, name, type, address, country, isDefault, frontId)
+stock_per_warehouse (warehouseId, sku, quantity, reserved, unique(wh, sku))
+stock_transfers + stock_transfer_items (draft/in_transit/received)
+purchase_orders + purchase_order_lines + po_receipts (delvise mottak)
+stock_adjustments, inventory_event (audit + før/etter)
+bundles + bundle_components
+Kritiske gap mot ønske om "multi-lager + 3PL + multi-land + produksjons-forecast"
+#	Område	Status i dag	Smerte
+G1	warehouses.type er fritekst, ingen is_3pl-flagg	Kan ikke filtrere "egne" vs "3PL"	UI/rapporter må gjette
+G2	Ingen kobling 3PL-partner ↔ warehouse	threepl_partners lever i system_settings, ikke FK til warehouses	Pull-modellen vet ikke hvilket fysisk lager den henter fra
+G3	Ingen ruting "ordre → lager" basert på destinasjons-land/postnummer	Alt går mot default-lager via env-vars	Kan ikke ha NO-lager + SE-lager + 3PL-EU
+G4	SHIPPING_FROM_* er globalt via env	Ett ship-from for hele systemet	Multi-warehouse i praksis umulig
+G5	purchase_orders har ingen transport_mode (fly/båt/bil)	Lagres ev. i notes	Kan ikke beregne ETA-bånd
+G6	Ingen suppliers-tabell — kun supplierName/supplierEmail på PO	Ingen sentral leverandør-katalog	Ingen lead-time-historikk per leverandør
+G7	Ingen safety_stock/reorder_point/lead_time_days per warehouse+SKU	Kun global lowStockThreshold	Kan ikke forecaste reorder per lokasjon
+G8	income-forecast.ts forecaster KRONER, ikke STYKK per SKU	"Vi får 1.2 MNOK i juni" → ikke "vi trenger 4500 bokser"	Nytteverdi for innkjøp = 0
+G9	Ingen kobling forecast ↔ PO-forslag	"Foreslått innkjøp" i drawer er regelbasert (sales velocity × ledetid), ikke prognosert	Reaktiv, ikke proaktiv
+G10	Ingen toll/import-håndtering i PO-mottak	NO-import fra Kina krever toll/MVA-bokføring	Manuelt regnearbeid
+G11	Ingen "in-transit"-beholdning	PO som er sendt men ikke mottatt = usynlig	Ser ut som lavere enn faktisk
+G12	Ingen multi-currency i lagerverdi-rapport	Antar NOK	Knekker ved EUR/USD-leverandører
+G13	Ingen ABC-/XYZ-klassifisering	Alle SKU-er behandles likt	Kan ikke prioritere kritiske varer
+G14	stock_per_warehouse.reserved brukes ikke i UI	Kun i decrementStockForOrder	"Ledig nå" vs "totalt" mangler
+G15	Ingen multi-step-routing (produksjon → havn → 3PL → kunde)	Kun warehouse-til-warehouse-transfer	Ingen synlighet på supply chain
+G16	Ingen "stock-out-risk"-rapport	KPI-er er bakoverskuende	Reaktivt brannslukking
+G17	Ingen kapasitets-modellering per warehouse	Kan teoretisk fylle ubegrenset	Krasjer mot fysisk virkelighet
+G18	UI har 7 faner i én monolitt-fil (1762 linjer)	Vanskelig å vedlikeholde	Risiko for regresjoner
+Hva trengs for å løse forretningsbehovet
+Behov 1: Multi-lager + 3PL i ulike land
+Suppliers-katalog (egen tabell): leverandør, country, lead_time_days_min/max, transport_modes_supported, currency
+Warehouses utvidet: is_3pl: bool, threepl_partner_id (FK), serves_countries: text[] (hvilke land kan dette lageret levere til), priority (rangering ved overlapp)
+Routing-engine: pickWarehouseForOrder(order) — finner beste lager basert på destinasjon, beholdning, prioritet, fallback-kjede. Erstatter env-baserte SHIPPING_FROM_* med per-warehouse ship-from.
+3PL-partner FK: Migrer threepl_partners til ekte tabell + warehouseId slik at pull-API vet hvor varene fysisk er.
+Behov 2: Etterspørsel-prognose per lokasjon
+Stykk-forecast per SKU per warehouse (ny tjeneste demand-forecast.ts):
+Input: historisk salg per SKU + sesongmønster + abo-MRR (omsatt til stykk via gjennomsnittsstørrelse) + kommende kampanjer
+Output: forventet salg per dag/uke/måned per SKU (P50, P90 — sannsynlighetsbånd)
+Algoritme: gjenbruk Holt-Winters fra income-forecast.ts, bytt aggregat-nivå
+Reorder-anbefaling: når dager_til_tomt < (lead_time + safety_stock), generer PO-forslag automatisk. Faktorer inn in-transit beholdning (PO-er som er på vei).
+Behov 3: Produksjons-lead-time-aware planlegging (fly vs. båt fra Kina)
+Transport-modus på PO: Enum air_express (3-7 dg), air_freight (7-14 dg), sea_freight (30-60 dg), truck_eu (3-7 dg). Hver med default-ledetid + kostnad-per-kg.
+PO-strategi-velger: "trenger 5000 bokser innen 60 dager" → motoren foreslår: fly (dyrt, sikkert) eller båt (billig, langsom) basert på behov-vindu og lager-buffer.
+In-transit-tracking: PO i status in_transit vises som "kommer X stk om Y dager" i lager-oversikt.
+Toll/import-modul: PO-mottak fra ikke-EØS triggerer toll-kalkyle (HS-kode per produkt), genererer MVA-grunnlag mot regnskap.
+Multi-leg supply chain: Produksjons-leverandør → frakt-leverandør → ankomst-havn → 3PL-mottak → fordeling til andre lager. Hver etappe egen status.
+Behov 4: Synlighet og kontroll
+Stock-out-risk-dashbord: Fremover-rettet — viser hvilke SKU-er på hvilke lager som har stock-out-sannsynlighet > terskel innen X dager.
+In-transit-pipeline: Kanban-visning av alle PO-er i transit, gruppert per ankomstuke.
+ABC/XYZ-klassifisering: Auto-kategorisering basert på omsetning og volatilitet — kritiske SKU-er får tettere overvåkning og høyere safety stock.
+Cross-warehouse-balansering: Foreslå transfer mellom egne lager når ett er overfylt og et annet kritisk.
+Forbedringsforslag — prioritert
+P0 — Datamodell-fundament (1 task, blokkerer alt annet)
+Migrer + utvid skjema slik at multi-lager/3PL/forecast i det hele tatt er mulig.
+
+warehouses: is_3pl, threepl_partner_id, serves_countries[], priority, ship_from_*-felter (overstyrer env)
+Ny suppliers-tabell: navn, land, default-transport-modi, lead-time-bånd, valuta
+purchase_orders: supplier_id (FK), transport_mode, etd, eta, incoterm, customs_value_ore, customs_currency
+inventory_settings_per_sku_warehouse: safety_stock, reorder_point, max_stock, lead_time_days_override
+Migrer threepl_partners fra system_settings til egen tabell med FK til warehouses
+Backfill: opprett 1 default-supplier fra eksisterende PO-data
+P1 — Stykk-forecast-engine (parallelt med P0)
+Ny server/services/demand-forecast.ts (gjenbruker Holt-Winters fra income-forecast.ts)
+Aggregat per SKU per warehouse per dag/uke
+API: GET /api/admin/inventory/forecast?sku=X&warehouseId=Y&horizon=90
+Daglig scheduler-job som persisterer forecast i ny demand_forecasts-tabell (cache + historikk for å måle treffsikkerhet)
+ABC/XYZ-klassifisering kjøres ukentlig
+P2 — Routing-engine + multi-warehouse-shipping (avhenger av P0)
+server/services/warehouse-router.ts: pickWarehouseForOrder(order) med fallback-kjede
+Per-warehouse ship-from i shipping-adaptere (PostNord/Bring)
+Bind 3PL-pull-API til konkret warehouse — partner ser kun ordrer for sine lager
+UI: "Last ord til lager X" i drawer, manuell overstyring av routing
+P3 — Produksjons-/transport-modul (avhenger av P0+P1)
+Utvidet PO-modal: velg leverandør → systemet foreslår transport-modus basert på need-by-date og kostnad-per-kg
+PO-strategi-simulator: "trenger 5000 stk innen 60 dg" → vis 3 scenarier (alt fly / alt båt / 30% fly + 70% båt)
+In-transit-pipeline-visning (kanban per ankomstuke)
+Auto-PO-forslag fra demand-forecast (P1) — daglig job som lager draft-PO-er når reorder_point treffes
+Toll/import-kalkyle ved mottak fra ikke-EØS
+P4 — Operasjonelt løft (parallelt med P3)
+Stock-out-risk-dashbord: liste SKU+warehouse med risiko > terskel innen 7/30/60 dg
+Cross-warehouse-balansering-forslag: når lager A har overskudd og B kritisk, foreslå transfer
+Forecast-treffsikkerhet-rapport: faktisk vs. predikert, MAPE per SKU
+In-transit-beholdning vises som egen kolonne i lager-oversikt
+"Ledig nå" vs "Totalt": bruk reserved i UI (ikke bare bak)
+Capacity per warehouse: maks-volum/-vekt, advarsel når PO sprenger
+Refaktor Lager.tsx (1762 → flere filer per fane)
+P5 — Strategisk (egen task hvis ROI er der)
+Supplier scorecard: lead-time-treffsikkerhet, kvalitet, defekt-rate per leverandør
+Multi-currency lagerverdi-rapport med ECB-kurs-konvertering
+Forecast-input fra ads: ad-spend pipeline → predikert salgs-løft → produksjons-bestilling i forveien
+AI-forecast-justering: la admin overstyre prognose med begrunnelse, lær av historiske overstyringer
+Produksjons-ordre-tracking: ikke bare "PO sendt", men "produsent i Shenzhen er på dag 12 av 30, 60% ferdigstilt"
+Container-konsolidering: når flere PO-er kan kombineres i samme container/sjøfrakt
+Quick wins (< 4 timer)
+Vis reserved i UI — "Ledig nå" vs "Totalt på lager"
+In-transit som virtuell beholdning — available_in_30d = current + sum(PO-er som ankommer < 30d)
+is_3pl-flagg + filter i lokasjons-fanen
+Stykk-baseret forecast på topp 10 SKU-er (rask MVP før fullstendig P1)
+Splitt Lager.tsx i én fil per fane (refaktor uten funksjonsendring)
+Anbefalt vei framover (parallell-strategi)
+Dette setter jeg opp som prosjekt-tasks slik at flere kan kjøre samtidig:
+
+┌─ L-1: Datamodell-fundament (P0) ──────────────────┐
+│   warehouses+, suppliers, PO+, settings, 3PL FK   │
+└────┬──────────────────────────────────────────────┘
+     │
+     ├─→ L-2: Stykk-forecast-engine (P1)
+     │      demand-forecast.ts + ABC/XYZ + cron
+     │
+     ├─→ L-3: Routing + per-WH-shipping (P2)  ←── kan starte parallelt med L-2
+     │      router-tjeneste, ship-from pr WH, 3PL-binding
+     │
+     └─→ L-4: Produksjons-/transport-modul (P3)
+            transport-modus, in-transit, toll, auto-PO
+                  ↓
+            L-5: Operasjonelt løft (P4)  ←── delvis parallelt med L-4
+                  stock-out-risk, kanban, refaktor, dashboard
+
+Forslag: Bytt til Plan-modus så lager jeg disse 5 tasks med rette avhengigheter (L-2 og L-3 kan kjøre parallelt etter L-1). Deretter velger du hvilke som skal kjøres først.
+
+Vil du at jeg setter opp tasks nå, eller vil du diskutere prioritering / scope først? Spesielt L-3 vs L-4: avhenger av hvor raskt dere faktisk får 3PL i andre land — hvis det er 3-6 mnd unna kan vi nedprioritere L-3 og gå rett på L-2+L-4.
