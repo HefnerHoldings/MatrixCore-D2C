@@ -115,6 +115,13 @@ export const SYSTEM_SETTING_KEYS = {
   // verdiene i stedet for hardkodede konstanter slik at vi kan tune
   // terskel og varighet uten ny deploy.
   CROSS_FRONT_AUTO_PAUSE_TUNING: "cross_front_auto_pause_tuning",
+  // Task #1861 — Tuning av per-admin rate limits på Ordre-API-et
+  // (`adminOrdersListLimiter`, `adminOrdersDetailLimiter`,
+  // `adminOrdersExportLimiter`). Skjema: adminOrdersLimitsSchema
+  // (`server/services/admin-orders-limits.ts`). Lar drift heve eller
+  // senke terskler uten ny deploy hvis admin-flåten vokser eller en
+  // ondsinnet bot finner en ekte admin-token.
+  ADMIN_ORDERS_LIMITS: "admin_orders_limits",
   // Task #1547 — Justerbar terskel for "for lite data" i signifikans-
   // beregningen for landingssider. Skjema: landingPageSignificanceSchema
   // (`server/services/landing-page-significance.ts`). Lagres som JSONB med

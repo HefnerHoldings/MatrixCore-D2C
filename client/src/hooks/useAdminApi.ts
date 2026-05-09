@@ -1,14 +1,44 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, ApiError } from "@/lib/queryClient";
 
+// Task #1861 — alle admin-fetcher går nå via `apiRequest` slik at
+// `error_code`-kontrakten fra Ordre-API-et (og resten av admin-stacken
+// etterhvert) kastes som `ApiError` med strukturert kode + melding.
+// Eldre kallsteder som leser `err.message` får fortsatt en lesbar
+// streng (apiRequest setter `Error.message` til server-meldingen), mens
+// nye komponenter kan `instanceof ApiError`-sjekke og slå opp i18n-nøkler
+// via `t("errors:" + err.code)`. Vi unngår dermed at hver feil her
+// degraderes til en ren `Error` som mister kode-informasjonen.
 export async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { credentials: "include" });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
-  }
+  const res = await apiRequest("GET", url);
   return res.json() as Promise<T>;
+}
+
+export { ApiError };
+
+// Task #1861 — sentralisert oppslag fra `ApiError.errorCode` til i18n-
+// nøkkel under `errors.ORDER.*`. Bruk fra alle Ordre-konsumenter (toast,
+// dialog, inline-error) slik at vi ikke har 30 ulike if/else-tre-er
+// rundt om i admin-pakken. Faller tilbake til `err.message` (som
+// allerede inneholder server-meldingen fra `apiRequest`) når koden ikke
+// matcher en kjent nøkkel — på den måten får vi alltid noe synlig, men
+// får brukt den lokaliserte teksten for ORDER-kontrakts-feil.
+export function resolveApiErrorMessage(
+  err: unknown,
+  t: (key: string, fallback?: string) => string,
+): string {
+  if (err instanceof ApiError && err.errorCode) {
+    if (err.errorCode.startsWith("ORDER.")) {
+      const sub = err.errorCode.slice("ORDER.".length);
+      const key = `errors.ORDER.${sub}`;
+      const localized = t(key, err.message);
+      if (localized && localized !== key) return localized;
+    }
+    return err.message || err.errorCode;
+  }
+  if (err instanceof Error) return err.message;
+  return String(err);
 }
 
 export interface CustomerStats {

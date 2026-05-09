@@ -1,7 +1,16 @@
-import type { Express, Request, Response } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { storage } from "../storage";
-import { requireAdmin } from "../auth";
-import { orderLookupLimiter, publicLimiter, orderDataSchema, abandonedCartSchema, clampInt } from "./shared";
+import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
+import {
+  orderLookupLimiter,
+  publicLimiter,
+  orderDataSchema,
+  abandonedCartSchema,
+  clampInt,
+  adminOrdersListLimiter,
+  adminOrdersDetailLimiter,
+  adminOrdersExportLimiter,
+} from "./shared";
 import { lookupCustomerByPhone } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { processOrderInBackground } from "../order-background-processor";
@@ -10,6 +19,9 @@ import { orders, orderItems, customers, conversions, pendingConversions, product
 import { sql, eq, gt, and, desc } from "drizzle-orm";
 import { logger } from "../logger";
 import { invalidateOrderCaches } from "../cache";
+import { denyFrontMismatch } from "../admin-audit";
+import { logOrderEvent } from "../services/order-events";
+import { enqueueShippingLabelNotification } from "../services/order-notification-queue";
 import {
   issueLookupToken,
   verifyLookupToken,
@@ -57,6 +69,73 @@ export function unblockFraudOrder(orderId: string) {
   }
 }
 
+// Task #1861 — CSV-cell-formatering for streamet eksport. Wrapper alt
+// som inneholder komma, anførselstegn, linjeskift eller carriage return
+// i doble anførselstegn og dobler interne anførselstegn (RFC 4180).
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  let s: string;
+  if (value instanceof Date) {
+    s = value.toISOString();
+  } else if (typeof value === "object") {
+    try { s = JSON.stringify(value); } catch { s = String(value); }
+  } else {
+    s = String(value);
+  }
+  if (/[",\r\n]/.test(s)) {
+    s = `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+// Task #1861 — sentral feilkode-sender. Backend returnerer alltid
+// `{ error_code, message? }`; klient-wrapperen i `client/src/lib/queryClient.ts`
+// plukker opp `error_code` og slår opp tekst i `errors.ORDER.<code>`.
+// `message` er en defensiv norsk fallback for konsumenter som ennå ikke har
+// migrert til kode-baserte feilmeldinger.
+function sendErrorCode(
+  res: Response,
+  status: number,
+  errorCode: string,
+  message?: string,
+  details?: Record<string, unknown>,
+): void {
+  const body: Record<string, unknown> = { error_code: errorCode };
+  if (message) body.message = message;
+  if (details) body.details = details;
+  res.status(status).json(body);
+}
+
+// Task #1861 — Tenant-skoping: slå opp ordre, sjekk front-tilgang, og
+// avvis 403 (med admin_audit_log-rad) hvis admin tilhører en annen front.
+// Returnerer ordren til handler-en. Returnerer null når svar allerede er
+// sendt (handler skal `return` umiddelbart).
+async function loadOrderForAdmin(
+  req: Request,
+  res: Response,
+  orderId: string,
+): Promise<{ id: string; frontId: string | null; tenantId: string | null } | null> {
+  const [row] = await db
+    .select({ id: orders.id, frontId: orders.frontId, tenantId: orders.tenantId })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+  if (!row) {
+    sendErrorCode(res, 404, "ORDER.NOT_FOUND", "Ordren finnes ikke");
+    return null;
+  }
+  if (!userCanAccessFront(req, row.frontId ?? null)) {
+    await denyFrontMismatch(req, res, {
+      resourceType: "order",
+      resourceId: orderId,
+      resourceFrontId: row.frontId ?? null,
+      okPayload: { error_code: "ORDER.FRONT_MISMATCH" },
+    });
+    return null;
+  }
+  return row;
+}
+
 export function registerOrderRoutes(app: Express) {
   // Task #332: utstedelse av engangs-token for telefonoppslag. Frontend
   // (checkout/bestill-side) kaller dette ved sideinnlasting og bruker
@@ -71,7 +150,7 @@ export function registerOrderRoutes(app: Express) {
     try {
       const { phone } = req.body;
       if (!phone || typeof phone !== "string") {
-        return res.status(400).json({ error: "Telefonnummer er påkrevd" });
+        return sendErrorCode(res, 400, "ORDER.PHONE_REQUIRED", "Telefonnummer er påkrevd");
       }
       // Task #332: blokker uautentisert PII-eksponering. Tilgang krever
       // enten innlogget admin/kunde-sesjon eller signert engangs-token
@@ -93,7 +172,7 @@ export function registerOrderRoutes(app: Express) {
               resourceType: "order_lookup",
             }),
           );
-          return res.status(401).json({ error: "Token mangler" });
+          return sendErrorCode(res, 401, "ORDER.LOOKUP_TOKEN_MISSING", "Token mangler");
         }
         const verified = verifyLookupToken(token, { purpose: "order-lookup" });
         if (!verified.ok) {
@@ -110,7 +189,7 @@ export function registerOrderRoutes(app: Express) {
               details: { tokenReason: verified.reason },
             }),
           );
-          return res.status(401).json({ error: "Token er ugyldig eller utløpt" });
+          return sendErrorCode(res, 401, "ORDER.LOOKUP_TOKEN_INVALID", "Token er ugyldig eller utløpt");
         }
         consumeLookupToken(token);
       }
@@ -118,7 +197,7 @@ export function registerOrderRoutes(app: Express) {
       res.json(result);
     } catch (error) {
       console.error("Phone lookup error:", error);
-      res.status(500).json({ error: "Kunne ikke slå opp telefonnummer" });
+      sendErrorCode(res, 500, "ORDER.LOOKUP_FAILED", "Kunne ikke slå opp telefonnummer");
     }
   });
 
@@ -146,7 +225,7 @@ export function registerOrderRoutes(app: Express) {
   // Hjelper: bygger AdminOrders-options ut fra Express query. Brukes både av
   // /api/orders (når kallet bruker nye params) og /api/admin/orders.
   type AdminOptionsResult = Parameters<typeof storage.listOrdersForAdmin>[0];
-  function buildAdminOrdersOptions(req: Parameters<typeof requireAdmin>[0]): AdminOptionsResult {
+  function buildAdminOrdersOptions(req: Request): AdminOptionsResult {
     const q = req.query as Record<string, unknown>;
     const sortByRaw = typeof q.sortBy === "string" ? q.sortBy : "createdAt";
     const allowedSort = new Set(["createdAt", "orderValue", "status", "customer", "fraudScore", "displayCurrency"]);
@@ -181,6 +260,9 @@ export function registerOrderRoutes(app: Express) {
       isRenewal: q.isRenewal === "true" ? true : q.isRenewal === "false" ? false : undefined,
       hasSubscription: q.hasSubscription === "true" ? true : q.hasSubscription === "false" ? false : undefined,
       tenantId,
+      // Task #1861 — auto-skoper liste-spørringen til admin sin egen front.
+      // Superadmin uten frontId i sesjonen får null og ser alle fronter.
+      frontId: currentSessionFrontId(req),
     };
     return opts;
   }
@@ -191,7 +273,7 @@ export function registerOrderRoutes(app: Express) {
   // adminparam (offset/search/status/...) er sendt, returneres den
   // paginerte responsen `{ rows, total, limit, offset }` slik den nye
   // Ordre-siden forventer.
-  app.get("/api/orders", requireAdmin, async (req, res) => {
+  app.get("/api/orders", requireAdmin, adminOrdersListLimiter, async (req, res) => {
     try {
       const q = req.query as Record<string, unknown>;
       const usesAdminParams = (
@@ -224,19 +306,19 @@ export function registerOrderRoutes(app: Express) {
       res.json(orderList);
     } catch (error) {
       console.error("Orders fetch error:", error);
-      res.status(500).json({ error: "Could not fetch orders" });
+      sendErrorCode(res, 500, "ORDER.FETCH_FAILED", "Kunne ikke hente ordre");
     }
   });
 
   // Dedikert paginert admin-endepunkt for nye Ordre-siden. Returnerer
   // alltid `{ rows, total, limit, offset }` uavhengig av om filter er sendt.
-  app.get("/api/admin/orders", requireAdmin, async (req, res) => {
+  app.get("/api/admin/orders", requireAdmin, adminOrdersListLimiter, async (req, res) => {
     try {
       const result = await storage.listOrdersForAdmin(buildAdminOrdersOptions(req));
       res.json(result);
     } catch (error) {
       console.error("Admin orders fetch error:", error);
-      res.status(500).json({ error: "Kunne ikke hente ordre" });
+      sendErrorCode(res, 500, "ORDER.FETCH_FAILED", "Kunne ikke hente ordre");
     }
   });
 
@@ -244,7 +326,7 @@ export function registerOrderRoutes(app: Express) {
   // (status, source, dato, ...) men dropper `displayCurrency` slik at
   // Valuta-chipsene kan vise hvor mange ordrer hver valuta har, også når
   // bare én valuta er valgt. Returnerer `{ rows: [{ currency, count }] }`.
-  app.get("/api/admin/orders/currency-breakdown", requireAdmin, async (req, res) => {
+  app.get("/api/admin/orders/currency-breakdown", requireAdmin, adminOrdersListLimiter, async (req, res) => {
     try {
       const opts = buildAdminOrdersOptions(req);
       // Ignorer paginering — vi vil ha aggregat over hele datasettet.
@@ -254,15 +336,17 @@ export function registerOrderRoutes(app: Express) {
       res.json({ rows });
     } catch (error) {
       console.error("Admin orders currency breakdown error:", error);
-      res.status(500).json({ error: "Kunne ikke hente valuta-fordeling" });
+      sendErrorCode(res, 500, "ORDER.CURRENCY_BREAKDOWN_FAILED", "Kunne ikke hente valuta-fordeling");
     }
   });
 
   // GET /api/admin/orders/:id/shipment — Task #611. Henter eksisterende
   // fraktlapp + sporing for ordren slik at admin-dialogen kan vise status
   // før knappen trykkes. Returnerer null hvis ingen lapp er bestilt ennå.
-  app.get("/api/admin/orders/:id/shipment", requireAdmin, async (req, res) => {
+  app.get("/api/admin/orders/:id/shipment", requireAdmin, adminOrdersDetailLimiter, async (req, res) => {
     try {
+      const guard = await loadOrderForAdmin(req, res, req.params.id);
+      if (!guard) return;
       const { shipments, shipmentTrackingEvents } = await import("@shared/schema/billing");
       const { shippingService } = await import("../services/shipping");
       const { auditLogs } = await import("@shared/schema");
@@ -365,7 +449,7 @@ export function registerOrderRoutes(app: Express) {
       });
     } catch (err: unknown) {
       logger.error("Orders", "shipment GET failed", { error: String(err) });
-      res.status(500).json({ error: String(err) });
+      sendErrorCode(res, 500, "ORDER.SHIPMENT_FETCH_FAILED", "Kunne ikke hente forsendelses-status");
     }
   });
 
@@ -395,11 +479,13 @@ export function registerOrderRoutes(app: Express) {
   // har et tracking-nummer på ordren. Krever et lager-/avsenderoppsett
   // (env: SHIPPING_FROM_*) — uten konfig brukes adapterens stub-modus
   // så admin-flyten fortsatt kan testes lokalt.
-  app.post("/api/admin/orders/:id/shipping-label", requireAdmin, async (req, res) => {
+  app.post("/api/admin/orders/:id/shipping-label", requireAdmin, adminOrdersDetailLimiter, async (req, res) => {
     try {
       const orderId = req.params.id;
+      const guard = await loadOrderForAdmin(req, res, orderId);
+      if (!guard) return;
       const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
-      if (!order) { res.status(404).json({ error: "Ordre finnes ikke" }); return; }
+      if (!order) { sendErrorCode(res, 404, "ORDER.NOT_FOUND", "Ordre finnes ikke"); return; }
 
       const { shipments } = await import("@shared/schema/billing");
       const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
@@ -432,7 +518,7 @@ export function registerOrderRoutes(app: Express) {
         city: order.city,
       });
       if (!toAddress) {
-        res.status(409).json({ error: "Ordren mangler leveringsadresse" });
+        sendErrorCode(res, 409, "ORDER.MISSING_ADDRESS", "Ordren mangler leveringsadresse");
         return;
       }
 
@@ -474,68 +560,39 @@ export function registerOrderRoutes(app: Express) {
           });
         }
 
-        // Task #616 — varsle kunden med tracking-lenke + PDF-vedlegg når
-        // fraktlappen er fersk generert. Dispatcher er idempotent på
-        // (orderId, kind) så en ny POST etter at label allerede fantes
-        // (created=false) treffer ikke denne grenen og sender ikke duplikat.
-        try {
-          const { sendOrderEmail } = await import("../services/email/dispatcher");
-          const { fetchLabelPdfBytes, carrierDisplayName, shippingLabelFilename } =
-            await import("../services/email/shipping-label-attachment");
-          const pdfBytes = await fetchLabelPdfBytes(label.labelUrl);
-          await sendOrderEmail({
-            kind: "shipping_label_ready",
-            orderId: order.id,
-            variables: {
-              trackingNumber: label.trackingNumber ?? "",
-              trackingUrl: label.trackingUrl ?? "",
-              carrierName: carrierDisplayName(label.carrier),
-            },
-            attachments: pdfBytes
-              ? [{
-                  kind: "shipping_label",
-                  pdf: pdfBytes,
-                  filename: shippingLabelFilename({ trackingNumber: label.trackingNumber, prefix: "fraktlapp" }),
-                  metadata: {
-                    carrier: label.carrier,
-                    trackingNumber: label.trackingNumber,
-                    labelId: label.labelId,
-                    isStub: label.isStub,
-                  },
-                }]
-              : undefined,
-          });
-        } catch (emailErr) {
-          logger.warn("Orders", "shipping-label notification failed", {
-            orderId: order.id, error: String(emailErr),
-          });
-        }
+        // Task #1861 — Audit-spor for sensitive ordre-mutasjoner. Skrives
+        // i tillegg til `audit_logs` (egen kompakt ordre-tidslinje for
+        // OrdreDetalj-drawer i en seinere klient-sak).
+        await logOrderEvent(req, {
+          orderId: order.id,
+          kind: "label_generated",
+          payload: {
+            shipmentId: created.id,
+            carrier: label.carrier,
+            trackingNumber: label.trackingNumber,
+            labelId: label.labelId,
+            isStub: label.isStub,
+            weightGrams: aggregated.parcel.weightGrams,
+          },
+        });
 
-        // Task #629 — varsle også via SMS med kort sporings-lenke. Idempotent
-        // på (orderId, kind), respekterer kundens transactional/marketing-
-        // samtykke, og kaster aldri ut av handler-flyten.
-        try {
-          const { sendOrderSms } = await import("../services/sms/dispatcher");
-          const { carrierDisplayName } = await import("../services/email/shipping-label-attachment");
-          await sendOrderSms({
-            kind: "shipping_label_ready_sms",
-            orderId: order.id,
-            variables: {
-              carrierName: carrierDisplayName(label.carrier),
-              // Task #633 — eksponér også rå carrier-id og tracking-nummer slik
-              // at admin-redigerte SMS-maler kan bruke `{{carrier}}`/
-              // `{{trackingNumber}}`-plassholderne uten å falle tilbake til rå
-              // `{{var}}`-tekst i utsendelsen.
-              carrier: label.carrier,
-              trackingNumber: label.trackingNumber ?? "",
-              trackingUrl: label.trackingUrl ?? "",
-            },
-          });
-        } catch (smsErr) {
-          logger.warn("Orders", "shipping-label sms notification failed", {
-            orderId: order.id, error: String(smsErr),
-          });
-        }
+        // Task #1861 — Async etikett-notifikasjon. Tidligere blokkerte
+        // PDF-fetch + e-post + SMS responsen i flere sekunder; nå
+        // returnerer handler-en så snart `shipments`-raden er på plass og
+        // notifikasjons-jobben kjører via in-process bus
+        // (`server/services/order-notification-queue.ts`). Dispatcher-en
+        // bak bus-en (`sendOrderEmail`/`sendOrderSms`) er idempotent og
+        // persisterer til `email_outbox`/`sms_outbox` slik at scheduler
+        // plukker det opp ved restart.
+        enqueueShippingLabelNotification({
+          orderId: order.id,
+          carrier: label.carrier,
+          trackingNumber: label.trackingNumber ?? null,
+          trackingUrl: label.trackingUrl ?? null,
+          labelUrl: label.labelUrl ?? null,
+          labelId: label.labelId ?? null,
+          isStub: !!label.isStub,
+        });
 
         res.json({
           shipment: created,
@@ -548,17 +605,18 @@ export function registerOrderRoutes(app: Express) {
             itemsAggregated: aggregated.itemsAggregated,
             itemsMissingWeight: aggregated.itemsMissingWeight,
           },
+          notification: { queued: true },
         });
       } catch (err: unknown) {
         const isShipping = err instanceof ShippingError;
         const code = isShipping ? err.code : "unknown";
         const httpStatus = isShipping ? err.httpStatus : undefined;
         logger.error("Orders", "shipping-label failed", { orderId, code, httpStatus, error: String(err) });
-        res.status(502).json({ error: "Kunne ikke bestille fraktlapp", code });
+        sendErrorCode(res, 502, "ORDER.LABEL_CREATE_FAILED", "Kunne ikke bestille fraktlapp", { code });
       }
     } catch (err: unknown) {
       logger.error("Orders", "shipping-label handler error", { error: String(err) });
-      res.status(500).json({ error: String(err) });
+      sendErrorCode(res, 500, "ORDER.INTERNAL_ERROR", String(err));
     }
   });
 
@@ -567,16 +625,18 @@ export function registerOrderRoutes(app: Express) {
   // Overstyrer dispatcher-en sin idempotens-lås på (orderId, kind=
   // shipping_label_ready) og kjører sendOrderEmail på nytt med PDF-
   // vedlegget hentet fra eksisterende shipments-rad. Audit-loggføres.
-  app.post("/api/admin/orders/:id/shipping-label/resend", requireAdmin, async (req, res) => {
+  app.post("/api/admin/orders/:id/shipping-label/resend", requireAdmin, adminOrdersDetailLimiter, async (req, res) => {
     try {
       const orderId = req.params.id;
+      const guard = await loadOrderForAdmin(req, res, orderId);
+      if (!guard) return;
       const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
-      if (!order) { res.status(404).json({ error: "Ordre finnes ikke" }); return; }
+      if (!order) { sendErrorCode(res, 404, "ORDER.NOT_FOUND", "Ordre finnes ikke"); return; }
       const recipientOverrideRaw = typeof req.body?.recipientOverride === "string" && req.body.recipientOverride.trim()
         ? req.body.recipientOverride.trim()
         : undefined;
       if (!order.email && !recipientOverrideRaw) {
-        res.status(409).json({ error: "Ordren mangler e-post — angi recipientOverride" });
+        sendErrorCode(res, 409, "ORDER.MISSING_EMAIL", "Ordren mangler e-post — angi recipientOverride");
         return;
       }
 
@@ -585,7 +645,7 @@ export function registerOrderRoutes(app: Express) {
         .where(and(eq(shipments.orderId, orderId), sql`${shipments.trackingNumber} IS NOT NULL`))
         .limit(1);
       if (!shipment) {
-        res.status(409).json({ error: "Ingen fraktlapp er bestilt for denne ordren ennå" });
+        sendErrorCode(res, 409, "ORDER.LABEL_NOT_FOUND", "Ingen fraktlapp er bestilt for denne ordren ennå");
         return;
       }
 
@@ -642,13 +702,25 @@ export function registerOrderRoutes(app: Express) {
       }
 
       if (result.status === "failed") {
-        res.status(502).json({
-          error: "Kunne ikke sende e-post på nytt",
+        sendErrorCode(res, 502, "ORDER.LABEL_RESEND_FAILED", "Kunne ikke sende e-post på nytt", {
           reason: result.reason ?? "send_failed",
           dispatch: result,
         });
         return;
       }
+
+      // Task #1861 — Audit-spor.
+      await logOrderEvent(req, {
+        orderId: order.id,
+        kind: "label_resent",
+        payload: {
+          shipmentId: shipment.id,
+          carrier: shipment.carrier,
+          trackingNumber: shipment.trackingNumber,
+          recipient: recipientOverrideRaw ?? order.email,
+          dispatchStatus: result.status,
+        },
+      });
 
       res.json({
         ok: true,
@@ -660,7 +732,7 @@ export function registerOrderRoutes(app: Express) {
       });
     } catch (err: unknown) {
       logger.error("Orders", "shipping-label resend handler error", { error: String(err) });
-      res.status(500).json({ error: String(err) });
+      sendErrorCode(res, 500, "ORDER.INTERNAL_ERROR", String(err));
     }
   });
 
@@ -671,9 +743,11 @@ export function registerOrderRoutes(app: Express) {
   // dedup, status-oppdatering og kunde-varsler er identisk med den
   // periodiske polleren. Rate-limit: maks 1 manuell poll per shipment
   // per 60 sek for ikke å DOS-e carrier-API-ene.
-  app.post("/api/admin/orders/:id/refresh-tracking", requireAdmin, async (req, res) => {
+  app.post("/api/admin/orders/:id/refresh-tracking", requireAdmin, adminOrdersDetailLimiter, async (req, res) => {
     try {
       const orderId = req.params.id;
+      const guard = await loadOrderForAdmin(req, res, orderId);
+      if (!guard) return;
       const { shipments, shipmentTrackingEvents } = await import("@shared/schema/billing");
       const { asc } = await import("drizzle-orm");
 
@@ -687,13 +761,13 @@ export function registerOrderRoutes(app: Express) {
         .limit(1);
 
       if (!shipment) {
-        res.status(409).json({ error: "Ingen aktiv forsendelse med tracking-nummer å refreshe" });
+        sendErrorCode(res, 409, "ORDER.TRACKING_NO_SHIPMENT", "Ingen aktiv forsendelse med tracking-nummer å refreshe");
         return;
       }
 
       const carrier = (shipment.carrier ?? "").toLowerCase();
       if (carrier !== "postnord" && carrier !== "bring") {
-        res.status(409).json({ error: `Carrier '${shipment.carrier}' støtter ikke poll` });
+        sendErrorCode(res, 409, "ORDER.TRACKING_CARRIER_UNSUPPORTED", `Carrier '${shipment.carrier}' støtter ikke poll`, { carrier: shipment.carrier });
         return;
       }
 
@@ -719,10 +793,7 @@ export function registerOrderRoutes(app: Express) {
       if (last && now - last < manualCooldownMs) {
         const retryAfterSec = Math.ceil((manualCooldownMs - (now - last)) / 1000);
         res.setHeader("Retry-After", String(retryAfterSec));
-        res.status(429).json({
-          error: "Sporing ble nettopp oppdatert — vent litt før neste poll",
-          retryAfterSec,
-        });
+        sendErrorCode(res, 429, "ORDER.TRACKING_COOLDOWN", "Sporing ble nettopp oppdatert — vent litt før neste poll", { retryAfterSec });
         return;
       }
       recentTrackingRefresh.set(shipment.id, now);
@@ -813,25 +884,127 @@ export function registerOrderRoutes(app: Express) {
         polledAt: new Date(now).toISOString(),
         error: pollError,
       });
+
+      // Task #1861 — audit-spor: hver manuell refresh av sporings-eventer
+      // logges som `tracking_refreshed` i `order_events` slik at
+      // OrdreDetalj-tidslinjen viser når og av hvem.
+      await logOrderEvent(req, {
+        orderId,
+        kind: "tracking_refreshed",
+        payload: {
+          shipmentId: shipment.id,
+          carrier,
+          trackingNumber: shipment.trackingNumber,
+          newEvents: newEventsCount,
+          ok: pollOk,
+          error: pollError,
+        },
+      }).catch(() => undefined);
     } catch (err: unknown) {
       logger.error("Orders", "refresh-tracking handler error", { error: String(err) });
-      res.status(500).json({ error: String(err) });
+      sendErrorCode(res, 500, "ORDER.INTERNAL_ERROR", String(err));
     }
   });
 
   // Orders - Get single order (admin only)
-  app.get("/api/orders/:id", requireAdmin, async (req, res) => {
+  app.get("/api/orders/:id", requireAdmin, adminOrdersDetailLimiter, async (req, res) => {
     try {
+      const guard = await loadOrderForAdmin(req, res, req.params.id);
+      if (!guard) return;
       const order = await storage.getOrderById(req.params.id);
       if (!order) {
-        return res.status(404).json({ error: "Order not found" });
+        return sendErrorCode(res, 404, "ORDER.NOT_FOUND", "Order not found");
       }
       res.json(order);
     } catch (error) {
       console.error("Order fetch error:", error);
-      res.status(500).json({ error: "Could not fetch order" });
+      sendErrorCode(res, 500, "ORDER.FETCH_FAILED", "Could not fetch order");
     }
   });
+
+  // Task #1861 — Streamet CSV-eksport. Erstatter den gamle klient-siden
+  // 500-rads polling-løkken som lastet hele datasettet inn i en blob før
+  // nedlasting. Denne ruten tar samme filter-query som /api/admin/orders,
+  // returnerer text/csv direkte, og skriver radene i 500-rads batches via
+  // `res.write` slik at nettleseren kan starte nedlasting umiddelbart.
+  // Beskyttes av `adminOrdersExportLimiter` (1 eksport per 30 sek per admin)
+  // og en in-process "1 samtidig per admin"-guard.
+  const exportInFlight = new Set<string>();
+  app.get(
+    "/api/admin/orders/export",
+    requireAdmin,
+    adminOrdersExportLimiter,
+    async (req: Request, res: Response) => {
+      const adminKey = req.session?.userId ?? `ip:${req.ip ?? "unknown"}`;
+      if (exportInFlight.has(adminKey)) {
+        return sendErrorCode(res, 429, "ORDER.EXPORT_COOLDOWN", "En eksport pågår allerede");
+      }
+      exportInFlight.add(adminKey);
+
+      try {
+        const opts = buildAdminOrdersOptions(req);
+        const maxRows = clampInt((req.query.maxRows as string | undefined), 100_000, 1, 250_000);
+        const pageSize = 500;
+
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        const filename = `orders-export-${new Date().toISOString().slice(0, 10)}.csv`;
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("Cache-Control", "no-store");
+
+        // CSV-header — utvalget speiler hva admin Ordre-tabellen viser.
+        const header = [
+          "id", "wooOrderId", "createdAt", "status", "orderValue", "currency",
+          "displayCurrency", "phone", "email", "firstName", "lastName",
+          "utmSource", "utmMedium", "utmCampaign", "kind", "countryCode",
+          "isRenewal", "subscriptionId", "fraudScore", "compositeFraudScore",
+          "itemCount", "primaryProductName", "primarySku",
+        ];
+        res.write(header.join(",") + "\n");
+
+        let written = 0;
+        let offset = 0;
+        for (;;) {
+          const remaining = maxRows - written;
+          if (remaining <= 0) break;
+          const limit = Math.min(pageSize, remaining);
+          const page = await storage.listOrdersForAdmin({ ...opts, limit, offset });
+          if (!page.rows || page.rows.length === 0) break;
+
+          for (const row of page.rows as Array<Record<string, unknown>>) {
+            const line = header.map((k) => csvCell(row[k])).join(",");
+            res.write(line + "\n");
+          }
+          written += page.rows.length;
+          if (page.rows.length < limit) break;
+          offset += page.rows.length;
+        }
+
+        await logOrderEvent(req, {
+          // null = ikke knyttet til én konkret ordre (FK tillater null
+          // etter Task #1861 — se `shared/schema/orders.ts`).
+          orderId: null,
+          kind: "export_run",
+          payload: {
+            rows: written,
+            filters: opts as unknown as Record<string, unknown>,
+            filename,
+          },
+        }).catch(() => undefined);
+
+        res.end();
+      } catch (err: unknown) {
+        logger.error("Orders", "CSV export failed", { error: String(err) });
+        if (!res.headersSent) {
+          sendErrorCode(res, 500, "ORDER.EXPORT_FAILED", String(err));
+        } else {
+          // Headere er allerede sendt — vi kan bare avslutte forbindelsen.
+          res.end();
+        }
+      } finally {
+        exportInFlight.delete(adminKey);
+      }
+    },
+  );
 
   // Abandoned Cart: save partial form data
   app.post("/api/abandoned-cart", publicLimiter, async (req, res) => {

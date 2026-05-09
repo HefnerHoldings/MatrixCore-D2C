@@ -555,7 +555,44 @@ export const orders = pgTable("orders", {
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("orders_tenant_idx").on(table.tenantId),
   index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
+  // Task #1861 — composite indexes for admin Ordre-listen.
+  // (status, createdAt desc) dekker default-listen som filtrerer på status
+  // og sorterer på `created_at desc`. (frontId, status) dekker per-front
+  // dashboards/IDOR-skoping når Vita Pura går live.
+  index("orders_status_created_idx").on(table.status, table.createdAt.desc()),
+  index("orders_front_status_idx").on(table.frontId, table.status),
 ]);
+
+// Task #1861 — Audit-spor for sensitive ordre-mutasjoner (etikett-utstedelse,
+// refusjon, status-endring osv.). Holdes adskilt fra `audit_logs` (som
+// dekker hele admin-flaten) for å gi en kompakt, ordre-sentrert tidslinje
+// som klienten kan vise i OrdreDetalj-drawer (egen klient-sak). `actorId`
+// peker på `users.id` (kan være null for system-jobber). `payload` holder
+// før/etter-diff og evt. ekstra metadata (carrier, trackingNumber, beløp).
+export const orderEvents = pgTable("order_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #1861 — `orderId` er nullbar for å støtte audit-rader som ikke
+  // peker på én konkret ordre (f.eks. `kind="export_run"` som logger en
+  // CSV-eksport av flere ordrer). Når satt har vi FK + cascade som før
+  // slik at sletting av en ordre rydder tidslinjen automatisk.
+  orderId: varchar("order_id").references(() => orders.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  actorId: varchar("actor_id"),
+  actorEmail: text("actor_email"),
+  payload: jsonb("payload"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("order_events_order_idx").on(table.orderId),
+  index("order_events_kind_idx").on(table.kind),
+  index("order_events_created_idx").on(table.createdAt),
+]);
+
+export const insertOrderEventSchema = createInsertSchema(orderEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertOrderEvent = z.infer<typeof insertOrderEventSchema>;
+export type OrderEvent = typeof orderEvents.$inferSelect;
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
   id: true,

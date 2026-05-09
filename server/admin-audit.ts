@@ -64,7 +64,11 @@ export async function denyFrontMismatch(
     resourceType: string;
     resourceId?: string | null;
     resourceFrontId?: string | null;
-    okPayload?: { ok: false; error: string } | { error: string };
+    // Task #1861 — utvidet til å akseptere vilkårlig respons-payload slik
+    // at nyere ruter kan returnere `{ error_code: "ORDER.FRONT_MISMATCH" }`
+    // på samme kontrakt som resten av Ordre-API-et. Eldre kallere som
+    // sender `{ error: "..." }` fungerer fortsatt.
+    okPayload?: Record<string, unknown>,
   },
 ): Promise<true> {
   const payload = opts.okPayload ?? { error: "front_mismatch" };

@@ -121,7 +121,31 @@
     "serverError": "Server error",
     "loadFailed": "Failed to load",
     "saveFailed": "Failed to save",
-    "deleteFailed": "Failed to delete"
+    "deleteFailed": "Failed to delete",
+    "ORDER": {
+      "NOT_FOUND": "Order not found",
+      "MISSING_ADDRESS": "Order is missing a delivery address",
+      "MISSING_EMAIL": "Order has no email — provide a recipient override",
+      "PHONE_REQUIRED": "Phone number is required",
+      "LOOKUP_TOKEN_MISSING": "Token missing",
+      "LOOKUP_TOKEN_INVALID": "Token is invalid or expired",
+      "LOOKUP_FAILED": "Could not look up phone number",
+      "FETCH_FAILED": "Could not fetch orders",
+      "CURRENCY_BREAKDOWN_FAILED": "Could not fetch currency breakdown",
+      "SHIPMENT_FETCH_FAILED": "Could not fetch shipment status",
+      "LABEL_CREATE_FAILED": "Could not create shipping label",
+      "LABEL_RESEND_FAILED": "Could not resend label email",
+      "LABEL_NOT_FOUND": "No shipping label has been created for this order yet",
+      "TRACKING_NO_SHIPMENT": "No active shipment with tracking number to refresh",
+      "TRACKING_CARRIER_UNSUPPORTED": "Carrier does not support polling",
+      "TRACKING_COOLDOWN": "Tracking was just refreshed — wait before polling again",
+      "FRONT_MISMATCH": "You do not have access to this order",
+      "RATE_LIMIT_LIST": "Too many order list requests — try again shortly",
+      "RATE_LIMIT_DETAIL": "Too many order detail requests — try again shortly",
+      "EXPORT_COOLDOWN": "Wait before triggering another export",
+      "EXPORT_FAILED": "Could not export orders",
+      "INTERNAL_ERROR": "Something went wrong on the server"
+    }
   },
   "shell": {
     "loadingMatrixCore": "Loading MatrixCORE …",

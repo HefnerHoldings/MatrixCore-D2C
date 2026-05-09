@@ -1,9 +1,45 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
+// Task #1861 — utvidet feil-type. Backend returnerer nå `{ error_code, message? }`
+// for kontrakts-feil (f.eks. fra `server/routes/orders.ts`). Vi parser
+// JSON-body og henger error_code/details på Error-objektet slik at i18n
+// kan slå opp `errors.<error_code>` direkte i UI-laget.
+export class ApiError extends Error {
+  readonly status: number;
+  readonly errorCode: string | null;
+  readonly details: Record<string, unknown> | null;
+  readonly rawBody: string;
+
+  constructor(status: number, message: string, errorCode: string | null, details: Record<string, unknown> | null, rawBody: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.errorCode = errorCode;
+    this.details = details;
+    this.rawBody = rawBody;
+  }
+}
+
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
-    const text = (await res.text()) || res.statusText;
-    throw new Error(`${res.status}: ${text}`);
+    const rawBody = (await res.text()) || res.statusText;
+    let errorCode: string | null = null;
+    let details: Record<string, unknown> | null = null;
+    let message = rawBody;
+    try {
+      const parsed = JSON.parse(rawBody) as Record<string, unknown> | null;
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.error_code === "string") errorCode = parsed.error_code;
+        if (typeof parsed.message === "string") message = parsed.message;
+        else if (typeof parsed.error === "string") message = parsed.error;
+        if (parsed.details && typeof parsed.details === "object") {
+          details = parsed.details as Record<string, unknown>;
+        }
+      }
+    } catch {
+      // Ikke JSON — behold rå tekst som message.
+    }
+    throw new ApiError(res.status, `${res.status}: ${message}`, errorCode, details, rawBody);
   }
 }
 

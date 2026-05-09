@@ -280,88 +280,25 @@ function csvEscape(v: unknown): string {
   return s;
 }
 
-const CSV_HEADERS = [
-  "ordrenummer", "opprettet", "status", "belop", "valuta", "visningsvaluta", "kunde_navn", "epost", "telefon",
-  "kundetype", "tidligere_ordre", "fornyelse", "abo_id",
-  "kilde", "utm_source", "utm_medium", "utm_campaign",
-  "produkt", "sku", "antall_linjer", "fraud_score",
-];
-
-function rowToCsvLine(r: AdminOrderRow): string {
-  return [
-    r.orderNumber ?? r.id,
-    r.createdAt,
-    r.status,
-    r.orderValue,
-    r.currency ?? "NOK",
-    r.displayCurrency ?? "",
-    [r.firstName, r.lastName].filter(Boolean).join(" "),
-    r.email ?? "",
-    r.phone,
-    r.customerType,
-    r.customerTotalOrders,
-    r.isRenewal ? "ja" : "nei",
-    r.subscriptionId ?? "",
-    r.sourceKind ?? "",
-    r.utmSource ?? "",
-    r.utmMedium ?? "",
-    r.utmCampaign ?? "",
-    r.primaryProductName ?? "",
-    r.primarySku ?? "",
-    r.itemCount,
-    r.compositeFraudScore ?? r.fraudScore,
-  ].map(csvEscape).join(",");
-}
-
-function downloadCsv(rows: AdminOrderRow[], filename: string) {
-  const lines = [CSV_HEADERS.join(",")];
-  for (const r of rows) lines.push(rowToCsvLine(r));
-  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
+// Task #1861 — eksporten går nå direkte mot det streamede endepunktet
+// `GET /api/admin/orders/export`. Nettleseren laster ned filen via en
+// vanlig navigasjon (Content-Disposition: attachment), uten å bygge en
+// Blob i minnet — så vi kan eksportere store dataset uten å sprenge
+// klient-RAM. Cookies følger med via `same-origin`-navigasjonen, og
+// rate-limiteren (`adminOrdersExportLimiter`) + in-flight-guarden i
+// stream-handleren sikrer at parallelle klikk ikke slår ut DB-en.
+function exportCsv(filters: UseOrdersListParams) {
+  const qs = buildOrdersListQuery({ ...filters, limit: undefined, offset: undefined });
+  const url = `/api/admin/orders/export${qs ? `?${qs}` : ""}`;
+  // Bruker skjult <a>-trigger heller enn `window.location` så at vi
+  // ikke blokkerer/forlater gjeldende side hvis serveren returnerer en
+  // 429 / 409 (i så fall kommer feil-JSON i et nytt tab via `target`).
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-// Eksporterer det filteret brukeren akkurat ser — uten paginering. Backend
-// klamper limit til 500 per side, så vi pager til vi har dekket `total`
-// (med en hard sikkerhetsgrense på 50 000 rader for å unngå utilsiktet
-// gigantisk eksport).
-async function exportCsv(
-  filters: UseOrdersListParams,
-  msgs: { exportFailed: string; truncated: (rows: string, total: string) => string },
-) {
-  const PAGE = 500;
-  const HARD_CAP = 50_000;
-  const allRows: AdminOrderRow[] = [];
-  let offset = 0;
-  let total = Number.POSITIVE_INFINITY;
-  let truncated = false;
-  while (offset < total && allRows.length < HARD_CAP) {
-    const remaining = HARD_CAP - allRows.length;
-    const want = Math.min(PAGE, remaining);
-    const qs = buildOrdersListQuery({ ...filters, limit: want, offset });
-    const res = await fetch(`/api/admin/orders${qs ? `?${qs}` : ""}`, { credentials: "include" });
-    if (!res.ok) throw new Error(`${msgs.exportFailed}: ${res.status}`);
-    const data = await res.json() as { rows: AdminOrderRow[]; total: number };
-    total = data.total;
-    if (!data.rows || data.rows.length === 0) break;
-    allRows.push(...data.rows);
-    offset += data.rows.length;
-    if (allRows.length >= HARD_CAP && offset < total) {
-      truncated = true;
-      break;
-    }
-  }
-  const today = new Date().toISOString().slice(0, 10);
-  downloadCsv(allRows, `ordre-${today}.csv`);
-  if (truncated) {
-    alert(msgs.truncated(allRows.length.toLocaleString("nb-NO"), total.toLocaleString("nb-NO")));
-  }
 }
 
 // Task #1864 — SLA-badge for pendende ordre. Returnerer null når ordren
@@ -828,7 +765,7 @@ export default function Ordre() {
               data-testid="btn-shortcuts-help"
               aria-label={t("orders.shortcuts.help")}
             >?</button>
-            <button onClick={() => exportCsv(filters, { exportFailed: t("orders.exportFailed"), truncated: (rs, tt) => t("orders.exportTruncated", { rows: rs, total: tt }) })} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">{t("orders.exportCsv")}</button>
+            <button onClick={() => exportCsv(filters)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">{t("orders.exportCsv")}</button>
             {showManualOrderButton && (
               <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">{t("orders.newManualOrder")}</button>
             )}

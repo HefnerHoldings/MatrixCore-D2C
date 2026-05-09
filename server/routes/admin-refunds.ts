@@ -36,6 +36,7 @@ import { payments } from "@shared/schema/payments";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
+import { logOrderEvent } from "../services/order-events";
 import { ensureRefundsTables } from "../services/refunds-ensure";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
 import { sendOrderEmail, type EmailAttachment } from "../services/email/dispatcher";
@@ -480,6 +481,23 @@ export function registerRefundsAdminRoutes(app: Express): void {
         lineCount: lineRows.length,
       });
 
+      // Task #1861 — ordre-sentrert audit-spor: hver refusjon som
+      // utstedes mot en ordre logges som `refund_issued` i
+      // `order_events` slik at OrdreDetalj-tidslinjen viser hvem som
+      // opprettet refusjonen, beløp i øre og hvilken type (full/partial).
+      await logOrderEvent(req, {
+        orderId: data.orderId,
+        kind: "refund_issued",
+        payload: {
+          refundId: created.id,
+          type: data.type,
+          amountOre,
+          currency: created.currency,
+          reason: data.reason,
+          lineCount: lineRows.length,
+        },
+      }).catch(() => undefined);
+
       res.status(201).json({ refund: created });
     } catch (err: unknown) {
       logger.error(TAG, "create failed", { error: String(err) });
@@ -612,6 +630,30 @@ export function registerRefundsAdminRoutes(app: Express): void {
         pspRefundReference: data.pspRefundReference,
         restock: data.action === "receive_restock" ? data.restock : undefined,
       });
+
+      // Task #1861 — ordre-tidslinje: hver refusjons-status-overgang
+      // (approve/reject/receive_restock/mark_done/set_psp_reference)
+      // logges som `status_changed` mot ordren slik at admin-er ser når
+      // og av hvem en refusjon ble godkjent, mottatt eller avsluttet.
+      // Vi logger kun når status faktisk endret seg (set_psp_reference
+      // beholder samme status, men er fortsatt en sensitive mutasjon
+      // og logges også for sporbarhet).
+      if (row.status !== updated.status || data.action === "set_psp_reference") {
+        await logOrderEvent(req, {
+          orderId: updated.orderId,
+          kind: "status_changed",
+          payload: {
+            entity: "refund",
+            refundId: row.id,
+            action: data.action,
+            previousStatus: row.status,
+            newStatus: updated.status,
+            pspRefundReference: data.pspRefundReference,
+            restock: data.action === "receive_restock" ? data.restock : undefined,
+            rejectionReason: data.action === "reject" ? (data.rejectionReason ?? null) : undefined,
+          },
+        }).catch(() => undefined);
+      }
 
       // -----------------------------------------------------------------
       // Task #1093 — kunde-varsel per action. Speiler mønsteret fra

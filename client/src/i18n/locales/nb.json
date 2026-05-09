@@ -120,7 +120,31 @@
     "serverError": "Serverfeil",
     "loadFailed": "Kunne ikke laste",
     "saveFailed": "Kunne ikke lagre",
-    "deleteFailed": "Kunne ikke slette"
+    "deleteFailed": "Kunne ikke slette",
+    "ORDER": {
+      "NOT_FOUND": "Ordren finnes ikke",
+      "MISSING_ADDRESS": "Ordren mangler leveringsadresse",
+      "MISSING_EMAIL": "Ordren mangler e-post — angi mottaker manuelt",
+      "PHONE_REQUIRED": "Telefonnummer er påkrevd",
+      "LOOKUP_TOKEN_MISSING": "Token mangler",
+      "LOOKUP_TOKEN_INVALID": "Token er ugyldig eller utløpt",
+      "LOOKUP_FAILED": "Kunne ikke slå opp telefonnummer",
+      "FETCH_FAILED": "Kunne ikke hente ordre",
+      "CURRENCY_BREAKDOWN_FAILED": "Kunne ikke hente valuta-fordeling",
+      "SHIPMENT_FETCH_FAILED": "Kunne ikke hente forsendelses-status",
+      "LABEL_CREATE_FAILED": "Kunne ikke bestille fraktlapp",
+      "LABEL_RESEND_FAILED": "Kunne ikke sende e-post på nytt",
+      "LABEL_NOT_FOUND": "Ingen fraktlapp er bestilt for denne ordren ennå",
+      "TRACKING_NO_SHIPMENT": "Ingen aktiv forsendelse med tracking-nummer å refreshe",
+      "TRACKING_CARRIER_UNSUPPORTED": "Carrier støtter ikke poll",
+      "TRACKING_COOLDOWN": "Sporing ble nettopp oppdatert — vent litt før neste poll",
+      "FRONT_MISMATCH": "Du har ikke tilgang til denne ordren",
+      "RATE_LIMIT_LIST": "For mange ordre-oppslag — prøv igjen om litt",
+      "RATE_LIMIT_DETAIL": "For mange detalj-oppslag — prøv igjen om litt",
+      "EXPORT_COOLDOWN": "Vent litt før neste eksport",
+      "EXPORT_FAILED": "Kunne ikke eksportere ordre",
+      "INTERNAL_ERROR": "Noe gikk galt på server"
+    }
   },
   "shell": {
     "loadingMatrixCore": "Laster MatrixCORE …",

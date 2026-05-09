@@ -260,6 +260,11 @@ export interface ListOrdersForAdminOptions {
   // setter dette eksplisitt fra session/query slik at en framtidig multi-
   // tenant deploy ikke lekker ordrer på tvers.
   tenantId?: string;
+  // Task #1861 — per-front IDOR-skoping for admin liste-spørringen. Når
+  // satt, returneres kun ordrer som tilhører gitt front (eller legacy-rader
+  // uten front_id). Superadmin (uten session.frontId) sender vanligvis
+  // null/undefined her og ser alt.
+  frontId?: string | null;
 }
 
 export interface AdminOrdersResult {
@@ -312,6 +317,13 @@ function buildAdminOrdersWhere(
 
   const tenantId = options.tenantId ?? "matrixcore";
   where.push(sql`o.tenant_id = ${tenantId}`);
+
+  // Task #1861 — per-front IDOR-skoping. Tillater også legacy-rader uten
+  // front_id slik at historiske ordrer fortsatt vises (samme regel som
+  // `userCanAccessFront`).
+  if (options.frontId) {
+    where.push(sql`(o.front_id = ${options.frontId} OR o.front_id IS NULL)`);
+  }
 
   if (options.dateFrom) where.push(sql`o.created_at >= ${options.dateFrom}`);
   if (options.dateTo) where.push(sql`o.created_at <= ${options.dateTo}`);
