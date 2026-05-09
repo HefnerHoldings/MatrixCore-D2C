@@ -4,8 +4,26 @@ import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { useSupportThreads, useCommunicationLogStats, fetchJson, formatRelative, type SupportThreadRow } from "@/hooks/useAdminApi";
+import {
+  useSupportThreads, useCommunicationLogStats, fetchJson, formatRelative,
+  useAdminUsers,
+  useBulkAssignSupportThreads,
+  useBulkPrioritySupportThreads,
+  useBulkCloseSupportThreads,
+  useBulkMacroSupportThreads,
+  bulkExportSupportThreadsCsv,
+  type SupportThreadRow,
+} from "@/hooks/useAdminApi";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
+
+interface InboxMacroRow {
+  id: string;
+  title: string;
+  body: string;
+  category: string | null;
+  channels: string[] | null;
+  usageCount: number;
+}
 
 interface InboxSlaItem {
   logId: string;
@@ -224,6 +242,58 @@ export default function KundeserviceInnboks() {
 
   const failedThreads = useMemo(() => threads.filter((t) => t.status === "open" || t.status === "pending"), [threads]);
 
+  // Task #1893 — bulk-utvalg + actions.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const visibleIds = useMemo(() => threads.slice(0, 30).map((th) => th.id), [threads]);
+  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+  const someSelected = !allSelected && visibleIds.some((id) => selectedIds.has(id));
+  const toggleId = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+  const toggleAll = () => {
+    setSelectedIds((prev) => {
+      if (visibleIds.every((id) => prev.has(id))) {
+        const next = new Set(prev);
+        for (const id of visibleIds) next.delete(id);
+        return next;
+      }
+      const next = new Set(prev);
+      for (const id of visibleIds) next.add(id);
+      return next;
+    });
+  };
+  // Drop ids som ikke lenger er i lista når threads endres.
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const visible = new Set(threads.map((t) => t.id));
+      const next = new Set<string>();
+      for (const id of prev) if (visible.has(id)) next.add(id);
+      return next.size === prev.size ? prev : next;
+    });
+  }, [threads]);
+  const selectedCount = selectedIds.size;
+  const clearSelection = () => setSelectedIds(new Set());
+
+  const usersQ = useAdminUsers();
+  const macrosQ = useQuery<InboxMacroRow[]>({
+    queryKey: ["/api/admin/inbox/macros"],
+    queryFn: () => fetchJson("/api/admin/inbox/macros"),
+    staleTime: 60_000,
+  });
+  const bulkAssignM = useBulkAssignSupportThreads();
+  const bulkPriorityM = useBulkPrioritySupportThreads();
+  const bulkCloseM = useBulkCloseSupportThreads();
+  const bulkMacroM = useBulkMacroSupportThreads();
+  const [bulkErr, setBulkErr] = useState<string | null>(null);
+  const runBulk = async (fn: () => Promise<unknown>) => {
+    setBulkErr(null);
+    try { await fn(); clearSelection(); } catch (e) { setBulkErr((e as Error).message); }
+  };
+
   const resolveSak = useCallback((id: string): SakRecord | null => {
     const th = threads.find((x) => x.id === id);
     return th ? threadToSak(th) : null;
@@ -348,23 +418,139 @@ export default function KundeserviceInnboks() {
           {threadsQ.isError && <StateNote testId="state-logs-error" tone="warn">{t("customers.serviceInbox.logsErrorPrefix")} {(threadsQ.error as Error).message}</StateNote>}
           {threadsQ.isSuccess && threads.length === 0 && <StateNote testId="state-logs-empty">{t("customers.serviceInbox.logsEmpty")}</StateNote>}
           {threads.length > 0 && (
+            <>
+              <div className="flex items-center gap-2 mb-2 px-1 text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = someSelected; }}
+                  onChange={toggleAll}
+                  data-testid="checkbox-velg-alle"
+                  aria-label="Velg alle synlige saker"
+                />
+                <span className="text-slate-500" data-testid="text-bulk-count">
+                  {selectedCount > 0 ? `${selectedCount} valgt` : `Velg saker for bulk-handlinger`}
+                </span>
+              </div>
+              {selectedCount > 0 && (
+                <div
+                  className="mb-3 rounded-md border border-blue-200 bg-blue-50 p-2.5 flex flex-wrap items-center gap-2 text-[12px]"
+                  data-testid="bar-bulk-actions"
+                >
+                  <select
+                    className="text-[12px] border border-slate-200 rounded-md px-2 py-1 bg-white"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      e.currentTarget.value = "";
+                      if (!v) return;
+                      const userId = v === "__none__" ? null : v;
+                      runBulk(() => bulkAssignM.mutateAsync({ ids: Array.from(selectedIds), userId }));
+                    }}
+                    disabled={bulkAssignM.isPending}
+                    data-testid="select-bulk-tildel"
+                  >
+                    <option value="">Tildel til …</option>
+                    <option value="__none__">— Fjern tildeling —</option>
+                    {(usersQ.data ?? []).filter((u) => u.active).map((u) => (
+                      <option key={u.id} value={u.id}>{u.displayName ?? u.username}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="text-[12px] border border-slate-200 rounded-md px-2 py-1 bg-white"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const v = e.target.value as "low" | "normal" | "high" | "urgent" | "";
+                      e.currentTarget.value = "";
+                      if (!v) return;
+                      runBulk(() => bulkPriorityM.mutateAsync({ ids: Array.from(selectedIds), priority: v }));
+                    }}
+                    disabled={bulkPriorityM.isPending}
+                    data-testid="select-bulk-prioritet"
+                  >
+                    <option value="">Sett prioritet …</option>
+                    <option value="low">Lav</option>
+                    <option value="normal">Normal</option>
+                    <option value="high">Høy</option>
+                    <option value="urgent">Akutt</option>
+                  </select>
+                  <select
+                    className="text-[12px] border border-slate-200 rounded-md px-2 py-1 bg-white"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      e.currentTarget.value = "";
+                      if (!v) return;
+                      runBulk(() => bulkMacroM.mutateAsync({ ids: Array.from(selectedIds), macroId: v }));
+                    }}
+                    disabled={bulkMacroM.isPending}
+                    data-testid="select-bulk-makro"
+                  >
+                    <option value="">Send makro …</option>
+                    {(macrosQ.data ?? []).map((m) => (
+                      <option key={m.id} value={m.id}>{m.title}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="text-[12px] border border-slate-300 rounded-md px-2 py-1 hover:bg-white disabled:opacity-50"
+                    disabled={bulkCloseM.isPending}
+                    onClick={() => {
+                      if (!confirm(`Lukk ${selectedCount} sak${selectedCount === 1 ? "" : "er"}?`)) return;
+                      runBulk(() => bulkCloseM.mutateAsync(Array.from(selectedIds)));
+                    }}
+                    data-testid="btn-bulk-lukk"
+                  >
+                    {bulkCloseM.isPending ? "Lukker…" : "Lukk valgte"}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[12px] border border-slate-300 rounded-md px-2 py-1 hover:bg-white"
+                    onClick={() => runBulk(() => bulkExportSupportThreadsCsv(Array.from(selectedIds)))}
+                    data-testid="btn-bulk-csv"
+                  >
+                    Last ned CSV
+                  </button>
+                  <button
+                    type="button"
+                    className="ml-auto text-[11px] text-slate-500 hover:underline"
+                    onClick={clearSelection}
+                    data-testid="btn-bulk-clear"
+                  >
+                    Avbryt
+                  </button>
+                </div>
+              )}
+              {bulkErr && (
+                <div className="mb-2 text-[11px] text-rose-700" data-testid="text-bulk-error">{bulkErr}</div>
+              )}
             <ul className="divide-y divide-slate-100 -mx-1">
               {threads.slice(0, 30).map((th) => {
                 const sak = threadToSak(th);
                 const tagCls = tagChip[th.slaCategory] || tagChip.default;
                 const activate = () => setValgtSak(sak, th.id);
+                const isChecked = selectedIds.has(th.id);
                 // SLA-pill: speil mot første utgående melding (logId) hvis vi
                 // har den; ellers vis ingenting. (Tråd-SLA-detalj er på /:id.)
                 const meta = (th.metadata ?? {}) as Record<string, unknown>;
                 const firstLogId = (meta.firstLogId as string | undefined) ?? null;
                 const slaMatch = firstLogId ? slaByLogId.get(firstLogId) : null;
                 return (
-                  <li key={th.id}>
+                  <li key={th.id} className="flex items-start gap-2 pl-2">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleId(th.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-4 shrink-0"
+                      data-testid={`checkbox-sak-${th.id}`}
+                      aria-label={`Velg sak ${sak.navn}`}
+                    />
                     <button
                       type="button"
                       onClick={activate}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
-                      className="w-full text-left px-3 py-3 rounded-md flex items-start gap-3 hover:bg-slate-50 focus:outline-none focus:bg-slate-100"
+                      className="flex-1 text-left px-3 py-3 rounded-md flex items-start gap-3 hover:bg-slate-50 focus:outline-none focus:bg-slate-100"
                       aria-label={t("customers.serviceInbox.openMessageAria", { name: sak.navn })}
                       data-testid={`sak-${th.id}`}
                     >
@@ -388,6 +574,7 @@ export default function KundeserviceInnboks() {
                 );
               })}
             </ul>
+            </>
           )}
         </Card>
       </div>

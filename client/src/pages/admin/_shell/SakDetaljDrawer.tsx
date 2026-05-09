@@ -1,7 +1,17 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose, StatusPill } from "./_shell";
-import { fetchJson, useSupportThread } from "@/hooks/useAdminApi";
+import {
+  fetchJson,
+  useSupportThread,
+  useAssignSupportThread,
+  useTakeSupportThread,
+  useSetSupportThreadPriority,
+  useSupportThreadPresence,
+  useSupportThreadHeartbeat,
+  useSupportThreadAudit,
+  useAdminUsers,
+} from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
 import { useTranslation } from "react-i18next";
@@ -98,6 +108,50 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   const lastInbound = messages.filter((m) => m.direction === "in").slice(-1)[0];
   const sisteKundeMelding = lastInbound?.body ?? r.preview;
 
+  // Task #1893 — assign / take / priority / presence / audit.
+  const usersQ = useAdminUsers();
+  const presenceQ = useSupportThreadPresence(record?.id);
+  const auditQ = useSupportThreadAudit(record?.id);
+  const heartbeatM = useSupportThreadHeartbeat();
+  const assignM = useAssignSupportThread();
+  const takeM = useTakeSupportThread();
+  const priorityM = useSetSupportThreadPriority();
+  const meQ = useQuery<{ id: string; username: string }>({
+    queryKey: ["/api/admin/me"],
+    queryFn: () => fetchJson("/api/admin/me"),
+    staleTime: 5 * 60_000,
+  });
+  const meId = meQ.data?.id ?? null;
+  const [showAudit, setShowAudit] = useState(false);
+
+  // Heartbeat: send med en gang og deretter hvert 30. sekund så lenge
+  // drawer-en er åpen. presenceQ refetcher hvert 15. sekund og dropper
+  // visning av seere etter 60s TTL.
+  const [composeText, setComposeText] = useState("");
+  const typingActive = composeText.trim().length > 0;
+  const typingRef = useRef(typingActive);
+  typingRef.current = typingActive;
+  useEffect(() => {
+    if (!record?.id) return;
+    const tid = record.id;
+    heartbeatM.mutate({ id: tid, typing: typingRef.current });
+    const id = setInterval(() => {
+      heartbeatM.mutate({ id: tid, typing: typingRef.current });
+    }, 30_000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record?.id]);
+  // Egen heartbeat når typing-flagget endres så andre agenter får
+  // umiddelbar oppdatering uten å vente på neste tick.
+  useEffect(() => {
+    if (!record?.id) return;
+    heartbeatM.mutate({ id: record.id, typing: typingActive });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typingActive, record?.id]);
+
+  const otherViewers = (presenceQ.data?.viewers ?? []).filter((v) => v.userId !== meId);
+  const typingViewers = otherViewers.filter((v) => v.typing);
+
   const kbQ = useQuery<{ rows: KbArticle[] }>({
     queryKey: ["/api/admin/kb/search", sisteKundeMelding],
     queryFn: () => fetchJson(`/api/admin/kb/search?q=${encodeURIComponent(sisteKundeMelding)}&limit=3`),
@@ -182,13 +236,119 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-              <span className="text-slate-500">Tildelt: <span className="font-semibold text-slate-700">{r.tildelt}</span></span>
+              <span className="text-slate-500">Tildelt: <span className="font-semibold text-slate-700">{detail?.thread?.assignedTo ?? r.tildelt ?? "—"}</span></span>
               <span className="text-slate-500 flex items-center gap-1.5">
                 <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{r.tag}</span>
                 {detail?.thread?.status === "resolved" && <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">Løst</span>}
               </span>
             </div>
           </div>
+
+          {otherViewers.length > 0 && (
+            <div
+              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900 flex items-center gap-2"
+              data-testid="state-collision-warning"
+            >
+              <span className="font-semibold">Pass på:</span>
+              <span>
+                {otherViewers.length === 1
+                  ? `${otherViewers[0].userName} ser også på denne saken nå.`
+                  : `${otherViewers.length} andre agenter ser på denne saken nå.`}
+              </span>
+            </div>
+          )}
+
+          <section className="rounded-md border border-slate-200 p-3 space-y-2.5">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase">Saksbehandling</div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Tildelt</label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={detail?.thread?.assignedTo ?? ""}
+                    onChange={(e) => assignM.mutate({ id: r.id, userId: e.target.value || null })}
+                    disabled={assignM.isPending || !record?.id}
+                    className="flex-1 text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white"
+                    data-testid="select-tildel-bruker"
+                  >
+                    <option value="">— Ingen —</option>
+                    {(usersQ.data ?? []).filter((u) => u.active).map((u) => (
+                      <option key={u.id} value={u.id}>{u.displayName ?? u.username}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => record?.id && takeM.mutate(record.id)}
+                    disabled={takeM.isPending || !record?.id || (meId != null && detail?.thread?.assignedTo === meId)}
+                    className="text-[11px] border border-slate-200 rounded-md px-2 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+                    data-testid="btn-ta-saken"
+                    title={meId && detail?.thread?.assignedTo === meId ? "Du har allerede saken" : "Tildel til deg selv"}
+                  >
+                    Ta saken
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Prioritet</label>
+                <select
+                  value={detail?.thread?.priority ?? "normal"}
+                  onChange={(e) => priorityM.mutate({ id: r.id, priority: e.target.value as "low" | "normal" | "high" | "urgent" })}
+                  disabled={priorityM.isPending || !record?.id}
+                  className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white"
+                  data-testid="select-prioritet"
+                >
+                  <option value="low">Lav</option>
+                  <option value="normal">Normal</option>
+                  <option value="high">Høy</option>
+                  <option value="urgent">Akutt</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAudit((v) => !v)}
+                className="text-[11px] text-blue-600 hover:underline"
+                data-testid="btn-toggle-audit"
+              >
+                {showAudit ? "Skjul historikk" : `Vis historikk (${auditQ.data?.entries?.length ?? 0})`}
+              </button>
+              {presenceQ.data && presenceQ.data.viewers.length > 0 && (
+                <span className="text-[10px] text-slate-500" data-testid="text-presence-count">
+                  {presenceQ.data.viewers.length} aktiv{presenceQ.data.viewers.length === 1 ? "" : "e"}
+                </span>
+              )}
+              {typingViewers.length > 0 && (
+                <span
+                  className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5"
+                  data-testid="text-typing-indicator"
+                >
+                  {typingViewers.length === 1
+                    ? `${typingViewers[0].userName ?? "En agent"} skriver …`
+                    : `${typingViewers.length} agenter skriver …`}
+                </span>
+              )}
+            </div>
+            {showAudit && (
+              <div className="border-t border-slate-100 pt-2" data-testid="panel-audit">
+                {auditQ.isLoading && <div className="text-[11px] text-slate-500">Henter historikk…</div>}
+                {auditQ.isSuccess && auditQ.data.entries.length === 0 && (
+                  <div className="text-[11px] text-slate-500">Ingen logget aktivitet.</div>
+                )}
+                {auditQ.isSuccess && auditQ.data.entries.length > 0 && (
+                  <ul className="space-y-1 max-h-48 overflow-auto" data-testid="list-audit">
+                    {auditQ.data.entries.map((e) => (
+                      <li key={e.id} className="text-[11px] text-slate-600 flex items-baseline gap-2">
+                        <span className="tabular-nums text-slate-400 shrink-0">{fmtTime(e.createdAt)}</span>
+                        <span className="font-mono text-slate-700 shrink-0">{e.action.replace(/^support_thread\./, "")}</span>
+                        <span className="text-slate-500 truncate">{e.adminUser}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </section>
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Samtale</div>
@@ -278,6 +438,9 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               placeholder="Skriv svar til kunden …"
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               data-testid="textarea-sak-svar"
+              value={composeText}
+              onChange={(e) => setComposeText(e.target.value)}
+              onBlur={() => { if (!composeText.trim()) setComposeText(""); }}
             />
           </section>
 

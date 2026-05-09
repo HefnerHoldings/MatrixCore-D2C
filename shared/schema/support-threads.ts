@@ -11,11 +11,12 @@
 // via `automation_runs` (kind='support_threads_bootstrap').
 
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, index, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, index, jsonb, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { customers } from "./orders";
 import { communicationLogs } from "./system";
+import { users } from "./core";
 
 // ---------------------------------------------------------------------
 // support_threads — én sak per kunde + emne + kanal-kontekst.
@@ -38,7 +39,7 @@ export const supportThreads = pgTable("support_threads", {
   resolvedAt: timestamp("resolved_at"),
   lastCustomerMessageAt: timestamp("last_customer_message_at"),
   lastAgentMessageAt: timestamp("last_agent_message_at"),
-  assignedTo: varchar("assigned_to"),
+  assignedTo: varchar("assigned_to").references(() => users.id, { onDelete: "set null" }),
   // Frittstående metadata: csat-token + expiresAt (lagres for idempotens
   // ved re-close), bootstrap-flag, AI-kategori (P2).
   metadata: jsonb("metadata").default(sql`'{}'::jsonb`).notNull(),
@@ -107,3 +108,26 @@ export const insertSupportThreadNoteSchema = createInsertSchema(supportThreadNot
 });
 export type InsertSupportThreadNote = z.infer<typeof insertSupportThreadNoteSchema>;
 export type SupportThreadNote = typeof supportThreadNotes.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #1893 — support_thread_presence:
+// Hvilke admin-brukere har tråden åpen akkurat nå (heartbeat <= 60s).
+// Brukes til kollisjons-deteksjon i SakDetaljDrawer ("Kari ser også på
+// denne saken"). PK = (threadId, userId) for naturlig upsert.
+// ---------------------------------------------------------------------
+export const supportThreadPresence = pgTable("support_thread_presence", {
+  threadId: varchar("thread_id").notNull().references(() => supportThreads.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull(),
+  userName: text("user_name"),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  // Task #1893 — Typing-indikator: agenten har en aktiv compose i input.
+  // Refreshes via heartbeat med body {typing:true}; klient skal nullstille
+  // til false når input mister fokus eller blir tomt.
+  typing: text("typing").notNull().default("false"),
+  typingUpdatedAt: timestamp("typing_updated_at"),
+}, (table) => [
+  primaryKey({ columns: [table.threadId, table.userId], name: "support_thread_presence_pk" }),
+  index("support_thread_presence_seen_idx").on(table.lastSeenAt),
+]);
+
+export type SupportThreadPresence = typeof supportThreadPresence.$inferSelect;

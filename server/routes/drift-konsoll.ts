@@ -55,7 +55,7 @@ import {
 } from "../services/drift-backup";
 import { z } from "zod";
 import crypto from "crypto";
-import { communicationLogs } from "@shared/schema";
+import { communicationLogs, supportThreads } from "@shared/schema";
 
 function getFrontId(req: Request): string | null {
   return req.front?.front?.id ?? null;
@@ -684,24 +684,36 @@ export function registerDriftKonsollRoutes(app: Express): void {
   // scheduler-jobben "inbox-sla-monitor".
   app.get("/api/admin/inbox/sla-status", requireAdmin, async (req, res) => {
     try {
+      // Task #1893 — Unified SLA-status: bygger nå direkte på
+      // support_threads.slaCategory (samme kilde som inbox-sla-monitor)
+      // i stedet for communication_logs.type. Returnerer både threadId
+      // (kanonisk) og logId (= metadata.firstLogId) for bakoverkompat
+      // med eksisterende UI-mapping.
       const frontId = getFrontId(req);
       const slas = await db.select().from(inboxSlaConfigs)
         .where(frontId ? or(eq(inboxSlaConfigs.frontId, frontId), isNull(inboxSlaConfigs.frontId)) : undefined);
       const slaByCat = new Map(slas.map((s) => [s.category, s]));
-      const openLogs = await db.select().from(communicationLogs)
-        .where(sql`${communicationLogs.status} NOT IN ('resolved', 'failed')`)
-        .orderBy(desc(communicationLogs.createdAt))
+      const openThreads = await db.select().from(supportThreads)
+        .where(sql`${supportThreads.status} NOT IN ('resolved', 'closed', 'failed')`)
+        .orderBy(desc(supportThreads.createdAt))
         .limit(200);
       const now = Date.now();
-      const items = openLogs.map((log) => {
-        const sla = slaByCat.get(log.type) ?? slaByCat.get("default") ?? null;
-        if (!sla) return { logId: log.id, type: log.type, sla: null };
-        const ageMs = now - new Date(log.createdAt).getTime();
+      const items = openThreads.map((th) => {
+        const sla = slaByCat.get(th.slaCategory) ?? slaByCat.get("default") ?? null;
+        const meta = (th.metadata ?? {}) as Record<string, unknown>;
+        const firstLogId = (meta.firstLogId as string | undefined) ?? null;
+        if (!sla) return { threadId: th.id, logId: firstLogId, slaCategory: th.slaCategory, sla: null };
+        // Task #1893 — første-svar-SLA måles fra siste kunde-melding
+        // (eller tråd-opprettelse hvis vi enda ikke har en innkommende
+        // melding loggført). Speiler inbox-sla-monitor.
+        const anchor = th.lastCustomerMessageAt ?? th.createdAt;
+        const ageMs = now - new Date(anchor).getTime();
         const respDeadlineMs = sla.firstResponseMinutes * 60 * 1000;
         const resDeadlineMs = sla.resolutionMinutes * 60 * 1000;
         return {
-          logId: log.id,
-          type: log.type,
+          threadId: th.id,
+          logId: firstLogId,
+          slaCategory: th.slaCategory,
           sla: {
             category: sla.category,
             firstResponseMinutes: sla.firstResponseMinutes,
@@ -709,8 +721,8 @@ export function registerDriftKonsollRoutes(app: Express): void {
             ageMinutes: Math.round(ageMs / 60_000),
             firstResponseRemainingMinutes: Math.round((respDeadlineMs - ageMs) / 60_000),
             resolutionRemainingMinutes: Math.round((resDeadlineMs - ageMs) / 60_000),
-            firstResponseBreached: ageMs > respDeadlineMs,
-            resolutionBreached: ageMs > resDeadlineMs,
+            firstResponseBreached: th.firstResponseAt ? false : ageMs > respDeadlineMs,
+            resolutionBreached: th.resolvedAt ? false : ageMs > resDeadlineMs,
             escalateOnBreach: sla.escalateOnBreach,
           },
         };

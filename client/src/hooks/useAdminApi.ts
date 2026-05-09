@@ -4191,6 +4191,169 @@ export function useSupportThread(id: string | null | undefined) {
   });
 }
 
+// Task #1893 — Innboks: tildeling, prioritet, presence, audit, bulk.
+function invalidateSupportThreads(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({
+    predicate: (q) => {
+      const k = q.queryKey[0];
+      return typeof k === "string" && (
+        k.startsWith("/api/admin/support/threads") ||
+        k === "/api/admin/inbox/sla-status"
+      );
+    },
+  });
+}
+
+export function useAssignSupportThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, userId }: { id: string; userId: string | null }) =>
+      fetchJson<{ ok: true; assignedTo: string | null }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/assign`,
+        { method: "POST", body: JSON.stringify({ userId }) },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useTakeSupportThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      fetchJson<{ ok: true; assignedTo: string }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/take`,
+        { method: "POST" },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useSetSupportThreadPriority() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, priority }: { id: string; priority: "low" | "normal" | "high" | "urgent" }) =>
+      fetchJson<{ ok: true; priority: string }>(
+        `/api/admin/support/threads/${encodeURIComponent(id)}/priority`,
+        { method: "POST", body: JSON.stringify({ priority }) },
+      ),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export interface SupportPresenceViewer {
+  userId: string;
+  userName: string;
+  lastSeenAt: string;
+  typing: boolean;
+  typingUpdatedAt: string | null;
+}
+
+export function useSupportThreadPresence(id: string | null | undefined) {
+  return useQuery<{ viewers: SupportPresenceViewer[] }>({
+    queryKey: ["/api/admin/support/threads", id, "presence"],
+    queryFn: () => fetchJson(`/api/admin/support/threads/${encodeURIComponent(id!)}/presence`),
+    enabled: !!id,
+    refetchInterval: 15_000,
+  });
+}
+
+export function useSupportThreadHeartbeat() {
+  return useMutation({
+    mutationFn: async (input: string | { id: string; typing?: boolean }) => {
+      const id = typeof input === "string" ? input : input.id;
+      const typing = typeof input === "string" ? false : input.typing === true;
+      return fetchJson<{ ok: true }>(`/api/admin/support/threads/${encodeURIComponent(id)}/heartbeat`, {
+        method: "POST",
+        body: JSON.stringify({ typing }),
+      });
+    },
+  });
+}
+
+export interface SupportThreadAuditEntry {
+  id: string;
+  adminUser: string;
+  action: string;
+  details: unknown;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export function useSupportThreadAudit(id: string | null | undefined) {
+  return useQuery<{ entries: SupportThreadAuditEntry[] }>({
+    queryKey: ["/api/admin/support/threads", id, "audit"],
+    queryFn: () => fetchJson(`/api/admin/support/threads/${encodeURIComponent(id!)}/audit`),
+    enabled: !!id,
+  });
+}
+
+export function useBulkAssignSupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, userId }: { ids: string[]; userId: string | null }) =>
+      fetchJson<{ ok: true; updated: number }>(`/api/admin/support/threads/bulk-assign`, {
+        method: "POST",
+        body: JSON.stringify({ ids, userId }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useBulkPrioritySupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, priority }: { ids: string[]; priority: "low" | "normal" | "high" | "urgent" }) =>
+      fetchJson<{ ok: true; updated: number }>(`/api/admin/support/threads/bulk-priority`, {
+        method: "POST",
+        body: JSON.stringify({ ids, priority }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useBulkCloseSupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (ids: string[]) =>
+      fetchJson<{ ok: true; closed: number }>(`/api/admin/support/threads/bulk-close`, {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export function useBulkMacroSupportThreads() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, macroId }: { ids: string[]; macroId: string }) =>
+      fetchJson<{ ok: true; applied: number }>(`/api/admin/support/threads/bulk-macro`, {
+        method: "POST",
+        body: JSON.stringify({ ids, macroId }),
+      }),
+    onSuccess: () => invalidateSupportThreads(qc),
+  });
+}
+
+export async function bulkExportSupportThreadsCsv(ids: string[]): Promise<void> {
+  const r = await fetch(`/api/admin/support/threads/bulk-export`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  if (!r.ok) throw new Error(`Eksport feilet (${r.status})`);
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `innboks-saker-${Date.now()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export interface CommunicationLogStats {
   totalSent: number;
   totalFailed: number;

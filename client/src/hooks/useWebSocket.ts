@@ -14,6 +14,14 @@ export type WsEventType =
   // nye events for en ordres shipment. data inkluderer orderId +
   // shipmentId så vi kan målrette invaliderings-kallene.
   | "order:tracking_updated"
+  // Task #1893 — Innboks: real-time push for sak-events.
+  | "support:new_thread"
+  | "support:new_message"
+  | "support:assigned"
+  | "support:priority_changed"
+  | "support:thread_closed"
+  | "support:sla_breach"
+  | "support:presence"
   | "connected"
   | "pong";
 
@@ -68,6 +76,33 @@ const EVENT_QUERY_MAP: Record<string, string[]> = {
   "quality_alert:ack": [
     "article-hub-quality-alerts",
   ],
+  // Task #1893 — Innboks-events. Alle invaliderer både tråd-listen og
+  // SLA-status-kortet så åpne admins ser endringer i sanntid uten poll.
+  "support:new_thread": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+  ],
+  "support:new_message": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+  ],
+  "support:assigned": [
+    "/api/admin/support/threads",
+  ],
+  "support:priority_changed": [
+    "/api/admin/support/threads",
+  ],
+  "support:thread_closed": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+  ],
+  "support:sla_breach": [
+    "/api/admin/support/threads",
+    "/api/admin/inbox/sla-status",
+    "admin-notif-unread",
+    "admin-notifications",
+  ],
+  "support:presence": [],
 };
 
 export function useWebSocket() {
@@ -146,6 +181,22 @@ export function useWebSocket() {
                   k.startsWith("/api/orders/stats") ||
                   k === "dashboard-orders" ||
                   k === "dashboard-overview"
+                );
+              },
+            });
+          }
+
+          // Task #1893 — Innboks: predicate-invalidering for tråd-listen
+          // siden queryKey inkluderer URL med querystring (?status=...)
+          // som ikke matcher en hardkodet prefix-key.
+          if (event.type.startsWith("support:") && event.type !== "support:presence") {
+            queryClient.invalidateQueries({
+              predicate: (q) => {
+                const k = q.queryKey[0];
+                if (typeof k !== "string") return false;
+                return (
+                  k.startsWith("/api/admin/support/threads") ||
+                  k === "/api/admin/inbox/sla-status"
                 );
               },
             });

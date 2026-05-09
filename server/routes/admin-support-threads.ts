@@ -23,13 +23,18 @@ import {
   supportThreads,
   supportMessages,
   supportThreadNotes,
+  supportThreadPresence,
   customers,
   orders,
   subscriptions,
   inboxSlaConfigs,
+  inboxMacros,
   auditLogs,
   systemSettings,
+  users,
+  type SupportThread,
 } from "@shared/schema";
+import { broadcastCrossInstance } from "../websocket";
 
 const CSAT_SECRET = process.env.SESSION_SECRET || "csat-fallback-secret-change-me";
 const CSAT_TTL_DAYS = 14;
@@ -61,6 +66,74 @@ function fail(res: Response, ctx: string, err: unknown) {
   const msg = err instanceof Error ? err.message : String(err);
   logger.error("AdminSupportThreads", `${ctx} feilet`, { error: msg });
   res.status(500).json({ error: msg });
+}
+
+// Task #1893 — Last tråden + håndhev front-scope. Skriver 404 og
+// returnerer null hvis tråden ikke finnes eller ligger utenfor scope.
+async function loadThreadGuarded(
+  id: string,
+  req: Request,
+  res: Response,
+): Promise<SupportThread | null> {
+  const [thread] = await db.select().from(supportThreads).where(eq(supportThreads.id, id)).limit(1);
+  if (!thread) {
+    res.status(404).json({ error: "Sak finnes ikke" });
+    return null;
+  }
+  const role = req.session?.role;
+  if (role === "superadmin") return thread;
+
+  // Task #1893 — Strikt scope-håndhevelse: bruk ctxFront ELLER session-front
+  // som tillatt scope. Tillat globale tråder (frontId == null) for alle.
+  // Mangler kalleren BÅDE ctxFront og sessionFront, må vi nekte mutasjon
+  // mot tråder med frontId for å unngå utilsiktet cross-front-tilgang.
+  const ctxFront = req.front?.front?.id ?? null;
+  const sessionFront = (req.session?.frontId as string | undefined) ?? null;
+  const allowedFront = ctxFront ?? sessionFront ?? null;
+  if (thread.frontId && thread.frontId !== allowedFront) {
+    res.status(404).json({ error: "Sak finnes ikke" });
+    return null;
+  }
+  return thread;
+}
+
+// Filtrer ned bulk-ids til kun de tråder kalleren faktisk har lov til
+// å mutere. Superadmin slipper alle igjennom; ellers begrenser vi til
+// tråder med matching frontId (eller null for global tilgang).
+async function filterAllowedThreadIds(req: Request, ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const role = req.session?.role;
+  const ctxFront = req.front?.front?.id ?? null;
+  const sessionFront = (req.session?.frontId as string | undefined) ?? null;
+  const front = ctxFront ?? sessionFront ?? null;
+  const rows = await db
+    .select({ id: supportThreads.id, frontId: supportThreads.frontId })
+    .from(supportThreads)
+    .where(inArray(supportThreads.id, ids));
+  if (role === "superadmin") return rows.map((r) => r.id);
+  return rows
+    .filter((r) => r.frontId == null || r.frontId === front)
+    .map((r) => r.id);
+}
+
+async function writeAudit(
+  req: Request,
+  action: string,
+  entityId: string | null,
+  details: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await db.insert(auditLogs).values({
+      adminUser: adminUserOf(req),
+      action,
+      entityType: "support_thread",
+      entityId,
+      ipAddress: ipFor(req),
+      details,
+    });
+  } catch (err) {
+    logger.warn("AdminSupportThreads", `Audit-logg feilet for ${action} ${entityId}: ${err}`);
+  }
 }
 
 const listQuerySchema = z.object({
@@ -384,8 +457,426 @@ export function registerAdminSupportThreadsRoutes(app: Express): void {
         "AdminSupportThreads",
         `Tråd ${id} markert som løst av ${adminUserOf(req)}, CSAT-token utstedt (utløper ${new Date(expiresAt).toISOString()})`,
       );
+      try {
+        broadcastCrossInstance("support:thread_closed", {
+          threadId: id,
+          frontId: thread.frontId,
+          fromStatus,
+          closedBy: adminUserOf(req),
+        });
+      } catch (err) {
+        logger.warn("AdminSupportThreads", `WS broadcast feilet for close ${id}: ${err}`);
+      }
       res.json({ ok: true, ticketRef, csatPath: `/csat/${token}`, expiresAt, alreadyClosed: false });
     } catch (err) { fail(res, "POST /api/admin/support/threads/:id/close", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #1893 — Tildel sak til en bruker (eller fjern tildeling).
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads/:id/assign", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const parsed = z.object({ userId: z.string().min(1).max(64).nullable() }).safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      }
+      const next = parsed.data.userId;
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+
+      // Valider at userId finnes (kun hvis ikke null)
+      if (next) {
+        const [u] = await db.select({ id: users.id }).from(users).where(eq(users.id, next)).limit(1);
+        if (!u) return res.status(400).json({ error: "Ukjent userId" });
+      }
+
+      const fromAssigned = thread.assignedTo;
+      await db.update(supportThreads)
+        .set({ assignedTo: next })
+        .where(eq(supportThreads.id, id));
+
+      await writeAudit(req, "support_thread.assign", id, {
+        fromAssigned,
+        toAssigned: next,
+      });
+      try {
+        broadcastCrossInstance("support:assigned", {
+          threadId: id,
+          frontId: thread.frontId,
+          fromAssigned,
+          toAssigned: next,
+          byUser: adminUserOf(req),
+        });
+      } catch {}
+      res.json({ ok: true, assignedTo: next });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/assign", err); }
+  });
+
+  // "Ta saken" — tildel til innlogget bruker.
+  app.post("/api/admin/support/threads/:id/take", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const userId = adminUserOf(req);
+      if (!userId || userId === "unknown-admin") {
+        return res.status(401).json({ error: "Ingen sesjon" });
+      }
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+      const fromAssigned = thread.assignedTo;
+      await db.update(supportThreads)
+        .set({ assignedTo: userId })
+        .where(eq(supportThreads.id, id));
+      await writeAudit(req, "support_thread.take", id, {
+        fromAssigned,
+        toAssigned: userId,
+      });
+      try {
+        broadcastCrossInstance("support:assigned", {
+          threadId: id,
+          frontId: thread.frontId,
+          fromAssigned,
+          toAssigned: userId,
+          byUser: userId,
+          via: "take",
+        });
+      } catch {}
+      res.json({ ok: true, assignedTo: userId });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/take", err); }
+  });
+
+  // Endre prioritet.
+  app.post("/api/admin/support/threads/:id/priority", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const parsed = z.object({
+        priority: z.enum(["low", "normal", "high", "urgent"]),
+      }).safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+      const fromPriority = thread.priority;
+      await db.update(supportThreads)
+        .set({ priority: parsed.data.priority })
+        .where(eq(supportThreads.id, id));
+      await writeAudit(req, "support_thread.priority", id, {
+        fromPriority,
+        toPriority: parsed.data.priority,
+      });
+      try {
+        broadcastCrossInstance("support:priority_changed", {
+          threadId: id,
+          frontId: thread.frontId,
+          fromPriority,
+          toPriority: parsed.data.priority,
+          byUser: adminUserOf(req),
+        });
+      } catch {}
+      res.json({ ok: true, priority: parsed.data.priority });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/priority", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Presence: heartbeat + GET liste over aktive seere.
+  // Brukes til kollisjons-deteksjon i SakDetaljDrawer.
+  // ------------------------------------------------------------------
+  app.post("/api/admin/support/threads/:id/heartbeat", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const userId = adminUserOf(req);
+      if (!userId || userId === "unknown-admin") return res.status(401).json({ error: "Ingen sesjon" });
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+      const parsed = z.object({ typing: z.boolean().optional() }).safeParse(req.body ?? {});
+      const typing = parsed.success && parsed.data.typing === true;
+      const [u] = await db.select({ displayName: users.displayName, username: users.username })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      const displayName = u?.displayName ?? u?.username ?? userId;
+      const now = new Date();
+      const typingFlag = typing ? "true" : "false";
+      // Upsert via ON CONFLICT (threadId, userId) — komposit PK på
+      // support_thread_presence gjør dette gyldig.
+      await db.execute(sql`
+        INSERT INTO support_thread_presence (thread_id, user_id, user_name, last_seen_at, typing, typing_updated_at)
+        VALUES (${id}, ${userId}, ${displayName}, ${now}, ${typingFlag}, ${now})
+        ON CONFLICT (thread_id, user_id) DO UPDATE
+        SET last_seen_at = EXCLUDED.last_seen_at,
+            user_name = EXCLUDED.user_name,
+            typing = EXCLUDED.typing,
+            typing_updated_at = EXCLUDED.typing_updated_at
+      `);
+      try {
+        broadcastCrossInstance("support:presence", {
+          threadId: id,
+          userId,
+          userName: displayName,
+          typing,
+        });
+      } catch {}
+      res.json({ ok: true });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/:id/heartbeat", err); }
+  });
+
+  app.get("/api/admin/support/threads/:id/presence", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+      // 60s TTL
+      const cutoff = new Date(Date.now() - 60_000);
+      const rows = await db
+        .select()
+        .from(supportThreadPresence)
+        .where(and(
+          eq(supportThreadPresence.threadId, id),
+          sql`${supportThreadPresence.lastSeenAt} >= ${cutoff}`,
+        ));
+      res.json({
+        viewers: rows.map((r) => ({
+          userId: r.userId,
+          userName: r.userName,
+          lastSeenAt: r.lastSeenAt.toISOString(),
+          typing: r.typing === "true",
+          typingUpdatedAt: r.typingUpdatedAt?.toISOString() ?? null,
+        })),
+      });
+    } catch (err) { fail(res, "GET /api/admin/support/threads/:id/presence", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Audit-historikk pr. tråd.
+  // ------------------------------------------------------------------
+  app.get("/api/admin/support/threads/:id/audit", requireAdmin, async (req, res) => {
+    try {
+      const id = req.params.id;
+      const thread = await loadThreadGuarded(id, req, res);
+      if (!thread) return;
+      const rows = await db
+        .select()
+        .from(auditLogs)
+        .where(and(
+          eq(auditLogs.entityType, "support_thread"),
+          eq(auditLogs.entityId, id),
+        ))
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(200);
+      res.json({
+        entries: rows.map((r) => ({
+          id: r.id,
+          adminUser: r.adminUser,
+          action: r.action,
+          details: r.details,
+          ipAddress: r.ipAddress,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      });
+    } catch (err) { fail(res, "GET /api/admin/support/threads/:id/audit", err); }
+  });
+
+  // ------------------------------------------------------------------
+  // Bulk-handlinger på saks-lista.
+  // ------------------------------------------------------------------
+  const bulkIdsSchema = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(200) });
+
+  app.post("/api/admin/support/threads/bulk-assign", requireAdmin, async (req, res) => {
+    try {
+      const parsed = bulkIdsSchema.extend({ userId: z.string().min(1).max(64).nullable() })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      const { ids, userId } = parsed.data;
+      if (userId) {
+        const [u] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+        if (!u) return res.status(400).json({ error: "Ukjent userId" });
+      }
+      const allowed = await filterAllowedThreadIds(req, ids);
+      if (allowed.length === 0) return res.json({ ok: true, updated: 0 });
+      // Task #1893 — fang fra-tilstand før vi muterer, så audit-rader
+      // har både from* og to* som påkrevd for case-actions.
+      const beforeRows = await db
+        .select({ id: supportThreads.id, assignedTo: supportThreads.assignedTo })
+        .from(supportThreads)
+        .where(inArray(supportThreads.id, allowed));
+      const beforeMap = new Map(beforeRows.map((r) => [r.id, r.assignedTo]));
+      await db.update(supportThreads)
+        .set({ assignedTo: userId })
+        .where(inArray(supportThreads.id, allowed));
+      for (const id of allowed) {
+        await writeAudit(req, "support_thread.bulk_assign", id, {
+          fromAssigned: beforeMap.get(id) ?? null,
+          toAssigned: userId,
+        });
+      }
+      try {
+        broadcastCrossInstance("support:assigned", {
+          bulk: true,
+          threadIds: allowed,
+          toAssigned: userId,
+          byUser: adminUserOf(req),
+        });
+      } catch {}
+      res.json({ ok: true, updated: allowed.length });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/bulk-assign", err); }
+  });
+
+  app.post("/api/admin/support/threads/bulk-priority", requireAdmin, async (req, res) => {
+    try {
+      const parsed = bulkIdsSchema.extend({ priority: z.enum(["low", "normal", "high", "urgent"]) })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      const { ids, priority } = parsed.data;
+      const allowed = await filterAllowedThreadIds(req, ids);
+      if (allowed.length === 0) return res.json({ ok: true, updated: 0 });
+      // Task #1893 — fang fra-tilstand for from/to-audit.
+      const beforeRows = await db
+        .select({ id: supportThreads.id, priority: supportThreads.priority })
+        .from(supportThreads)
+        .where(inArray(supportThreads.id, allowed));
+      const beforeMap = new Map(beforeRows.map((r) => [r.id, r.priority]));
+      await db.update(supportThreads)
+        .set({ priority })
+        .where(inArray(supportThreads.id, allowed));
+      for (const id of allowed) {
+        await writeAudit(req, "support_thread.bulk_priority", id, {
+          fromPriority: beforeMap.get(id) ?? null,
+          toPriority: priority,
+        });
+      }
+      try {
+        broadcastCrossInstance("support:priority_changed", {
+          bulk: true,
+          threadIds: allowed,
+          toPriority: priority,
+          byUser: adminUserOf(req),
+        });
+      } catch {}
+      res.json({ ok: true, updated: allowed.length });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/bulk-priority", err); }
+  });
+
+  app.post("/api/admin/support/threads/bulk-close", requireAdmin, async (req, res) => {
+    try {
+      const parsed = bulkIdsSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      const allowed = await filterAllowedThreadIds(req, parsed.data.ids);
+      if (allowed.length === 0) return res.json({ ok: true, closed: 0 });
+      const now = new Date();
+      const rows = await db.select().from(supportThreads).where(inArray(supportThreads.id, allowed));
+      let closed = 0;
+      for (const t of rows) {
+        if (t.status === "resolved" || t.status === "closed") continue;
+        const meta = (t.metadata ?? {}) as Record<string, unknown>;
+        await db.update(supportThreads)
+          .set({
+            status: "resolved",
+            resolvedAt: now,
+            metadata: { ...meta, closedBy: adminUserOf(req), closedAt: now.toISOString(), closedVia: "bulk" },
+          })
+          .where(eq(supportThreads.id, t.id));
+        await writeAudit(req, "support_thread.bulk_close", t.id, {
+          fromStatus: t.status,
+          toStatus: "resolved",
+        });
+        try {
+          broadcastCrossInstance("support:thread_closed", {
+            threadId: t.id,
+            frontId: t.frontId,
+            fromStatus: t.status,
+            closedBy: adminUserOf(req),
+            via: "bulk",
+          });
+        } catch {}
+        closed += 1;
+      }
+      res.json({ ok: true, closed });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/bulk-close", err); }
+  });
+
+  app.post("/api/admin/support/threads/bulk-export", requireAdmin, async (req, res) => {
+    try {
+      const parsed = bulkIdsSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      const allowed = await filterAllowedThreadIds(req, parsed.data.ids);
+      const rows = allowed.length > 0
+        ? await db.select().from(supportThreads).where(inArray(supportThreads.id, allowed))
+        : [];
+      const header = "id,frontId,channel,subject,status,priority,slaCategory,assignedTo,firstResponseAt,resolvedAt,lastCustomerMessageAt,createdAt\n";
+      const csvEscape = (v: string | null | undefined) => {
+        if (v == null) return "";
+        const s = String(v);
+        if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+        return s;
+      };
+      const body = rows.map((r) => [
+        r.id, r.frontId, r.channel, r.subject, r.status, r.priority, r.slaCategory,
+        r.assignedTo,
+        r.firstResponseAt?.toISOString() ?? "",
+        r.resolvedAt?.toISOString() ?? "",
+        r.lastCustomerMessageAt?.toISOString() ?? "",
+        r.createdAt.toISOString(),
+      ].map(csvEscape).join(",")).join("\n");
+      await writeAudit(req, "support_thread.bulk_export", null, {
+        count: rows.length,
+        threadIds: allowed,
+      });
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="innboks-saker-${Date.now()}.csv"`);
+      res.send(header + body);
+    } catch (err) { fail(res, "POST /api/admin/support/threads/bulk-export", err); }
+  });
+
+  app.post("/api/admin/support/threads/bulk-macro", requireAdmin, async (req, res) => {
+    try {
+      const parsed = bulkIdsSchema.extend({ macroId: z.string().min(1).max(64) })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig body", issues: parsed.error.issues });
+      const { ids, macroId } = parsed.data;
+      const [macro] = await db.select().from(inboxMacros).where(eq(inboxMacros.id, macroId)).limit(1);
+      if (!macro) return res.status(404).json({ error: "Makro finnes ikke" });
+      const allowed = await filterAllowedThreadIds(req, ids);
+      if (allowed.length === 0) return res.json({ ok: true, applied: 0 });
+      const adminUser = adminUserOf(req);
+      let applied = 0;
+      const rows = await db.select().from(supportThreads).where(inArray(supportThreads.id, allowed));
+      for (const t of rows) {
+        // Lagre makro-svaret som ny utgående melding i tråden.
+        // Selve dispatch (e-post/SMS) er ikke implementert i denne
+        // iterasjonen — kun persistens + audit + WS-push slik at andre
+        // agenter ser at makroen er sendt.
+        await db.insert(supportMessages).values({
+          threadId: t.id,
+          direction: "out",
+          channel: t.channel,
+          body: macro.body,
+          sender: `macro:${macro.id}`,
+          metadata: { macroId: macro.id, macroTitle: macro.title, sentBy: adminUser, bulk: true },
+        });
+        await db.update(supportThreads)
+          .set({
+            lastAgentMessageAt: new Date(),
+            firstResponseAt: t.firstResponseAt ?? new Date(),
+          })
+          .where(eq(supportThreads.id, t.id));
+        await writeAudit(req, "support_thread.bulk_macro", t.id, {
+          macroId: macro.id,
+          macroTitle: macro.title,
+        });
+        try {
+          broadcastCrossInstance("support:new_message", {
+            threadId: t.id,
+            frontId: t.frontId,
+            direction: "out",
+            sender: `macro:${macro.id}`,
+            byUser: adminUser,
+          });
+        } catch {}
+        applied += 1;
+      }
+      // Inkrementer makroens usage_count én gang per bulk-kjøring.
+      try {
+        await db.execute(sql`UPDATE inbox_macros SET usage_count = usage_count + ${applied} WHERE id = ${macroId}`);
+      } catch {}
+      res.json({ ok: true, applied });
+    } catch (err) { fail(res, "POST /api/admin/support/threads/bulk-macro", err); }
   });
 
   // ------------------------------------------------------------------

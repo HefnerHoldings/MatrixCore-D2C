@@ -169,10 +169,23 @@ export async function ensureSupportThreadsBootstrap(): Promise<BootstrapResult> 
             relatedEntityId: g.relatedEntityId,
             recipientAddress: g.recipientAddress,
             recipientName: g.recipientName,
+            firstLogId: first.id,
           },
         })
         .returning();
       threadsCreated += 1;
+      // Task #1893 — Push WS-event så åpne admin-klienter ser nye saker
+      // dukke opp uten manuell refresh. Best-effort: feiler stille hvis
+      // bus ikke er klar.
+      try {
+        const { broadcastCrossInstance } = await import("../websocket");
+        broadcastCrossInstance("support:new_thread", {
+          threadId: thread.id,
+          frontId: thread.frontId,
+          channel: thread.channel,
+          slaCategory: thread.slaCategory,
+        });
+      } catch {}
 
       const messageRows = sortedLogs.map((log) => ({
         threadId: thread.id,
@@ -193,6 +206,16 @@ export async function ensureSupportThreadsBootstrap(): Promise<BootstrapResult> 
         await db.insert(supportMessages).values(slice);
         messagesCreated += slice.length;
       }
+      // Task #1893 — Aggregert WS-event for nye meldinger i tråden.
+      try {
+        const { broadcastCrossInstance } = await import("../websocket");
+        broadcastCrossInstance("support:new_message", {
+          threadId: thread.id,
+          frontId: thread.frontId,
+          count: messageRows.length,
+          direction: "out",
+        });
+      } catch {}
     }
 
     await recordRun("completed", { threadsCreated, messagesCreated, logsScanned });

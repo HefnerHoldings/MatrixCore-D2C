@@ -26,7 +26,18 @@ export type WsEventType =
   // til å invalidere ordre-detalj + shipment-queries i sanntid slik at
   // admin ser nye stopp uten å reloade. data: { orderId, shipmentId,
   // newEvents, status, source: "auto" | "manual" }.
-  | "order:tracking_updated";
+  | "order:tracking_updated"
+  // Task #1893 — Innboks: real-time push når en sak endrer state
+  // (nye meldinger, tildeling, prioritet, brudd, lukket) eller når
+  // en agent åpner/lukker en sak (presence). Klienten invaliderer
+  // /api/admin/support/threads* og /api/admin/inbox/sla-status.
+  | "support:new_thread"
+  | "support:new_message"
+  | "support:assigned"
+  | "support:priority_changed"
+  | "support:thread_closed"
+  | "support:sla_breach"
+  | "support:presence";
 
 export interface WsEvent {
   type: WsEventType;
