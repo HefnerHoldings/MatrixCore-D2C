@@ -4795,6 +4795,13 @@ export interface CreateRefundInput {
   reasonText?: string | null;
   adminNote?: string | null;
   lines?: Array<{ orderItemId: string; quantity: number; warehouseId?: string | null }>;
+  // Task #1865 — admin-aktør som utfører refusjonen. Sendes til
+  // backend slik at audit-loggen viser hvem som trykket på knappen
+  // (i tillegg til evt. session-basert sporing). Backend ignorerer
+  // ukjente felter, så dette er trygt å sende selv om endepunktet
+  // ennå ikke har spesifikk støtte.
+  actorId?: string | null;
+  actorEmail?: string | null;
 }
 
 export function useCreateRefund() {
@@ -5187,6 +5194,64 @@ export function useOrderDetail(id?: string | null) {
       if (error instanceof OrderNotFoundError) return false;
       return failureCount < 2;
     },
+  });
+}
+
+// Task #1865 — prefetch ordre-detalj fra liste-rad-hover slik at åpningen
+// av drawer-en føles instant. Bruker samme key/staleTime som
+// useOrderDetail. Returnerer en stabil callback fra kaller-siden — kalleren
+// står for debounce (300 ms) for å unngå at vi piner backend ved skim.
+export function usePrefetchOrderDetail() {
+  const qc = useQueryClient();
+  return (id: string | null | undefined) => {
+    if (!id) return;
+    qc.prefetchQuery({
+      queryKey: ["/api/admin/orders", id, "detail"],
+      queryFn: () => fetchOrderDetail(id),
+      staleTime: 30_000,
+    });
+  };
+}
+
+// Task #1865 — Audit-tidslinje for sensitive handlinger (etikett,
+// refusjon, status-endring). Hentet fra backend-event-tabellen som lages i
+// en separat sak; her leser vi bare fra den. 404 og 501 (ikke implementert)
+// behandles som "ingen events ennå" slik at UI-en ikke viser feil før
+// backend-en er på plass.
+export type OrderEventActor = {
+  id: string | null;
+  email: string | null;
+  name: string | null;
+} | null;
+
+export interface OrderEventRow {
+  id: string;
+  ts: string;
+  kind: string;
+  summary: string | null;
+  actor: OrderEventActor;
+  diff: Record<string, { from: unknown; to: unknown }> | null;
+}
+
+async function fetchOrderEvents(id: string): Promise<OrderEventRow[]> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}/events`, { credentials: "include" });
+  if (res.status === 404 || res.status === 501) return [];
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+  }
+  const data = (await res.json()) as { events?: OrderEventRow[] } | OrderEventRow[];
+  return Array.isArray(data) ? data : (data.events ?? []);
+}
+
+export function useOrderEvents(id?: string | null) {
+  const enabled = !!id && id.length > 0;
+  return useQuery<OrderEventRow[], Error>({
+    queryKey: ["/api/admin/orders", id ?? "", "events"],
+    queryFn: () => fetchOrderEvents(id!),
+    enabled,
+    staleTime: 30_000,
+    retry: 1,
   });
 }
 

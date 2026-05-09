@@ -15,6 +15,7 @@ import {
   formatRelative,
   rowKeyboardProps,
   buildOrdersListQuery,
+  usePrefetchOrderDetail,
   type AdminOrderRow,
   type AdminOrderSortBy,
   type UseOrdersListParams,
@@ -373,6 +374,61 @@ export default function Ordre() {
   );
   const [columns, setColumns] = useState<Set<ColumnId>>(() => loadColumns());
   const [showColumnPicker, setShowColumnPicker] = useState(false);
+  const columnPickerRef = useRef<HTMLDivElement | null>(null);
+  const columnPickerButtonRef = useRef<HTMLButtonElement | null>(null);
+  const prefetchOrderDetail = usePrefetchOrderDetail();
+  const prefetchTimerRef = useRef<number | null>(null);
+  const prefetchedRef = useRef<Set<string>>(new Set());
+
+  // Task #1865 — debounced hover/focus prefetch av ordre-detalj. 300 ms
+  // debouncing demper støy fra rask musbevegelse over rader, og en lokal
+  // dedup-set sørger for at vi ikke spør samme ordre flere ganger pr.
+  // sesjon (TanStack-cachen håndterer videre dedup).
+  const schedulePrefetch = useCallback((dbId: string) => {
+    if (!dbId || prefetchedRef.current.has(dbId)) return;
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+    }
+    prefetchTimerRef.current = window.setTimeout(() => {
+      prefetchTimerRef.current = null;
+      if (prefetchedRef.current.has(dbId)) return;
+      prefetchedRef.current.add(dbId);
+      void prefetchOrderDetail(dbId);
+    }, 300);
+  }, [prefetchOrderDetail]);
+  const cancelPrefetch = useCallback(() => {
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => () => cancelPrefetch(), [cancelPrefetch]);
+
+  // Lukk kolonne-velgeren ved klikk utenfor og ved Escape, og gi den
+  // korrekt menu-rolle for skjermlesere.
+  useEffect(() => {
+    if (!showColumnPicker) return;
+    const onDown = (ev: MouseEvent) => {
+      const target = ev.target as Node | null;
+      if (
+        columnPickerRef.current?.contains(target!) ||
+        columnPickerButtonRef.current?.contains(target!)
+      ) return;
+      setShowColumnPicker(false);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setShowColumnPicker(false);
+        columnPickerButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [showColumnPicker]);
 
   // Debounce søk slik at vi ikke spør backend ved hvert tastetrykk.
   useEffect(() => {
@@ -606,12 +662,32 @@ export default function Ordre() {
                 {t("orders.filtersBtn")}{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
               </button>
               <div className="relative">
-                <button onClick={() => setShowColumnPicker((v) => !v)} className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50" data-testid="btn-columns">{t("orders.columnsBtn")}</button>
+                <button
+                  ref={columnPickerButtonRef}
+                  onClick={() => setShowColumnPicker((v) => !v)}
+                  className="text-[11px] px-2.5 py-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50"
+                  data-testid="btn-columns"
+                  aria-haspopup="menu"
+                  aria-expanded={showColumnPicker}
+                  aria-controls="popover-columns"
+                >{t("orders.columnsBtn")}</button>
                 {showColumnPicker && (
-                  <div className="absolute right-0 top-full mt-1 z-10 w-56 bg-white border border-slate-200 rounded-md shadow-lg p-2" data-testid="popover-columns">
+                  <div
+                    ref={columnPickerRef}
+                    id="popover-columns"
+                    role="menu"
+                    aria-label={t("orders.showColumns")}
+                    className="absolute right-0 top-full mt-1 z-10 w-56 bg-white border border-slate-200 rounded-md shadow-lg p-2"
+                    data-testid="popover-columns"
+                  >
                     <div className="text-[10px] tracking-wider text-slate-500 uppercase px-1 pb-1">{t("orders.showColumns")}</div>
                     {ALL_COLUMNS.map((c) => (
-                      <label key={c.id} className={`flex items-center gap-2 px-2 py-1 text-xs rounded hover:bg-slate-50 ${c.alwaysOn ? "opacity-50" : "cursor-pointer"}`}>
+                      <label
+                        key={c.id}
+                        role="menuitemcheckbox"
+                        aria-checked={columns.has(c.id)}
+                        className={`flex items-center gap-2 px-2 py-1 text-xs rounded hover:bg-slate-50 ${c.alwaysOn ? "opacity-50" : "cursor-pointer"}`}
+                      >
                         <input type="checkbox" checked={columns.has(c.id)} disabled={c.alwaysOn} onChange={() => toggleColumn(c.id)} data-testid={`checkbox-col-${c.id}`} />
                         <span>{columnLabel(t, c.id)}</span>
                       </label>
@@ -818,7 +894,18 @@ export default function Ordre() {
                     const fraudTone = fraud >= 70 ? "text-red-600" : fraud >= 40 ? "text-amber-600" : "text-slate-500";
                     const activate = () => setValgtOrdre({ id: display, dbId: o.id, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatOreAsKr(o.orderValue)}`, status: lab, valuta: o.currency, visningsValuta: o.displayCurrency }, o.id);
                     return (
-                      <tr key={o.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100" onClick={activate} {...rowKeyboardProps(activate)} aria-label={t("orders.openOrderAria", { id: display })} data-testid={`row-ordre-${o.id.slice(0, 8)}`}>
+                      <tr
+                        key={o.id}
+                        className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
+                        onClick={activate}
+                        onMouseEnter={() => schedulePrefetch(o.id)}
+                        onMouseLeave={cancelPrefetch}
+                        onFocus={() => schedulePrefetch(o.id)}
+                        onBlur={cancelPrefetch}
+                        {...rowKeyboardProps(activate)}
+                        aria-label={t("orders.openOrderAria", { id: display })}
+                        data-testid={`row-ordre-${o.id.slice(0, 8)}`}
+                      >
                         {columns.has("ordre") && <td className="py-2.5 font-medium text-slate-800 tabular-nums">{display}</td>}
                         {columns.has("tid") && <td className="text-slate-500 text-xs whitespace-nowrap">{formatRelative(o.createdAt)}</td>}
                         {columns.has("kunde") && <td className="text-slate-800">{navn}{o.isRenewal && <span className="ml-1 text-[10px] text-slate-400">↻</span>}</td>}

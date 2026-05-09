@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useEscClose } from "./_shell";
 import { ProductThumb } from "./_thumb";
@@ -7,13 +8,15 @@ import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from ".
 import { useOverlayParam } from "./useOverlayParam";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
-import { useAdminMe } from "@/hooks/useAdminMe";
+import { useAdminMe, type AdminMe } from "@/hooks/useAdminMe";
 import {
   OrderNotFoundError,
   useOrderDetail,
+  useOrderEvents,
   useOrderMargin,
   useCreateRefund,
   useRefreshOrderTracking,
+  type OrderEventRow,
   type RefundReason,
   type OrderDetailRateAtDate,
 } from "@/hooks/useAdminApi";
@@ -87,236 +90,16 @@ export type OrdreDetalj = {
   kontakt: Kontakt;
 };
 
-export const standardOrdreRecord: OrdreRecord = {
+// Task #1865 — kun et minimalt skall for standalone-mockup-siden
+// (`OrdreDetaljDrawer` uten `record`). All annen demo/mock-data er flyttet
+// til `_kvitteringMockData.ts` som brukes av `KvitteringMal.tsx`.
+const STANDARD_RECORD: OrdreRecord = {
   id: "#RT-10847",
   kunde: "—",
   tid: "24 apr 2026 — 14:23",
   belop: "kr 1 890",
   status: "Betalt",
   initialer: "—",
-};
-
-const standardRecord = standardOrdreRecord;
-
-// Oppslag for OrdreRecord (rad-info: kunde, beløp, status, tid). Dekker både
-// standard-eksempelet (RT-10847) og alle ordrene som dukker opp i Ordre-listen,
-// slik at Kvitterings-mockupen kan vise riktige kunder og totaler ved oppslag på
-// URL-paramet `?ordre=`.
-export const ordreOversiktByOrdre: Record<string, OrdreRecord> = {
-  "#RT-10847": standardOrdreRecord,
-  "#4892": { id: "#4892", kunde: "—",                tid: "24 apr 2026 — 14:23", belop: "kr 1 240", status: "Ny",        initialer: "—" },
-  "#4891": { id: "#4891", kunde: "—",                tid: "24 apr 2026 — 14:17", belop: "kr 689",   status: "Ny",        initialer: "—" },
-  "#4890": { id: "#4890", kunde: "—",                tid: "24 apr 2026 — 14:11", belop: "kr 2 480", status: "Behandles", initialer: "—" },
-  "#4889": { id: "#4889", kunde: "Lars Pedersen",    tid: "24 apr 2026 — 14:03", belop: "kr 489",   status: "Behandles", initialer: "LP" },
-  "#4888": { id: "#4888", kunde: "—",                tid: "24 apr 2026 — 13:54", belop: "kr 1 890", status: "Behandles", initialer: "—" },
-  "#4887": { id: "#4887", kunde: "—",                tid: "24 apr 2026 — 13:37", belop: "kr 990",   status: "Sendt",     initialer: "—" },
-  "#4886": { id: "#4886", kunde: "—",                tid: "24 apr 2026 — 13:14", belop: "kr 1 470", status: "Sendt",     initialer: "—" },
-  "#4885": { id: "#4885", kunde: "Marte Lie",        tid: "24 apr 2026 — 12:18", belop: "kr 690",   status: "Sendt",     initialer: "ML" },
-  "#4884": { id: "#4884", kunde: "Jonas Strand",     tid: "23 apr 2026 — 14:11", belop: "kr 1 180", status: "Levert",    initialer: "JS" },
-  "#4883": { id: "#4883", kunde: "Camilla Berg",     tid: "21 apr 2026 — 11:02", belop: "kr 2 010", status: "Returnert", initialer: "CB" },
-};
-
-export const detaljerByOrdre: Record<string, OrdreDetalj> = {
-  "#RT-10847": {
-    linjer: [
-      { navn: "Self-Tan Mousse Light", antall: 2, sum: "kr 698" },
-      { navn: "Bronze Glow Drops",     antall: 1, sum: "kr 349" },
-      { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
-    ],
-    tidslinje: [
-      { tid: "14:23", tekst: "Mottatt", ferdig: true },
-      { tid: "14:24", tekst: "Betalt",  ferdig: true },
-      { tid: "15:10", tekst: "Plukket", ferdig: true },
-      { tid: "—",     tekst: "Sendt",   ferdig: false },
-    ],
-    notater: [
-      { tekst: "«Kunden ba om ekstra innpakning — sett gavekort i pakken.»", av: "Demo-bruker", tid: "24 apr 14:48" },
-    ],
-    betaling: { metode: "Vipps", ref: "VPS-9F12" },
-    adresse:  { gate: "Eksempelgata 1", postnr: "0184", by: "Oslo", frakt: "Posten — bedrift" },
-    kontakt:  { epost: "anna.b@example.no", tlf: "+47 928 14 502" },
-  },
-  "#4892": {
-    linjer: [
-      { navn: "SPF50 Mineral",         antall: 1, sum: "kr 489" },
-      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
-      { navn: "Tan Eraser Mitt",       antall: 1, sum: "kr 402" },
-    ],
-    tidslinje: [
-      { tid: "i dag 10:48", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 10:48", tekst: "Betalt",  ferdig: true },
-      { tid: "—", tekst: "Plukket", ferdig: false },
-      { tid: "—", tekst: "Sendt",   ferdig: false },
-    ],
-    notater: [
-      { tekst: "Ny kunde — flagget for velkomstpakke i pakken.", av: "Demo-bruker", tid: "i dag 10:50" },
-    ],
-    betaling: { metode: "Vipps", ref: "VPS-A12F" },
-    adresse:  { gate: "Tordenskiolds gate 4", postnr: "0160", by: "Oslo", frakt: "Posten — hjemlevering" },
-    kontakt:  { epost: "anna.bergersen@gmail.com", tlf: "+47 928 14 502" },
-  },
-  "#4891": {
-    linjer: [
-      { navn: "Bronze Glow Drops", antall: 1, sum: "kr 349" },
-      { navn: "After-Sun Balm",    antall: 1, sum: "kr 340" },
-    ],
-    tidslinje: [
-      { tid: "i dag 10:42", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 10:42", tekst: "Betalt",  ferdig: true },
-      { tid: "—", tekst: "Plukket", ferdig: false },
-      { tid: "—", tekst: "Sendt",   ferdig: false },
-    ],
-    notater: [],
-    betaling: { metode: "Klarna", ref: "KLA-7821" },
-    adresse:  { gate: "Bergensveien 22", postnr: "5003", by: "Bergen", frakt: "Posten — pakke i postkasse" },
-    kontakt:  { epost: "marius.olsen@hotmail.no", tlf: "+47 415 22 901" },
-  },
-  "#4890": {
-    linjer: [
-      { navn: "Self-Tan Mousse Light", antall: 2, sum: "kr 698" },
-      { navn: "SPF50 Mineral",         antall: 1, sum: "kr 489" },
-      { navn: "Bronze Glow Drops",     antall: 1, sum: "kr 349" },
-      { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
-      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 455" },
-    ],
-    tidslinje: [
-      { tid: "i dag 10:36", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 10:36", tekst: "Betalt",  ferdig: true },
-      { tid: "i dag 11:02", tekst: "Plukket", ferdig: true },
-      { tid: "—", tekst: "Sendt", ferdig: false },
-    ],
-    notater: [
-      { tekst: "Stor ordre — pakk i to esker for å unngå skade på pumpe.", av: "Demo-bruker", tid: "i dag 11:05" },
-    ],
-    betaling: { metode: "Vipps", ref: "VPS-B991" },
-    adresse:  { gate: "Sjøgata 18", postnr: "9008", by: "Tromsø", frakt: "PostNord — næringspakke" },
-    kontakt:  { epost: "ingrid.h@royaltan.no", tlf: "+47 906 71 044" },
-  },
-  "#4889": {
-    linjer: [
-      { navn: "After-Sun Balm", antall: 1, sum: "kr 489" },
-    ],
-    tidslinje: [
-      { tid: "i dag 10:28", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 10:29", tekst: "Betalt",  ferdig: true },
-      { tid: "i dag 10:55", tekst: "Plukket", ferdig: true },
-      { tid: "—", tekst: "Sendt", ferdig: false },
-    ],
-    notater: [],
-    betaling: { metode: "Kort (Visa)", ref: "VIS-5544" },
-    adresse:  { gate: "Skippergata 7", postnr: "4006", by: "Stavanger", frakt: "Posten — pakkeboks" },
-    kontakt:  { epost: "lars.pedersen@outlook.com", tlf: "+47 922 17 388" },
-  },
-  "#4888": {
-    linjer: [
-      { navn: "Spray Tan Original",    antall: 1, sum: "kr 790" },
-      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
-      { navn: "Bronze Glow Drops",     antall: 1, sum: "kr 349" },
-      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 402" },
-    ],
-    tidslinje: [
-      { tid: "i dag 10:20", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 10:20", tekst: "Betalt",  ferdig: true },
-      { tid: "i dag 11:14", tekst: "Plukket", ferdig: true },
-      { tid: "—", tekst: "Sendt", ferdig: false },
-    ],
-    notater: [
-      { tekst: "Bedriftsordre — vedlegg PDF-faktura ved utsending.", av: "Demo-bruker", tid: "i dag 10:33" },
-    ],
-    betaling: { metode: "Faktura (14 dager)", ref: "FAK-22188" },
-    adresse:  { gate: "Karl Johans gate 9", postnr: "0154", by: "Oslo", frakt: "Bring — bedrift" },
-    kontakt:  { epost: "kari@nordmanngruppen.no", tlf: "+47 22 99 11 02" },
-  },
-  "#4887": {
-    linjer: [
-      { navn: "Bronze Glow Drops", antall: 1, sum: "kr 349" },
-      { navn: "Solskin Oil",       antall: 1, sum: "kr 641" },
-    ],
-    tidslinje: [
-      { tid: "i dag 09:55", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 09:56", tekst: "Betalt",  ferdig: true },
-      { tid: "i dag 10:30", tekst: "Plukket", ferdig: true },
-      { tid: "i dag 11:48", tekst: "Sendt",   ferdig: true },
-    ],
-    notater: [
-      { tekst: "Send sporings-SMS når PostNord scanner pakken.", av: "Demo-bruker", tid: "i dag 11:50" },
-    ],
-    betaling: { metode: "Vipps", ref: "VPS-CC04" },
-    adresse:  { gate: "Vågsgaten 14", postnr: "5003", by: "Bergen", frakt: "PostNord — pakke til døra" },
-    kontakt:  { epost: "solveig.eide@gmail.com", tlf: "+47 938 10 277" },
-  },
-  "#4886": {
-    linjer: [
-      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
-      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 590" },
-      { navn: "After-Sun Balm",        antall: 1, sum: "kr 531" },
-    ],
-    tidslinje: [
-      { tid: "i dag 09:32", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 09:33", tekst: "Betalt",  ferdig: true },
-      { tid: "i dag 10:11", tekst: "Plukket", ferdig: true },
-      { tid: "i dag 11:24", tekst: "Sendt",   ferdig: true },
-    ],
-    notater: [],
-    betaling: { metode: "Vipps", ref: "VPS-D102" },
-    adresse:  { gate: "Strømsveien 88", postnr: "2010", by: "Strømmen", frakt: "Posten — hjemlevering" },
-    kontakt:  { epost: "henrik.vatn@royaltan.no", tlf: "+47 911 02 718" },
-  },
-  "#4885": {
-    linjer: [
-      { navn: "Spray Tan Original", antall: 1, sum: "kr 690" },
-    ],
-    tidslinje: [
-      { tid: "i dag 08:40", tekst: "Mottatt", ferdig: true },
-      { tid: "i dag 08:40", tekst: "Betalt",  ferdig: true },
-      { tid: "i dag 09:50", tekst: "Plukket", ferdig: true },
-      { tid: "i dag 10:55", tekst: "Sendt",   ferdig: true },
-    ],
-    notater: [
-      { tekst: "Kunden vil ha pakken i postkasse — ingen signatur.", av: "Marte Lie", tid: "i dag 08:42" },
-    ],
-    betaling: { metode: "Klarna", ref: "KLA-7912" },
-    adresse:  { gate: "Møllergata 33", postnr: "0179", by: "Oslo", frakt: "Posten — uten signatur" },
-    kontakt:  { epost: "marte.lie@gmail.com", tlf: "+47 932 88 401" },
-  },
-  "#4884": {
-    linjer: [
-      { navn: "After-Sun Balm",     antall: 1, sum: "kr 489" },
-      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 691" },
-    ],
-    tidslinje: [
-      { tid: "i går 14:11", tekst: "Mottatt", ferdig: true },
-      { tid: "i går 14:11", tekst: "Betalt",  ferdig: true },
-      { tid: "i går 16:02", tekst: "Plukket", ferdig: true },
-      { tid: "i går 17:48", tekst: "Sendt",   ferdig: true },
-      { tid: "i dag 09:14", tekst: "Levert",  ferdig: true },
-    ],
-    notater: [],
-    betaling: { metode: "Vipps", ref: "VPS-E518" },
-    adresse:  { gate: "Stavanger torg 2", postnr: "4006", by: "Stavanger", frakt: "PostNord — levert i postkasse" },
-    kontakt:  { epost: "jonas.strand@gmail.com", tlf: "+47 416 27 880" },
-  },
-  "#4883": {
-    linjer: [
-      { navn: "SPF50 Mineral",         antall: 2, sum: "kr 978" },
-      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
-      { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
-      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 194" },
-    ],
-    tidslinje: [
-      { tid: "for 3 d 11:02", tekst: "Mottatt", ferdig: true },
-      { tid: "for 3 d 11:02", tekst: "Betalt",  ferdig: true },
-      { tid: "for 3 d 14:18", tekst: "Plukket", ferdig: true },
-      { tid: "for 3 d 16:30", tekst: "Sendt",   ferdig: true },
-      { tid: "i går 09:20",   tekst: "Retur registrert", ferdig: true },
-    ],
-    notater: [
-      { tekst: "SPF50 Mineral kom skadet — refusjon RET-1042 åpnet.", av: "Demo-bruker", tid: "i går 10:05" },
-    ],
-    betaling: { metode: "Vipps (delvis refundert)", ref: "VPS-F701" },
-    adresse:  { gate: "Nordnesgaten 11", postnr: "5005", by: "Bergen", frakt: "Bring — returnert" },
-    kontakt:  { epost: "camilla.berg@hotmail.no", tlf: "+47 988 02 145" },
-  },
 };
 
 function statusToneClass(status?: string) {
@@ -341,45 +124,136 @@ function initialer(navn: string) {
     .toUpperCase();
 }
 
-function hash(str: string) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
-  return Math.abs(h);
-}
+// Task #1865 — Audit-event-rad. Memo-isert slik at en ny event-fetch ikke
+// re-rendrer alle eksisterende rader (bare den nye dukker opp).
+const HendelseRad = memo(function HendelseRad({
+  ev,
+  index,
+  t,
+}: {
+  ev: OrderEventRow;
+  index: number;
+  t: (key: string, opts?: Record<string, unknown>) => string;
+}) {
+  const aktor = ev.actor;
+  const aktorTekst = aktor
+    ? (aktor.name || aktor.email || t("orders.events.actorUnknown"))
+    : t("orders.events.actorSystem");
+  const tidFmt = (() => {
+    const d = new Date(ev.ts);
+    if (Number.isNaN(d.getTime())) return ev.ts;
+    try {
+      return new Intl.DateTimeFormat("nb-NO", { dateStyle: "short", timeStyle: "short" }).format(d);
+    } catch {
+      return ev.ts;
+    }
+  })();
+  const diffCount = ev.diff ? Object.keys(ev.diff).length : 0;
+  return (
+    <li className="rounded-md border border-slate-200 p-3 text-sm space-y-1" data-testid={`event-row-${index}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-mono text-slate-500" data-testid={`event-kind-${index}`}>{ev.kind}</span>
+        <span className="text-[11px] text-slate-500 tabular-nums" data-testid={`event-ts-${index}`}>{tidFmt}</span>
+      </div>
+      {ev.summary && (
+        <div className="text-slate-700" data-testid={`event-summary-${index}`}>{ev.summary}</div>
+      )}
+      <div className="text-[11px] text-slate-500 flex items-center gap-2">
+        <span data-testid={`event-actor-${index}`}>{aktorTekst}</span>
+        {diffCount > 0 && (
+          <span className="text-slate-400" data-testid={`event-diff-${index}`}>
+            · {t("orders.events.diffLabel", { count: diffCount })}
+          </span>
+        )}
+      </div>
+    </li>
+  );
+});
 
-export function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
-  const fallbackLinjer: Linje[] = [
-    { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
-    { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
-  ];
-  const status = r.status ?? "Betalt";
-  const tidslinje: Tidssteg[] = [
-    { tid: r.tid ?? "i dag",        tekst: "Mottatt", ferdig: true },
-    { tid: r.tid ?? "i dag",        tekst: "Betalt",  ferdig: true },
-    { tid: status === "Ny" ? "—" : "i dag", tekst: "Plukket", ferdig: status !== "Ny" },
-    { tid: status === "Sendt" || status === "Levert" || status === "Returnert" ? "i dag" : "—", tekst: "Sendt", ferdig: status === "Sendt" || status === "Levert" || status === "Returnert" },
-  ];
-  if (status === "Levert" || status === "Returnert") {
-    tidslinje.push({ tid: "i går", tekst: status === "Returnert" ? "Retur registrert" : "Levert", ferdig: true });
-  }
-  const slugNavn = r.kunde.toLowerCase().replace(/\s+/g, ".").replace(/[^a-z.]/g, "");
-  const tlfRest = (1000000 + (hash(r.kunde) % 9000000)).toString();
-  return {
-    linjer: fallbackLinjer,
-    tidslinje,
-    notater: [],
-    betaling: { metode: "Vipps", ref: `VPS-${(hash(r.id) % 9999).toString().padStart(4, "0")}` },
-    adresse:  { gate: "Eksempelgata 1", postnr: "0184", by: "Oslo", frakt: "Posten — pakke til døra" },
-    kontakt:  { epost: `${slugNavn}@example.no`, tlf: `+47 ${tlfRest.slice(0, 3)} ${tlfRest.slice(3, 5)} ${tlfRest.slice(5, 7)}` },
-  };
-}
+// Task #1865 — Memo-isert produkt-linje. Tunge kort med thumbnail + multi-line
+// metadata; uten memo re-rendrer alle linjer ved hvert tab-bytte / poll-tikk.
+const ProduktLinjeRad = memo(function ProduktLinjeRad({
+  l,
+  i,
+  onProductClick,
+  t,
+}: {
+  l: Linje;
+  i: number;
+  onProductClick: (l: Linje) => void;
+  t: (key: string, opts?: Record<string, unknown>) => string;
+}) {
+  return (
+    <li className="flex items-center justify-between px-3 py-2.5 gap-3" data-testid={`row-linje-${i}`}>
+      <div className="flex items-center gap-3 min-w-0">
+        <ProductThumb
+          url={l.bildeUrl}
+          name={l.navn}
+          fallbackKey={l.navn}
+          size="w-10 h-10"
+          testIdPrefix="linje"
+          testIdSuffix={String(i)}
+          onActivate={() => onProductClick(l)}
+        />
+        <div className="min-w-0">
+          <div className="text-sm text-slate-800 truncate" data-testid={`text-linje-navn-${i}`}>{l.navn}</div>
+          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
+            <span data-testid={`text-linje-antall-${i}`}>{t("orders.detail.lines.qtyUnit", { count: l.antall })}</span>
+            {l.sku && (
+              <span className="font-mono text-slate-400" data-testid={`text-linje-sku-${i}`}>SKU {l.sku}</span>
+            )}
+            {l.unitPrisFormatted && (
+              <span className="tabular-nums text-slate-500" data-testid={`text-linje-enhetspris-${i}`}>
+                {l.unitPrisFormatted} / stk
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="text-sm font-semibold tabular-nums shrink-0" data-testid={`text-linje-sum-${i}`}>{l.sum}</div>
+    </li>
+  );
+});
 
 export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: OrdreRecord }) {
   useEscClose(onClose);
   const { t } = useTranslation();
-  const r: OrdreRecord = record ?? standardRecord;
+  const r: OrdreRecord = record ?? STANDARD_RECORD;
   const init = r.initialer ?? initialer(r.kunde);
-  const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${standardRecord.tid} — Royal Tan AS`;
+  const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${STANDARD_RECORD.tid} — Royal Tan AS`;
+  const qc = useQueryClient();
+
+  // Task #1865 — fane-toggle. "Detaljer" beholder den eksisterende drawer-en;
+  // "Hendelser" viser audit-loggen fra /api/admin/orders/:id/events.
+  const [aktivFane, setAktivFane] = useState<"detaljer" | "hendelser">("detaljer");
+  useEffect(() => { setAktivFane("detaljer"); }, [r.id]);
+  const eventsQ = useOrderEvents(r.dbId ?? null);
+
+  // Task #1865 — abonner på realtime events for denne ordren slik at en
+  // statusoppdatering eller en ny audit-event speiles uten at brukeren må
+  // refetche manuelt. Vi lytter på vanlige window-CustomEvents (`detail`
+  // bærer minst `{ orderId }`); produsenten kan være en WS-klient eller en
+  // BroadcastChannel-bro — drawer-en er kun konsument.
+  useEffect(() => {
+    if (!r.dbId) return;
+    const dbId = r.dbId;
+    const onTracking = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { orderId?: string } | undefined;
+      if (detail?.orderId !== dbId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/orders", dbId, "detail"] });
+    };
+    const onEvent = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { orderId?: string } | undefined;
+      if (detail?.orderId !== dbId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/orders", dbId, "events"] });
+    };
+    window.addEventListener("order.tracking_updated", onTracking);
+    window.addEventListener("order.event_added", onEvent);
+    return () => {
+      window.removeEventListener("order.tracking_updated", onTracking);
+      window.removeEventListener("order.event_added", onEvent);
+    };
+  }, [r.dbId, qc]);
 
   // Task #804 — hent ekte ordre-detaljer fra DB når dbId (orders.id) er
   // tilgjengelig. Mock-fallback brukes BARE i to scenarier (begge med
@@ -390,10 +264,10 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   // Loading og andre feil (500/nettverk) viser nøytrale tilstander
   // (skeleton/feilbanner) i stedet for å maskere problemet med mock-rader.
   const detailQ = useOrderDetail(r.dbId ?? null);
-  const fallbackDetail = useMemo<OrdreDetalj>(
-    () => detaljerByOrdre[r.id] ?? fallbackDetalj(r),
-    [r],
-  );
+  // Task #1865 — fjernet tidligere `fallbackDetail` som lot drawer-en vise
+  // mock-linjer/-tidslinje for ordrer uten DB-id eller 404. Vi viser nå
+  // konsekvent "—"-felter (`tomDetalj`) i de tilfellene, med en
+  // forklarende badge i header-en.
   // Tom placeholder for loading/error-tilstander når vi har dbId men
   // enda ikke ekte data. Renderer "—"-felter slik at brukeren skjønner
   // at innholdet ikke er klart, uten å låne mock-rader.
@@ -427,29 +301,31 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   // Hentefeil som IKKE er 404: vis feilbanner. Behold cachet svar hvis
   // det finnes (refetch som feiler), ellers nøytral tom visning.
   const erHentefeil = !!r.dbId && !!detailQ.error && !erIkkeFunnet;
-  const detalj: OrdreDetalj = erEkteData
-    ? {
-        linjer: detailQ.data!.linjer.map((l) => ({
-          id: l.id,
-          navn: l.navn,
-          antall: l.antall,
-          unitPriceOre: l.unitPriceOre,
-          sum: l.sum,
-          bildeUrl: l.bildeUrl ?? null,
-          sku: l.sku ?? null,
-          unitPrisFormatted: l.unitPrisFormatted ?? null,
-        })),
-        tidslinje: detailQ.data!.tidslinje,
-        // Notater hentes/lagres separat via loadOrderNotes/saveOrderNotes;
-        // start tom og la persistens-effekten under fylle inn.
-        notater: [],
-        betaling: detailQ.data!.betaling,
-        adresse: detailQ.data!.adresse,
-        kontakt: detailQ.data!.kontakt,
-      }
-    : erDemoData
-    ? fallbackDetail
-    : tomDetalj;
+  // Task #1865 — memo-isert detalj-objekt. Uten useMemo bygges en ny
+  // referanse pr. render og barn (linjer/tidslinje) re-rendrer unødvendig.
+  const detalj: OrdreDetalj = useMemo(() => {
+    if (!erEkteData) return tomDetalj;
+    const d = detailQ.data!;
+    return {
+      linjer: d.linjer.map((l) => ({
+        id: l.id,
+        navn: l.navn,
+        antall: l.antall,
+        unitPriceOre: l.unitPriceOre,
+        sum: l.sum,
+        bildeUrl: l.bildeUrl ?? null,
+        sku: l.sku ?? null,
+        unitPrisFormatted: l.unitPrisFormatted ?? null,
+      })),
+      tidslinje: d.tidslinje,
+      // Notater hentes/lagres separat via loadOrderNotes/saveOrderNotes;
+      // start tom og la persistens-effekten under fylle inn.
+      notater: [],
+      betaling: d.betaling,
+      adresse: d.adresse,
+      kontakt: d.kontakt,
+    };
+  }, [erEkteData, detailQ.data, tomDetalj]);
   const refusjonNotat = r.status === "Returnert"
     ? t("orders.detail.notes.refundNote")
     : null;
@@ -763,7 +639,77 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           )}
         </div>
 
-        <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
+        {/* Task #1865 — fane-nav (Detaljer / Hendelser). Beholder eksisterende
+            «Detaljer»-innhold og legger til en lett audit-event-fane som
+            henter fra /api/admin/orders/:id/events. */}
+        <div role="tablist" aria-label={t("orders.tabs.label", "Visning")} className="flex gap-1 px-6 pt-3 border-b border-slate-200">
+          <button
+            type="button"
+            role="tab"
+            id="ordre-tab-detaljer"
+            aria-selected={aktivFane === "detaljer"}
+            aria-controls="ordre-panel-detaljer"
+            tabIndex={aktivFane === "detaljer" ? 0 : -1}
+            onClick={() => setAktivFane("detaljer")}
+            className={`text-sm px-3 py-1.5 -mb-px border-b-2 ${aktivFane === "detaljer" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+            data-testid="tab-detaljer"
+          >
+            {t("orders.tabs.details")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="ordre-tab-hendelser"
+            aria-selected={aktivFane === "hendelser"}
+            aria-controls="ordre-panel-hendelser"
+            tabIndex={aktivFane === "hendelser" ? 0 : -1}
+            onClick={() => setAktivFane("hendelser")}
+            className={`text-sm px-3 py-1.5 -mb-px border-b-2 ${aktivFane === "hendelser" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+            data-testid="tab-hendelser"
+          >
+            {t("orders.tabs.events")}
+          </button>
+        </div>
+
+        {aktivFane === "hendelser" ? (
+          <div
+            id="ordre-panel-hendelser"
+            role="tabpanel"
+            aria-labelledby="ordre-tab-hendelser"
+            className="flex-1 overflow-auto px-6 py-5"
+            data-testid="panel-hendelser"
+          >
+            {!r.dbId ? (
+              <div className="text-[12px] text-slate-500" data-testid="text-events-mangler-id">
+                {t("orders.events.missingId")}
+              </div>
+            ) : eventsQ.isLoading ? (
+              <div className="text-[12px] text-slate-500" data-testid="text-events-loading">
+                {t("orders.events.loading")}
+              </div>
+            ) : eventsQ.error ? (
+              <div className="text-[12px] text-rose-600" data-testid="text-events-error">
+                {t("orders.events.error")}
+              </div>
+            ) : (eventsQ.data ?? []).length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid="text-events-tom">
+                {t("orders.events.empty")}
+              </div>
+            ) : (
+              <ul className="space-y-2" data-testid="list-events">
+                {(eventsQ.data ?? []).map((ev, i) => (
+                  <HendelseRad key={ev.id ?? `${ev.kind}-${ev.ts}-${i}`} ev={ev} index={i} t={t} />
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
+        <div
+          id="ordre-panel-detaljer"
+          role="tabpanel"
+          aria-labelledby="ordre-tab-detaljer"
+          className="flex-1 overflow-auto px-6 py-5 space-y-5"
+        >
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("orders.detail.sections.lines")}</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
@@ -1195,6 +1141,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             </div>
           </section>
         </div>
+        )}
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button
@@ -1223,6 +1170,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             ordreVisningsId={r.id}
             linjer={detalj.linjer.filter((l): l is Linje & { id: string } => !!l.id)}
             kursPaaOrdreDato={erEkteData ? detailQ.data?.kursPaaOrdreDato ?? null : null}
+            actor={innloggetBruker}
             onClose={() => setRefusjonAapen(false)}
           />
         )}
@@ -1252,6 +1200,7 @@ function RefusjonModal({
   ordreVisningsId,
   linjer,
   kursPaaOrdreDato,
+  actor,
   onClose,
 }: {
   ordreId: string;
@@ -1262,6 +1211,10 @@ function RefusjonModal({
    *  valutaer ("kr 698 ≈ €60,72"). Null når orderCurrency = displayCurrency
    *  eller når vi ikke har ekte ordre-data. */
   kursPaaOrdreDato: OrderDetailRateAtDate | null;
+  /** Task #1865 — innlogget admin (fra `useAdminMe`). Vises som synlig
+   *  «Utført av …» i header og sendes med som `actorId`/`actorEmail` i
+   *  refund-payloaden så audit-loggen fanger hvem som tok handlingen. */
+  actor: AdminMe | null;
   onClose: () => void;
 }) {
   useEscClose(onClose);
@@ -1308,6 +1261,9 @@ function RefusjonModal({
         reason: aarsak,
         adminNote: notat.trim() ? notat.trim() : null,
         lines: oppsummering.valgteLinjer,
+        // Task #1865 — sporer hvem som godkjente refusjonen i audit-loggen.
+        actorId: actor?.id ?? null,
+        actorEmail: actor?.email ?? null,
       });
       onClose();
     } catch (e) {
@@ -1346,6 +1302,13 @@ function RefusjonModal({
           <div>
             <div className="text-base font-semibold text-slate-900" data-testid="text-modal-tittel">{t("orders.refundModal.title")}</div>
             <div className="text-[12px] text-slate-500 font-mono">{t("orders.refundModal.orderLabel", { id: ordreVisningsId })}</div>
+            {/* Task #1865 — synlig «Utført av …» slik at admin ser hvem
+                handlingen registreres på før de bekrefter. */}
+            <div className="text-[11px] text-slate-500 mt-0.5" data-testid="text-refusjon-aktor">
+              {t("orders.refundModal.actorLine", {
+                actor: actor?.name || actor?.email || "—",
+              })}
+            </div>
           </div>
           <button
             type="button"

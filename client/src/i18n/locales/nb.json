@@ -625,8 +625,27 @@
         "viewReceipt": "▤ Vis kvittering"
       }
     },
+    "tabs": {
+      "label": "Visning",
+      "details": "Detaljer",
+      "events": "Hendelser"
+    },
+    "events": {
+      "title": "Hendelseslogg",
+      "subtitle": "Audit-spor for sensitive handlinger på denne ordren.",
+      "loading": "Henter hendelser…",
+      "error": "Kunne ikke hente hendelser.",
+      "errorRetry": "Prøv igjen",
+      "none": "Ingen hendelser registrert ennå.",
+      "empty": "Ingen hendelser registrert ennå.",
+      "missingId": "Hendelser er ikke tilgjengelig for denne ordren.",
+      "actorSystem": "System",
+      "actorUnknown": "Ukjent aktør",
+      "diffLabel": "{{count}} endring(er)"
+    },
     "refundModal": {
       "title": "Refunder linjer",
+      "actorLine": "Utføres av {{actor}}",
       "orderLabel": "Ordre {{id}}",
       "close": "Lukk",
       "linesHeader": "Linjer å refundere",

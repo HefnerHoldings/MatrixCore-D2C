@@ -5,10 +5,8 @@ import {
   fallbackDetalj,
   ordreOversiktByOrdre,
   standardOrdreRecord,
-  type Linje,
-  type OrdreDetalj,
-  type OrdreRecord,
-} from "./OrdreDetaljDrawer";
+} from "./_kvitteringMockData";
+import type { Linje, OrdreDetalj, OrdreRecord } from "./OrdreDetaljDrawer";
 
 type RecLine = { tekst: string; sum: string };
 
