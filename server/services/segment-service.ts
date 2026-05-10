@@ -1,11 +1,15 @@
 import { db } from "../db";
-import { orders, customers, audienceSegments, audienceSyncRuns } from "@shared/schema";
-import { eq, and, sql, desc, isNull } from "drizzle-orm";
+import {
+  orders, customers, audienceSegments, audienceSyncRuns,
+  // Task #1998 (S-2) — utvidede tabeller for snapshots og "Brukt i".
+  audienceSegmentSizeSnapshots, marketingFlows, adCampaigns,
+} from "@shared/schema";
+import { eq, and, sql, desc, isNull, inArray } from "drizzle-orm";
 import crypto from "crypto";
 
 const sha256Hash = (val: string) => crypto.createHash("sha256").update(val.trim().toLowerCase()).digest("hex");
 
-type FieldSource = "order" | "customer" | "behavior" | "funnel" | "ml";
+type FieldSource = "order" | "customer" | "behavior" | "funnel" | "ml" | "purchase";
 
 interface FieldDef {
   source: FieldSource;
@@ -32,6 +36,16 @@ const FIELD_MAP: Record<string, FieldDef> = {
   total_orders: { source: "customer", column: "total_orders" },
   total_revenue: { source: "customer", column: "total_revenue" },
   first_utm_source: { source: "customer", column: "first_utm_source" },
+  // Task #1998 (S-2 / K-1) — nye kundefelter.
+  tags: { source: "customer", column: "tags" },
+  nps_score: { source: "customer", column: "nps_score" },
+  health_score: { source: "customer", column: "health_score" },
+  lifetime_loyalty_tier: { source: "customer", column: "lifetime_loyalty_tier" },
+  org_number: { source: "customer", column: "org_number" },
+  company_name: { source: "customer", column: "company_name" },
+  customer_type: { source: "customer", column: "customer_type" },
+  // Task #1998 (S-2) — kohort-måned (YYYY-MM) avledet av customers.created_at.
+  cohort_registration_month: { source: "customer", column: "cohort_registration_month" },
 
   max_scroll_depth: { source: "behavior", column: "max_scroll_depth" },
   cta_click_count: { source: "behavior", column: "cta_click_count" },
@@ -43,6 +57,14 @@ const FIELD_MAP: Record<string, FieldDef> = {
 
   visitor_cluster: { source: "ml", column: "visitor_cluster" },
   conversion_probability: { source: "ml", column: "conversion_probability" },
+
+  // Task #1998 (S-2) — produkt-/kategori-kjøp og prediksjoner. Disse er
+  // "purchase"-felter som kompileres til EXISTS-subqueries mot order_items.
+  // Verdien er en kommaseparert liste av slugs/kategori-id.
+  purchased_product: { source: "purchase", column: "product_slug" },
+  purchased_category: { source: "purchase", column: "category_id" },
+  // Predikert neste-ordre — resolves som customers.next_payment_date innen N dager.
+  predicted_next_order_within_days: { source: "customer", column: "next_payment_date" },
 };
 
 const ORDER_COLUMNS: Record<string, any> = {
@@ -67,9 +89,25 @@ const CUSTOMER_COLUMNS: Record<string, any> = {
   total_orders: customers.totalOrders,
   total_revenue: customers.totalRevenue,
   first_utm_source: customers.firstUtmSource,
+  // Task #1998 (S-2 / K-1) — utvidede kundefelter.
+  tags: customers.tags,
+  nps_score: customers.npsScore,
+  health_score: customers.healthScore,
+  lifetime_loyalty_tier: customers.lifetimeLoyaltyTier,
+  org_number: customers.orgNumber,
+  company_name: customers.companyName,
+  customer_type: customers.customerType,
+  // Task #1998 (S-2) — kohort-måned utledes som TO_CHAR(c.created_at,'YYYY-MM').
+  cohort_registration_month: sql`TO_CHAR(c.created_at, 'YYYY-MM')`,
+  next_payment_date: customers.nextPaymentDate,
 };
 
-const ALLOWED_OPERATORS = new Set(["equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days", "is_not_null", "in_list", "not_in_list", "is_true", "is_false"]);
+const ALLOWED_OPERATORS = new Set([
+  "equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days",
+  "is_not_null", "in_list", "not_in_list", "is_true", "is_false",
+  // Task #1998 (S-2) — nye operatorer.
+  "between", "array_contains_any", "array_contains_none", "in_next_days",
+]);
 
 interface SegmentQuery {
   conditions: ReturnType<typeof sql>[];
@@ -81,8 +119,14 @@ interface SegmentQuery {
 }
 
 type ClusterRule = { field: string; operator: string; value: string };
-type ClusterDef = { mode: "AND" | "OR"; conditions: ClusterRule[] };
-type ClusteredRules = { clusters: ClusterDef[]; outerMode?: "AND" | "OR" };
+// Task #1998 (S-2) — `negate` reverserer hele klyngen (NOT-operator). Segment-
+// eksklusjon ligger på rules-nivå (`excludeSegmentIds`).
+type ClusterDef = { mode: "AND" | "OR"; conditions: ClusterRule[]; negate?: boolean };
+type ClusteredRules = {
+  clusters: ClusterDef[];
+  outerMode?: "AND" | "OR";
+  excludeSegmentIds?: string[];
+};
 
 function isClusteredRules(rules: any): rules is ClusteredRules {
   return rules && Array.isArray(rules.clusters);
@@ -124,23 +168,60 @@ function parseClusteredRules(rules: ClusteredRules): SegmentQuery {
       if (fieldDef.source === "order") {
         const col = ORDER_COLUMNS[fieldDef.column];
         if (!col) continue;
-        const cond = applyOperator(sql`${col}`, c.operator, val);
+        const cond = applyOperator(sql`${col}`, c.operator, val, fieldDef);
         if (cond) clauseExprs.push(cond);
       } else if (fieldDef.source === "customer") {
         result.needsCustomerJoin = true;
         const col = CUSTOMER_COLUMNS[fieldDef.column];
         if (!col) continue;
-        const cond = applyOperator(sql`${col}`, c.operator, val);
-        if (cond) clauseExprs.push(cond);
+        // Spesialhåndtering: predicted_next_order_within_days bruker en
+        // "innen N dager"-semantikk på customers.next_payment_date.
+        if (c.field === "predicted_next_order_within_days") {
+          const cond = applyOperator(sql`${col}`, "in_next_days", val, fieldDef);
+          if (cond) clauseExprs.push(cond);
+        } else {
+          const cond = applyOperator(sql`${col}`, c.operator, val, fieldDef);
+          if (cond) clauseExprs.push(cond);
+        }
+      } else if (fieldDef.source === "purchase") {
+        // Task #1998 (S-2) — purchased_product/purchased_category kompileres
+        // til EXISTS-subquery mot order_items, joinet på customers.phone via
+        // orders.phone. Verdien er kommaseparert.
+        const items = val.split(",").map((s) => s.trim()).filter(Boolean);
+        if (items.length === 0) continue;
+        const placeholders = items.map((it) => sql`${it}`);
+        const list = sql.join(placeholders, sql`, `);
+        if (fieldDef.column === "product_slug") {
+          // EXISTS gjenbruker `orders`-aliaset i hovedspørringen.
+          clauseExprs.push(sql`EXISTS (
+            SELECT 1 FROM order_items oi_p
+            JOIN orders o_p ON o_p.id = oi_p.order_id
+            WHERE o_p.phone = orders.phone
+              AND oi_p.product_slug IN (${list})
+          )`);
+        } else if (fieldDef.column === "category_id") {
+          clauseExprs.push(sql`EXISTS (
+            SELECT 1 FROM order_items oi_c
+            JOIN orders o_c ON o_c.id = oi_c.order_id
+            JOIN product_category_assignments pca ON pca.product_id = oi_c.product_id
+            WHERE o_c.phone = orders.phone
+              AND pca.category_id IN (${list})
+          )`);
+        }
       }
       // behavior/funnel/ml hoppes over — ikke eksponert via klynge-UI.
     }
 
+    let clusterExpr: ReturnType<typeof sql> | null = null;
     if (clauseExprs.length === 1) {
-      clusterExprs.push(clauseExprs[0]);
+      clusterExpr = clauseExprs[0];
     } else if (clauseExprs.length > 1) {
-      clusterExprs.push(sql`(${sql.join(clauseExprs, innerJoiner)})`);
+      clusterExpr = sql`(${sql.join(clauseExprs, innerJoiner)})`;
     }
+    if (!clusterExpr) continue;
+    // Task #1998 (S-2) — `negate=true` snur hele klyngen til NOT(…).
+    if (cluster.negate) clusterExpr = sql`NOT (${clusterExpr})`;
+    clusterExprs.push(clusterExpr);
   }
 
   if (clusterExprs.length === 1) {
@@ -150,10 +231,26 @@ function parseClusteredRules(rules: ClusteredRules): SegmentQuery {
     result.conditions = [sql`(${sql.join(clusterExprs, outerJoiner)})`];
   }
 
+  // Task #1998 (S-2) — segment-eksklusjon: trekk fra alle som er medlem av
+  // de oppgitte segmentene (materialiserte). Realiseres som NOT EXISTS mot
+  // audience_segment_members og legges på som ekstra WHERE-uttrykk.
+  if (Array.isArray(rules.excludeSegmentIds) && rules.excludeSegmentIds.length > 0) {
+    const ids = rules.excludeSegmentIds.filter((s: any) => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s));
+    if (ids.length > 0) {
+      const placeholders = ids.map((id: string) => sql`${id}`);
+      result.conditions.push(sql`NOT EXISTS (
+        SELECT 1 FROM audience_segment_members asm
+        JOIN customers c_excl ON c_excl.id = asm.customer_id
+        WHERE asm.segment_id IN (${sql.join(placeholders, sql`, `)})
+          AND c_excl.phone = orders.phone
+      )`);
+    }
+  }
+
   return result;
 }
 
-function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value: string): ReturnType<typeof sql> | null {
+function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value: string, fieldDef?: FieldDef): ReturnType<typeof sql> | null {
   switch (operator) {
     case "equals": return sql`${colExpr} = ${value}`;
     case "not_equals": return sql`${colExpr} != ${value}`;
@@ -163,6 +260,11 @@ function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value:
     case "in_last_days": {
       const d = Math.max(1, Math.min(3650, parseInt(value) || 30));
       return sql`${colExpr} >= NOW() - make_interval(days => ${d})`;
+    }
+    // Task #1998 (S-2) — speilbilde for fremtidige tidspunkter (predicted next order).
+    case "in_next_days": {
+      const d = Math.max(1, Math.min(3650, parseInt(value) || 30));
+      return sql`${colExpr} IS NOT NULL AND ${colExpr} <= NOW() + make_interval(days => ${d}) AND ${colExpr} >= NOW()`;
     }
     case "is_not_null": return sql`${colExpr} IS NOT NULL AND ${colExpr} != ''`;
     case "is_true": return sql`${colExpr} IS TRUE`;
@@ -177,6 +279,39 @@ function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value:
       const items = value.split(",").map(s => s.trim()).filter(Boolean);
       if (items.length === 0) return null;
       const placeholders = items.map(item => sql`${item}`);
+      return sql`(${colExpr} IS NULL OR ${colExpr} NOT IN (${sql.join(placeholders, sql`, `)}))`;
+    }
+    // Task #1998 (S-2) — `between` tar "min,max" og inkluderer begge endene.
+    case "between": {
+      const parts = value.split(",").map((s) => s.trim());
+      const min = parseFloat(parts[0] || "");
+      const max = parseFloat(parts[1] || "");
+      if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+      return sql`${colExpr} BETWEEN ${min} AND ${max}`;
+    }
+    // Task #1998 (S-2) — array-operatorer for tags TEXT[]. Bruker `&&`
+    // (overlap) hhv. NOT && (disjunkt). Krever array-felt; for skalære
+    // felter faller vi tilbake til in_list/not_in_list.
+    case "array_contains_any": {
+      const items = value.split(",").map((s) => s.trim()).filter(Boolean);
+      if (items.length === 0) return null;
+      const isArrayCol = fieldDef?.column === "tags";
+      if (isArrayCol) {
+        const placeholders = items.map((it) => sql`${it}`);
+        return sql`${colExpr} && ARRAY[${sql.join(placeholders, sql`, `)}]::text[]`;
+      }
+      const placeholders = items.map((it) => sql`${it}`);
+      return sql`${colExpr} IN (${sql.join(placeholders, sql`, `)})`;
+    }
+    case "array_contains_none": {
+      const items = value.split(",").map((s) => s.trim()).filter(Boolean);
+      if (items.length === 0) return null;
+      const isArrayCol = fieldDef?.column === "tags";
+      if (isArrayCol) {
+        const placeholders = items.map((it) => sql`${it}`);
+        return sql`(${colExpr} IS NULL OR NOT (${colExpr} && ARRAY[${sql.join(placeholders, sql`, `)}]::text[]))`;
+      }
+      const placeholders = items.map((it) => sql`${it}`);
       return sql`(${colExpr} IS NULL OR ${colExpr} NOT IN (${sql.join(placeholders, sql`, `)}))`;
     }
     default: return null;
@@ -211,13 +346,13 @@ function parseSegmentRules(rulesInput: any): SegmentQuery {
     if (fieldDef.source === "order") {
       const col = ORDER_COLUMNS[fieldDef.column];
       if (!col) continue;
-      const cond = applyOperator(sql`${col}`, c.operator, val);
+      const cond = applyOperator(sql`${col}`, c.operator, val, fieldDef);
       if (cond) result.conditions.push(cond);
     } else if (fieldDef.source === "customer") {
       result.needsCustomerJoin = true;
       const col = CUSTOMER_COLUMNS[fieldDef.column];
       if (!col) continue;
-      const cond = applyOperator(sql`${col}`, c.operator, val);
+      const cond = applyOperator(sql`${col}`, c.operator, val, fieldDef);
       if (cond) result.conditions.push(cond);
     } else if (fieldDef.source === "behavior") {
       const BEHAVIOR_COLUMNS: Record<string, ReturnType<typeof sql>> = {
@@ -992,4 +1127,281 @@ export async function seedDefaultSegments() {
     segments: created,
     message: `${created.filter((c: any) => !c._skipped).length} nye segmenter opprettet, ${created.filter((c: any) => c._skipped).length} allerede eksisterende`,
   };
+}
+
+// ============================================================================
+// Task #1998 (S-2) — Builder-løft: nye helpers for sampling-estimat,
+// test-mot-kunde, overlap-matrise, snapshot-skriving, "Brukt i"-oppslag.
+// ============================================================================
+
+const SAMPLE_THRESHOLD = 50_000;
+
+/**
+ * Sampling-basert estimat for store baser. Når orders-tabellen overstiger
+ * `SAMPLE_THRESHOLD` rader bruker vi `TABLESAMPLE SYSTEM (sample %)` for
+ * å få et raskt estimat med kjent feilmargin. Returnerer både `count` og
+ * `sampled` slik at UI kan vise "≈ 4 200 (estimert fra 5 % sample)".
+ */
+export async function estimateSegmentSizeWithMode(
+  rules: any,
+  mode: "exact" | "sample" = "exact",
+): Promise<{ count: number; sampled: boolean; samplePercent?: number }> {
+  if (mode === "exact") {
+    const n = await estimateSegmentSize(rules);
+    return { count: n, sampled: false };
+  }
+  try {
+    const baseRow = await db.execute(sql`SELECT COUNT(*)::bigint AS n FROM orders`);
+    const baseN = Number((baseRow as any).rows?.[0]?.n ?? 0);
+    if (baseN < SAMPLE_THRESHOLD) {
+      const n = await estimateSegmentSize(rules);
+      return { count: n, sampled: false };
+    }
+    const samplePercent = baseN > 1_000_000 ? 1 : 5;
+    const parsed = parseSegmentRules(rules);
+    const condition = buildSegmentCondition(rules);
+    if (parsed.needsCustomerJoin || parsed.behaviorConditions.length || parsed.funnelConditions.length || parsed.mlConditions.length) {
+      // Avanserte regler kan ikke trivielt sample-es — fall back til eksakt.
+      const n = await estimateSegmentSize(rules);
+      return { count: n, sampled: false };
+    }
+    const where = condition ? sql`WHERE ${condition}` : sql``;
+    const result = await db.execute(sql`
+      SELECT COUNT(DISTINCT phone)::bigint AS n
+      FROM orders TABLESAMPLE SYSTEM (${samplePercent})
+      ${where}
+    `);
+    const sampled = Number((result as any).rows?.[0]?.n ?? 0);
+    const scaled = Math.round((sampled * 100) / samplePercent);
+    return { count: scaled, sampled: true, samplePercent };
+  } catch (e) {
+    console.error("estimateSegmentSizeWithMode fallback:", e);
+    const n = await estimateSegmentSize(rules);
+    return { count: n, sampled: false };
+  }
+}
+
+/**
+ * Test-mot-kunde — evaluerer hver klynge og hver klausul mot ÉN kunde,
+ * og returnerer per-regel pass/fail slik at admin ser presist hvorfor
+ * kunden faller utenfor. Bruker en filtrert spørring (orders.phone =
+ * kundens phone) — én rundtur per klausul kan bli mange på store
+ * regelsett, men det er greit for et debug-verktøy.
+ */
+export async function testCustomerAgainstRules(
+  customerId: string,
+  rules: any,
+): Promise<{
+  customer: { id: string; phone: string | null; email: string | null; firstName: string | null; lastName: string | null } | null;
+  matches: boolean;
+  clusters: Array<{
+    index: number;
+    mode: "AND" | "OR";
+    negate: boolean;
+    matched: boolean;
+    conditions: Array<{ field: string; operator: string; value: string; matched: boolean }>;
+  }>;
+}> {
+  const [c] = await db.select().from(customers).where(eq(customers.id, customerId)).limit(1);
+  if (!c) return { customer: null, matches: false, clusters: [] };
+
+  const customerInfo = {
+    id: c.id, phone: c.phone, email: c.email,
+    firstName: (c as any).firstName ?? null, lastName: (c as any).lastName ?? null,
+  };
+
+  // Helper — kjør én klausul mot kunden via samme regelparser.
+  const evalSingleClause = async (clause: any): Promise<boolean> => {
+    if (!c.phone) return false;
+    const subRules: ClusteredRules = {
+      clusters: [{ mode: "AND", conditions: [clause] }],
+      outerMode: "AND",
+    };
+    const parsed = parseClusteredRules(subRules);
+    if (parsed.conditions.length === 0) return false;
+    const cond = parsed.conditions[0];
+    const joins: ReturnType<typeof sql>[] = [sql`LEFT JOIN customers c ON orders.phone = c.phone`];
+    const where = sql`orders.phone = ${c.phone} AND (${cond})`;
+    const querySql = sql`SELECT 1 FROM orders ${sql.join(joins, sql` `)} WHERE ${where} LIMIT 1`;
+    const result = await db.execute(querySql);
+    return ((result as any).rows ?? result).length > 0;
+  };
+
+  const clusterResults: any[] = [];
+  if (!isClusteredRules(rules)) {
+    return { customer: customerInfo, matches: false, clusters: [] };
+  }
+  for (let i = 0; i < (rules.clusters || []).length; i++) {
+    const cluster = rules.clusters[i];
+    const condResults: any[] = [];
+    for (const cond of cluster.conditions || []) {
+      const ok = await evalSingleClause(cond).catch(() => false);
+      condResults.push({ field: cond.field, operator: cond.operator, value: cond.value, matched: ok });
+    }
+    let clusterOk = cluster.mode === "OR"
+      ? condResults.some((r) => r.matched)
+      : condResults.every((r) => r.matched);
+    if (cluster.negate) clusterOk = !clusterOk;
+    clusterResults.push({
+      index: i, mode: cluster.mode, negate: !!cluster.negate,
+      matched: clusterOk, conditions: condResults,
+    });
+  }
+  const outerMode = (rules as any).outerMode === "AND" ? "AND" : "OR";
+  const matches = outerMode === "AND"
+    ? clusterResults.every((c) => c.matched)
+    : clusterResults.some((c) => c.matched);
+
+  return { customer: customerInfo, matches, clusters: clusterResults };
+}
+
+/**
+ * Beregner overlapp mellom segmenter (Jaccard-likhet) basert på
+ * `audience_segment_members`. For hver par returneres antall delte
+ * medlemmer og Jaccard-indeks. Avgrenses til segmenter med materialiserte
+ * medlemmer (ellers gir det 0 % alle veier).
+ */
+export async function getSegmentOverlap(segmentIds: string[]): Promise<{
+  segments: Array<{ id: string; name: string; memberCount: number }>;
+  pairs: Array<{ a: string; b: string; intersection: number; jaccard: number }>;
+}> {
+  if (segmentIds.length === 0) return { segments: [], pairs: [] };
+  const segs = await db.select().from(audienceSegments).where(inArray(audienceSegments.id, segmentIds));
+  const meta = segs.map((s) => ({ id: s.id, name: s.name, memberCount: s.memberCount ?? 0 }));
+  const pairs: Array<{ a: string; b: string; intersection: number; jaccard: number }> = [];
+  for (let i = 0; i < segmentIds.length; i++) {
+    for (let j = i + 1; j < segmentIds.length; j++) {
+      const a = segmentIds[i];
+      const b = segmentIds[j];
+      const result = await db.execute(sql`
+        WITH a AS (SELECT customer_id FROM audience_segment_members WHERE segment_id = ${a}),
+             b AS (SELECT customer_id FROM audience_segment_members WHERE segment_id = ${b}),
+             ai AS (SELECT COUNT(*)::int AS n FROM a INNER JOIN b USING (customer_id)),
+             au AS (SELECT COUNT(*)::int AS n FROM (SELECT customer_id FROM a UNION SELECT customer_id FROM b) u)
+        SELECT (SELECT n FROM ai) AS inter, (SELECT n FROM au) AS uni
+      `);
+      const row = (result as any).rows?.[0] ?? {};
+      const inter = Number(row.inter ?? 0);
+      const uni = Number(row.uni ?? 0);
+      pairs.push({ a, b, intersection: inter, jaccard: uni > 0 ? inter / uni : 0 });
+    }
+  }
+  return { segments: meta, pairs };
+}
+
+/**
+ * Skriv en størrelses-snapshot for et segment. Kalles av recompute-jobb
+ * og av manuell "Beregn nå". Skriver bare hvis tellingen har endret seg
+ * eller hvis siste snapshot er > 6 timer gammel — unngår spam.
+ */
+export async function recordSegmentSizeSnapshot(segmentId: string, memberCount: number): Promise<void> {
+  try {
+    const [last] = await db
+      .select()
+      .from(audienceSegmentSizeSnapshots)
+      .where(eq(audienceSegmentSizeSnapshots.segmentId, segmentId))
+      .orderBy(desc(audienceSegmentSizeSnapshots.capturedAt))
+      .limit(1);
+    const now = Date.now();
+    const lastTs = last?.capturedAt ? new Date(last.capturedAt).getTime() : 0;
+    const stale = now - lastTs > 6 * 60 * 60 * 1000;
+    if (last && last.memberCount === memberCount && !stale) return;
+    await db.insert(audienceSegmentSizeSnapshots).values({ segmentId, memberCount });
+  } catch (e) {
+    console.error("recordSegmentSizeSnapshot error:", e);
+  }
+}
+
+export async function listSegmentSizeSnapshots(segmentId: string, limit = 30) {
+  return db
+    .select()
+    .from(audienceSegmentSizeSnapshots)
+    .where(eq(audienceSegmentSizeSnapshots.segmentId, segmentId))
+    .orderBy(desc(audienceSegmentSizeSnapshots.capturedAt))
+    .limit(limit);
+}
+
+/**
+ * Beregn drift-flagg for ALLE segmenter i én batch — siste 2 snapshots
+ * per segment, returner change-andel. Driver listesidens flagg.
+ */
+export async function getSegmentDriftFlags(): Promise<Record<string, { latest: number; previous: number; deltaPct: number }>> {
+  const result = await db.execute(sql`
+    WITH ranked AS (
+      SELECT segment_id, member_count, captured_at,
+             ROW_NUMBER() OVER (PARTITION BY segment_id ORDER BY captured_at DESC) AS rn
+      FROM audience_segment_size_snapshots
+      WHERE captured_at >= NOW() - interval '7 days'
+    )
+    SELECT segment_id,
+           MAX(CASE WHEN rn = 1 THEN member_count END) AS latest,
+           MAX(CASE WHEN rn = 2 THEN member_count END) AS previous
+    FROM ranked
+    WHERE rn <= 2
+    GROUP BY segment_id
+  `);
+  const rows = (result as any).rows ?? result;
+  const out: Record<string, { latest: number; previous: number; deltaPct: number }> = {};
+  for (const r of rows as any[]) {
+    const latest = Number(r.latest ?? 0);
+    const previous = Number(r.previous ?? 0);
+    if (!previous) continue;
+    const deltaPct = ((latest - previous) / previous) * 100;
+    out[r.segment_id] = { latest, previous, deltaPct };
+  }
+  return out;
+}
+
+/**
+ * "Brukt i" — hvilke ad-kampanjer og marketing-flows refererer dette
+ * segmentet. Kampanjer matches via target_audience.audience_segment_id,
+ * flows via et JSON-søk i definition->'nodes'->>'audience_segment_id'.
+ */
+export async function getSegmentUsage(segmentId: string): Promise<{
+  campaigns: Array<{ id: string; name: string; status: string }>;
+  flows: Array<{ id: string; name: string; status: string }>;
+}> {
+  const camps = await db.execute(sql`
+    SELECT id, name, status FROM ad_campaigns
+    WHERE target_audience->>'audienceSegmentId' = ${segmentId}
+       OR target_audience->>'audience_segment_id' = ${segmentId}
+    LIMIT 50
+  `);
+  const flows = await db.execute(sql`
+    SELECT id, name, status FROM marketing_flows
+    WHERE definition::text ILIKE ${"%" + segmentId + "%"}
+    LIMIT 50
+  `);
+  const cRows = ((camps as any).rows ?? camps) as any[];
+  const fRows = ((flows as any).rows ?? flows) as any[];
+  return {
+    campaigns: cRows.map((r) => ({ id: r.id, name: r.name, status: r.status })),
+    flows: fRows.map((r) => ({ id: r.id, name: r.name, status: r.status })),
+  };
+}
+
+/**
+ * Bulk-sync — kjør syncSegment for flere segmenter parallelt (max 4
+ * samtidig for å skåne Meta/Google rate limits). Returnerer per-segment
+ * status.
+ */
+export async function bulkSyncSegments(segmentIds: string[], platform: string): Promise<Array<{ segmentId: string; ok: boolean; error?: string }>> {
+  const out: Array<{ segmentId: string; ok: boolean; error?: string }> = [];
+  const concurrency = 4;
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, segmentIds.length) }, async () => {
+      while (cursor < segmentIds.length) {
+        const i = cursor++;
+        const id = segmentIds[i];
+        try {
+          await syncSegment(id, platform);
+          out.push({ segmentId: id, ok: true });
+        } catch (e: any) {
+          out.push({ segmentId: id, ok: false, error: e?.message ?? String(e) });
+        }
+      }
+    }),
+  );
+  return out;
 }

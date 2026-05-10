@@ -24,7 +24,7 @@ import {
   customers,
 } from "@shared/schema";
 import { logger } from "../logger";
-import { querySegmentCustomers } from "./segment-service";
+import { querySegmentCustomers, recordSegmentSizeSnapshot } from "./segment-service";
 
 const TAG = "SegmentRecompute";
 
@@ -118,6 +118,8 @@ export async function recomputeSegment(
           updatedAt: new Date(),
         })
         .where(eq(audienceSegments.id, segmentId));
+      // Task #1998 (S-2) — driftet snapshot for listesidens drift-flagg.
+      await recordSegmentSizeSnapshot(segmentId, matchedSet.size);
       return { segmentId, status: "completed", matched: matchedSet.size, entered: 0, exited: 0 };
     }
 
@@ -175,6 +177,9 @@ export async function recomputeSegment(
         })
         .where(eq(audienceSegments.id, segmentId));
     });
+
+    // Task #1998 (S-2) — snapshot etter materialiseringen.
+    await recordSegmentSizeSnapshot(segmentId, matchedSet.size);
 
     return {
       segmentId,

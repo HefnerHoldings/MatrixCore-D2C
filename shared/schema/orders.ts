@@ -100,6 +100,12 @@ export const customers = pgTable("customers", {
   tags: text("tags").array().default(sql`'{}'::text[]`).notNull(),
   // Per-kunde kreditt-tak i øre. Brukes av salgs-/faktura-flyten i K-3.
   creditLimitOre: integer("credit_limit_ore"),
+  // Task #1998 (S-2 / K-1) — segment-builder-felter. `npsScore` (-100..100)
+  // settes/aggregeres for segment-regler (skiller seg fra `lastNpsScore` som
+  // er rå siste 0..10-svar fra survey). `lifetimeLoyaltyTier` er navngitt
+  // tier (bronze/silver/gold/...) brukt direkte som segment-betingelse.
+  npsScore: integer("nps_score"),
+  lifetimeLoyaltyTier: text("lifetime_loyalty_tier"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -113,6 +119,9 @@ export const customers = pgTable("customers", {
   // Task #1983 — Kunde-segmentering og helse-rangering i admin-UI.
   index("customers_health_score_idx").on(table.healthScore),
   index("customers_predicted_next_order_idx").on(table.predictedNextOrderAt),
+  // Task #1998 (S-2) — segment-regler over npsScore + lifetimeLoyaltyTier.
+  index("customers_nps_idx").on(table.npsScore),
+  index("customers_loyalty_tier_idx").on(table.lifetimeLoyaltyTier),
 ]);
 
 export const insertCustomerSchema = createInsertSchema(customers).omit({

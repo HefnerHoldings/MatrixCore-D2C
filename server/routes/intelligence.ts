@@ -3252,6 +3252,144 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // ==========================================================================
+  // Task #1998 (S-2) — Builder-løft: nye API-endepunkter.
+  // ==========================================================================
+
+  // Test-mot-kunde: sjekk hvilke regler som passer/feiler for ÉN kunde.
+  app.post("/api/admin/segments/test-customer", requireAdmin, async (req, res) => {
+    try {
+      const { customerId, rules } = req.body ?? {};
+      if (!customerId || !rules) return res.status(400).json({ error: "customerId og rules er påkrevd" });
+      const { testCustomerAgainstRules } = await import("../services/segment-service");
+      const result = await testCustomerAgainstRules(String(customerId), rules);
+      res.json(result);
+    } catch (error) {
+      console.error("Segment test-customer error:", error);
+      res.status(500).json({ error: "Kunne ikke teste mot kunde" });
+    }
+  });
+
+  // Sampling-basert estimat for store baser.
+  app.post("/api/admin/segments/estimate", requireAdmin, async (req, res) => {
+    try {
+      const { rules, mode } = req.body ?? {};
+      const { estimateSegmentSizeWithMode } = await import("../services/segment-service");
+      const result = await estimateSegmentSizeWithMode(rules, mode === "sample" ? "sample" : "exact");
+      res.json(result);
+    } catch (error) {
+      console.error("Segment estimate error:", error);
+      res.status(500).json({ error: "Kunne ikke estimere segmentstørrelse" });
+    }
+  });
+
+  // Overlap-matrise mellom segmenter.
+  app.post("/api/admin/segments/overlap", requireAdmin, async (req, res) => {
+    try {
+      const ids = Array.isArray(req.body?.segmentIds) ? req.body.segmentIds.filter((s: any) => typeof s === "string") : [];
+      if (ids.length < 2) return res.status(400).json({ error: "Minst 2 segmenter kreves" });
+      if (ids.length > 8) return res.status(400).json({ error: "Maks 8 segmenter per kjøring" });
+      const { getSegmentOverlap } = await import("../services/segment-service");
+      const result = await getSegmentOverlap(ids);
+      res.json(result);
+    } catch (error) {
+      console.error("Segment overlap error:", error);
+      res.status(500).json({ error: "Kunne ikke beregne overlapp" });
+    }
+  });
+
+  // Drift-flagg på tvers av alle segmenter.
+  app.get("/api/admin/segments/drift-flags", requireAdmin, async (_req, res) => {
+    try {
+      const { getSegmentDriftFlags } = await import("../services/segment-service");
+      const result = await getSegmentDriftFlags();
+      res.json(result);
+    } catch (error) {
+      console.error("Segment drift-flags error:", error);
+      res.status(500).json({ error: "Kunne ikke hente drift-flagg" });
+    }
+  });
+
+  // Størrelse-historikk for ÉN segment.
+  app.get("/api/admin/segments/:id/size-history", requireAdmin, async (req, res) => {
+    try {
+      const { listSegmentSizeSnapshots } = await import("../services/segment-service");
+      const limit = Math.min(180, Math.max(1, Number(req.query.limit) || 30));
+      const rows = await listSegmentSizeSnapshots(req.params.id, limit);
+      res.json(rows);
+    } catch (error) {
+      console.error("Segment size-history error:", error);
+      res.status(500).json({ error: "Kunne ikke hente størrelse-historikk" });
+    }
+  });
+
+  // "Brukt i" — kampanjer + flows som referer til segmentet.
+  app.get("/api/admin/segments/:id/usage", requireAdmin, async (req, res) => {
+    try {
+      const { getSegmentUsage } = await import("../services/segment-service");
+      const result = await getSegmentUsage(req.params.id);
+      res.json(result);
+    } catch (error) {
+      console.error("Segment usage error:", error);
+      res.status(500).json({ error: "Kunne ikke hente bruk" });
+    }
+  });
+
+  // Bulk-sync av flere segmenter samtidig.
+  app.post("/api/admin/segments/bulk-sync", requireAdmin, async (req, res) => {
+    try {
+      const ids = Array.isArray(req.body?.segmentIds) ? req.body.segmentIds.filter((s: any) => typeof s === "string") : [];
+      const platform = String(req.body?.platform ?? "meta");
+      if (ids.length === 0) return res.status(400).json({ error: "Ingen segmenter valgt" });
+      if (ids.length > 50) return res.status(400).json({ error: "Maks 50 segmenter per bulk-kjøring" });
+      const { bulkSyncSegments } = await import("../services/segment-service");
+      const result = await bulkSyncSegments(ids, platform);
+      res.json({ results: result });
+    } catch (error) {
+      console.error("Segment bulk-sync error:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre bulk-sync" });
+    }
+  });
+
+  // Lookalike-knapp: oppgrader et segment til lookalike_seed (utløser
+  // Meta Lookalike Audience-opprettelse på neste sync).
+  app.post("/api/admin/segments/:id/promote-to-lookalike", requireAdmin, async (req, res) => {
+    try {
+      const pct = Math.max(1, Math.min(10, Number(req.body?.lookalikePercentage) || 1));
+      const [updated] = await db.update(audienceSegments)
+        .set({
+          segmentType: "lookalike_seed",
+          lookalikePercentage: pct,
+          updatedAt: new Date(),
+        })
+        .where(eq(audienceSegments.id, req.params.id))
+        .returning();
+      if (!updated) return res.status(404).json({ error: "Segment ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Promote to lookalike error:", error);
+      res.status(500).json({ error: "Kunne ikke oppgradere til lookalike" });
+    }
+  });
+
+  // Front-scope-velger: oppdater frontId på et segment.
+  app.patch("/api/admin/segments/:id/front", requireAdmin, async (req, res) => {
+    try {
+      const frontId = req.body?.frontId === null || req.body?.frontId === undefined
+        ? null
+        : String(req.body.frontId);
+      const [updated] = await db.update(audienceSegments)
+        .set({ frontId, updatedAt: new Date() })
+        .where(eq(audienceSegments.id, req.params.id))
+        .returning();
+      if (!updated) return res.status(404).json({ error: "Segment ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Update segment front error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere front" });
+    }
+  });
+
   app.get("/api/admin/sync-runs", requireAdmin, async (req, res) => {
     try {
       const runs = await db.select().from(audienceSyncRuns).orderBy(desc(audienceSyncRuns.startedAt)).limit(50);

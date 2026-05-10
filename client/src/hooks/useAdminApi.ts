@@ -2799,10 +2799,18 @@ export interface SegmentPreviewResponse {
 
 // Bygg segment-modal — live evaluering uten å lagre, og lagring av nytt segment.
 export type SegmentRuleClause = { field: string; operator: string; value: string };
-export type SegmentRuleCluster = { mode: "AND" | "OR"; conditions: SegmentRuleClause[] };
+export type SegmentRuleCluster = {
+  mode: "AND" | "OR";
+  conditions: SegmentRuleClause[];
+  // Task #1998 (S-2) — NOT-operator: hele klyngen negeres etter eval.
+  negate?: boolean;
+};
 export interface SegmentRulesPayload {
   clusters: SegmentRuleCluster[];
   outerMode: "AND" | "OR";
+  // Task #1998 (S-2) — segment-eksklusjon: ekskluder kunder som matcher
+  // ett av disse segmentenes materialiserte medlemskap.
+  excludeSegmentIds?: string[];
 }
 
 export interface SegmentEvaluateResponse {
@@ -2850,6 +2858,7 @@ export function useCreateSegment() {
       rules: SegmentRulesPayload;
       computationMode?: SegmentComputationMode;
       refreshSchedule?: SegmentRefreshSchedule;
+      frontId?: string | null;
     }
   >({
     mutationFn: async (body) => {
@@ -2863,6 +2872,7 @@ export function useCreateSegment() {
         syncFrequency: "daily",
         computationMode: body.computationMode ?? "live",
         refreshSchedule: body.refreshSchedule ?? "manual",
+        frontId: body.frontId ?? null,
       });
       return res.json();
     },
@@ -2967,6 +2977,233 @@ export function useSegmentPreview(segmentId: string | null | undefined) {
     enabled: Boolean(segmentId),
   });
 }
+
+// ===========================================================================
+// Task #1998 (S-2) — Builder-løft: nye hooks for estimat-mode, test-mot-kunde,
+// overlap, drift, "Brukt i", lookalike-promotering, bulk-sync, front-scope.
+// ===========================================================================
+
+export interface SegmentListItem {
+  id: string;
+  name: string;
+  description: string | null;
+  rules: SegmentRulesPayload;
+  estimatedSize: number;
+  memberCount: number;
+  segmentType: string;
+  computationMode: string;
+  refreshSchedule: string;
+  isActive: boolean;
+  platforms: string[] | null;
+  frontId: string | null;
+  lookalikePercentage: number | null;
+  lastSyncAt: string | null;
+  lastComputedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useSegments() {
+  return useQuery<SegmentListItem[]>({
+    queryKey: ["/api/admin/segments"],
+    queryFn: () => fetchJson<SegmentListItem[]>("/api/admin/segments"),
+  });
+}
+
+export interface SegmentEstimateResponse {
+  count: number;
+  sampled: boolean;
+  samplePercent?: number;
+}
+
+export function useEstimateSegment() {
+  return useMutation<SegmentEstimateResponse, Error, { rules: SegmentRulesPayload; mode: "exact" | "sample" }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/estimate", body);
+      return res.json();
+    },
+  });
+}
+
+export interface SegmentTestCustomerResponse {
+  customer: { id: string; phone: string | null; email: string | null; firstName: string | null; lastName: string | null } | null;
+  matches: boolean;
+  clusters: Array<{
+    index: number;
+    mode: "AND" | "OR";
+    negate: boolean;
+    matched: boolean;
+    conditions: Array<{ field: string; operator: string; value: string; matched: boolean }>;
+  }>;
+}
+
+export function useTestSegmentCustomer() {
+  return useMutation<SegmentTestCustomerResponse, Error, { customerId: string; rules: SegmentRulesPayload }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/test-customer", body);
+      return res.json();
+    },
+  });
+}
+
+export interface SegmentOverlapResponse {
+  segments: Array<{ id: string; name: string; memberCount: number }>;
+  pairs: Array<{ a: string; b: string; intersection: number; jaccard: number }>;
+}
+
+export function useSegmentOverlap() {
+  return useMutation<SegmentOverlapResponse, Error, { segmentIds: string[] }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/overlap", body);
+      return res.json();
+    },
+  });
+}
+
+export interface SegmentSizeSnapshot {
+  id: string;
+  segmentId: string;
+  memberCount: number;
+  capturedAt: string;
+}
+
+export function useSegmentSizeHistory(segmentId: string | null | undefined, limit = 30) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/size-history?limit=${limit}` : "";
+  return useQuery<SegmentSizeSnapshot[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentSizeSnapshot[]>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+export type SegmentDriftFlags = Record<string, { latest: number; previous: number; deltaPct: number }>;
+
+export function useSegmentDriftFlags() {
+  return useQuery<SegmentDriftFlags>({
+    queryKey: ["/api/admin/segments/drift-flags"],
+    queryFn: () => fetchJson<SegmentDriftFlags>("/api/admin/segments/drift-flags"),
+    staleTime: 60_000,
+  });
+}
+
+export interface SegmentUsageResponse {
+  campaigns: Array<{ id: string; name: string; status: string }>;
+  flows: Array<{ id: string; name: string; status: string }>;
+}
+
+export function useSegmentUsage(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/usage` : "";
+  return useQuery<SegmentUsageResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentUsageResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+export function useBulkSyncSegments() {
+  const qc = useQueryClient();
+  return useMutation<
+    { results: Array<{ segmentId: string; ok: boolean; error?: string }> },
+    Error,
+    { segmentIds: string[]; platform: string }
+  >({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/bulk-sync", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sync-runs"] });
+    },
+  });
+}
+
+export function usePromoteSegmentToLookalike() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string }, Error, { id: string; lookalikePercentage?: number }>({
+    mutationFn: async ({ id, lookalikePercentage }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/promote-to-lookalike`, {
+        lookalikePercentage: lookalikePercentage ?? 1,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+export function useUpdateSegmentFront() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string }, Error, { id: string; frontId: string | null }>({
+    mutationFn: async ({ id, frontId }) => {
+      const res = await apiRequest("PATCH", `/api/admin/segments/${id}/front`, { frontId });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+// Mal-bibliotek — ferdige byggesteiner brukeren kan klikke seg inn i
+// builderen. Holdes klient-side for å unngå et eget endepunkt for det
+// som i praksis er en statisk ressurs.
+export interface SegmentTemplate {
+  id: string;
+  navn: string;
+  beskrivelse: string;
+  kategori: "RFM" | "Atferd" | "Geografi" | "Lojalitet" | "B2B";
+  rules: SegmentRulesPayload;
+}
+
+export const SEGMENT_TEMPLATES: SegmentTemplate[] = [
+  {
+    id: "rfm-champions",
+    navn: "Champions (RFM)",
+    beskrivelse: "Nylig + ofte + høyt beløp",
+    kategori: "RFM",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "rfm_segment", operator: "equals", value: "champions" }] }], outerMode: "OR" },
+  },
+  {
+    id: "vinnetilbake-90d",
+    navn: "Vinn-tilbake (90d inaktive)",
+    beskrivelse: "Ingen ordre siste 90 dager + tidligere kunde",
+    kategori: "Atferd",
+    rules: { clusters: [{ mode: "AND", conditions: [
+      { field: "total_orders", operator: "greater_than", value: "0" },
+      { field: "created_at", operator: "in_last_days", value: "90" },
+    ], negate: true }], outerMode: "AND" },
+  },
+  {
+    id: "promotor-nps",
+    navn: "Promotor (NPS ≥ 9)",
+    beskrivelse: "Tilfredse ambassadører",
+    kategori: "Lojalitet",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "nps_score", operator: "greater_than", value: "8" }] }], outerMode: "OR" },
+  },
+  {
+    id: "lojalitet-gull",
+    navn: "Gull-medlemmer",
+    beskrivelse: "lifetime_loyalty_tier = gold",
+    kategori: "Lojalitet",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "lifetime_loyalty_tier", operator: "equals", value: "gold" }] }], outerMode: "OR" },
+  },
+  {
+    id: "b2b-bedrifter",
+    navn: "B2B-kunder",
+    beskrivelse: "Har org-nummer registrert",
+    kategori: "B2B",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "org_number", operator: "is_not_null", value: "" }] }], outerMode: "OR" },
+  },
+  {
+    id: "kommer-snart",
+    navn: "Predikert kjøp (≤7d)",
+    beskrivelse: "ML-basert: sannsynlig kjøp neste uke",
+    kategori: "Atferd",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "predicted_next_order_within_days", operator: "in_next_days", value: "7" }] }], outerMode: "OR" },
+  },
+];
 
 export interface AiProviderStatus {
   activeProvider: string;
