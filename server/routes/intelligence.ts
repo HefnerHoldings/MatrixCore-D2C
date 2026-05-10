@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
-import { orders, orderItems, audienceSegments, audienceSegmentHistory, audienceSegmentMembers, audienceSegmentEvents, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSegmentHistory, audienceSegmentMembers, audienceSegmentEvents, audienceSegmentSizeSnapshots, audienceSegmentTriggers, dataExportAudit, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns, marketingFlows, automationFlows, crossChannelSends, adCampaigns } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte, isNull, type SQLWrapper } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
@@ -3196,14 +3196,332 @@ export function registerIntelligenceRoutes(app: Express) {
 
   app.get("/api/admin/segments/:id/export-csv", requireAdmin, async (req, res) => {
     try {
-      const result = await exportSegmentCsv(req.params.id);
+      // Task #1999 (S-3) — `format=hashed|plaintext` og obligatorisk
+      // `purpose` (fri-tekst eller forhåndsvalgt) lagres til audit-log
+      // for GDPR-sporbarhet. Plaintext er gated på marketing-consent.
+      const format = req.query.format === "plaintext" ? "plaintext" : "hashed";
+      const purpose = String(req.query.purpose ?? "").trim() || `segment_csv_export_${format}`;
+      const result = await exportSegmentCsv(req.params.id, { format, purpose });
       if (!result) return res.status(404).json({ error: "Segment ikke funnet" });
+      try {
+        await db.insert(dataExportAudit).values({
+          purpose,
+          segmentId: req.params.id,
+          exportedBy: (req as any).session?.username ?? "admin",
+          rowCount: result.rowCount ?? 0,
+          format: `csv_${format}`,
+        });
+      } catch (auditErr) {
+        console.warn("Audit log failed for segment export:", auditErr);
+      }
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
       res.send(result.csvContent);
     } catch (error) {
       console.error("Segment CSV export error:", error);
       res.status(500).json({ error: "Kunne ikke eksportere segment som CSV" });
+    }
+  });
+
+  // Task #1999 (S-3) — sammenligning vs base: AOV/CLV/orders/churn-proxy
+  // for medlemmer i segmentet vs alle kunder. Multipler returneres som
+  // tall (segment / base) slik at frontend kan vise "+2.4×".
+  // Per-segment in-memory cache med 60s TTL — sammenligning er tung
+  // (full kunde-aggregering) og endrer seg lite mellom drawer-faner.
+  const comparisonCache = new Map<string, { at: number; payload: any }>();
+  const COMPARISON_TTL_MS = 60_000;
+  app.get("/api/admin/segments/:id/comparison", requireAdmin, async (req, res) => {
+    try {
+      const segmentId = req.params.id;
+      const cached = comparisonCache.get(segmentId);
+      if (cached && Date.now() - cached.at < COMPARISON_TTL_MS) {
+        return res.json({ ...cached.payload, cached: true });
+      }
+      const [seg] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, segmentId)).limit(1);
+      if (!seg) return res.status(404).json({ error: "Segment ikke funnet" });
+
+      const aggSql = sql`
+        AVG(COALESCE(${customers.totalRevenue}, 0) / NULLIF(${customers.totalOrders}, 0))::float AS aov,
+        AVG(COALESCE(${customers.clv}, 0))::float AS clv,
+        AVG(COALESCE(${customers.totalOrders}, 0))::float AS orders,
+        (COUNT(*) FILTER (WHERE ${customers.lastOrderAt} IS NULL OR ${customers.lastOrderAt} < NOW() - interval '90 days'))::float
+          / NULLIF(COUNT(*), 0)::float AS churn_rate,
+        COUNT(*)::int AS n
+      `;
+
+      const baseRows = await db.execute(sql`SELECT ${aggSql} FROM ${customers}`);
+      const baseRow = ((baseRows as any).rows ?? [])[0] ?? {};
+
+      const segRows = await db.execute(sql`
+        SELECT ${aggSql}
+        FROM ${customers}
+        INNER JOIN ${audienceSegmentMembers}
+          ON ${audienceSegmentMembers.customerId} = ${customers.id}
+         AND ${audienceSegmentMembers.segmentId} = ${segmentId}
+      `);
+      const segRow = ((segRows as any).rows ?? [])[0] ?? {};
+
+      const num = (v: any) => (v === null || v === undefined ? 0 : Number(v));
+      const safeRatio = (s: number, b: number) => (b > 0 ? s / b : null);
+
+      const payload = {
+        segmentId,
+        segmentSize: num(segRow.n),
+        baseSize: num(baseRow.n),
+        segment: {
+          aov: num(segRow.aov),
+          clv: num(segRow.clv),
+          orders: num(segRow.orders),
+          churnRate: num(segRow.churn_rate),
+        },
+        base: {
+          aov: num(baseRow.aov),
+          clv: num(baseRow.clv),
+          orders: num(baseRow.orders),
+          churnRate: num(baseRow.churn_rate),
+        },
+        multiples: {
+          aov: safeRatio(num(segRow.aov), num(baseRow.aov)),
+          clv: safeRatio(num(segRow.clv), num(baseRow.clv)),
+          orders: safeRatio(num(segRow.orders), num(baseRow.orders)),
+          churnRate: safeRatio(num(segRow.churn_rate), num(baseRow.churn_rate)),
+        },
+      };
+      comparisonCache.set(segmentId, { at: Date.now(), payload });
+      res.json(payload);
+    } catch (error) {
+      console.error("Segment comparison error:", error);
+      res.status(500).json({ error: "Kunne ikke beregne sammenligning" });
+    }
+  });
+
+  // Task #1999 (S-3) — daglig tidsserie for medlems-antall.
+  app.get("/api/admin/segments/:id/timeseries", requireAdmin, async (req, res) => {
+    try {
+      const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
+      const rows = await db.execute(sql`
+        SELECT day, member_count
+        FROM audience_segment_size_snapshots
+        WHERE segment_id = ${req.params.id}
+          AND day >= to_char(NOW() - (${days} * interval '1 day'), 'YYYY-MM-DD')
+        ORDER BY day ASC
+      `);
+      const points = ((rows as any).rows ?? []).map((r: any) => ({
+        day: r.day,
+        memberCount: Number(r.member_count) || 0,
+      }));
+      res.json({ days, points });
+    } catch (error) {
+      console.error("Segment timeseries error:", error);
+      res.status(500).json({ error: "Kunne ikke hente tidsserie" });
+    }
+  });
+
+  // Task #1999 (S-3) — "Brukt i": søker direkte FK + jsonb-tekst-match
+  // i marketing_flows / automation_flows / ad_campaigns / cross_channel_sends.
+  app.get("/api/admin/segments/:id/used-in", requireAdmin, async (req, res) => {
+    try {
+      const segmentId = req.params.id;
+      const idLike = `%${segmentId}%`;
+
+      const [crossChannel, marketing, automation, campaigns, triggers] = await Promise.all([
+        db.select({ id: crossChannelSends.id, name: crossChannelSends.name, status: crossChannelSends.status })
+          .from(crossChannelSends)
+          .where(eq(crossChannelSends.audienceSegmentId, segmentId))
+          .limit(50),
+        db.execute(sql`
+          SELECT id, name, status FROM marketing_flows
+          WHERE definition::text LIKE ${idLike}
+          LIMIT 50
+        `),
+        db.execute(sql`
+          SELECT id, name, is_active AS "isActive"
+          FROM automation_flows
+          WHERE nodes::text LIKE ${idLike} OR settings::text LIKE ${idLike}
+          LIMIT 50
+        `),
+        db.execute(sql`
+          SELECT id, name, status FROM ad_campaigns
+          WHERE target_audience::text LIKE ${idLike}
+          LIMIT 50
+        `),
+        db.select().from(audienceSegmentTriggers).where(eq(audienceSegmentTriggers.segmentId, segmentId)),
+      ]);
+
+      res.json({
+        crossChannelSends: crossChannel,
+        marketingFlows: ((marketing as any).rows ?? []),
+        automationFlows: ((automation as any).rows ?? []),
+        adCampaigns: ((campaigns as any).rows ?? []),
+        triggers,
+      });
+    } catch (error) {
+      console.error("Segment used-in error:", error);
+      res.status(500).json({ error: "Kunne ikke hente bruk-referanser" });
+    }
+  });
+
+  // Task #1999 (S-3) — entry/exit-trigger-config: list / create / delete.
+  app.get("/api/admin/segments/:id/triggers", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select()
+        .from(audienceSegmentTriggers)
+        .where(eq(audienceSegmentTriggers.segmentId, req.params.id))
+        .orderBy(desc(audienceSegmentTriggers.createdAt));
+      res.json(rows);
+    } catch (error) {
+      console.error("List segment triggers error:", error);
+      res.status(500).json({ error: "Kunne ikke hente triggers" });
+    }
+  });
+
+  const triggerCreateSchema = z.object({
+    eventType: z.enum(["entered", "exited"]),
+    flowKind: z.enum(["marketing", "automation"]).default("automation"),
+    flowId: z.string().min(1),
+    isActive: z.boolean().default(true),
+  });
+
+  app.post("/api/admin/segments/:id/triggers", requireAdmin, async (req, res) => {
+    try {
+      const parsed = triggerCreateSchema.parse(req.body);
+      const [row] = await db.insert(audienceSegmentTriggers).values({
+        segmentId: req.params.id,
+        eventType: parsed.eventType,
+        flowKind: parsed.flowKind,
+        flowId: parsed.flowId,
+        isActive: parsed.isActive,
+      }).returning();
+      res.json(row);
+    } catch (error) {
+      if (error instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig input", details: error.flatten() });
+      console.error("Create segment trigger error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette trigger" });
+    }
+  });
+
+  app.delete("/api/admin/segments/:id/triggers/:triggerId", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(audienceSegmentTriggers).where(and(
+        eq(audienceSegmentTriggers.id, req.params.triggerId),
+        eq(audienceSegmentTriggers.segmentId, req.params.id),
+      ));
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Delete segment trigger error:", error);
+      res.status(500).json({ error: "Kunne ikke slette trigger" });
+    }
+  });
+
+  // Task #1999 (S-3) — CSV-import: opprett frosset segment fra
+  // upload av e-post/telefon-liste. Matcher mot customers-tabellen og
+  // returnerer rapport over treff vs ukjent.
+  const segmentImportUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+  app.post("/api/admin/segments/import-csv", requireAdmin, segmentImportUpload.single("file"), async (req: Request, res: Response) => {
+    try {
+      const name = String((req.body?.name ?? "").trim() || `CSV-import ${new Date().toISOString().slice(0, 10)}`);
+      const description = String(req.body?.description ?? "") || null;
+      const csvText = req.file?.buffer
+        ? req.file.buffer.toString("utf-8")
+        : typeof req.body?.csv === "string"
+        ? req.body.csv
+        : "";
+      if (!csvText.trim()) return res.status(400).json({ error: "Mangler CSV-data" });
+
+      const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length === 0) return res.status(400).json({ error: "CSV er tom" });
+
+      // Detect header (skip row 1 if it contains "email"/"phone"/"telefon")
+      const first = lines[0].toLowerCase();
+      const hasHeader = /email|phone|telefon|mobil/.test(first);
+      const dataLines = hasHeader ? lines.slice(1) : lines;
+
+      const emails = new Set<string>();
+      const phones = new Set<string>();
+      for (const ln of dataLines) {
+        for (const cell of ln.split(/[,;\t]/)) {
+          const v = cell.trim().replace(/^"|"$/g, "");
+          if (!v) continue;
+          if (v.includes("@")) emails.add(v.toLowerCase());
+          else if (/^\+?\d[\d\s().-]{5,}$/.test(v)) {
+            let p = v.replace(/[\s\-().]/g, "");
+            if (p.startsWith("00")) p = "+" + p.slice(2);
+            if (!p.startsWith("+") && /^\d{8}$/.test(p)) p = "+47" + p;
+            phones.add(p);
+          }
+        }
+      }
+
+      const totalInput = emails.size + phones.size;
+      const matched = new Set<string>();
+      if (emails.size > 0) {
+        const rows = await db.select({ id: customers.id }).from(customers)
+          .where(inArray(sql<string>`lower(${customers.email})`, Array.from(emails)));
+        for (const r of rows) matched.add(r.id);
+      }
+      if (phones.size > 0) {
+        const rows = await db.select({ id: customers.id }).from(customers)
+          .where(inArray(customers.phone, Array.from(phones)));
+        for (const r of rows) matched.add(r.id);
+      }
+
+      const matchedIds = Array.from(matched);
+
+      // Opprett frosset segment + materialiserte medlemmer.
+      const [segment] = await db.insert(audienceSegments).values({
+        name,
+        description,
+        rules: { type: "csv_import", source: "csv", uploadedAt: new Date().toISOString() },
+        platforms: [],
+        syncFrequency: "manual",
+        isActive: true,
+        computationMode: "frozen",
+        refreshSchedule: "manual",
+        memberCount: matchedIds.length,
+        estimatedSize: matchedIds.length,
+        frozenAt: new Date(),
+        lastComputedAt: new Date(),
+      }).returning();
+
+      if (matchedIds.length > 0) {
+        await db.insert(audienceSegmentMembers)
+          .values(matchedIds.map((cid) => ({ segmentId: segment.id, customerId: cid })))
+          .onConflictDoNothing();
+      }
+
+      await db.insert(audienceSegmentHistory).values({
+        segmentId: segment.id,
+        rules: segment.rules as any,
+        name: segment.name,
+        description: segment.description ?? null,
+        computationMode: "frozen",
+        refreshSchedule: "manual",
+        changeKind: "created",
+        changedBy: (req as any).session?.username ?? "admin",
+      });
+
+      await db.insert(dataExportAudit).values({
+        purpose: "segment_csv_import",
+        segmentId: segment.id,
+        exportedBy: (req as any).session?.username ?? "admin",
+        rowCount: totalInput,
+        format: "csv",
+      });
+
+      res.json({
+        segment,
+        report: {
+          totalInput,
+          emailsParsed: emails.size,
+          phonesParsed: phones.size,
+          matchedCount: matchedIds.length,
+          unmatchedCount: totalInput - matchedIds.length,
+        },
+      });
+    } catch (error) {
+      console.error("Segment CSV import error:", error);
+      res.status(500).json({ error: "Kunne ikke importere CSV" });
     }
   });
 

@@ -128,9 +128,34 @@ export async function processSegmentRecomputeDaily(now: Date = new Date()): Prom
     const results = [await runBucket("daily")];
     lastDailyKey = dayKey;
     logger.info(TAG, `Daily tick: daily=${results[0].segmentsRun}(↑${results[0].totalEntered}/↓${results[0].totalExited}/✗${results[0].failed})`);
+    // Task #1999 (S-3) — snapshot member_count for ALLE aktive segmenter
+    // i dag, slik at tidsserie-grafen i drawer-en alltid har én rad pr.
+    // dag uavhengig av om segmentet har en faktisk recompute-tick eller
+    // er i 'live'-modus.
+    try {
+      await snapshotSegmentSizes(now);
+    } catch (err) {
+      logger.warn(TAG, `Daily size-snapshot failed: ${String(err)}`);
+    }
     return { skipped: false, results };
   } catch (err) {
     logger.error(TAG, `Daily tick failed: ${String(err)}`);
     return { skipped: false };
   }
+}
+
+/**
+ * Task #1999 (S-3) — Skriver én rad pr. (segment, day) i
+ * `audience_segment_size_snapshots` med dagens member_count. Idempotent
+ * via UNIQUE(segment_id, day) + ON CONFLICT DO NOTHING.
+ */
+export async function snapshotSegmentSizes(now: Date = new Date()): Promise<{ inserted: number }> {
+  const day = now.toISOString().slice(0, 10);
+  const result = await db.execute(sql`
+    INSERT INTO audience_segment_size_snapshots (segment_id, day, member_count)
+    SELECT id, ${day}, COALESCE(member_count, 0) FROM audience_segments WHERE is_active = true
+    ON CONFLICT (segment_id, day) DO NOTHING
+  `);
+  const inserted = (result as any).rowCount ?? 0;
+  return { inserted };
 }

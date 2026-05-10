@@ -3076,6 +3076,76 @@ export function useSegmentSizeHistory(segmentId: string | null | undefined, limi
   });
 }
 
+// Task #1999 (S-3) — sammenligning vs base.
+export interface SegmentComparisonResponse {
+  segmentId: string;
+  segmentSize: number;
+  baseSize: number;
+  segment: { aov: number; clv: number; orders: number; churnRate: number };
+  base: { aov: number; clv: number; orders: number; churnRate: number };
+  multiples: { aov: number | null; clv: number | null; orders: number | null; churnRate: number | null };
+}
+export function useSegmentComparison(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/comparison` : "";
+  return useQuery<SegmentComparisonResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentComparisonResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+// Task #1999 (S-3) — daglig medlems-tidsserie.
+export interface SegmentTimeseriesResponse {
+  days: number;
+  points: Array<{ day: string; memberCount: number }>;
+}
+export function useSegmentTimeseries(segmentId: string | null | undefined, days = 30) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/timeseries?days=${days}` : "";
+  return useQuery<SegmentTimeseriesResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentTimeseriesResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+// Task #1999 (S-3) — "brukt i": flows / kampanjer / sends som referer segmentet.
+export interface SegmentUsedInResponse {
+  crossChannelSends: Array<{ id: string; name: string; status: string }>;
+  marketingFlows: Array<{ id: string; name: string; status: string }>;
+  automationFlows: Array<{ id: string; name: string; isActive: boolean }>;
+  adCampaigns: Array<{ id: string; name: string; status: string }>;
+  triggers: SegmentTrigger[];
+}
+export function useSegmentUsedIn(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/used-in` : "";
+  return useQuery<SegmentUsedInResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentUsedInResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+// Task #1999 (S-3) — entry/exit-trigger-config.
+export interface SegmentTrigger {
+  id: string;
+  segmentId: string;
+  eventType: "entered" | "exited";
+  flowKind: "marketing" | "automation";
+  flowId: string;
+  isActive: boolean;
+  lastConsumedAt: string | null;
+  consumedCount: number;
+  createdAt: string;
+}
+export function useSegmentTriggers(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/triggers` : "";
+  return useQuery<SegmentTrigger[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentTrigger[]>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
 export type SegmentDriftFlags = Record<string, { latest: number; previous: number; deltaPct: number }>;
 
 export function useSegmentDriftFlags() {
@@ -3118,6 +3188,24 @@ export function useBulkSyncSegments() {
   });
 }
 
+export function useCreateSegmentTrigger() {
+  const qc = useQueryClient();
+  return useMutation<
+    SegmentTrigger,
+    Error,
+    { segmentId: string; eventType: "entered" | "exited"; flowKind: "marketing" | "automation"; flowId: string }
+  >({
+    mutationFn: async ({ segmentId, ...rest }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${segmentId}/triggers`, rest);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/triggers`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/used-in`] });
+    },
+  });
+}
+
 export function usePromoteSegmentToLookalike() {
   const qc = useQueryClient();
   return useMutation<{ id: string }, Error, { id: string; lookalikePercentage?: number }>({
@@ -3125,6 +3213,56 @@ export function usePromoteSegmentToLookalike() {
       const res = await apiRequest("POST", `/api/admin/segments/${id}/promote-to-lookalike`, {
         lookalikePercentage: lookalikePercentage ?? 1,
       });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+export function useDeleteSegmentTrigger() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, { segmentId: string; triggerId: string }>({
+    mutationFn: async ({ segmentId, triggerId }) => {
+      const res = await apiRequest("DELETE", `/api/admin/segments/${segmentId}/triggers/${triggerId}`);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/triggers`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/used-in`] });
+    },
+  });
+}
+
+// Task #1999 (S-3) — CSV-import: opprett frosset segment fra liste.
+export interface SegmentImportResponse {
+  segment: { id: string; name: string; memberCount: number };
+  report: {
+    totalInput: number;
+    emailsParsed: number;
+    phonesParsed: number;
+    matchedCount: number;
+    unmatchedCount: number;
+  };
+}
+export function useImportSegmentCsv() {
+  const qc = useQueryClient();
+  return useMutation<SegmentImportResponse, Error, { name: string; description?: string; file: File }>({
+    mutationFn: async ({ name, description, file }) => {
+      const fd = new FormData();
+      fd.append("name", name);
+      if (description) fd.append("description", description);
+      fd.append("file", file);
+      const res = await fetch("/api/admin/segments/import-csv", {
+        method: "POST",
+        credentials: "include",
+        body: fd,
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        throw new Error(txt || `Import feilet (HTTP ${res.status})`);
+      }
       return res.json();
     },
     onSuccess: () => {

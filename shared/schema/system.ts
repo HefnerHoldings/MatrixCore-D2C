@@ -434,6 +434,61 @@ export const audienceSyncRuns = pgTable("audience_sync_runs", {
 
 export type AudienceSyncRun = typeof audienceSyncRuns.$inferSelect;
 
+// Task #1999 (S-3) — daglige snapshots av member_count for tidsserie-grafen
+// i segment-detalj-drawer. UNIQUE(segment_id, day) hindrer dobbelt-skriving
+// hvis daily-tikk kjøres flere ganger. Skrives av segment-recompute-scheduler.
+export const audienceSegmentSizeSnapshots = pgTable("audience_segment_size_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  day: text("day").notNull(),
+  memberCount: integer("member_count").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("audience_segment_size_snapshots_seg_day_uniq").on(table.segmentId, table.day),
+  index("audience_segment_size_snapshots_seg_idx").on(table.segmentId, table.day),
+]);
+
+export type AudienceSegmentSizeSnapshot = typeof audienceSegmentSizeSnapshots.$inferSelect;
+
+// Task #1999 (S-3) — entry/exit-trigger-config: kobler et segment til en
+// flow som skal kjøres når kunder enters/exits. flowKind er enten
+// 'marketing' (marketing_flows) eller 'automation' (automation_flows).
+export const audienceSegmentTriggers = pgTable("audience_segment_triggers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  // 'entered' | 'exited'
+  eventType: text("event_type").notNull(),
+  // 'marketing' | 'automation'
+  flowKind: text("flow_kind").notNull().default("automation"),
+  flowId: varchar("flow_id").notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  lastConsumedAt: timestamp("last_consumed_at"),
+  consumedCount: integer("consumed_count").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("audience_segment_triggers_segment_idx").on(table.segmentId, table.eventType),
+]);
+
+export type AudienceSegmentTrigger = typeof audienceSegmentTriggers.$inferSelect;
+
+// Task #1999 (S-3) — audit-logg for CSV-eksporter. Lagrer hvem som
+// eksporterte hva og når, slik at vi kan rapportere GDPR-/personvern-
+// uttrekk på etterspørsel.
+export const dataExportAudit = pgTable("data_export_audit", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  purpose: text("purpose").notNull(),
+  segmentId: varchar("segment_id"),
+  exportedBy: varchar("exported_by"),
+  rowCount: integer("row_count").notNull().default(0),
+  format: text("format").notNull().default("csv"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("data_export_audit_purpose_idx").on(table.purpose, table.createdAt),
+  index("data_export_audit_segment_idx").on(table.segmentId, table.createdAt),
+]);
+
+export type DataExportAudit = typeof dataExportAudit.$inferSelect;
+
 export const audiencePlatformConnections = pgTable("audience_platform_connections", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   platform: text("platform").notNull(),

@@ -21,6 +21,7 @@ import {
   audienceSegments,
   audienceSegmentMembers,
   audienceSegmentEvents,
+  audienceSegmentTriggers,
   customers,
 } from "@shared/schema";
 import { logger } from "../logger";
@@ -181,6 +182,15 @@ export async function recomputeSegment(
     // Task #1998 (S-2) — snapshot etter materialiseringen.
     await recordSegmentSizeSnapshot(segmentId, matchedSet.size);
 
+    // Task #1999 (S-3) — kjør konfigurerte triggers for entered/exited.
+    if (enteredIds.length > 0 || exitedIds.length > 0) {
+      try {
+        await dispatchSegmentTriggers(segmentId, enteredIds, exitedIds);
+      } catch (err) {
+        logger.warn(TAG, `dispatchSegmentTriggers failed for ${segmentId}: ${String(err)}`);
+      }
+    }
+
     return {
       segmentId,
       status: "completed",
@@ -192,6 +202,86 @@ export async function recomputeSegment(
     const errorMessage = err instanceof Error ? err.message : String(err);
     logger.error(TAG, `Recompute failed for ${segmentId}`, { error: errorMessage });
     return { segmentId, status: "failed", matched: 0, entered: 0, exited: 0, errorMessage };
+  }
+}
+
+/**
+ * Task #1999 (S-3) — Plukk opp konfigurerte triggers for et segment
+ * og start tilknyttet flow for hver kunde som har enter/exit-et.
+ *
+ * Idempotens: events markeres som `consumedAt = now` KUN etter at
+ * runner-en returnerer ok. Hvis runner kaster eller returnerer feil,
+ * blir events liggende uconsumed slik at neste recompute-runde kan
+ * forsøke på nytt. Hver enkelt-kunde-feil stopper ikke resten av
+ * batchen — feil logges per trigger.
+ */
+export async function dispatchSegmentTriggers(
+  segmentId: string,
+  enteredIds: string[],
+  exitedIds: string[],
+): Promise<void> {
+  const triggers = await db
+    .select()
+    .from(audienceSegmentTriggers)
+    .where(and(
+      eq(audienceSegmentTriggers.segmentId, segmentId),
+      eq(audienceSegmentTriggers.isActive, true),
+    ));
+  if (triggers.length === 0) return;
+
+  const now = new Date();
+  for (const trig of triggers) {
+    const ids = trig.eventType === "entered" ? enteredIds : trig.eventType === "exited" ? exitedIds : [];
+    if (ids.length === 0) continue;
+
+    let runnerOk = false;
+    try {
+      // VIKTIG: begge flow-typer kjøres som RECIPIENT-SCOPED — vi sender
+      // KUN til kundene som faktisk har enter/exit-et segmentet, ikke til
+      // hele flow-ens audience. Bruk av `runAutomationFlowNow` her ville
+      // utløst en bulk-send for hele flowens audience-regel ved hver
+      // segment-delta — alvorlig privacy/comm-control-feil.
+      if (trig.flowKind === "automation") {
+        const { runAutomationFlowForRecipients } = await import("./marketing-flow-executor");
+        const result = await runAutomationFlowForRecipients(trig.flowId, ids);
+        runnerOk = !!result?.ok;
+        if (!runnerOk) logger.warn(TAG, `automation flow ${trig.flowId} returned not-ok: ${result?.error ?? "send failures"}`);
+      } else if (trig.flowKind === "marketing") {
+        const { runMarketingFlowForRecipients } = await import("./marketing-flow-executor");
+        const result = await runMarketingFlowForRecipients(trig.flowId, ids);
+        runnerOk = !!result?.ok;
+        if (!runnerOk) logger.warn(TAG, `marketing flow ${trig.flowId} returned not-ok: ${result?.error ?? "send failures"}`);
+      }
+    } catch (err) {
+      logger.warn(TAG, `Trigger ${trig.id} runner crashed: ${String(err)}`);
+      runnerOk = false;
+    }
+
+    if (!runnerOk) {
+      logger.warn(TAG, `Trigger ${trig.id} (${trig.eventType}) → ${trig.flowKind}:${trig.flowId} dispatch failed; events will be retried`);
+      continue;
+    }
+
+    // Bare ved suksess: marker eventene som consumed + bump telleverket.
+    await db
+      .update(audienceSegmentEvents)
+      .set({ consumedAt: now })
+      .where(and(
+        eq(audienceSegmentEvents.segmentId, segmentId),
+        eq(audienceSegmentEvents.kind, trig.eventType),
+        inArray(audienceSegmentEvents.customerId, ids),
+        sql`${audienceSegmentEvents.consumedAt} IS NULL`,
+      ));
+
+    await db
+      .update(audienceSegmentTriggers)
+      .set({
+        lastConsumedAt: now,
+        consumedCount: (trig.consumedCount ?? 0) + ids.length,
+      })
+      .where(eq(audienceSegmentTriggers.id, trig.id));
+
+    logger.info(TAG, `Trigger ${trig.id} (${trig.eventType}) → flow ${trig.flowKind}:${trig.flowId} dispatched for ${ids.length} customer(s)`);
   }
 }
 

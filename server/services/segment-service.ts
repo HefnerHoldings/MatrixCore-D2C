@@ -1,6 +1,6 @@
 import { db } from "../db";
 import {
-  orders, customers, audienceSegments, audienceSyncRuns,
+  orders, customers, audienceSegments, audienceSegmentMembers, audienceSyncRuns,
   // Task #1998 (S-2) — utvidede tabeller for snapshots og "Brukt i".
   audienceSegmentSizeSnapshots, marketingFlows, adCampaigns,
 } from "@shared/schema";
@@ -753,11 +753,74 @@ export async function syncSegment(segmentId: string, platform: string) {
   };
 }
 
-export async function exportSegmentCsv(segmentId: string) {
+/**
+ * Task #1999 (S-3) — CSV-eksport av segment-medlemmer.
+ *
+ * Endringer mot tidligere implementasjon:
+ *  - Henter ALLTID fra `audience_segment_members` når segmentet har
+ *    materialiserte/frosne medlemmer (csv_import-segmenter har f.eks.
+ *    rules `{type:"csv_import"}` uten conditions, og rule-basert query
+ *    ville ellers truffet hele kundebasen — alvorlig privacy-bug).
+ *    Faller bare tilbake til regel-basert query for "live"-segmenter
+ *    uten materialiserte medlemmer.
+ *  - Støtter `format: "hashed" | "plaintext"`. Plaintext er gated på
+ *    marketing-consent i `consent_log` (siste isCurrent-rad pr. kunde):
+ *    kunder uten eksplisitt marketing=true filtreres ut.
+ *  - Krever eksplisitt `purpose` (audit-strengen som lagres i
+ *    `data_export_audit`) — anropet i route-laget velger en default
+ *    hvis ikke admin oppgir egen.
+ */
+export async function exportSegmentCsv(
+  segmentId: string,
+  opts: { format?: "hashed" | "plaintext"; purpose?: string } = {},
+) {
+  const format = opts.format === "plaintext" ? "plaintext" : "hashed";
+
   const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, segmentId)).limit(1);
   if (!segment) return null;
 
-  const customerRows = await querySegmentCustomers(segment.rules as any, segment.includeCustomerValue ?? false);
+  // Bruk materialiserte medlemmer som kanonisk kilde — dette dekker
+  // både frosne segmenter, csv_import-segmenter og recompute-cachen.
+  const memberRows = await db
+    .select({
+      id: customers.id,
+      email: customers.email,
+      phone: customers.phone,
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      clv: customers.clv,
+    })
+    .from(audienceSegmentMembers)
+    .innerJoin(customers, eq(audienceSegmentMembers.customerId, customers.id))
+    .where(eq(audienceSegmentMembers.segmentId, segmentId));
+
+  // Fallback for ekte live-segmenter som aldri har blitt materialisert.
+  let customerRows: Array<{ id?: string; email?: string | null; phone?: string | null; firstName?: string | null; lastName?: string | null; clv?: number | null }> = memberRows;
+  if (memberRows.length === 0 && segment.computationMode !== "frozen" && segment.computationMode !== "materialized") {
+    const ruleRows = await querySegmentCustomers(segment.rules as any, segment.includeCustomerValue ?? false);
+    customerRows = ruleRows;
+  }
+
+  // Consent-gating for plaintext: kun kunder med marketing=true i
+  // siste current consent-rad får levere ut PII i klartekst.
+  if (format === "plaintext" && customerRows.length > 0) {
+    const ids = customerRows.map((c) => c.id).filter((v): v is string => Boolean(v));
+    if (ids.length > 0) {
+      const consentRows = await db.execute(sql`
+        SELECT customer_id, purposes
+        FROM consent_log
+        WHERE is_current = true AND customer_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+      `);
+      const allow = new Set<string>();
+      for (const r of ((consentRows as any).rows ?? [])) {
+        const p = (r.purposes ?? {}) as Record<string, unknown>;
+        if (p.marketing === true) allow.add(String(r.customer_id));
+      }
+      customerRows = customerRows.filter((c) => c.id && allow.has(c.id));
+    } else {
+      customerRows = [];
+    }
+  }
 
   const sha256 = (val: string) => crypto.createHash("sha256").update(val.trim().toLowerCase()).digest("hex");
   const normalizePhone = (phone: string) => {
@@ -770,24 +833,35 @@ export async function exportSegmentCsv(segmentId: string) {
     return p;
   };
 
-  const headers = ["hashed_email", "hashed_phone"];
+  const headers = format === "plaintext"
+    ? ["email", "phone", "first_name", "last_name"]
+    : ["hashed_email", "hashed_phone"];
   if (segment.includeCustomerValue) headers.push("ltv");
+
+  const escape = (v: string) => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 
   const csvLines = [headers.join(",")];
   for (const c of customerRows) {
-    const hashedEmail = c.email ? sha256(c.email) : "";
-    const hashedPhone = c.phone ? sha256(normalizePhone(c.phone)) : "";
-    const row = [hashedEmail, hashedPhone];
-    if (segment.includeCustomerValue) row.push(String(c.clv || 0));
+    const row: string[] = [];
+    if (format === "plaintext") {
+      row.push(escape(c.email ?? ""));
+      row.push(escape(c.phone ? normalizePhone(c.phone) : ""));
+      row.push(escape(c.firstName ?? ""));
+      row.push(escape(c.lastName ?? ""));
+    } else {
+      row.push(c.email ? sha256(c.email) : "");
+      row.push(c.phone ? sha256(normalizePhone(c.phone)) : "");
+    }
+    if (segment.includeCustomerValue) row.push(String(c.clv ?? 0));
     csvLines.push(row.join(","));
   }
 
   const csvContent = csvLines.join("\n");
-  const filename = `segment_${segment.name.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${new Date().toISOString().split("T")[0]}.csv`;
+  const filename = `segment_${segment.name.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${format}_${new Date().toISOString().split("T")[0]}.csv`;
 
-  console.log(`[CSV Export] Segment "${segment.name}": ${customerRows.length} rows exported`);
+  console.log(`[CSV Export] Segment "${segment.name}" (${format}): ${customerRows.length} rows exported. Purpose: ${opts.purpose ?? "—"}`);
 
-  return { csvContent, filename, rowCount: customerRows.length };
+  return { csvContent, filename, rowCount: customerRows.length, format, purpose: opts.purpose ?? null };
 }
 
 export function getDefaultSegments() {

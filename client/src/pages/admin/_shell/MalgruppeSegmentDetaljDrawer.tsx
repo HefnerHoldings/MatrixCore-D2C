@@ -1,10 +1,17 @@
 import { useEscClose } from "./_shell";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   useSegmentHistory,
   useRecomputeSegment,
   useFreezeSegment,
+  useSegmentComparison,
+  useSegmentTimeseries,
+  useSegmentUsedIn,
+  useSegmentTriggers,
+  useCreateSegmentTrigger,
+  useDeleteSegmentTrigger,
+  useImportSegmentCsv,
 } from "@/hooks/useAdminApi";
 
 // Task #1997 (S-1) — kjenner igjen ekte segment-UUID slik at vi ikke
@@ -50,20 +57,62 @@ const standardRecord: MalgruppeSegmentRecord = {
 const platformBg: Record<string, string> = { M: "#0668E1", G: "#4285F4", K: "#FF6900" };
 const platformLabel: Record<string, string> = { M: "Meta", G: "Google", K: "Klaviyo" };
 
+type Tab = "detaljer" | "historikk" | "sammenligning" | "tidsserie" | "bruktI" | "triggers" | "eksport";
+
+const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
+  { id: "detaljer", label: "Oversikt" },
+  { id: "historikk", label: "Historikk" },
+  { id: "sammenligning", label: "Sammenligning" },
+  { id: "tidsserie", label: "Tidsserie" },
+  { id: "bruktI", label: "Brukt i" },
+  { id: "triggers", label: "Triggers" },
+  { id: "eksport", label: "Eksport / Import" },
+];
+
+function fmtMultiple(v: number | null): string {
+  if (v === null || !Number.isFinite(v)) return "—";
+  return `${v.toFixed(2)}×`;
+}
+function fmtPct(v: number): string {
+  return `${(v * 100).toFixed(1)} %`;
+}
+function fmtNum(v: number, digits = 1): string {
+  if (!Number.isFinite(v)) return "—";
+  return v.toLocaleString("no-NO", { maximumFractionDigits: digits });
+}
+
 export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: MalgruppeSegmentRecord }) {
   const { t } = useTranslation();
   useEscClose(onClose);
   const r = record ?? standardRecord;
-  // Task #1997 (S-1) — bare ekte segment-UUID-er får history-tab + frys-knapp.
   const isRealSegment = UUID_RE.test(r.id);
-  const [tab, setTab] = useState<"detaljer" | "historikk">("detaljer");
-  const historyQ = useSegmentHistory(isRealSegment && tab === "historikk" ? r.id : null);
+  const [tab, setTab] = useState<Tab>("detaljer");
+  const segIdForTab = isRealSegment ? r.id : null;
+  const historyQ = useSegmentHistory(tab === "historikk" ? segIdForTab : null);
+  const compareQ = useSegmentComparison(tab === "sammenligning" ? segIdForTab : null);
+  const tsQ = useSegmentTimeseries(tab === "tidsserie" ? segIdForTab : null, 30);
+  const usedInQ = useSegmentUsedIn(tab === "bruktI" ? segIdForTab : null);
+  const triggersQ = useSegmentTriggers(tab === "triggers" ? segIdForTab : null);
   const recomputeMut = useRecomputeSegment();
   const freezeMut = useFreezeSegment();
+  const createTriggerMut = useCreateSegmentTrigger();
+  const deleteTriggerMut = useDeleteSegmentTrigger();
+  const importCsvMut = useImportSegmentCsv();
+
+  const [newTrigger, setNewTrigger] = useState<{
+    eventType: "entered" | "exited";
+    flowKind: "marketing" | "automation";
+    flowId: string;
+  }>({ eventType: "entered", flowKind: "automation", flowId: "" });
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importName, setImportName] = useState("");
+  const [importResult, setImportResult] = useState<{ matched: number; total: number } | null>(null);
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-malgruppe-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-malgruppe-detalj" />
-      <div className="absolute right-0 top-0 bottom-0 w-[560px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-malgruppe-detalj">
+      <div className="absolute right-0 top-0 bottom-0 w-[640px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-malgruppe-detalj">
         <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between">
           <div>
             <div className="text-base font-semibold text-slate-900" data-testid="text-segment-navn">{r.navn}</div>
@@ -72,17 +121,17 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
           <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
         </div>
 
-        {/* Task #1997 (S-1) — fane-veksler vises kun for ekte segmenter. */}
+        {/* Task #1997/1999 — fane-veksler vises kun for ekte segmenter. */}
         {isRealSegment && (
-          <div className="px-6 pt-3 border-b border-slate-100 flex gap-1">
-            {(["detaljer", "historikk"] as const).map((id) => (
+          <div className="px-6 pt-3 border-b border-slate-100 flex gap-1 flex-wrap">
+            {TABS.map(({ id, label }) => (
               <button
                 key={id}
                 onClick={() => setTab(id)}
                 className={`text-[12px] px-3 py-1.5 rounded-t-md ${tab === id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-50"}`}
                 data-testid={`tab-${id}`}
               >
-                {id === "detaljer" ? "Detaljer" : "Historikk"}
+                {label}
               </button>
             ))}
           </div>
@@ -138,6 +187,228 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
               </ul>
             </section>
           )}
+
+          {tab === "sammenligning" && isRealSegment && (
+            <section data-testid="section-segment-sammenligning">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Segment vs. hele kundebasen</div>
+              {compareQ.isLoading && <div className="text-[12px] text-slate-500">Laster sammenligning …</div>}
+              {compareQ.isError && <div className="text-[12px] text-rose-600">Kunne ikke hente sammenligning.</div>}
+              {compareQ.data && (
+                <div className="space-y-3">
+                  <div className="text-[11px] text-slate-500">
+                    Segment: {compareQ.data.segmentSize.toLocaleString("no-NO")} kunder · Base: {compareQ.data.baseSize.toLocaleString("no-NO")} kunder
+                  </div>
+                  <table className="w-full text-[12px]">
+                    <thead className="text-slate-500 text-left">
+                      <tr>
+                        <th className="py-1.5">Måltall</th>
+                        <th className="py-1.5 text-right">Segment</th>
+                        <th className="py-1.5 text-right">Base</th>
+                        <th className="py-1.5 text-right">Multipler</th>
+                      </tr>
+                    </thead>
+                    <tbody className="text-slate-800">
+                      {([
+                        { key: "aov", label: "AOV (kr)" },
+                        { key: "clv", label: "CLV (kr)" },
+                        { key: "orders", label: "Ordrer / kunde" },
+                      ] as const).map(({ key, label }) => (
+                        <tr key={key} className="border-t border-slate-100" data-testid={`row-compare-${key}`}>
+                          <td className="py-1.5">{label}</td>
+                          <td className="py-1.5 text-right tabular-nums">{fmtNum(compareQ.data!.segment[key])}</td>
+                          <td className="py-1.5 text-right tabular-nums text-slate-500">{fmtNum(compareQ.data!.base[key])}</td>
+                          <td className="py-1.5 text-right tabular-nums font-semibold">{fmtMultiple(compareQ.data!.multiples[key])}</td>
+                        </tr>
+                      ))}
+                      <tr className="border-t border-slate-100" data-testid="row-compare-churnRate">
+                        <td className="py-1.5">Churn-andel (90 dager)</td>
+                        <td className="py-1.5 text-right tabular-nums">{fmtPct(compareQ.data.segment.churnRate)}</td>
+                        <td className="py-1.5 text-right tabular-nums text-slate-500">{fmtPct(compareQ.data.base.churnRate)}</td>
+                        <td className="py-1.5 text-right tabular-nums font-semibold">{fmtMultiple(compareQ.data.multiples.churnRate)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div className="text-[11px] text-slate-500">
+                    Churn-andel = kunder uten ordre siste 90 dager. Multiplene viser segment / base.
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {tab === "tidsserie" && isRealSegment && (
+            <section data-testid="section-segment-tidsserie">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Medlemmer per dag (siste 30)</div>
+              {tsQ.isLoading && <div className="text-[12px] text-slate-500">Laster tidsserie …</div>}
+              {tsQ.isError && <div className="text-[12px] text-rose-600">Kunne ikke hente tidsserie.</div>}
+              {tsQ.data && tsQ.data.points.length === 0 && (
+                <div className="text-[12px] text-slate-500">Ingen daglige snapshots ennå. Vent til neste daglige tikk.</div>
+              )}
+              {tsQ.data && tsQ.data.points.length > 0 && (
+                <SparkBars points={tsQ.data.points} />
+              )}
+            </section>
+          )}
+
+          {tab === "bruktI" && isRealSegment && (
+            <section data-testid="section-segment-bruktI">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Referanser i kampanjer / flows / sends</div>
+              {usedInQ.isLoading && <div className="text-[12px] text-slate-500">Søker …</div>}
+              {usedInQ.isError && <div className="text-[12px] text-rose-600">Kunne ikke søke.</div>}
+              {usedInQ.data && (
+                <div className="space-y-3 text-[12px]">
+                  <UsedInGroup title="Cross-channel sends" rows={usedInQ.data.crossChannelSends.map(c => ({ id: c.id, name: c.name, sub: c.status, href: `/admin/markedsforing/sendinger?id=${c.id}` }))} />
+                  <UsedInGroup title="Marketing flows" rows={usedInQ.data.marketingFlows.map(c => ({ id: c.id, name: c.name, sub: c.status, href: `/admin/markedsforing/flows?id=${c.id}` }))} />
+                  <UsedInGroup title="Automation flows" rows={usedInQ.data.automationFlows.map(c => ({ id: c.id, name: c.name, sub: c.isActive ? "aktiv" : "pauset", href: `/admin/matrixcore/auto?flowId=${c.id}` }))} />
+                  <UsedInGroup title="Ad-kampanjer" rows={usedInQ.data.adCampaigns.map(c => ({ id: c.id, name: c.name, sub: c.status, href: `/admin/markedsforing/kampanjer?id=${c.id}` }))} />
+                  <UsedInGroup title="Konfigurerte triggers" rows={usedInQ.data.triggers.map(tr => ({ id: tr.id, name: `${tr.eventType} → ${tr.flowKind}:${tr.flowId}`, sub: tr.isActive ? "aktiv" : "pauset", href: tr.flowKind === "marketing" ? `/admin/markedsforing/flows?id=${tr.flowId}` : `/admin/matrixcore/auto?flowId=${tr.flowId}` }))} />
+                </div>
+              )}
+            </section>
+          )}
+
+          {tab === "triggers" && isRealSegment && (
+            <section data-testid="section-segment-triggers">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Entry / exit-triggers</div>
+              {triggersQ.isLoading && <div className="text-[12px] text-slate-500">Laster triggers …</div>}
+              {triggersQ.data && triggersQ.data.length === 0 && (
+                <div className="text-[12px] text-slate-500">Ingen triggers konfigurert.</div>
+              )}
+              <ul className="space-y-2 mb-4">
+                {(triggersQ.data ?? []).map((tr) => (
+                  <li key={tr.id} className="border border-slate-200 rounded-md p-2.5 flex items-center justify-between" data-testid={`row-trigger-${tr.id}`}>
+                    <div>
+                      <div className="text-[12px] font-medium text-slate-800">
+                        Når kunde <span className="font-mono">{tr.eventType}</span> → kjør {tr.flowKind} <span className="font-mono">{tr.flowId.slice(0, 8)}…</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Kjørt {tr.consumedCount.toLocaleString("no-NO")} ganger · {tr.lastConsumedAt ? `sist ${new Date(tr.lastConsumedAt).toLocaleString("no-NO")}` : "aldri"}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => deleteTriggerMut.mutate({ segmentId: r.id, triggerId: tr.id })}
+                      className="text-[11px] text-rose-600 hover:bg-rose-50 px-2 py-1 rounded"
+                      data-testid={`btn-delete-trigger-${tr.id}`}
+                    >
+                      Slett
+                    </button>
+                  </li>
+                ))}
+              </ul>
+
+              <form
+                className="space-y-2 border-t border-slate-100 pt-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newTrigger.flowId.trim()) return;
+                  createTriggerMut.mutate(
+                    { segmentId: r.id, ...newTrigger },
+                    { onSuccess: () => setNewTrigger({ eventType: "entered", flowKind: "automation", flowId: "" }) },
+                  );
+                }}
+                data-testid="form-create-trigger"
+              >
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase">Legg til ny</div>
+                <div className="flex gap-2">
+                  <select
+                    value={newTrigger.eventType}
+                    onChange={(e) => setNewTrigger((s) => ({ ...s, eventType: e.target.value as "entered" | "exited" }))}
+                    className="text-[12px] border border-slate-200 rounded px-2 py-1"
+                    data-testid="select-trigger-event"
+                  >
+                    <option value="entered">entered</option>
+                    <option value="exited">exited</option>
+                  </select>
+                  <select
+                    value={newTrigger.flowKind}
+                    onChange={(e) => setNewTrigger((s) => ({ ...s, flowKind: e.target.value as "marketing" | "automation" }))}
+                    className="text-[12px] border border-slate-200 rounded px-2 py-1"
+                    data-testid="select-trigger-flow-kind"
+                  >
+                    <option value="automation">automation</option>
+                    <option value="marketing">marketing</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Flow ID (UUID)"
+                    value={newTrigger.flowId}
+                    onChange={(e) => setNewTrigger((s) => ({ ...s, flowId: e.target.value }))}
+                    className="text-[12px] border border-slate-200 rounded px-2 py-1 flex-1 font-mono"
+                    data-testid="input-trigger-flow-id"
+                  />
+                  <button
+                    type="submit"
+                    disabled={createTriggerMut.isPending || !newTrigger.flowId.trim()}
+                    className="text-[12px] bg-slate-900 text-white rounded px-3 py-1 disabled:opacity-50"
+                    data-testid="btn-add-trigger"
+                  >
+                    Legg til
+                  </button>
+                </div>
+                {createTriggerMut.isError && (
+                  <div className="text-[11px] text-rose-600">{createTriggerMut.error?.message ?? "Feil"}</div>
+                )}
+              </form>
+            </section>
+          )}
+
+          {tab === "eksport" && isRealSegment && (
+            <section data-testid="section-segment-eksport" className="space-y-5">
+              <ExportPanel segmentId={r.id} />
+
+              <div className="border-t border-slate-100 pt-4">
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Import — opprett frosset segment fra liste</div>
+                <p className="text-[12px] text-slate-600 mb-2">
+                  Last opp en CSV med e-post eller telefonnummer (én per rad eller komma-separert). Kjente kunder matches mot kunderegisteret.
+                </p>
+                <input
+                  type="text"
+                  placeholder="Navn på nytt segment"
+                  value={importName}
+                  onChange={(e) => setImportName(e.target.value)}
+                  className="text-[12px] border border-slate-200 rounded px-2 py-1 w-full mb-2"
+                  data-testid="input-import-name"
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,text/csv,text/plain"
+                  className="text-[12px] mb-2"
+                  data-testid="input-import-file"
+                />
+                <button
+                  type="button"
+                  disabled={importCsvMut.isPending}
+                  onClick={() => {
+                    const file = fileInputRef.current?.files?.[0];
+                    if (!file || !importName.trim()) return;
+                    importCsvMut.mutate(
+                      { name: importName.trim(), file },
+                      {
+                        onSuccess: (d) => {
+                          setImportResult({ matched: d.report.matchedCount, total: d.report.totalInput });
+                          if (fileInputRef.current) fileInputRef.current.value = "";
+                          setImportName("");
+                        },
+                      },
+                    );
+                  }}
+                  className="block text-[12px] bg-slate-900 text-white rounded px-3 py-1.5 disabled:opacity-50"
+                  data-testid="btn-upload-csv"
+                >
+                  {importCsvMut.isPending ? "Laster opp …" : "Importer CSV"}
+                </button>
+                {importCsvMut.isError && (
+                  <div className="text-[11px] text-rose-600 mt-2">{importCsvMut.error?.message ?? "Importen feilet"}</div>
+                )}
+                {importResult && (
+                  <div className="text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-2 py-1.5 mt-2" data-testid="text-import-result">
+                    Importert: {importResult.matched.toLocaleString("no-NO")} av {importResult.total.toLocaleString("no-NO")} matchet kjente kunder.
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
@@ -164,6 +435,93 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-edit-segment">{"Rediger regel"}</button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-sync-segment">{t("malgruppeSegmentDetalj.syncNow")}</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ExportPanel({ segmentId }: { segmentId: string }) {
+  const [format, setFormat] = useState<"hashed" | "plaintext">("hashed");
+  const [purpose, setPurpose] = useState("");
+  const url = `/api/admin/segments/${segmentId}/export-csv?format=${format}&purpose=${encodeURIComponent(purpose || `segment_csv_export_${format}`)}`;
+  const canDownload = format === "hashed" || purpose.trim().length > 0;
+  return (
+    <div data-testid="panel-export">
+      <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Eksport (CSV)</div>
+      <p className="text-[12px] text-slate-600 mb-2">
+        Hashed-formatet er trygt for ad-plattformer. Plaintext krever marketing-samtykke per kunde og obligatorisk formål — alle eksporter logges i audit.
+      </p>
+      <div className="flex flex-col gap-2 mb-2">
+        <label className="text-[12px] text-slate-700 flex items-center gap-2">
+          <input type="radio" name="export-format" value="hashed" checked={format === "hashed"} onChange={() => setFormat("hashed")} data-testid="radio-format-hashed" />
+          Hashed (SHA-256 av e-post + telefon)
+        </label>
+        <label className="text-[12px] text-slate-700 flex items-center gap-2">
+          <input type="radio" name="export-format" value="plaintext" checked={format === "plaintext"} onChange={() => setFormat("plaintext")} data-testid="radio-format-plaintext" />
+          Plaintext (kun kunder med marketing-samtykke)
+        </label>
+        <input
+          type="text"
+          placeholder={format === "plaintext" ? "Formål (påkrevd) — f.eks. 'CRM-import 2026-Q2'" : "Formål (valgfritt) — vises i audit-logg"}
+          value={purpose}
+          onChange={(e) => setPurpose(e.target.value)}
+          className="text-[12px] border border-slate-200 rounded px-2 py-1"
+          data-testid="input-export-purpose"
+        />
+      </div>
+      <a
+        href={canDownload ? url : undefined}
+        onClick={(e) => { if (!canDownload) e.preventDefault(); }}
+        className={`inline-block text-[12px] rounded px-3 py-1.5 ${canDownload ? "bg-slate-900 text-white" : "bg-slate-200 text-slate-400 cursor-not-allowed"}`}
+        data-testid="btn-download-csv"
+      >
+        Last ned CSV
+      </a>
+    </div>
+  );
+}
+
+function UsedInGroup({ title, rows }: { title: string; rows: Array<{ id: string; name: string; sub: string; href: string }> }) {
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1">{title} ({rows.length})</div>
+      {rows.length === 0 && <div className="text-[11px] text-slate-400">Ingen treff.</div>}
+      <ul className="space-y-1">
+        {rows.map((r) => (
+          <li key={r.id} className="border border-slate-100 rounded" data-testid={`row-usedin-${r.id}`}>
+            <a
+              href={r.href}
+              className="flex items-center justify-between px-2 py-1 hover:bg-slate-50 group"
+              data-testid={`link-usedin-${r.id}`}
+            >
+              <span className="text-slate-800 group-hover:text-slate-900 group-hover:underline">{r.name}</span>
+              <span className="text-[11px] text-slate-500">{r.sub} →</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SparkBars({ points }: { points: Array<{ day: string; memberCount: number }> }) {
+  const max = Math.max(1, ...points.map((p) => p.memberCount));
+  return (
+    <div data-testid="chart-sparkbars">
+      <div className="flex items-end gap-1 h-28">
+        {points.map((p) => (
+          <div
+            key={p.day}
+            className="flex-1 bg-slate-800 rounded-sm"
+            style={{ height: `${Math.max(2, (p.memberCount / max) * 100)}%` }}
+            title={`${p.day}: ${p.memberCount.toLocaleString("no-NO")}`}
+          />
+        ))}
+      </div>
+      <div className="flex justify-between text-[10px] text-slate-500 mt-1">
+        <span>{points[0]?.day}</span>
+        <span className="tabular-nums">Maks: {max.toLocaleString("no-NO")}</span>
+        <span>{points[points.length - 1]?.day}</span>
       </div>
     </div>
   );
