@@ -50,10 +50,6 @@ import {
   referralSharePayloadResponse,
   consentRequest,
   trackingEventRequest,
-  searchResponse,
-  searchSuggestResponse,
-  type SearchResponse,
-  type SearchSuggestResponse,
   quizAnswerSubmitRequest,
   quizAnswerSubmitResponse,
   quizStartRequest,
@@ -65,23 +61,13 @@ import {
   tryOnCreateResponse,
   tryOnSessionView,
   type TryOnCreateRequest,
-  returnLookupRequest,
-  returnLookupResponse,
-  returnSubmitRequest,
-  returnSubmitResponse,
-  returnUploadUrlRequest,
-  returnUploadUrlResponse,
-  type ReturnLookupRequest,
-  type ReturnLookupResponse,
-  type ReturnSubmitRequest,
-  type ReturnSubmitResponse,
-  type ReturnUploadUrlRequest,
-  type ReturnUploadUrlResponse,
   liveShowPublic,
   liveShowEventRequest,
   liveShowEventResponse,
   liveShowLiveResponse,
   type LiveShowEventRequest,
+  searchResponse,
+  searchSuggestResponse,
   landingPage,
   cookieBannerConfig,
   designSlotsResponse,
@@ -460,25 +446,26 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     trackEvent: (body: TrackingEventRequest) =>
       post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
 
-    // ---- Søk (Task #2011/#2014) ----
-    search: (params: {
-      q: string;
-      limit?: number;
-      offset?: number;
-      category?: string | null;
-    }): Promise<SearchResponse> => {
-      const sp = new URLSearchParams();
-      sp.set("q", params.q);
-      if (params.limit != null) sp.set("limit", String(params.limit));
-      if (params.offset != null) sp.set("offset", String(params.offset));
-      if (params.category) sp.set("category", params.category);
-      return get(`${STOREFRONT_ROUTES.search.path}?${sp.toString()}`, searchResponse);
+    // ---- Søk (Task #2011 / #2012) ----
+    /** Server-side full-text-søk. Returnerer rangerte produkt-treff +
+     *  metadata (totalCount, tookMs, hadTypoCorrection). Ingen feature-
+     *  gate — søk er en grunnleggende del av enhver storefront. */
+    search: (q: string, opts?: { limit?: number; offset?: number; category?: string }) => {
+      const params = new URLSearchParams({ q });
+      if (opts?.limit != null) params.set("limit", String(opts.limit));
+      if (opts?.offset != null) params.set("offset", String(opts.offset));
+      if (opts?.category) params.set("category", opts.category);
+      return get(`${STOREFRONT_ROUTES.search.path}?${params.toString()}`, searchResponse);
     },
-    searchSuggest: (params: { q: string; limit?: number }): Promise<SearchSuggestResponse> => {
-      const sp = new URLSearchParams();
-      sp.set("q", params.q);
-      if (params.limit != null) sp.set("limit", String(params.limit));
-      return get(`${STOREFRONT_ROUTES.searchSuggest.path}?${sp.toString()}`, searchSuggestResponse);
+    /** Autocomplete-forslag for et prefiks (≥ 2 tegn). Returnerer
+     *  maks 5 (produkt + populære spørringer). */
+    searchSuggest: (q: string, opts?: { limit?: number }) => {
+      const params = new URLSearchParams({ q });
+      if (opts?.limit != null) params.set("limit", String(opts.limit));
+      return get(
+        `${STOREFRONT_ROUTES.searchSuggest.path}?${params.toString()}`,
+        searchSuggestResponse,
+      );
     },
 
     // ---- Quiz (Task #772 + #781) ----
@@ -566,28 +553,5 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         : "";
       return get(`${path}${qs}`, landingPage);
     },
-
-    // ---- Selvbetjent retur (Task #2003 RR-1) ----
-    lookupReturnOrder: (body: ReturnLookupRequest) =>
-      post(
-        STOREFRONT_ROUTES.returnLookup.path,
-        body,
-        returnLookupRequest,
-        returnLookupResponse,
-      ),
-    submitReturn: (body: ReturnSubmitRequest) =>
-      post(
-        STOREFRONT_ROUTES.returnSubmit.path,
-        body,
-        returnSubmitRequest,
-        returnSubmitResponse,
-      ),
-    requestReturnUploadUrl: (body: ReturnUploadUrlRequest) =>
-      post(
-        STOREFRONT_ROUTES.returnUploadUrl.path,
-        body,
-        returnUploadUrlRequest,
-        returnUploadUrlResponse,
-      ),
   };
 }

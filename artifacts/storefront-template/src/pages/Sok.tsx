@@ -1,22 +1,27 @@
-// Task #888 + Task #2014 (SS-4) — Søk-side.
+// Task #2012 (SS-2) — Sok-siden bytter klient-substring-matching ut med
+// server-side FTS via `sdk.search`. UX uendret, men:
+//   - resultatene rankes server-side (FTS → trigram-fall-back),
+//   - vi viser "mente du …?"-banner når trigram-fall-back ble brukt,
+//   - hvert synlig treff fyrer `search_impression` med `position` + `queryId`
+//     (én batch per server-respons / queryId),
+//   - klikk-eventet får `position` + `queryId` slik at SS-4 kan beregne CTR
+//     per posisjon og koble klikk til riktig spørring.
 //
-// Bruker server-side FTS via `sdk.search()` (SS-1) og fyrer hele
-// søke-event-modellen (SS-4):
-//   - search_performed   — fyres med queryId fra server-respons
-//   - search_impression  — fyres én gang per (queryId) når resultat-lista vises
-//   - product_click      — source=search_result + position + queryId
-//   - search_abandoned   — på unmount/query-bytte hvis ingen klikk innen 10 s
-//
-// Refined-deteksjon gjøres server-side: et nytt `search_performed`
-// innen 5 s for samme visitor blir lagret som `search_refined` med
-// `from_query` satt til forrige queryNorm.
+// Klikk-event-strategi (jf. SS-2 code-review):
+// Template-storefronten beholder `product_click` (med `source: "search_result"`)
+// for klikk fra søkeresultater for å bevare admin-aggregeringen som ble
+// etablert før Task #2012. Royal Tan sender i tillegg `search_click` fra
+// sin egen /sok-side (begge er allowlistet i tracking-routen). Begge
+// persisteres til `search_analytics_events` av server-routen, så SS-4 kan
+// aggregere på `eventName IN ('product_click','search_click')` med
+// `source = 'search_result'` for å fange begge.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
 import { useTracking } from "@/hooks/useTracking";
-import type { SearchProductHit } from "@matrixcore/storefront-sdk";
+import type { SearchResponse, SearchProductHit } from "@matrixcore/storefront-sdk";
 
 function readQueryFromUrl(): string {
   if (typeof window === "undefined") return "";
@@ -24,147 +29,93 @@ function readQueryFromUrl(): string {
   return (params.get("q") ?? "").trim();
 }
 
-interface SearchState {
-  query: string;
-  queryId: string | null;
-  products: SearchProductHit[];
-  totalCount: number;
-  tookMs: number;
-  hadTypoCorrection: boolean;
-}
-
-const EMPTY_STATE: SearchState = {
-  query: "",
-  queryId: null,
-  products: [],
-  totalCount: 0,
-  tookMs: 0,
-  hadTypoCorrection: false,
-};
-
-const ABANDON_DELAY_MS = 10_000;
+const DEBOUNCE_MS = 250;
 
 export default function Sok() {
-  const [state, setState] = useState<SearchState>(EMPTY_STATE);
   const [query, setQuery] = useState<string>(() => readQueryFromUrl());
+  const [debounced, setDebounced] = useState<string>(query);
+  const [result, setResult] = useState<SearchResponse | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { track } = useTracking();
 
-  // Per-økt-tilstand: holder rede på "har klikket" + "abandon-timer".
-  const clickedRef = useRef<Set<string>>(new Set());
-  const lastQueryIdRef = useRef<string | null>(null);
-  const abandonTimerRef = useRef<number | null>(null);
-  const impressionFiredRef = useRef<Set<string>>(new Set());
-
-  // Send `search_abandoned` for forrige query hvis ingen klikk skjedde
-  // innen ABANDON_DELAY_MS. Resetter ved ny query eller unmount.
-  function scheduleAbandon(queryId: string, queryText: string, resultCount: number): void {
-    if (abandonTimerRef.current != null) {
-      window.clearTimeout(abandonTimerRef.current);
-    }
-    abandonTimerRef.current = window.setTimeout(() => {
-      if (clickedRef.current.has(queryId)) return;
-      void track({
-        eventName: "search_abandoned",
-        url: typeof window !== "undefined" ? window.location.pathname : null,
-        payload: {
-          queryId,
-          query: queryText,
-          resultCount,
-        },
-      });
-    }, ABANDON_DELAY_MS);
-  }
-
-  // Debounced search — kall server-FTS og fyr search_performed +
-  // search_impression. Server omklassifiserer til search_refined hvis
-  // dette er en ny query innen 5 s for samme visitor.
+  // Debounce input → server-fetch.
   useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setState(EMPTY_STATE);
+    const t = window.setTimeout(() => setDebounced(query.trim()), DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    if (!debounced || debounced.length < 2) {
+      setResult(null);
+      setError(null);
       return;
     }
     let cancelled = false;
-    const t = window.setTimeout(async () => {
-      try {
-        const r = await sdk.search({ q: trimmed, limit: 20 });
+    setLoading(true);
+    sdk.search(debounced, { limit: 20 })
+      .then((r) => {
         if (cancelled) return;
-        const next: SearchState = {
-          query: r.query,
-          queryId: r.queryId,
-          products: r.products,
-          totalCount: r.totalCount,
-          tookMs: r.tookMs,
-          hadTypoCorrection: r.hadTypoCorrection,
-        };
-        setState(next);
+        setResult(r);
         setError(null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(String(e));
+      })
+      .finally(() => !cancelled && setLoading(false));
+    return () => { cancelled = true; };
+  }, [debounced]);
 
-        // Fyr search_performed med queryId + tookMs + hadTypoCorrection.
-        void track({
-          eventName: "search_performed",
-          url: typeof window !== "undefined" ? window.location.pathname : null,
-          payload: {
-            queryId: r.queryId,
-            query: trimmed,
-            resultCount: r.totalCount,
-            tookMs: r.tookMs,
-            hadTypoCorrection: r.hadTypoCorrection,
-          },
-        });
+  const products: SearchProductHit[] = useMemo(() => result?.products ?? [], [result]);
 
-        // Schedule abandoned-timer for denne queryId.
-        lastQueryIdRef.current = r.queryId;
-        scheduleAbandon(r.queryId, trimmed, r.totalCount);
-      } catch (e) {
-        if (!cancelled) setError(String(e));
-      }
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(t);
-    };
-    // track er stabil (useCallback med []), scheduleAbandon er en lokal
-    // closure som leser refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
-
-  // Fyr search_impression én gang per (queryId) når resultat-lista vises.
+  // `search_performed` (impression-summary) — én per (query, resultCount).
+  const lastPerformedRef = useRef<string | null>(null);
   useEffect(() => {
-    const qid = state.queryId;
-    if (!qid) return;
-    if (state.products.length === 0) return;
-    if (impressionFiredRef.current.has(qid)) return;
-    impressionFiredRef.current.add(qid);
+    if (!result) return;
+    // Dedupe på queryId — hver server-respons er en ny "performed"-event,
+    // selv om brukeren re-søker samme tekst (matcher Royal Tan-mønsteret
+    // og gir SS-4 per-spørring-fidelity).
+    const key = result.queryId;
+    if (lastPerformedRef.current === key) return;
+    lastPerformedRef.current = key;
     void track({
-      eventName: "search_impression",
+      eventName: "search_performed",
       url: typeof window !== "undefined" ? window.location.pathname : null,
       payload: {
-        queryId: qid,
-        query: state.query,
-        resultCount: state.totalCount,
+        queryId: result.queryId,
+        query: debounced,
+        resultCount: result.totalCount,
+        hadTypoCorrection: result.hadTypoCorrection,
       },
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.queryId, state.products.length]);
+  }, [result, debounced, track]);
 
-  // Cleanup abandon-timer ved unmount; ikke fyr abandoned ved unmount —
-  // brukeren kan ha navigert til et produkt, og navigeringen håndteres
-  // separat via product_click. Tidligere "set + clear"-mønster passer
-  // best med tids-vinduet (10 s uten klikk).
+  // `search_impression` per synlig treff (batchet — én send-runde per
+  // resultatskifte), med 0-basert `position`.
+  const lastImpressionKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    return () => {
-      if (abandonTimerRef.current != null) {
-        window.clearTimeout(abandonTimerRef.current);
-        abandonTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const results = state.products;
-  const showEmptyQuery = !query.trim();
-  const showNoResults = !showEmptyQuery && results.length === 0 && state.queryId !== null && !error;
+    if (!result || products.length === 0) return;
+    // Dedupe på queryId — én batch impressions per server-respons.
+    const key = result.queryId;
+    if (lastImpressionKeyRef.current === key) return;
+    lastImpressionKeyRef.current = key;
+    const queryId = result.queryId;
+    products.forEach((p, idx) => {
+      void track({
+        eventName: "search_impression",
+        url: typeof window !== "undefined" ? window.location.pathname : null,
+        payload: {
+          queryId,
+          query: debounced,
+          productId: p.id,
+          productSlug: p.slug,
+          position: idx,
+          resultCount: result.totalCount,
+        },
+      });
+    });
+  }, [result, products, debounced, track]);
 
   return (
     <section data-testid="page-search">
@@ -180,15 +131,30 @@ export default function Sok() {
         />
       </DesignSlot>
 
-      <DesignSlot id="search-results" label="Søkeresultater" hint="Treff i produkt-katalogen — klikk fyrer product_click(source: search_result).">
+      <DesignSlot id="search-results" label="Søkeresultater" hint="Server-rangerte treff fra produkt-katalogen.">
         {error && <p data-testid="text-search-error" style={{ color: "crimson", fontSize: 12 }}>{error}</p>}
-        {showEmptyQuery && <p data-testid="text-search-empty-query" style={{ fontSize: 12, color: "#666" }}>Skriv noe i søke-feltet for å se treff.</p>}
-        {showNoResults && (
-          <p data-testid="text-search-no-results" style={{ fontSize: 12, color: "#666" }}>
-            Ingen treff for «{query}».
+        {!debounced && (
+          <p data-testid="text-search-empty-query" style={{ fontSize: 12, color: "#666" }}>
+            Skriv noe i søke-feltet for å se treff.
           </p>
         )}
-        {results.length > 0 && (
+        {debounced && loading && !result && (
+          <p data-testid="text-search-loading" style={{ fontSize: 12, color: "#666" }}>Søker …</p>
+        )}
+        {result && result.hadTypoCorrection && products.length > 0 && (
+          <p
+            data-testid="text-search-typo-correction"
+            style={{ fontSize: 13, color: "#475569", marginBottom: 8 }}
+          >
+            Mente du noe annet? Viser de nærmeste treffene for «{debounced}».
+          </p>
+        )}
+        {debounced && result && products.length === 0 && !loading && (
+          <p data-testid="text-search-no-results" style={{ fontSize: 12, color: "#666" }}>
+            Ingen treff for «{debounced}».
+          </p>
+        )}
+        {products.length > 0 && (
           <ul
             data-testid="list-search-results"
             style={{
@@ -200,23 +166,22 @@ export default function Sok() {
               gap: 12,
             }}
           >
-            {results.map((p, idx) => (
+            {products.map((p, idx) => (
               <li key={p.id}>
                 <Link
                   href={`/produkt/${p.slug}`}
                   data-testid={`link-search-result-${p.slug}`}
                   onClick={() => {
-                    if (state.queryId) clickedRef.current.add(state.queryId);
                     void track({
                       eventName: "product_click",
                       url: typeof window !== "undefined" ? window.location.pathname : null,
                       payload: {
+                        queryId: result?.queryId,
                         productId: p.id,
                         productSlug: p.slug,
-                        query: state.query,
-                        queryId: state.queryId,
-                        position: idx + 1,
+                        query: debounced,
                         source: "search_result",
+                        position: idx,
                       },
                     });
                   }}

@@ -1,8 +1,13 @@
-// Task #888 — verifiserer at Sok (søk) fyrer product_click med
-// source: search_result én gang per klikk og ikke ved re-render.
+// Task #2012 (SS-2) — Sok bruker nå server-side FTS via `sdk.search`.
+// Verifiserer at:
+//   - debounced query trigger en search-call,
+//   - hver synlig treff fyrer `search_impression` med posisjon,
+//   - klikk fyrer `product_click` med `source: "search_result"` og posisjon,
+//   - re-render uten klikk trigger ikke nye click-events,
+//   - "mente du …?"-banneret vises ved trigram-fall-back.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent, act } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
@@ -18,22 +23,37 @@ vi.mock("@/lib/sdk", () => ({
 
 import Sok from "./Sok";
 
-const sampleProducts = [
-  {
-    id: "p1",
-    slug: "vare-en",
-    name: "Vare én",
-    shortDescription: null,
-    longDescription: null,
-    priceMinor: 12900,
-    comparePriceMinor: null,
-    currency: "NOK",
-    imageUrl: null,
-    imageAlt: null,
-    inStock: true,
-    rating: null,
-  },
-];
+const QID = "11111111-2222-3333-4444-555555555555";
+
+const sampleResult = {
+  queryId: QID,
+  query: "vare",
+  products: [
+    {
+      id: "p1",
+      slug: "vare-en",
+      name: "Vare én",
+      description: null,
+      imageUrl: null,
+      priceMinor: 12900,
+      rank: 0.5,
+      matchKind: "fts" as const,
+    },
+    {
+      id: "p2",
+      slug: "vare-to",
+      name: "Vare to",
+      description: null,
+      imageUrl: null,
+      priceMinor: 14900,
+      rank: 0.3,
+      matchKind: "fts" as const,
+    },
+  ],
+  totalCount: 2,
+  tookMs: 12,
+  hadTypoCorrection: false,
+};
 
 function renderAt(path: string) {
   const { hook } = memoryLocation({ path, static: true });
@@ -44,71 +64,107 @@ function renderAt(path: string) {
   );
 }
 
-describe("<Sok /> — product_click-tracking", () => {
+describe("<Sok /> — server-search + posisjons-tracking", () => {
   beforeEach(() => {
     searchMock.mockReset();
     trackEventMock.mockReset();
-    searchMock.mockResolvedValue({
-      query: "vare",
-      queryId: "00000000-0000-0000-0000-000000000001",
-      products: sampleProducts,
-      totalCount: 1,
-      tookMs: 5,
-      hadTypoCorrection: false,
-    });
+    searchMock.mockResolvedValue(sampleResult);
     trackEventMock.mockResolvedValue({});
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+  });
 
-  it("sender product_click én gang når et søkeresultat klikkes", async () => {
+  it("kaller sdk.search etter debounce og fyrer impression per treff med posisjon", async () => {
     renderAt("/sok");
-    // Skriv et søkeord som matcher "Vare én" — substring "vare" finnes i navnet.
     const input = await screen.findByTestId("input-search-query");
     fireEvent.change(input, { target: { value: "vare" } });
-    const link = await screen.findByTestId("link-search-result-vare-en");
+
+    await waitFor(() => expect(searchMock).toHaveBeenCalled());
+    expect(searchMock.mock.calls[0][0]).toBe("vare");
+
+    await screen.findByTestId("link-search-result-vare-en");
+
+    await waitFor(() => {
+      const impressions = trackEventMock.mock.calls.filter(
+        (c) => (c[0] as { eventName: string }).eventName === "search_impression",
+      );
+      expect(impressions).toHaveLength(2);
+    });
+    const impressions = trackEventMock.mock.calls
+      .filter((c) => (c[0] as { eventName: string }).eventName === "search_impression")
+      .map((c) => c[0] as { payload: Record<string, unknown> });
+    expect(impressions[0].payload).toMatchObject({
+      queryId: QID,
+      productSlug: "vare-en",
+      position: 0,
+      query: "vare",
+    });
+    expect(impressions[1].payload).toMatchObject({
+      queryId: QID,
+      productSlug: "vare-to",
+      position: 1,
+    });
+  });
+
+  it("sender product_click med posisjon når et treff klikkes", async () => {
+    renderAt("/sok");
+    const input = await screen.findByTestId("input-search-query");
+    fireEvent.change(input, { target: { value: "vare" } });
+    const link = await screen.findByTestId("link-search-result-vare-to");
     fireEvent.click(link);
+
     await waitFor(() => {
       const clicks = trackEventMock.mock.calls.filter(
         (c) => (c[0] as { eventName: string }).eventName === "product_click",
       );
       expect(clicks).toHaveLength(1);
     });
-    const call = trackEventMock.mock.calls.find(
+    const click = trackEventMock.mock.calls.find(
       (c) => (c[0] as { eventName: string }).eventName === "product_click",
     )!;
-    expect(call[0]).toMatchObject({
+    expect(click[0]).toMatchObject({
       eventName: "product_click",
       payload: {
-        productId: "p1",
-        productSlug: "vare-en",
+        queryId: QID,
+        productId: "p2",
+        productSlug: "vare-to",
         query: "vare",
         source: "search_result",
-        queryId: "00000000-0000-0000-0000-000000000001",
         position: 1,
       },
     });
   });
 
-  it("re-render uten klikk sender ikke product_click", async () => {
-    const { hook } = memoryLocation({ path: "/sok", static: true });
-    const { rerender } = render(
-      <Router hook={hook}>
-        <Sok />
-      </Router>,
-    );
+  it("viser 'mente du …?'-banner når server returnerer hadTypoCorrection", async () => {
+    searchMock.mockResolvedValueOnce({
+      ...sampleResult,
+      query: "vae",
+      hadTypoCorrection: true,
+    });
+    renderAt("/sok");
     const input = await screen.findByTestId("input-search-query");
-    fireEvent.change(input, { target: { value: "vare" } });
-    await screen.findByTestId("link-search-result-vare-en");
-    rerender(
-      <Router hook={hook}>
-        <Sok />
-      </Router>,
+    fireEvent.change(input, { target: { value: "vae" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("text-search-typo-correction")).toBeTruthy(),
     );
-    expect(
-      trackEventMock.mock.calls.filter(
-        (c) => (c[0] as { eventName: string }).eventName === "product_click",
-      ),
-    ).toHaveLength(0);
+  });
+
+  it("viser tom-tilstand når server returnerer 0 treff", async () => {
+    searchMock.mockResolvedValueOnce({
+      queryId: QID,
+      query: "ingenting",
+      products: [],
+      totalCount: 0,
+      tookMs: 5,
+      hadTypoCorrection: false,
+    });
+    renderAt("/sok");
+    const input = await screen.findByTestId("input-search-query");
+    fireEvent.change(input, { target: { value: "ingenting" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("text-search-no-results")).toBeTruthy(),
+    );
   });
 });

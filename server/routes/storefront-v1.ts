@@ -67,9 +67,8 @@ import {
 import { listFrontFeatures } from "../services/front-features";
 import { STOREFRONT_FEATURE_CATALOG } from "@shared/schema";
 import { db } from "../db";
-import { eq, inArray, sql } from "drizzle-orm";
-import { UAParser } from "ua-parser-js";
-import { bundles as bundlesTable, bundleComponents, bundleVariants } from "@shared/schema";
+import { eq, inArray } from "drizzle-orm";
+import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
 import { campaignLandingPages as campaignLandingPagesTable } from "@shared/schema";
 import { getSubscriptionCampaign } from "../storage/subscription-campaigns";
 import { consumePreviewToken } from "../services/landing-preview-tokens";
@@ -79,7 +78,7 @@ import { orders as ordersTable } from "@shared/schema";
 import { fronts as frontsTable } from "@shared/schema";
 import { orderItems as orderItemsTable } from "@shared/schema/orders";
 import { subscriptions as subscriptionsTable } from "@shared/schema";
-import { and } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
 import { readConversionConfig, readConversionConfigWithMeta } from "./conversion-config";
 import { getOrCreateReferralCode } from "../services/referral-service";
@@ -129,16 +128,6 @@ import {
   bundleComponentClicks,
 } from "@shared/schema";
 import { ensureReferralTrackingEventsTable } from "../services/referral-tracking-events-ensure";
-import { ensureReturnFundament } from "../services/return-fraud-ensure";
-import { getReturnPolicy } from "../services/return-policy";
-import { withdrawalRequests as withdrawalRequestsTable } from "@shared/schema";
-import {
-  returnLookupRequest as returnLookupRequestSchema,
-  returnLookupResponse as returnLookupResponseSchema,
-  returnSubmitRequest as returnSubmitRequestSchema,
-  returnSubmitResponse as returnSubmitResponseSchema,
-  returnUploadUrlResponse as returnUploadUrlResponseSchema,
-} from "@shared/contracts/storefront-v1";
 import { searchAnalyticsEvents } from "@shared/schema";
 import {
   ensureSearchAnalyticsEventsTable,
@@ -1296,18 +1285,6 @@ export function registerStorefrontV1Routes(app: Express): void {
 
         const ids = allBundles.map((b) => b.id);
         const allComponents = await db.select().from(bundleComponents).where(inArray(bundleComponents.bundleId, ids));
-        // Task #1977 — last varianter for alle komponentene i samme batch.
-        // Tom liste pr. komponent når ingen rader finnes (default-flow).
-        const componentIds = allComponents.map((c) => c.id);
-        const allVariants = componentIds.length
-          ? await db.select().from(bundleVariants).where(inArray(bundleVariants.bundleComponentId, componentIds))
-          : [];
-        const variantsByComponent = new Map<string, typeof allVariants>();
-        for (const v of allVariants) {
-          const arr = variantsByComponent.get(v.bundleComponentId) ?? [];
-          arr.push(v);
-          variantsByComponent.set(v.bundleComponentId, arr);
-        }
 
         const componentSkus = Array.from(new Set(allComponents.map((c) => c.componentSku)));
         const inventoryRows = componentSkus.length
@@ -1395,7 +1372,6 @@ export function registerStorefrontV1Routes(app: Express): void {
             components: comps.map((c) => {
               const inv = invBySku.get(c.componentSku);
               const productId = inv?.productId ?? null;
-              const variantRows = (variantsByComponent.get(c.id) ?? []).slice().sort((a, b) => a.sortOrder - b.sortOrder);
               return {
                 componentSku: c.componentSku,
                 quantity: c.quantity,
@@ -1407,17 +1383,6 @@ export function registerStorefrontV1Routes(app: Express): void {
                 isOptional: c.isOptional ?? false,
                 minQuantity: c.minQuantity ?? 1,
                 maxQuantity: c.maxQuantity ?? 1,
-                // Task #1977 — komponent-id + varianter.
-                bundleComponentId: c.id,
-                variants: variantRows.map((v) => ({
-                  id: v.id,
-                  variantSku: v.variantSku,
-                  label: v.label,
-                  productId: v.productId ?? null,
-                  priceAdjustmentMinor: v.priceAdjustmentOre ?? null,
-                  isDefault: v.isDefault,
-                  sortOrder: v.sortOrder,
-                })),
               };
             }),
           };
@@ -1596,10 +1561,8 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Task #1974 — laster også discount-kolonner så vi kan evaluere
       // bundle-prisen via `computeBundleEffectiveBasePriceOre` før prisliste-
       // overrideren kjøres.
-      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string; kind: string; discountKind: string | null; discountValue: number | null }[] = [];
-      let componentRows: { id: string; bundleId: string; componentSku: string; quantity: number; isOptional: boolean; minQuantity: number; maxQuantity: number }[] = [];
-      // Task #1977 — varianter pr. komponent for variant-validering + pris-justering.
-      let variantRows: { id: string; bundleComponentId: string; variantSku: string; priceAdjustmentOre: number | null; isDefault: boolean }[] = [];
+      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string; discountKind: string | null; discountValue: number | null }[] = [];
+      let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
       try {
         bundleRows = await db
           .select({
@@ -1607,43 +1570,25 @@ export function registerStorefrontV1Routes(app: Express): void {
             bundleSku: bundlesTable.bundleSku,
             priceOre: bundlesTable.priceOre,
             status: bundlesTable.status,
-            kind: bundlesTable.kind,
             discountKind: bundlesTable.discountKind,
             discountValue: bundlesTable.discountValue,
           })
           .from(bundlesTable)
           .where(inArray(bundlesTable.id, uniqueBundleIds));
         componentRows = await db
-          .select({ id: bundleComponents.id, bundleId: bundleComponents.bundleId, componentSku: bundleComponents.componentSku, quantity: bundleComponents.quantity, isOptional: bundleComponents.isOptional, minQuantity: bundleComponents.minQuantity, maxQuantity: bundleComponents.maxQuantity })
+          .select({ bundleId: bundleComponents.bundleId, componentSku: bundleComponents.componentSku, quantity: bundleComponents.quantity })
           .from(bundleComponents)
           .where(inArray(bundleComponents.bundleId, uniqueBundleIds));
-        const allCompIds = componentRows.map((c) => c.id);
-        if (allCompIds.length > 0) {
-          variantRows = await db
-            .select({ id: bundleVariants.id, bundleComponentId: bundleVariants.bundleComponentId, variantSku: bundleVariants.variantSku, priceAdjustmentOre: bundleVariants.priceAdjustmentOre, isDefault: bundleVariants.isDefault })
-            .from(bundleVariants)
-            .where(inArray(bundleVariants.bundleComponentId, allCompIds));
-        }
       } catch (err) {
         logger.error("StorefrontV1", "checkout/drafts: bundle DB-oppslag feilet", { error: String(err) });
         return res.status(500).json({ error: "internal_error" });
       }
       const bundleById = new Map(bundleRows.map((r) => [r.id, r]));
-      const componentsByBundle = new Map<string, typeof componentRows>();
+      const componentsByBundle = new Map<string, { componentSku: string; quantity: number }[]>();
       for (const c of componentRows) {
         const arr = componentsByBundle.get(c.bundleId) ?? [];
-        // Task #1977 — beholder hele komponent-raden (id + isOptional +
-        // min/max) så validatoren kan håndtere variant + dynamic.
-        arr.push(c);
+        arr.push({ componentSku: c.componentSku, quantity: c.quantity });
         componentsByBundle.set(c.bundleId, arr);
-      }
-      // Task #1977 — variant-oppslag pr. komponent-id for SKU-alternat-
-      // sjekk og pris-justering.
-      const variantsByComp = new Map<string, typeof variantRows>();
-      for (const v of variantRows) {
-        const arr = variantsByComp.get(v.bundleComponentId) ?? [];
-        arr.push(v);
-        variantsByComp.set(v.bundleComponentId, arr);
       }
 
       // Task #1951 — bygger en sku→slug-tabell for komponentene, slik at
@@ -1698,85 +1643,23 @@ export function registerStorefrontV1Routes(app: Express): void {
         if (expected.length === 0) {
           return badRequest(res, "Bundle har ingen komponenter konfigurert", { bundleId: group.bundleId });
         }
-        // Task #1977 — Ny validator: linjer skal sende `bundleComponentId`
-        // (peker til bundle_components.id). Variant-SKU er gyldig SKU når
-        // den finnes i bundle_variants for samme komponent. Optional-
-        // komponenter kan utelates. Dynamic-bundles tillater qty i
-        // [minQuantity, maxQuantity]; static (default) krever eksakt
-        // `quantity`. Pris-justeringer fra varianter summeres på toppen
-        // av bundle base/discount/override.
-        const expectedById = new Map(expected.map((c) => [c.id, c]));
-        const submittedByComp = new Map<string, { qty: number; lines: typeof group.lines }>();
-        let variantPriceAdjustmentOre = 0;
-        for (const l of group.lines) {
-          const compId = l.bundleComponentId ?? null;
-          if (!compId || !expectedById.has(compId)) {
-            return badRequest(res, "Bundle-linje peker på ukjent komponent", {
-              bundleId: group.bundleId,
-              bundleInstanceId: instanceId,
-              bundleComponentId: compId,
-            });
-          }
-          const comp = expectedById.get(compId)!;
-          const variants = variantsByComp.get(compId) ?? [];
-          if (l.variantSku) {
-            const variant = variants.find((v) => v.variantSku === l.variantSku);
-            if (!variant) {
-              return badRequest(res, "Ukjent variant for komponent", {
-                bundleComponentId: compId,
-                variantSku: l.variantSku,
-              });
-            }
-            if (variant.priceAdjustmentOre) variantPriceAdjustmentOre += variant.priceAdjustmentOre * l.qty;
-          } else if (variants.length > 0) {
-            // Komponent har varianter konfigurert, men kunden valgte
-            // ingen — vi tar default-varianten hvis den finnes.
-            const def = variants.find((v) => v.isDefault);
-            if (!def) {
-              return badRequest(res, "Komponent krever variant-valg", {
-                bundleComponentId: compId,
-                componentSku: comp.componentSku,
-              });
-            }
-            if (def.priceAdjustmentOre) variantPriceAdjustmentOre += def.priceAdjustmentOre * l.qty;
-          }
-          const slot = submittedByComp.get(compId) ?? { qty: 0, lines: [] };
-          slot.qty += l.qty;
-          slot.lines.push(l);
-          submittedByComp.set(compId, slot);
+        // Bygg multimap "expected SKU → qty" og "submitted SKU → qty";
+        // krev nøyaktig samme nøkler og tall.
+        const expectedMap = new Map<string, number>();
+        for (const c of expected) expectedMap.set(c.componentSku, (expectedMap.get(c.componentSku) ?? 0) + c.quantity);
+        const submittedMap = new Map<string, number>();
+        for (const l of group.lines) submittedMap.set(l.productId, (submittedMap.get(l.productId) ?? 0) + l.qty);
+        if (expectedMap.size !== submittedMap.size) {
+          return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", { bundleId: group.bundleId, bundleInstanceId: instanceId });
         }
-        const isDynamic = b.kind === "dynamic";
-        for (const c of expected) {
-          const slot = submittedByComp.get(c.id);
-          const submittedQty = slot?.qty ?? 0;
-          if (submittedQty === 0) {
-            if (c.isOptional) continue;
-            return badRequest(res, "Påkrevd komponent mangler", {
-              bundleId: group.bundleId,
-              bundleInstanceId: instanceId,
-              bundleComponentId: c.id,
-              componentSku: c.componentSku,
-            });
-          }
-          if (isDynamic) {
-            const min = c.minQuantity ?? 1;
-            const max = c.maxQuantity ?? Math.max(min, 1);
-            if (submittedQty < min || submittedQty > max) {
-              return badRequest(res, "Antall utenfor tillatt bånd for komponent", {
-                bundleComponentId: c.id,
-                componentSku: c.componentSku,
-                min,
-                max,
-                submittedQty,
-              });
-            }
-          } else if (submittedQty !== c.quantity) {
+        for (const [sku, qty] of expectedMap) {
+          if (submittedMap.get(sku) !== qty) {
             return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", {
               bundleId: group.bundleId,
               bundleInstanceId: instanceId,
-              componentSku: c.componentSku,
-              expectedQty: c.quantity,
-              submittedQty,
+              componentSku: sku,
+              expectedQty: qty,
+              submittedQty: submittedMap.get(sku) ?? 0,
             });
           }
         }
@@ -1785,12 +1668,10 @@ export function registerStorefrontV1Routes(app: Express): void {
         // (1) bundle-spesifikk linje via bundleSku, (2) sum av prisliste-
         // priser over komponentene (slug→sku), (3) default-rabatt på
         // `bundles.priceOre`. Ingen override ⇒ standard-pris, som før.
-        // Task #1977 — pris-snapshot bruker faktisk submittede mengder
-        // pr. komponent (dynamic kan avvike fra c.quantity).
         const componentsForPricing = expected.map((c) => ({
           sku: c.componentSku,
           productSlug: componentSlugBySku.get(c.componentSku) ?? null,
-          quantity: submittedByComp.get(c.id)?.qty ?? (c.isOptional ? 0 : c.quantity),
+          quantity: c.quantity,
         }));
         // Task #1974 — Discount-modell evalueres FØR prisliste-overrideren
         // så base-prisen som sendes inn reflekterer evt. fixed_total /
@@ -1808,8 +1689,7 @@ export function registerStorefrontV1Routes(app: Express): void {
               effectiveBase,
             )
           : null;
-        // Task #1977 — variant pris-justering legges på toppen av base/discount/override.
-        bundlePriceTotal += (bundleOverride ?? effectiveBase) + variantPriceAdjustmentOre;
+        bundlePriceTotal += bundleOverride ?? effectiveBase;
       }
     }
 
@@ -1916,23 +1796,6 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `invoice_verification`-featuren på fronten og konsumerer
       // token-en (binding mot telefon, 5-min TTL).
       verificationToken: v.verificationToken ?? null,
-      // Task #1977 — Bundle B-4: forward cart lines slik at legacy
-      // ordre-handleren kan persistere bundle-komponent-rader
-      // (parent_bundle_id, bundle_instance_id, bundle_component_id,
-      // variant_sku) på order_items i stedet for å bygge én generisk
-      // single-line rad. Eldre flyt (ingen `lines` ⇒ legacy default)
-      // beholdes uendret når feltet er tomt.
-      lines: v.lines.map((l) => ({
-        productId: l.productId,
-        sku: l.variantSku ?? null,
-        qty: l.qty,
-        unitPriceMinor: l.unitPriceMinor ?? null,
-        bundleId: l.bundleId ?? null,
-        bundleSku: l.bundleSku ?? null,
-        bundleInstanceId: l.bundleInstanceId ?? null,
-        bundleComponentId: l.bundleComponentId ?? null,
-        variantSku: l.variantSku ?? null,
-      })),
     };
 
     let legacy: { status: number; body: unknown };
@@ -2917,10 +2780,18 @@ export function registerStorefrontV1Routes(app: Express): void {
         frontId: frontIdOf(req),
         categorySlug,
       });
+      // Generer en stabil ID for spørringen slik at klienten kan ekko
+      // den i `search_impression`/`search_click` — uten dette kan ikke
+      // SS-4 koble klikk tilbake til riktig spørring når en bruker
+      // re-søker samme tekst i flere sesjoner.
+      const queryId = crypto.randomUUID();
       // Søkeresultater er per-bruker-spesifikke (ingen prisliste-
       // override foreløpig, men autocomplete har lavt cache-utbytte).
-      res.set("Cache-Control", "public, max-age=10");
-      ok(res, searchResponseSchema, result);
+      // Cache-Control droppes til no-store for at hver respons skal
+      // få sin egen queryId — caching hadde ellers gitt samme ID til
+      // alle brukere som søkte samme tekst innenfor 10 s.
+      res.set("Cache-Control", "no-store");
+      ok(res, searchResponseSchema, { ...result, queryId });
     } catch (err) {
       logger.error("StorefrontV1", "GET /search feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
@@ -2960,7 +2831,13 @@ export function registerStorefrontV1Routes(app: Express): void {
       // bot ikke kan spamme `search_analytics_events` (forurenser
       // suggest-rangeringen og admin-rapporten). 30 req/min per
       // (visitorHash + IP) er rikelig for ekte brukere.
-      if (parsed.data.eventName === "search_performed") {
+      // Task #2012 (SS-2) — også `search_impression` rate-limites: en
+      // resultatside kan fyre 5-20 stk per query, og en bot som spammer
+      // søk ville ellers brent gjennom 30/min på én tastetrykk-burst.
+      if (
+        parsed.data.eventName === "search_performed" ||
+        parsed.data.eventName === "search_impression"
+      ) {
         const ipForRl = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
           ?? req.ip
           ?? "unknown";
@@ -3004,28 +2881,16 @@ export function registerStorefrontV1Routes(app: Express): void {
         }
       }
 
-      // Task #937 + #2014 (SS-4) — Søke-analyse: persistér hele
-      // søke-økten (impression → click → refined → abandoned) til
-      // `search_analytics_events` med felles `query_id` så admin-
-      // rapporten kan rekonstruere kunde-flyten og kjøre attribusjons-
-      // jobben (`server/scheduler/search-attribution.ts`).
-      //
-      // Server-side refined-deteksjon: når et nytt `search_performed`
-      // kommer innen 5 s for samme visitor, omklassifiseres det til
-      // `search_refined` med `from_query` satt til forrige queryNorm.
+      // Task #937 — Søke-analyse: persistér både `search_performed`
+      // (impression) og `product_click` med `source = "search_result"`
+      // (= klikk fra et søkeresultat) til `search_analytics_events`
+      // slik at admin-rapporten kan vise topp-spørringer + CTR.
       const isSearchPerformed = eventName === "search_performed";
       const isSearchImpression = eventName === "search_impression";
-      const isSearchAbandoned = eventName === "search_abandoned";
-      const isSearchRefinedFromClient = eventName === "search_refined";
-      const isSearchClickFromProductClick =
-        eventName === "product_click" && payloadObj.source === "search_result";
-      const isAnySearchEvent =
-        isSearchPerformed
-        || isSearchImpression
-        || isSearchAbandoned
-        || isSearchRefinedFromClient
-        || isSearchClickFromProductClick;
-      if (isAnySearchEvent) {
+      const isSearchClick =
+        (eventName === "product_click" && payloadObj.source === "search_result") ||
+        eventName === "search_click";
+      if (isSearchPerformed || isSearchImpression || isSearchClick) {
         try {
           const queryNorm = normalizeSearchQuery(payloadObj.query);
           if (queryNorm) {
@@ -3042,88 +2907,31 @@ export function registerStorefrontV1Routes(app: Express): void {
             const resultCount = typeof resultCountRaw === "number" && Number.isFinite(resultCountRaw)
               ? Math.max(0, Math.floor(resultCountRaw))
               : null;
-            const queryIdRaw = typeof payloadObj.queryId === "string" ? payloadObj.queryId : null;
+            // Task #2012 (SS-2) — `position` (0-basert) sendes med
+            // `search_impression` og `search_click` for CTR-per-posisjon
+            // i SS-4. NULL for `search_performed` (oversikt uten treff).
             const positionRaw = payloadObj.position;
             const position = typeof positionRaw === "number" && Number.isFinite(positionRaw)
               ? Math.max(0, Math.floor(positionRaw))
               : null;
-            const tookMsRaw = payloadObj.tookMs;
-            const tookMs = typeof tookMsRaw === "number" && Number.isFinite(tookMsRaw)
-              ? Math.max(0, Math.floor(tookMsRaw))
-              : null;
-            const hadTypoCorrectionRaw = payloadObj.hadTypoCorrection;
-            const hadTypoCorrection = typeof hadTypoCorrectionRaw === "boolean"
-              ? hadTypoCorrectionRaw
-              : null;
-
-            // device_class — server-utledet fra UA.
-            const ua = (req.headers["user-agent"] as string | undefined) ?? "";
-            let deviceClass: string = "unknown";
-            try {
-              const parsedUa = new UAParser(ua).getResult();
-              const dt = (parsedUa.device.type ?? "").toLowerCase();
-              if (dt === "mobile") deviceClass = "mobile";
-              else if (dt === "tablet") deviceClass = "tablet";
-              else if (/bot|crawl|spider/i.test(ua)) deviceClass = "bot";
-              else deviceClass = "desktop";
-            } catch {
-              deviceClass = "unknown";
-            }
-
-            // Server-side refined-deteksjon for `search_performed` —
-            // henter siste search_performed/search_impression for
-            // visitor innen 5 s. Hvis treff: skift event-name og
-            // sett from_query.
-            let storedEventName: string;
-            if (isSearchClickFromProductClick) storedEventName = "search_click";
-            else if (isSearchImpression) storedEventName = "search_impression";
-            else if (isSearchAbandoned) storedEventName = "search_abandoned";
-            else if (isSearchRefinedFromClient) storedEventName = "search_refined";
-            else storedEventName = "search_performed";
-
-            let fromQuery: string | null = typeof payloadObj.fromQuery === "string"
-              ? payloadObj.fromQuery.slice(0, 256)
-              : null;
-            if (isSearchPerformed && visitorHash) {
-              try {
-                const recent = await db.execute<{ query_norm: string } & Record<string, unknown>>(sql`
-                  SELECT query_norm
-                  FROM search_analytics_events
-                  WHERE visitor_hash = ${visitorHash}
-                    AND event_name IN ('search_performed','search_impression','search_refined')
-                    AND query_norm <> ${queryNorm}
-                    AND created_at > NOW() - INTERVAL '5 seconds'
-                  ORDER BY created_at DESC
-                  LIMIT 1
-                `);
-                const prev = recent.rows[0]?.query_norm;
-                if (typeof prev === "string" && prev.length > 0) {
-                  storedEventName = "search_refined";
-                  if (!fromQuery) fromQuery = prev.slice(0, 256);
-                }
-              } catch {
-                // best-effort — refined-derivering må aldri blokkere persist.
-              }
-            }
-
+            const persistedEventName = isSearchPerformed
+              ? "search_performed"
+              : isSearchImpression
+                ? "search_impression"
+                : "search_click";
             await ensureSearchAnalyticsEventsTable();
             await db.insert(searchAnalyticsEvents).values({
               frontId: frontIdOf(req),
-              eventName: storedEventName,
+              eventName: persistedEventName,
               queryText,
               queryNorm,
               productId,
               productSlug,
               resultCount,
+              position,
               visitorHash,
               customerId: parsed.data.customerId ?? null,
               url: parsed.data.url ?? null,
-              queryId: queryIdRaw,
-              position,
-              tookMs,
-              hadTypoCorrection,
-              deviceClass,
-              fromQuery,
             });
           }
         } catch (err) {
@@ -4074,516 +3882,6 @@ export function registerStorefrontV1Routes(app: Express): void {
       return res.status(500).json({ error: "internal_error" });
     }
   });
-
-  // -----------------------------------------------------------------
-  // (rr) Selvbetjent retur — Task #2003 (RR-1).
-  //
-  // Tre endepunkter: /returns/lookup (multi-modus ordre-oppslag),
-  // /returns/upload-url (signed PUT mot object storage) og /returns
-  // (oppretter withdrawal_request + logger return_fraud_signals).
-  // RR-1 enforcer kun policy-basert bilde-krav for reklamasjon; RR-2..RR-5
-  // vil bygge auto-godkjenning / admin-review oppå auto_decision_reason.
-  //
-  // Lookup støtter fire modi:
-  //   1. orderRef + (email|phone|zipCode)   — direkte single match
-  //   2. email + approxDate                 — fuzzy ±7 dager
-  //   3. phone + approxDate                 — fuzzy ±7 dager
-  //   4. name + zipCode                     — fallback uten kontaktinfo
-  // Modi 2-4 kan returnere `multi`-respons med MASKERTE kandidater så
-  // vi ikke lekker andres PII.
-  // -----------------------------------------------------------------
-  {
-    const RETURN_LOOKUP_RATE_WINDOW_MS = 5 * 60 * 1000; // 5 min
-    const RETURN_LOOKUP_RATE_MAX = 10;                  // per IP per 5 min
-    const RETURN_LOOKUP_RATE_MAX_PER_REF = 5;           // per orderRef per 5 min
-    const RETURN_LOOKUP_RATE_MAX_PER_ID = 5;            // per email/phone per 5 min
-    const RETURN_SUBMIT_RATE_MAX_PER_ID = 3;            // per email/phone per 5 min
-    const returnLookupHits = new Map<string, number[]>();
-
-    function rateLimitHit(key: string, max: number): boolean {
-      const now = Date.now();
-      const arr = returnLookupHits.get(key) ?? [];
-      const fresh = arr.filter((t) => now - t < RETURN_LOOKUP_RATE_WINDOW_MS);
-      if (fresh.length >= max) {
-        returnLookupHits.set(key, fresh);
-        return false;
-      }
-      fresh.push(now);
-      returnLookupHits.set(key, fresh);
-      return true;
-    }
-    setInterval(() => {
-      const now = Date.now();
-      for (const [k, arr] of returnLookupHits) {
-        const fresh = arr.filter((t) => now - t < RETURN_LOOKUP_RATE_WINDOW_MS);
-        if (fresh.length === 0) returnLookupHits.delete(k);
-        else returnLookupHits.set(k, fresh);
-      }
-    }, 60_000).unref?.();
-
-    function clientIp(req: Request): string {
-      const fwd = req.headers["x-forwarded-for"];
-      if (typeof fwd === "string" && fwd.length > 0) return fwd.split(",")[0]!.trim();
-      return req.ip ?? "unknown";
-    }
-
-    function digitsOnly(s: string): string {
-      return s.replace(/\D+/g, "");
-    }
-
-    function matchesIdentifier(
-      order: { email: string; phone: string; zipCode: string | null; firstName?: string | null; lastName?: string | null },
-      input: { email?: string; phone?: string; zipCode?: string; name?: string },
-    ): boolean {
-      if (input.email && order.email && input.email.toLowerCase() === order.email.toLowerCase()) {
-        return true;
-      }
-      if (input.phone && order.phone) {
-        const a = digitsOnly(input.phone);
-        const b = digitsOnly(order.phone);
-        if (a.length >= 4 && (a === b || a.endsWith(b.slice(-8)) || b.endsWith(a.slice(-8)))) {
-          return true;
-        }
-      }
-      if (input.zipCode && order.zipCode && digitsOnly(input.zipCode) === digitsOnly(order.zipCode)) {
-        return true;
-      }
-      if (input.name) {
-        const orderName = `${order.firstName ?? ""} ${order.lastName ?? ""}`.trim().toLowerCase();
-        const inputName = input.name.trim().toLowerCase();
-        if (orderName.length > 0 && (orderName === inputName || orderName.includes(inputName) || inputName.includes(orderName))) {
-          return true;
-        }
-      }
-      return false;
-    }
-
-    function maskEmail(email: string | null): string | null {
-      if (!email) return null;
-      const at = email.indexOf("@");
-      if (at < 1) return null;
-      const local = email.slice(0, at);
-      const domain = email.slice(at + 1);
-      const maskedLocal = local.length <= 2 ? local[0] + "*" : local[0] + "***" + local.slice(-1);
-      const dotIdx = domain.indexOf(".");
-      const maskedDomain = dotIdx > 0
-        ? domain[0] + "***" + domain.slice(dotIdx)
-        : domain[0] + "***";
-      return `${maskedLocal}@${maskedDomain}`;
-    }
-    function maskPhone(phone: string | null): string | null {
-      if (!phone) return null;
-      const d = digitsOnly(phone);
-      if (d.length < 4) return null;
-      return `*** ${d.slice(-4)}`;
-    }
-    function maskName(first: string | null | undefined, last: string | null | undefined): string | null {
-      const fn = (first ?? "").trim();
-      const ln = (last ?? "").trim();
-      if (!fn && !ln) return null;
-      const initial = (s: string) => s.length > 0 ? `${s[0]}.` : "";
-      return `${fn} ${initial(ln)}`.trim();
-    }
-    function maskZip(zip: string | null): string | null {
-      if (!zip) return null;
-      const d = digitsOnly(zip);
-      if (d.length < 2) return null;
-      return `${d.slice(0, 2)}**`;
-    }
-
-    async function loadOrderByRef(orderRef: string, frontId: string | null) {
-      const trimmed = orderRef.trim();
-      // Først eksakt match på id (uuid) — orderRef kan være uuid for
-      // Royal-Tan-ordrer som ikke har wooOrderId.
-      let row = (await db.select().from(ordersTable).where(eq(ordersTable.id, trimmed)).limit(1))[0];
-      if (!row) {
-        row = (await db.select().from(ordersTable).where(eq(ordersTable.wooOrderId, trimmed)).limit(1))[0];
-      }
-      if (!row) return null;
-      // Front-isolasjon: hvis req har en spesifikk front, krev at ordren
-      // tilhører samme front (eller har null-front for legacy-rader).
-      if (frontId && row.frontId && row.frontId !== frontId) return null;
-      return row;
-    }
-
-    async function buildSingleMatch(order: typeof ordersTable.$inferSelect, policy: { withdrawalWindowDays: number }) {
-      const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
-      const orderDate = order.processingStartedAt ?? null;
-      const deadline = order.withdrawalDeadline
-        ?? (orderDate ? new Date(orderDate.getTime() + policy.withdrawalWindowDays * 24 * 60 * 60 * 1000) : null);
-      const withinWindow = deadline ? deadline.getTime() > Date.now() : true;
-      await ensureReturnFundament();
-      const open = await db.select({ id: withdrawalRequestsTable.id })
-        .from(withdrawalRequestsTable)
-        .where(and(
-          eq(withdrawalRequestsTable.orderId, order.id),
-          inArray(withdrawalRequestsTable.status, ["pending", "approved", "in_transit", "received"]),
-        ))
-        .limit(1);
-      return {
-        matchType: "single" as const,
-        orderId: order.id,
-        wooOrderId: order.wooOrderId ?? null,
-        customerName: `${order.firstName} ${order.lastName}`.trim(),
-        orderDate: (orderDate ?? new Date()).toISOString(),
-        withinWithdrawalWindow: withinWindow,
-        withdrawalDeadline: deadline ? deadline.toISOString() : null,
-        totalOre: Number(order.orderValue ?? 0),
-        currency: order.currency ?? "NOK",
-        lines: items.map((it) => ({
-          orderItemId: it.id,
-          productName: it.productName,
-          sku: it.sku,
-          quantity: it.quantity,
-          unitPriceOre: it.unitPrice,
-        })),
-        hasOpenWithdrawal: open.length > 0,
-      };
-    }
-
-    function toCandidate(order: typeof ordersTable.$inferSelect) {
-      const orderDate = order.processingStartedAt ?? new Date();
-      return {
-        orderId: order.id,
-        wooOrderId: order.wooOrderId ?? null,
-        orderDate: orderDate.toISOString(),
-        emailMasked: maskEmail(order.email ?? null),
-        phoneMasked: maskPhone(order.phone ?? null),
-        nameMasked: maskName(order.firstName ?? null, order.lastName ?? null),
-        zipMasked: maskZip(order.zipCode ?? null),
-        totalOre: Number(order.orderValue ?? 0),
-        currency: order.currency ?? "NOK",
-      };
-    }
-
-    async function findOrdersByMode(input: {
-      email?: string; phone?: string; zipCode?: string; name?: string; approxDate?: string;
-    }, frontId: string | null) {
-      const filters: ReturnType<typeof and>[] = [];
-      if (input.email) {
-        filters.push(sql`LOWER(${ordersTable.email}) = ${input.email.toLowerCase()}` as never);
-      }
-      if (input.phone) {
-        const d = digitsOnly(input.phone);
-        if (d.length >= 4) {
-          filters.push(sql`regexp_replace(${ordersTable.phone}, '\D', '', 'g') LIKE ${'%' + d.slice(-8)}` as never);
-        }
-      }
-      if (input.zipCode) {
-        filters.push(sql`regexp_replace(${ordersTable.zipCode}, '\D', '', 'g') = ${digitsOnly(input.zipCode)}` as never);
-      }
-      if (input.name) {
-        filters.push(sql`LOWER(${ordersTable.firstName} || ' ' || ${ordersTable.lastName}) LIKE ${'%' + input.name.trim().toLowerCase() + '%'}` as never);
-      }
-      if (input.approxDate) {
-        const d = new Date(input.approxDate + "T00:00:00Z");
-        const lo = new Date(d.getTime() - 7 * 24 * 60 * 60 * 1000);
-        const hi = new Date(d.getTime() + 8 * 24 * 60 * 60 * 1000);
-        filters.push(sql`${ordersTable.processingStartedAt} >= ${lo.toISOString()}` as never);
-        filters.push(sql`${ordersTable.processingStartedAt} < ${hi.toISOString()}` as never);
-      }
-      if (frontId) {
-        filters.push(sql`(${ordersTable.frontId} = ${frontId} OR ${ordersTable.frontId} IS NULL)` as never);
-      }
-      if (filters.length === 0) return [];
-      const rows = await db.select().from(ordersTable).where(and(...filters)).limit(11);
-      return rows;
-    }
-
-    app.post(`${base}/returns/lookup`, async (req: Request, res: Response) => {
-      const parsed = returnLookupRequestSchema.safeParse(req.body);
-      if (!parsed.success) return badRequest(res, "Ugyldig forespørsel", parsed.error.issues);
-      const ip = clientIp(req);
-      if (!rateLimitHit(`lookup-ip:${ip}`, RETURN_LOOKUP_RATE_MAX)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      // Per-identifier rate-limit (skanning-vern).
-      if (parsed.data.orderRef && !rateLimitHit(`lookup-ref:${parsed.data.orderRef.toLowerCase()}`, RETURN_LOOKUP_RATE_MAX_PER_REF)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      if (parsed.data.email && !rateLimitHit(`lookup-em:${parsed.data.email.toLowerCase()}`, RETURN_LOOKUP_RATE_MAX_PER_ID)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      if (parsed.data.phone && !rateLimitHit(`lookup-ph:${digitsOnly(parsed.data.phone)}`, RETURN_LOOKUP_RATE_MAX_PER_ID)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      try {
-        const policy = await getReturnPolicy();
-        const frontId = frontIdOf(req);
-        // MODUS 1: orderRef + (email|phone|zipCode) → single direct match.
-        if (parsed.data.orderRef) {
-          const order = await loadOrderByRef(parsed.data.orderRef, frontId);
-          if (!order || !matchesIdentifier(order, parsed.data)) {
-            return res.status(404).json({ error: "not_found" });
-          }
-          const single = await buildSingleMatch(order, policy);
-          return ok(res, returnLookupResponseSchema, single);
-        }
-
-        // MODUS 2-4: ingen orderRef — finn kandidater basert på resten.
-        const candidates = await findOrdersByMode(parsed.data, frontId);
-        if (candidates.length === 0) {
-          return res.status(404).json({ error: "not_found" });
-        }
-        if (candidates.length === 1) {
-          const single = await buildSingleMatch(candidates[0]!, policy);
-          return ok(res, returnLookupResponseSchema, single);
-        }
-        // Flere treff: returner maskerte kandidater så kunden velger
-        // hvilken ordre uten at vi lekker andres data.
-        return ok(res, returnLookupResponseSchema, {
-          matchType: "multi" as const,
-          candidates: candidates.slice(0, 10).map(toCandidate),
-        });
-      } catch (err) {
-        logger.error("StorefrontV1", "POST /returns/lookup feilet", { error: String(err) });
-        return res.status(500).json({ error: "internal_error" });
-      }
-    });
-
-    app.post(`${base}/returns/upload-url`, async (req: Request, res: Response) => {
-      const ip = clientIp(req);
-      if (!rateLimitHit(`upload:${ip}`, 20)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      try {
-        const { ObjectStorageService } = await import(
-          "../replit_integrations/object_storage/objectStorage"
-        );
-        const svc = new ObjectStorageService();
-        const uploadUrl = await svc.getObjectEntityUploadURL();
-        const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
-        return ok(res, returnUploadUrlResponseSchema, {
-          uploadUrl,
-          objectPath,
-          expiresInSeconds: 900,
-        });
-      } catch (err) {
-        logger.error("StorefrontV1", "POST /returns/upload-url feilet", { error: String(err) });
-        return res.status(500).json({ error: "upload_url_failed" });
-      }
-    });
-
-    app.post(`${base}/returns`, async (req: Request, res: Response) => {
-      const parsed = returnSubmitRequestSchema.safeParse(req.body);
-      if (!parsed.success) return badRequest(res, "Ugyldig retur-skjema", parsed.error.issues);
-      const ip = clientIp(req);
-      if (!rateLimitHit(`submit-ip:${ip}`, 10)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      // Per-identifier rate-limit på submit (skanning-vern).
-      if (parsed.data.email && !rateLimitHit(`submit-em:${parsed.data.email.toLowerCase()}`, RETURN_SUBMIT_RATE_MAX_PER_ID)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      if (parsed.data.phone && !rateLimitHit(`submit-ph:${digitsOnly(parsed.data.phone)}`, RETURN_SUBMIT_RATE_MAX_PER_ID)) {
-        return res.status(429).json({ error: "rate_limited" });
-      }
-      try {
-        await ensureReturnFundament();
-        const policy = await getReturnPolicy();
-        const frontId = frontIdOf(req);
-        const order = await loadOrderByRef(parsed.data.orderId, frontId);
-        if (!order) return res.status(404).json({ error: "not_found" });
-        // Re-valider identitet — ikke bare stol på lookup-steget.
-        if (!matchesIdentifier(order, parsed.data)) {
-          return res.status(403).json({ error: "identity_mismatch" });
-        }
-
-        // Idempotency-key dedup: hvis vi allerede har laget en sak med
-        // (orderId, idempotencyKey) — returner samme respons (200, ikke 409).
-        const idemHit = await db.select()
-          .from(withdrawalRequestsTable)
-          .where(and(
-            eq(withdrawalRequestsTable.orderId, order.id),
-            eq(withdrawalRequestsTable.idempotencyKey, parsed.data.idempotencyKey),
-          ))
-          .limit(1);
-        if (idemHit.length > 0) {
-          const dup = idemHit[0]!;
-          const dupReason = (dup.autoDecisionReason ?? {}) as { fraudSignals?: Array<{ flagged?: boolean }> };
-          const dupFlagged = (dupReason.fraudSignals ?? []).some((s) => s.flagged === true);
-          return ok(res, returnSubmitResponseSchema, {
-            ok: true as const,
-            withdrawalRequestId: dup.id,
-            status: dup.status,
-            proposedRefundAmountOre: Number(dup.proposedRefundAmount ?? 0),
-            flaggedForReview: dupFlagged,
-          });
-        }
-
-        // Reklamasjon krever bilde når policy sier så (default true).
-        if (
-          parsed.data.requestType === "reklamasjon"
-          && policy.requirePhotoForReklamasjon
-          && !parsed.data.customerPhotoPath
-        ) {
-          return res.status(400).json({
-            error: "photo_required",
-            message: "Reklamasjon krever at du laster opp bilde av varen.",
-          });
-        }
-
-        // Andre samtidige åpne saker mot ordren (uten samme idempotency-key).
-        const existing = await db.select().from(withdrawalRequestsTable)
-          .where(and(
-            eq(withdrawalRequestsTable.orderId, order.id),
-            inArray(withdrawalRequestsTable.status, ["pending", "approved", "in_transit", "received", "refunded"]),
-          ))
-          .limit(1);
-        if (existing.length > 0) {
-          return res.status(409).json({ error: "withdrawal_exists", withdrawalRequestId: existing[0]!.id });
-        }
-
-        // Normaliser ev. opplastet bilde-sti til /objects/<id>.
-        let normalizedPhotoPath: string | null = null;
-        if (parsed.data.customerPhotoPath) {
-          try {
-            const { ObjectStorageService } = await import(
-              "../replit_integrations/object_storage/objectStorage"
-            );
-            normalizedPhotoPath = new ObjectStorageService()
-              .normalizeObjectEntityPath(parsed.data.customerPhotoPath);
-          } catch {
-            normalizedPhotoPath = parsed.data.customerPhotoPath;
-          }
-        }
-
-        // Beregn foreslått refusjon basert på valgte linjer.
-        const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
-        const itemById = new Map(items.map((i) => [i.id, i] as const));
-        let proposedOre = 0;
-        for (const line of parsed.data.lines) {
-          const it = itemById.get(line.orderItemId);
-          if (!it) return badRequest(res, "Ukjent ordrelinje", { orderItemId: line.orderItemId });
-          if (line.quantity > it.quantity) {
-            return badRequest(res, "For høy retur-kvantitet", {
-              orderItemId: line.orderItemId,
-              max: it.quantity,
-            });
-          }
-          proposedOre += it.unitPrice * line.quantity;
-        }
-
-        // Fraud-signaler (90-dagers vindu) — RR-1 logger, RR-2 enforcer.
-        // Vi inkrementerer per identifikator (customer/email/phone) som
-        // er tilgjengelig.
-        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-        const fraudSignals: Array<{ identifier: string; count: number; flagged: boolean }> = [];
-        const FRAUD_FLAG_THRESHOLD = policy.fraudFlagThreshold90d; // policy-styrt
-        const identifiers: Array<{ type: string; value: string }> = [];
-        if (order.customerId) identifiers.push({ type: "customer", value: order.customerId });
-        if (order.email) identifiers.push({ type: "email", value: order.email.toLowerCase() });
-        if (order.phone) identifiers.push({ type: "phone", value: digitsOnly(order.phone) });
-
-        // Tell historiske returer for denne ordrens kunde-identifikatorer
-        // basert på withdrawal_requests + orders join.
-        for (const id of identifiers) {
-          let countQ;
-          if (id.type === "customer") {
-            countQ = await db.select({ c: sql<number>`count(*)::int` })
-              .from(withdrawalRequestsTable)
-              .where(and(
-                eq(withdrawalRequestsTable.customerId, id.value),
-                gte(withdrawalRequestsTable.requestedAt, ninetyDaysAgo),
-              ));
-          } else if (id.type === "email") {
-            countQ = await db.execute(sql`
-              SELECT COUNT(*)::int AS c
-              FROM withdrawal_requests w
-              JOIN orders o ON o.id = w.order_id
-              WHERE LOWER(o.email) = ${id.value}
-                AND w.requested_at >= ${ninetyDaysAgo.toISOString()}
-            `);
-          } else {
-            countQ = await db.execute(sql`
-              SELECT COUNT(*)::int AS c
-              FROM withdrawal_requests w
-              JOIN orders o ON o.id = w.order_id
-              WHERE regexp_replace(o.phone, '\\D', '', 'g') = ${id.value}
-                AND w.requested_at >= ${ninetyDaysAgo.toISOString()}
-            `);
-          }
-          let count = 0;
-          if (Array.isArray(countQ)) {
-            count = Number((countQ[0] as { c?: number } | undefined)?.c ?? 0);
-          } else {
-            const rows = (countQ as { rows?: Array<{ c?: number }> }).rows ?? [];
-            count = Number(rows[0]?.c ?? 0);
-          }
-          // +1 for denne nye saken (vi teller den med en gang)
-          const newCount = count + 1;
-          const flagged = newCount >= FRAUD_FLAG_THRESHOLD;
-          fraudSignals.push({ identifier: `${id.type}:${id.value}`, count: newCount, flagged });
-        }
-        const flaggedForReview = fraudSignals.some((s) => s.flagged);
-
-        const autoDecisionReason = {
-          policyChecks: [
-            { rule: "withdrawal_window_14d", deadline: order.withdrawalDeadline?.toISOString() ?? null },
-          ],
-          fraudSignals,
-          version: "rr1",
-        };
-
-        const [created] = await db.insert(withdrawalRequestsTable).values({
-          orderId: order.id,
-          frontId: order.frontId ?? frontId,
-          customerId: order.customerId ?? null,
-          reason: parsed.data.reasonText ?? null,
-          requestType: parsed.data.requestType,
-          idempotencyKey: parsed.data.idempotencyKey,
-          customerReasonCode: parsed.data.reasonCode,
-          customerReasonText: parsed.data.reasonText ?? null,
-          autoDecisionReason: autoDecisionReason as unknown as Record<string, unknown>,
-          lineSelections: parsed.data.lines as unknown as Record<string, unknown>,
-          customerPhotoPath: normalizedPhotoPath,
-          proposedRefundAmount: proposedOre,
-          status: "pending",
-        }).returning();
-
-        // Skriv/oppdater return_fraud_signals — én rad per identifikator,
-        // dedup via UNIQUE (identifier_type, identifier_value).
-        for (const id of identifiers) {
-          const sig = fraudSignals.find((s) => s.identifier === `${id.type}:${id.value}`);
-          await db.execute(sql`
-            INSERT INTO return_fraud_signals (
-              identifier_type, identifier_value, returns_count_90d,
-              last_withdrawal_request_id, flagged_at, flag_reason
-            ) VALUES (
-              ${id.type}, ${id.value}, ${sig?.count ?? 1},
-              ${created!.id},
-              ${sig?.flagged ? new Date().toISOString() : null},
-              ${sig?.flagged ? `count_90d_${sig.count}` : null}
-            )
-            ON CONFLICT (identifier_type, identifier_value) DO UPDATE SET
-              returns_count_90d = EXCLUDED.returns_count_90d,
-              last_withdrawal_request_id = EXCLUDED.last_withdrawal_request_id,
-              flagged_at = COALESCE(EXCLUDED.flagged_at, return_fraud_signals.flagged_at),
-              flag_reason = COALESCE(EXCLUDED.flag_reason, return_fraud_signals.flag_reason),
-              updated_at = NOW()
-          `);
-        }
-
-        logger.info("StorefrontV1", "POST /returns: opprettet", {
-          withdrawalRequestId: created!.id,
-          orderId: order.id,
-          frontId: order.frontId ?? frontId,
-          flaggedForReview,
-        });
-
-        return ok(res, returnSubmitResponseSchema, {
-          ok: true as const,
-          withdrawalRequestId: created!.id,
-          status: created!.status,
-          proposedRefundAmountOre: proposedOre,
-          flaggedForReview,
-        });
-      } catch (err) {
-        logger.error("StorefrontV1", "POST /returns feilet", { error: String(err) });
-        return res.status(500).json({ error: "internal_error" });
-      }
-    });
-  }
 
   app.post(
     `${base}/gift-card/apply`,

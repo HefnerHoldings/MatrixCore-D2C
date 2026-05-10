@@ -30,6 +30,10 @@ export async function ensureSearchAnalyticsEventsTable(): Promise<void> {
           created_at TIMESTAMP DEFAULT NOW() NOT NULL
         )
       `);
+      // Task #2012 (SS-2) — `position` for impression/click. ALTER er
+      // idempotent (IF NOT EXISTS) slik at eldre DB-er får kolonnen
+      // automatisk uten manuell migrering.
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS position INTEGER`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_query_idx ON search_analytics_events (query_norm)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_event_idx ON search_analytics_events (event_name)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_created_idx ON search_analytics_events (created_at)`);

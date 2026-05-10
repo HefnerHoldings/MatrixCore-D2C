@@ -1,6 +1,7 @@
 import { Route, Switch, Link } from "wouter";
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useState } from "react";
 import AdminDebugBanner from "./components/AdminDebugBanner";
+import SearchModal from "./components/SearchModal";
 
 const Home = lazy(() => import("./pages/Home"));
 const SlikFungererDet = lazy(() => import("./pages/SlikFungererDet"));
@@ -20,12 +21,14 @@ const Undersokelse = lazy(() => import("./pages/Undersokelse"));
 const UndersokelseOpplasting = lazy(() => import("./pages/UndersokelseOpplasting"));
 const Landing = lazy(() => import("./pages/Landing"));
 const NotFound = lazy(() => import("./pages/NotFound"));
+const Sok = lazy(() => import("./pages/Sok"));
 
 function PageLoader() {
   return <div className="rt-card" style={{ textAlign: "center" }}>Laster …</div>;
 }
 
 export default function App() {
+  const [searchOpen, setSearchOpen] = useState(false);
   return (
     <div className="rt-shell">
       <header className="rt-header">
@@ -36,9 +39,27 @@ export default function App() {
           <Link href="/teknologi">Teknologi</Link>
           <Link href="/blogg">Blogg</Link>
           <Link href="/min-side">Min side</Link>
+          <button
+            type="button"
+            data-testid="button-open-search"
+            aria-label="Søk"
+            onClick={() => setSearchOpen(true)}
+            style={{
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              fontSize: "1.1rem",
+              padding: "0 8px",
+              color: "inherit",
+            }}
+          >
+            🔍
+          </button>
           <Link href="/bestill" className="rt-button" style={{ padding: "8px 16px", fontSize: "0.85rem" }}>Bestill</Link>
         </nav>
       </header>
+
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 
       <main>
         <Suspense fallback={<PageLoader />}>
@@ -64,6 +85,7 @@ export default function App() {
             <Route path="/undersokelse/opplasting/:token" component={UndersokelseOpplasting} />
             <Route path="/undersokelse/:token" component={Undersokelse} />
             <Route path="/landing/:slug" component={Landing} />
+            <Route path="/sok" component={Sok} />
             <Route component={NotFound} />
           </Switch>
         </Suspense>

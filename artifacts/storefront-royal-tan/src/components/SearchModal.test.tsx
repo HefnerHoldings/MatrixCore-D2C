@@ -1,0 +1,126 @@
+// Task #2012 (SS-2) — verifiserer at header-søke-modalen i Royal Tan
+// debouncer suggest-kallet, viser forslag, og navigerer til /sok?q=…
+// ved Enter eller forslag-klikk.
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor, cleanup, fireEvent, act } from "@testing-library/react";
+import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+
+const searchSuggestMock = vi.fn();
+
+vi.mock("@/lib/sdk", () => ({
+  sdk: {
+    searchSuggest: (...args: unknown[]) => searchSuggestMock(...args),
+  },
+}));
+
+import SearchModal from "./SearchModal";
+
+function renderModal() {
+  const { hook, history } = memoryLocation({ path: "/", record: true });
+  const onClose = vi.fn();
+  const utils = render(
+    <Router hook={hook}>
+      <SearchModal open={true} onClose={onClose} />
+    </Router>,
+  );
+  return { ...utils, onClose, history };
+}
+
+describe("<SearchModal /> — autocomplete", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    searchSuggestMock.mockReset();
+    searchSuggestMock.mockResolvedValue({
+      suggestions: [
+        { kind: "product", text: "Royal Tan", slug: "royal-tan" },
+        { kind: "query", text: "selvbruning", slug: null },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  // Hjelper: vent på at en mikro-tick har kjørt slik at promise-callbacks
+  // (sdk.searchSuggest().then(...)) får oppdatert state, mens vi
+  // fortsatt har fake-timers aktive.
+  async function flush() {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it("debouncer (~200 ms) før den kaller searchSuggest, og viser forslag", async () => {
+    renderModal();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "ro" } });
+
+    expect(searchSuggestMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+    });
+    await flush();
+
+    expect(searchSuggestMock).toHaveBeenCalledTimes(1);
+    expect(searchSuggestMock.mock.calls[0][0]).toMatchObject({ q: "ro" });
+
+    expect(screen.getByTestId("button-suggestion-0")).toBeTruthy();
+    expect(screen.getByTestId("button-suggestion-1")).toBeTruthy();
+  });
+
+  it("Enter på input navigerer til /sok?q=… og lukker modal", async () => {
+    const { history, onClose } = renderModal();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "tan" } });
+    const form = input.closest("form")!;
+    fireEvent.submit(form);
+
+    expect(onClose).toHaveBeenCalled();
+    expect(history[history.length - 1]).toBe("/sok?q=tan");
+  });
+
+  it("klikk på query-forslag navigerer til /sok?q=…", async () => {
+    const { history, onClose } = renderModal();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "se" } });
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+    });
+    await flush();
+    fireEvent.click(screen.getByTestId("button-suggestion-1"));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(history[history.length - 1]).toBe("/sok?q=selvbruning");
+  });
+
+  it("klikk på produkt-forslag navigerer til /bestill?produkt=slug", async () => {
+    const { history, onClose } = renderModal();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "ro" } });
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+    });
+    await flush();
+    fireEvent.click(screen.getByTestId("button-suggestion-0"));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(history[history.length - 1]).toBe("/bestill?produkt=royal-tan");
+  });
+
+  it("kort prefiks (< 2 tegn) trigger ikke suggest-kall", async () => {
+    renderModal();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "r" } });
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+    });
+    await flush();
+    expect(searchSuggestMock).not.toHaveBeenCalled();
+  });
+});
