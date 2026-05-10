@@ -1640,3 +1640,64 @@ export const insertSearchAnalyticsEventSchema = createInsertSchema(searchAnalyti
 }).omit({ id: true, createdAt: true });
 export type InsertSearchAnalyticsEvent = z.infer<typeof insertSearchAnalyticsEventSchema>;
 export type SearchAnalyticsEvent = typeof searchAnalyticsEvents.$inferSelect;
+
+// ---------------------------------------------------------------------
+// 18. Søke-synonymer + redirects — Task #2013 (SS-3).
+//
+// `search_synonyms`: Liste av synonym-grupper. Hver rad er ETT bånd av
+// likeverdige termer (`tabletter ↔ kapsler ↔ piller`). Søke-tjenesten
+// ekspanderer queryen via gruppen før FTS-bygging. `front_id = NULL`
+// betyr global gruppe (gjelder alle fronter); ellers per-front.
+//
+// `search_redirects`: Hvis en (norm) query matcher en redirect, sender
+// vi brukeren rett til en URL i stedet for resultatlisten.
+// `match_mode = "exact"` matcher hele queryen, `prefix` matcher hvis
+// queryen starter med `query_norm`.
+// ---------------------------------------------------------------------
+export const searchSynonyms = pgTable("search_synonyms", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  terms: text("terms").array().notNull().default(sql`'{}'::text[]`),
+  note: text("note"),
+  updatedBy: varchar("updated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_synonyms_front_idx").on(table.frontId),
+]);
+
+export const insertSearchSynonymSchema = createInsertSchema(searchSynonyms, {
+  terms: z.array(z.string().min(1).max(64)).min(2).max(32),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertSearchSynonym = z.infer<typeof insertSearchSynonymSchema>;
+export type SearchSynonym = typeof searchSynonyms.$inferSelect;
+
+export const SEARCH_REDIRECT_MATCH_MODES = ["exact", "prefix"] as const;
+export type SearchRedirectMatchMode = (typeof SEARCH_REDIRECT_MATCH_MODES)[number];
+
+export const searchRedirects = pgTable("search_redirects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  queryNorm: text("query_norm").notNull(),
+  targetUrl: text("target_url").notNull(),
+  matchMode: text("match_mode").notNull().default("exact"),
+  note: text("note"),
+  updatedBy: varchar("updated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_redirects_front_idx").on(table.frontId),
+  // NB: ekte uniqueness håndteres i ensure-SQL i
+  // server/services/search-synonyms-redirects.ts via et expression-
+  // index (`COALESCE(front_id,'')`) slik at globale rader (front_id IS
+  // NULL) faktisk dedupes. Drizzle kan ikke uttrykke COALESCE-index.
+  index("search_redirects_front_query_idx").on(table.frontId, table.queryNorm),
+]);
+
+export const insertSearchRedirectSchema = createInsertSchema(searchRedirects, {
+  queryNorm: z.string().min(1).max(256),
+  targetUrl: z.string().min(1).max(512),
+  matchMode: z.enum(SEARCH_REDIRECT_MATCH_MODES),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertSearchRedirect = z.infer<typeof insertSearchRedirectSchema>;
+export type SearchRedirect = typeof searchRedirects.$inferSelect;

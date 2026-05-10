@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
+import SynonymsRedirectsTab from "./Sokeanalyse.SynonymsRedirects";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
@@ -142,6 +143,7 @@ function QueryRow({
 export default function Sokeanalyse() {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<"analyse" | "innhold">("analyse");
 
   const reportQ = useQuery<SearchAnalyticsResponse>({
     queryKey: ["/api/admin/reports/search-analytics"],
@@ -171,15 +173,45 @@ export default function Sokeanalyse() {
       accent={accent}
     >
       <div data-testid="page-search-analytics">
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
-          {"Topp-spørringer"}
-        </div>
-        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {data
-            ? t("sokeanalyse.dataTotalsUniquequeriesUnikeSoek", { formatPctdatatotalsc: formatPct(data.totals.ctr) })
-            : "Henter søke-data…"}
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
+              {tab === "analyse" ? "Topp-spørringer" : "Synonymer & redirects"}
+            </div>
+            <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
+              {tab === "analyse"
+                ? data
+                  ? t("sokeanalyse.dataTotalsUniquequeriesUnikeSoek", { formatPctdatatotalsc: formatPct(data.totals.ctr) })
+                  : "Henter søke-data…"
+                : "Forbedre treff-rate ved å gruppere synonymer eller sende kunden direkte til en URL."}
+            </div>
+          </div>
+          <div className="inline-flex border border-slate-200 rounded-md overflow-hidden text-[12px]">
+            <button
+              type="button"
+              onClick={() => setTab("analyse")}
+              className={`px-3 py-1.5 ${tab === "analyse" ? "bg-slate-800 text-white" : "bg-white text-slate-700"}`}
+              data-testid="tab-button-analyse"
+            >
+              Analyse
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("innhold")}
+              className={`px-3 py-1.5 border-l border-slate-200 ${tab === "innhold" ? "bg-slate-800 text-white" : "bg-white text-slate-700"}`}
+              data-testid="tab-button-innhold"
+            >
+              Synonymer & redirects
+            </button>
+          </div>
         </div>
 
+        {tab === "innhold" ? (
+          <div className="mt-4">
+            <SynonymsRedirectsTab />
+          </div>
+        ) : (
+        <>
         <div className="grid grid-cols-4 gap-4 mt-4">
           <KpiCard
             accent={accent}
@@ -343,6 +375,8 @@ export default function Sokeanalyse() {
             )}
           </Card>
         </div>
+        </>
+        )}
       </div>
     </NerveShell>
   );

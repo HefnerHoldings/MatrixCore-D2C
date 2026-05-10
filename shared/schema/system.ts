@@ -428,12 +428,16 @@ export const audienceSyncRuns = pgTable("audience_sync_runs", {
 
 export type AudienceSyncRun = typeof audienceSyncRuns.$inferSelect;
 
-// Task #1999 (S-3) + Task #2000 (S-4) — daglige snapshots av member_count for
-// tidsserie-grafen i segment-detalj-drawer (S-3) OG for z-score-basert
+// Task #1999 (S-3) + Task #2000 (S-4) — daglige snapshots av member_count
+// for tidsserie-grafen i segment-detalj-drawer (S-3) OG for z-score-basert
 // anomaly-detection (S-4). UNIQUE(segment_id, day) hindrer dobbelt-skriving
 // hvis daily-tikk kjøres flere ganger. zScore/anomalyFlagged skrives av
 // scheduler/segment-anomaly.ts pr. UTC-dag.
-export const audienceSegmentSizeSnapshots = pgTable("audience_segment_size_snapshots", {
+// NB: Renamed fra `audienceSegmentSizeSnapshots` til
+// `audienceSegmentDailySizeSnapshots` (table `audience_segment_daily_size_snapshots`)
+// fordi navnet kolliderte med S-2-deklarasjonen høyere oppe (capturedAt/
+// memberCount) og brakk server-builden (`Multiple exports with the same name`).
+export const audienceSegmentDailySizeSnapshots = pgTable("audience_segment_daily_size_snapshots", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
   day: text("day").notNull(),
@@ -442,11 +446,11 @@ export const audienceSegmentSizeSnapshots = pgTable("audience_segment_size_snaps
   anomalyFlagged: boolean("anomaly_flagged").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
-  uniqueIndex("audience_segment_size_snapshots_seg_day_uniq").on(table.segmentId, table.day),
-  index("audience_segment_size_snapshots_seg_idx").on(table.segmentId, table.day),
+  uniqueIndex("audience_segment_daily_size_snapshots_seg_day_uniq").on(table.segmentId, table.day),
+  index("audience_segment_daily_size_snapshots_seg_idx").on(table.segmentId, table.day),
 ]);
 
-export type AudienceSegmentSizeSnapshot = typeof audienceSegmentSizeSnapshots.$inferSelect;
+export type AudienceSegmentDailySizeSnapshot = typeof audienceSegmentDailySizeSnapshots.$inferSelect;
 
 // Task #1999 (S-3) — entry/exit-trigger-config: kobler et segment til en
 // flow som skal kjøres når kunder enters/exits. flowKind er enten

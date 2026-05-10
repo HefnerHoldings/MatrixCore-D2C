@@ -29,6 +29,12 @@ import { ensureStorefrontSearchInfra } from "./storefront-search-ensure";
 import { ensureSearchAnalyticsEventsTable } from "./search-analytics-events-ensure";
 import { logger } from "../logger";
 import { createRateLimitNamespace } from "./rate-limit-bucket";
+import {
+  getSearchContentSnapshot,
+  buildSynonymExpansion,
+  findRedirectInSnapshot,
+  type RedirectMatch,
+} from "./search-synonyms-redirects";
 
 const TAG = "StorefrontSearch";
 
@@ -56,6 +62,10 @@ export interface SearchResult {
   totalCount: number;
   tookMs: number;
   hadTypoCorrection: boolean;
+  /** Hvis satt: caller bør 302-redirecte i stedet for å vise produkter. */
+  redirect?: { url: string; matchedBy: "exact" | "prefix" } | null;
+  /** True hvis FTS-queryen ble ekspandert via synonym-grupper. */
+  hadSynonymExpansion?: boolean;
 }
 
 export interface SearchSuggestion {
@@ -139,10 +149,38 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
       totalCount: 0,
       tookMs: Date.now() - start,
       hadTypoCorrection: false,
+      redirect: null,
+      hadSynonymExpansion: false,
     };
   }
 
   await ensureStorefrontSearchInfra();
+
+  // Steg 0 — Sjekk redirect først. Hvis admin har konfigurert at
+  // "tan oil" skal sende kunden rett til en sol-kategori, kortslutter
+  // vi resultatlisten her. Synonym-snapshotet hentes uansett (samme
+  // cache) og brukes til ekspansjon hvis det ikke matcher en redirect.
+  let redirectMatch: RedirectMatch | null = null;
+  let synonymExpansion: string | null = null;
+  try {
+    const snapshot = await getSearchContentSnapshot(frontId);
+    redirectMatch = findRedirectInSnapshot(query, snapshot, frontId);
+    if (redirectMatch) {
+      return {
+        query,
+        queryId,
+        products: [],
+        totalCount: 0,
+        tookMs: Date.now() - start,
+        hadTypoCorrection: false,
+        redirect: { url: redirectMatch.url, matchedBy: redirectMatch.matchedBy },
+        hadSynonymExpansion: false,
+      };
+    }
+    synonymExpansion = buildSynonymExpansion(query, snapshot);
+  } catch (err) {
+    logger.warn(TAG, "synonym/redirect snapshot feilet — fortsetter uten", { err: String(err) });
+  }
 
   // Felles JOIN-fragmenter — gjenbrukes på tvers av FTS, trigram og
   // COUNT-spørringene slik at filtrene er identiske i alle 4 spørringer.
@@ -160,6 +198,13 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
   // og strippper operatorer; trygt mot SQL-injeksjon i query-streng).
   // `LATERAL` for primær-bilde + nyeste pris-rad slik at vi unngår
   // N+1 og fortsatt får deterministisk én rad per produkt.
+  // Hvis vi har synonym-ekspansjon: bygg tsquery med `to_tsquery` (lar
+  // oss bruke OR mellom synonymer). Ellers `plainto_tsquery` som før
+  // (parser splitter trygt på whitespace, strippper operatorer).
+  const tsqExpr = synonymExpansion
+    ? sql`to_tsquery('norwegian', ${synonymExpansion})`
+    : sql`plainto_tsquery('norwegian', ${query})`;
+
   let rows: ProductRow[];
   try {
     const ftsResult = await db.execute<ProductRow>(sql`
@@ -172,7 +217,7 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
         inv.price_ore AS price_ore,
         ts_rank_cd(p.search_vector, q.tsq) AS rank
       FROM products p
-      CROSS JOIN (SELECT plainto_tsquery('norwegian', ${query}) AS tsq) q
+      CROSS JOIN (SELECT ${tsqExpr} AS tsq) q
       ${categoryJoin}
       ${frontJoin}
       LEFT JOIN LATERAL (
@@ -206,7 +251,7 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
       const countResult = await db.execute<{ c: number } & Record<string, unknown>>(sql`
         SELECT COUNT(*)::int AS c
         FROM products p
-        CROSS JOIN (SELECT plainto_tsquery('norwegian', ${query}) AS tsq) q
+        CROSS JOIN (SELECT ${tsqExpr} AS tsq) q
         ${categoryJoin}
         ${frontJoin}
         WHERE p.status = 'active' AND p.search_vector @@ q.tsq
@@ -222,6 +267,8 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
       totalCount,
       tookMs: Date.now() - start,
       hadTypoCorrection: false,
+      redirect: null,
+      hadSynonymExpansion: synonymExpansion !== null,
     };
   }
 
@@ -288,6 +335,8 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
     totalCount: trigramTotal,
     tookMs: Date.now() - start,
     hadTypoCorrection: trigramRows.length > 0,
+    redirect: null,
+    hadSynonymExpansion: synonymExpansion !== null,
   };
 }
 

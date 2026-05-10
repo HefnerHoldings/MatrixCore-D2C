@@ -1378,6 +1378,12 @@ export const searchProductHit = z.object({
 });
 export type SearchProductHit = z.infer<typeof searchProductHit>;
 
+export const searchRedirect = z.object({
+  url: z.string(),
+  matchedBy: z.enum(["exact", "prefix"]),
+});
+export type SearchRedirectResponse = z.infer<typeof searchRedirect>;
+
 export const searchResponse = z.object({
   // Stabil ID for denne søke-spørringen — klienten ekkoer den i
   // `search_impression`/`search_click`-event-payloads slik at SS-4 kan
@@ -1389,6 +1395,8 @@ export const searchResponse = z.object({
   totalCount: z.number().int().nonnegative(),
   tookMs: z.number().int().nonnegative(),
   hadTypoCorrection: z.boolean(),
+  hadSynonymExpansion: z.boolean().optional(),
+  redirect: searchRedirect.nullable().optional(),
 });
 export type SearchResponse = z.infer<typeof searchResponse>;
 

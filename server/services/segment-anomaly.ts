@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { and, eq, sql, desc } from "drizzle-orm";
 import { db } from "../db";
-import { audienceSegments, audienceSegmentSizeSnapshots, SYSTEM_SETTING_KEYS } from "@shared/schema";
+import { audienceSegments, audienceSegmentDailySizeSnapshots, SYSTEM_SETTING_KEYS } from "@shared/schema";
 import { storage } from "../storage";
 import { logger } from "../logger";
 import { createAdminNotification } from "../notifications";
@@ -95,15 +95,15 @@ export async function processAudienceAnomalyDetection(): Promise<{
 
     // Hent rullerende vindu BEFORE dagens snapshot.
     const history = await db
-      .select({ size: audienceSegmentSizeSnapshots.memberCount, date: audienceSegmentSizeSnapshots.day })
-      .from(audienceSegmentSizeSnapshots)
+      .select({ size: audienceSegmentDailySizeSnapshots.memberCount, date: audienceSegmentDailySizeSnapshots.day })
+      .from(audienceSegmentDailySizeSnapshots)
       .where(
         and(
-          eq(audienceSegmentSizeSnapshots.segmentId, seg.id),
-          sql`${audienceSegmentSizeSnapshots.day} < ${today}`,
+          eq(audienceSegmentDailySizeSnapshots.segmentId, seg.id),
+          sql`${audienceSegmentDailySizeSnapshots.day} < ${today}`,
         ),
       )
-      .orderBy(desc(audienceSegmentSizeSnapshots.day))
+      .orderBy(desc(audienceSegmentDailySizeSnapshots.day))
       .limit(tuning.windowDays);
 
     const sizes = history.map((h) => Number(h.size) || 0);
@@ -119,7 +119,7 @@ export async function processAudienceAnomalyDetection(): Promise<{
 
     // UPSERT dagens snapshot.
     await db
-      .insert(audienceSegmentSizeSnapshots)
+      .insert(audienceSegmentDailySizeSnapshots)
       .values({
         segmentId: seg.id,
         day: today,
@@ -128,7 +128,7 @@ export async function processAudienceAnomalyDetection(): Promise<{
         anomalyFlagged: isAnomaly,
       })
       .onConflictDoUpdate({
-        target: [audienceSegmentSizeSnapshots.segmentId, audienceSegmentSizeSnapshots.day],
+        target: [audienceSegmentDailySizeSnapshots.segmentId, audienceSegmentDailySizeSnapshots.day],
         set: { memberCount: size, zScore, anomalyFlagged: isAnomaly },
       });
 

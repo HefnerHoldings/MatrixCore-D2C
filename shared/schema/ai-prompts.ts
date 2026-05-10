@@ -128,5 +128,7 @@ export const SEEDED_PROMPT_KEYS = [
   // Task #2000 (S-4) — Orb foreslår nye segment-ideer fra ML-felter
   // (visitor_cluster + conversion_probability) på kunde-graphen.
   "segment_recommend_from_ml",
+  // Task #2013 (SS-3) — Foreslår synonym-grupper fra no-results-clustre.
+  "search_synonym_suggest",
 ] as const;
 export type SeededPromptKey = typeof SEEDED_PROMPT_KEYS[number];
