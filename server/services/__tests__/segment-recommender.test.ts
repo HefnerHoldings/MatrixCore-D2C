@@ -6,10 +6,12 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  recommendSegmentsFromMl,
   suggestSegmentName,
   __setRunTemplateForTests,
 } from "../segment-recommender";
 import type { runTemplate as RunTemplateFn } from "../ai-prompts-store";
+import { db } from "../../db";
 
 type RunTemplateInput = Parameters<typeof RunTemplateFn>[0];
 type RunTemplateResult = Awaited<ReturnType<typeof RunTemplateFn>>;
@@ -46,6 +48,137 @@ beforeEach(() => {
   lastInput = null;
   nextResult = null;
   nextError = null;
+});
+
+describe("recommendSegmentsFromMl", () => {
+  const originalExecute = db.execute.bind(db);
+  let executeCalls: number;
+  let executeQueue: Array<{ rows: any[] }>;
+
+  before(() => {
+    (db as any).execute = async (..._args: any[]) => {
+      executeCalls += 1;
+      const next = executeQueue.shift();
+      if (!next) throw new Error("Uventet db.execute-kall i test");
+      return next as any;
+    };
+  });
+
+  after(() => {
+    (db as any).execute = originalExecute;
+  });
+
+  beforeEach(() => {
+    executeCalls = 0;
+    executeQueue = [];
+  });
+
+  it("returnerer [] når totalCustomers er 0", async () => {
+    executeQueue = [
+      { rows: [] }, // cluster distribution
+      { rows: [{ p25: null, p50: null, p75: null, p90: null }] }, // percentiles
+      { rows: [{ c: 0 }] }, // total
+    ];
+    const out = await recommendSegmentsFromMl();
+    assert.deepEqual(out, []);
+    assert.equal(executeCalls, 3);
+    assert.equal(lastInput, null, "AI skal ikke kalles uten data");
+  });
+
+  it("returnerer [] når clusterDistribution er tom", async () => {
+    executeQueue = [
+      { rows: [] }, // cluster distribution tom
+      { rows: [{ p25: 0.1, p50: 0.2, p75: 0.5, p90: 0.8 }] },
+      { rows: [{ c: 1500 }] },
+    ];
+    const out = await recommendSegmentsFromMl();
+    assert.deepEqual(out, []);
+    assert.equal(lastInput, null);
+  });
+
+  it("kaller AI med distribusjon/percentil/total og returnerer recommendations", async () => {
+    executeQueue = [
+      { rows: [{ cluster: 2, count: 320 }, { cluster: 0, count: 110 }] },
+      { rows: [{ p25: 0.12, p50: 0.34, p75: 0.66, p90: 0.91 }] },
+      { rows: [{ c: 4321 }] },
+    ];
+    nextResult = stubResult({
+      recommendations: [
+        { name: "A", description: "da", rules: { x: 1 }, rationale: "ra" },
+        { name: "B", description: "db", rules: { x: 2 }, rationale: "rb" },
+      ],
+    });
+
+    const out = await recommendSegmentsFromMl();
+
+    assert.equal(out.length, 2);
+    assert.equal(out[0].name, "A");
+    assert.equal(lastInput?.key, "segment_recommend_from_ml");
+    assert.equal(lastInput?.expectJson, true);
+    assert.equal(lastInput?.variables.totalCustomers, "4321");
+    const cd = JSON.parse(String(lastInput?.variables.clusterDistribution));
+    assert.deepEqual(cd, [
+      { cluster: 2, count: 320 },
+      { cluster: 0, count: 110 },
+    ]);
+    const pp = JSON.parse(String(lastInput?.variables.probPercentiles));
+    assert.deepEqual(pp, { p25: 0.12, p50: 0.34, p75: 0.66, p90: 0.91 });
+  });
+
+  it("slicer til maks 5 anbefalinger selv om AI returnerer flere", async () => {
+    executeQueue = [
+      { rows: [{ cluster: 1, count: 50 }] },
+      { rows: [{ p25: 0, p50: 0, p75: 0, p90: 0 }] },
+      { rows: [{ c: 100 }] },
+    ];
+    const many = Array.from({ length: 9 }, (_, i) => ({
+      name: `S${i}`,
+      description: "",
+      rules: {},
+      rationale: "",
+    }));
+    nextResult = stubResult({ recommendations: many });
+
+    const out = await recommendSegmentsFromMl();
+    assert.equal(out.length, 5);
+    assert.deepEqual(
+      out.map((r) => r.name),
+      ["S0", "S1", "S2", "S3", "S4"],
+    );
+  });
+
+  it("returnerer [] når AI-svaret mangler `recommendations`", async () => {
+    executeQueue = [
+      { rows: [{ cluster: 1, count: 10 }] },
+      { rows: [{ p25: 0, p50: 0, p75: 0, p90: 0 }] },
+      { rows: [{ c: 25 }] },
+    ];
+    nextResult = stubResult({ noted: "ingenting nyttig" });
+    const out = await recommendSegmentsFromMl();
+    assert.deepEqual(out, []);
+  });
+
+  it("returnerer [] når AI gir parsed=null", async () => {
+    executeQueue = [
+      { rows: [{ cluster: 1, count: 10 }] },
+      { rows: [{ p25: 0, p50: 0, p75: 0, p90: 0 }] },
+      { rows: [{ c: 25 }] },
+    ];
+    nextResult = { ...stubResult(null), parsed: null } as RunTemplateResult;
+    const out = await recommendSegmentsFromMl();
+    assert.deepEqual(out, []);
+  });
+
+  it("returnerer [] når `recommendations` ikke er en array", async () => {
+    executeQueue = [
+      { rows: [{ cluster: 1, count: 10 }] },
+      { rows: [{ p25: 0, p50: 0, p75: 0, p90: 0 }] },
+      { rows: [{ c: 25 }] },
+    ];
+    nextResult = stubResult({ recommendations: "not-an-array" });
+    const out = await recommendSegmentsFromMl();
+    assert.deepEqual(out, []);
+  });
 });
 
 describe("suggestSegmentName", () => {
