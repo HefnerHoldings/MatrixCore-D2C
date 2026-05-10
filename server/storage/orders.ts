@@ -988,7 +988,30 @@ export async function getFunnelStats(days: number = 30, opts?: { excludeAdmin?: 
   return { ...stepCounts, dropOffRates };
 }
 
-export async function getCustomers(options?: { limit?: number; search?: string; rfmSegment?: string; minFraudScore?: number }): Promise<Customer[]> {
+export interface GetCustomersOptions {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  rfmSegment?: string;
+  minFraudScore?: number;
+  // Task #1985 (K-3) — utvidede filtre for KundeVerkstedet.
+  countryCode?: string;
+  tag?: string;
+  subscriptionStatus?: string;
+  healthMin?: number;
+  healthMax?: number;
+  createdFrom?: Date;
+  createdTo?: Date;
+  /**
+   * Begrens til kunder som har minst ett abonnement på gitt front.
+   * Multi-front aware via subscriptions.front_id.
+   */
+  frontId?: string;
+  /** Returner kun ID-er istedenfor full kunde-rad. Brukes av bulk-action. */
+  idsOnly?: boolean;
+}
+
+export async function getCustomers(options?: GetCustomersOptions): Promise<Customer[]> {
   const conditions = [];
   if (options?.search) {
     conditions.push(or(
@@ -1000,12 +1023,26 @@ export async function getCustomers(options?: { limit?: number; search?: string; 
   }
   if (options?.rfmSegment) conditions.push(eq(customers.rfmSegment, options.rfmSegment));
   if (options?.minFraudScore) conditions.push(gte(customers.fraudScore, options.minFraudScore));
+  if (options?.countryCode) conditions.push(eq(customers.countryCode, options.countryCode));
+  if (options?.subscriptionStatus) conditions.push(eq(customers.subscriptionStatus, options.subscriptionStatus));
+  if (options?.tag) {
+    conditions.push(sql`${customers.tags} && ARRAY[${options.tag}]::text[]`);
+  }
+  if (typeof options?.healthMin === "number") conditions.push(gte(customers.healthScore, options.healthMin));
+  if (typeof options?.healthMax === "number") conditions.push(lte(customers.healthScore, options.healthMax));
+  if (options?.createdFrom) conditions.push(gte(customers.createdAt, options.createdFrom));
+  if (options?.createdTo) conditions.push(lte(customers.createdAt, options.createdTo));
+  if (options?.frontId) {
+    conditions.push(sql`EXISTS (SELECT 1 FROM subscriptions s WHERE s.customer_id = ${customers.id} AND s.front_id = ${options.frontId})`);
+  }
 
   const query = db.select().from(customers);
+  const limit = options?.limit ?? 100;
+  const offset = options?.offset ?? 0;
   if (conditions.length > 0) {
-    return query.where(and(...conditions)).orderBy(desc(customers.lastOrderAt)).limit(options?.limit || 100);
+    return query.where(and(...conditions)).orderBy(desc(customers.lastOrderAt)).limit(limit).offset(offset);
   }
-  return query.orderBy(desc(customers.lastOrderAt)).limit(options?.limit || 100);
+  return query.orderBy(desc(customers.lastOrderAt)).limit(limit).offset(offset);
 }
 
 export async function getCustomerById(id: string): Promise<Customer | undefined> {

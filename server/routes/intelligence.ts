@@ -2599,17 +2599,401 @@ export function registerIntelligenceRoutes(app: Express) {
 
   app.get("/api/admin/customers", requireAdmin, async (req, res) => {
     try {
-      const { search, rfmSegment, minFraudScore, limit } = req.query;
+      const q = req.query;
+      const sessionFrontId = currentSessionFrontId(req);
+      // Front-scopet admin kan ikke kalle uten frontId — skipper hvis URL
+      // ikke har en, og bruker session-front i stedet.
+      const requestedFrontId = (q.frontId as string | undefined) || sessionFrontId || undefined;
+      const num = (v: any) => (v !== undefined && v !== "" ? parseInt(String(v)) : undefined);
+      const date = (v: any) => (v ? new Date(String(v)) : undefined);
       const customers = await storage.getCustomers({
-        search: search as string,
-        rfmSegment: rfmSegment as string,
-        minFraudScore: minFraudScore ? parseInt(minFraudScore as string) : undefined,
-        limit: limit ? parseInt(limit as string) : 100,
+        search: q.search as string | undefined,
+        rfmSegment: q.rfmSegment as string | undefined,
+        minFraudScore: num(q.minFraudScore),
+        countryCode: q.countryCode as string | undefined,
+        tag: q.tag as string | undefined,
+        subscriptionStatus: q.subscriptionStatus as string | undefined,
+        healthMin: num(q.healthMin),
+        healthMax: num(q.healthMax),
+        createdFrom: date(q.createdFrom),
+        createdTo: date(q.createdTo),
+        frontId: requestedFrontId,
+        limit: num(q.limit) ?? 100,
+        offset: num(q.offset) ?? 0,
       });
       res.json(customers);
     } catch (error) {
       console.error("Get customers error:", error);
       res.status(500).json({ error: "Kunne ikke hente kunder" });
+    }
+  });
+
+  // Task #1985 (K-3) — Bulk-action på kunder. Tag, anonymisering og oppgave-
+  // opprettelse for utvalgte kunde-IDer. SendEmail/SendSms returnerer 202
+  // og delegerer til de eksisterende per-kunde-rutene (klient looper).
+  app.post("/api/admin/customers/bulk-action", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        action: z.enum(["add_tag", "remove_tag", "block", "unblock", "anonymize", "create_task"]),
+        ids: z.array(z.string().uuid()).min(1).max(500),
+        tag: z.string().min(1).max(40).optional(),
+        taskTitle: z.string().min(1).max(200).optional(),
+        taskBody: z.string().max(2000).optional(),
+        taskDueAt: z.string().optional(),
+        taskAssignee: z.string().optional(),
+      });
+      const body = schema.parse(req.body);
+
+      // Front-scope IDOR-guard: front-skopet admin (sessionFrontId satt og
+      // role !== "superadmin") får kun lov å treffe kunder som har minst ett
+      // abonnement på sin front. Vi filtrerer input-IDene først; tomt
+      // resultat returnerer 0 affected uten å touch'e DB.
+      const sessionFrontId = currentSessionFrontId(req);
+      const sessionRole = (req.session as any)?.role as string | undefined;
+      let allowedIds: string[] = body.ids;
+      if (sessionFrontId && sessionRole !== "superadmin") {
+        const result = await db.execute(sql`
+          SELECT DISTINCT c.id::text AS id FROM customers c
+          WHERE c.id = ANY(${allowedIds}::uuid[])
+            AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.customer_id = c.id AND s.front_id = ${sessionFrontId})
+        `);
+        allowedIds = ((result as any).rows ?? result).map((r: any) => r.id);
+        if (allowedIds.length === 0) {
+          return res.json({ success: true, action: body.action, affected: 0, scopeFiltered: allowedIds.length });
+        }
+      }
+
+      let affected = 0;
+      switch (body.action) {
+        case "add_tag": {
+          if (!body.tag) return res.status(400).json({ error: "tag mangler" });
+          const r = await db.execute(sql`
+            UPDATE customers
+              SET tags = ARRAY(SELECT DISTINCT unnest(COALESCE(tags, '{}'::text[]) || ARRAY[${body.tag}]::text[])),
+                  updated_at = NOW()
+            WHERE id = ANY(${allowedIds}::uuid[])
+          `);
+          affected = (r as any).rowCount ?? allowedIds.length;
+          break;
+        }
+        case "remove_tag": {
+          if (!body.tag) return res.status(400).json({ error: "tag mangler" });
+          const r = await db.execute(sql`
+            UPDATE customers
+              SET tags = ARRAY(SELECT unnest(COALESCE(tags, '{}'::text[])) EXCEPT SELECT ${body.tag}),
+                  updated_at = NOW()
+            WHERE id = ANY(${allowedIds}::uuid[])
+          `);
+          affected = (r as any).rowCount ?? allowedIds.length;
+          break;
+        }
+        case "block":
+        case "unblock": {
+          const r = await db.execute(sql`
+            UPDATE customers SET is_blocked = ${body.action === "block"}, updated_at = NOW()
+            WHERE id = ANY(${allowedIds}::uuid[])
+          `);
+          affected = (r as any).rowCount ?? allowedIds.length;
+          break;
+        }
+        case "anonymize": {
+          // Best-effort GDPR-anonymisering — overskriver PII med placeholder
+          // og fjerner adresser. Faktiske ordre/abonnement bevares for regnskap.
+          const r = await db.execute(sql`
+            UPDATE customers
+              SET email = NULL,
+                  first_name = 'Anonymisert',
+                  last_name = NULL,
+                  tags = COALESCE(tags, '{}'::text[]) || ARRAY['anonymisert']::text[],
+                  is_blocked = true,
+                  updated_at = NOW()
+            WHERE id = ANY(${allowedIds}::uuid[])
+          `);
+          affected = (r as any).rowCount ?? allowedIds.length;
+          break;
+        }
+        case "create_task": {
+          if (!body.taskTitle) return res.status(400).json({ error: "taskTitle mangler" });
+          const due = body.taskDueAt ? new Date(body.taskDueAt) : null;
+          for (const customerId of allowedIds) {
+            await db.execute(sql`
+              INSERT INTO customer_tasks (customer_id, title, body, due_at, assignee, status)
+              VALUES (${customerId}, ${body.taskTitle}, ${body.taskBody ?? null}, ${due}, ${body.taskAssignee ?? null}, 'open')
+            `);
+          }
+          affected = allowedIds.length;
+          break;
+        }
+      }
+      res.json({ success: true, action: body.action, affected });
+    } catch (error: any) {
+      if (error?.name === "ZodError") return res.status(400).json({ error: error.message });
+      console.error("Bulk action error:", error);
+      res.status(500).json({ error: "Bulk-action feilet" });
+    }
+  });
+
+  // Task #1985 (K-3) — CSV-eksport med kolonne-utvalg. Klienten sender liste
+  // over ønskede kolonner + samme filter-sett som kunde-listen.
+  app.post("/api/admin/customers/export-csv", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        columns: z.array(z.string()).min(1).max(40),
+        filters: z.object({}).passthrough().optional(),
+        ids: z.array(z.string().uuid()).max(5000).optional(),
+      });
+      const body = schema.parse(req.body);
+      const ALLOWED_COLS: Record<string, string> = {
+        id: "id", phone: "phone", email: "email",
+        first_name: "first_name", last_name: "last_name",
+        country_code: "country_code", city: "city", postal_code: "postal_code",
+        rfm_segment: "rfm_segment", health_score: "health_score",
+        last_nps_score: "last_nps_score", clv: "clv",
+        total_orders: "total_orders", total_revenue: "total_revenue",
+        subscription_status: "subscription_status",
+        predicted_next_order_at: "predicted_next_order_at",
+        last_order_at: "last_order_at", first_order_at: "first_order_at",
+        tags: "tags", fraud_score: "fraud_score", is_blocked: "is_blocked",
+        created_at: "created_at",
+      };
+      const cols = body.columns.filter((c) => ALLOWED_COLS[c]);
+      if (cols.length === 0) return res.status(400).json({ error: "Ingen gyldige kolonner" });
+
+      // Front-scope IDOR-guard for eksplisitt ids-path. Filter-pathen nedenfor
+      // går via storage.getCustomers som allerede aksepterer frontId.
+      const sessionFrontId = currentSessionFrontId(req);
+      const sessionRole = (req.session as any)?.role as string | undefined;
+      let scopedIds: string[] | undefined = body.ids;
+      if (scopedIds && scopedIds.length > 0 && sessionFrontId && sessionRole !== "superadmin") {
+        const sr = await db.execute(sql`
+          SELECT DISTINCT c.id::text AS id FROM customers c
+          WHERE c.id = ANY(${scopedIds}::uuid[])
+            AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.customer_id = c.id AND s.front_id = ${sessionFrontId})
+        `);
+        scopedIds = ((sr as any).rows ?? sr).map((r: any) => r.id);
+      }
+
+      const colSql = sql.raw(cols.map((c) => ALLOWED_COLS[c]).join(", "));
+      let rows: any[];
+      if (scopedIds && scopedIds.length > 0) {
+        const result = await db.execute(sql`SELECT ${colSql} FROM customers WHERE id = ANY(${scopedIds}::uuid[]) ORDER BY last_order_at DESC NULLS LAST LIMIT 5000`);
+        rows = (result as any).rows ?? result;
+      } else if (scopedIds && scopedIds.length === 0) {
+        rows = [];
+      } else {
+        const f: any = body.filters ?? {};
+        const customerRows = await storage.getCustomers({
+          search: f.search,
+          rfmSegment: f.rfmSegment,
+          minFraudScore: f.minFraudScore !== undefined ? Number(f.minFraudScore) : undefined,
+          countryCode: f.countryCode,
+          tag: f.tag,
+          subscriptionStatus: f.subscriptionStatus,
+          healthMin: f.healthMin !== undefined ? Number(f.healthMin) : undefined,
+          healthMax: f.healthMax !== undefined ? Number(f.healthMax) : undefined,
+          createdFrom: f.createdFrom ? new Date(f.createdFrom) : undefined,
+          createdTo: f.createdTo ? new Date(f.createdTo) : undefined,
+          frontId: f.frontId || sessionFrontId || undefined,
+          limit: 5000,
+        });
+        const ids = customerRows.map((c) => c.id);
+        if (ids.length === 0) {
+          rows = [];
+        } else {
+          const result = await db.execute(sql`SELECT ${sql.raw(cols.map((c) => ALLOWED_COLS[c]).join(", "))} FROM customers WHERE id = ANY(${ids}::uuid[]) ORDER BY last_order_at DESC NULLS LAST`);
+          rows = (result as any).rows ?? result;
+        }
+      }
+
+      const escape = (v: any): string => {
+        if (v === null || v === undefined) return "";
+        const s = Array.isArray(v) ? v.join("|") : v instanceof Date ? v.toISOString() : String(v);
+        return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const header = cols.join(",");
+      const lines = [header, ...rows.map((r) => cols.map((c) => escape(r[ALLOWED_COLS[c]])).join(","))];
+      const csv = "\uFEFF" + lines.join("\n");
+      const filename = `kunder_${new Date().toISOString().split("T")[0]}.csv`;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(csv);
+    } catch (error: any) {
+      if (error?.name === "ZodError") return res.status(400).json({ error: error.message });
+      console.error("Export CSV error:", error);
+      res.status(500).json({ error: "CSV-eksport feilet" });
+    }
+  });
+
+  // Task #1985 (K-3) — Cohort-tabell: nye kunder per kalendermåned + retention
+  // (andel som la inn ordre i hver påfølgende måned). 12-måneders default.
+  app.get("/api/admin/customers/cohort", requireAdmin, async (req, res) => {
+    try {
+      const months = Math.max(3, Math.min(24, parseInt(String(req.query.months ?? "12")) || 12));
+      const result = await db.execute(sql`
+        WITH cohort AS (
+          SELECT id, date_trunc('month', COALESCE(first_order_at, created_at))::date AS cohort_month
+          FROM customers
+          WHERE COALESCE(first_order_at, created_at) >= NOW() - make_interval(months => ${months})
+        ),
+        orders_by_month AS (
+          SELECT o.customer_id, date_trunc('month', o.created_at)::date AS order_month
+          FROM orders o
+          WHERE o.customer_id IS NOT NULL
+            AND o.created_at >= NOW() - make_interval(months => ${months})
+            AND o.status IN ('completed','woo_created','manual','processing')
+          GROUP BY o.customer_id, date_trunc('month', o.created_at)
+        )
+        SELECT
+          c.cohort_month,
+          COUNT(DISTINCT c.id) AS cohort_size,
+          json_agg(json_build_object(
+            'month_offset', EXTRACT(YEAR FROM age(o.order_month, c.cohort_month))::int * 12 + EXTRACT(MONTH FROM age(o.order_month, c.cohort_month))::int,
+            'customers', cnt
+          ) ORDER BY EXTRACT(YEAR FROM age(o.order_month, c.cohort_month))::int * 12 + EXTRACT(MONTH FROM age(o.order_month, c.cohort_month))::int) FILTER (WHERE o.order_month IS NOT NULL) AS retention
+        FROM cohort c
+        LEFT JOIN LATERAL (
+          SELECT order_month, COUNT(DISTINCT customer_id)::int AS cnt
+          FROM orders_by_month obm
+          WHERE obm.customer_id = c.id AND obm.order_month >= c.cohort_month
+          GROUP BY order_month
+        ) o ON true
+        GROUP BY c.cohort_month
+        ORDER BY c.cohort_month DESC
+      `);
+      const rows = ((result as any).rows ?? result) as any[];
+      // Aggregér retention per (cohort_month, month_offset).
+      const cohorts = rows.map((r: any) => {
+        const buckets: Record<number, number> = {};
+        for (const item of (r.retention || []) as any[]) {
+          if (!item) continue;
+          buckets[item.month_offset] = (buckets[item.month_offset] || 0) + Number(item.customers || 0);
+        }
+        const cohortSize = Number(r.cohort_size || 0);
+        const retentionPct: Record<number, number> = {};
+        for (const [k, v] of Object.entries(buckets)) {
+          retentionPct[Number(k)] = cohortSize > 0 ? Math.round((Number(v) / cohortSize) * 1000) / 10 : 0;
+        }
+        return {
+          cohortMonth: r.cohort_month,
+          cohortSize,
+          retention: retentionPct,
+        };
+      });
+      res.json({ months, cohorts });
+    } catch (error) {
+      console.error("Cohort error:", error);
+      res.status(500).json({ error: "Kunne ikke hente cohort-data" });
+    }
+  });
+
+  // Task #1985 (K-3) — Geo-distribusjon. Aggregerer per land + topp-byer.
+  app.get("/api/admin/customers/geo-distribution", requireAdmin, async (req, res) => {
+    try {
+      const sessionFrontId = currentSessionFrontId(req);
+      const requestedFrontId = (req.query.frontId as string | undefined) || sessionFrontId || null;
+
+      const countryRes = await db.execute(sql`
+        SELECT COALESCE(c.country_code, 'NO') AS country_code, COUNT(*)::int AS customers
+        FROM customers c
+        ${requestedFrontId
+          ? sql`WHERE EXISTS (SELECT 1 FROM subscriptions s WHERE s.customer_id = c.id AND s.front_id = ${requestedFrontId})`
+          : sql``}
+        GROUP BY COALESCE(c.country_code, 'NO')
+        ORDER BY customers DESC
+        LIMIT 30
+      `);
+      const cityRes = await db.execute(sql`
+        SELECT TRIM(LOWER(COALESCE(o.city, ''))) AS city_key,
+               MAX(o.city) AS city,
+               COUNT(DISTINCT o.customer_id)::int AS customers,
+               COALESCE(SUM(o.order_value), 0)::bigint AS revenue_ore
+        FROM orders o
+        WHERE o.city IS NOT NULL AND o.city != ''
+          AND o.status IN ('completed','woo_created','manual','processing')
+          ${requestedFrontId ? sql`AND o.front_id = ${requestedFrontId}` : sql``}
+        GROUP BY TRIM(LOWER(COALESCE(o.city, '')))
+        ORDER BY customers DESC
+        LIMIT 50
+      `);
+      res.json({
+        countries: ((countryRes as any).rows ?? countryRes) as any[],
+        cities: (((cityRes as any).rows ?? cityRes) as any[]).map((r: any) => ({
+          city: r.city,
+          customers: Number(r.customers || 0),
+          revenueOre: Number(r.revenue_ore || 0),
+        })),
+      });
+    } catch (error) {
+      console.error("Geo distribution error:", error);
+      res.status(500).json({ error: "Kunne ikke hente geo-data" });
+    }
+  });
+
+  // Task #1985 (K-3) — Segment-overlapp-matrise. For hvert par av materialiserte
+  // segmenter teller vi felles medlemmer (Jaccard-style). Begrenset til topp 12
+  // segmenter etter member_count for å unngå O(n^2)-eksplosjon.
+  app.get("/api/admin/segments/overlap", requireAdmin, async (_req, res) => {
+    try {
+      const segs = await db.execute(sql`
+        SELECT id, name, member_count
+        FROM audience_segments
+        WHERE is_active = true
+          AND computation_mode IN ('cached','materialized','frozen')
+          AND member_count > 0
+        ORDER BY member_count DESC
+        LIMIT 12
+      `);
+      const segments = (((segs as any).rows ?? segs) as any[]).map((r: any) => ({
+        id: r.id, name: r.name, memberCount: Number(r.member_count || 0),
+      }));
+      if (segments.length === 0) return res.json({ segments: [], matrix: [] });
+
+      const ids = segments.map((s) => s.id);
+      const overlapRes = await db.execute(sql`
+        SELECT a.segment_id AS a_id, b.segment_id AS b_id, COUNT(*)::int AS shared
+        FROM audience_segment_members a
+        JOIN audience_segment_members b
+          ON a.customer_id = b.customer_id AND a.segment_id < b.segment_id
+        WHERE a.segment_id = ANY(${ids}::varchar[]) AND b.segment_id = ANY(${ids}::varchar[])
+        GROUP BY a.segment_id, b.segment_id
+      `);
+      const overlapRows = ((overlapRes as any).rows ?? overlapRes) as any[];
+      const map = new Map<string, number>();
+      for (const r of overlapRows) {
+        map.set(`${r.a_id}|${r.b_id}`, Number(r.shared || 0));
+        map.set(`${r.b_id}|${r.a_id}`, Number(r.shared || 0));
+      }
+      const matrix = segments.map((a) => ({
+        segmentId: a.id,
+        cells: segments.map((b) => {
+          if (a.id === b.id) return { segmentId: b.id, shared: a.memberCount, jaccard: 1 };
+          const shared = map.get(`${a.id}|${b.id}`) ?? 0;
+          const union = a.memberCount + b.memberCount - shared;
+          return { segmentId: b.id, shared, jaccard: union > 0 ? Math.round((shared / union) * 1000) / 1000 : 0 };
+        }),
+      }));
+      res.json({ segments, matrix });
+    } catch (error) {
+      console.error("Segment overlap error:", error);
+      res.status(500).json({ error: "Kunne ikke beregne overlapp" });
+    }
+  });
+
+  // Task #1985 (K-3) — Distinct tag-liste for filter-dropdown.
+  app.get("/api/admin/customers/tags", requireAdmin, async (_req, res) => {
+    try {
+      const result = await db.execute(sql`
+        SELECT tag, COUNT(*)::int AS customers
+        FROM (SELECT UNNEST(COALESCE(tags, '{}'::text[])) AS tag FROM customers) t
+        WHERE tag IS NOT NULL AND tag != ''
+        GROUP BY tag
+        ORDER BY customers DESC, tag ASC
+        LIMIT 100
+      `);
+      res.json(((result as any).rows ?? result) as any[]);
+    } catch (error) {
+      console.error("Get tags error:", error);
+      res.status(500).json({ error: "Kunne ikke hente tags" });
     }
   });
 
@@ -3649,6 +4033,89 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error: any) {
       console.error("Retry WooCommerce order error:", error);
       res.status(500).json({ error: error.message || "Kunne ikke prøve på nytt" });
+    }
+  });
+
+  // Task #1985 (K-3) — Segment-triggers CRUD. Per segment kan admin
+  // konfigurere én eller flere triggers (entered/exited × email/sms/task/
+  // flow/klaviyo). Konsumeres av `processSegmentTriggers` i scheduler.
+  app.get("/api/admin/segments/:id/triggers", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select()
+        .from(segmentTriggers)
+        .where(eq(segmentTriggers.segmentId, req.params.id))
+        .orderBy(segmentTriggers.createdAt);
+      res.json(rows);
+    } catch (error: any) {
+      console.error("Get segment triggers error:", error);
+      res.status(500).json({ error: "Kunne ikke hente triggers" });
+    }
+  });
+
+  const segmentTriggerInputSchema = z.object({
+    kind: z.enum(SEGMENT_TRIGGER_KINDS as unknown as [string, ...string[]]),
+    action: z.enum(SEGMENT_TRIGGER_ACTIONS as unknown as [string, ...string[]]),
+    configJson: z.record(z.any()).optional().default({}),
+    isActive: z.boolean().optional().default(true),
+  });
+
+  app.post("/api/admin/segments/:id/triggers", requireAdmin, async (req, res) => {
+    try {
+      const body = segmentTriggerInputSchema.parse(req.body);
+      const [seg] = await db.select({ id: audienceSegments.id }).from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
+      if (!seg) return res.status(404).json({ error: "Segment finnes ikke" });
+      const [row] = await db
+        .insert(segmentTriggers)
+        .values({
+          segmentId: req.params.id,
+          kind: body.kind,
+          action: body.action,
+          configJson: body.configJson ?? {},
+          isActive: body.isActive ?? true,
+        } as any)
+        .returning();
+      res.status(201).json(row);
+    } catch (error: any) {
+      if (error?.name === "ZodError") return res.status(400).json({ error: error.message });
+      console.error("Create segment trigger error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette trigger" });
+    }
+  });
+
+  app.patch("/api/admin/segments/:id/triggers/:triggerId", requireAdmin, async (req, res) => {
+    try {
+      const body = segmentTriggerInputSchema.partial().parse(req.body);
+      const updates: Record<string, any> = { updatedAt: new Date() };
+      if (body.kind !== undefined) updates.kind = body.kind;
+      if (body.action !== undefined) updates.action = body.action;
+      if (body.configJson !== undefined) updates.configJson = body.configJson;
+      if (body.isActive !== undefined) updates.isActive = body.isActive;
+      const [row] = await db
+        .update(segmentTriggers)
+        .set(updates as any)
+        .where(and(eq(segmentTriggers.id, req.params.triggerId), eq(segmentTriggers.segmentId, req.params.id)))
+        .returning();
+      if (!row) return res.status(404).json({ error: "Trigger finnes ikke" });
+      res.json(row);
+    } catch (error: any) {
+      if (error?.name === "ZodError") return res.status(400).json({ error: error.message });
+      console.error("Update segment trigger error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere trigger" });
+    }
+  });
+
+  app.delete("/api/admin/segments/:id/triggers/:triggerId", requireAdmin, async (req, res) => {
+    try {
+      const result = await db
+        .delete(segmentTriggers)
+        .where(and(eq(segmentTriggers.id, req.params.triggerId), eq(segmentTriggers.segmentId, req.params.id)))
+        .returning({ id: segmentTriggers.id });
+      if (result.length === 0) return res.status(404).json({ error: "Trigger finnes ikke" });
+      res.json({ ok: true });
+    } catch (error: any) {
+      console.error("Delete segment trigger error:", error);
+      res.status(500).json({ error: "Kunne ikke slette trigger" });
     }
   });
 

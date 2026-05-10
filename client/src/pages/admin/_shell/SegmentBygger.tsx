@@ -34,6 +34,8 @@ type FeltDef = {
 type OpKey =
   | "less_than"
   | "greater_than"
+  | "greater_than_or_equal"
+  | "less_than_or_equal"
   | "equals"
   | "not_equals"
   | "in_list"
@@ -43,12 +45,19 @@ type OpKey =
   | "between"
   | "contains"
   | "is_not_null"
+  | "is_null"
+  | "greater_than_or_equal"
+  | "less_than_or_equal"
   | "array_contains_any"
-  | "array_contains_none";
+  | "array_contains_none"
+  | "array_includes"
+  | "array_excludes";
 
 const OP_LABEL: Record<OpKey, string> = {
   less_than: "mindre enn",
   greater_than: "større enn",
+  greater_than_or_equal: "større eller lik",
+  less_than_or_equal: "mindre eller lik",
   equals: "lik",
   not_equals: "ulik",
   in_list: "i",
@@ -58,8 +67,13 @@ const OP_LABEL: Record<OpKey, string> = {
   between: "mellom (a;b)",
   contains: "inneholder",
   is_not_null: "har verdi",
+  is_null: "mangler verdi",
+  greater_than_or_equal: "større enn eller lik",
+  less_than_or_equal: "mindre enn eller lik",
   array_contains_any: "har noen av",
   array_contains_none: "har ingen av",
+  array_includes: "inneholder tag",
+  array_excludes: "ikke har tag",
 };
 
 // Task #1998 (S-2) — utvidet feltliste med K-1-feltene + purchase-source.
@@ -89,6 +103,9 @@ const FELTER: FeltDef[] = [
   // Kjøp
   { label: "Kjøpt produkt (slug)", field: "purchased_product", ops: ["equals", "in_list"], placeholder: "royal-tan-30", group: "Kjøp" },
   { label: "Kjøpt kategori", field: "purchased_category", ops: ["equals", "in_list"], placeholder: "supplement", group: "Kjøp" },
+  // Task #1985 (K-3) — geo + ML-prediksjon (eksakt timestamp).
+  { label: "Land", field: "country_code", ops: ["equals", "not_equals", "in_list", "not_in_list"], placeholder: "NO", hint: "ISO 3166-1 alpha-2 (NO, SE, DK, …)", group: "Kunde" },
+  { label: "Forventet neste ordre", field: "predicted_next_order_at", ops: ["in_next_days", "in_last_days", "is_null", "is_not_null"], placeholder: "14", hint: "Antall dager — ML-prediksjon", group: "Atferd" },
 ];
 
 const FELT_BY_FIELD = new Map(FELTER.map((f) => [f.field, f]));
@@ -147,8 +164,9 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
+// Validering: en regel må ha verdi for alle operatorer unntatt is_not_null/is_null.
 function isClauseComplete(c: { field: string; operator: string; value: string }): boolean {
-  if (c.operator === "is_not_null") return true;
+  if (c.operator === "is_not_null" || c.operator === "is_null") return true;
   return c.value.trim().length > 0;
 }
 

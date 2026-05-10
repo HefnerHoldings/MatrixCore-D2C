@@ -185,6 +185,10 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
             </>
           )}
 
+          {tab === "triggers" && isRealSegment && (
+            <TriggersTab segmentId={r.id} />
+          )}
+
           {tab === "historikk" && isRealSegment && (
             <section data-testid="section-segment-historikk">
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Regel-versjoner</div>

@@ -46,6 +46,9 @@ const FIELD_MAP: Record<string, FieldDef> = {
   customer_type: { source: "customer", column: "customer_type" },
   // Task #1998 (S-2) — kohort-måned (YYYY-MM) avledet av customers.created_at.
   cohort_registration_month: { source: "customer", column: "cohort_registration_month" },
+  // Task #1985 (K-3) — nye felter for segment-bygger.
+  predicted_next_order_at: { source: "customer", column: "predicted_next_order_at" },
+  country_code: { source: "customer", column: "country_code" },
 
   max_scroll_depth: { source: "behavior", column: "max_scroll_depth" },
   cta_click_count: { source: "behavior", column: "cta_click_count" },
@@ -100,6 +103,9 @@ const CUSTOMER_COLUMNS: Record<string, any> = {
   // Task #1998 (S-2) — kohort-måned utledes som TO_CHAR(c.created_at,'YYYY-MM').
   cohort_registration_month: sql`TO_CHAR(c.created_at, 'YYYY-MM')`,
   next_payment_date: customers.nextPaymentDate,
+  // Task #1985 (K-3) — nye kundefelter.
+  predicted_next_order_at: customers.predictedNextOrderAt,
+  country_code: customers.countryCode,
 };
 
 const ALLOWED_OPERATORS = new Set([
@@ -107,6 +113,9 @@ const ALLOWED_OPERATORS = new Set([
   "is_not_null", "in_list", "not_in_list", "is_true", "is_false",
   // Task #1998 (S-2) — nye operatorer.
   "between", "array_contains_any", "array_contains_none", "in_next_days",
+  // Task #1985 (K-3) — nye operatorer.
+  "greater_than_or_equal", "less_than_or_equal", "is_null",
+  "array_includes", "array_excludes",
 ]);
 
 interface SegmentQuery {
@@ -257,6 +266,8 @@ function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value:
     case "contains": return sql`${colExpr} ILIKE ${"%" + value + "%"}`;
     case "greater_than": return sql`${colExpr} > ${parseFloat(value) || 0}`;
     case "less_than": return sql`${colExpr} < ${parseFloat(value) || 0}`;
+    case "greater_than_or_equal": return sql`${colExpr} >= ${parseFloat(value) || 0}`;
+    case "less_than_or_equal": return sql`${colExpr} <= ${parseFloat(value) || 0}`;
     case "in_last_days": {
       const d = Math.max(1, Math.min(3650, parseInt(value) || 30));
       return sql`${colExpr} >= NOW() - make_interval(days => ${d})`;
@@ -267,6 +278,19 @@ function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value:
       return sql`${colExpr} IS NOT NULL AND ${colExpr} <= NOW() + make_interval(days => ${d}) AND ${colExpr} >= NOW()`;
     }
     case "is_not_null": return sql`${colExpr} IS NOT NULL AND ${colExpr} != ''`;
+    case "is_null": return sql`${colExpr} IS NULL`;
+    case "array_includes": {
+      const items = value.split(",").map(s => s.trim()).filter(Boolean);
+      if (items.length === 0) return null;
+      const placeholders = items.map(item => sql`${item}`);
+      return sql`${colExpr} && ARRAY[${sql.join(placeholders, sql`, `)}]::text[]`;
+    }
+    case "array_excludes": {
+      const items = value.split(",").map(s => s.trim()).filter(Boolean);
+      if (items.length === 0) return null;
+      const placeholders = items.map(item => sql`${item}`);
+      return sql`(${colExpr} IS NULL OR NOT (${colExpr} && ARRAY[${sql.join(placeholders, sql`, `)}]::text[]))`;
+    }
     case "is_true": return sql`${colExpr} IS TRUE`;
     case "is_false": return sql`${colExpr} IS NOT TRUE`;
     case "in_list": {

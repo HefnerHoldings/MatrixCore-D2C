@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
-import { apiRequest, ApiError } from "@/lib/queryClient";
+import { apiRequest, ApiError, queryClient } from "@/lib/queryClient";
 
 // Task #1861 — alle admin-fetcher går nå via `apiRequest` slik at
 // `error_code`-kontrakten fra Ordre-API-et (og resten av admin-stacken
@@ -66,6 +66,31 @@ export interface CustomerRow {
   isBlocked: boolean;
   lastOrderAt: string | null;
   createdAt: string;
+  // Task #1985 (K-3) — utvidede felter for filter-bar og bulk-action.
+  countryCode?: string | null;
+  subscriptionStatus?: string | null;
+  healthScore?: number | null;
+  lastNpsScore?: number | null;
+  predictedNextOrderAt?: string | null;
+  tags?: string[] | null;
+  clv?: number | null;
+}
+
+// Task #1985 (K-3) — Filter-input for KundeVerkstedet.
+export interface CustomerFilters {
+  search?: string;
+  rfmSegment?: string;
+  countryCode?: string;
+  tag?: string;
+  subscriptionStatus?: string;
+  frontId?: string;
+  healthMin?: number;
+  healthMax?: number;
+  createdFrom?: string;
+  createdTo?: string;
+  minFraudScore?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface OrderStats {
@@ -159,11 +184,22 @@ export function useCustomerStats() {
   });
 }
 
-export function useCustomers(opts?: { limit?: number; rfmSegment?: string; search?: string }) {
+export function useCustomers(opts?: CustomerFilters) {
   const params = new URLSearchParams();
-  if (opts?.limit) params.set("limit", String(opts.limit));
-  if (opts?.rfmSegment) params.set("rfmSegment", opts.rfmSegment);
-  if (opts?.search) params.set("search", opts.search);
+  const o = opts ?? {};
+  if (o.limit) params.set("limit", String(o.limit));
+  if (o.offset) params.set("offset", String(o.offset));
+  if (o.rfmSegment) params.set("rfmSegment", o.rfmSegment);
+  if (o.search) params.set("search", o.search);
+  if (o.countryCode) params.set("countryCode", o.countryCode);
+  if (o.tag) params.set("tag", o.tag);
+  if (o.subscriptionStatus) params.set("subscriptionStatus", o.subscriptionStatus);
+  if (o.frontId) params.set("frontId", o.frontId);
+  if (o.healthMin !== undefined) params.set("healthMin", String(o.healthMin));
+  if (o.healthMax !== undefined) params.set("healthMax", String(o.healthMax));
+  if (o.createdFrom) params.set("createdFrom", o.createdFrom);
+  if (o.createdTo) params.set("createdTo", o.createdTo);
+  if (o.minFraudScore !== undefined) params.set("minFraudScore", String(o.minFraudScore));
   const qs = params.toString();
   const url = `/api/admin/customers${qs ? `?${qs}` : ""}`;
   return useQuery<CustomerRow[]>({
@@ -171,6 +207,104 @@ export function useCustomers(opts?: { limit?: number; rfmSegment?: string; searc
     queryFn: () => fetchJson<CustomerRow[]>(url),
   });
 }
+
+// Task #1985 (K-3) — Cohort-retensjon. Backend returnerer { cohortMonth,
+// cohortSize, retention: Record<monthOffset, percent> }.
+export interface CohortRow {
+  cohortMonth: string;
+  cohortSize: number;
+  retention: Record<string, number>;
+}
+export function useCustomerCohort(months = 12) {
+  const url = `/api/admin/customers/cohort?months=${months}`;
+  return useQuery<{ months: number; cohorts: CohortRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export interface GeoDistribution {
+  countries: { country_code: string | null; customers: number }[];
+  cities: { city: string | null; customers: number; revenueOre: number }[];
+}
+export function useCustomerGeoDistribution() {
+  const url = `/api/admin/customers/geo-distribution`;
+  return useQuery<GeoDistribution>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+// Backend returnerer { segments:[{id,name,memberCount}], matrix:[{segmentId,
+// cells:[{segmentId,shared,jaccard}]}] }. UI plukker jaccard direkte.
+export interface SegmentOverlapCell { segmentId: string; shared: number; jaccard: number }
+export interface SegmentOverlapRow { segmentId: string; cells: SegmentOverlapCell[] }
+export interface SegmentOverlap {
+  segments: { id: string; name: string; memberCount: number }[];
+  matrix: SegmentOverlapRow[];
+}
+export function useSegmentOverlap() {
+  const url = `/api/admin/segments/overlap`;
+  return useQuery<SegmentOverlap>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+// Backend returnerer en flat liste { tag, customers }[]. Hooken eksponerer den
+// som-er; konsumenten projiserer til strenger.
+export interface CustomerTagRow { tag: string; customers: number }
+export function useCustomerTags() {
+  const url = `/api/admin/customers/tags`;
+  return useQuery<CustomerTagRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<CustomerTagRow[]>(url),
+  });
+}
+
+// Bulk-action — feltsett må matche backend-Zod-schemaet (tag, taskTitle,
+// taskBody, taskDueAt, taskAssignee). UI fyller bare det aktuelle feltet pr.
+// action-type.
+export interface BulkCustomerActionInput {
+  ids: string[];
+  action: "add_tag" | "remove_tag" | "block" | "unblock" | "anonymize" | "create_task";
+  tag?: string;
+  taskTitle?: string;
+  taskBody?: string;
+  taskDueAt?: string;
+  taskAssignee?: string;
+}
+export function useBulkCustomerAction() {
+  return useMutation({
+    mutationFn: async (input: BulkCustomerActionInput) => {
+      const res = await apiRequest("POST", `/api/admin/customers/bulk-action`, input);
+      return (await res.json()) as { success: boolean; action: string; affected: number };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/customers") });
+    },
+  });
+}
+
+export function useExportCustomersCsv() {
+  return useMutation({
+    mutationFn: async (input: { columns: string[]; filters?: CustomerFilters; ids?: string[] }) => {
+      const res = await apiRequest("POST", `/api/admin/customers/export-csv`, input);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `kunder_${new Date().toISOString().split("T")[0]}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return { ok: true };
+    },
+  });
+}
+
+// Task #1985 (K-3) — Segment-triggers per audience-segment.
 
 export function useOrderStats(days = 30) {
   return useQuery<OrderStats>({
