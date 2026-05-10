@@ -338,21 +338,10 @@ export const audienceSegments = pgTable("audience_segments", {
   index("audience_segments_front_idx").on(table.frontId),
 ]);
 
-// Task #1998 (S-2) — daglig snapshot av member_count per segment.
-// Driver "drift-flagg" på listesiden: når størrelsen endrer seg > X %
-// siste 24t flagges segmentet visuelt. Snapshots skrives av recompute-
-// schedulern og av manuell "Beregn nå". `id` er auto-uuid, men vi
-// holder en idx på (segmentId, capturedAt DESC) for siste-2-oppslag.
-export const audienceSegmentSizeSnapshots = pgTable("audience_segment_size_snapshots", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
-  memberCount: integer("member_count").notNull(),
-  capturedAt: timestamp("captured_at").defaultNow().notNull(),
-}, (table) => [
-  index("audience_segment_size_snapshots_segment_idx").on(table.segmentId, table.capturedAt),
-]);
-
-export type AudienceSegmentSizeSnapshot = typeof audienceSegmentSizeSnapshots.$inferSelect;
+// Task #1998 (S-2) — første versjon av daglig snapshot ble erstattet av
+// den utvidede definisjonen lenger nede (Task #1999 + #2000) som har
+// `day`/`zScore`/`anomalyFlagged`. Den gamle deklarasjonen er fjernet
+// for å unngå dobbel `export`.
 
 // Task #1997 (S-1) — materialiserte medlemskap. En rad pr. (segment, kunde)
 // som er inne i segmentet akkurat nå. Diff-en mellom forrige og denne

@@ -6,6 +6,15 @@ import { customers } from "@shared/schema";
 import { sql } from "drizzle-orm";
 import { runTemplate } from "./ai-prompts-store";
 
+// Test-override-hook (samme mønster som `__setLowStockReportSendEmailOverride`).
+// Holdes private og settes kun fra enhetstester slik at vi kan kjøre
+// `recommendSegmentsFromMl` / `suggestSegmentName` uten et levende
+// OpenAI-kall. `null` resetter til ekte `runTemplate`.
+let runTemplateImpl: typeof runTemplate = runTemplate;
+export function __setRunTemplateForTests(impl: typeof runTemplate | null): void {
+  runTemplateImpl = impl ?? runTemplate;
+}
+
 export type SegmentRecommendation = {
   name: string;
   description: string;
@@ -60,7 +69,7 @@ export async function recommendSegmentsFromMl(): Promise<SegmentRecommendation[]
     return [];
   }
 
-  const result = await runTemplate({
+  const result = await runTemplateImpl({
     key: "segment_recommend_from_ml",
     variables: {
       clusterDistribution: JSON.stringify(clusterDistribution),
@@ -76,7 +85,7 @@ export async function recommendSegmentsFromMl(): Promise<SegmentRecommendation[]
 }
 
 export async function suggestSegmentName(rules: unknown, memberCount: number): Promise<{ name: string; description: string } | null> {
-  const result = await runTemplate({
+  const result = await runTemplateImpl({
     key: "segment_suggest_name",
     variables: {
       rules: JSON.stringify(rules),

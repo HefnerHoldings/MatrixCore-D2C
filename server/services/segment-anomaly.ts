@@ -79,6 +79,20 @@ export async function processAudienceAnomalyDetection(): Promise<{
   for (const seg of segments) {
     const size = seg.memberCount && seg.memberCount > 0 ? seg.memberCount : seg.estimatedSize ?? 0;
 
+    // Sjekk om dagens snapshot allerede er flagget — hindrer dobbelt
+    // varsel når jobben kjøres flere ganger samme UTC-dato.
+    const existingToday = await db
+      .select({ alreadyFlagged: audienceSegmentSizeSnapshots.anomalyFlagged })
+      .from(audienceSegmentSizeSnapshots)
+      .where(
+        and(
+          eq(audienceSegmentSizeSnapshots.segmentId, seg.id),
+          eq(audienceSegmentSizeSnapshots.day, today),
+        ),
+      )
+      .limit(1);
+    const alreadyFlaggedToday = existingToday[0]?.alreadyFlagged === true;
+
     // Hent rullerende vindu BEFORE dagens snapshot.
     const history = await db
       .select({ size: audienceSegmentSizeSnapshots.memberCount, date: audienceSegmentSizeSnapshots.day })
@@ -120,6 +134,8 @@ export async function processAudienceAnomalyDetection(): Promise<{
 
     if (isAnomaly) {
       flagged++;
+    }
+    if (isAnomaly && !alreadyFlaggedToday) {
       const direction = (zScore ?? 0) > 0 ? "økning" : "fall";
       const note = await createAdminNotification(
         "audience_anomaly",

@@ -1389,13 +1389,20 @@ export async function recordSegmentSizeSnapshot(segmentId: string, memberCount: 
       .select()
       .from(audienceSegmentSizeSnapshots)
       .where(eq(audienceSegmentSizeSnapshots.segmentId, segmentId))
-      .orderBy(desc(audienceSegmentSizeSnapshots.capturedAt))
+      .orderBy(desc(audienceSegmentSizeSnapshots.createdAt))
       .limit(1);
     const now = Date.now();
-    const lastTs = last?.capturedAt ? new Date(last.capturedAt).getTime() : 0;
+    const lastTs = last?.createdAt ? new Date(last.createdAt).getTime() : 0;
     const stale = now - lastTs > 6 * 60 * 60 * 1000;
     if (last && last.memberCount === memberCount && !stale) return;
-    await db.insert(audienceSegmentSizeSnapshots).values({ segmentId, memberCount });
+    const today = new Date().toISOString().slice(0, 10);
+    await db
+      .insert(audienceSegmentSizeSnapshots)
+      .values({ segmentId, memberCount, day: today })
+      .onConflictDoUpdate({
+        target: [audienceSegmentSizeSnapshots.segmentId, audienceSegmentSizeSnapshots.day],
+        set: { memberCount },
+      });
   } catch (e) {
     console.error("recordSegmentSizeSnapshot error:", e);
   }
@@ -1406,7 +1413,7 @@ export async function listSegmentSizeSnapshots(segmentId: string, limit = 30) {
     .select()
     .from(audienceSegmentSizeSnapshots)
     .where(eq(audienceSegmentSizeSnapshots.segmentId, segmentId))
-    .orderBy(desc(audienceSegmentSizeSnapshots.capturedAt))
+    .orderBy(desc(audienceSegmentSizeSnapshots.createdAt))
     .limit(limit);
 }
 
@@ -1417,10 +1424,10 @@ export async function listSegmentSizeSnapshots(segmentId: string, limit = 30) {
 export async function getSegmentDriftFlags(): Promise<Record<string, { latest: number; previous: number; deltaPct: number }>> {
   const result = await db.execute(sql`
     WITH ranked AS (
-      SELECT segment_id, member_count, captured_at,
-             ROW_NUMBER() OVER (PARTITION BY segment_id ORDER BY captured_at DESC) AS rn
+      SELECT segment_id, member_count, created_at,
+             ROW_NUMBER() OVER (PARTITION BY segment_id ORDER BY created_at DESC) AS rn
       FROM audience_segment_size_snapshots
-      WHERE captured_at >= NOW() - interval '7 days'
+      WHERE created_at >= NOW() - interval '7 days'
     )
     SELECT segment_id,
            MAX(CASE WHEN rn = 1 THEN member_count END) AS latest,
