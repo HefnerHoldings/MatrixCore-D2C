@@ -1,5 +1,5 @@
 import { useEscClose } from "./_shell";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   useSegmentHistory,
@@ -12,6 +12,10 @@ import {
   useCreateSegmentTrigger,
   useDeleteSegmentTrigger,
   useImportSegmentCsv,
+  useSyncCostEstimate,
+  useSyncSegment,
+  type AudienceChannel,
+  type SyncCostEstimate,
 } from "@/hooks/useAdminApi";
 
 // Task #1997 (S-1) — kjenner igjen ekte segment-UUID slik at vi ikke
@@ -123,6 +127,8 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importName, setImportName] = useState("");
   const [importResult, setImportResult] = useState<{ matched: number; total: number } | null>(null);
+
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-malgruppe-detalj">
@@ -448,7 +454,224 @@ export function MalgruppeSegmentDetaljDrawerOverlay({ onClose, record }: { onClo
             </>
           )}
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-edit-segment">{"Rediger regel"}</button>
-          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-sync-segment">{t("malgruppeSegmentDetalj.syncNow")}</button>
+          <button
+            onClick={() => setSyncModalOpen(true)}
+            disabled={!isRealSegment}
+            className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
+            data-testid="btn-sync-segment"
+          >
+            {t("malgruppeSegmentDetalj.syncNow")}
+          </button>
+        </div>
+      </div>
+      {syncModalOpen && isRealSegment && (
+        <SyncConfirmModal
+          segmentId={r.id}
+          defaultPlatforms={r.plattformer
+            .map((p) => CODE_TO_CHANNEL[p])
+            .filter((c): c is AudienceChannel => Boolean(c))}
+          onClose={() => setSyncModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+const CODE_TO_CHANNEL: Record<string, AudienceChannel> = {
+  M: "meta",
+  G: "google",
+  K: "klaviyo",
+  T: "tiktok",
+  S: "snapchat",
+  P: "pinterest",
+};
+
+const ALL_CHANNELS: ReadonlyArray<{ value: AudienceChannel; label: string }> = [
+  { value: "meta", label: "Meta" },
+  { value: "google", label: "Google" },
+  { value: "klaviyo", label: "Klaviyo" },
+  { value: "tiktok", label: "TikTok" },
+  { value: "snapchat", label: "Snapchat" },
+  { value: "pinterest", label: "Pinterest" },
+];
+
+function fmtNok(n: number): string {
+  return n.toLocaleString("no-NO", { maximumFractionDigits: 2 }) + " kr";
+}
+
+function SyncConfirmModal({
+  segmentId,
+  defaultPlatforms,
+  onClose,
+}: {
+  segmentId: string;
+  defaultPlatforms: AudienceChannel[];
+  onClose: () => void;
+}) {
+  const [selected, setSelected] = useState<AudienceChannel[]>(
+    defaultPlatforms.length > 0 ? defaultPlatforms : ["meta"],
+  );
+  const [estimate, setEstimate] = useState<SyncCostEstimate | null>(null);
+  const [estError, setEstError] = useState<string | null>(null);
+  const estimateMut = useSyncCostEstimate();
+  const syncMut = useSyncSegment();
+
+  // Egen Esc-handler i capture-fasen som stopper propagering, slik at
+  // drawer-ens `useEscClose` ikke også lukkes når modalen ligger over.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+  }, [onClose]);
+
+  const lastReqRef = useRef(0);
+  const fetchEstimate = (platforms: AudienceChannel[]) => {
+    if (platforms.length === 0) {
+      setEstimate(null);
+      setEstError(null);
+      return;
+    }
+    const reqId = ++lastReqRef.current;
+    estimateMut.mutate(
+      { id: segmentId, platforms },
+      {
+        onSuccess: (data) => {
+          if (reqId !== lastReqRef.current) return;
+          setEstimate(data);
+          setEstError(null);
+        },
+        onError: (err) => {
+          if (reqId !== lastReqRef.current) return;
+          setEstimate(null);
+          setEstError(err.message || "Kunne ikke hente estimat");
+        },
+      },
+    );
+  };
+
+  // Hent estimat ved mount (med initial-utvalg).
+  useEffect(() => {
+    fetchEstimate(selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const togglePlatform = (ch: AudienceChannel) => {
+    const next = selected.includes(ch)
+      ? selected.filter((c) => c !== ch)
+      : [...selected, ch];
+    setSelected(next);
+    fetchEstimate(next);
+  };
+
+  const onConfirm = () => {
+    if (selected.length === 0) return;
+    syncMut.mutate(
+      { id: segmentId, platforms: selected },
+      { onSuccess: () => onClose() },
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center" data-testid="modal-sync-confirm">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} data-testid="backdrop-sync-confirm" />
+      <div className="relative bg-white rounded-lg shadow-2xl w-[480px] max-w-[92vw] flex flex-col">
+        <div className="px-5 py-4 border-b border-slate-200">
+          <div className="text-base font-semibold text-slate-900">Bekreft synkronisering</div>
+          <div className="text-[12px] text-slate-500 mt-0.5">
+            Velg kanaler og se estimert kostnad før synken kjøres.
+          </div>
+        </div>
+
+        <div className="px-5 py-4 space-y-4">
+          <div>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kanaler</div>
+            <div className="grid grid-cols-2 gap-2">
+              {ALL_CHANNELS.map(({ value, label }) => {
+                const checked = selected.includes(value);
+                return (
+                  <label
+                    key={value}
+                    className={`flex items-center gap-2 text-[13px] border rounded px-2.5 py-1.5 cursor-pointer ${checked ? "border-slate-900 bg-slate-50" : "border-slate-200"}`}
+                    data-testid={`label-channel-${value}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => togglePlatform(value)}
+                      data-testid={`checkbox-channel-${value}`}
+                    />
+                    <span className="text-slate-800">{label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border border-slate-200 rounded-md p-3 bg-slate-50/60" data-testid="panel-cost-estimate">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Estimert kostnad</div>
+            {estimateMut.isPending && (
+              <div className="text-[12px] text-slate-500">Beregner …</div>
+            )}
+            {!estimateMut.isPending && estError && (
+              <div className="text-[12px] text-rose-600" data-testid="text-estimate-error">{estError}</div>
+            )}
+            {!estimateMut.isPending && !estError && selected.length === 0 && (
+              <div className="text-[12px] text-slate-500">Velg minst én kanal for å se estimat.</div>
+            )}
+            {!estimateMut.isPending && !estError && estimate && selected.length > 0 && (
+              <>
+                <div className="text-[12px] text-slate-500 mb-2">
+                  {estimate.memberCount.toLocaleString("no-NO")} medlemmer · {selected.length} kanal{selected.length === 1 ? "" : "er"}
+                </div>
+                <table className="w-full text-[12px]">
+                  <tbody>
+                    {estimate.breakdown.map((b) => (
+                      <tr key={b.channel} className="border-t border-slate-100" data-testid={`row-cost-${b.channel}`}>
+                        <td className="py-1 capitalize text-slate-700">{b.channel}</td>
+                        <td className="py-1 text-right text-slate-500 tabular-nums">CPM {fmtNok(b.cpmNok)}</td>
+                        <td className="py-1 text-right tabular-nums text-slate-900">{fmtNok(b.estimatedNok)}</td>
+                      </tr>
+                    ))}
+                    <tr className="border-t-2 border-slate-300">
+                      <td className="py-1.5 text-slate-900 font-semibold" colSpan={2}>Totalt</td>
+                      <td className="py-1.5 text-right tabular-nums text-slate-900 font-semibold" data-testid="text-cost-total">
+                        {fmtNok(estimate.totalNok)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </>
+            )}
+          </div>
+
+          {syncMut.isError && (
+            <div className="text-[12px] text-rose-600" data-testid="text-sync-error">
+              {syncMut.error?.message ?? "Synken feilet"}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-slate-50/60">
+          <button
+            onClick={onClose}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700"
+            data-testid="btn-cancel-sync"
+          >
+            Avbryt
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={selected.length === 0 || syncMut.isPending}
+            className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
+            data-testid="btn-confirm-sync"
+          >
+            {syncMut.isPending ? "Synker …" : "Bekreft og synk"}
+          </button>
         </div>
       </div>
     </div>
