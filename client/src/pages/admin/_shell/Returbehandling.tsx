@@ -127,8 +127,21 @@ const withdrawalStatusTone: Record<string, "info" | "warn" | "ok" | "neutral" | 
   approved:   "info",
   in_transit: "info",
   received:   "info",
+  // Task #2004 (RR-2) — `received_inspecting` er mellomstatus mellom
+  // mottatt-på-lager og refundert; admin/lager inspiserer pakka før
+  // pengene utbetales (RR-3 bygger inspeksjons-skjermen).
+  received_inspecting: "warn",
   rejected:   "neutral",
   refunded:   "ok",
+};
+
+// Task #2004 (RR-2) — auto-decision-pillen viser hva motoren har
+// avgjort på saken. Tone speiler hvor mye admin trenger å gjøre noe.
+const autoDecisionTone: Record<string, "info" | "warn" | "ok" | "neutral" | "crit"> = {
+  auto_approve:  "ok",
+  manual_review: "warn",
+  auto_reject:   "neutral",
+  snoozed:       "info",
 };
 
 export default function Returbehandling() {
@@ -138,8 +151,15 @@ export default function Returbehandling() {
     approved:   t("returns.statusLabel.approved"),
     in_transit: t("returns.statusLabel.in_transit"),
     received:   t("returns.statusLabel.received"),
+    received_inspecting: t("returns.statusLabel.received_inspecting"),
     rejected:   t("returns.statusLabel.rejected"),
     refunded:   t("returns.statusLabel.refunded"),
+  };
+  const autoDecisionLabel: Record<string, string> = {
+    auto_approve:  t("returns.autoDecision.auto_approve"),
+    manual_review: t("returns.autoDecision.manual_review"),
+    auto_reject:   t("returns.autoDecision.auto_reject"),
+    snoozed:       t("returns.autoDecision.snoozed"),
   };
   const ordersQ = useOrders({ limit: 100 });
   const statsQ = useOrderStats(30);
@@ -147,6 +167,24 @@ export default function Returbehandling() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [actingId, setActingId] = useState<string | null>(null);
+
+  // Task #2004 (RR-2) — admin overstyrer eller re-kjører motoren.
+  const overrideMut = useMutation({
+    mutationFn: async (vars: { id: string; action: "rerun" | "force_approve" | "force_reject"; reason?: string }) => {
+      return fetchJson(`/api/admin/withdrawals/${vars.id}/auto-decision/override`, {
+        method: "POST",
+        body: JSON.stringify({ action: vars.action, reason: vars.reason }),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
+      toast({ title: t("returns.autoDecision.toastUpdated") });
+    },
+    onError: (err: Error) => {
+      toast({ title: t("returns.autoDecision.toastFailed"), description: err.message, variant: "destructive" });
+    },
+  });
 
   // Task #449 — admin-handlinger på en angrerett-sak. Treffer
   // PATCH /api/admin/withdrawals/:id og invaliderer lista.
@@ -369,7 +407,18 @@ export default function Returbehandling() {
                       </td>
                       <td className="font-mono text-[12px] text-slate-700">{order?.wooOrderId || w.orderId.slice(0, 8)}</td>
                       <td className="text-right font-semibold tabular-nums" data-testid={`text-proposed-${w.id}`}>{formatCurrency(proposed)}</td>
-                      <td className="pl-4"><StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill></td>
+                      <td className="pl-4">
+                        <div className="flex flex-col gap-1">
+                          <StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill>
+                          {(w as { autoDecision?: string }).autoDecision && (
+                            <span data-testid={`pill-auto-decision-${w.id}`}>
+                              <StatusPill tone={autoDecisionTone[(w as { autoDecision?: string }).autoDecision!] || "neutral"}>
+                                {autoDecisionLabel[(w as { autoDecision?: string }).autoDecision!] || (w as { autoDecision?: string }).autoDecision}
+                              </StatusPill>
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="text-[11px] text-slate-600 font-mono" data-testid={`text-tracking-${w.id}`}>
                         {w.trackingNumber ? (
                           <div className="flex flex-col gap-0.5">
@@ -453,6 +502,37 @@ export default function Returbehandling() {
                                 <div><span className="text-slate-400">{t("returns.expand.shippingStatus")}</span> {w.carrierState}{w.carrierUpdatedAt ? ` (${formatRelative(w.carrierUpdatedAt)})` : ""}</div>
                               )}
                             </div>
+                            {/* Task #2004 (RR-2) — auto-decision-detaljer:
+                                begrunnelser fra motoren + soft-flagg + override-knapper. */}
+                            {(() => {
+                              const ad = (w as { autoDecision?: string; autoDecisionReason?: { rr2?: { reasons?: Array<{ code: string; message: string }>; softFlags?: Array<{ code: string; message: string }> }; rr2Override?: { decision: string; reason?: string | null } } }).autoDecisionReason?.rr2;
+                              const adOverride = (w as { autoDecisionReason?: { rr2Override?: { decision: string; reason?: string | null } } }).autoDecisionReason?.rr2Override;
+                              if (!ad && !adOverride) return null;
+                              return (
+                                <div className="rounded border border-slate-200 bg-white p-2 text-[11px]" data-testid={`panel-auto-decision-${w.id}`}>
+                                  <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">{t("returns.autoDecision.panelTitle")}</div>
+                                  {ad?.reasons && ad.reasons.length > 0 && (
+                                    <ul className="list-disc pl-4 space-y-0.5 text-slate-700" data-testid={`list-auto-decision-reasons-${w.id}`}>
+                                      {ad.reasons.map((r) => <li key={r.code}><span className="font-mono text-[10px] text-slate-400">{r.code}</span> — {r.message}</li>)}
+                                    </ul>
+                                  )}
+                                  {ad?.softFlags && ad.softFlags.length > 0 && (
+                                    <div className="mt-1.5">
+                                      <div className="text-[10px] uppercase tracking-wider text-amber-700 mb-0.5">{t("returns.autoDecision.softFlags")}</div>
+                                      <ul className="list-disc pl-4 space-y-0.5 text-amber-800">
+                                        {ad.softFlags.map((r) => <li key={r.code}>{r.message}</li>)}
+                                      </ul>
+                                    </div>
+                                  )}
+                                  {adOverride && (
+                                    <div className="mt-1.5 text-slate-600">
+                                      <span className="text-amber-700 font-medium">{t("returns.autoDecision.overridden")}:</span>{" "}
+                                      {adOverride.decision}{adOverride.reason ? ` — ${adOverride.reason}` : ""}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                             {/* Task #615 + #1044 — visuell sporings-tidslinje
                                 for retur-pakka og historikk for re-sendinger
                                 av returlapp-e-posten. Vi viser panelet selv
@@ -494,6 +574,27 @@ export default function Returbehandling() {
                               )}
                               {(w.status === "refunded" || w.status === "rejected") && (
                                 <span className="text-[11px] text-slate-500 italic">{t("returns.expand.completed")}</span>
+                              )}
+                              {/* Task #2004 (RR-2) — override-knapper. Re-run kjører
+                                  motoren på nytt; force_* setter utfallet manuelt. */}
+                              {(w as { autoDecision?: string }).autoDecision && (w as { autoDecision?: string }).autoDecision !== "auto_approve" && w.status !== "refunded" && (
+                                <>
+                                  <button
+                                    disabled={overrideMut.isPending && overrideMut.variables?.id === w.id}
+                                    onClick={() => overrideMut.mutate({ id: w.id, action: "rerun" })}
+                                    className="text-[11px] border border-slate-300 text-slate-700 rounded px-3 py-1.5 hover:bg-slate-100 disabled:opacity-50"
+                                    data-testid={`btn-override-rerun-${w.id}`}
+                                  >{t("returns.autoDecision.rerun")}</button>
+                                  <button
+                                    disabled={overrideMut.isPending && overrideMut.variables?.id === w.id}
+                                    onClick={() => {
+                                      const reason = window.prompt(t("returns.autoDecision.overridePrompt")) ?? "";
+                                      overrideMut.mutate({ id: w.id, action: "force_approve", reason });
+                                    }}
+                                    className="text-[11px] border border-emerald-300 text-emerald-700 rounded px-3 py-1.5 hover:bg-emerald-50 disabled:opacity-50"
+                                    data-testid={`btn-override-approve-${w.id}`}
+                                  >{t("returns.autoDecision.forceApprove")}</button>
+                                </>
                               )}
                               {(w.carrierState === "label_failed" || (!w.trackingNumber && w.status !== "rejected")) && (
                                 <button

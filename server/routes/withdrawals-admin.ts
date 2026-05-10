@@ -31,6 +31,20 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       const conds = [];
       if (status && status.length > 0) conds.push(inArray(withdrawalRequests.status, status));
       if (frontId) conds.push(eq(withdrawalRequests.frontId, frontId));
+      // Task #2004 (RR-2) — filter på auto-decision (auto_approve, manual_review,
+      // auto_reject, snoozed). Komma-separert. "none" matcher rader uten avgjørelse.
+      const autoDecision = (req.query.autoDecision as string | undefined)?.split(",").filter(Boolean);
+      if (autoDecision && autoDecision.length > 0) {
+        const includeNone = autoDecision.includes("none");
+        const concrete = autoDecision.filter((d) => d !== "none");
+        if (includeNone && concrete.length > 0) {
+          conds.push(sql`(${withdrawalRequests.autoDecision} IS NULL OR ${inArray(withdrawalRequests.autoDecision, concrete)})`);
+        } else if (includeNone) {
+          conds.push(sql`${withdrawalRequests.autoDecision} IS NULL`);
+        } else {
+          conds.push(inArray(withdrawalRequests.autoDecision, concrete));
+        }
+      }
 
       const rows = await db
         .select({
@@ -146,7 +160,12 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
 
   // PATCH /api/admin/withdrawals/:id — godkjenn/avslå/marker refundert.
   const patchSchema = z.object({
-    action: z.enum(["approve", "reject", "mark_refunded"]),
+    // Task #2004 (RR-2) — `received_inspecting` lagt til som mellomstatus
+    // mellom 'received' (lager mottok) og 'refunded' (penger sendt). RR-3
+    // bygger inspeksjons-skjermen som flytter saker mellom inspecting →
+    // approved-for-refund. Vi støtter handlingen her allerede så admin kan
+    // sette statusen manuelt under utrulling.
+    action: z.enum(["approve", "reject", "mark_refunded", "mark_inspecting"]),
     adminNote: z.string().max(2000).optional(),
     rejectionReason: z.string().max(2000).optional(),
     refundAmount: z.number().int().min(0).optional(),
@@ -179,6 +198,11 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         if (row.status === "pending") updates.status = "rejected";
         emailKind = "withdrawal_rejected";
         extraVars.rejectionReason = parsed.data.rejectionReason ?? parsed.data.adminNote ?? "Saken oppfyller ikke vilkårene for angrerett.";
+      } else if (parsed.data.action === "mark_inspecting") {
+        // RR-2 → RR-3: lager flytter saken til "under inspeksjon".
+        if (["received", "approved", "in_transit"].includes(row.status)) {
+          updates.status = "received_inspecting";
+        }
       } else if (parsed.data.action === "mark_refunded") {
         updates.status = "refunded";
         updates.refundedAt = new Date();
@@ -392,6 +416,75 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       }
     } catch (err: unknown) {
       logger.error(TAG, "retry-label failed", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/withdrawals/:id/auto-decision/override — Task #2004 (RR-2).
+  // Tre handlinger:
+  //   - "rerun"         kjør motoren på nytt (etter policy-endring)
+  //   - "force_approve" overstyr til auto_approve uavhengig av gates
+  //   - "force_reject"  overstyr til auto_reject (gir én begrunnelse)
+  const overrideSchema = z.object({
+    action: z.enum(["rerun", "force_approve", "force_reject"]),
+    reason: z.string().max(500).optional(),
+  });
+  app.post("/api/admin/withdrawals/:id/auto-decision/override", requireAdmin, async (req, res) => {
+    try {
+      const parsed = overrideSchema.safeParse(req.body ?? {});
+      if (!parsed.success) { res.status(400).json({ error: "Ugyldig request", details: parsed.error.format() }); return; }
+      const [row] = await db.select().from(withdrawalRequests).where(eq(withdrawalRequests.id, req.params.id)).limit(1);
+      if (!row) { res.status(404).json({ error: "not found" }); return; }
+
+      const adminUserId = (req as Request & { user?: { id?: string } }).user?.id ?? null;
+      const now = new Date();
+
+      if (parsed.data.action === "rerun") {
+        const { evaluateAndPersist } = await import("../services/return-auto-decision");
+        await db.update(withdrawalRequests).set({
+          autoDecisionRetryCount: 0,
+          autoDecisionOverriddenAt: now,
+          autoDecisionOverriddenBy: adminUserId,
+        }).where(eq(withdrawalRequests.id, row.id));
+        const result = await evaluateAndPersist(row.id, { triggeredBy: "override", adminUserId });
+        res.json({ ok: true, result });
+        return;
+      }
+
+      const decision = parsed.data.action === "force_approve" ? "auto_approve" : "auto_reject";
+      const newStatus = decision === "auto_approve" ? "approved" : "rejected";
+      const overrideReason = {
+        ...((row.autoDecisionReason ?? {}) as Record<string, unknown>),
+        rr2Override: {
+          decision,
+          adminUserId,
+          reason: parsed.data.reason ?? null,
+          overriddenAt: now.toISOString(),
+        },
+      };
+      await db.update(withdrawalRequests).set({
+        autoDecision: decision,
+        autoDecisionAt: now,
+        autoDecisionReason: overrideReason,
+        autoDecisionOverriddenAt: now,
+        autoDecisionOverriddenBy: adminUserId,
+        status: newStatus,
+        updatedAt: now,
+      }).where(eq(withdrawalRequests.id, row.id));
+
+      try {
+        await db.execute(sql`
+          INSERT INTO audit_logs (action, entity_type, entity_id, admin_user, details)
+          VALUES ('return_auto_decision_override', 'withdrawal_request', ${row.id}, ${adminUserId},
+            ${JSON.stringify({ decision, reason: parsed.data.reason ?? null })}::jsonb)
+        `);
+      } catch (auditErr) {
+        logger.warn(TAG, "override audit log failed", { withdrawalId: row.id, error: String(auditErr) });
+      }
+
+      res.json({ ok: true, decision, status: newStatus });
+    } catch (err) {
+      logger.error(TAG, "auto-decision override failed", { error: String(err) });
       res.status(500).json({ error: String(err) });
     }
   });

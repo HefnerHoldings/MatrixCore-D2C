@@ -25,6 +25,22 @@ export const returnPolicySchema = z.object({
   fraudFlagThreshold90d: z.number().int().min(2).max(20).default(3),
   // Maks bilde-størrelse (MB) for opplasting.
   maxPhotoSizeMb: z.number().int().min(1).max(50).default(10),
+  // Task #2004 (RR-2) — auto-decision-motor terskler.
+  // Maks beløp (øre) som kan auto-godkjennes uten manuell review. Saker
+  // over grensen rutes til manual_review selv om alle hard-gates passerer.
+  autoApproveMaxAmountOre: z.number().int().min(0).max(1_000_000_000).default(500_000), // 5000 kr default
+  // Soft-flag: ordre over dette beløpet markeres som "stor ordre" — ikke
+  // blokkerende, men speilet i auto_decision_reason så agent ser det.
+  softFlagLargeOrderOre: z.number().int().min(0).max(1_000_000_000).default(300_000), // 3000 kr default
+  // Soft-flag på historikk: ≥ N tidligere returer fra kunden noensinne
+  // markerer saken (mens fraudFlagThreshold90d er den HARDE gate-en på
+  // 90-dagers vinduet). Kun varsel-pille i admin-UI.
+  historicalReturnsSoftFlag: z.number().int().min(2).max(50).default(3),
+  // Snooze-konfig for tracking-mangel: når shipment ikke har 'delivered'-
+  // event ennå snoozer vi saken og kjører jobben på nytt etter N timer,
+  // maksimalt M ganger før vi gir opp og rutes til manual_review.
+  snoozeIntervalHours: z.number().int().min(1).max(168).default(6),
+  snoozeMaxRetries: z.number().int().min(1).max(20).default(4),
   updatedAt: z.string().optional(),
   updatedBy: z.string().nullable().optional(),
 });
@@ -41,6 +57,11 @@ export const DEFAULT_RETURN_POLICY: ReturnPolicy = {
   requirePhotoForReklamasjon: true,
   fraudFlagThreshold90d: 3,
   maxPhotoSizeMb: 10,
+  autoApproveMaxAmountOre: 500_000,
+  softFlagLargeOrderOre: 300_000,
+  historicalReturnsSoftFlag: 3,
+  snoozeIntervalHours: 6,
+  snoozeMaxRetries: 4,
 };
 
 export async function getReturnPolicy(): Promise<ReturnPolicy> {

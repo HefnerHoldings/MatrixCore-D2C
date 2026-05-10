@@ -288,12 +288,37 @@ export const withdrawalRequests = pgTable("withdrawal_requests", {
   customerReasonCode: text("customer_reason_code"), // standardisert taksonomi (se RETURN_REASON_CODES)
   customerReasonText: text("customer_reason_text"), // fri tekst (≤ 1000 tegn)
   autoDecisionReason: jsonb("auto_decision_reason"), // { policyChecks: [...], fraudSignals: [...], autoApprovedAmountOre?: number }
+  // Task #2004 (RR-2) — auto-decision-motor.
+  // 'auto_approve' | 'manual_review' | 'auto_reject' | 'snoozed' | null (motoren har ikke kjørt enda)
+  autoDecision: text("auto_decision"),
+  // Når motoren kjørte (siste avgjørelse). Brukes som audit-tidsstempel.
+  autoDecisionAt: timestamp("auto_decision_at"),
+  // Antall snooze-retries så langt (maks fra policy.snoozeMaxRetries).
+  // Når vi når maks rutes saken automatisk til manual_review.
+  autoDecisionRetryCount: integer("auto_decision_retry_count").default(0),
+  // Når neste snooze-retry skal kjøres. Snooze-jobben i scheduler-en
+  // velger ut rader hvor `auto_decision='snoozed' AND
+  // auto_decision_next_attempt_at <= NOW()`.
+  autoDecisionNextAttemptAt: timestamp("auto_decision_next_attempt_at"),
+  // Når en agent eller systemet manuelt overstyrer auto-beslutningen
+  // (POST /api/admin/withdrawals/:id/auto-decision/override). Lagres
+  // sammen med adminUser i audit_logs.
+  autoDecisionOverriddenAt: timestamp("auto_decision_overridden_at"),
+  autoDecisionOverriddenBy: varchar("auto_decision_overridden_by"),
+  // Task #2004 (RR-2) — type B/C/D (reklamasjon/bytt/annet) eller saker
+  // som ble flagget for soft-gates oppretter automatisk en support-tråd
+  // som kundeservice kan jobbe med (forberedt for RR-5 sin AI-drafts).
+  supportThreadId: varchar("support_thread_id"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("withdrawal_requests_order_idx").on(table.orderId),
   index("withdrawal_requests_status_idx").on(table.status),
   index("withdrawal_requests_front_idx").on(table.frontId),
   index("withdrawal_requests_customer_idx").on(table.customerId),
+  // Task #2004 (RR-2) — snooze-jobben filtrerer på (auto_decision,
+  // auto_decision_next_attempt_at) hver 6. time. Egen index sikrer at
+  // den kjører som en index-scan også når tabellen vokser.
+  index("withdrawal_requests_auto_decision_idx").on(table.autoDecision, table.autoDecisionNextAttemptAt),
 ]);
 
 // =====================================================================

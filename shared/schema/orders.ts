@@ -197,6 +197,20 @@ export const subscriptions = pgTable("subscriptions", {
   // discriminated union på `psp`-feltet før insert/update — se
   // `shared/schema/subscription-metadata.ts`.
   metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  // Task #2004 (RR-2) — denormaliserer hvilken ordre som er den FØRSTE
+  // leveringen i abonnementet (inklusive eventuelle gratis-fase-leveranser).
+  // RR-2 sin auto-decision-motor håndhever angrerett-regelen: kunden kan
+  // kun bruke selvbetjent angrerett på første leveranse — alt annet rutes
+  // til kundeservice (manual review). Settes automatisk når den første
+  // shipment-en for ordren går til status='delivered' (se
+  // `shipment-service.appendTrackingEvents`). Backfill-script
+  // `scripts/backfill-subscription-first-delivery.ts` fyller historikk.
+  firstDeliveryOrderId: varchar("first_delivery_order_id"),
+  firstDeliveryDeliveredAt: timestamp("first_delivery_delivered_at"),
+  // Task #2004 (RR-2) — settes til true når en angrerett-sak på første
+  // leveranse er auto-godkjent. RR-4 leser dette flagget for å trigge
+  // auto-cancel av abonnementet ved selve refusjonen.
+  pendingFirstDeliveryWithdrawal: boolean("pending_first_delivery_withdrawal").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

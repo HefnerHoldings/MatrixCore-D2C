@@ -667,6 +667,16 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
     await db.update(orders).set({ status: "completed", updatedAt: new Date() })
       .where(eq(orders.id, ship.orderId));
 
+    // Task #2004 (RR-2) — marker abo-første-leveranse hvis ordren tilhører
+    // et abonnement og feltet ikke er satt enda. Idempotent. Best-effort:
+    // feiler vi her skal det ikke ta tracking-flyten med seg.
+    try {
+      const { markSubscriptionFirstDeliveryIfApplicable } = await import("../return-auto-decision");
+      await markSubscriptionFirstDeliveryIfApplicable(ship.orderId, updated.deliveredAt ?? new Date());
+    } catch (err: unknown) {
+      logger.warn(TAG, "RR-2 markSubscriptionFirstDeliveryIfApplicable failed", { orderId: ship.orderId, error: String(err) });
+    }
+
     // Task #805 — ved leveranse: konverter eventuell verve-kode
     // ordren ble lagt med. Best-effort + idempotent (credit-service
     // dedup-er på referralId+customerId+kind), så gjentatte

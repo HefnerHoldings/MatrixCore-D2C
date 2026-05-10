@@ -7005,8 +7005,23 @@
       "approved": "Godkjent",
       "in_transit": "På vei",
       "received": "Mottatt på lager",
+      "received_inspecting": "Under inspeksjon",
       "rejected": "Avvist",
       "refunded": "Refundert"
+    },
+    "autoDecision": {
+      "auto_approve": "Auto-godkjent",
+      "manual_review": "Manuell vurdering",
+      "auto_reject": "Auto-avslått",
+      "snoozed": "Venter på sporing",
+      "panelTitle": "Auto-vurdering",
+      "softFlags": "Soft-flagg",
+      "overridden": "Overstyrt",
+      "rerun": "Kjør på nytt",
+      "forceApprove": "Tving godkjenn",
+      "overridePrompt": "Begrunnelse for overstyring (valgfri):",
+      "toastUpdated": "Auto-vurdering oppdatert",
+      "toastFailed": "Kunne ikke oppdatere auto-vurdering"
     },
     "list": {
       "title": "Angrerett-saker — kunde-initiert",
