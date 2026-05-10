@@ -15,7 +15,13 @@ export type OrderEventKind =
   | "tracking_refreshed"
   | "refund_issued"
   | "status_changed"
-  | "export_run";
+  | "export_run"
+  // Task #1988 — Auto-rerute-jobben skrev `warehouse_auto_rerouted` da en
+  // åpen ordre ble flyttet fra et inaktivt/utsolgt lager til et gyldig
+  // valg. `warehouse_auto_reroute_failed` skrives når routing-engine
+  // ikke fant noe gyldig erstatningslager (admin-varsel går samtidig).
+  | "warehouse_auto_rerouted"
+  | "warehouse_auto_reroute_failed";
 
 export interface LogOrderEventOpts {
   // Task #1861 — `orderId` kan være null for audit-rader som ikke binder

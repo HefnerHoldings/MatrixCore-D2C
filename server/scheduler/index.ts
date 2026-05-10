@@ -337,6 +337,12 @@ async function runHourlyTasks(): Promise<void> {
     // Task #1940 — markerer sendte/sette salgs-tilbud som utløpt når
     // `expires_at < NOW()`. Idempotent.
     const { processExpireSalesOffers } = await import("./expire-sales-offers");
+    // Task #1988 — re-evaluerer åpne ordrer (status pending/processing) som
+    // står med warehouse_id pekende på et inaktivt eller utsolgt lager,
+    // og ruter dem til et gyldig lager via `pickWarehouseForOrder`. Når
+    // ingen gyldig erstatning finnes opprettes et `automation_failed`-
+    // admin-varsel. Idempotent: ingen mutasjon hvis nåværende rute er OK.
+    const { processRerouteStaleWarehouseAssignments } = await import("./reroute-stale-warehouse-assignments");
     // Task #1014 — ukentlig "topp gjentakende mappinger"-rapport på e-post
     // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
     // automation_runs, så å kalle den hver time er trygt.
@@ -394,9 +400,10 @@ async function runHourlyTasks(): Promise<void> {
       processSubscriptionPriceChangeNotice(),
       processProductCostRecalc(),
       processExpireSalesOffers(),
+      processRerouteStaleWarehouseAssignments(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
