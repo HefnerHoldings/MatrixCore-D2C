@@ -150,9 +150,27 @@ export default function Sok() {
           </p>
         )}
         {debounced && result && products.length === 0 && !loading && (
-          <p data-testid="text-search-no-results" style={{ fontSize: 12, color: "#666" }}>
-            Ingen treff for «{debounced}».
-          </p>
+          <div data-testid="state-search-empty" style={{ marginTop: 8 }}>
+            <p data-testid="text-search-no-results" style={{ fontSize: 12, color: "#666" }}>
+              Ingen treff for «{debounced}».
+            </p>
+            {/* Task #2015 (SS-5) — Orb fallback: vi vet kunden søkte, men
+                fant ikke noe. Send dem til kundeportalen med Orb forhåndsåpnet
+                og spørringen i URL slik at Orb-assistenten kan hjelpe. */}
+            <a
+              href={`/min-side?orb=open&q=${encodeURIComponent(debounced)}`}
+              data-testid="link-search-orb"
+              style={{
+                display: "inline-block",
+                marginTop: 8,
+                fontSize: 12,
+                color: "#0a58ca",
+                textDecoration: "underline",
+              }}
+            >
+              Spør Orb om dette
+            </a>
+          </div>
         )}
         {products.length > 0 && (
           <ul

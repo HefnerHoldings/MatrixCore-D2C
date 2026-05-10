@@ -549,6 +549,10 @@ async function runDailyTasks(): Promise<void> {
     // produkt fra et søkeresultat innen 30 dager før kjøp. Idempotent
     // via WHERE attribution_source IS NULL.
     const { processSearchAttribution } = await import("./search-attribution");
+    // Task #2015 (SS-5) — Nattlig autopilot-loop: hot no-results-queries
+    // (volum > terskel siste N dg) blir til `search_no_results_tasks`.
+    // Idempotent pr ISO-uke via automation_runs.
+    const { processAutopilotNoResultsLoop } = await import("./autopilot-no-results");
     // Task #1986 — Kunder K-4: prediktiv churn-alert. Sjekker fall i
     // health-score over konfig-vindu og oppretter inbox_signals
     // (kind='customer_churn_drop'). Idempotent pr. UTC-dag og pr. ISO-uke
@@ -603,6 +607,7 @@ async function runDailyTasks(): Promise<void> {
       processSegmentRecomputeDaily(),
       processCustomerHealthDaily(),
       processSearchAttribution(),
+      processAutopilotNoResultsLoop(),
       processCustomerChurnAlert(),
       processAudienceAnomalyDaily(),
     ]);

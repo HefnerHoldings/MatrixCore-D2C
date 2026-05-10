@@ -18,6 +18,13 @@ import { db } from "../db";
 import { requireAdmin, currentSessionFrontId, userCanAccessFront } from "../auth";
 import { logger } from "../logger";
 import { ensureSearchAnalyticsEventsTable } from "../services/search-analytics-events-ensure";
+import { ensureSearchNoResultsTasksTable } from "../services/search-no-results-tasks-ensure";
+import {
+  getAutopilotNoResultsSettings,
+  updateAutopilotNoResultsSettings,
+  autopilotNoResultsSettingsInputSchema,
+  runAutopilotNoResultsLoop,
+} from "../scheduler/autopilot-no-results";
 
 interface TopQueryRow {
   queryNorm: string;
@@ -72,6 +79,81 @@ function clampLimit(value: unknown, def: number, max: number): number {
   const n = typeof value === "string" ? parseInt(value, 10) : NaN;
   if (!Number.isFinite(n) || n <= 0) return def;
   return Math.min(n, max);
+}
+
+// ---------------------------------------------------------------------
+// Task #2015 (SS-5) helpers — felles range/front-parsing for de utvidede
+// dashbord-endepunktene. Periode-sammenligning støttes via valgfrie
+// `compareFrom`/`compareTo` (samme format som `from`/`to`).
+// ---------------------------------------------------------------------
+function parseRangeFromQuery(req: Request, defaultDays = 30): { from: Date; to: Date } {
+  const now = new Date();
+  const def = new Date(now.getTime() - defaultDays * 24 * 60 * 60 * 1000);
+  return { from: parseDate(req.query.from, def), to: parseDate(req.query.to, now) };
+}
+function parseCompareRangeFromQuery(req: Request): { from: Date; to: Date } | null {
+  const f = req.query.compareFrom;
+  const t = req.query.compareTo;
+  if (typeof f !== "string" || typeof t !== "string" || !f || !t) return null;
+  const from = parseDate(f, new Date(0));
+  const to = parseDate(t, new Date(0));
+  if (from.getTime() === 0 || to.getTime() === 0 || from >= to) return null;
+  return { from, to };
+}
+function resolveFrontFilter(req: Request): { frontFilter: string | null; denied: boolean } {
+  const sessionFrontId = currentSessionFrontId(req);
+  const requested = typeof req.query.frontId === "string" && req.query.frontId.length > 0
+    ? req.query.frontId : null;
+  if (requested) {
+    if (!userCanAccessFront(req, requested)) return { frontFilter: null, denied: true };
+    return { frontFilter: requested, denied: false };
+  }
+  return { frontFilter: sessionFrontId, denied: false };
+}
+function csvEscape(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const s = String(value);
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+interface SiteSearchOrdersAggregate { orders: number; revenue_ore: number }
+async function fetchSiteSearchOrders(
+  from: Date,
+  to: Date,
+  frontFilter: string | null,
+): Promise<SiteSearchOrdersAggregate> {
+  try {
+    const r = await db.execute<SiteSearchOrdersAggregate>(sql`
+      SELECT COUNT(*)::int AS orders,
+             COALESCE(SUM(order_value), 0)::bigint AS revenue_ore
+        FROM orders
+       WHERE attribution_source = 'site_search'
+         AND created_at >= ${from} AND created_at < ${to}
+         ${frontFilter ? sql`AND front_id = ${frontFilter}` : sql``}
+    `);
+    const row = r.rows[0];
+    return { orders: Number(row?.orders ?? 0), revenue_ore: Number(row?.revenue_ore ?? 0) };
+  } catch (err) {
+    logger.warn("AdminSearchAnalytics", "site_search attribution unavailable — degrading to zero", {
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return { orders: 0, revenue_ore: 0 };
+  }
+}
+
+interface AuthedRequest extends Request {
+  user?: { username?: string | null };
+  session?: { user?: { username?: string | null } };
+}
+function getAckBy(req: Request): string | null {
+  const r = req as AuthedRequest;
+  return r.user?.username ?? r.session?.user?.username ?? null;
+}
+
+function csvRows(rows: Array<Record<string, unknown>>, columns: string[]): string {
+  const head = columns.map(csvEscape).join(",");
+  const body = rows.map((r) => columns.map((c) => csvEscape(r[c])).join(",")).join("\n");
+  return `${head}\n${body}`;
 }
 
 export function registerAdminSearchAnalyticsRoutes(app: Express): void {
@@ -253,4 +335,541 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
       }
     },
   );
+
+  // -------------------------------------------------------------------
+  // Task #2015 (SS-5) — utvidede dashbord-endepunkter:
+  //   /timeseries          — søk/klikk/CTR pr. dag (UTC)
+  //   /funnel              — search→click→product-view→purchase
+  //   /frustration         — refined>2, abandoned, bounce-rate
+  //   /position-bias       — CTR pr. resultat-posisjon
+  //   /no-results-tasks    — autopilot-kø (list + ack)
+  //   /autopilot-no-results-settings — config GET/PUT + force-run
+  //   /export.csv?tab=...  — CSV-eksport for hver fane
+  // -------------------------------------------------------------------
+
+  // 1) Tidsserie pr. dag (med valgfri compareFrom/compareTo).
+  app.get("/api/admin/reports/search-analytics/timeseries", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const compare = parseCompareRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+
+      const series = async (a: Date, b: Date) => {
+        const r = await db.execute<{
+          day: string; searches: number; clicks: number; no_results: number;
+        }>(sql`
+          SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks,
+                 COUNT(DISTINCT query_norm) FILTER (
+                   WHERE event_name = 'search_performed' AND COALESCE(result_count, 0) = 0
+                 )::int AS no_results
+            FROM search_analytics_events
+           WHERE created_at >= ${a} AND created_at < ${b}
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY 1
+           ORDER BY 1
+        `);
+        return r.rows.map((row) => ({
+          day: String(row.day),
+          searches: Number(row.searches ?? 0),
+          clicks: Number(row.clicks ?? 0),
+          noResults: Number(row.no_results ?? 0),
+          ctr: Number(row.searches) > 0 ? Number(row.clicks) / Number(row.searches) : 0,
+        }));
+      };
+
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        series: await series(from, to),
+        compare: compare ? {
+          rangeFrom: compare.from.toISOString(),
+          rangeTo: compare.to.toISOString(),
+          series: await series(compare.from, compare.to),
+        } : null,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "timeseries failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "search_analytics_timeseries_failed" });
+    }
+  });
+
+  // 2) Funnel: search → click → product-view → purchase. Bruker SS-4
+  // attribution: ordre med attribution_source='site_search' i perioden,
+  // joinet på order_items for omsetning.
+  app.get("/api/admin/reports/search-analytics/funnel", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+
+      // Søke-events for periode. NB: `product_view`-steget måles som
+      // antall DISTINCT (visitor, product_slug) blant `search_click`-rader
+      // — hvert klikk lander på et PDP, så unike (visitor × produkt)-kombo
+      // er en god proxy for unike PDP-besøk fra søk uten å trekke inn
+      // separate page-view-tabeller.
+      const ev = await db.execute<{ searches: number; clicks: number; product_views: number }>(sql`
+        SELECT
+          COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+          COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks,
+          COUNT(DISTINCT (visitor_id, product_slug))
+            FILTER (WHERE event_name = 'search_click' AND product_slug IS NOT NULL)::int AS product_views
+        FROM search_analytics_events
+        WHERE created_at >= ${from} AND created_at < ${to}
+          ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+      `);
+      const e = ev.rows[0] ?? { searches: 0, clicks: 0, product_views: 0 };
+
+      // Site-search-attribuerte ordre.
+      // Hvis SS-4-attribusjons-kolonnene mangler i `orders` (legacy-DB),
+      // får vi ikke krasj — vi degraderer pent til 0 ordre/0 omsetning.
+      const o = await fetchSiteSearchOrders(from, to, front.frontFilter);
+
+      const searches = Number(e.searches ?? 0);
+      const clicks = Number(e.clicks ?? 0);
+      const productViews = Number(e.product_views ?? 0);
+      const orders = Number(o.orders ?? 0);
+      const revenueOre = Number(o.revenue_ore ?? 0);
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        steps: { searches, clicks, productViews, orders },
+        rates: {
+          searchToClick: searches > 0 ? clicks / searches : 0,
+          clickToProductView: clicks > 0 ? productViews / clicks : 0,
+          productViewToOrder: productViews > 0 ? orders / productViews : 0,
+          searchToOrder: searches > 0 ? orders / searches : 0,
+        },
+        revenueOre,
+        revenuePerSearchOre: searches > 0 ? Math.round(revenueOre / searches) : 0,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "funnel failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "search_analytics_funnel_failed" });
+    }
+  });
+
+  // 3) Frustrasjon: andelen sesjoner med >2 refinements, andelen søk
+  // uten påfølgende klikk i samme sesjon, gjennomsnittlig søketid (ms).
+  app.get("/api/admin/reports/search-analytics/frustration", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+
+      // Refinements: search_performed-rader med from_query satt = en
+      // omformulering. Tell pr. session_id; >2 = "frustrert".
+      const refRes = await db.execute<{
+        sessions: number; refined_sessions: number; abandoned_sessions: number;
+        avg_took_ms: number | null; typo_rate: number | null;
+      }>(sql`
+        WITH per_session AS (
+          SELECT session_id,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed') AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed' AND from_query IS NOT NULL) AS refinements,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click') AS clicks
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             AND session_id IS NOT NULL
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY session_id
+        )
+        SELECT COUNT(*)::int AS sessions,
+               COUNT(*) FILTER (WHERE refinements > 2)::int AS refined_sessions,
+               COUNT(*) FILTER (WHERE searches > 0 AND clicks = 0)::int AS abandoned_sessions,
+               (SELECT AVG(took_ms)::float FROM search_analytics_events
+                 WHERE event_name = 'search_performed' AND took_ms IS NOT NULL
+                   AND created_at >= ${from} AND created_at < ${to}
+                   ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}) AS avg_took_ms,
+               (SELECT AVG(CASE WHEN had_typo_correction THEN 1.0 ELSE 0.0 END)::float
+                  FROM search_analytics_events
+                 WHERE event_name = 'search_performed'
+                   AND created_at >= ${from} AND created_at < ${to}
+                   ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}) AS typo_rate
+          FROM per_session
+      `);
+      const r = refRes.rows[0] ?? {
+        sessions: 0, refined_sessions: 0, abandoned_sessions: 0, avg_took_ms: null, typo_rate: null,
+      };
+      const sessions = Number(r.sessions ?? 0);
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        sessions,
+        refinedSessions: Number(r.refined_sessions ?? 0),
+        abandonedSessions: Number(r.abandoned_sessions ?? 0),
+        refinedRate: sessions > 0 ? Number(r.refined_sessions ?? 0) / sessions : 0,
+        abandonedRate: sessions > 0 ? Number(r.abandoned_sessions ?? 0) / sessions : 0,
+        avgTookMs: r.avg_took_ms != null ? Number(r.avg_took_ms) : null,
+        typoCorrectionRate: r.typo_rate != null ? Number(r.typo_rate) : null,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "frustration failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "search_analytics_frustration_failed" });
+    }
+  });
+
+  // 3b) Query-level frustrasjons-liste: hvilke spørringer driver
+  // refinement-spiraler eller blir forlatt mest? En spørring teller som
+  // "frustrasjons-driver" i en sesjon hvis enten:
+  //   - `from_query` peker tilbake til den (omformulering FRA), eller
+  //   - sesjonen hadde >2 omformuleringer totalt og spørringen var med, eller
+  //   - sesjonen hadde >0 søk-events for spørringen og 0 klikk i sesjonen.
+  app.get("/api/admin/reports/search-analytics/frustration-queries", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const limit = Math.max(1, Math.min(200, Number(req.query.limit ?? 50)));
+
+      const r = await db.execute<{
+        query_norm: string; query_text: string;
+        searches: number; refined_from: number; abandoned_sessions: number; total_sessions: number;
+      }>(sql`
+        WITH base AS (
+          SELECT query_norm, query_text, session_id, event_name, from_query
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             AND query_norm IS NOT NULL
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+        ),
+        per_session_q AS (
+          SELECT query_norm, session_id,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed') AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click') AS clicks
+            FROM base
+           WHERE session_id IS NOT NULL
+           GROUP BY query_norm, session_id
+        )
+        SELECT b.query_norm,
+               (ARRAY_AGG(b.query_text))[1] AS query_text,
+               COUNT(*) FILTER (WHERE b.event_name = 'search_performed')::int AS searches,
+               COUNT(*) FILTER (WHERE b.from_query IS NOT NULL AND b.from_query = b.query_norm)::int AS refined_from,
+               COALESCE((SELECT COUNT(*) FROM per_session_q ps
+                          WHERE ps.query_norm = b.query_norm AND ps.searches > 0 AND ps.clicks = 0)::int, 0) AS abandoned_sessions,
+               COUNT(DISTINCT b.session_id)::int AS total_sessions
+          FROM base b
+         GROUP BY b.query_norm
+         HAVING COUNT(*) FILTER (WHERE b.event_name = 'search_performed') > 0
+         ORDER BY abandoned_sessions DESC, refined_from DESC, searches DESC
+         LIMIT ${limit}
+      `);
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        queries: r.rows.map((row) => ({
+          queryNorm: String(row.query_norm),
+          queryText: String(row.query_text ?? row.query_norm),
+          searches: Number(row.searches ?? 0),
+          refinedFrom: Number(row.refined_from ?? 0),
+          abandonedSessions: Number(row.abandoned_sessions ?? 0),
+          totalSessions: Number(row.total_sessions ?? 0),
+          abandonRate: Number(row.total_sessions ?? 0) > 0
+            ? Number(row.abandoned_sessions ?? 0) / Number(row.total_sessions ?? 0) : 0,
+        })),
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "frustration-queries failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "search_analytics_frustration_queries_failed" });
+    }
+  });
+
+  // 4) Position bias: klikk-fordeling pr. resultat-posisjon.
+  app.get("/api/admin/reports/search-analytics/position-bias", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+
+      const r = await db.execute<{ position: number; clicks: number; impressions: number }>(sql`
+        SELECT position::int AS position,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks,
+               COUNT(*) FILTER (WHERE event_name = 'search_impression')::int AS impressions
+          FROM search_analytics_events
+         WHERE created_at >= ${from} AND created_at < ${to}
+           AND position IS NOT NULL
+           AND position BETWEEN 0 AND 49
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         GROUP BY position
+         ORDER BY position
+      `);
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        positions: r.rows.map((row) => {
+          const clicks = Number(row.clicks ?? 0);
+          const imp = Number(row.impressions ?? 0);
+          return { position: Number(row.position), clicks, impressions: imp, ctr: imp > 0 ? clicks / imp : 0 };
+        }),
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "position-bias failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "search_analytics_position_bias_failed" });
+    }
+  });
+
+  // 5) No-results autopilot-tasks (list + ack).
+  app.get("/api/admin/reports/search-analytics/no-results-tasks", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchNoResultsTasksTable();
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const status = typeof req.query.status === "string" ? req.query.status : "open";
+      const limit = clampLimit(req.query.limit, 100, 500);
+
+      const r = await db.execute<{
+        id: string; week_key: string; front_id: string | null; query_norm: string;
+        query_text: string; search_count: number; status: string; ack_at: string | null;
+        ack_by: string | null; created_at: string;
+      }>(sql`
+        SELECT id, week_key, front_id, query_norm, query_text, search_count,
+               status, ack_at, ack_by, created_at
+          FROM search_no_results_tasks
+         WHERE status = ${status}
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         ORDER BY search_count DESC, created_at DESC
+         LIMIT ${limit}
+      `);
+      res.json({
+        tasks: r.rows.map((t) => ({
+          id: t.id,
+          weekKey: t.week_key,
+          frontId: t.front_id,
+          queryNorm: t.query_norm,
+          queryText: t.query_text,
+          searchCount: Number(t.search_count ?? 0),
+          status: t.status,
+          ackAt: t.ack_at ? new Date(t.ack_at).toISOString() : null,
+          ackBy: t.ack_by,
+          createdAt: new Date(t.created_at).toISOString(),
+        })),
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "no-results-tasks list failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "no_results_tasks_list_failed" });
+    }
+  });
+
+  app.patch(
+    "/api/admin/reports/search-analytics/no-results-tasks/:id",
+    requireAdmin,
+    async (req, res) => {
+      try {
+        await ensureSearchNoResultsTasksTable();
+        const id = String(req.params.id ?? "");
+        const body = (req.body ?? {}) as { status?: unknown };
+        const status = typeof body.status === "string" ? body.status : "";
+        if (!id || !["done", "dismissed", "open"].includes(status)) {
+          return res.status(400).json({ error: "invalid_payload" });
+        }
+        // Hent task først så vi kan verifisere at innlogget admin har
+        // tilgang til den aktuelle front-en (motvirker IDOR — en
+        // front-bundet admin må ikke kunne kvittere ut tasks for andre
+        // fronter ved å gjette/skaffe en annen task-id).
+        const existing = await db.execute<{ front_id: string | null }>(sql`
+          SELECT front_id FROM search_no_results_tasks WHERE id = ${id} LIMIT 1
+        `);
+        const taskRow = existing.rows[0];
+        if (!taskRow) return res.status(404).json({ error: "task_not_found" });
+        if (taskRow.front_id && !userCanAccessFront(req, taskRow.front_id)) {
+          return res.status(403).json({ error: "front_access_denied" });
+        }
+        // En front-bundet admin (sessionFrontId satt) må ikke kunne
+        // røre globale tasks (front_id = NULL) heller — kun
+        // superadmin (uten session-front) kan det.
+        if (!taskRow.front_id && currentSessionFrontId(req)) {
+          return res.status(403).json({ error: "front_access_denied" });
+        }
+        const ackBy = getAckBy(req);
+        await db.execute(sql`
+          UPDATE search_no_results_tasks
+             SET status = ${status},
+                 ack_at = CASE WHEN ${status} = 'open' THEN NULL ELSE NOW() END,
+                 ack_by = CASE WHEN ${status} = 'open' THEN NULL ELSE ${ackBy} END
+           WHERE id = ${id}
+        `);
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error("AdminSearchAnalytics", "no-results-task patch failed", { err: err instanceof Error ? err.message : String(err) });
+        res.status(500).json({ error: "no_results_task_patch_failed" });
+      }
+    },
+  );
+
+  // 6) Autopilot no-results — settings GET/PUT + manuell trigg.
+  app.get("/api/admin/reports/search-analytics/autopilot-no-results-settings", requireAdmin, async (_req, res) => {
+    try {
+      res.json(await getAutopilotNoResultsSettings());
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "autopilot settings GET failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "autopilot_settings_get_failed" });
+    }
+  });
+  app.put("/api/admin/reports/search-analytics/autopilot-no-results-settings", requireAdmin, async (req, res) => {
+    try {
+      const parsed = autopilotNoResultsSettingsInputSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "invalid_payload", issues: parsed.error.flatten() });
+      const next = await updateAutopilotNoResultsSettings(parsed.data, getAckBy(req));
+      res.json(next);
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "autopilot settings PUT failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "autopilot_settings_put_failed" });
+    }
+  });
+  app.post("/api/admin/reports/search-analytics/autopilot-no-results-run", requireAdmin, async (req, res) => {
+    try {
+      // Manuell trigg er kun tillatt for superadmin (ingen session-front).
+      // Front-bundne admins må be sin superadmin om en kjøring så vi
+      // ikke ender med per-front-trigger som plutselig oppretter tasks
+      // utenfor egen front.
+      if (currentSessionFrontId(req)) {
+        return res.status(403).json({ error: "superadmin_only" });
+      }
+      const result = await runAutopilotNoResultsLoop({ forceRun: true });
+      res.json(result);
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "autopilot manual run failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "autopilot_manual_run_failed" });
+    }
+  });
+
+  // 7) CSV-eksport. ?tab=top|no-results|timeseries|tasks|funnel|frustration|position-bias
+  app.get("/api/admin/reports/search-analytics/export.csv", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      await ensureSearchNoResultsTasksTable();
+      const tab = String(req.query.tab ?? "top");
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+
+      let csv = "";
+      const filename = `search-analytics-${tab}.csv`;
+      if (tab === "funnel") {
+        // Oversikt + Konvertering deler funnel-CSV. Speiler /funnel
+        // (DISTINCT visitor+slug for product_view-step).
+        const ev = await db.execute<{ searches: number; clicks: number; product_views: number }>(sql`
+          SELECT
+            COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+            COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks,
+            COUNT(DISTINCT (visitor_id, product_slug))
+              FILTER (WHERE event_name = 'search_click' AND product_slug IS NOT NULL)::int AS product_views
+          FROM search_analytics_events
+          WHERE created_at >= ${from} AND created_at < ${to}
+            ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+        `);
+        const e = ev.rows[0] ?? { searches: 0, clicks: 0, product_views: 0 };
+        const o = await fetchSiteSearchOrders(from, to, front.frontFilter);
+        const searches = Number(e.searches ?? 0);
+        const rateOrZero = (n: number, d: number) => (d > 0 ? (n / d).toFixed(4) : "0");
+        csv = csvRows([
+          { step: "search", count: searches, rate: "1.0000" },
+          { step: "click", count: Number(e.clicks ?? 0), rate: rateOrZero(Number(e.clicks ?? 0), searches) },
+          { step: "product_view", count: Number(e.product_views ?? 0), rate: rateOrZero(Number(e.product_views ?? 0), searches) },
+          { step: "order", count: o.orders, rate: rateOrZero(o.orders, searches) },
+          { step: "revenue_ore", count: o.revenue_ore, rate: rateOrZero(o.revenue_ore, searches) },
+        ], ["step", "count", "rate"]);
+      } else if (tab === "frustration") {
+        const r = await db.execute<{ session_id: string; searches: number; refinements: number; clicks: number }>(sql`
+          SELECT session_id,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed' AND from_query IS NOT NULL)::int AS refinements,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             AND session_id IS NOT NULL
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY session_id
+           ORDER BY refinements DESC, searches DESC
+           LIMIT 5000
+        `);
+        csv = csvRows(r.rows, ["session_id", "searches", "refinements", "clicks"]);
+      } else if (tab === "position-bias") {
+        const r = await db.execute<{ position: number; clicks: number; impressions: number }>(sql`
+          SELECT position::int AS position,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks,
+                 COUNT(*) FILTER (WHERE event_name = 'search_impression')::int AS impressions
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             AND position IS NOT NULL AND position BETWEEN 0 AND 49
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY position ORDER BY position
+        `);
+        csv = csvRows(
+          r.rows.map((row) => ({
+            position: Number(row.position),
+            impressions: Number(row.impressions ?? 0),
+            clicks: Number(row.clicks ?? 0),
+            ctr: Number(row.impressions) > 0 ? (Number(row.clicks) / Number(row.impressions)).toFixed(4) : "0",
+          })),
+          ["position", "impressions", "clicks", "ctr"],
+        );
+      } else if (tab === "timeseries") {
+        const r = await db.execute<{ day: string; searches: number; clicks: number }>(sql`
+          SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY 1 ORDER BY 1
+        `);
+        csv = csvRows(
+          r.rows.map((row) => ({
+            day: row.day,
+            searches: Number(row.searches),
+            clicks: Number(row.clicks),
+            ctr: Number(row.searches) > 0 ? (Number(row.clicks) / Number(row.searches)).toFixed(4) : "0",
+          })),
+          ["day", "searches", "clicks", "ctr"],
+        );
+      } else if (tab === "tasks") {
+        const r = await db.execute<Record<string, unknown>>(sql`
+          SELECT week_key, front_id, query_norm, query_text, search_count, status, ack_at, ack_by, created_at
+            FROM search_no_results_tasks
+           WHERE 1=1 ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           ORDER BY created_at DESC
+        `);
+        csv = csvRows(r.rows, ["week_key", "front_id", "query_norm", "query_text", "search_count", "status", "ack_at", "ack_by", "created_at"]);
+      } else {
+        // 'top' eller 'no-results'
+        const r = await db.execute<Record<string, unknown>>(sql`
+          SELECT query_norm,
+                 (ARRAY_AGG(query_text ORDER BY created_at DESC))[1] AS query_text,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY query_norm
+           ${tab === "no-results" ? sql`HAVING COUNT(*) FILTER (WHERE event_name='search_click') = 0` : sql``}
+           ORDER BY searches DESC
+           LIMIT 1000
+        `);
+        csv = csvRows(
+          r.rows.map((row) => ({
+            query_norm: row.query_norm,
+            query_text: row.query_text,
+            searches: Number(row.searches),
+            clicks: Number(row.clicks),
+            ctr: Number(row.searches) > 0 ? (Number(row.clicks) / Number(row.searches)).toFixed(4) : "0",
+          })),
+          ["query_norm", "query_text", "searches", "clicks", "ctr"],
+        );
+      }
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(csv);
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "csv export failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "search_analytics_csv_export_failed" });
+    }
+  });
 }

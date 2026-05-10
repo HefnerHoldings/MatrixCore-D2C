@@ -200,7 +200,11 @@ export default function Sok() {
           <p data-testid="text-search-no-results" className="rt-muted">
             Ingen treff for «{debounced}».
           </p>
-          <Link href="/min-side?orb=open" className="rt-button" data-testid="link-search-orb">
+          <Link
+            href={`/min-side?orb=open&q=${encodeURIComponent(debounced)}`}
+            className="rt-button"
+            data-testid="link-search-orb"
+          >
             Spør Royal Tan-rådgiveren
           </Link>
         </div>

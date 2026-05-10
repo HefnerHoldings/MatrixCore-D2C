@@ -185,6 +185,12 @@ export const SYSTEM_SETTING_KEYS = {
   // (`server/scheduler/customer-churn-alert.ts`). Skjema:
   // `customerChurnAlertConfigSchema` i `shared/schema/customer-extras.ts`.
   CUSTOMER_CHURN_ALERT_CONFIG: "customer_churn_alert_config",
+  // Task #2015 (SS-5) — Konfig for nattlig autopilot-loop som forvandler
+  // hot no-results-queries (volum > terskel siste 7 dg) til
+  // `search_no_results_tasks`. Skjema:
+  // `autopilotNoResultsSettingsSchema` i
+  // `server/scheduler/autopilot-no-results.ts`.
+  AUTOPILOT_NO_RESULTS_LOOP: "autopilot_no_results_loop",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.
