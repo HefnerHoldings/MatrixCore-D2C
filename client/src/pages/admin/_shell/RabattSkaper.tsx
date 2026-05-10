@@ -6,7 +6,12 @@ import { useFronts, useProducts, useProductCategories, type DiscountCodeRow } fr
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.blue;
 
-const typer: Array<{ id: "percentage" | "fixed_amount" | "free_shipping"; label: string }> = [
+// Task #1966 — Avanserte typer (R-4) er tilgjengelige via SkaperState
+// (full backend-støtte), men eksponeres pr. nå primært gjennom
+// batch-generering / eksplisitt API. UI-vrideren her holder seg til
+// de tre grunntypene for at det ikke skal være risiko for halv-utfylte
+// avanserte rader fra denne dialogen.
+const typer: Array<{ id: SkaperState["discountType"]; label: string }> = [
   { id: "percentage",    label: "% rabatt" },
   { id: "fixed_amount",  label: "kr av" },
   { id: "free_shipping", label: "Frakt gratis" },
@@ -39,7 +44,7 @@ function FadedParent() {
 interface SkaperState {
   code: string;
   description: string;
-  discountType: "percentage" | "fixed_amount" | "free_shipping";
+  discountType: "percentage" | "fixed_amount" | "free_shipping" | "tiered" | "bxgy" | "bundle_fixed";
   discountValue: string;
   minOrderValue: string;
   maxUses: string;

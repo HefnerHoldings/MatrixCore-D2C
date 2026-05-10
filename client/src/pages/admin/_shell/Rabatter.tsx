@@ -21,16 +21,23 @@ const nav = nettbutikkNav("rabatt");
 type StatusFilter = "all" | "active" | "paused" | "scheduled" | "expired";
 type TypeFilter = "all" | DiscountCodeRow["discountType"];
 
+// Task #1966 — Avanserte typer (R-4): tiered/bxgy/bundle_fixed.
 const TYPE_LABEL: Record<DiscountCodeRow["discountType"], string> = {
   percentage: "%",
   fixed_amount: "kr",
   free_shipping: "Frakt-fri",
+  tiered: "Trapp",
+  bxgy: "BxGy",
+  bundle_fixed: "Bundle",
 };
 
 const TYPE_CHIP: Record<DiscountCodeRow["discountType"], string> = {
   percentage: "bg-blue-50 text-blue-700",
   fixed_amount: "bg-emerald-50 text-emerald-700",
   free_shipping: "bg-cyan-50 text-cyan-700",
+  tiered: "bg-violet-50 text-violet-700",
+  bxgy: "bg-rose-50 text-rose-700",
+  bundle_fixed: "bg-amber-50 text-amber-700",
 };
 
 function statusFor(r: DiscountCodeRow): { key: StatusFilter; label: string; tone: string; bg: string } {
@@ -44,7 +51,12 @@ function statusFor(r: DiscountCodeRow): { key: StatusFilter; label: string; tone
 function formatVerdi(r: DiscountCodeRow): string {
   if (r.discountType === "percentage") return `${r.discountValue} %`;
   if (r.discountType === "fixed_amount") return `kr ${r.discountValue}`;
-  return "Frakt gratis";
+  if (r.discountType === "free_shipping") return "Frakt gratis";
+  // Task #1966 — Avanserte typer.
+  if (r.discountType === "tiered") return `${(r.tiers ?? []).length} trinn`;
+  if (r.discountType === "bxgy") return `Kjøp ${r.buyQuantity ?? 0} få ${r.getQuantity ?? 0}`;
+  if (r.discountType === "bundle_fixed") return `Bundle kr ${Math.floor((r.bundleTotalOre ?? 0) / 100)}`;
+  return "—";
 }
 
 function formatDate(value: string | null | undefined): string {

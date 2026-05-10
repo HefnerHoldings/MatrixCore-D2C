@@ -6167,7 +6167,8 @@ export interface DiscountCodeRow {
   id: string;
   code: string;
   description: string | null;
-  discountType: "percentage" | "fixed_amount" | "free_shipping";
+  // Task #1966 — Avanserte typer (R-4).
+  discountType: "percentage" | "fixed_amount" | "free_shipping" | "tiered" | "bxgy" | "bundle_fixed";
   discountValue: number;
   minOrderValue: number | null;
   maxUses: number | null;
@@ -6182,6 +6183,18 @@ export interface DiscountCodeRow {
   frontId: string | null;
   scope: "all" | "products" | "categories";
   scopeIds: string[] | null;
+  // Task #1966 — Avanserte typer (R-4) — felter.
+  tiers: Array<{
+    minOrderValueOre: number;
+    tierKind: "percent" | "fixed_ore";
+    discountValue: number;
+  }> | null;
+  buyQuantity: number | null;
+  getQuantity: number | null;
+  getProductIds: string[] | null;
+  bundleProductIds: string[] | null;
+  bundleTotalOre: number | null;
+  batchId: string | null;
   // Task #1965 — Promotion-paraply (R-3).
   triggerKind: "code" | "auto" | null;
   appliesTo: "all" | "subscription" | "one_time" | null;
@@ -6260,6 +6273,57 @@ export function useDiscountCodeAudit(id: string | null) {
     queryKey: [url],
     queryFn: () => fetchJson<{ rows: DiscountCodeAuditRow[] }>(url),
     enabled,
+  });
+}
+
+// Task #1966 — Batch-generering + LTV-rapport.
+export interface DiscountBatchResponse {
+  ok: boolean;
+  batchId: string;
+  created: DiscountCodeRow[];
+  collisions: string[];
+}
+export function useCreateDiscountCodeBatch() {
+  const qc = useQueryClient();
+  return useMutation<DiscountBatchResponse, Error, { template: Record<string, unknown>; quantity: number; prefix?: string; length?: number }>({
+    mutationFn: async (body) => {
+      const r = await fetch("/api/admin/discount-codes/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? "Kunne ikke generere batch");
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] });
+    },
+  });
+}
+
+export interface DiscountLtvRow {
+  discountCodeId: string;
+  code: string;
+  frontId: string | null;
+  customers: number;
+  totalRevenueOre: number;
+  avgLtvOre: number;
+  baselineAvgLtvOre: number;
+  upliftPct: number;
+  // Task #1966 — 12-mnd retention pr. kode (andel redeemers med ≥2 ordre).
+  retentionRate: number;
+  baselineRetentionRate: number;
+}
+export interface DiscountLtvReport {
+  generatedAt: string | null;
+  windowMonths: number;
+  rows: DiscountLtvRow[];
+}
+export function useDiscountCodeLtvReport() {
+  return useQuery<DiscountLtvReport>({
+    queryKey: ["/api/admin/discount-codes/ltv-report"],
+    queryFn: () => fetchJson<DiscountLtvReport>("/api/admin/discount-codes/ltv-report"),
   });
 }
 

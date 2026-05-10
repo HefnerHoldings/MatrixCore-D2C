@@ -318,6 +318,18 @@ async function runHourlyTasks(): Promise<void> {
   const ONE_HOUR = 60 * 60 * 1000;
   if (now - lastHourlyRun < ONE_HOUR) return;
 
+  // Task #1966 — LTV-aggregat for rabatt-koder (R-4). Best-effort,
+  // egen try/catch internt slik at en feil ikke blokkerer resten av
+  // hourly-tasks.
+  try {
+    const { processDiscountLtvAggregation } = await import("./discount-ltv-aggregator");
+    await processDiscountLtvAggregation();
+  } catch (err) {
+    logger.warn("DiscountLtv", "Hourly aggregat feilet", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   try {
     const { processPayoutSync } = await import("../services/payments/payouts-service");
     // Task #615 — tracking-poller flyttes til hourly slik at vi ikke

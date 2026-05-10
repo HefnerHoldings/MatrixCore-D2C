@@ -138,6 +138,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ref: "Refusjoner",
       svindel: "SvindelSenter",
       rabatt: "Rabatter",
+      // Task #1966 — Batch-generering + LTV-rapport (R-4).
+      "rabatt-batch": "RabattBatch",
+      "rabatt-ltv": "RabattLtvRapport",
       gavekort: "Gavekort",
       // Task #841 — Multi-front gavekort-saldo (separat fra design-katalogen).
       "gavekort-saldo": "GavekortAdministrasjon",

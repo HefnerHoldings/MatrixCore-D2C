@@ -762,6 +762,34 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
           amount = Math.round((finalOrderValue * dc.discountValue) / 100);
         } else if (dc.discountType === "fixed_amount") {
           amount = Math.min(dc.discountValue, finalOrderValue);
+        } else if (dc.discountType === "tiered" || dc.discountType === "bxgy" || dc.discountType === "bundle_fixed") {
+          // Task #1966 — Avanserte typer (R-4). Faktisk uttrekk i pipeline,
+          // ikke kun preview i /apply. `input.items[].price` er ØRE pr.
+          // enhet (samme normalisering som finalOrderValue).
+          const { computeAdvancedDiscountAmountOre } = await import("./discount-advanced-pricing");
+          const pricingItems = input.items.map((it) => ({
+            productId: it.productId ?? null,
+            unitPriceOre: Math.max(0, Math.round(it.price ?? 0)),
+            quantity: Math.max(0, it.quantity ?? 0),
+          }));
+          amount = computeAdvancedDiscountAmountOre(dc, {
+            orderAmountOre: finalOrderValue,
+            items: pricingItems,
+          });
+          // Kvalifiserings-feil: bxgy/bundle som ikke matcher kurven
+          // returnerer 0 — da skal koden avvises (ikke "konsumeres" som
+          // 0-kr-rabatt). Trapp uten matchende trinn = samme regel.
+          if (amount <= 0) {
+            throw Object.assign(new Error("discount_advanced_no_match"), {
+              __discountReason: dc.discountType === "bxgy"
+                ? "Kurven mangler kvalifiserende produkter for koden"
+                : dc.discountType === "bundle_fixed"
+                  ? "Kurven mangler bundle-produkter for koden"
+                  : "Ordren når ikke noe rabatt-trinn",
+              __discountErrorCode: "ADVANCED_NO_MATCH",
+            });
+          }
+          amount = Math.min(amount, finalOrderValue);
         }
         const isFreeShipping = dc.discountType === "free_shipping";
 
@@ -1151,6 +1179,28 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     });
   } catch (err) {
     logger.warn("CheckoutPipeline", "campaign-page conversion bump failed (soft)", {
+      orderId: createdOrderId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Task #1966 — Post-commit-emit av rabatt-innløsning til
+  // platform-event-buss (connector-registry). Best-effort: feil her
+  // må aldri ruller tilbake ordren — den er allerede committet.
+  try {
+    if (discountSnapshot && createdOrderId) {
+      const { emitDiscountCodeRedeemed } = await import("./discount-redemption-events");
+      await emitDiscountCodeRedeemed({
+        discountCodeId: discountSnapshot.codeId,
+        code: discountSnapshot.code,
+        orderId: createdOrderId,
+        amountOre: discountSnapshot.amount,
+        frontId: input.frontId ?? null,
+        occurredAt: new Date().toISOString(),
+      });
+    }
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "discount-redemption-emit feilet (soft)", {
       orderId: createdOrderId,
       error: err instanceof Error ? err.message : String(err),
     });
