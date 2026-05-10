@@ -1093,6 +1093,18 @@ export async function registerRoutes(
       console.warn("ensureProductImagesTable failed at boot", err);
     }
   })();
+  // Task #2011 (SS-1) — Storefront-søk: tsvector + pg_trgm + GIN-indekser.
+  // Best-effort ved boot; service-laget kjører også ensure() før første
+  // søk slik at vi ikke krasjer om DDL ikke er klar enda.
+  void (async () => {
+    try {
+      const { ensureStorefrontSearchInfra } = await import("./services/storefront-search-ensure");
+      await ensureStorefrontSearchInfra();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("ensureStorefrontSearchInfra failed at boot", err);
+    }
+  })();
   // Gift card balances — best-effort on boot;
   // service-laget kjører også ensure() før første DB-kall.
   void (async () => {

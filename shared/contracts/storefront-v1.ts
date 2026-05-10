@@ -1356,3 +1356,41 @@ export const liveShowLiveResponse = z.object({
   serverTime: isoDate,
 });
 export type LiveShowLiveResponse = z.infer<typeof liveShowLiveResponse>;
+
+// ---------------------------------------------------------------------
+// (h) Søk — Task #2011 (SS-1)
+// ---------------------------------------------------------------------
+// Server-side full-text-søk + fuzzy fall-back. SS-2 monterer UI mot
+// disse rutene; klient-substring-matching i Sok.tsx fjernes der.
+export const searchProductHit = z.object({
+  id: uuid,
+  slug,
+  name: z.string(),
+  description: z.string().nullable(),
+  imageUrl: z.string().nullable(),
+  priceMinor: moneyMinor.nullable(),
+  rank: z.number(),
+  matchKind: z.enum(["fts", "trigram"]),
+});
+export type SearchProductHit = z.infer<typeof searchProductHit>;
+
+export const searchResponse = z.object({
+  query: z.string(),
+  products: z.array(searchProductHit),
+  totalCount: z.number().int().nonnegative(),
+  tookMs: z.number().int().nonnegative(),
+  hadTypoCorrection: z.boolean(),
+});
+export type SearchResponse = z.infer<typeof searchResponse>;
+
+export const searchSuggestion = z.object({
+  kind: z.enum(["product", "query"]),
+  text: z.string(),
+  slug: z.string().nullable(),
+});
+export type SearchSuggestion = z.infer<typeof searchSuggestion>;
+
+export const searchSuggestResponse = z.object({
+  suggestions: z.array(searchSuggestion),
+});
+export type SearchSuggestResponse = z.infer<typeof searchSuggestResponse>;

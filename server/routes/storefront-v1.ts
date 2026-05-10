@@ -134,6 +134,15 @@ import {
   normalizeSearchQuery,
 } from "../services/search-analytics-events-ensure";
 import {
+  searchStorefrontProducts,
+  suggestStorefrontSearch,
+  checkSearchTrackRateLimit,
+} from "../services/storefront-search-service";
+import {
+  searchResponse as searchResponseSchema,
+  searchSuggestResponse as searchSuggestResponseSchema,
+} from "@shared/contracts/storefront-v1";
+import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
   STOREFRONT_ARTICLE_EVENT_NAMES,
@@ -2748,6 +2757,58 @@ export function registerStorefrontV1Routes(app: Express): void {
   });
 
   // -----------------------------------------------------------------
+  // (h) Søk — Task #2011 (SS-1)
+  // -----------------------------------------------------------------
+  // Server-side full-text-søk: erstatter klient-substring-matching i
+  // gamle Sok.tsx. Bruker Postgres FTS (tsvector/GIN) med trigram
+  // fall-back ved 0 treff. Ingen feature-gate — søk er en grunnleggende
+  // del av enhver storefront og bør være tilgjengelig på alle fronter.
+  app.get(`${base}/search`, async (req, res) => {
+    try {
+      const q = typeof req.query.q === "string" ? req.query.q : "";
+      const limitRaw = Number(req.query.limit ?? 20);
+      const limit = Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 20;
+      const offsetRaw = Number(req.query.offset ?? 0);
+      const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
+      const categorySlug = typeof req.query.category === "string" && req.query.category.trim()
+        ? req.query.category.trim()
+        : null;
+      const result = await searchStorefrontProducts({
+        query: q,
+        limit,
+        offset,
+        frontId: frontIdOf(req),
+        categorySlug,
+      });
+      // Søkeresultater er per-bruker-spesifikke (ingen prisliste-
+      // override foreløpig, men autocomplete har lavt cache-utbytte).
+      res.set("Cache-Control", "public, max-age=10");
+      ok(res, searchResponseSchema, result);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /search feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get(`${base}/search/suggest`, async (req, res) => {
+    try {
+      const prefix = typeof req.query.q === "string" ? req.query.q : "";
+      const limitRaw = Number(req.query.limit ?? 5);
+      const limit = Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 5;
+      const result = await suggestStorefrontSearch({
+        prefix,
+        limit,
+        frontId: frontIdOf(req),
+      });
+      res.set("Cache-Control", "public, max-age=10");
+      ok(res, searchSuggestResponseSchema, result);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /search/suggest feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // -----------------------------------------------------------------
   // (f) Tracking — gated på tracking_pixels
   // -----------------------------------------------------------------
 
@@ -2757,6 +2818,23 @@ export function registerStorefrontV1Routes(app: Express): void {
     async (req, res) => {
       const parsed = trackingEventRequest.safeParse(req.body);
       if (!parsed.success) return badRequest(res, "Ugyldig event", parsed.error.issues);
+
+      // Task #2011 (SS-1) — Rate-limit `search_performed` slik at en
+      // bot ikke kan spamme `search_analytics_events` (forurenser
+      // suggest-rangeringen og admin-rapporten). 30 req/min per
+      // (visitorHash + IP) er rikelig for ekte brukere.
+      if (parsed.data.eventName === "search_performed") {
+        const ipForRl = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
+          ?? req.ip
+          ?? "unknown";
+        const visitorForRl = (req.session as { visitorId?: string } | undefined)?.visitorId ?? "anon";
+        const rlKey = `search:${visitorForRl}:${ipForRl}`;
+        const rl = checkSearchTrackRateLimit(rlKey);
+        if (!rl.allowed) {
+          res.setHeader("Retry-After", String(rl.retryAfterSec));
+          return res.status(429).json({ error: "rate_limited", message: "for mange søk" });
+        }
+      }
       // Task #806 — for verve-relaterte hendelser persisterer vi raden så
       // admin-rapporten kan splitte delinger og klikk per front og kanal.
       // Andre eventName-er fortsetter å bare ack-e (beacon-API-mønster):
@@ -2773,24 +2851,12 @@ export function registerStorefrontV1Routes(app: Express): void {
             const componentSku = typeof payloadObj.componentSku === "string" ? payloadObj.componentSku : "";
             if (bundleId && componentSku) {
               await ensureInventoryExtTables();
-              // Task #1976 — Persister sessionId så `getBundleFunnel`
-              // kan koble klikket til etterfølgende cart_add/purchase i
-                // samme sesjon. visitorHash er en sekundær join-key for når
-              // sesjons-cookien byttes ut (f.eks. ny enhet samme bruker).
-              const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
-                ?? crypto
-                  .createHash("sha256")
-                  .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
-                  .digest("hex")
-                  .slice(0, 32);
               await db.insert(bundleComponentClicks).values({
                 bundleId,
                 bundleSku: typeof payloadObj.bundleSku === "string" ? payloadObj.bundleSku : null,
                 componentSku,
                 productId: typeof payloadObj.productId === "string" ? payloadObj.productId : null,
                 url: parsed.data.url ?? null,
-                sessionId: req.sessionID ?? null,
-                visitorHash,
               });
             }
           }
