@@ -234,6 +234,12 @@ export interface AdminOrderRow {
   countryCode: string | null;
   /** Task #1864 — tracking-firewall-status: pending/approved/rejected/null. */
   trackingGateStatus: string | null;
+  /** Task #1987 — lager ordren rutes til (orders.warehouse_id). */
+  warehouseId: string | null;
+  /** Task #1987 — kort kode (warehouses.code) for visning i tabellen. */
+  warehouseCode: string | null;
+  /** Task #1987 — visningsnavn (warehouses.name). */
+  warehouseName: string | null;
 }
 
 export interface ListOrdersForAdminOptions {
@@ -253,6 +259,8 @@ export interface ListOrdersForAdminOptions {
   hasSubscription?: boolean;
   /** Task #451 — filter på orders.kind (online/manual/draft/b2b). */
   kind?: string[];
+  /** Task #1987 — filter på orders.warehouse_id (rutet lager). */
+  warehouseId?: string[];
   /** Task #896 — filter på orders.display_currency (valutaen kunden så i kassen). */
   displayCurrency?: string[];
   // Multi-tenant scoping. Standardverdi "matrixcore" matcher schema-default
@@ -336,6 +344,24 @@ function buildAdminOrdersWhere(
   if (options.kind && options.kind.length > 0) {
     const list = sql.join(options.kind.map(k => sql`${k}`), sql`, `);
     where.push(sql`COALESCE(o.kind, 'online') IN (${list})`);
+  }
+
+  // Task #1987 — filter på rutet lager. Spesialverdien "__none__" matcher
+  // ordrer som ikke er rutet enda (warehouse_id IS NULL) slik at varehus-
+  // ansvarlige kan fange opp manglende ruting.
+  if (options.warehouseId && options.warehouseId.length > 0) {
+    const includesNone = options.warehouseId.includes("__none__");
+    const ids = options.warehouseId.filter((id) => id !== "__none__");
+    const parts: ReturnType<typeof sql>[] = [];
+    if (ids.length > 0) {
+      const list = sql.join(ids.map((id) => sql`${id}`), sql`, `);
+      parts.push(sql`o.warehouse_id IN (${list})`);
+    }
+    if (includesNone) parts.push(sql`o.warehouse_id IS NULL`);
+    if (parts.length > 0) {
+      const joined = sql.join(parts, sql` OR `);
+      where.push(sql`(${joined})`);
+    }
   }
 
   if (!skip.displayCurrency && options.displayCurrency && options.displayCurrency.length > 0) {
@@ -464,6 +490,9 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       o.fraud_score,
       o.composite_fraud_score,
       o.tracking_gate_status,
+      o.warehouse_id,
+      wh.code AS warehouse_code,
+      wh.name AS warehouse_name,
       COALESCE(o.kind, 'online') AS kind,
       o.country_code,
       COALESCE(c.total_orders, 0) AS customer_total_orders,
@@ -475,6 +504,7 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       COALESCE(items.items_json, '[]'::jsonb) AS items_json
     FROM ${orders} o
     LEFT JOIN ${customers} c ON c.id = o.customer_id
+    LEFT JOIN warehouses wh ON wh.id = o.warehouse_id
     LEFT JOIN LATERAL (
       SELECT
         SUM(oi.quantity)::int AS item_count,
@@ -521,6 +551,9 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
     fraud_score: number | string | null;
     composite_fraud_score: number | string | null;
     tracking_gate_status: string | null;
+    warehouse_id: string | null;
+    warehouse_code: string | null;
+    warehouse_name: string | null;
     customer_total_orders: number | string | null;
     customer_subscription_status: string | null;
     item_count: number | string | null;
@@ -596,6 +629,9 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       fraudScore: Number(r.fraud_score ?? 0),
       compositeFraudScore: r.composite_fraud_score === null || r.composite_fraud_score === undefined ? null : Number(r.composite_fraud_score),
       trackingGateStatus: r.tracking_gate_status ?? null,
+      warehouseId: r.warehouse_id ?? null,
+      warehouseCode: r.warehouse_code ?? null,
+      warehouseName: r.warehouse_name ?? null,
       itemCount: Number(r.item_count ?? 0),
       primaryProductName: r.primary_product_name,
       primaryProductSlug: r.primary_product_slug,

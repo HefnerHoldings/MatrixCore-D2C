@@ -8,6 +8,7 @@ import { ProductThumb } from "./_thumb";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
 import { apiRequest } from "@/lib/queryClient";
+import { useQuery } from "@tanstack/react-query";
 import {
   useOrdersList,
   useOrdersCurrencyBreakdown,
@@ -117,6 +118,7 @@ type ColumnId =
   | "kampanje"
   | "fraud"
   | "plattform"
+  | "lager"
   | "handling";
 
 const ALL_COLUMNS: { id: ColumnId; defaultOn: boolean; alwaysOn?: boolean }[] = [
@@ -133,6 +135,7 @@ const ALL_COLUMNS: { id: ColumnId; defaultOn: boolean; alwaysOn?: boolean }[] = 
   { id: "kampanje",  defaultOn: false },
   { id: "fraud",     defaultOn: false },
   { id: "plattform", defaultOn: false },
+  { id: "lager",     defaultOn: false },
   { id: "handling",  defaultOn: true,  alwaysOn: true },
 ];
 
@@ -227,6 +230,7 @@ function readFiltersFromUrl(): UseOrdersListParams & { page: number; suspectOnly
     status: sp.getAll("status").length > 0 ? sp.getAll("status") : undefined,
     source: sp.getAll("source").length > 0 ? sp.getAll("source") : undefined,
     kind: sp.getAll("kind").length > 0 ? sp.getAll("kind") : undefined,
+    warehouseId: sp.getAll("warehouseId").length > 0 ? sp.getAll("warehouseId") : undefined,
     displayCurrency: sp.getAll("displayCurrency").length > 0 ? sp.getAll("displayCurrency").map((c) => c.toUpperCase()) : undefined,
     campaign: sp.get("campaign") ?? undefined,
     dateFrom: sp.get("dateFrom") ?? undefined,
@@ -249,6 +253,7 @@ function buildFiltersUrlQuery(state: { page: number; suspectOnly?: boolean } & U
   for (const s of state.status ?? []) sp.append("status", s);
   for (const s of state.source ?? []) sp.append("source", s);
   for (const k of state.kind ?? []) sp.append("kind", k);
+  for (const w of state.warehouseId ?? []) sp.append("warehouseId", w);
   for (const c of state.displayCurrency ?? []) sp.append("displayCurrency", c);
   if (state.campaign) sp.set("campaign", state.campaign);
   if (state.dateFrom) sp.set("dateFrom", state.dateFrom);
@@ -382,6 +387,7 @@ export default function Ordre() {
   const [statusFilter, setStatusFilter] = useState<string[]>(initial.status ?? []);
   const [sourceFilter, setSourceFilter] = useState<string[]>(initial.source ?? []);
   const [kindFilter, setKindFilter] = useState<string[]>(initial.kind ?? []);
+  const [warehouseFilter, setWarehouseFilter] = useState<string[]>(initial.warehouseId ?? []);
   const [displayCurrencyFilter, setDisplayCurrencyFilter] = useState<string[]>(initial.displayCurrency ?? []);
   const [campaign, setCampaign] = useState<string>(initial.campaign ?? "");
   const [dateFrom, setDateFrom] = useState<string>(initial.dateFrom ?? "");
@@ -430,6 +436,7 @@ export default function Ordre() {
     status: statusFilter.length > 0 ? statusFilter : undefined,
     source: sourceFilter.length > 0 ? sourceFilter : undefined,
     kind: kindFilter.length > 0 ? kindFilter : undefined,
+    warehouseId: warehouseFilter.length > 0 ? warehouseFilter : undefined,
     displayCurrency: displayCurrencyFilter.length > 0 ? displayCurrencyFilter : undefined,
     campaign: campaign || undefined,
     dateFrom: dateFrom || undefined,
@@ -438,7 +445,7 @@ export default function Ordre() {
     customerType: customerType || undefined,
     isRenewal,
     hasSubscription,
-  }), [pageSize, page, search, sortBy, sortDir, statusFilter, sourceFilter, kindFilter, displayCurrencyFilter, campaign, dateFrom, dateTo, sku, customerType, isRenewal, hasSubscription]);
+  }), [pageSize, page, search, sortBy, sortDir, statusFilter, sourceFilter, kindFilter, warehouseFilter, displayCurrencyFilter, campaign, dateFrom, dateTo, sku, customerType, isRenewal, hasSubscription]);
 
   // URL-sync uten å gjøre full navigasjon.
   useEffect(() => {
@@ -446,6 +453,16 @@ export default function Ordre() {
   }, [filters, page, suspectOnly]);
 
   const ordersQ = useOrdersList(filters);
+  const warehousesQ = useQuery<{ id: string; code: string; name: string }[]>({
+    queryKey: ["/api/admin/warehouses", "for-orders-filter"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", "/api/admin/warehouses");
+      const data = await res.json();
+      const list = (data?.warehouses ?? []) as Array<{ id: string; code: string; name: string; isActive?: boolean }>;
+      return list.filter((w) => w.isActive !== false).map((w) => ({ id: w.id, code: w.code, name: w.name }));
+    },
+    staleTime: 60_000,
+  });
   const currencyBreakdownQ = useOrdersCurrencyBreakdown(filters);
   const statsQ = useOrderStats(30);
   const savedViewsQ = useSavedViews("orders");
@@ -560,6 +577,7 @@ export default function Ordre() {
     setStatusFilter([]);
     setSourceFilter([]);
     setKindFilter([]);
+    setWarehouseFilter([]);
     setDisplayCurrencyFilter([]);
     setCampaign("");
     setDateFrom("");
@@ -581,6 +599,13 @@ export default function Ordre() {
     for (const s of statusFilter) chips.push({ id: `status:${s}`, label: t(`orders.statusOptions.${s}`), remove: () => { setStatusFilter((c) => c.filter((x) => x !== s)); setPage(1); } });
     for (const s of sourceFilter) chips.push({ id: `source:${s}`, label: t(`orders.sourceOptions.${s}`), remove: () => { setSourceFilter((c) => c.filter((x) => x !== s)); setPage(1); } });
     for (const k of kindFilter) chips.push({ id: `kind:${k}`, label: t(`orders.kindOptions.${k}`), remove: () => { setKindFilter((c) => c.filter((x) => x !== k)); setPage(1); } });
+    for (const w of warehouseFilter) {
+      const wh = warehousesQ.data?.find((x) => x.id === w);
+      const label = w === "__none__"
+        ? t("orders.warehouseOptions.unrouted", "Ikke rutet")
+        : (wh ? `${wh.name} (${wh.code})` : w);
+      chips.push({ id: `wh:${w}`, label: `${t("orders.columns.lager")}: ${label}`, remove: () => { setWarehouseFilter((c) => c.filter((x) => x !== w)); setPage(1); } });
+    }
     for (const c of displayCurrencyFilter) chips.push({ id: `ccy:${c}`, label: c, remove: () => { setDisplayCurrencyFilter((curr) => curr.filter((x) => x !== c)); setPage(1); } });
     if (customerType) chips.push({ id: `ct:${customerType}`, label: t(`orders.customerTypeOptions.${customerType}`), remove: () => { setCustomerType(""); setPage(1); } });
     if (campaign) chips.push({ id: "campaign", label: `${t("orders.advanced.campaign")}: ${campaign}`, remove: () => { setCampaign(""); setPage(1); } });
@@ -591,7 +616,7 @@ export default function Ordre() {
     if (hasSubscription !== undefined) chips.push({ id: "hasSub", label: `${t("orders.advanced.hasSubscription")}: ${hasSubscription ? t("orders.advanced.yes") : t("orders.advanced.no")}`, remove: () => { setHasSubscription(undefined); setPage(1); } });
     if (suspectOnly) chips.push({ id: "suspect", label: t("orders.suspectFilter"), remove: () => setSuspectOnly(false) });
     return chips;
-  }, [t, search, statusFilter, sourceFilter, kindFilter, displayCurrencyFilter, customerType, campaign, dateFrom, dateTo, sku, isRenewal, hasSubscription, suspectOnly]);
+  }, [t, search, statusFilter, sourceFilter, kindFilter, warehouseFilter, displayCurrencyFilter, customerType, campaign, dateFrom, dateTo, sku, isRenewal, hasSubscription, suspectOnly, warehousesQ.data]);
 
   const activeFilterCount = activeChips.length;
 
@@ -944,6 +969,25 @@ export default function Ordre() {
               >{t(`orders.kindOptions.${k}`)}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.filterWarehouse")}</div>
+            <button
+              key="__none__"
+              onClick={() => { setWarehouseFilter((c) => toggleArr(c, "__none__")); setPage(1); }}
+              className={`text-[11px] px-2 py-0.5 rounded-full border ${warehouseFilter.includes("__none__") ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+              data-testid="chip-warehouse-unrouted"
+              aria-pressed={warehouseFilter.includes("__none__")}
+            >{t("orders.warehouseOptions.unrouted", "Ikke rutet")}</button>
+            {(warehousesQ.data ?? []).map((w) => (
+              <button
+                key={w.id}
+                onClick={() => { setWarehouseFilter((c) => toggleArr(c, w.id)); setPage(1); }}
+                className={`text-[11px] px-2 py-0.5 rounded-full border ${warehouseFilter.includes(w.id) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid={`chip-warehouse-${w.code}`}
+                aria-pressed={warehouseFilter.includes(w.id)}
+                title={w.name}
+              >{w.code}</button>
+            ))}
+            <span className="mx-2 h-3 w-px bg-slate-200" />
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">{t("orders.filterCurrency")}</div>
             {DISPLAY_CURRENCY_OPTIONS.map((c) => {
               const count = currencyCounts.get(c.value) ?? 0;
@@ -1153,6 +1197,7 @@ export default function Ordre() {
                       <button onClick={() => sortClick("fraudScore")} className="hover:text-slate-700" data-testid="btn-sort-fraud">{t("orders.columns.fraud")}{sortIndicator("fraudScore")}</button>
                     </th>}
                     {columns.has("plattform") && <th className="text-center">{t("orders.columns.plattform")}</th>}
+                    {columns.has("lager") && <th className="text-left">{t("orders.columns.lager")}</th>}
                     {columns.has("handling") && <th className="text-right">{t("orders.columns.handling")}</th>}
                   </tr>
                 </thead>
@@ -1266,6 +1311,15 @@ export default function Ordre() {
                         {columns.has("plattform") && (
                           <td className="text-center">
                             <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${plat === "S" ? "bg-[#95BF47]" : "bg-[#7F54B3]"}`}>{plat}</span>
+                          </td>
+                        )}
+                        {columns.has("lager") && (
+                          <td className="text-slate-600 text-xs" data-testid={`cell-warehouse-${o.id.slice(0, 8)}`}>
+                            {o.warehouseCode ? (
+                              <span title={o.warehouseName ?? o.warehouseCode}>{o.warehouseCode}</span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
                           </td>
                         )}
                         {columns.has("handling") && (

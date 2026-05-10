@@ -7473,6 +7473,12 @@ export interface AdminOrderRow {
   countryCode: string | null;
   /** Task #1864 — tracking-firewall-status: pending/approved/rejected/null. */
   trackingGateStatus?: string | null;
+  /** Task #1987 — lager ordren rutes til (orders.warehouse_id). */
+  warehouseId?: string | null;
+  /** Task #1987 — kort kode (warehouses.code). */
+  warehouseCode?: string | null;
+  /** Task #1987 — visningsnavn (warehouses.name). */
+  warehouseName?: string | null;
 }
 
 export interface AdminOrdersResult {
@@ -7494,6 +7500,8 @@ export interface UseOrdersListParams {
   source?: string[];
   /** Task #451 — orders.kind filter (online/manual/draft/b2b). */
   kind?: string[];
+  /** Task #1987 — orders.warehouse_id filter. "__none__" = ikke rutet. */
+  warehouseId?: string[];
   /** Task #896 — filter på orders.display_currency (vist valuta i kassen). */
   displayCurrency?: string[];
   campaign?: string;
@@ -7522,6 +7530,9 @@ export function buildOrdersListQuery(p: UseOrdersListParams): string {
   }
   if (p.kind && p.kind.length > 0) {
     for (const k of p.kind) params.append("kind", k);
+  }
+  if (p.warehouseId && p.warehouseId.length > 0) {
+    for (const w of p.warehouseId) params.append("warehouseId", w);
   }
   if (p.displayCurrency && p.displayCurrency.length > 0) {
     for (const c of p.displayCurrency) params.append("displayCurrency", c);

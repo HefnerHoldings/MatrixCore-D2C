@@ -481,8 +481,13 @@
       "kampanje": "Campaign",
       "fraud": "Fraud",
       "plattform": "Platform",
+      "lager": "Warehouse",
       "handling": "Action",
       "kundetype": "Customer type"
+    },
+    "filterWarehouse": "Warehouse:",
+    "warehouseOptions": {
+      "unrouted": "Unrouted"
     },
     "show": "View →",
     "pageSizeLabel": "Per page:",

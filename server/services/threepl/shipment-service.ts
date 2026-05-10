@@ -99,6 +99,12 @@ export interface PendingShipmentDto {
   items: Array<{ sku: string | null; productName: string; quantity: number }>;
   invoiceNumber: string | null;
   invoicePdfUrl: string | null;
+  /** Task #1987 — lager ordren pakkes fra (orders.warehouse_id). */
+  warehouseId: string | null;
+  /** Task #1987 — kort kode (warehouses.code) for pakkeseddel-header. */
+  warehouseCode: string | null;
+  /** Task #1987 — visningsnavn (warehouses.name). */
+  warehouseName: string | null;
 }
 
 export interface PullArgs {
@@ -206,6 +212,19 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
   const rows = (pending.rows as unknown as Order[]) ?? [];
   if (rows.length === 0) return [];
 
+  // Task #1987 — slå opp warehouse-kode/navn for header på pakkeseddel
+  // hos 3PL-en. Én spørring for alle ordrer i batchen.
+  const whIds = Array.from(new Set(rows.map((r) => r.warehouseId).filter((id): id is string => !!id)));
+  const whInfo = new Map<string, { code: string; name: string }>();
+  if (whIds.length > 0) {
+    const whRows = await db.execute<{ id: string; code: string; name: string }>(sql`
+      SELECT id, code, name FROM warehouses WHERE id = ANY(${whIds})
+    `);
+    for (const w of (whRows.rows as unknown as Array<{ id: string; code: string; name: string }>) ?? []) {
+      whInfo.set(w.id, { code: w.code, name: w.name });
+    }
+  }
+
   const out: PendingShipmentDto[] = [];
   for (const order of rows) {
     try {
@@ -247,6 +266,7 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
         SELECT sku, product_name AS "productName", quantity FROM order_items WHERE order_id = ${order.id}
       `);
 
+      const wh = order.warehouseId ? whInfo.get(order.warehouseId) ?? null : null;
       out.push({
         shipmentId: result.id,
         orderId: order.id,
@@ -263,6 +283,9 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
         items: (items.rows as unknown as Array<{ sku: string | null; productName: string; quantity: number }>) ?? [],
         invoiceNumber,
         invoicePdfUrl,
+        warehouseId: order.warehouseId ?? null,
+        warehouseCode: wh?.code ?? null,
+        warehouseName: wh?.name ?? null,
       });
     } catch (err: unknown) {
       logger.error(TAG, "pullPendingShipments row failed", { orderId: order.id, error: String(err) });

@@ -480,8 +480,13 @@
       "kampanje": "Kampanje",
       "fraud": "Fraud",
       "plattform": "Plattform",
+      "lager": "Lager",
       "handling": "Handling",
       "kundetype": "Kundetype"
+    },
+    "filterWarehouse": "Lager:",
+    "warehouseOptions": {
+      "unrouted": "Ikke rutet"
     },
     "show": "Vis →",
     "pageSizeLabel": "Side per side:",
