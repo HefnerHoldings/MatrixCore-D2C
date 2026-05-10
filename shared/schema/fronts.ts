@@ -174,6 +174,10 @@ export const SYSTEM_SETTING_KEYS = {
   // saken for review). Skjema: returnPolicySchema i
   // `server/services/return-policy.ts`.
   RETURN_POLICY: "return_policy",
+  // Task #1986 — Kunder K-4: konfig for prediktiv churn-alert
+  // (`server/scheduler/customer-churn-alert.ts`). Skjema:
+  // `customerChurnAlertConfigSchema` i `shared/schema/customer-extras.ts`.
+  CUSTOMER_CHURN_ALERT_CONFIG: "customer_churn_alert_config",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.

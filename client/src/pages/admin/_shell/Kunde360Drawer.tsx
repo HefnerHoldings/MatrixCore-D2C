@@ -18,6 +18,7 @@ import {
 // Task #227 (T7) — utvidet Kunde-360: 5 nye faner + identitets-graf + saksmappe-eksport.
 // Task #1984 (K-2) — utvidet med faner Helse, Notater & oppgaver, Anbefalinger,
 // inline e-post/SMS, merge-dialog, tag-chip-editor og consent-tidslinje.
+// Task #1986 (K-4) — utvidet med faner Reise-kart, AI-Innsikt og A/B-rapport.
 type KundeFane =
   | "detaljer"
   | "reise"
@@ -29,7 +30,43 @@ type KundeFane =
   | "vilkar"
   | "fingerprint"
   | "sporing"
-  | "reskontro";
+  | "reskontro"
+  | "reisekart"
+  | "innsikt"
+  | "abtest";
+
+// Task #1986 (K-4) — typer for nye faner: bedrifts-info, AR-aging, journey-map,
+// AI-insights og A/B-rapport. Felter speiler server-svar.
+interface B2bHierarki {
+  root: { id: string; company_name: string | null; org_number: string | null; customer_type: string | null; total_revenue: number | null; total_orders: number | null } | null;
+  related: Array<{ id: string; company_name: string | null; org_number: string | null; total_revenue: number | null; total_orders: number | null }>;
+  priceList: { id: string; name: string; currency: string | null; default_discount_pct: number | null; is_active: boolean } | null;
+}
+interface ArAging {
+  totalOutstandingOre: number;
+  buckets: { current: number; "0_30": number; "31_60": number; "61_90": number; over_90: number };
+  oldestDueAt: string | null;
+  creditLimitOre: number | null;
+  creditAvailableOre: number | null;
+}
+interface JourneyMapData {
+  events: Array<{ id: string; lane: string; occurredAt: string; title: string; body?: string | null }>;
+  laneCounts: Record<string, number>;
+}
+interface AiInsight {
+  customerId: string;
+  summary: string;
+  facets: { strengths?: string[]; risks?: string[]; opportunities?: string[]; recommendedTone?: string };
+  nextActions: Array<{ kind: string; label: string; rationale?: string }>;
+  model: string | null;
+  generatedAt: string;
+}
+interface AbReport {
+  tests: Array<{
+    testId: string; name: string; page: string | null; status: string; winnerVariant: string | null;
+    variants: Array<{ variant: string; impressions: number; conversions: number; conversionRate: number; lastSeen: string }>;
+  }>;
+}
 
 interface KundeDokument {
   id: string;
@@ -1179,6 +1216,14 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
   const [eksportFeil, setEksportFeil] = useState<string | null>(null);
   const [sendModal, setSendModal] = useState<"email" | "sms" | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
+  // K-4 state
+  const [b2bHierarki, setB2bHierarki] = useState<B2bHierarki | null>(null);
+  const [arAging, setArAging] = useState<ArAging | null>(null);
+  const [journeyMap, setJourneyMap] = useState<JourneyMapData | null>(null);
+  const [aiInsight, setAiInsight] = useState<AiInsight | null | "missing">(null);
+  const [aiLaster, setAiLaster] = useState(false);
+  const [aiFeil, setAiFeil] = useState<string | null>(null);
+  const [abReport, setAbReport] = useState<AbReport | null>(null);
 
   useEffect(() => {
     setDokumenter(null);
@@ -1187,7 +1232,66 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
     setShipments(null);
     setReskontro(null);
     setEksportFeil(null);
+    setB2bHierarki(null);
+    setArAging(null);
+    setJourneyMap(null);
+    setAiInsight(null);
+    setAbReport(null);
   }, [r.id]);
+
+  // B2B-banner data + AR-aging hentes alltid (lette spørringer, vises betinget).
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/admin/customers/${r.id}/hierarchy`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => alive && setB2bHierarki(j))
+      .catch(() => {});
+    fetch(`/api/admin/customers/${r.id}/ar-aging`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => alive && setArAging(j))
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [r.id]);
+
+  // Lazy-last journey-map, ai-insight, ab-rapport når relevant fane åpnes.
+  useEffect(() => {
+    let alive = true;
+    if (aktivFane === "reisekart" && journeyMap === null) {
+      fetch(`/api/admin/customers/${r.id}/journey-map?days=365`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { events: [], laneCounts: {} }))
+        .then((j) => alive && setJourneyMap(j));
+    }
+    if (aktivFane === "innsikt" && aiInsight === null) {
+      fetch(`/api/admin/customers/${r.id}/ai-insights`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { insight: null }))
+        .then((j) => alive && setAiInsight(j.insight ?? "missing"));
+    }
+    if (aktivFane === "abtest" && abReport === null) {
+      fetch(`/api/admin/customers/${r.id}/ab-report`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { tests: [] }))
+        .then((j) => alive && setAbReport(j));
+    }
+    return () => { alive = false; };
+  }, [aktivFane, r.id, journeyMap, aiInsight, abReport]);
+
+  const regenererInnsikt = async () => {
+    setAiLaster(true);
+    setAiFeil(null);
+    try {
+      const res = await fetch(`/api/admin/customers/${r.id}/ai-insights/regenerate`, {
+        method: "POST", credentials: "include",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = await res.json();
+      setAiInsight(j.insight ?? "missing");
+    } catch (e) {
+      setAiFeil(e instanceof Error ? e.message : "Ukjent feil");
+    } finally {
+      setAiLaster(false);
+    }
+  };
+
+  const erB2b = b2bHierarki?.root?.customer_type === "b2b";
 
   useEffect(() => {
     let alive = true;
@@ -1410,8 +1514,51 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           )}
         </div>
 
+        {erB2b && b2bHierarki?.root && (
+          <div className="mx-6 mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5" data-testid="banner-b2b">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] tracking-wider text-amber-800 uppercase font-semibold">{t("customers.drawer.b2b.label")}</div>
+                <div className="text-sm font-medium text-slate-900 truncate" data-testid="text-b2b-firma">
+                  {b2bHierarki.root.company_name ?? "—"}
+                  {b2bHierarki.root.org_number ? <span className="text-slate-500 font-normal ml-2">({b2bHierarki.root.org_number})</span> : null}
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  {arAging && (
+                    <>
+                      {t("customers.drawer.b2b.outstanding")}: <span className="font-semibold tabular-nums">{formatCurrency(arAging.totalOutstandingOre, "NOK")}</span>
+                      {arAging.creditLimitOre !== null && (
+                        <> · {t("customers.drawer.b2b.creditAvailable")}: <span className="font-semibold tabular-nums">{formatCurrency(arAging.creditAvailableOre ?? 0, "NOK")}</span> {t("customers.drawer.b2b.of")} {formatCurrency(arAging.creditLimitOre, "NOK")}</>
+                      )}
+                    </>
+                  )}
+                  {b2bHierarki.priceList && (
+                    <> · {t("customers.drawer.b2b.priceList")}: <span className="font-medium text-slate-800">{b2bHierarki.priceList.name}</span></>
+                  )}
+                </div>
+              </div>
+              {arAging && arAging.totalOutstandingOre > 0 && (
+                <div className="flex flex-wrap gap-1 shrink-0">
+                  {(["current", "0_30", "31_60", "61_90", "over_90"] as const).map((b) => (
+                    arAging.buckets[b] > 0 ? (
+                      <span key={b} className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${b === "over_90" ? "bg-rose-100 text-rose-800" : b === "61_90" ? "bg-orange-100 text-orange-800" : b === "31_60" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}`} data-testid={`bucket-${b}`}>
+                        {t(`customers.drawer.b2b.bucket.${b}`)}: {formatCurrency(arAging.buckets[b], "NOK")}
+                      </span>
+                    ) : null
+                  ))}
+                </div>
+              )}
+            </div>
+            {b2bHierarki.related.length > 0 && (
+              <div className="text-[11px] text-slate-600 mt-2">
+                {t("customers.drawer.b2b.related", { count: b2bHierarki.related.length })}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="px-6 pt-3 border-b border-slate-200 bg-white">
-          <div className="flex gap-1">
+          <div className="flex gap-1 flex-wrap">
             {([
               { id: "detaljer",    label: t("customers.drawer.tabs.detaljer") },
               { id: "reise",       label: t("customers.drawer.tabs.reise") },
@@ -1424,6 +1571,9 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               { id: "fingerprint", label: t("customers.drawer.tabs.fingerprint") },
               { id: "sporing",     label: t("customers.drawer.tabs.sporing") },
               { id: "reskontro",   label: t("customers.drawer.tabs.reskontro") },
+              { id: "reisekart",   label: t("customers.drawer.tabs.reisekart") },
+              { id: "innsikt",     label: t("customers.drawer.tabs.innsikt") },
+              { id: "abtest",      label: t("customers.drawer.tabs.abtest") },
             ] as const).map((f) => (
               <button
                 key={f.id}
@@ -1799,6 +1949,151 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                       <div className="text-sm font-semibold tabular-nums">{formatCurrency(row.outstanding ?? 0, (row as { currency?: string | null }).currency)}</div>
                       <div className="text-[10px] text-slate-500">{t("customers.drawer.ledger.of")} {formatCurrency(row.amount ?? 0, (row as { currency?: string | null }).currency)}</div>
                     </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "reisekart" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-reisekart">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.journeyMap.intro")}</div>
+            {journeyMap === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-reisekart-laster">{t("customers.drawer.journeyMap.loading")}</div>
+            ) : journeyMap.events.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-reisekart-tom">
+                {t("customers.drawer.journeyMap.empty")}
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {Object.entries(journeyMap.laneCounts).filter(([, n]) => n > 0).map(([lane, n]) => (
+                    <span key={lane} className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700" data-testid={`lane-count-${lane}`}>
+                      {t(`customers.drawer.journeyMap.lane.${lane}`)}: {n}
+                    </span>
+                  ))}
+                </div>
+                <ol className="relative border-l border-slate-200 pl-4 space-y-2">
+                  {journeyMap.events.slice(0, 200).map((ev) => {
+                    const laneColor: Record<string, string> = {
+                      order: "bg-emerald-500", communication: "bg-sky-500", survey: "bg-violet-500",
+                      health: "bg-amber-500", touchpoint: "bg-slate-400", support: "bg-rose-500", subscription: "bg-indigo-500",
+                    };
+                    return (
+                      <li key={ev.id} className="relative" data-testid={`journey-event-${ev.id}`}>
+                        <span className={`absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full ${laneColor[ev.lane] ?? "bg-slate-400"}`} />
+                        <div className="text-[11px] text-slate-500">{fmtTid(ev.occurredAt)} · {t(`customers.drawer.journeyMap.lane.${ev.lane}`)}</div>
+                        <div className="text-sm text-slate-800">{ev.title}</div>
+                        {ev.body && <div className="text-[12px] text-slate-600">{ev.body}</div>}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "innsikt" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-innsikt">
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.aiInsight.intro")}</div>
+              <button
+                onClick={regenererInnsikt}
+                disabled={aiLaster}
+                className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 disabled:opacity-50"
+                data-testid="btn-regenerer-innsikt"
+              >
+                {aiLaster ? t("customers.drawer.aiInsight.generating") : t("customers.drawer.aiInsight.regenerate")}
+              </button>
+            </div>
+            {aiFeil && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-innsikt-feil">{aiFeil}</div>}
+            {aiInsight === null && <div className="text-[12px] text-slate-500" data-testid="state-innsikt-laster">{t("customers.drawer.aiInsight.loading")}</div>}
+            {aiInsight === "missing" && (
+              <div className="rounded-md border border-dashed border-slate-200 p-4 text-[13px] text-slate-500" data-testid="text-innsikt-tom">
+                {t("customers.drawer.aiInsight.empty")}
+              </div>
+            )}
+            {aiInsight && aiInsight !== "missing" && (
+              <>
+                <section className="rounded-md border border-slate-200 bg-white p-3">
+                  <div className="text-[11px] text-slate-500 mb-1">{t("customers.drawer.aiInsight.summary")}</div>
+                  <div className="text-sm text-slate-800 whitespace-pre-wrap" data-testid="text-innsikt-sammendrag">{aiInsight.summary}</div>
+                </section>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {(["strengths", "risks", "opportunities"] as const).map((k) => (
+                    <section key={k} className="rounded-md border border-slate-200 bg-white p-3">
+                      <div className="text-[11px] text-slate-500 mb-1">{t(`customers.drawer.aiInsight.facet.${k}`)}</div>
+                      <ul className="text-[12px] text-slate-700 space-y-1 list-disc pl-4">
+                        {(aiInsight.facets[k] ?? []).map((it, i) => <li key={i}>{it}</li>)}
+                        {(!aiInsight.facets[k] || aiInsight.facets[k]!.length === 0) && <li className="list-none text-slate-400">—</li>}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+                {aiInsight.facets.recommendedTone && (
+                  <div className="text-[12px] text-slate-600">
+                    <span className="text-slate-500">{t("customers.drawer.aiInsight.facet.tone")}:</span>{" "}
+                    <span className="font-medium text-slate-800">{aiInsight.facets.recommendedTone}</span>
+                  </div>
+                )}
+                {aiInsight.nextActions.length > 0 && (
+                  <section className="rounded-md border border-slate-200 bg-white p-3">
+                    <div className="text-[11px] text-slate-500 mb-1">{t("customers.drawer.aiInsight.nextActions")}</div>
+                    <ul className="text-[12px] text-slate-700 space-y-1.5">
+                      {aiInsight.nextActions.map((a, i) => (
+                        <li key={i} className="border-l-2 border-amber-300 pl-2" data-testid={`innsikt-action-${i}`}>
+                          <div className="font-medium text-slate-800">{a.label}</div>
+                          {a.rationale && <div className="text-slate-500">{a.rationale}</div>}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                <div className="text-[10px] text-slate-400">
+                  {t("customers.drawer.aiInsight.generatedAt", { time: fmtTid(aiInsight.generatedAt) })}
+                  {aiInsight.model ? ` · ${aiInsight.model}` : ""}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "abtest" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-abtest">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.abReport.intro")}</div>
+            {abReport === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-abtest-laster">{t("customers.drawer.abReport.loading")}</div>
+            ) : abReport.tests.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-abtest-tom">
+                {t("customers.drawer.abReport.empty")}
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {abReport.tests.map((t2) => (
+                  <li key={t2.testId} className="rounded-md border border-slate-200 bg-white p-3" data-testid={`abtest-${t2.testId}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-slate-800 truncate">{t2.name}</div>
+                        <div className="text-[11px] text-slate-500">{t2.page ?? "—"} · {t2.status}</div>
+                      </div>
+                      {t2.winnerVariant && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium shrink-0">
+                          {t("customers.drawer.abReport.winner")}: {t2.winnerVariant}
+                        </span>
+                      )}
+                    </div>
+                    <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {t2.variants.map((v) => (
+                        <li key={v.variant} className={`flex items-center justify-between text-[12px] px-2 py-1 rounded ${t2.winnerVariant === v.variant ? "bg-emerald-50" : "bg-slate-50"}`}>
+                          <span className="font-mono text-slate-700">{v.variant}</span>
+                          <span className="tabular-nums text-slate-600">
+                            {v.impressions} → {v.conversions} ({(v.conversionRate * 100).toFixed(1)}%)
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </li>
                 ))}
               </ul>

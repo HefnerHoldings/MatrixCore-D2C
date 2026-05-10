@@ -530,6 +530,11 @@ async function runDailyTasks(): Promise<void> {
     // produkt fra et søkeresultat innen 30 dager før kjøp. Idempotent
     // via WHERE attribution_source IS NULL.
     const { processSearchAttribution } = await import("./search-attribution");
+    // Task #1986 — Kunder K-4: prediktiv churn-alert. Sjekker fall i
+    // health-score over konfig-vindu og oppretter inbox_signals
+    // (kind='customer_churn_drop'). Idempotent pr. UTC-dag og pr. ISO-uke
+    // pr. kunde via context_key.
+    const { processCustomerChurnAlert } = await import("./customer-churn-alert");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -577,6 +582,7 @@ async function runDailyTasks(): Promise<void> {
       processSegmentRecomputeDaily(),
       processCustomerHealthDaily(),
       processSearchAttribution(),
+      processCustomerChurnAlert(),
     ]);
 
     const tasks = [

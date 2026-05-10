@@ -314,12 +314,66 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
 
   const createMut = useCreateSegment();
 
-  // CRUD-handlere
-  const updateClause = useCallback((ki: number, ri: number, patch: any) => {
-    setClusters((prev) => prev.map((cl, i) => i !== ki ? cl : {
-      ...cl, conditions: cl.conditions.map((c, j) => j === ri ? { ...c, ...patch } : c),
-    }));
-  }, []);
+  // Task #1986 (K-4) — Look-alike: bruker `previewKunder` som seed-sett
+  // (eller hele evaluerte segmentet hvis lagret) og kaller
+  // /api/admin/customers/lookalike for å finne de mest like ulagrede kundene.
+  const [lookalikeOpen, setLookalikeOpen] = useState(false);
+  const [lookalikeLaster, setLookalikeLaster] = useState(false);
+  const [lookalikeFeil, setLookalikeFeil] = useState<string | null>(null);
+  const [lookalikeMatches, setLookalikeMatches] = useState<Array<{
+    id: string; firstName: string | null; lastName: string | null; email: string | null;
+    healthScore: number | null; predictedClv12mOre: number | null; similarity: number;
+  }> | null>(null);
+  const finnLookalikes = useCallback(async () => {
+    setLookalikeOpen(true);
+    setLookalikeLaster(true);
+    setLookalikeFeil(null);
+    setLookalikeMatches(null);
+    try {
+      // Hent flere seed-IDer ved å re-evaluere segmentet med høy preview-grense.
+      const seedRes = await fetch("/api/admin/segments/evaluate?limit=200", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(rulesPayload),
+      });
+      const seedJson: { preview?: Array<{ id: string }> } = seedRes.ok ? await seedRes.json() : { preview: [] };
+      const seedIds = (seedJson.preview ?? []).map((p) => p.id).filter(Boolean);
+      if (seedIds.length === 0) {
+        setLookalikeMatches([]);
+        return;
+      }
+      const res = await fetch("/api/admin/customers/lookalike", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seedCustomerIds: seedIds, topN: 50 }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = await res.json();
+      setLookalikeMatches(j.matches ?? []);
+    } catch (e) {
+      setLookalikeFeil(e instanceof Error ? e.message : "Ukjent feil");
+    } finally {
+      setLookalikeLaster(false);
+    }
+  }, [rulesPayload]);
+
+  // CRUD-handlere ----------------------------------------------------------
+  const updateClause = useCallback(
+    (ki: number, ri: number, patch: Partial<SegmentRuleCluster["conditions"][number]>) => {
+      setClusters((prev) =>
+        prev.map((cl, i) => {
+          if (i !== ki) return cl;
+          return {
+            ...cl,
+            conditions: cl.conditions.map((c, j) => (j === ri ? { ...c, ...patch } : c)),
+          };
+        }),
+      );
+    },
+    [],
+  );
 
   const setFieldFor = useCallback((ki: number, ri: number, field: string) => {
     const def = FELT_BY_FIELD.get(field);
@@ -624,6 +678,15 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
               {saveError && <span className="text-rose-600" data-testid="text-save-error">{saveError}</span>}
               {savedId && !saveError && <span className="text-emerald-700" data-testid="text-save-success">✓ Segmentet «{name}» er lagret.</span>}
             </div>
+            <button
+              onClick={finnLookalikes}
+              disabled={!evalEnabled || matchCount === 0}
+              className="text-sm border border-amber-300 bg-amber-50 text-amber-800 rounded-md px-3 py-1.5 hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed"
+              data-testid="btn-finn-lookalike"
+              title="Finn kunder som ligner mest på dette segmentet"
+            >
+              Finn lignende
+            </button>
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
             <button onClick={handleSave} disabled={createMut.isPending || !rulesAreEvaluable(clusters)}
               className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -636,6 +699,61 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
 
       {showTestDrawer && <TestKundeDrawer rules={rulesPayload} onClose={() => setShowTestDrawer(false)} />}
       {showMaler && <MalBibliotek onPick={applyTemplate} onClose={() => setShowMaler(false)} />}
+      {lookalikeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="modal-lookalike">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col">
+            <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Lignende kunder</div>
+                <div className="text-[11px] text-slate-500">Topp 50 mest like — basert på kjøpsfrekvens, helse og verdi.</div>
+              </div>
+              <button
+                onClick={() => setLookalikeOpen(false)}
+                className="text-sm text-slate-500 hover:text-slate-800"
+                data-testid="btn-lookalike-lukk"
+              >
+                Lukk
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto px-5 py-3">
+              {lookalikeFeil && (
+                <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-lookalike-feil">
+                  {lookalikeFeil}
+                </div>
+              )}
+              {lookalikeLaster && (
+                <div className="text-[12px] text-slate-500" data-testid="state-lookalike-laster">Beregner likheter …</div>
+              )}
+              {!lookalikeLaster && lookalikeMatches !== null && lookalikeMatches.length === 0 && (
+                <div className="rounded-md border border-dashed border-slate-200 p-4 text-[13px] text-slate-500" data-testid="text-lookalike-tom">
+                  Fant ingen lignende kunder — segmentet kan være for smalt eller mangle kjøpshistorikk.
+                </div>
+              )}
+              {!lookalikeLaster && lookalikeMatches && lookalikeMatches.length > 0 && (
+                <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                  {lookalikeMatches.map((m) => (
+                    <li key={m.id} className="px-3 py-2 flex items-center justify-between" data-testid={`row-lookalike-${m.id}`}>
+                      <div className="min-w-0">
+                        <div className="text-sm text-slate-800 truncate">
+                          {[m.firstName, m.lastName].filter(Boolean).join(" ") || m.email || m.id.slice(0, 8)}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {m.email ?? "—"}
+                          {m.healthScore !== null && <> · helse {m.healthScore}</>}
+                          {m.predictedClv12mOre !== null && <> · CLV {formatOreAsKr(m.predictedClv12mOre)}</>}
+                        </div>
+                      </div>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-mono shrink-0">
+                        {(m.similarity * 100).toFixed(1)}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

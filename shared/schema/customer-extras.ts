@@ -141,3 +141,129 @@ export const DEFAULT_CUSTOMER_HEALTH_WEIGHTS: CustomerHealthWeights = {
   nps: 0.20,
   support: 0.10,
 };
+
+// =====================================================================
+// Task #1986 — Kunder K-4: B2B-kontaktpersoner.
+// `customer_contacts` knytter person-rader til en bedrifts-kunde
+// (`customerType='b2b'`). En kontakt har egen rolle (innkjøper /
+// godkjenner / observatør), egen e-post/telefon, og en flagg for
+// portal-tilgang. `parentCustomerId` peker til samme `customers`-tabell
+// (firma-raden), mens `linkedCustomerId` valgfritt peker til en
+// _separat_ B2C-rad for samme person hvis vi har match (identity-graph).
+// =====================================================================
+export const CONTACT_PORTAL_ROLES = [
+  "buyer",       // Innkjøper — kan legge ordre, ikke godkjenne kreditt
+  "approver",    // Godkjenner — må godkjenne ordre over grense
+  "viewer",      // Observatør — kun se ordre/faktura
+  "admin",       // Bedrifts-admin — kan invitere/fjerne andre kontakter
+] as const;
+export type ContactPortalRole = typeof CONTACT_PORTAL_ROLES[number];
+
+export const customerContacts = pgTable("customer_contacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  parentCustomerId: varchar("parent_customer_id")
+    .notNull()
+    .references(() => customers.id, { onDelete: "cascade" }),
+  // Lat-FK (utelater Drizzle-FK pga cycle: en kontakt kan også være en
+  // egen `customers`-rad om vi har full match via identity-graph).
+  linkedCustomerId: varchar("linked_customer_id"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  email: text("email"),
+  phone: text("phone"),
+  title: text("title"),
+  portalRole: text("portal_role").notNull().default("viewer"),
+  // Bestillings-grense pr. ordre i øre. NULL = arve fra firma.
+  orderApprovalLimitOre: integer("order_approval_limit_ore"),
+  isPrimary: boolean("is_primary").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_contacts_parent_idx").on(table.parentCustomerId, table.isActive),
+  index("customer_contacts_email_idx").on(table.email),
+  uniqueIndex("customer_contacts_parent_email_uq")
+    .on(table.parentCustomerId, table.email)
+    .where(sql`email IS NOT NULL`),
+]);
+
+export const insertCustomerContactSchema = createInsertSchema(customerContacts, {
+  portalRole: z.enum(CONTACT_PORTAL_ROLES),
+}).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCustomerContact = z.infer<typeof insertCustomerContactSchema>;
+export type CustomerContact = typeof customerContacts.$inferSelect;
+
+// =====================================================================
+// Task #1986 — Kunder K-4: AI-genererte kvalitative kunde-profiler.
+// Cachet pr kunde slik at vi ikke kaller LLM ved hvert drawer-åpne.
+// Regenereres ukentlig (eller manuelt fra UI) og gir 3-5 setninger om
+// kunden ("kjøper helst i januar, foretrekker e-post, …") + 2-3
+// anbefalte neste-handlinger.
+// =====================================================================
+export const customerAiInsights = pgTable("customer_ai_insights", {
+  customerId: varchar("customer_id")
+    .primaryKey()
+    .references(() => customers.id, { onDelete: "cascade" }),
+  // Fri-tekst (markdown tillatt). 3-5 setninger.
+  summary: text("summary").notNull(),
+  // Strukturert breakdown for UI: {persona, channelPreference, topProducts,
+  //   buyingMonths, riskFactors, opportunities}
+  facets: jsonb("facets").notNull().default(sql`'{}'::jsonb`),
+  // Anbefalte neste-handlinger: [{title, body, kind}].
+  nextActions: jsonb("next_actions").notNull().default(sql`'[]'::jsonb`),
+  model: text("model").notNull().default("gpt-4o-mini"),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  // Hash av input-features — lar oss skip-regenerere når lite har endret seg.
+  inputHash: text("input_hash"),
+}, (table) => [
+  index("customer_ai_insights_generated_idx").on(table.generatedAt),
+]);
+
+export const customerAiInsightsFacetsSchema = z.object({
+  persona: z.string().optional(),
+  channelPreference: z.string().optional(),
+  topProducts: z.array(z.string()).optional(),
+  buyingMonths: z.array(z.string()).optional(),
+  riskFactors: z.array(z.string()).optional(),
+  opportunities: z.array(z.string()).optional(),
+});
+export const customerAiNextActionSchema = z.object({
+  title: z.string(),
+  body: z.string(),
+  kind: z.enum(["winback", "upsell", "checkin", "warning", "info"]).default("info"),
+});
+export type CustomerAiInsight = typeof customerAiInsights.$inferSelect;
+export type CustomerAiInsightFacets = z.infer<typeof customerAiInsightsFacetsSchema>;
+export type CustomerAiNextAction = z.infer<typeof customerAiNextActionSchema>;
+
+// =====================================================================
+// Task #1986 — Konfig for prediktiv churn-alert (system_settings nøkkel
+// `customer_churn_alert_config`). Triggrer inbox-signal når en kundes
+// health-score har falt mer enn `dropPoints` over `windowDays` dager.
+// =====================================================================
+export const customerChurnAlertConfigSchema = z.object({
+  dropPoints: z.number().min(1).max(100).default(15),
+  windowDays: z.number().min(1).max(90).default(7),
+  // Ikke alarmer for kunder under denne CLV (i øre) — for å unngå støy
+  // for engangs-kunder.
+  minClv12mOre: z.number().nonnegative().default(0),
+  // Maksimalt antall alerts pr. kjøring så vi ikke spammer inboks.
+  maxAlertsPerRun: z.number().min(1).max(500).default(50),
+  enabled: z.boolean().default(true),
+  updatedAt: z.string().optional(),
+  updatedBy: z.string().optional(),
+});
+export type CustomerChurnAlertConfig = z.infer<typeof customerChurnAlertConfigSchema>;
+export const DEFAULT_CUSTOMER_CHURN_ALERT_CONFIG: CustomerChurnAlertConfig = {
+  dropPoints: 15,
+  windowDays: 7,
+  minClv12mOre: 0,
+  maxAlertsPerRun: 50,
+  enabled: true,
+};

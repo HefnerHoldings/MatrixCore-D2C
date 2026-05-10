@@ -1389,7 +1389,62 @@
         "vilkar": "Vilkår",
         "fingerprint": "Fingerprint",
         "sporing": "Sporing",
-        "reskontro": "Reskontro"
+        "reskontro": "Reskontro",
+        "reisekart": "Reise-kart",
+        "innsikt": "AI-innsikt",
+        "abtest": "A/B-rapport"
+      },
+      "b2b": {
+        "label": "B2B-konto",
+        "outstanding": "Utestående",
+        "creditAvailable": "Tilgjengelig kreditt",
+        "creditLimit": "Kredittgrense",
+        "of": "av",
+        "priceList": "Prisliste",
+        "related": "{{count}} relaterte enheter (samme org-prefiks)",
+        "bucket": {
+          "current": "Ikke forfalt",
+          "0_30": "0–30 dager",
+          "31_60": "31–60 dager",
+          "61_90": "61–90 dager",
+          "over_90": "Over 90 dager"
+        }
+      },
+      "journeyMap": {
+        "intro": "Tidslinje på tvers av kjøp, kommunikasjon, helse og support.",
+        "loading": "Laster reise-kart …",
+        "empty": "Ingen registrerte hendelser i valgt tidsvindu.",
+        "lane": {
+          "order": "Ordre",
+          "communication": "Kommunikasjon",
+          "survey": "Survey",
+          "health": "Helse",
+          "touchpoint": "Aktivitet",
+          "support": "Support",
+          "subscription": "Abonnement"
+        }
+      },
+      "aiInsight": {
+        "intro": "AI-generert kvalitativt sammendrag av kunden.",
+        "loading": "Laster innsikt …",
+        "generating": "Genererer …",
+        "regenerate": "Regenerer",
+        "empty": "Ingen AI-innsikt generert ennå. Klikk «Regenerer» for å lage en.",
+        "summary": "Sammendrag",
+        "facet": {
+          "strengths": "Styrker",
+          "risks": "Risiko",
+          "opportunities": "Muligheter",
+          "tone": "Anbefalt tone"
+        },
+        "nextActions": "Anbefalte neste steg",
+        "generatedAt": "Generert {{time}}"
+      },
+      "abReport": {
+        "intro": "A/B-tester denne kunden har vært eksponert for (via besøker-id på ordre).",
+        "loading": "Laster A/B-rapport …",
+        "empty": "Ingen A/B-eksponering registrert for denne kunden.",
+        "winner": "Vinner"
       },
       "activity": {
         "types": {

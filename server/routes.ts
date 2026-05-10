@@ -36,6 +36,7 @@ import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
 import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
 import { registerCustomerExtrasRoutes } from "./routes/customer-extras";
+import { registerCustomerK4Routes } from "./routes/customer-k4";
 import { registerAccountingReportsRoutes } from "./routes/accounting-reports";
 import { registerFinanceReconciliationRoutes } from "./routes/finance-reconciliation";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
@@ -1184,6 +1185,7 @@ export async function registerRoutes(
   registerAccountingAdminRoutes(app);
   registerCollectionsAdminRoutes(app);
   registerCustomerExtrasRoutes(app);
+  registerCustomerK4Routes(app);
   registerAccountingReportsRoutes(app);
   registerFinanceReconciliationRoutes(app);
   app.use(emailTemplateRoutes);
