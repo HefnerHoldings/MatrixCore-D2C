@@ -35,6 +35,7 @@ import { registerTwilioWebhookRoutes } from "./routes/webhooks-twilio";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
 import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
+import { registerCustomerExtrasRoutes } from "./routes/customer-extras";
 import { registerAccountingReportsRoutes } from "./routes/accounting-reports";
 import { registerFinanceReconciliationRoutes } from "./routes/finance-reconciliation";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
@@ -1171,6 +1172,7 @@ export async function registerRoutes(
   registerBnplRoutes(app);
   registerAccountingAdminRoutes(app);
   registerCollectionsAdminRoutes(app);
+  registerCustomerExtrasRoutes(app);
   registerAccountingReportsRoutes(app);
   registerFinanceReconciliationRoutes(app);
   app.use(emailTemplateRoutes);

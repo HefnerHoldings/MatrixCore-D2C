@@ -1,0 +1,466 @@
+// Task #1984 — Kunder K-2: Backend-endepunkter som mater Kunde360-drawer
+// med notater, oppgaver, helse-historikk, lojalitet, abo-sammendrag,
+// nylige saker, tags og inline SMS. K-1 (Task #1983) la datamodellen,
+// K-2 eksponerer den til admin-UI og legger til mutasjoner.
+//
+// Alle endepunkter krever `requireAdmin`. Front-skopet auth håndteres
+// implisit via `customers.frontId` der relevant — vi gjør en lett
+// existence-sjekk på kunden før vi mater data.
+
+import type { Express, Request } from "express";
+import { z } from "zod";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { db } from "../db";
+import { requireAdmin } from "../auth";
+import { storage } from "../storage";
+import { logger } from "../logger";
+import {
+  customerNotes,
+  customerTasks,
+  customerHealthHistory,
+  CUSTOMER_TASK_STATUSES,
+} from "@shared/schema/customer-extras";
+import { customers, subscriptions } from "@shared/schema/orders";
+import { supportThreads } from "@shared/schema/support-threads";
+import { users } from "@shared/schema/core";
+
+const TAG = "CustomerExtras";
+
+function adminUserId(req: Request): string | null {
+  const u = (req as Request & { user?: { id?: string } }).user;
+  return u?.id ?? null;
+}
+
+function adminUserName(req: Request): string {
+  const u = (req as Request & { adminUser?: { username?: string; displayName?: string } }).adminUser;
+  return u?.displayName || u?.username || "admin";
+}
+
+const noteCreateSchema = z.object({
+  body: z.string().trim().min(1, "Notat-tekst er påkrevd").max(8000),
+  pinned: z.boolean().optional().default(false),
+});
+
+const notePatchSchema = z.object({
+  pinned: z.boolean().optional(),
+  body: z.string().trim().min(1).max(8000).optional(),
+});
+
+const taskCreateSchema = z.object({
+  title: z.string().trim().min(1, "Tittel er påkrevd").max(300),
+  body: z.string().trim().max(8000).optional().nullable(),
+  assignee: z.string().trim().min(1).optional().nullable(),
+  dueAt: z.string().datetime().optional().nullable(),
+  relatedThreadId: z.string().trim().min(1).optional().nullable(),
+});
+
+const taskPatchSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  body: z.string().trim().max(8000).optional().nullable(),
+  assignee: z.string().trim().min(1).optional().nullable(),
+  dueAt: z.string().datetime().optional().nullable(),
+  status: z.enum(CUSTOMER_TASK_STATUSES).optional(),
+});
+
+const tagsPatchSchema = z.object({
+  tags: z.array(z.string().trim().min(1).max(60)).max(40),
+});
+
+const sendSmsSchema = z.object({
+  body: z.string().trim().min(1, "SMS-tekst er påkrevd").max(1000),
+});
+
+export function registerCustomerExtrasRoutes(app: Express) {
+  // ===================================================================
+  // Notater
+  // ===================================================================
+  app.get("/api/admin/customers/:id/notes", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select({
+          id: customerNotes.id,
+          body: customerNotes.body,
+          pinned: customerNotes.pinned,
+          createdAt: customerNotes.createdAt,
+          adminId: customerNotes.adminId,
+          adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+        })
+        .from(customerNotes)
+        .leftJoin(users, eq(users.id, customerNotes.adminId))
+        .where(eq(customerNotes.customerId, req.params.id))
+        .orderBy(desc(customerNotes.pinned), desc(customerNotes.createdAt))
+        .limit(200);
+      res.json({ notes: rows });
+    } catch (error: unknown) {
+      logger.error(TAG, "list notes feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente notater" });
+    }
+  });
+
+  app.post("/api/admin/customers/:id/notes", requireAdmin, async (req, res) => {
+    const parsed = noteCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig notat" });
+    }
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      const [row] = await db
+        .insert(customerNotes)
+        .values({
+          customerId: req.params.id,
+          adminId: adminUserId(req),
+          body: parsed.data.body,
+          pinned: parsed.data.pinned ?? false,
+        })
+        .returning();
+      res.json({ note: row });
+    } catch (error: unknown) {
+      logger.error(TAG, "create note feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre notat" });
+    }
+  });
+
+  app.patch("/api/admin/customers/:id/notes/:noteId", requireAdmin, async (req, res) => {
+    const parsed = notePatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig oppdatering" });
+    }
+    try {
+      const updates: Partial<typeof customerNotes.$inferInsert> = {};
+      if (parsed.data.pinned !== undefined) updates.pinned = parsed.data.pinned;
+      if (parsed.data.body !== undefined) updates.body = parsed.data.body;
+      if (Object.keys(updates).length === 0) return res.status(400).json({ error: "Ingen endringer" });
+      const [row] = await db
+        .update(customerNotes)
+        .set(updates)
+        .where(and(eq(customerNotes.id, req.params.noteId), eq(customerNotes.customerId, req.params.id)))
+        .returning();
+      if (!row) return res.status(404).json({ error: "Notat ikke funnet" });
+      res.json({ note: row });
+    } catch (error: unknown) {
+      logger.error(TAG, "patch note feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere notat" });
+    }
+  });
+
+  app.delete("/api/admin/customers/:id/notes/:noteId", requireAdmin, async (req, res) => {
+    try {
+      const result = await db
+        .delete(customerNotes)
+        .where(and(eq(customerNotes.id, req.params.noteId), eq(customerNotes.customerId, req.params.id)))
+        .returning({ id: customerNotes.id });
+      if (result.length === 0) return res.status(404).json({ error: "Notat ikke funnet" });
+      res.json({ ok: true });
+    } catch (error: unknown) {
+      logger.error(TAG, "delete note feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette notat" });
+    }
+  });
+
+  // ===================================================================
+  // Oppgaver
+  // ===================================================================
+  app.get("/api/admin/customers/:id/tasks", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select({
+          id: customerTasks.id,
+          title: customerTasks.title,
+          body: customerTasks.body,
+          assignee: customerTasks.assignee,
+          assigneeName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+          dueAt: customerTasks.dueAt,
+          status: customerTasks.status,
+          relatedThreadId: customerTasks.relatedThreadId,
+          completedAt: customerTasks.completedAt,
+          createdAt: customerTasks.createdAt,
+          updatedAt: customerTasks.updatedAt,
+        })
+        .from(customerTasks)
+        .leftJoin(users, eq(users.id, customerTasks.assignee))
+        .where(eq(customerTasks.customerId, req.params.id))
+        .orderBy(
+          // open først, deretter eldste forfall først
+          sql`CASE ${customerTasks.status} WHEN 'open' THEN 0 WHEN 'done' THEN 1 ELSE 2 END`,
+          customerTasks.dueAt,
+          desc(customerTasks.createdAt),
+        )
+        .limit(200);
+      res.json({ tasks: rows });
+    } catch (error: unknown) {
+      logger.error(TAG, "list tasks feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente oppgaver" });
+    }
+  });
+
+  app.post("/api/admin/customers/:id/tasks", requireAdmin, async (req, res) => {
+    const parsed = taskCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig oppgave" });
+    }
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      const [row] = await db
+        .insert(customerTasks)
+        .values({
+          customerId: req.params.id,
+          title: parsed.data.title,
+          body: parsed.data.body ?? null,
+          assignee: parsed.data.assignee ?? adminUserId(req),
+          dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
+          relatedThreadId: parsed.data.relatedThreadId ?? null,
+          status: "open",
+        })
+        .returning();
+      res.json({ task: row });
+    } catch (error: unknown) {
+      logger.error(TAG, "create task feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre oppgave" });
+    }
+  });
+
+  app.patch("/api/admin/customers/:id/tasks/:taskId", requireAdmin, async (req, res) => {
+    const parsed = taskPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig oppdatering" });
+    }
+    try {
+      const updates: Partial<typeof customerTasks.$inferInsert> = { updatedAt: new Date() };
+      if (parsed.data.title !== undefined) updates.title = parsed.data.title;
+      if (parsed.data.body !== undefined) updates.body = parsed.data.body;
+      if (parsed.data.assignee !== undefined) updates.assignee = parsed.data.assignee;
+      if (parsed.data.dueAt !== undefined) {
+        const due = parsed.data.dueAt as string | null;
+        updates.dueAt = due ? new Date(due) : null;
+      }
+      if (parsed.data.status !== undefined) {
+        updates.status = parsed.data.status;
+        updates.completedAt = parsed.data.status === "done" ? new Date() : null;
+      }
+      const [row] = await db
+        .update(customerTasks)
+        .set(updates)
+        .where(and(eq(customerTasks.id, req.params.taskId), eq(customerTasks.customerId, req.params.id)))
+        .returning();
+      if (!row) return res.status(404).json({ error: "Oppgave ikke funnet" });
+      res.json({ task: row });
+    } catch (error: unknown) {
+      logger.error(TAG, "patch task feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere oppgave" });
+    }
+  });
+
+  // ===================================================================
+  // Helse: historikk + nåværende komponenter
+  // ===================================================================
+  app.get("/api/admin/customers/:id/health-history", requireAdmin, async (req, res) => {
+    try {
+      const days = Math.min(365, Math.max(7, Number(req.query.days) || 90));
+      const since = new Date();
+      since.setUTCDate(since.getUTCDate() - days);
+      const sinceDate = since.toISOString().split("T")[0];
+      const rows = await db
+        .select({
+          snapshotDate: customerHealthHistory.snapshotDate,
+          healthScore: customerHealthHistory.healthScore,
+          components: customerHealthHistory.components,
+        })
+        .from(customerHealthHistory)
+        .where(
+          and(
+            eq(customerHealthHistory.customerId, req.params.id),
+            gte(customerHealthHistory.snapshotDate, sinceDate),
+          ),
+        )
+        .orderBy(customerHealthHistory.snapshotDate);
+      res.json({ days, history: rows });
+    } catch (error: unknown) {
+      logger.error(TAG, "health-history feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente helse-historikk" });
+    }
+  });
+
+  app.get("/api/admin/customers/:id/health-current", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      const svc = await import("../services/customer-health-service");
+      const weights = await svc.loadHealthWeights();
+      const snap = await svc.computeHealthForCustomer(req.params.id, weights);
+      res.json({
+        snapshot: snap,
+        // Returnér også de denormaliserte verdiene som ligger på selve
+        // kunden (oppdateres av daglig batch). UI bruker dem som fall-
+        // back når compute mislykkes / er null.
+        denormalized: {
+          healthScore: customer.healthScore ?? null,
+          healthScoreUpdatedAt: customer.healthScoreUpdatedAt ?? null,
+          predictedNextOrderAt: customer.predictedNextOrderAt ?? null,
+          predictedClv12mOre: customer.predictedClv12mOre ?? null,
+          lastNpsScore: customer.lastNpsScore ?? null,
+        },
+      });
+    } catch (error: unknown) {
+      logger.error(TAG, "health-current feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke beregne helse-score" });
+    }
+  });
+
+  // ===================================================================
+  // Lojalitet: snapshot (poeng + tier) — proxy til loyalty-service
+  // ===================================================================
+  app.get("/api/admin/customers/:id/loyalty-snapshot", requireAdmin, async (req, res) => {
+    try {
+      const svc = await import("../services/loyalty-service");
+      const snap = await svc.getCustomerSnapshot(req.params.id);
+      res.json(snap);
+    } catch (error: unknown) {
+      logger.error(TAG, "loyalty-snapshot feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente lojalitets-data" });
+    }
+  });
+
+  // ===================================================================
+  // Abo-sammendrag: aktive subs + nedtelling til neste fornyelse
+  // ===================================================================
+  app.get("/api/admin/customers/:id/subscription-summary", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select({
+          id: subscriptions.id,
+          status: subscriptions.status,
+          productSlug: subscriptions.productSlug,
+          nextBillingAt: subscriptions.nextBillingAt,
+          nextPaymentDate: subscriptions.nextPaymentDate,
+          pausedUntil: subscriptions.pausedUntil,
+          frontId: subscriptions.frontId,
+        })
+        .from(subscriptions)
+        .where(eq(subscriptions.customerId, req.params.id))
+        .orderBy(desc(subscriptions.nextBillingAt));
+      const active = rows.filter((s) => s.status === "active" || s.status === "paused");
+      const upcoming = active
+        .map((s) => s.nextBillingAt ?? s.nextPaymentDate)
+        .filter((d): d is Date => !!d)
+        .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+      const daysUntilNext = upcoming
+        ? Math.max(0, Math.ceil((upcoming.getTime() - Date.now()) / 86_400_000))
+        : null;
+      res.json({
+        subscriptions: rows,
+        activeCount: active.length,
+        nextBillingAt: upcoming,
+        daysUntilNext,
+      });
+    } catch (error: unknown) {
+      logger.error(TAG, "subscription-summary feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente abonnements-oversikt" });
+    }
+  });
+
+  // ===================================================================
+  // Nylige saker: siste 5 support-tråder
+  // ===================================================================
+  app.get("/api/admin/customers/:id/recent-cases", requireAdmin, async (req, res) => {
+    try {
+      const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 5));
+      const rows = await db
+        .select({
+          id: supportThreads.id,
+          subject: supportThreads.subject,
+          channel: supportThreads.channel,
+          status: supportThreads.status,
+          priority: supportThreads.priority,
+          slaCategory: supportThreads.slaCategory,
+          createdAt: supportThreads.createdAt,
+          lastCustomerMessageAt: supportThreads.lastCustomerMessageAt,
+          lastAgentMessageAt: supportThreads.lastAgentMessageAt,
+          resolvedAt: supportThreads.resolvedAt,
+        })
+        .from(supportThreads)
+        .where(eq(supportThreads.customerId, req.params.id))
+        .orderBy(desc(supportThreads.createdAt))
+        .limit(limit);
+      res.json({ cases: rows });
+    } catch (error: unknown) {
+      logger.error(TAG, "recent-cases feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente saker" });
+    }
+  });
+
+  // ===================================================================
+  // Tags: replace-all (admin chip-editor)
+  // ===================================================================
+  app.patch("/api/admin/customers/:id/tags", requireAdmin, async (req, res) => {
+    const parsed = tagsPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldige tags" });
+    }
+    try {
+      const cleaned = Array.from(new Set(parsed.data.tags.map((t) => t.trim()).filter(Boolean)));
+      const [row] = await db
+        .update(customers)
+        .set({ tags: cleaned, updatedAt: new Date() })
+        .where(eq(customers.id, req.params.id))
+        .returning({ id: customers.id, tags: customers.tags });
+      if (!row) return res.status(404).json({ error: "Kunde ikke funnet" });
+      res.json({ tags: row.tags });
+    } catch (error: unknown) {
+      logger.error(TAG, "patch tags feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere tags" });
+    }
+  });
+
+  // ===================================================================
+  // Inline SMS (parallell til /send-email i intelligence.ts)
+  // ===================================================================
+  app.post("/api/admin/customers/:id/send-sms", requireAdmin, async (req, res) => {
+    const parsed = sendSmsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig SMS" });
+    }
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      if (!customer.phone) return res.status(400).json({ error: "Kunden har ikke telefonnummer" });
+
+      const { sendSmsRaw } = await import("../sms");
+      let providerSid: string | null = null;
+      let status: "sent" | "failed" = "sent";
+      let errorMessage: string | null = null;
+      try {
+        const result = await sendSmsRaw({ to: customer.phone, body: parsed.data.body });
+        providerSid = result.providerSid;
+      } catch (err: unknown) {
+        status = "failed";
+        errorMessage = err instanceof Error ? err.message : String(err);
+      }
+
+      await storage.createCommunicationLog({
+        channel: "sms",
+        type: "manual_admin",
+        recipientAddress: customer.phone,
+        recipientName: `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || null,
+        senderAddress: null,
+        subject: null,
+        htmlContent: null,
+        textContent: parsed.data.body,
+        status,
+        errorMessage,
+        relatedEntityType: "customer",
+        relatedEntityId: customer.id,
+        metadata: { providerSid, sentBy: adminUserName(req) },
+      });
+
+      if (status === "failed") {
+        return res.status(500).json({ error: errorMessage || "Kunne ikke sende SMS" });
+      }
+      res.json({ success: true, message: `SMS sendt til ${customer.phone}`, providerSid });
+    } catch (error: unknown) {
+      logger.error(TAG, "send-sms feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke sende SMS" });
+    }
+  });
+}

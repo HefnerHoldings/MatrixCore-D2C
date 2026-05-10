@@ -1382,6 +1382,9 @@
         "detaljer": "Detaljer",
         "reise": "Reise",
         "aktivitet": "Aktivitet",
+        "helse": "Helse",
+        "notater": "Notater & oppgaver",
+        "anbefalinger": "Anbefalinger",
         "dokumenter": "Dokumenter",
         "vilkar": "Vilkår",
         "fingerprint": "Fingerprint",
@@ -1445,7 +1448,83 @@
         "exporting": "Eksporterer…",
         "exportCase": "Eksporter saksmappe ⇩",
         "sendEmail": "Send e-post ✉",
+        "sendSms": "Send SMS ✆",
         "mergeDuplicates": "Slå sammen duplikater"
+      },
+      "health": {
+        "scoreLabel": "Helse-score",
+        "lastUpdated": "Sist oppdatert",
+        "components": "Score-komponenter",
+        "trend90d": "Trend siste 90 dager",
+        "noHistory": "Ingen historikk registrert ennå.",
+        "predictions": "Prediksjoner",
+        "lastNps": "Siste NPS",
+        "predictedNextOrder": "Neste ordre (estimert)",
+        "predictedClv": "Predikert CLV (12 mnd)"
+      },
+      "notes": {
+        "heading": "Notater",
+        "placeholder": "Skriv et internt notat…",
+        "save": "Lagre notat",
+        "empty": "Ingen notater registrert ennå.",
+        "pin": "Fest øverst",
+        "unpin": "Løsne",
+        "confirmDelete": "Slette notatet?"
+      },
+      "tasks": {
+        "heading": "Oppgaver",
+        "titlePlaceholder": "Oppgavetittel…",
+        "create": "Opprett oppgave",
+        "empty": "Ingen oppgaver registrert ennå.",
+        "unassigned": "Ikke tildelt",
+        "due": "Frist"
+      },
+      "recommendations": {
+        "heading": "AI-anbefalinger",
+        "intro": "Få konkrete handlingsforslag basert på kundens historikk og adferd.",
+        "generate": "Generer anbefalinger",
+        "regenerate": "Generer på nytt",
+        "generating": "Genererer…",
+        "placeholder": "Trykk på «Generer anbefalinger» for å hente AI-forslag.",
+        "empty": "AI-en hadde ingen konkrete forslag denne gangen.",
+        "priority": {
+          "high": "Høy",
+          "medium": "Middels",
+          "low": "Lav"
+        }
+      },
+      "tags": {
+        "add": "Legg til tag",
+        "edit": "Rediger tags",
+        "remove": "Fjern tag",
+        "addPlaceholder": "Ny tag…"
+      },
+      "send": {
+        "emailTitle": "Send e-post til kunde",
+        "smsTitle": "Send SMS til kunde",
+        "subjectPlaceholder": "Emne…",
+        "bodyPlaceholder": "Melding…",
+        "sendBtn": "Send",
+        "emailSent": "E-post sendt."
+      },
+      "merge": {
+        "title": "Slå sammen kunder",
+        "intro": "Limte inn kunde-ID-ene som skal slås inn i denne kunden. Ordrer overføres og duplikatene slettes.",
+        "primary": "Primær",
+        "placeholder": "F.eks. cust_abc123, cust_def456",
+        "confirm": "Slå sammen",
+        "noIds": "Skriv inn minst én duplikat-ID."
+      },
+      "detaljer": {
+        "loyaltyPoints": "Lojalitetspoeng",
+        "nextRenewal": "Neste fornyelse",
+        "daysCount": "{{count}} dager",
+        "daysCount_one": "{{count}} dag",
+        "activeSubs": "{{count}} aktive abo",
+        "activeSubs_one": "{{count}} aktivt abo",
+        "openCases": "Åpne saker",
+        "casesTotal": "av {{count}} totalt",
+        "recentCases": "Nylige saker"
       }
     },
     "hub": {

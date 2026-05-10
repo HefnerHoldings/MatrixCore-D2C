@@ -9240,3 +9240,264 @@ export function useConvertSalesOffer() {
     onSuccess: () => invalidateSalesOffers(qc),
   });
 }
+
+// =====================================================================
+// Task #1984 — Kunde360 K-2: Notater, oppgaver, helse, lojalitet,
+// abo-sammendrag, nylige saker, tags, inline SMS og merge.
+// =====================================================================
+
+export interface CustomerNote {
+  id: string;
+  body: string;
+  pinned: boolean;
+  createdAt: string;
+  adminId: string | null;
+  adminName: string | null;
+}
+
+export function useCustomerNotes(customerId: string | null | undefined) {
+  return useQuery<{ notes: CustomerNote[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/notes`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/notes`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCreateCustomerNote(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ note: CustomerNote }, Error, { body: string; pinned?: boolean }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/notes`, input);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+  });
+}
+
+export function useUpdateCustomerNote(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ note: CustomerNote }, Error, { noteId: string; pinned?: boolean; body?: string }>({
+    mutationFn: async ({ noteId, ...rest }) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId)}`, rest);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+  });
+}
+
+export function useDeleteCustomerNote(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (noteId) => {
+      const res = await apiRequest("DELETE", `/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId)}`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+  });
+}
+
+export interface CustomerTask {
+  id: string;
+  title: string;
+  body: string | null;
+  assignee: string | null;
+  assigneeName: string | null;
+  dueAt: string | null;
+  status: "open" | "done" | "cancelled";
+  relatedThreadId: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useCustomerTasks(customerId: string | null | undefined) {
+  return useQuery<{ tasks: CustomerTask[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/tasks`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/tasks`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCreateCustomerTask(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ task: CustomerTask }, Error, {
+    title: string; body?: string | null; assignee?: string | null; dueAt?: string | null; relatedThreadId?: string | null;
+  }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/tasks`, input);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/tasks`] }),
+  });
+}
+
+export function useUpdateCustomerTask(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ task: CustomerTask }, Error, {
+    taskId: string; title?: string; body?: string | null; assignee?: string | null; dueAt?: string | null; status?: "open" | "done" | "cancelled";
+  }>({
+    mutationFn: async ({ taskId, ...rest }) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/tasks/${encodeURIComponent(taskId)}`, rest);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/tasks`] }),
+  });
+}
+
+export interface CustomerHealthHistoryPoint {
+  snapshotDate: string;
+  healthScore: number;
+  components: Record<string, number> | null;
+}
+
+export interface CustomerHealthCurrent {
+  snapshot: {
+    healthScore: number;
+    components: Record<string, number>;
+  };
+  denormalized: {
+    healthScore: number | null;
+    healthScoreUpdatedAt: string | null;
+    predictedNextOrderAt: string | null;
+    predictedClv12mOre: number | null;
+    lastNpsScore: number | null;
+  };
+}
+
+export function useCustomerHealthHistory(customerId: string | null | undefined, days = 90) {
+  return useQuery<{ days: number; history: CustomerHealthHistoryPoint[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/health-history?days=${days}`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/health-history?days=${days}`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCustomerHealthCurrent(customerId: string | null | undefined) {
+  return useQuery<CustomerHealthCurrent>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/health-current`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/health-current`),
+    enabled: !!customerId,
+  });
+}
+
+export interface CustomerLoyaltySnapshot {
+  pointsBalance: number;
+  tier?: string | null;
+  tierName?: string | null;
+  pointsToNextTier?: number | null;
+  streakDaysActive?: number | null;
+  [k: string]: unknown;
+}
+
+export function useCustomerLoyaltySnapshot(customerId: string | null | undefined) {
+  return useQuery<CustomerLoyaltySnapshot>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/loyalty-snapshot`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/loyalty-snapshot`),
+    enabled: !!customerId,
+  });
+}
+
+export interface CustomerSubscriptionSummary {
+  subscriptions: Array<{
+    id: string; status: string; productSlug: string | null;
+    nextBillingAt: string | null; nextPaymentDate: string | null;
+    pausedUntil: string | null; frontId: string | null;
+  }>;
+  activeCount: number;
+  nextBillingAt: string | null;
+  daysUntilNext: number | null;
+}
+
+export function useCustomerSubscriptionSummary(customerId: string | null | undefined) {
+  return useQuery<CustomerSubscriptionSummary>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/subscription-summary`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/subscription-summary`),
+    enabled: !!customerId,
+  });
+}
+
+export interface CustomerCase {
+  id: string; subject: string | null; channel: string;
+  status: string; priority: string; slaCategory: string;
+  createdAt: string;
+  lastCustomerMessageAt: string | null;
+  lastAgentMessageAt: string | null;
+  resolvedAt: string | null;
+}
+
+export function useCustomerRecentCases(customerId: string | null | undefined, limit = 5) {
+  return useQuery<{ cases: CustomerCase[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/recent-cases?limit=${limit}`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/recent-cases?limit=${limit}`),
+    enabled: !!customerId,
+  });
+}
+
+export function useUpdateCustomerTags(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ tags: string[] }, Error, string[]>({
+    mutationFn: async (tags) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/tags`, { tags });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}`] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/customers") });
+    },
+  });
+}
+
+export function useSendCustomerSms(customerId: string) {
+  return useMutation<{ success: boolean; message: string; providerSid: string | null }, Error, { body: string }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/send-sms`, input);
+      return res.json();
+    },
+  });
+}
+
+export function useSendCustomerEmail(customerId: string) {
+  return useMutation<{ success: boolean }, Error, { subject: string; htmlContent: string }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/send-email`, input);
+      return res.json();
+    },
+  });
+}
+
+export interface CustomerRecommendationsResponse {
+  summary: string;
+  actions: Array<{
+    title: string;
+    description: string;
+    priority: "high" | "medium" | "low";
+    actionType: "send_email" | "adjust_rfm" | "block_customer" | "manual_followup" | "note";
+    params?: Record<string, string>;
+  }>;
+}
+
+export function useCustomerRecommendations(customerId: string) {
+  return useMutation<CustomerRecommendationsResponse, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/recommendations`);
+      return res.json();
+    },
+  });
+}
+
+export function useMergeCustomers() {
+  const qc = useQueryClient();
+  return useMutation<
+    { success: boolean; primaryId: string; mergedCount: number; ordersMoved: number; message: string },
+    Error,
+    { primaryId: string; duplicateIds: string[] }
+  >({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/merge`, input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/customers") });
+    },
+  });
+}
