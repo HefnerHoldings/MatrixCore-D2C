@@ -66,6 +66,7 @@ import {
   insertProductHsCodeSchema,
   transportModeSchema,
   TRANSPORT_MODES,
+  products,
 } from "@shared/schema";
 import { createHash } from "crypto";
 
@@ -1046,8 +1047,21 @@ export function registerInventoryV2Routes(app: Express) {
         : [];
       const byBundle: Record<string, typeof components> = {};
       for (const c of components) (byBundle[c.bundleId] ??= []).push(c);
+      // Task #1975 — Berik med produktslug fra koblet produkt slik at
+      // "Forhåndsvis i butikk"-knappen i admin kan bygge storefront-PDP-URL
+      // uten et ekstra rundtur per rad.
+      const productIds = Array.from(new Set(all.map((b) => b.productId).filter((x): x is string => !!x)));
+      const slugMap = new Map<string, string>();
+      if (productIds.length) {
+        const rows = await db.select({ id: products.id, slug: products.slug }).from(products).where(inArray(products.id, productIds));
+        for (const r of rows) slugMap.set(r.id, r.slug);
+      }
       res.json({
-        bundles: all.map((b) => ({ ...b, components: byBundle[b.id] ?? [] })),
+        bundles: all.map((b) => ({
+          ...b,
+          components: byBundle[b.id] ?? [],
+          productSlug: b.productId ? (slugMap.get(b.productId) ?? null) : null,
+        })),
       });
     } catch (err) {
       logger.error(TAG, "list bundles failed", { err: String(err) });
@@ -1241,6 +1255,68 @@ export function registerInventoryV2Routes(app: Express) {
     }
   });
 
+  // Task #1975 — Dupliser-handling fra tabellen. Lager en kopi med
+  // "(kopi)" i navn og "-COPY" + tidsstempel i SKU så unik-constraint
+  // holder. Komponenter kopieres en-til-en. Status defaultes til
+  // "inactive" så admin må aktivt aktivere kopien.
+  app.post("/api/admin/bundles/:id/duplicate", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [src] = await db.select().from(bundles).where(eq(bundles.id, req.params.id)).limit(1);
+      if (!src) {
+        res.status(404).json({ error: "Bundle ikke funnet" });
+        return;
+      }
+      const srcComponents = await db.select().from(bundleComponents).where(eq(bundleComponents.bundleId, src.id));
+      const stamp = Date.now().toString(36).toUpperCase();
+      const newSku = `${src.bundleSku}-COPY-${stamp}`;
+      const result = await withCacheInvalidation(["bundles"], async () => {
+        const [created] = await db.insert(bundles).values({
+          bundleSku: newSku,
+          name: `${src.name} (kopi)`,
+          description: src.description,
+          status: "inactive",
+          priceOre: src.priceOre,
+          productId: src.productId,
+          kind: src.kind,
+          validFrom: src.validFrom,
+          validTo: src.validTo,
+          discountKind: src.discountKind,
+          discountValue: src.discountValue,
+          imageUrl: src.imageUrl,
+          pickInstructions: src.pickInstructions,
+        }).returning();
+        let createdComponents: typeof srcComponents = [];
+        if (srcComponents.length) {
+          createdComponents = await db.insert(bundleComponents).values(
+            srcComponents.map((c) => ({
+              bundleId: created.id,
+              componentSku: c.componentSku,
+              quantity: c.quantity,
+              productId: c.productId,
+              isOptional: c.isOptional,
+              minQuantity: c.minQuantity,
+              maxQuantity: c.maxQuantity,
+            })),
+          ).returning();
+        }
+        return { created, components: createdComponents };
+      });
+      await writeBundleAudit({
+        bundleId: result.created.id,
+        bundleSku: result.created.bundleSku,
+        action: "create",
+        actor: adminUser(req),
+        after: { ...result.created, components: result.components },
+        notes: `duplicated from ${src.bundleSku}`,
+      });
+      res.status(201).json({ ...result.created, components: result.components });
+    } catch (err) {
+      logger.error(TAG, "duplicate bundle failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke duplisere bundle" });
+    }
+  });
+
   // Task #1974 — DELETE for bundles. Kaskade-sletter komponentene via FK,
   // og logger en `delete`-audit-rad med før-state intakt så vi kan
   // gjenskape bundlen i admin-historikken om noen sletter ved feil.
@@ -1281,7 +1357,11 @@ export function registerInventoryV2Routes(app: Express) {
         res.status(404).json({ error: "Bundle ikke funnet" });
         return;
       }
-      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      // Task #1975 — Periodevelger fra UI: 7/30/90 dager. Andre verdier
+      // klampes til 1..365 dager så vi ikke trenger en egen whitelist.
+      const daysRaw = Number(req.query.days ?? 30);
+      const days = Number.isFinite(daysRaw) ? Math.max(1, Math.min(365, Math.round(daysRaw))) : 30;
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
       const components = await db.select().from(bundleComponents).where(eq(bundleComponents.bundleId, bundle.id));
       const counts = await db.execute<{ component_sku: string; clicks: string }>(sql`
         SELECT component_sku, COUNT(*)::text AS clicks
@@ -1308,7 +1388,7 @@ export function registerInventoryV2Routes(app: Express) {
       res.json({
         bundleId: bundle.id,
         bundleSku: bundle.bundleSku,
-        windowDays: 30,
+        windowDays: days,
         since: since.toISOString(),
         totalClicks: Number(totalRow.rows?.[0]?.clicks ?? "0") || 0,
         components: [
