@@ -518,6 +518,10 @@ async function runDailyTasks(): Promise<void> {
     const { runAutoPoFromForecast } = await import("./auto-po-from-forecast");
     // Task #1997 (S-1) — daglig segment-recompute for 'daily'-segmenter.
     const { processSegmentRecomputeDaily } = await import("./segment-recompute");
+    // Task #1983 — Daglig health-score, predicted-next-order og 12m-CLV
+    // beregning + NPS-denormalisering. Idempotent pr. UTC-dag via
+    // automation_runs (kind='customer_health_daily').
+    const { processCustomerHealthDaily } = await import("./customer-health-daily");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -563,6 +567,7 @@ async function runDailyTasks(): Promise<void> {
       runDailyDemandForecastJob(),
       runAutoPoFromForecast(),
       processSegmentRecomputeDaily(),
+      processCustomerHealthDaily(),
     ]);
 
     const tasks = [
@@ -600,6 +605,7 @@ async function runDailyTasks(): Promise<void> {
       "DemandForecast",
       "AutoPoFromForecast",
       "SegmentRecomputeDaily",
+      "CustomerHealthDaily",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

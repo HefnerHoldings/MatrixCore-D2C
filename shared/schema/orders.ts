@@ -14,7 +14,11 @@ import { reorderInvitations } from "./admin-modules";
 
 export const customers = pgTable("customers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  phone: text("phone").notNull().unique(),
+  // Task #1983 — phone løsnet fra NOT NULL slik at B2B-kontakter uten
+  // mobilnummer kan opprettes. UNIQUE-constraint beholdt på feltet —
+  // PostgreSQL behandler NULL som distinct, så flere rader uten phone er
+  // tillatt. Drizzle-push håndterer DROP NOT NULL automatisk.
+  phone: text("phone").unique(),
   email: text("email"),
   firstName: text("first_name"),
   lastName: text("last_name"),
@@ -80,6 +84,22 @@ export const customers = pgTable("customers", {
   // (ordrebekreftelse, faktura, refusjon, withdrawal-flow) påvirkes
   // ikke — kunden kan ikke skru av forretnings-kritiske varsler.
   trackingNotificationsEnabled: boolean("tracking_notifications_enabled").notNull().default(true),
+  // Task #1983 — Kunder K-1 fundament (denormaliserte score-/prediksjons-felt
+  // og tags). Disse feltene oppdateres av daglig scheduler-jobb
+  // (server/scheduler/customer-health-daily.ts). Health-vekter ligger i
+  // system_settings.customer_health_weights og kan justeres uten redeploy.
+  healthScore: integer("health_score"),
+  healthScoreUpdatedAt: timestamp("health_score_updated_at"),
+  predictedNextOrderAt: timestamp("predicted_next_order_at"),
+  predictedClv12mOre: integer("predicted_clv_12m_ore"),
+  // Denormalisert siste NPS-svar (0..10) hentet fra survey_responses via
+  // survey_invitations.customer_id. Brukes i Kunde360 og helse-vekt.
+  lastNpsScore: integer("last_nps_score"),
+  lastNpsAt: timestamp("last_nps_at"),
+  // Fri-form admin-tags (VIP, Risiko, B2B-test, …). Drives av admin-UI i K-2.
+  tags: text("tags").array().default(sql`'{}'::text[]`).notNull(),
+  // Per-kunde kreditt-tak i øre. Brukes av salgs-/faktura-flyten i K-3.
+  creditLimitOre: integer("credit_limit_ore"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -90,6 +110,9 @@ export const customers = pgTable("customers", {
   index("customers_type_idx").on(table.customerType),
   index("customers_orgnr_idx").on(table.orgNumber),
   index("customers_country_idx").on(table.countryCode),
+  // Task #1983 — Kunde-segmentering og helse-rangering i admin-UI.
+  index("customers_health_score_idx").on(table.healthScore),
+  index("customers_predicted_next_order_idx").on(table.predictedNextOrderAt),
 ]);
 
 export const insertCustomerSchema = createInsertSchema(customers).omit({

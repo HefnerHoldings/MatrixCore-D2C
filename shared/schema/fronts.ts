@@ -154,6 +154,11 @@ export const SYSTEM_SETTING_KEYS = {
   // Skjema: storefrontProductEventsRetentionSchema
   // (`server/scheduler/storefront-product-events-prune.ts`).
   STOREFRONT_PRODUCT_EVENTS_RETENTION: "storefront_product_events_retention",
+  // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
+  // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
+  // (`shared/schema/customer-extras.ts`). Leses av
+  // `server/services/customer-health-service.ts`.
+  CUSTOMER_HEALTH_WEIGHTS: "customer_health_weights",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.

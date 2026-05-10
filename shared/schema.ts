@@ -1,5 +1,6 @@
 export * from "./schema/core";
 export * from "./schema/orders";
+export * from "./schema/customer-extras";
 export * from "./schema/content";
 export * from "./schema/marketing";
 export * from "./schema/discounts";
