@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial, uniqueIndex, primaryKey, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { orders } from "./orders";
@@ -309,6 +309,11 @@ export const audienceSegments = pgTable("audience_segments", {
   lastSyncAt: timestamp("last_sync_at"),
   remoteMetaAudienceId: text("remote_meta_audience_id"),
   remoteGoogleAudienceId: text("remote_google_audience_id"),
+  // Task #2000 (S-4) — Per-kanal remote audience-IDer for de nye adapterne.
+  remoteKlaviyoListId: text("remote_klaviyo_list_id"),
+  remoteTiktokAudienceId: text("remote_tiktok_audience_id"),
+  remoteSnapchatSegmentId: text("remote_snapchat_segment_id"),
+  remotePinterestAudienceId: text("remote_pinterest_audience_id"),
   // Task #1997 (S-1) — modus styrer recompute-oppførsel:
   //   live         — evaluer ad-hoc, ingen materialisering
   //   cached       — evaluer ad-hoc, men cache `member_count` ved recompute
@@ -434,14 +439,18 @@ export const audienceSyncRuns = pgTable("audience_sync_runs", {
 
 export type AudienceSyncRun = typeof audienceSyncRuns.$inferSelect;
 
-// Task #1999 (S-3) — daglige snapshots av member_count for tidsserie-grafen
-// i segment-detalj-drawer. UNIQUE(segment_id, day) hindrer dobbelt-skriving
-// hvis daily-tikk kjøres flere ganger. Skrives av segment-recompute-scheduler.
+// Task #1999 (S-3) + Task #2000 (S-4) — daglige snapshots av member_count for
+// tidsserie-grafen i segment-detalj-drawer (S-3) OG for z-score-basert
+// anomaly-detection (S-4). UNIQUE(segment_id, day) hindrer dobbelt-skriving
+// hvis daily-tikk kjøres flere ganger. zScore/anomalyFlagged skrives av
+// scheduler/segment-anomaly.ts pr. UTC-dag.
 export const audienceSegmentSizeSnapshots = pgTable("audience_segment_size_snapshots", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
   day: text("day").notNull(),
   memberCount: integer("member_count").notNull().default(0),
+  zScore: doublePrecision("z_score"),
+  anomalyFlagged: boolean("anomaly_flagged").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("audience_segment_size_snapshots_seg_day_uniq").on(table.segmentId, table.day),

@@ -14,8 +14,10 @@ import {
   useSegmentOverlap,
   useSegmentUsage,
   formatOreAsKr,
+  useAiRecommendSegmentsFromMl,
   type CustomerStats,
   type SegmentListItem,
+  type MlSegmentRecommendation,
 } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -196,13 +198,47 @@ export default function Malgrupper() {
   const isError = customerStats.isError;
   const isReady = customerStats.isSuccess;
 
-  const platformBg: Record<string, string> = { M: "#0668E1", G: "#4285F4", K: "#FF6900", meta: "#0668E1", google: "#4285F4", klaviyo: "#FF6900" };
-  const platformLabel: Record<string, string> = { M: "Meta", G: "Google", K: "Klaviyo", meta: "Meta", google: "Google", klaviyo: "Klaviyo" };
+  // Task #2000 (S-4) — utvidet til 6 kanaler. Beholder også legacy meta/google/klaviyo-aliaser.
+  const platformBg: Record<string, string> = {
+    M: "#0668E1",
+    G: "#4285F4",
+    K: "#FF6900",
+    T: "#000000",
+    S: "#FFFC00",
+    P: "#E60023",
+    meta: "#0668E1",
+    google: "#4285F4",
+    klaviyo: "#FF6900",
+  };
+  const platformLabel: Record<string, string> = {
+    M: "Meta",
+    G: "Google",
+    K: "Klaviyo",
+    T: "TikTok",
+    S: "Snapchat",
+    P: "Pinterest",
+    meta: "Meta",
+    google: "Google",
+    klaviyo: "Klaviyo",
+  };
 
   const toggleSelect = (id: string) => setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   const handleBulkSync = (platform: string) => {
     if (selected.length === 0) return;
     bulkSync.mutate({ segmentIds: selected, platform });
+  };
+
+  // Task #2000 (S-4) — Orb foreslår nye segmenter ut fra ML-felter.
+  const aiRecMut = useAiRecommendSegmentsFromMl();
+  const [aiRecommendations, setAiRecommendations] = useState<MlSegmentRecommendation[] | null>(null);
+  const handleAiRecommend = async () => {
+    setAiRecommendations(null);
+    try {
+      const r = await aiRecMut.mutateAsync();
+      setAiRecommendations(r.recommendations ?? []);
+    } catch {
+      setAiRecommendations([]);
+    }
   };
 
   return (
@@ -218,6 +254,15 @@ export default function Malgrupper() {
       accent={accent}
       headerActions={
         <>
+          <button
+            onClick={handleAiRecommend}
+            disabled={aiRecMut.isPending}
+            className="text-sm border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 rounded-md px-3 py-1.5 disabled:opacity-50"
+            data-testid="btn-ai-recommend-segments"
+            title="Orb leter etter nye segment-ideer i ML-feltene"
+          >
+            {aiRecMut.isPending ? "Tenker …" : "✨ Orb foreslå segmenter"}
+          </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-sync-all">↻ Sync alle nå</button>
           <button onClick={() => setVisBygger(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-segment">+ Nytt segment</button>
         </>
@@ -284,6 +329,44 @@ export default function Malgrupper() {
           </div>
         )}
       </Card>
+
+      {aiRecommendations && (
+        <Card
+          title="Orb-forslag basert på ML-felter"
+          subtitle={aiRecommendations.length === 0 ? "Ingen forslag — for lite data eller AI utilgjengelig" : `${aiRecommendations.length} forslag`}
+          className="col-span-12"
+          action={
+            <button
+              onClick={() => setAiRecommendations(null)}
+              className="text-[11px] text-slate-500 hover:text-slate-800"
+              data-testid="btn-close-ai-recommendations"
+            >
+              Skjul ✕
+            </button>
+          }
+        >
+          <ul className="space-y-2" data-testid="list-ai-recommendations">
+            {aiRecommendations.map((rec, i) => (
+              <li key={i} className="border border-violet-100 bg-violet-50/40 rounded-md p-3" data-testid={`row-ai-rec-${i}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900">{rec.name}</div>
+                    <div className="text-[12px] text-slate-600 mt-0.5">{rec.description}</div>
+                    <div className="text-[11px] text-slate-500 mt-1 italic">{rec.rationale}</div>
+                  </div>
+                  <button
+                    onClick={() => setVisBygger(true)}
+                    className="text-[11px] border border-slate-300 bg-white rounded-md px-2 py-1 hover:bg-slate-50 whitespace-nowrap"
+                    data-testid={`btn-build-from-rec-${i}`}
+                  >
+                    Bygg →
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <div className="grid grid-cols-12 gap-4">
         <Card

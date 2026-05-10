@@ -13,6 +13,7 @@ import {
   useFronts,
   useCustomers,
   SEGMENT_TEMPLATES,
+  useAiSuggestSegmentName,
   type SegmentRuleCluster,
   type SegmentRulesPayload,
   type SegmentTemplate,
@@ -313,6 +314,17 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
   const previewKunder = evalData?.preview ?? [];
 
   const createMut = useCreateSegment();
+  // Task #2000 (S-4) — AI-foreslå navn + beskrivelse fra reglene.
+  const aiNameMut = useAiSuggestSegmentName();
+  const handleAiName = useCallback(async () => {
+    if (rulesPayload.clusters.length === 0) return;
+    try {
+      const res = await aiNameMut.mutateAsync({ rules: rulesPayload, memberCount: matchCount });
+      if (res?.name) setName(res.name);
+    } catch {
+      /* ignoreres — feilen vises via mutation-state */
+    }
+  }, [aiNameMut, rulesPayload, matchCount]);
 
   // Task #1986 (K-4) — Look-alike: bruker `previewKunder` som seed-sett
   // (eller hele evaluerte segmentet hvis lagret) og kaller
@@ -452,9 +464,30 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
             <div className="col-span-8 p-6 border-r border-slate-200 space-y-4 max-h-[70vh] overflow-y-auto">
               <div>
                 <label className="text-[11px] tracking-wider text-slate-500 uppercase">Segmentnavn</label>
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  data-testid="input-segment-navn" />
+                <div className="mt-1 flex gap-2">
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="flex-1 text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    data-testid="input-segment-navn"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAiName}
+                    disabled={aiNameMut.isPending || rulesPayload.clusters.length === 0}
+                    className="text-[12px] border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 rounded-md px-3 py-2 whitespace-nowrap disabled:opacity-50"
+                    title="La Orb foreslå et navn basert på reglene"
+                    data-testid="btn-ai-suggest-name"
+                  >
+                    {aiNameMut.isPending ? "Tenker …" : "✨ Orb foreslå"}
+                  </button>
+                </div>
+                {aiNameMut.isError && (
+                  <div className="text-[11px] text-rose-600 mt-1" data-testid="text-ai-name-error">
+                    Kunne ikke generere navn — prøv igjen.
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-3">

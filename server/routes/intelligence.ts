@@ -3183,14 +3183,106 @@ export function registerIntelligenceRoutes(app: Express) {
 
   app.post("/api/admin/segments/:id/sync", requireAdmin, async (req, res) => {
     try {
-      const { platform } = req.body;
-      if (!platform) return res.status(400).json({ error: "Plattform påkrevd" });
-      const result = await syncSegment(req.params.id, platform);
-      if (!result) return res.status(404).json({ error: "Segment ikke funnet" });
-      res.json(result);
+      // Task #2000 (S-4) — støtter både legacy `platform` og ny multi-kanal
+      // `platforms: string[]`. Når flere kanaler er angitt kjører vi adapter
+      // pr. kanal og returnerer en array av resultater.
+      const { platform, platforms } = req.body as { platform?: string; platforms?: string[] };
+      const list: string[] = Array.isArray(platforms) && platforms.length > 0
+        ? platforms
+        : platform
+          ? [platform]
+          : [];
+      if (list.length === 0) return res.status(400).json({ error: "Plattform påkrevd" });
+      const results = [] as any[];
+      for (const ch of list) {
+        const r = await syncSegment(req.params.id, ch);
+        if (!r) return res.status(404).json({ error: "Segment ikke funnet" });
+        results.push(r);
+      }
+      res.json({ runs: results, count: results.length });
     } catch (error) {
       console.error("Segment sync error:", error);
       res.status(500).json({ error: "Kunne ikke synkronisere segment" });
+    }
+  });
+
+  // Task #2000 (S-4) — Kostnadsestimat før manuell sync.
+  app.post("/api/admin/segments/:id/sync-cost-estimate", requireAdmin, async (req, res) => {
+    try {
+      const { platforms } = req.body as { platforms?: string[] };
+      if (!Array.isArray(platforms) || platforms.length === 0) {
+        return res.status(400).json({ error: "platforms (array) påkrevd" });
+      }
+      const { getAudienceSyncCpm, estimateSyncCostNok, SUPPORTED_CHANNELS } = await import("../services/audience-sync-cpm");
+      const [seg] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
+      if (!seg) return res.status(404).json({ error: "Segment ikke funnet" });
+      const memberCount = (seg.memberCount && seg.memberCount > 0)
+        ? seg.memberCount
+        : (seg.estimatedSize ?? 0);
+      const cpm = await getAudienceSyncCpm();
+      const breakdown = platforms
+        .filter((p) => (SUPPORTED_CHANNELS as readonly string[]).includes(p))
+        .map((p) => ({
+          channel: p,
+          cpmNok: cpm[p as keyof typeof cpm] as number,
+          estimatedNok: estimateSyncCostNok(p as any, memberCount, cpm),
+        }));
+      const totalNok = breakdown.reduce((s, b) => s + b.estimatedNok, 0);
+      res.json({ memberCount, breakdown, totalNok });
+    } catch (error) {
+      console.error("Sync cost estimate error:", error);
+      res.status(500).json({ error: "Kunne ikke beregne kostnadsestimat" });
+    }
+  });
+
+  // Task #2000 (S-4) — Hent / oppdater CPM-konfig.
+  app.get("/api/admin/audience-sync-cpm", requireAdmin, async (_req, res) => {
+    try {
+      const { getAudienceSyncCpm } = await import("../services/audience-sync-cpm");
+      res.json(await getAudienceSyncCpm());
+    } catch (error) {
+      console.error("Get audience-sync-cpm error:", error);
+      res.status(500).json({ error: "Kunne ikke hente CPM" });
+    }
+  });
+
+  app.put("/api/admin/audience-sync-cpm", requireAdmin, async (req, res) => {
+    try {
+      const { audienceSyncCpmInputSchema, updateAudienceSyncCpm } = await import("../services/audience-sync-cpm");
+      const parsed = audienceSyncCpmInputSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const updated = await updateAudienceSyncCpm(parsed.data, (req as any).session?.username ?? null);
+      res.json(updated);
+    } catch (error) {
+      console.error("Update audience-sync-cpm error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere CPM" });
+    }
+  });
+
+  // Task #2000 (S-4) — Orb foreslår navn + beskrivelse for et utkast.
+  app.post("/api/admin/segments/ai-name", requireAdmin, async (req, res) => {
+    try {
+      const { rules, memberCount } = req.body as { rules: unknown; memberCount?: number };
+      if (!rules) return res.status(400).json({ error: "rules påkrevd" });
+      const { suggestSegmentName } = await import("../services/segment-recommender");
+      const out = await suggestSegmentName(rules, Number(memberCount) || 0);
+      if (!out) return res.status(502).json({ error: "AI returnerte ikke et gyldig forslag" });
+      res.json(out);
+    } catch (error: any) {
+      console.error("AI segment-name error:", error);
+      res.status(500).json({ error: error?.message ?? "Kunne ikke generere navn" });
+    }
+  });
+
+  // Task #2000 (S-4) — Orb foreslår nye segment-ideer fra ML-felter.
+  app.post("/api/admin/segments/ai-recommend-from-ml", requireAdmin, async (_req, res) => {
+    try {
+      const { recommendSegmentsFromMl } = await import("../services/segment-recommender");
+      const recs = await recommendSegmentsFromMl();
+      res.json({ recommendations: recs });
+    } catch (error: any) {
+      console.error("AI segment-recommend error:", error);
+      res.status(500).json({ error: error?.message ?? "Kunne ikke generere anbefalinger" });
     }
   });
 

@@ -535,6 +535,8 @@ async function runDailyTasks(): Promise<void> {
     // (kind='customer_churn_drop'). Idempotent pr. UTC-dag og pr. ISO-uke
     // pr. kunde via context_key.
     const { processCustomerChurnAlert } = await import("./customer-churn-alert");
+    // Task #2000 (S-4) — daglig anomaly-detection på segment-størrelse.
+    const { processAudienceAnomalyDaily } = await import("./segment-anomaly");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -583,6 +585,7 @@ async function runDailyTasks(): Promise<void> {
       processCustomerHealthDaily(),
       processSearchAttribution(),
       processCustomerChurnAlert(),
+      processAudienceAnomalyDaily(),
     ]);
 
     const tasks = [
@@ -622,6 +625,8 @@ async function runDailyTasks(): Promise<void> {
       "SegmentRecomputeDaily",
       "CustomerHealthDaily",
       "SearchAttribution",
+      "CustomerChurnAlert",
+      "AudienceAnomalyDetection",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

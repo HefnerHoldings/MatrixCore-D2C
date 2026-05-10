@@ -3025,6 +3025,30 @@ export function useEstimateSegment() {
   });
 }
 
+// Task #2000 (S-4) — Multi-kanal segment-sync, kostnadsestimat og AI-knapper.
+export type AudienceChannel = "meta" | "google" | "klaviyo" | "tiktok" | "snapchat" | "pinterest";
+
+export interface SyncCostBreakdownItem {
+  channel: AudienceChannel;
+  cpmNok: number;
+  estimatedNok: number;
+}
+
+export interface SyncCostEstimate {
+  memberCount: number;
+  breakdown: SyncCostBreakdownItem[];
+  totalNok: number;
+}
+
+export function useSyncCostEstimate() {
+  return useMutation<SyncCostEstimate, Error, { id: string; platforms: AudienceChannel[] }>({
+    mutationFn: async ({ id, platforms }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/sync-cost-estimate`, { platforms });
+      return res.json();
+    },
+  });
+}
+
 export interface SegmentTestCustomerResponse {
   customer: { id: string; phone: string | null; email: string | null; firstName: string | null; lastName: string | null } | null;
   matches: boolean;
@@ -3206,6 +3230,20 @@ export function useCreateSegmentTrigger() {
   });
 }
 
+export function useSyncSegment() {
+  const qc = useQueryClient();
+  return useMutation<{ runs: any[]; count: number }, Error, { id: string; platforms: AudienceChannel[] }>({
+    mutationFn: async ({ id, platforms }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/sync`, { platforms });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sync-runs"] });
+    },
+  });
+}
+
 export function usePromoteSegmentToLookalike() {
   const qc = useQueryClient();
   return useMutation<{ id: string }, Error, { id: string; lookalikePercentage?: number }>({
@@ -3342,6 +3380,60 @@ export const SEGMENT_TEMPLATES: SegmentTemplate[] = [
     rules: { clusters: [{ mode: "AND", conditions: [{ field: "predicted_next_order_within_days", operator: "in_next_days", value: "7" }] }], outerMode: "OR" },
   },
 ];
+
+export function useAiSuggestSegmentName() {
+  return useMutation<{ name: string; description: string }, Error, { rules: SegmentRulesPayload; memberCount: number }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/ai-name", body);
+      return res.json();
+    },
+  });
+}
+
+export interface MlSegmentRecommendation {
+  name: string;
+  description: string;
+  rules: SegmentRulesPayload;
+  rationale: string;
+}
+
+export function useAiRecommendSegmentsFromMl() {
+  return useMutation<{ recommendations: MlSegmentRecommendation[] }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/segments/ai-recommend-from-ml", {});
+      return res.json();
+    },
+  });
+}
+
+export interface AudienceSyncCpm {
+  meta: number;
+  google: number;
+  klaviyo: number;
+  tiktok: number;
+  snapchat: number;
+  pinterest: number;
+  updatedAt?: string;
+  updatedBy?: string | null;
+}
+
+export function useAudienceSyncCpm() {
+  return useQuery<AudienceSyncCpm>({
+    queryKey: ["/api/admin/audience-sync-cpm"],
+    queryFn: () => fetchJson<AudienceSyncCpm>("/api/admin/audience-sync-cpm"),
+  });
+}
+
+export function useUpdateAudienceSyncCpm() {
+  const qc = useQueryClient();
+  return useMutation<AudienceSyncCpm, Error, Partial<AudienceSyncCpm>>({
+    mutationFn: async (patch) => {
+      const res = await apiRequest("PUT", "/api/admin/audience-sync-cpm", patch);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/audience-sync-cpm"] }),
+  });
+}
 
 export interface AiProviderStatus {
   activeProvider: string;

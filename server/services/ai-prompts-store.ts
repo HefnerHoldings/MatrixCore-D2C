@@ -250,6 +250,45 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
     temperature: 0.4,
   },
   {
+    key: "segment_suggest_name",
+    name: "Foreslå segment-navn og beskrivelse",
+    description:
+      "Task #2000 (S-4): Orb foreslår navn (≤ 40 tegn) og beskrivelse (≤ 180 tegn) for et segment basert på reglene. Brukes av AI-knappen i SegmentBygger.",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du foreslår navn og beskrivelse for et kunde-segment i en e-handelsplattform.",
+      "Skriv på norsk bokmål, kort og konkret. Navn ≤ 40 tegn, beskrivelse ≤ 180 tegn.",
+      "Returner KUN gyldig JSON: { \"name\": string, \"description\": string }",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Segment-regler (JSON): {{rules}}",
+      "Estimert antall medlemmer: {{memberCount}}",
+    ].join("\n"),
+    temperature: 0.4,
+  },
+  {
+    key: "segment_recommend_from_ml",
+    name: "Foreslå segmenter fra ML-felter",
+    description:
+      "Task #2000 (S-4): Orb foreslår 3-5 nye segment-ideer basert på ML-felter (visitor_cluster, conversion_probability) og deres fordelinger på kundebasen.",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du foreslår nye kunde-segmenter for en luksus-e-handel basert på ML-felter.",
+      "Returner KUN gyldig JSON: { \"recommendations\": Array<{ \"name\": string,",
+      "  \"description\": string, \"rules\": { \"clusters\": Array<{ \"mode\": \"AND\"|\"OR\",",
+      "  \"conditions\": Array<{ \"field\": string, \"operator\": string, \"value\": string }> }>,",
+      "  \"outerMode\": \"AND\"|\"OR\" }, \"rationale\": string }> }",
+      "Maks 5 forslag. Bruk feltene visitor_cluster og conversion_probability. Norsk navn/beskrivelse.",
+      "Tillatte operatorer: equals, not_equals, greater_than, less_than, in_list, is_not_null.",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Cluster-fordeling (JSON): {{clusterDistribution}}",
+      "Conversion probability percentiles (JSON): {{probPercentiles}}",
+      "Total aktive kunder: {{totalCustomers}}",
+    ].join("\n"),
+    temperature: 0.5,
+  },
+  {
     key: "survey_evaluate_sentiment_supplement",
     name: "Sentiment-evaluator (kosttilskudd)",
     description:

@@ -115,6 +115,13 @@ export const SYSTEM_SETTING_KEYS = {
   // verdiene i stedet for hardkodede konstanter slik at vi kan tune
   // terskel og varighet uten ny deploy.
   CROSS_FRONT_AUTO_PAUSE_TUNING: "cross_front_auto_pause_tuning",
+  // Task #2000 (S-4) — CPM-estimater (NOK pr. 1000 medlemmer) brukt for å
+  // vise kostnadsforventning før manuell sync til hver kanal. Skjema:
+  // audienceSyncCpmSchema (`server/services/audience-sync-cpm.ts`).
+  AUDIENCE_SYNC_CPM: "audience_sync_cpm",
+  // Task #2000 (S-4) — Tuning av anomaly-detection på audience_segment_size_snapshots.
+  // Skjema: audienceAnomalyTuningSchema (`server/services/segment-anomaly.ts`).
+  AUDIENCE_ANOMALY_TUNING: "audience_anomaly_tuning",
   // Task #1861 — Tuning av per-admin rate limits på Ordre-API-et
   // (`adminOrdersListLimiter`, `adminOrdersDetailLimiter`,
   // `adminOrdersExportLimiter`). Skjema: adminOrdersLimitsSchema

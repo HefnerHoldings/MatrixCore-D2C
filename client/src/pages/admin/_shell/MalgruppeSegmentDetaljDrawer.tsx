@@ -54,8 +54,23 @@ const standardRecord: MalgruppeSegmentRecord = {
   sist: "for 8 min",
 };
 
-const platformBg: Record<string, string> = { M: "#0668E1", G: "#4285F4", K: "#FF6900" };
-const platformLabel: Record<string, string> = { M: "Meta", G: "Google", K: "Klaviyo" };
+// Task #2000 (S-4) — utvidet til 6 kanaler.
+const platformBg: Record<string, string> = {
+  M: "#0668E1",
+  G: "#4285F4",
+  K: "#FF6900",
+  T: "#000000",
+  S: "#FFFC00",
+  P: "#E60023",
+};
+const platformLabel: Record<string, string> = {
+  M: "Meta",
+  G: "Google",
+  K: "Klaviyo",
+  T: "TikTok",
+  S: "Snapchat",
+  P: "Pinterest",
+};
 
 type Tab = "detaljer" | "historikk" | "sammenligning" | "tidsserie" | "bruktI" | "triggers" | "eksport";
 

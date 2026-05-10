@@ -594,7 +594,22 @@ export async function previewSegment(segmentId: string) {
   };
 }
 
+/**
+ * Task #2000 (S-4) — Refaktorert til å støtte både legacy-strenger
+ * (`meta` | `google` | `both`) og nye kanaler (`klaviyo` | `tiktok` |
+ * `snapchat` | `pinterest`) via en felles `SegmentChannelAdapter`.
+ *
+ * Når `platform === "both"` synces til Meta + Google. For en spesifikk
+ * kanal bruker vi adapter-registret i `segment-channels/`.
+ */
 export async function syncSegment(segmentId: string, platform: string) {
+  // Adapter-basert path for de nye kanalene + alle enkelt-kanal-syncer.
+  // `platform === "both"` faller fortsatt gjennom til legacy-laget.
+  const { isAudienceChannel } = await import("./segment-channels");
+  if (platform !== "both" && isAudienceChannel(platform)) {
+    return syncSegmentViaAdapter(segmentId, platform as any);
+  }
+
   const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, segmentId)).limit(1);
   if (!segment) return null;
 
@@ -1478,4 +1493,101 @@ export async function bulkSyncSegments(segmentIds: string[], platform: string): 
     }),
   );
   return out;
+}
+// ----------------------------------------------------------------------------
+// Task #2000 (S-4) — Adapter-basert sync for nye kanaler.
+// ----------------------------------------------------------------------------
+async function syncSegmentViaAdapter(segmentId: string, channel: string) {
+  const { getChannelAdapter } = await import("./segment-channels");
+  const adapter = getChannelAdapter(channel);
+  if (!adapter) throw new Error(`Ukjent kanal: ${channel}`);
+
+  const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, segmentId)).limit(1);
+  if (!segment) return null;
+
+  const audienceName = `${segment.name} - ${new Date().toISOString().split("T")[0]}`;
+  const [run] = await db.insert(audienceSyncRuns).values({
+    segmentId: segment.id,
+    platform: channel,
+    status: "running",
+    audienceName,
+  }).returning();
+
+  const includeValue = segment.includeCustomerValue ?? false;
+  const isLookalike = segment.segmentType === "lookalike_seed";
+  const segCustomers = await querySegmentCustomers(segment.rules as any, includeValue);
+  const members = segCustomers.map(c => ({
+    email: c.email || "",
+    phone: c.phone || "",
+    firstName: c.firstName || "",
+    lastName: c.lastName || "",
+    zipCode: c.zipCode || "",
+    city: c.city || "",
+    country: "NO",
+    value: includeValue ? (c.clv || 0) : undefined,
+  })).filter(u => u.email || u.phone);
+
+  let remoteAudienceId: string | null = (segment as any)[adapter.remoteIdField] ?? null;
+  let exported = 0;
+  let remoteJobResourceName: string | null = null;
+  const errors: string[] = [];
+
+  try {
+    if (!adapter.isConfigured()) {
+      throw new Error(`${adapter.displayName}: mangler env-credentials — sett tilhørende API-nøkler i Secrets`);
+    }
+    if (!remoteAudienceId) {
+      const created = await adapter.createAudience({
+        name: audienceName,
+        description: segment.description || "",
+        isLookalike,
+        lookalikeRatio: (segment.lookalikePercentage ?? 1) / 100,
+      });
+      remoteAudienceId = created.remoteAudienceId;
+      const update: any = { [adapter.remoteIdField]: remoteAudienceId };
+      if (created.remoteLookalikeAudienceId) update.remoteLookalikeAudienceId = created.remoteLookalikeAudienceId;
+      await db.update(audienceSegments).set(update).where(eq(audienceSegments.id, segment.id));
+      console.log(`[sync:${channel}] opprettet remote audience ${remoteAudienceId}`);
+    }
+    const upload = await adapter.uploadMembers({
+      remoteAudienceId: remoteAudienceId!,
+      members,
+      includeValue,
+    });
+    exported = upload.exported;
+    remoteJobResourceName = upload.remoteJobResourceName ?? null;
+    console.log(`[sync:${channel}] uploaded ${exported}/${members.length} medlemmer`);
+  } catch (err: any) {
+    const isAuthError = /token|auth|permission|oauth|credentials|api[_ ]?key|mangler/i.test(String(err?.message ?? ""));
+    console.error(`[sync:${channel}] ${isAuthError ? "AUTH " : ""}error:`, err?.message);
+    errors.push(`${adapter.displayName}: ${err?.message ?? String(err)}`);
+  }
+
+  const status = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : (remoteJobResourceName ? "running" : "completed");
+
+  await db.update(audienceSyncRuns).set({
+    status,
+    audienceId: remoteAudienceId,
+    matchedUsers: segCustomers.length,
+    exportedUsers: exported,
+    errorMessage: errors.length > 0 ? errors.join("; ") : null,
+    remoteJobResourceName,
+    completedAt: status === "running" ? null : new Date(),
+  }).where(eq(audienceSyncRuns.id, run.id));
+
+  await db.update(audienceSegments).set({
+    lastSyncAt: new Date(),
+    estimatedSize: segCustomers.length,
+    updatedAt: new Date(),
+  }).where(eq(audienceSegments.id, segment.id));
+
+  return {
+    runId: run.id,
+    matched: segCustomers.length,
+    exported,
+    platform: channel,
+    status,
+    errors: errors.length > 0 ? errors : undefined,
+    remoteAudienceId,
+  };
 }
