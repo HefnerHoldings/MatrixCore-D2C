@@ -22,6 +22,7 @@
 //
 // `categorySlug`-filteret joiner mot `product_category_assignments`
 // → `product_categories` (én SQL — ikke N+1).
+import { randomUUID } from "node:crypto";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import { ensureStorefrontSearchInfra } from "./storefront-search-ensure";
@@ -49,6 +50,8 @@ export interface SearchProductHit {
 
 export interface SearchResult {
   query: string;
+  /** Task #2014 (SS-4) — server-tildelt UUID som binder søke-økten. */
+  queryId: string;
   products: SearchProductHit[];
   totalCount: number;
   tookMs: number;
@@ -123,9 +126,15 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
     ? opts.frontId.trim()
     : null;
 
+  // Task #2014 (SS-4) — generér queryId tidlig så også tomme/for-korte
+  // søk får en stabil id (klienten kan logge "search_abandoned" uten
+  // resultat-rendering).
+  const queryId = randomUUID();
+
   if (!query) {
     return {
       query: typeof opts.query === "string" ? opts.query : "",
+      queryId,
       products: [],
       totalCount: 0,
       tookMs: Date.now() - start,
@@ -208,6 +217,7 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
     }
     return {
       query,
+      queryId,
       products: rows.map((r) => mapRow(r, "fts")),
       totalCount,
       tookMs: Date.now() - start,
@@ -273,6 +283,7 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
 
   return {
     query,
+    queryId,
     products: trigramRows.map((r) => mapRow(r, "trigram")),
     totalCount: trigramTotal,
     tookMs: Date.now() - start,

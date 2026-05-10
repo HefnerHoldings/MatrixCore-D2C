@@ -1109,6 +1109,10 @@ export const STOREFRONT_ROUTES = {
   // Tracking (f)
   trackingEvent:      { method: "POST", path: "/tracking/event" },
 
+  // Søk (h) — Task #2011 (SS-1)
+  search:             { method: "GET",  path: "/search" },
+  searchSuggest:      { method: "GET",  path: "/search/suggest" },
+
   // Quiz (l)
   quizAnswers:        { method: "POST", path: "/quiz/answers" },
   quizBySlug:         { method: "GET",  path: "/quiz/:slug" },
@@ -1399,6 +1403,10 @@ export type SearchProductHit = z.infer<typeof searchProductHit>;
 
 export const searchResponse = z.object({
   query: z.string(),
+  // Task #2014 (SS-4) — server-tildelt UUID som binder denne søke-økten
+  // (impression → click → refined → abandoned). Klienten må sende
+  // `queryId` i payload på alle etterfølgende tracking-events.
+  queryId: z.string(),
   products: z.array(searchProductHit),
   totalCount: z.number().int().nonnegative(),
   tookMs: z.number().int().nonnegative(),

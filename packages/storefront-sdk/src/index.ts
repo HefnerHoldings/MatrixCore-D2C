@@ -50,6 +50,10 @@ import {
   referralSharePayloadResponse,
   consentRequest,
   trackingEventRequest,
+  searchResponse,
+  searchSuggestResponse,
+  type SearchResponse,
+  type SearchSuggestResponse,
   quizAnswerSubmitRequest,
   quizAnswerSubmitResponse,
   quizStartRequest,
@@ -443,6 +447,27 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     // ---- Tracking ----
     trackEvent: (body: TrackingEventRequest) =>
       post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
+
+    // ---- Søk (Task #2011/#2014) ----
+    search: (params: {
+      q: string;
+      limit?: number;
+      offset?: number;
+      category?: string | null;
+    }): Promise<SearchResponse> => {
+      const sp = new URLSearchParams();
+      sp.set("q", params.q);
+      if (params.limit != null) sp.set("limit", String(params.limit));
+      if (params.offset != null) sp.set("offset", String(params.offset));
+      if (params.category) sp.set("category", params.category);
+      return get(`${STOREFRONT_ROUTES.search.path}?${sp.toString()}`, searchResponse);
+    },
+    searchSuggest: (params: { q: string; limit?: number }): Promise<SearchSuggestResponse> => {
+      const sp = new URLSearchParams();
+      sp.set("q", params.q);
+      if (params.limit != null) sp.set("limit", String(params.limit));
+      return get(`${STOREFRONT_ROUTES.searchSuggest.path}?${sp.toString()}`, searchSuggestResponse);
+    },
 
     // ---- Quiz (Task #772 + #781) ----
     getQuiz: (quizSlug: string) =>

@@ -1611,15 +1611,44 @@ export const searchAnalyticsEvents = pgTable("search_analytics_events", {
   visitorHash: text("visitor_hash"),
   customerId: varchar("customer_id"),
   url: text("url"),
+  // Task #2014 (SS-4) — server-tildelt UUID som binder en søke-økt
+  // (impression → click → refined → abandoned) sammen. Genereres av
+  // /search-endepunktet og videreformidles av klienten på alle
+  // etterfølgende events.
+  queryId: varchar("query_id"),
+  // Posisjonen i resultatlisten (1-basert) for search_click — null for
+  // andre event-typer.
+  position: integer("position"),
+  // Hentet fra SearchResult — lagres på search_performed/_impression
+  // slik at admin-rapporten kan vise p50/p95-latency uten ekstra join.
+  tookMs: integer("took_ms"),
+  // Trigram-fall-back ble brukt — true betyr at søket fant treff via
+  // typo-korreksjon. Brukes til å mål-styre stem/synonym-arbeid.
+  hadTypoCorrection: boolean("had_typo_correction"),
+  // ua-parser-utledet enhets-klasse: 'mobile' | 'tablet' | 'desktop' | 'bot' | 'unknown'.
+  deviceClass: text("device_class"),
+  // For search_refined — query_norm av forrige søk (slik at vi kan
+  // vise "kunden refinerte fra X til Y" i admin-rapporten).
+  fromQuery: text("from_query"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("search_analytics_events_query_idx").on(table.queryNorm),
   index("search_analytics_events_event_idx").on(table.eventName),
   index("search_analytics_events_created_idx").on(table.createdAt),
   index("search_analytics_events_front_idx").on(table.frontId),
+  // Task #2014 — query_id binder en hel søke-økt; visitor+created brukes
+  // av attribusjons-jobben for å finne siste klikk pr. visitor.
+  index("search_analytics_events_query_id_idx").on(table.queryId),
+  index("search_analytics_events_visitor_created_idx").on(table.visitorHash, table.createdAt),
 ]);
 
-export const SEARCH_ANALYTICS_EVENT_NAMES = ["search_performed", "search_click"] as const;
+export const SEARCH_ANALYTICS_EVENT_NAMES = [
+  "search_performed",
+  "search_click",
+  "search_impression",
+  "search_refined",
+  "search_abandoned",
+] as const;
 export type SearchAnalyticsEventName = typeof SEARCH_ANALYTICS_EVENT_NAMES[number];
 
 export const insertSearchAnalyticsEventSchema = createInsertSchema(searchAnalyticsEvents, {

@@ -525,6 +525,11 @@ async function runDailyTasks(): Promise<void> {
     // beregning + NPS-denormalisering. Idempotent pr. UTC-dag via
     // automation_runs (kind='customer_health_daily').
     const { processCustomerHealthDaily } = await import("./customer-health-daily");
+    // Task #2014 (SS-4) — nattlig søke-attribusjon: tildeler
+    // `attribution_source='site_search'` til ordre der kunden klikket et
+    // produkt fra et søkeresultat innen 30 dager før kjøp. Idempotent
+    // via WHERE attribution_source IS NULL.
+    const { processSearchAttribution } = await import("./search-attribution");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -571,6 +576,7 @@ async function runDailyTasks(): Promise<void> {
       runAutoPoFromForecast(),
       processSegmentRecomputeDaily(),
       processCustomerHealthDaily(),
+      processSearchAttribution(),
     ]);
 
     const tasks = [
@@ -609,6 +615,7 @@ async function runDailyTasks(): Promise<void> {
       "AutoPoFromForecast",
       "SegmentRecomputeDaily",
       "CustomerHealthDaily",
+      "SearchAttribution",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

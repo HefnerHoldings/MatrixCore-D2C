@@ -6,12 +6,12 @@ import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/re
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
-const listProductsMock = vi.fn();
+const searchMock = vi.fn();
 const trackEventMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
-    listProducts: (...args: unknown[]) => listProductsMock(...args),
+    search: (...args: unknown[]) => searchMock(...args),
     trackEvent: (...args: unknown[]) => trackEventMock(...args),
   },
 }));
@@ -46,9 +46,16 @@ function renderAt(path: string) {
 
 describe("<Sok /> — product_click-tracking", () => {
   beforeEach(() => {
-    listProductsMock.mockReset();
+    searchMock.mockReset();
     trackEventMock.mockReset();
-    listProductsMock.mockResolvedValue({ products: sampleProducts, total: 1 });
+    searchMock.mockResolvedValue({
+      query: "vare",
+      queryId: "00000000-0000-0000-0000-000000000001",
+      products: sampleProducts,
+      totalCount: 1,
+      tookMs: 5,
+      hadTypoCorrection: false,
+    });
     trackEventMock.mockResolvedValue({});
   });
 
@@ -77,6 +84,8 @@ describe("<Sok /> — product_click-tracking", () => {
         productSlug: "vare-en",
         query: "vare",
         source: "search_result",
+        queryId: "00000000-0000-0000-0000-000000000001",
+        position: 1,
       },
     });
   });

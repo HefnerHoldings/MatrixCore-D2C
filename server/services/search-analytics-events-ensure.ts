@@ -34,6 +34,17 @@ export async function ensureSearchAnalyticsEventsTable(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_event_idx ON search_analytics_events (event_name)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_created_idx ON search_analytics_events (created_at)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_front_idx ON search_analytics_events (front_id)`);
+      // Task #2014 (SS-4) — utvidet event-modell: query_id/posisjon/took_ms/
+      // typo-flagg/device-class/from_query. Idempotent ADD COLUMN slik at
+      // dev-DBer som er provisjonert pre-SS-4 får oppgraderingen automatisk.
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS query_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS position INTEGER`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS took_ms INTEGER`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS had_typo_correction BOOLEAN`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS device_class TEXT`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS from_query TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_query_id_idx ON search_analytics_events (query_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_visitor_created_idx ON search_analytics_events (visitor_hash, created_at)`);
       logger.info(TAG, "search_analytics_events ensured");
     } catch (err) {
       logger.error(TAG, "ensureSearchAnalyticsEventsTable failed", { err: err instanceof Error ? err.message : String(err) });

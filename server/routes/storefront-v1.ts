@@ -67,7 +67,8 @@ import {
 import { listFrontFeatures } from "../services/front-features";
 import { STOREFRONT_FEATURE_CATALOG } from "@shared/schema";
 import { db } from "../db";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+import { UAParser } from "ua-parser-js";
 import { bundles as bundlesTable, bundleComponents, bundleVariants } from "@shared/schema";
 import { campaignLandingPages as campaignLandingPagesTable } from "@shared/schema";
 import { getSubscriptionCampaign } from "../storage/subscription-campaigns";
@@ -78,7 +79,7 @@ import { orders as ordersTable } from "@shared/schema";
 import { fronts as frontsTable } from "@shared/schema";
 import { orderItems as orderItemsTable } from "@shared/schema/orders";
 import { subscriptions as subscriptionsTable } from "@shared/schema";
-import { and, sql } from "drizzle-orm";
+import { and } from "drizzle-orm";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
 import { readConversionConfig, readConversionConfigWithMeta } from "./conversion-config";
 import { getOrCreateReferralCode } from "../services/referral-service";
@@ -2993,14 +2994,28 @@ export function registerStorefrontV1Routes(app: Express): void {
         }
       }
 
-      // Task #937 — Søke-analyse: persistér både `search_performed`
-      // (impression) og `product_click` med `source = "search_result"`
-      // (= klikk fra et søkeresultat) til `search_analytics_events`
-      // slik at admin-rapporten kan vise topp-spørringer + CTR.
+      // Task #937 + #2014 (SS-4) — Søke-analyse: persistér hele
+      // søke-økten (impression → click → refined → abandoned) til
+      // `search_analytics_events` med felles `query_id` så admin-
+      // rapporten kan rekonstruere kunde-flyten og kjøre attribusjons-
+      // jobben (`server/scheduler/search-attribution.ts`).
+      //
+      // Server-side refined-deteksjon: når et nytt `search_performed`
+      // kommer innen 5 s for samme visitor, omklassifiseres det til
+      // `search_refined` med `from_query` satt til forrige queryNorm.
       const isSearchPerformed = eventName === "search_performed";
-      const isSearchClick =
+      const isSearchImpression = eventName === "search_impression";
+      const isSearchAbandoned = eventName === "search_abandoned";
+      const isSearchRefinedFromClient = eventName === "search_refined";
+      const isSearchClickFromProductClick =
         eventName === "product_click" && payloadObj.source === "search_result";
-      if (isSearchPerformed || isSearchClick) {
+      const isAnySearchEvent =
+        isSearchPerformed
+        || isSearchImpression
+        || isSearchAbandoned
+        || isSearchRefinedFromClient
+        || isSearchClickFromProductClick;
+      if (isAnySearchEvent) {
         try {
           const queryNorm = normalizeSearchQuery(payloadObj.query);
           if (queryNorm) {
@@ -3017,10 +3032,74 @@ export function registerStorefrontV1Routes(app: Express): void {
             const resultCount = typeof resultCountRaw === "number" && Number.isFinite(resultCountRaw)
               ? Math.max(0, Math.floor(resultCountRaw))
               : null;
+            const queryIdRaw = typeof payloadObj.queryId === "string" ? payloadObj.queryId : null;
+            const positionRaw = payloadObj.position;
+            const position = typeof positionRaw === "number" && Number.isFinite(positionRaw)
+              ? Math.max(0, Math.floor(positionRaw))
+              : null;
+            const tookMsRaw = payloadObj.tookMs;
+            const tookMs = typeof tookMsRaw === "number" && Number.isFinite(tookMsRaw)
+              ? Math.max(0, Math.floor(tookMsRaw))
+              : null;
+            const hadTypoCorrectionRaw = payloadObj.hadTypoCorrection;
+            const hadTypoCorrection = typeof hadTypoCorrectionRaw === "boolean"
+              ? hadTypoCorrectionRaw
+              : null;
+
+            // device_class — server-utledet fra UA.
+            const ua = (req.headers["user-agent"] as string | undefined) ?? "";
+            let deviceClass: string = "unknown";
+            try {
+              const parsedUa = new UAParser(ua).getResult();
+              const dt = (parsedUa.device.type ?? "").toLowerCase();
+              if (dt === "mobile") deviceClass = "mobile";
+              else if (dt === "tablet") deviceClass = "tablet";
+              else if (/bot|crawl|spider/i.test(ua)) deviceClass = "bot";
+              else deviceClass = "desktop";
+            } catch {
+              deviceClass = "unknown";
+            }
+
+            // Server-side refined-deteksjon for `search_performed` —
+            // henter siste search_performed/search_impression for
+            // visitor innen 5 s. Hvis treff: skift event-name og
+            // sett from_query.
+            let storedEventName: string;
+            if (isSearchClickFromProductClick) storedEventName = "search_click";
+            else if (isSearchImpression) storedEventName = "search_impression";
+            else if (isSearchAbandoned) storedEventName = "search_abandoned";
+            else if (isSearchRefinedFromClient) storedEventName = "search_refined";
+            else storedEventName = "search_performed";
+
+            let fromQuery: string | null = typeof payloadObj.fromQuery === "string"
+              ? payloadObj.fromQuery.slice(0, 256)
+              : null;
+            if (isSearchPerformed && visitorHash) {
+              try {
+                const recent = await db.execute<{ query_norm: string } & Record<string, unknown>>(sql`
+                  SELECT query_norm
+                  FROM search_analytics_events
+                  WHERE visitor_hash = ${visitorHash}
+                    AND event_name IN ('search_performed','search_impression','search_refined')
+                    AND query_norm <> ${queryNorm}
+                    AND created_at > NOW() - INTERVAL '5 seconds'
+                  ORDER BY created_at DESC
+                  LIMIT 1
+                `);
+                const prev = recent.rows[0]?.query_norm;
+                if (typeof prev === "string" && prev.length > 0) {
+                  storedEventName = "search_refined";
+                  if (!fromQuery) fromQuery = prev.slice(0, 256);
+                }
+              } catch {
+                // best-effort — refined-derivering må aldri blokkere persist.
+              }
+            }
+
             await ensureSearchAnalyticsEventsTable();
             await db.insert(searchAnalyticsEvents).values({
               frontId: frontIdOf(req),
-              eventName: isSearchPerformed ? "search_performed" : "search_click",
+              eventName: storedEventName,
               queryText,
               queryNorm,
               productId,
@@ -3029,6 +3108,12 @@ export function registerStorefrontV1Routes(app: Express): void {
               visitorHash,
               customerId: parsed.data.customerId ?? null,
               url: parsed.data.url ?? null,
+              queryId: queryIdRaw,
+              position,
+              tookMs,
+              hadTypoCorrection,
+              deviceClass,
+              fromQuery,
             });
           }
         } catch (err) {
