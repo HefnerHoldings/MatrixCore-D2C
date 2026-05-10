@@ -5928,6 +5928,19 @@ export interface OrderDetailLine {
   sku?: string | null;
   /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
   unitPrisFormatted?: string | null;
+  /**
+   * Task #1977 — Bundle B-4. Når linjen er en komponent i en bundle:
+   * `parentBundleId` peker til `bundles.id`, `bundleInstanceId` grupperer
+   * komponentene som hører sammen (én "Legg alle i kurv"-trykk),
+   * `bundleComponentId` peker til `bundle_components.id` (for variant-
+   * sjekk), og `variantSku` (når satt) er den valgte SKU-en fra
+   * `bundle_variants` (kan avvike fra komponentens default-SKU).
+   * Drawer-en grupperer linjer på (parentBundleId, bundleInstanceId).
+   */
+  parentBundleId?: string | null;
+  bundleInstanceId?: string | null;
+  bundleComponentId?: string | null;
+  variantSku?: string | null;
 }
 export interface OrderDetailTimeStep {
   tid: string;

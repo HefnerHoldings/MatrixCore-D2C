@@ -827,14 +827,71 @@ export async function recordRenewalOrder(args: {
       priceListId: priceListId ?? null,
     }).returning();
 
-    await tx.insert(orderItems).values({
-      orderId: newOrder.id,
-      productId,
-      productName,
-      productSlug,
-      quantity,
-      unitPrice,
-    });
+    // Task #1977 — Bundle B-4: når subscription.productId peker på en
+    // aktiv bundle, ekspander komponentene som egne `order_items`-rader
+    // (med `parent_bundle_id` + `bundle_instance_id`) slik at fornyelser
+    // speiler den opprinnelige bundle-strukturen. Komponentens
+    // default-SKU brukes — varianter velges ikke automatisk på fornyelse
+    // (kunden valgte dem på første ordre, og vi har ikke et UI for å
+    // overstyre per cycle ennå). Pris fordeles proporsjonalt mot
+    // komponent-summen så hver linje har en "rimelig" enhetspris;
+    // bundle-totalen forblir uendret. Ingen bundle ⇒ legacy single-line.
+    let bundleRow: { id: string; status: string } | null = null;
+    let bundleComps: Array<{ id: string; componentSku: string; quantity: number; productId: string | null; isOptional: boolean | null }> = [];
+    if (productId) {
+      try {
+        const { bundles, bundleComponents } = await import("@shared/schema");
+        const [b] = await tx.select({ id: bundles.id, status: bundles.status })
+          .from(bundles).where(eq(bundles.id, productId));
+        if (b && b.status === "active") {
+          bundleRow = b;
+          bundleComps = await tx.select({
+            id: bundleComponents.id,
+            componentSku: bundleComponents.componentSku,
+            quantity: bundleComponents.quantity,
+            productId: bundleComponents.productId,
+            isOptional: bundleComponents.isOptional,
+          }).from(bundleComponents).where(eq(bundleComponents.bundleId, b.id));
+        }
+      } catch {
+        // Bundle-oppslag er best-effort — feiler vi her, faller vi
+        // tilbake til legacy single-line slik at fornyelse ikke
+        // blokkeres av en transient DB-feil.
+        bundleRow = null;
+      }
+    }
+
+    if (bundleRow && bundleComps.length > 0) {
+      const required = bundleComps.filter((c) => !c.isOptional);
+      const totalUnits = required.reduce((s, c) => s + c.quantity, 0) || 1;
+      const ts = Date.now().toString(36);
+      const instanceId = `bi_renew_${ts}_${Math.random().toString(36).slice(2, 10)}`;
+      // unitPrice (KR) er bundle-totalen pr. enhet × quantity = bundle-totalen.
+      // Fordel proporsjonalt: per_unit_kr = round(unitPrice / totalUnits).
+      const perUnitKr = Math.max(1, Math.round(unitPrice / totalUnits));
+      for (const c of required) {
+        await tx.insert(orderItems).values({
+          orderId: newOrder.id,
+          productId: c.productId,
+          productName: `${productName} — ${c.componentSku}`,
+          productSlug,
+          quantity: c.quantity * quantity,
+          unitPrice: perUnitKr,
+          parentBundleId: bundleRow.id,
+          bundleInstanceId: instanceId,
+          bundleComponentId: c.id,
+        });
+      }
+    } else {
+      await tx.insert(orderItems).values({
+        orderId: newOrder.id,
+        productId,
+        productName,
+        productSlug,
+        quantity,
+        unitPrice,
+      });
+    }
 
     await tx.update(subscriptionRenewalKeys).set({ orderId: newOrder.id })
       .where(and(eq(subscriptionRenewalKeys.subscriptionId, subscription.id), eq(subscriptionRenewalKeys.cycleNumber, cycleNumber)));

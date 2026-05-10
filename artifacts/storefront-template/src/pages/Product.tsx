@@ -1407,16 +1407,31 @@ function BundlesForProduct({ productId }: { productId: string }) {
   if (disabled) return <BundleBlock bundles={[]} disabled />;
 
   const onAddBundle = (b: BundleViewModel) => {
+    // Task #1977 — BundleCard beriker kortet med `_selectedVariants`
+    // (component-id → { variantSku, priceAdjustmentMinor }) før det
+    // sendes hit; vi bruker det til å forwarde valgt variant pr.
+    // komponent til cart-en. Komponenter uten varianter får tomme
+    // felter (cart faller tilbake til komponent-SKU).
+    const selected = (b as unknown as {
+      _selectedVariants?: Record<string, { variantSku: string; priceAdjustmentMinor: number | null }>;
+    })._selectedVariants ?? {};
     addBundleToCart({
       bundleId: b.id,
       bundleSku: b.bundleSku,
       bundlePriceMinor: b.bundlePriceMinor ?? null,
-      components: b.components.map((c) => ({
-        componentSku: c.componentSku,
-        quantity: c.quantity,
-        name: c.name ?? null,
-        unitPriceMinor: c.unitPriceMinor ?? null,
-      })),
+      components: b.components.map((c, i) => {
+        const cid = c.bundleComponentId ?? `${c.componentSku}-${i}`;
+        const sel = selected[cid];
+        return {
+          bundleComponentId: c.bundleComponentId ?? "",
+          componentSku: c.componentSku,
+          quantity: c.quantity,
+          name: c.name ?? null,
+          unitPriceMinor: c.unitPriceMinor ?? null,
+          variantSku: sel?.variantSku || null,
+          variantPriceAdjustmentMinor: sel?.priceAdjustmentMinor ?? null,
+        };
+      }),
     });
     const componentSum = b.components.reduce(
       (s, c) => s + (c.unitPriceMinor ?? 0) * c.quantity,

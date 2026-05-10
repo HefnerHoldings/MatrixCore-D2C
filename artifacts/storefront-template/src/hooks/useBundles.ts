@@ -53,6 +53,23 @@ function toViewModel(
       // er ikke knyttet til et katalog-produkt) faller vi tilbake til ren
       // tekst-rendering i BundleBlock.
       productSlug: c.productSlug ?? undefined,
+      // Task #1977 — Bundle B-4: pek til bundle_components-raden, optional/
+      // dynamic-flagg og varianter (radio-valg). Default-feltene serial-
+      // iseres som strict-undefined når kontrakten ikke leverer dem
+      // (eldre admin-data uten varianter).
+      bundleComponentId: c.bundleComponentId ?? undefined,
+      isOptional: c.isOptional ?? undefined,
+      minQuantity: c.minQuantity ?? undefined,
+      maxQuantity: c.maxQuantity ?? undefined,
+      variants: c.variants?.map((v) => ({
+        id: v.id,
+        variantSku: v.variantSku,
+        label: v.label,
+        productId: v.productId ?? null,
+        priceAdjustmentMinor: v.priceAdjustmentMinor ?? null,
+        isDefault: v.isDefault ?? false,
+        sortOrder: v.sortOrder ?? 0,
+      })),
     })),
   };
 }

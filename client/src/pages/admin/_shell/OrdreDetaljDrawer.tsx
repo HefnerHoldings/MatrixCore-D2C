@@ -76,6 +76,11 @@ export type Linje = {
   sku?: string | null;
   /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
   unitPrisFormatted?: string | null;
+  /** Task #1977 — Bundle B-4 expansion-felt (se OrderDetailLine i useAdminApi.ts). */
+  parentBundleId?: string | null;
+  bundleInstanceId?: string | null;
+  bundleComponentId?: string | null;
+  variantSku?: string | null;
 };
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean; kind?: "internal" | "carrier"; kilde?: string };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
@@ -205,6 +210,22 @@ const ProduktLinjeRad = memo(function ProduktLinjeRad({
             {l.unitPrisFormatted && (
               <span className="tabular-nums text-slate-500" data-testid={`text-linje-enhetspris-${i}`}>
                 {l.unitPrisFormatted} / stk
+              </span>
+            )}
+            {/* Task #1977 — Bundle B-4: marker komponent-rader visuelt slik
+                at admin ser at linjen er en del av en bundle. Variant-SKU
+                vises kun når den avviker fra default-snapshot-SKU (l.sku). */}
+            {l.parentBundleId && (
+              <span
+                className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 text-[10px] font-medium"
+                data-testid={`badge-linje-bundle-${i}`}
+              >
+                Bundle-komponent
+              </span>
+            )}
+            {l.variantSku && l.variantSku !== l.sku && (
+              <span className="font-mono text-amber-700" data-testid={`text-linje-variant-${i}`}>
+                Variant {l.variantSku}
               </span>
             )}
           </div>

@@ -93,6 +93,14 @@ export const checkoutSubmitSchema = z.object({
     // discount-scope=`bundle` til å begrense en kode til konkrete
     // bundles.id. Valgfritt — eksisterende klienter berøres ikke.
     bundleId: z.string().nullable().optional(),
+    // Task #1977 — Bundle B-4: når raden kommer fra et bundle-kjøp,
+    // bærer disse koblingen til bundlen + komponent-slot + variant-SKU.
+    // Persisteres som-er på order_items slik at admin/refund/3PL kan
+    // ekspandere kjøpet til komponenter etter ordreoppretting.
+    parentBundleId: z.string().nullable().optional(),
+    bundleInstanceId: z.string().nullable().optional(),
+    bundleComponentId: z.string().nullable().optional(),
+    variantSku: z.string().nullable().optional(),
   })).default([]),
   // Bot-vern + fingerprint
   honeypot: z.string().optional(),
@@ -966,9 +974,12 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
 
       // Items
       if (input.items.length > 0) {
+        // Task #1977 — Bundle B-4: skriver også de fire bundle-koblings-
+        // kolonnene per linje (legacy-kall sender `null` på alle fire og
+        // INSERT-en oppfører seg som før).
         await tx.execute(sql`
-          INSERT INTO order_items (order_id, product_id, product_name, product_slug, sku, quantity, unit_price)
-          SELECT ${orderId}, x.product_id, x.product_name, x.product_slug, x.sku, x.quantity, x.unit_price
+          INSERT INTO order_items (order_id, product_id, product_name, product_slug, sku, quantity, unit_price, parent_bundle_id, bundle_instance_id, bundle_component_id, variant_sku)
+          SELECT ${orderId}, x.product_id, x.product_name, x.product_slug, x.sku, x.quantity, x.unit_price, x.parent_bundle_id, x.bundle_instance_id, x.bundle_component_id, x.variant_sku
             FROM jsonb_to_recordset(${JSON.stringify(input.items.map(i => ({
               product_id: i.productId ?? null,
               product_name: i.productName,
@@ -976,8 +987,12 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
               sku: i.sku ?? null,
               quantity: i.quantity,
               unit_price: i.unitPrice,
+              parent_bundle_id: i.parentBundleId ?? null,
+              bundle_instance_id: i.bundleInstanceId ?? null,
+              bundle_component_id: i.bundleComponentId ?? null,
+              variant_sku: i.variantSku ?? null,
             })))}::jsonb)
-              AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int)
+              AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int, parent_bundle_id text, bundle_instance_id text, bundle_component_id text, variant_sku text)
         `);
       }
 

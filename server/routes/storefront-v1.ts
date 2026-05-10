@@ -68,7 +68,7 @@ import { listFrontFeatures } from "../services/front-features";
 import { STOREFRONT_FEATURE_CATALOG } from "@shared/schema";
 import { db } from "../db";
 import { eq, inArray } from "drizzle-orm";
-import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
+import { bundles as bundlesTable, bundleComponents, bundleVariants } from "@shared/schema";
 import { campaignLandingPages as campaignLandingPagesTable } from "@shared/schema";
 import { getSubscriptionCampaign } from "../storage/subscription-campaigns";
 import { consumePreviewToken } from "../services/landing-preview-tokens";
@@ -1285,6 +1285,18 @@ export function registerStorefrontV1Routes(app: Express): void {
 
         const ids = allBundles.map((b) => b.id);
         const allComponents = await db.select().from(bundleComponents).where(inArray(bundleComponents.bundleId, ids));
+        // Task #1977 — last varianter for alle komponentene i samme batch.
+        // Tom liste pr. komponent når ingen rader finnes (default-flow).
+        const componentIds = allComponents.map((c) => c.id);
+        const allVariants = componentIds.length
+          ? await db.select().from(bundleVariants).where(inArray(bundleVariants.bundleComponentId, componentIds))
+          : [];
+        const variantsByComponent = new Map<string, typeof allVariants>();
+        for (const v of allVariants) {
+          const arr = variantsByComponent.get(v.bundleComponentId) ?? [];
+          arr.push(v);
+          variantsByComponent.set(v.bundleComponentId, arr);
+        }
 
         const componentSkus = Array.from(new Set(allComponents.map((c) => c.componentSku)));
         const inventoryRows = componentSkus.length
@@ -1372,6 +1384,7 @@ export function registerStorefrontV1Routes(app: Express): void {
             components: comps.map((c) => {
               const inv = invBySku.get(c.componentSku);
               const productId = inv?.productId ?? null;
+              const variantRows = (variantsByComponent.get(c.id) ?? []).slice().sort((a, b) => a.sortOrder - b.sortOrder);
               return {
                 componentSku: c.componentSku,
                 quantity: c.quantity,
@@ -1383,6 +1396,17 @@ export function registerStorefrontV1Routes(app: Express): void {
                 isOptional: c.isOptional ?? false,
                 minQuantity: c.minQuantity ?? 1,
                 maxQuantity: c.maxQuantity ?? 1,
+                // Task #1977 — komponent-id + varianter.
+                bundleComponentId: c.id,
+                variants: variantRows.map((v) => ({
+                  id: v.id,
+                  variantSku: v.variantSku,
+                  label: v.label,
+                  productId: v.productId ?? null,
+                  priceAdjustmentMinor: v.priceAdjustmentOre ?? null,
+                  isDefault: v.isDefault,
+                  sortOrder: v.sortOrder,
+                })),
               };
             }),
           };
@@ -1561,8 +1585,10 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Task #1974 — laster også discount-kolonner så vi kan evaluere
       // bundle-prisen via `computeBundleEffectiveBasePriceOre` før prisliste-
       // overrideren kjøres.
-      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string; discountKind: string | null; discountValue: number | null }[] = [];
-      let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
+      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string; kind: string; discountKind: string | null; discountValue: number | null }[] = [];
+      let componentRows: { id: string; bundleId: string; componentSku: string; quantity: number; isOptional: boolean; minQuantity: number; maxQuantity: number }[] = [];
+      // Task #1977 — varianter pr. komponent for variant-validering + pris-justering.
+      let variantRows: { id: string; bundleComponentId: string; variantSku: string; priceAdjustmentOre: number | null; isDefault: boolean }[] = [];
       try {
         bundleRows = await db
           .select({
@@ -1570,25 +1596,43 @@ export function registerStorefrontV1Routes(app: Express): void {
             bundleSku: bundlesTable.bundleSku,
             priceOre: bundlesTable.priceOre,
             status: bundlesTable.status,
+            kind: bundlesTable.kind,
             discountKind: bundlesTable.discountKind,
             discountValue: bundlesTable.discountValue,
           })
           .from(bundlesTable)
           .where(inArray(bundlesTable.id, uniqueBundleIds));
         componentRows = await db
-          .select({ bundleId: bundleComponents.bundleId, componentSku: bundleComponents.componentSku, quantity: bundleComponents.quantity })
+          .select({ id: bundleComponents.id, bundleId: bundleComponents.bundleId, componentSku: bundleComponents.componentSku, quantity: bundleComponents.quantity, isOptional: bundleComponents.isOptional, minQuantity: bundleComponents.minQuantity, maxQuantity: bundleComponents.maxQuantity })
           .from(bundleComponents)
           .where(inArray(bundleComponents.bundleId, uniqueBundleIds));
+        const allCompIds = componentRows.map((c) => c.id);
+        if (allCompIds.length > 0) {
+          variantRows = await db
+            .select({ id: bundleVariants.id, bundleComponentId: bundleVariants.bundleComponentId, variantSku: bundleVariants.variantSku, priceAdjustmentOre: bundleVariants.priceAdjustmentOre, isDefault: bundleVariants.isDefault })
+            .from(bundleVariants)
+            .where(inArray(bundleVariants.bundleComponentId, allCompIds));
+        }
       } catch (err) {
         logger.error("StorefrontV1", "checkout/drafts: bundle DB-oppslag feilet", { error: String(err) });
         return res.status(500).json({ error: "internal_error" });
       }
       const bundleById = new Map(bundleRows.map((r) => [r.id, r]));
-      const componentsByBundle = new Map<string, { componentSku: string; quantity: number }[]>();
+      const componentsByBundle = new Map<string, typeof componentRows>();
       for (const c of componentRows) {
         const arr = componentsByBundle.get(c.bundleId) ?? [];
-        arr.push({ componentSku: c.componentSku, quantity: c.quantity });
+        // Task #1977 — beholder hele komponent-raden (id + isOptional +
+        // min/max) så validatoren kan håndtere variant + dynamic.
+        arr.push(c);
         componentsByBundle.set(c.bundleId, arr);
+      }
+      // Task #1977 — variant-oppslag pr. komponent-id for SKU-alternat-
+      // sjekk og pris-justering.
+      const variantsByComp = new Map<string, typeof variantRows>();
+      for (const v of variantRows) {
+        const arr = variantsByComp.get(v.bundleComponentId) ?? [];
+        arr.push(v);
+        variantsByComp.set(v.bundleComponentId, arr);
       }
 
       // Task #1951 — bygger en sku→slug-tabell for komponentene, slik at
@@ -1643,23 +1687,85 @@ export function registerStorefrontV1Routes(app: Express): void {
         if (expected.length === 0) {
           return badRequest(res, "Bundle har ingen komponenter konfigurert", { bundleId: group.bundleId });
         }
-        // Bygg multimap "expected SKU → qty" og "submitted SKU → qty";
-        // krev nøyaktig samme nøkler og tall.
-        const expectedMap = new Map<string, number>();
-        for (const c of expected) expectedMap.set(c.componentSku, (expectedMap.get(c.componentSku) ?? 0) + c.quantity);
-        const submittedMap = new Map<string, number>();
-        for (const l of group.lines) submittedMap.set(l.productId, (submittedMap.get(l.productId) ?? 0) + l.qty);
-        if (expectedMap.size !== submittedMap.size) {
-          return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", { bundleId: group.bundleId, bundleInstanceId: instanceId });
+        // Task #1977 — Ny validator: linjer skal sende `bundleComponentId`
+        // (peker til bundle_components.id). Variant-SKU er gyldig SKU når
+        // den finnes i bundle_variants for samme komponent. Optional-
+        // komponenter kan utelates. Dynamic-bundles tillater qty i
+        // [minQuantity, maxQuantity]; static (default) krever eksakt
+        // `quantity`. Pris-justeringer fra varianter summeres på toppen
+        // av bundle base/discount/override.
+        const expectedById = new Map(expected.map((c) => [c.id, c]));
+        const submittedByComp = new Map<string, { qty: number; lines: typeof group.lines }>();
+        let variantPriceAdjustmentOre = 0;
+        for (const l of group.lines) {
+          const compId = l.bundleComponentId ?? null;
+          if (!compId || !expectedById.has(compId)) {
+            return badRequest(res, "Bundle-linje peker på ukjent komponent", {
+              bundleId: group.bundleId,
+              bundleInstanceId: instanceId,
+              bundleComponentId: compId,
+            });
+          }
+          const comp = expectedById.get(compId)!;
+          const variants = variantsByComp.get(compId) ?? [];
+          if (l.variantSku) {
+            const variant = variants.find((v) => v.variantSku === l.variantSku);
+            if (!variant) {
+              return badRequest(res, "Ukjent variant for komponent", {
+                bundleComponentId: compId,
+                variantSku: l.variantSku,
+              });
+            }
+            if (variant.priceAdjustmentOre) variantPriceAdjustmentOre += variant.priceAdjustmentOre * l.qty;
+          } else if (variants.length > 0) {
+            // Komponent har varianter konfigurert, men kunden valgte
+            // ingen — vi tar default-varianten hvis den finnes.
+            const def = variants.find((v) => v.isDefault);
+            if (!def) {
+              return badRequest(res, "Komponent krever variant-valg", {
+                bundleComponentId: compId,
+                componentSku: comp.componentSku,
+              });
+            }
+            if (def.priceAdjustmentOre) variantPriceAdjustmentOre += def.priceAdjustmentOre * l.qty;
+          }
+          const slot = submittedByComp.get(compId) ?? { qty: 0, lines: [] };
+          slot.qty += l.qty;
+          slot.lines.push(l);
+          submittedByComp.set(compId, slot);
         }
-        for (const [sku, qty] of expectedMap) {
-          if (submittedMap.get(sku) !== qty) {
+        const isDynamic = b.kind === "dynamic";
+        for (const c of expected) {
+          const slot = submittedByComp.get(c.id);
+          const submittedQty = slot?.qty ?? 0;
+          if (submittedQty === 0) {
+            if (c.isOptional) continue;
+            return badRequest(res, "Påkrevd komponent mangler", {
+              bundleId: group.bundleId,
+              bundleInstanceId: instanceId,
+              bundleComponentId: c.id,
+              componentSku: c.componentSku,
+            });
+          }
+          if (isDynamic) {
+            const min = c.minQuantity ?? 1;
+            const max = c.maxQuantity ?? Math.max(min, 1);
+            if (submittedQty < min || submittedQty > max) {
+              return badRequest(res, "Antall utenfor tillatt bånd for komponent", {
+                bundleComponentId: c.id,
+                componentSku: c.componentSku,
+                min,
+                max,
+                submittedQty,
+              });
+            }
+          } else if (submittedQty !== c.quantity) {
             return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", {
               bundleId: group.bundleId,
               bundleInstanceId: instanceId,
-              componentSku: sku,
-              expectedQty: qty,
-              submittedQty: submittedMap.get(sku) ?? 0,
+              componentSku: c.componentSku,
+              expectedQty: c.quantity,
+              submittedQty,
             });
           }
         }
@@ -1668,10 +1774,12 @@ export function registerStorefrontV1Routes(app: Express): void {
         // (1) bundle-spesifikk linje via bundleSku, (2) sum av prisliste-
         // priser over komponentene (slug→sku), (3) default-rabatt på
         // `bundles.priceOre`. Ingen override ⇒ standard-pris, som før.
+        // Task #1977 — pris-snapshot bruker faktisk submittede mengder
+        // pr. komponent (dynamic kan avvike fra c.quantity).
         const componentsForPricing = expected.map((c) => ({
           sku: c.componentSku,
           productSlug: componentSlugBySku.get(c.componentSku) ?? null,
-          quantity: c.quantity,
+          quantity: submittedByComp.get(c.id)?.qty ?? (c.isOptional ? 0 : c.quantity),
         }));
         // Task #1974 — Discount-modell evalueres FØR prisliste-overrideren
         // så base-prisen som sendes inn reflekterer evt. fixed_total /
@@ -1689,7 +1797,8 @@ export function registerStorefrontV1Routes(app: Express): void {
               effectiveBase,
             )
           : null;
-        bundlePriceTotal += bundleOverride ?? effectiveBase;
+        // Task #1977 — variant pris-justering legges på toppen av base/discount/override.
+        bundlePriceTotal += (bundleOverride ?? effectiveBase) + variantPriceAdjustmentOre;
       }
     }
 
@@ -1796,6 +1905,23 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `invoice_verification`-featuren på fronten og konsumerer
       // token-en (binding mot telefon, 5-min TTL).
       verificationToken: v.verificationToken ?? null,
+      // Task #1977 — Bundle B-4: forward cart lines slik at legacy
+      // ordre-handleren kan persistere bundle-komponent-rader
+      // (parent_bundle_id, bundle_instance_id, bundle_component_id,
+      // variant_sku) på order_items i stedet for å bygge én generisk
+      // single-line rad. Eldre flyt (ingen `lines` ⇒ legacy default)
+      // beholdes uendret når feltet er tomt.
+      lines: v.lines.map((l) => ({
+        productId: l.productId,
+        sku: l.variantSku ?? null,
+        qty: l.qty,
+        unitPriceMinor: l.unitPriceMinor ?? null,
+        bundleId: l.bundleId ?? null,
+        bundleSku: l.bundleSku ?? null,
+        bundleInstanceId: l.bundleInstanceId ?? null,
+        bundleComponentId: l.bundleComponentId ?? null,
+        variantSku: l.variantSku ?? null,
+      })),
     };
 
     let legacy: { status: number; body: unknown };

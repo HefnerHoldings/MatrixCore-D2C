@@ -18,6 +18,20 @@ export interface CartLine {
   /** Unik per "Legg alle i kurv"-trykk; brukes for re-prising på server. */
   fromBundleInstanceId: string | null;
   /**
+   * Task #1977 — Bundle B-4. ID-en til `bundle_components`-raden denne
+   * cart-linjen representerer. Server-validatoren i /checkout/drafts
+   * krever feltet for bundle-linjer slik at vi kan håndheve optional/
+   * dynamic min-max og slå opp varianter.
+   */
+  fromBundleComponentId?: string | null;
+  /**
+   * Task #1977 — Valgt variant-SKU (fra `bundle_variants`) når komponent-
+   * en har varianter. Avviker fra `sku` (komponentens default-SKU) når
+   * kunden bytter variant. Server bruker denne når den persisterer
+   * `order_items.variant_sku` og evaluerer pris-justering.
+   */
+  variantSku?: string | null;
+  /**
    * Task #572 — markerer at linjen er en abonnements-linje (recurring
    * purchase). Kassen bruker flagget til å vise FeatureOffBanner med
    * butikkens egen `disabledMessages.subscriptions`-tekst når fronten
@@ -69,12 +83,27 @@ export function addBundleToCart(b: {
   bundleId: string;
   bundleSku: string;
   bundlePriceMinor: number | null;
-  components: Array<{ componentSku: string; quantity: number; name?: string | null; unitPriceMinor?: number | null }>;
+  // Task #1977 — Bundle B-4. PDP sender nå `bundleComponentId` (FK til
+  // `bundle_components.id`) og en valgfri `variantSku`/`variantPrice-
+  // AdjustmentMinor` pr. komponent. Server-validatoren krever
+  // `bundleComponentId` for at den skal kunne håndheve optional/min/
+  // max og slå opp varianter; eldre fronten uten feltet vil bli
+  // avvist (akseptabel break siden bundle-flyten er ny).
+  components: Array<{
+    bundleComponentId: string;
+    componentSku: string;
+    quantity: number;
+    name?: string | null;
+    unitPriceMinor?: number | null;
+    variantSku?: string | null;
+    variantPriceAdjustmentMinor?: number | null;
+  }>;
 }): void {
   const lines = read();
-  // Klient-side estimat for visning: fordel bundle-pris proporsjonalt.
-  // Server reprises mot bundleId i `/checkout/drafts`, så denne summen
-  // er kun for å vise "live" sub-total mens brukeren handler.
+  // Klient-side estimat for visning: fordel bundle-pris proporsjonalt
+  // og legg på varianten sin pris-justering. Server reprises mot
+  // bundleId+bundleComponentId+variantSku i `/checkout/drafts`, så
+  // denne summen er kun for å vise "live" sub-total i UI-en.
   const componentSum = b.components.reduce((s, c) => s + (c.unitPriceMinor ?? 0) * c.quantity, 0);
   const useBundlePrice = b.bundlePriceMinor != null && componentSum > 0;
   const ratio = useBundlePrice ? (b.bundlePriceMinor as number) / componentSum : 1;
@@ -82,16 +111,20 @@ export function addBundleToCart(b: {
   const instanceId = `bi_${ts}_${Math.random().toString(36).slice(2, 10)}`;
   for (const c of b.components) {
     const baseUnit = c.unitPriceMinor ?? 0;
+    const adj = c.variantPriceAdjustmentMinor ?? 0;
+    const lineSku = c.variantSku ?? c.componentSku;
     lines.push({
-      id: `${b.bundleSku}-${c.componentSku}-${instanceId}`,
-      sku: c.componentSku,
+      id: `${b.bundleSku}-${lineSku}-${instanceId}`,
+      sku: lineSku,
       productId: null,
       qty: c.quantity,
-      unitPriceMinor: useBundlePrice ? Math.round(baseUnit * ratio) : (c.unitPriceMinor ?? null),
+      unitPriceMinor: (useBundlePrice ? Math.round(baseUnit * ratio) : (c.unitPriceMinor ?? 0)) + adj,
       name: c.name ?? null,
       fromBundleSku: b.bundleSku,
       fromBundleId: b.bundleId,
       fromBundleInstanceId: instanceId,
+      fromBundleComponentId: c.bundleComponentId,
+      variantSku: c.variantSku ?? null,
     });
   }
   write(lines);

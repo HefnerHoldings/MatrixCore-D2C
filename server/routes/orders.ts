@@ -1637,13 +1637,32 @@ export async function handleStorefrontOrderCreate(req: Request, res: Response): 
         sessionDuration: sessionDuration || null,
       };
 
-      const orderItemValues = [{
-        productId: lineProduct?.id ?? null,
-        productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
-        productSlug: lineProduct?.slug ?? "royal-tan",
-        quantity: 1,
-        unitPrice: ORDER_TOTAL_KR,
-      }];
+      // Task #1977 — Bundle B-4: når storefront-v1 /checkout/submit har
+      // forwarded `lines`, persisterer vi de faktiske cart-rader (én rad
+      // pr. bundle-komponent + bundle-koblings-feltene) i stedet for
+      // legacy single-line. Tom liste ⇒ vi beholder hardkodet default
+      // for ikke-bundle ordre. `unitPriceMinor` (ØRE) → `unitPrice` (KR).
+      const submittedLines = parsed.data.lines ?? [];
+      const orderItemValues = submittedLines.length > 0
+        ? submittedLines.map((l) => ({
+            productId: l.productId,
+            productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
+            productSlug: lineProduct?.slug ?? "royal-tan",
+            sku: l.variantSku ?? l.sku ?? null,
+            quantity: l.qty,
+            unitPrice: Math.max(0, Math.round((l.unitPriceMinor ?? 0) / 100)),
+            parentBundleId: l.bundleId ?? null,
+            bundleInstanceId: l.bundleInstanceId ?? null,
+            bundleComponentId: l.bundleComponentId ?? null,
+            variantSku: l.variantSku ?? null,
+          }))
+        : [{
+            productId: lineProduct?.id ?? null,
+            productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
+            productSlug: lineProduct?.slug ?? "royal-tan",
+            quantity: 1,
+            unitPrice: ORDER_TOTAL_KR,
+          }];
 
       let loyaltyRedeem: { pointsToRedeem: number; discountKr: number; ledgerId: string | null } = {
         pointsToRedeem: 0,

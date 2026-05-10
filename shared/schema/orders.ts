@@ -166,6 +166,12 @@ export const subscriptions = pgTable("subscriptions", {
   // live-planen. Lar oss endre planen for nye kunder uten å endre prisen
   // for grandfatherede abonnement.
   planVersionId: varchar("plan_version_id").references((): any => subscriptionPlanVersions.id, { onDelete: "set null" }),
+  // Task #1977 — Bundle B-4: når satt peker abonnementet på et bundle-
+  // produkt (bundles.product_id). Renewal-motoren leser dette og
+  // ekspanderer bundle-en til komponent-rader på fornyelses-ordren via
+  // `expandBundlesInAggregate`. Nullable for å bevare backward-compat
+  // for eksisterende single-produkt-abonnement (subscription_plans.product_id).
+  productId: varchar("product_id"),
   // Task #194: campaign that opened this subscription. Renewals inherit it
   // through the parent order so attribution flows the entire lifetime.
   subscriptionCampaignId: varchar("subscription_campaign_id"),
@@ -793,11 +799,25 @@ export const orderItems = pgTable("order_items", {
   sku: text("sku"),
   quantity: integer("quantity").notNull().default(1),
   unitPrice: integer("unit_price").notNull(),
+  // Task #1977 — Bundle B-4: når denne raden er en KOMPONENT av et bundle-
+  // kjøp, peker `parentBundleId` til bundles.id og `bundleInstanceId`
+  // grupperer alle komponent-rader som ble lagt i samme "Legg alle"-trykk
+  // (slik at to instanser av samme bundle vises som to grupper i admin).
+  // `bundleComponentId` peker valgfritt til bundle_components.id slik at
+  // refusjon/retur kan vite hvilken komponent-slot raden representerer.
+  // `variantSku` er den faktisk valgte SKU-en når komponenten har varianter
+  // (kan avvike fra `sku`-snapshot for visning). Alle nullable for legacy.
+  parentBundleId: varchar("parent_bundle_id"),
+  bundleInstanceId: text("bundle_instance_id"),
+  bundleComponentId: varchar("bundle_component_id"),
+  variantSku: text("variant_sku"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("order_items_order_idx").on(table.orderId),
   index("order_items_product_idx").on(table.productId),
   index("order_items_product_slug_idx").on(table.productSlug),
+  index("order_items_bundle_instance_idx").on(table.bundleInstanceId),
+  index("order_items_parent_bundle_idx").on(table.parentBundleId),
 ]);
 
 export const insertOrderItemSchema = createInsertSchema(orderItems).omit({

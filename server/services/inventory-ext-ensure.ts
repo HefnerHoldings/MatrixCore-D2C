@@ -698,6 +698,23 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS bundle_variants_component_sku_uq ON bundle_variants (bundle_component_id, variant_sku)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_variants_component_idx ON bundle_variants (bundle_component_id)`);
 
+      // Task #1977 — Bundle B-4: order_items utvides med kobling til bundle-
+      // instans + variant-SKU så admin/refund/3PL kan ekspandere et bundle-
+      // kjøp til komponenter, og slik at variant-valg per komponent
+      // persisteres på linjen. Alle nullable for legacy backward-compat.
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS parent_bundle_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS bundle_instance_id TEXT`);
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS bundle_component_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_sku TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS order_items_bundle_instance_idx ON order_items (bundle_instance_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS order_items_parent_bundle_idx ON order_items (parent_bundle_id)`);
+
+      // Task #1977 — Bundle B-4: subscriptions.product_id peker på et
+      // produkt (vanligvis bundle-produktet via `bundles.product_id`) så
+      // renewal-flyten kan finne bundle-en og ekspandere komponenter.
+      await db.execute(sql`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS subscriptions_product_idx ON subscriptions (product_id)`);
+
       // 4) bundle_audit_log — sentral CRUD-historikk for bundles.
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS bundle_audit_log (

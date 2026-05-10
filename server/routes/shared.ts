@@ -211,6 +211,24 @@ export const orderDataSchema = z.object({
   // sesjonen opprettes (`payments.metadata.bnplMethod` driver
   // `kpi-bnpl-puls`-aggregatet i admin-dashboardet).
   bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullish(),
+  // Task #1977 — Bundle B-4: storefront-v1 /checkout/submit forwarder
+  // de faktiske cart-linjene hit slik at vi kan persistere komponent-
+  // rader pr. bundle (parent_bundle_id, bundle_instance_id,
+  // bundle_component_id, variant_sku) på `order_items`. Tom/utelatt
+  // ⇒ legacy single-line-fallback (Royal Tan default).
+  // `unitPriceMinor` er ØRE og konverteres til kroner for `unitPrice`-
+  // kolonnen. Felt er additive — eldre klienter forblir uberørte.
+  lines: z.array(z.object({
+    productId: z.string().min(1),
+    sku: z.string().nullable().optional(),
+    qty: z.number().int().positive(),
+    unitPriceMinor: z.number().int().nonnegative().nullable().optional(),
+    bundleId: z.string().nullable().optional(),
+    bundleSku: z.string().nullable().optional(),
+    bundleInstanceId: z.string().nullable().optional(),
+    bundleComponentId: z.string().nullable().optional(),
+    variantSku: z.string().nullable().optional(),
+  })).optional(),
 });
 
 export const abandonedCartSchema = z.object({

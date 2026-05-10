@@ -2305,6 +2305,14 @@ export function registerIntelligenceRoutes(app: Express) {
         antall: it.quantity,
         unitPriceOre: it.unitPrice ?? 0,
         sum: fmtBelop(it.quantity * it.unitPrice),
+        // Task #1977 — Bundle B-4: ekspander komponent-rader i admin-
+        // drawer-en. Drawer-en grupperer linjer med samme
+        // (parentBundleId, bundleInstanceId) under en bundle-overskrift,
+        // og viser variant-SKU når den avviker fra komponent-snapshot.
+        parentBundleId: it.parentBundleId ?? null,
+        bundleInstanceId: it.bundleInstanceId ?? null,
+        bundleComponentId: it.bundleComponentId ?? null,
+        variantSku: it.variantSku ?? null,
         // Task #1561 — primær-bilde-URL for produktet (null hvis ingen).
         bildeUrl: it.productId ? linjeImageMap.get(it.productId) ?? null : null,
         // Task #183 — eksponer snapshot-SKU og pre-formatert enhetspris

@@ -392,16 +392,28 @@ export default function Checkout() {
   }
 
   function onAddSuggestedBundle(b: BundleViewModel) {
+    // Task #1977 — Bundle B-4: forward variant-valg fra BundleCard
+    // (samme mønster som PDP) inkludert `bundleComponentId`.
+    const selected = (b as unknown as {
+      _selectedVariants?: Record<string, { variantSku: string; priceAdjustmentMinor: number | null }>;
+    })._selectedVariants ?? {};
     addBundleToCart({
       bundleId: b.id,
       bundleSku: b.bundleSku,
       bundlePriceMinor: b.bundlePriceMinor ?? null,
-      components: b.components.map((c) => ({
-        componentSku: c.componentSku,
-        quantity: c.quantity,
-        name: c.name ?? null,
-        unitPriceMinor: c.unitPriceMinor ?? null,
-      })),
+      components: b.components.map((c, i) => {
+        const cid = c.bundleComponentId ?? `${c.componentSku}-${i}`;
+        const sel = selected[cid];
+        return {
+          bundleComponentId: c.bundleComponentId ?? "",
+          componentSku: c.componentSku,
+          quantity: c.quantity,
+          name: c.name ?? null,
+          unitPriceMinor: c.unitPriceMinor ?? null,
+          variantSku: sel?.variantSku || null,
+          variantPriceAdjustmentMinor: sel?.priceAdjustmentMinor ?? null,
+        };
+      }),
     });
     setCart(getCart());
     setLocation("/kasse");

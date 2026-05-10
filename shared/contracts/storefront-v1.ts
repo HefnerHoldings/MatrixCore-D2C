@@ -245,6 +245,15 @@ export const cartLine = z.object({
   // den til å gruppere komponent-linjer som ett kjøp av samme bundle, så
   // to instanser av samme bundle prises to ganger.
   bundleInstanceId: z.string().min(1).nullable().optional(),
+  // Task #1977 — Bundle B-4: id på bundle_components-raden linjen kommer
+  // fra (server bruker den til å validere at variantSku faktisk er en
+  // gyldig variant for komponenten, og til å persistere koblingen på
+  // order_items.bundle_component_id).
+  bundleComponentId: uuid.nullable().optional(),
+  // Task #1977 — Bundle B-4: når komponenten har varianter (bundle_variants),
+  // er dette den valgte SKU-en. Server bruker den i stedet for komponentens
+  // default-SKU når lager dekrementeres og når 3PL-pakkseddel genereres.
+  variantSku: z.string().nullable().optional(),
 });
 
 export const customerInput = z.object({
@@ -761,6 +770,20 @@ export const bundleComponent = z.object({
   isOptional: z.boolean().optional(),
   minQuantity: z.number().int().nonnegative().optional(),
   maxQuantity: z.number().int().positive().optional(),
+  // Task #1977 — Bundle B-4: id på bundle_components-raden så klient kan
+  // sende `bundleComponentId` per cart-line ved checkout.
+  bundleComponentId: uuid.optional(),
+  // Task #1977 — Bundle B-4: variant-valg per komponent. Tom liste når
+  // komponenten ikke har varianter (defaulteres til komponent-SKU-en).
+  variants: z.array(z.object({
+    id: uuid,
+    variantSku: z.string(),
+    label: z.string(),
+    productId: uuid.nullable().optional(),
+    priceAdjustmentMinor: moneyMinor.nullable().optional(),
+    isDefault: z.boolean().optional(),
+    sortOrder: z.number().int().optional(),
+  })).optional(),
 });
 export type BundleComponent = z.infer<typeof bundleComponent>;
 
