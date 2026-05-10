@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { orders } from "./orders";
@@ -309,12 +309,79 @@ export const audienceSegments = pgTable("audience_segments", {
   lastSyncAt: timestamp("last_sync_at"),
   remoteMetaAudienceId: text("remote_meta_audience_id"),
   remoteGoogleAudienceId: text("remote_google_audience_id"),
+  // Task #1997 (S-1) — modus styrer recompute-oppførsel:
+  //   live         — evaluer ad-hoc, ingen materialisering
+  //   cached       — evaluer ad-hoc, men cache `member_count` ved recompute
+  //   materialized — recompute fyller `audience_segment_members` + emitter
+  //                  entered/exited-events
+  //   frozen       — bevar eksisterende medlemmer uendret, ingen recompute
+  computationMode: text("computation_mode").notNull().default("live"),
+  // 'manual' | 'hourly' | 'daily' | 'realtime'
+  refreshSchedule: text("refresh_schedule").notNull().default("manual"),
+  lastComputedAt: timestamp("last_computed_at"),
+  memberCount: integer("member_count").default(0).notNull(),
+  frozenAt: timestamp("frozen_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("audience_segments_active_idx").on(table.isActive),
   index("audience_segments_type_idx").on(table.segmentType),
+  index("audience_segments_refresh_idx").on(table.refreshSchedule, table.computationMode),
 ]);
+
+// Task #1997 (S-1) — materialiserte medlemskap. En rad pr. (segment, kunde)
+// som er inne i segmentet akkurat nå. Diff-en mellom forrige og denne
+// recompute-en driver `audienceSegmentEvents` (entered/exited).
+export const audienceSegmentMembers = pgTable("audience_segment_members", {
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").notNull(),
+  enteredAt: timestamp("entered_at").defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.segmentId, table.customerId] }),
+  index("audience_segment_members_segment_idx").on(table.segmentId),
+  index("audience_segment_members_customer_idx").on(table.customerId),
+]);
+
+export type AudienceSegmentMember = typeof audienceSegmentMembers.$inferSelect;
+
+// Task #1997 (S-1) — versjons-snapshot av regler. Skrives FØR commit i
+// PATCH/POST-routes, slik at en endring lagrer det som var "før" som en
+// historikk-rad og det som er "nå" på selve segmentet.
+export const audienceSegmentHistory = pgTable("audience_segment_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  rules: jsonb("rules").notNull(),
+  name: text("name"),
+  description: text("description"),
+  computationMode: text("computation_mode"),
+  refreshSchedule: text("refresh_schedule"),
+  changedBy: varchar("changed_by"),
+  changedAt: timestamp("changed_at").defaultNow().notNull(),
+  // 'created' | 'rules_changed' | 'meta_changed' | 'mode_changed' | 'frozen' | 'unfrozen'
+  changeKind: text("change_kind").notNull().default("rules_changed"),
+}, (table) => [
+  index("audience_segment_history_segment_idx").on(table.segmentId, table.changedAt),
+]);
+
+export type AudienceSegmentHistory = typeof audienceSegmentHistory.$inferSelect;
+
+// Task #1997 (S-1) — entry/exit-events fra recompute-tjenesten.
+// Marketing-orchestration plukker opp disse og trigger flows.
+// `consumedAt` settes når en flow har plukket opp eventet (S-3+).
+export const audienceSegmentEvents = pgTable("audience_segment_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").notNull(),
+  // 'entered' | 'exited'
+  kind: text("kind").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  consumedAt: timestamp("consumed_at"),
+}, (table) => [
+  index("audience_segment_events_segment_kind_idx").on(table.segmentId, table.kind, table.createdAt),
+  index("audience_segment_events_unconsumed_idx").on(table.consumedAt, table.createdAt),
+]);
+
+export type AudienceSegmentEvent = typeof audienceSegmentEvents.$inferSelect;
 
 export const insertAudienceSegmentSchema = createInsertSchema(audienceSegments).omit({
   id: true,

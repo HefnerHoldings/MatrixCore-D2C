@@ -191,6 +191,9 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
 
   const [name, setName] = useState("Champions — RFM");
+  // Task #1997 (S-1) — modus + recompute-frekvens for nytt segment.
+  const [computationMode, setComputationMode] = useState<"live" | "cached" | "materialized" | "frozen">("live");
+  const [refreshSchedule, setRefreshSchedule] = useState<"manual" | "hourly" | "daily" | "realtime">("manual");
   const [outerMode, setOuterMode] = useState<"AND" | "OR">("OR");
   const [clusters, setClusters] = useState<SegmentRuleCluster[]>(DEFAULT_CLUSTERS);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -310,12 +313,12 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
       return;
     }
     try {
-      const res = await createMut.mutateAsync({ name: name.trim(), rules: rulesPayload });
+      const res = await createMut.mutateAsync({ name: name.trim(), rules: rulesPayload, computationMode, refreshSchedule });
       setSavedId(res.id);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Lagring feilet.");
     }
-  }, [name, rulesPayload, createMut]);
+  }, [name, rulesPayload, createMut, computationMode, refreshSchedule]);
 
   // -----------------------------------------------------------------------
 
@@ -358,6 +361,39 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
                   data-testid="input-segment-navn"
                 />
+              </div>
+
+              {/* Task #1997 (S-1) — modus + recompute-frekvens. */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] tracking-wider text-slate-500 uppercase">Modus</label>
+                  <select
+                    value={computationMode}
+                    onChange={(e) => setComputationMode(e.target.value as typeof computationMode)}
+                    className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                    data-testid="select-computation-mode"
+                  >
+                    <option value="live">Live (alltid fersk)</option>
+                    <option value="cached">Cached (rask, oppdateres periodisk)</option>
+                    <option value="materialized">Materialisert (medlemskap lagres + entry/exit-events)</option>
+                    <option value="frozen">Frosset (ingen endringer)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] tracking-wider text-slate-500 uppercase">Oppdatering</label>
+                  <select
+                    value={refreshSchedule}
+                    onChange={(e) => setRefreshSchedule(e.target.value as typeof refreshSchedule)}
+                    className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                    data-testid="select-refresh-schedule"
+                    disabled={computationMode === "live" || computationMode === "frozen"}
+                  >
+                    <option value="manual">Manuell</option>
+                    <option value="hourly">Hver time</option>
+                    <option value="daily">Daglig</option>
+                    <option value="realtime">Sanntid (≈5 min)</option>
+                  </select>
+                </div>
               </div>
 
               {clusters.length > 1 && (

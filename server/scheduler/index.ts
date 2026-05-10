@@ -343,6 +343,9 @@ async function runHourlyTasks(): Promise<void> {
     // ingen gyldig erstatning finnes opprettes et `automation_failed`-
     // admin-varsel. Idempotent: ingen mutasjon hvis nåværende rute er OK.
     const { processRerouteStaleWarehouseAssignments } = await import("./reroute-stale-warehouse-assignments");
+    // Task #1997 (S-1) — segment-recompute. Kjøres pr. time for 'hourly'+
+    // 'realtime'-segmenter; idempotent pr. UTC-time i automation_runs.
+    const { processSegmentRecomputeHourly } = await import("./segment-recompute");
     // Task #1014 — ukentlig "topp gjentakende mappinger"-rapport på e-post
     // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
     // automation_runs, så å kalle den hver time er trygt.
@@ -401,9 +404,10 @@ async function runHourlyTasks(): Promise<void> {
       processProductCostRecalc(),
       processExpireSalesOffers(),
       processRerouteStaleWarehouseAssignments(),
+      processSegmentRecomputeHourly(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -512,6 +516,8 @@ async function runDailyTasks(): Promise<void> {
     // Task #1972 — daglig auto-generering av draft-PO basert på forecast.
     // Idempotent pr. UTC-dato via automation_runs.kind='auto_po_from_forecast'.
     const { runAutoPoFromForecast } = await import("./auto-po-from-forecast");
+    // Task #1997 (S-1) — daglig segment-recompute for 'daily'-segmenter.
+    const { processSegmentRecomputeDaily } = await import("./segment-recompute");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -556,6 +562,7 @@ async function runDailyTasks(): Promise<void> {
       runPauseEndingWatch(),
       runDailyDemandForecastJob(),
       runAutoPoFromForecast(),
+      processSegmentRecomputeDaily(),
     ]);
 
     const tasks = [
@@ -592,6 +599,7 @@ async function runDailyTasks(): Promise<void> {
       "DunningPauseEndingWatch",
       "DemandForecast",
       "AutoPoFromForecast",
+      "SegmentRecomputeDaily",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

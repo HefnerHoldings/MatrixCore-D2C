@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
-import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSegmentHistory, audienceSegmentMembers, audienceSegmentEvents, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productImages, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges, stockPerWarehouse, warehouses, articles, campaignPages, campaignLandingBlocks, subscriptionCampaigns } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte, isNull, type SQLWrapper } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
@@ -3006,6 +3006,69 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  // Task #1997 (S-1) — historikk: hent alle versjoner for et segment.
+  app.get("/api/admin/segments/:id/history", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select()
+        .from(audienceSegmentHistory)
+        .where(eq(audienceSegmentHistory.segmentId, req.params.id))
+        .orderBy(desc(audienceSegmentHistory.changedAt))
+        .limit(100);
+      res.json(rows);
+    } catch (error) {
+      console.error("Get segment history error:", error);
+      res.status(500).json({ error: "Kunne ikke hente segment-historikk" });
+    }
+  });
+
+  // Task #1997 (S-1) — manuell trigg av recompute (admin "Beregn nå").
+  app.post("/api/admin/segments/:id/recompute", requireAdmin, async (req, res) => {
+    try {
+      const { recomputeSegment } = await import("../services/segment-recompute-service");
+      const force = req.body?.force === true;
+      const result = await recomputeSegment(req.params.id, { force });
+      res.json(result);
+    } catch (error) {
+      console.error("Recompute segment error:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre recompute" });
+    }
+  });
+
+  // Task #1997 (S-1) — frys/tin opp segment.
+  app.post("/api/admin/segments/:id/freeze", requireAdmin, async (req, res) => {
+    try {
+      const { freezeSegment, unfreezeSegment } = await import("../services/segment-recompute-service");
+      const action = req.body?.action === "unfreeze" ? "unfreeze" : "freeze";
+      if (action === "freeze") {
+        await freezeSegment(req.params.id);
+      } else {
+        const targetMode = req.body?.targetMode === "live" || req.body?.targetMode === "cached" || req.body?.targetMode === "materialized"
+          ? req.body.targetMode
+          : "materialized";
+        await unfreezeSegment(req.params.id, targetMode);
+      }
+      // Skriv historikk-rad så frysing/unfrys er sporbar.
+      const [seg] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
+      if (seg) {
+        await db.insert(audienceSegmentHistory).values({
+          segmentId: req.params.id,
+          rules: seg.rules as any,
+          name: seg.name,
+          description: seg.description ?? null,
+          computationMode: seg.computationMode ?? null,
+          refreshSchedule: seg.refreshSchedule ?? null,
+          changeKind: action === "freeze" ? "frozen" : "unfrozen",
+          changedBy: (req as any).session?.username ?? "admin",
+        });
+      }
+      res.json({ ok: true, action });
+    } catch (error) {
+      console.error("Freeze segment error:", error);
+      res.status(500).json({ error: "Kunne ikke endre frysestatus" });
+    }
+  });
+
   app.post("/api/admin/segments", requireAdmin, async (req, res) => {
     try {
       const parsed = insertAudienceSegmentSchema.parse(req.body);
@@ -3014,6 +3077,17 @@ export function registerIntelligenceRoutes(app: Express) {
         ...parsed,
         estimatedSize: estimated,
       }).returning();
+      // Task #1997 (S-1) — første historikk-rad markerer opprettelse.
+      await db.insert(audienceSegmentHistory).values({
+        segmentId: segment.id,
+        rules: segment.rules as any,
+        name: segment.name,
+        description: segment.description ?? null,
+        computationMode: segment.computationMode ?? null,
+        refreshSchedule: segment.refreshSchedule ?? null,
+        changeKind: "created",
+        changedBy: (req as any).session?.username ?? "admin",
+      });
       res.json(segment);
     } catch (error) {
       console.error("Create segment error:", error);
@@ -3023,7 +3097,7 @@ export function registerIntelligenceRoutes(app: Express) {
 
   app.put("/api/admin/segments/:id", requireAdmin, async (req, res) => {
     try {
-      const { name, description, rules, platforms, syncFrequency, isActive } = req.body;
+      const { name, description, rules, platforms, syncFrequency, isActive, computationMode, refreshSchedule } = req.body;
       const estimated = rules ? await estimateSegmentSize(rules) : undefined;
       const updateData: any = { updatedAt: new Date() };
       if (name !== undefined) updateData.name = name;
@@ -3033,6 +3107,39 @@ export function registerIntelligenceRoutes(app: Express) {
       if (syncFrequency !== undefined) updateData.syncFrequency = syncFrequency;
       if (isActive !== undefined) updateData.isActive = isActive;
       if (estimated !== undefined) updateData.estimatedSize = estimated;
+      // Task #1997 (S-1) — nye felter for computation-mode og recompute-schedule.
+      if (computationMode !== undefined && ["live","cached","materialized","frozen"].includes(computationMode)) {
+        updateData.computationMode = computationMode;
+        if (computationMode === "frozen") updateData.frozenAt = new Date();
+        else updateData.frozenAt = null;
+      }
+      if (refreshSchedule !== undefined && ["manual","hourly","daily","realtime"].includes(refreshSchedule)) {
+        updateData.refreshSchedule = refreshSchedule;
+      }
+
+      // Task #1997 (S-1) — audit-hook: snapshot FØR-versjon i historikk.
+      const [prev] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
+      if (prev) {
+        const rulesChanged = rules !== undefined && JSON.stringify(rules) !== JSON.stringify(prev.rules);
+        const modeChanged = computationMode !== undefined && computationMode !== (prev.computationMode ?? "live");
+        const metaChanged = (name !== undefined && name !== prev.name)
+          || (description !== undefined && description !== prev.description)
+          || (refreshSchedule !== undefined && refreshSchedule !== (prev.refreshSchedule ?? "manual"));
+        const changeKind = rulesChanged ? "rules_changed" : modeChanged ? "mode_changed" : metaChanged ? "meta_changed" : null;
+        if (changeKind) {
+          await db.insert(audienceSegmentHistory).values({
+            segmentId: req.params.id,
+            rules: prev.rules as any,
+            name: prev.name,
+            description: prev.description ?? null,
+            computationMode: prev.computationMode ?? null,
+            refreshSchedule: prev.refreshSchedule ?? null,
+            changeKind,
+            changedBy: (req as any).session?.username ?? "admin",
+          });
+        }
+      }
+
       const [updated] = await db.update(audienceSegments)
         .set(updateData)
         .where(eq(audienceSegments.id, req.params.id))

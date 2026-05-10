@@ -2835,9 +2835,23 @@ export function useEvaluateSegment(rules: SegmentRulesPayload, opts?: { enabled?
   });
 }
 
+// Task #1997 (S-1) — segment-mode/refresh-typer for admin-UI.
+export type SegmentComputationMode = "live" | "cached" | "materialized" | "frozen";
+export type SegmentRefreshSchedule = "manual" | "hourly" | "daily" | "realtime";
+
 export function useCreateSegment() {
   const qc = useQueryClient();
-  return useMutation<{ id: string; name: string }, Error, { name: string; description?: string; rules: SegmentRulesPayload }>({
+  return useMutation<
+    { id: string; name: string },
+    Error,
+    {
+      name: string;
+      description?: string;
+      rules: SegmentRulesPayload;
+      computationMode?: SegmentComputationMode;
+      refreshSchedule?: SegmentRefreshSchedule;
+    }
+  >({
     mutationFn: async (body) => {
       const res = await apiRequest("POST", "/api/admin/segments", {
         name: body.name,
@@ -2847,12 +2861,101 @@ export function useCreateSegment() {
         segmentType: "custom_audience",
         platforms: [],
         syncFrequency: "daily",
+        computationMode: body.computationMode ?? "live",
+        refreshSchedule: body.refreshSchedule ?? "manual",
       });
       return res.json();
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
     },
+  });
+}
+
+// Task #1997 (S-1) — oppdater segment-mode/schedule eller andre felter.
+export function useUpdateSegment() {
+  const qc = useQueryClient();
+  return useMutation<
+    { id: string },
+    Error,
+    {
+      id: string;
+      computationMode?: SegmentComputationMode;
+      refreshSchedule?: SegmentRefreshSchedule;
+      name?: string;
+      description?: string;
+      rules?: SegmentRulesPayload;
+      isActive?: boolean;
+    }
+  >({
+    mutationFn: async ({ id, ...rest }) => {
+      const res = await apiRequest("PUT", `/api/admin/segments/${id}`, rest);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+// Task #1997 (S-1) — manuell trigg av recompute.
+export function useRecomputeSegment() {
+  const qc = useQueryClient();
+  return useMutation<
+    { status: string; matched: number; entered: number; exited: number },
+    Error,
+    { id: string; force?: boolean }
+  >({
+    mutationFn: async ({ id, force }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/recompute`, { force: !!force });
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.id}/history`] });
+    },
+  });
+}
+
+// Task #1997 (S-1) — frys/tin opp segment.
+export function useFreezeSegment() {
+  const qc = useQueryClient();
+  return useMutation<
+    { ok: boolean; action: string },
+    Error,
+    { id: string; action: "freeze" | "unfreeze"; targetMode?: SegmentComputationMode }
+  >({
+    mutationFn: async ({ id, action, targetMode }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/freeze`, { action, targetMode });
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.id}/history`] });
+    },
+  });
+}
+
+// Task #1997 (S-1) — historikk for ETT segment.
+export interface SegmentHistoryEntry {
+  id: string;
+  segmentId: string;
+  rules: unknown;
+  name: string | null;
+  description: string | null;
+  computationMode: string | null;
+  refreshSchedule: string | null;
+  changedBy: string | null;
+  changedAt: string;
+  changeKind: string;
+}
+
+export function useSegmentHistory(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/history` : "";
+  return useQuery<SegmentHistoryEntry[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentHistoryEntry[]>(url),
+    enabled: Boolean(segmentId),
   });
 }
 
