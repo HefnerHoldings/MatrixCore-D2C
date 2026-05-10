@@ -1,0 +1,227 @@
+ull gjennomgang — Søkeanalyse (/admin/nettbutikk/sokeanalyse)
+Hva som finnes i dag
+Klient — Sokeanalyse.tsx (349 linjer)
+KPI-linje: Unike søk, søk totalt, klikk-rate, uten-klikk
+Topp-spørringer (liste med CTR)
+Drill-down per query (hvilke produkter ble klikket)
+Søk uten klikk-seksjon
+Default 30-dagers vindu, front-scoping via API
+Lett "AI-kommentar" på CTR-kort ("vurder synonymer")
+Default 30-dagers vindu, ingen fri date-picker
+Server — admin-search-analytics.ts (256 linjer)
+GET /api/admin/reports/search-analytics — aggregert oversikt + zeroClickQueries
+GET /api/admin/reports/search-analytics/queries/:queryNorm — drill-down klikkede produkter
+Grupperer på query_norm (lowercase trim), bruker ARRAY_AGG ORDER BY created_at DESC for visnings-tekst
+Filtre: from/to/limit/frontId
+Schema — search_analytics_events
+id, front_id, event_name, query_text, query_norm, product_id, product_slug, result_count, visitor_hash, customer_id, url, created_at
+Indekser på query_norm, event_name, created_at, front_id
+Storefront — Sok.tsx (template)
+Søk er klient-side substring-match mot nedlastet produktkatalog (matches())
+Sjekker kun name + shortDescription
+Tracking:
+search_performed — debouncet 600 ms, sender query + resultCount
+product_click — sender source=search_result + query
+Sendes via /api/storefront/v1/track
+Royal-tan-storefront har INGEN /sok-side eller søkefelt
+Kritiske gap
+#	Område	Status i dag	Smerte
+SS1	Royal-tan har ingen søkefunksjon	Kun template har /sok	Hovedstoren har ikke søk
+SS2	Klient-side substring-match	Ingen FTS, ingen scoring, ingen synonymer	Skalere ikke, finner ikke "tablett" når kunde skriver "kapsler"
+SS3	Søker bare name + shortDescription	Ignorerer description, kategorier, faner, tags, ingredienser, FAQ	Halve produkt-konteksten usynlig
+SS4	Ingen no-results-tracking-prioritering	result_count=0 lagres, men admin viser kun "klikk-rate", ikke "gap-mellom-søk-og-katalog"	Mister content-pipeline-trigger
+SS5	Ingen synonym-tabell	"tabletter" ≠ "kapsler" ≠ "piller"	Splittet trafikk, lavt CTR
+SS6	Ingen autocorrect/typo-tolerance	"betacarothen" → 0 treff	Direkte tap
+SS7	Ingen click-position-bias-måling	Vi vet ikke om første resultat alltid klikkes	Kan ikke evaluere ranking
+SS8	Ingen søk→kjøp-attribusjon	Ordre kobles ikke til søk-event	Vet ikke ROI på søk
+SS9	Ingen trender / sammenligning	"Denne uka vs forrige uke" mangler	Endringer skjules
+SS10	Ingen fri date-picker	Hardkodet 30-dg	Kan ikke gjøre kampanje-analyse
+SS11	Ingen "frustrasjons"-signaler	Søk → ny søk innen 5s, søk → exit, søk → endrer query 3+ ganger	Subtile UX-problem skjult
+SS12	Ingen autocomplete/suggest	Bruker må gjette eksakt	Friksjon
+SS13	Ingen fasetter (kategori/pris/farge)	Ren liste	Lav konvertering på store kataloger
+SS14	Ingen personalisering	Tidligere søk + favoritter ignoreres	Generisk opplevelse
+SS15	Ingen integrasjon med Autopilot	Hot no-result-søk genererer ikke automatisk artikkel-task	Manuell prosess
+SS16	Ingen synonym-/redirect-admin-UI	Selv om data fantes, kan ikke admin redigere	Ingen aksjon mulig
+SS17	Ingen A/B-test av søkealgoritme	Algoritme-endringer er blackbox	Risiko for regresjon
+SS18	Ingen integrasjon med Orb / FAQ-svar	"Hvor mye D-vitamin?" gir 0 produkt-treff	AI kan svare, men gjør ikke det
+SS19	Ingen multi-front segmentering	Ett aggregat for alle fronter	Royal Tan vs Vita Pura blandes
+SS20	Ingen device/kanal-bryt-ned	Mobile vs desktop ikke skilt	UX-problem på liten skjerm usynlig
+SS21	Visitor_hash uten kobling til behavior-engine	Søk er en fraud-signal som ignoreres	"Bot scraper søker hele katalogen" usett
+SS22	Eksport / CSV mangler	Kan ikke ta data ut	Analytics-team blokkert
+SS23	Ingen "tomme søk på produkt-side"	Bruker går til produkt-side, søker noe annet — viktig signal mangler	Mister cross-sell-innsikt
+SS24	Ingen language-detect	Engelske søk ("vitamin d") behandles som norsk	Splittet aggregat
+SS25	Ingen "trending now"	Ekte tids-toppliste mangler	Reaktiv vs proaktiv
+SS26	Ingen kobling til ad-keywords	Søk i butikken og betalte søkeord lever i to siloer	Tapte muligheter til å justere kampanjer
+SS27	Ingen rate-limit på track-endpoint	Spammere kan forurense aggregat	Skitne data
+Hvordan det BURDE fungere — referansemodell
+┌──────────────────────────────────────────────────────────────────────┐
+│ STEG 1 — STOREFRONT-SØK (server-side, ekte FTS)                      │
+└──────────────────────────────────────────────────────────────────────┘
+  Kunde skriver i søkefelt:
+  ├─ Live autocomplete (debouncet 200ms) — top 5 forslag fra:
+  │   • Produkter (vekt: name > tags > description > kategori)
+  │   • Tidligere "hot queries" (typeahead-popularitet)
+  │   • Artikler (innholdsbibliotek)
+  │   • FAQ-svar
+  ├─ Trykk Enter / klikk forslag → /sok?q=...
+  ├─ Server-FTS (Postgres tsvector + tsquery med norsk dictionary):
+  │   - normalize: lowercase, strip diakritikk, stem
+  │   - synonym-expand: "tabletter|kapsler|piller" via synonym-tabell
+  │   - fuzzy: trigram-similarity (pg_trgm) for typo
+  │   - facets: kategori, pris, varianter
+  │   - scoring: weighted (ts_rank + popularity-boost + personalisering)
+  ├─ Returnerer: products[], articles[], faqs[], facets, suggestions
+  └─ Tracker:
+      - search_performed (query, result_count, took_ms, has_typo_correction)
+      - hver synlig product_id som search_impression med position
+┌──────────────────────────────────────────────────────────────────────┐
+│ STEG 2 — KLIKK / EKSIT-SPORING                                       │
+└──────────────────────────────────────────────────────────────────────┘
+  Kunde klikker resultat:
+  ├─ search_click (query_id, product_id, position, dwell_until_click_ms)
+  Kunde forlater uten klikk:
+  ├─ search_abandoned (query, dwell_ms, refined_to: next_query | exit)
+  Kunde refinerer:
+  ├─ search_refined (from_query → to_query, time_between_ms)
+┌──────────────────────────────────────────────────────────────────────┐
+│ STEG 3 — KJØPS-ATTRIBUSJON                                           │
+└──────────────────────────────────────────────────────────────────────┘
+  Når en ordre fullføres:
+  ├─ Sjekk siste 30 dg search-events for samme visitor_hash/customer_id
+  ├─ Hvis produkt(er) i ordren har search_click → marker attribusjon
+  └─ Lagre i orders.attribution = { source: 'site_search', query, days_to_purchase }
+┌──────────────────────────────────────────────────────────────────────┐
+│ STEG 4 — ADMIN: SØKEANALYSE-DASHBOARD (re-design)                    │
+└──────────────────────────────────────────────────────────────────────┘
+  Faner:
+  ├─ Oversikt: KPI + tidsserie (volum, CTR, no-result-rate, conv-rate)
+  │   sammenlignet mot forrige periode (delta + sparkline)
+  ├─ Top-spørringer: liste + drill-down (klikkede produkter, posisjoner)
+  ├─ No-results: prioritert (volum × etterspørsels-trend)
+  │   med "Lag artikkel"/"Legg til synonym"/"Foreslå produkt"-knapper
+  ├─ Frustrasjon: refined > 2 ganger, abandoned med høy volume,
+  │   "søk → exit"-rate per query
+  ├─ Konvertering: query → klikk → kjøp-funnel + revenue-attribusjon
+  ├─ Synonymer & Redirects (admin-CRUD)
+  ├─ Trends: ukens stigere/fallere
+  └─ Bot-deteksjon: query-volum per visitor, mistenkelig spread
+┌──────────────────────────────────────────────────────────────────────┐
+│ STEG 5 — ADMIN-AKSJON-LOOPS                                          │
+└──────────────────────────────────────────────────────────────────────┘
+  Fra no-results-listen:
+  ├─ "Legg til synonym" → CRUD i synonym-tabellen, FTS oppdaterer ix
+  ├─ "Lag redirect" → query "tan oil" → kategori /sol-produkter
+  ├─ "Generer artikkel" → opprett autopilot-task med query som keyword
+  └─ "Foreslå produkt-tag" → AI foreslår å legge til i product.tags
+  Fra frustrasjons-listen:
+  ├─ Vis hvilke spørringer brukere strever med
+  └─ "Test ny algoritme" → A/B-flagg per query-cluster
+
+Forbedringsforslag — prioritert
+P0 — Server-side FTS-fundament
+Postgres tsvector-kolonne på products (search_vector) generert som:
+setweight(to_tsvector('norwegian', name), 'A') ||
+setweight(to_tsvector('norwegian', coalesce(short_description, '')), 'B') ||
+setweight(to_tsvector('norwegian', coalesce(description, '')), 'C') ||
+setweight(to_tsvector('norwegian', array_to_string(tags, ' ')), 'B')
+
+Med GIN-index. Trigger på insert/update.
+Trigram-extension (pg_trgm) for fuzzy/typo-toleranse
+Endpoint: GET /api/storefront/v1/search?q=...&limit=20&facets=...
+Rate-limit på track-endpoint (visitor_hash + IP)
+P1 — Klient-løft
+Royal-tan: legg til søkeknapp i header → modal med autocomplete
+Server-API for autocomplete (/api/storefront/v1/search/suggest?q=...&limit=5)
+Erstatte klient-substring med server-FTS i template
+search_impression med position i tillegg til click
+P1 — Synonym + redirect-admin-UI
+Tabeller: search_synonyms (term → term[]), search_redirects (query_norm → URL)
+Admin-side-faner: Synonymer (CRUD), Redirects (CRUD)
+AI-assist: "Disse 5 no-results har samme intent — foreslå synonym"
+P2 — Utvidet event-modell
+Nye event_names: search_impression, search_refined, search_abandoned
+Nye kolonner: position, query_id (uuid for å lenke impressions/clicks/order), took_ms, had_typo_correction, device_class, from_query (refinement)
+orders.attribution_source = 'site_search' + orders.search_query populert via post-checkout job som titter på siste søk-events
+P2 — Dashboard-redesign
+Tidsserie med periode-sammenligning
+Fri date-picker + multi-front-velger
+Funnel-card: søk → klikk → produktside → kjøp (med dropoff %)
+Frustrasjons-liste (refined > 2, dwell < 1s før exit)
+CSV-eksport per fane
+Posisjons-bias-varmekart (klikkrate per posisjon)
+Trender (ukens stigere/fallere med +/- prosent)
+P3 — Autopilot-integrasjon
+Cron: hver natt → finn no-results med volum > N siste 7 dg → opprett autopilot-task med keyword
+Kobling til content-gap-pipelinen som allerede finnes
+Orb-fallback: når søk gir 0 treff, vis "Spør Orb om dette" med pre-fylt prompt
+P4 — Personalisering + A/B
+Re-rank basert på kundens customer.lastViewedCategories (RFM-segment-boost)
+A/B-test-rammeverk: kjør to scoring-formler parallelt (50/50), måle CTR+conv-rate
+"Trending now"-widget: top 5 søk siste 24t
+P5 — Avanserte signaler
+Bot-deteksjon: visitor_hash med > 50 unike queries / 5 min → flagg, ekskluder fra aggregat
+Language-detect (franc-min): tag query med nb/en for separate aggregater
+Multi-front-bryt-ned i alle vyer
+Voice/Image-søk (langt fram, men noter)
+Quick wins (< 4 timer hver)
+Fri date-picker + sammenligning forrige periode
+CSV-eksport av no-results-listen
+Lagre result_count-feltet i admin: vis "antall søk hvor result_count=0" som egen KPI
+Position på search_click (utvid event)
+Multi-front-velger i dashboard
+Søkeknapp i Royal-tan header (selv med template-søk midlertidig)
+Rate-limit på /track (skitten data nå)
+Anbefalt parallell-strategi
+┌─ SS-1: Server-FTS-fundament + ny endpoint (P0) ─────┐
+│   tsvector, pg_trgm, search-endpoint, rate-limit    │
+└─┬────────────────────────────────────────────────────┘
+  │
+  ├─→ SS-2: Klient-løft (P1) ──── parallelt med SS-3
+  │      Royal-tan-søkefelt, autocomplete, server-FTS
+  │      i template, search_impression med position
+  │
+  ├─→ SS-3: Synonym + redirect + admin-UI (P1) ──── parallelt med SS-2
+  │      search_synonyms-tabell, search_redirects, CRUD,
+  │      AI-forslag fra no-results-cluster
+  │
+  ├─→ SS-4: Utvidet event-modell + attribusjon (P2)
+  │      query_id, position, search_refined/abandoned,
+  │      orders.attribution_source, post-checkout job
+  │
+  ├─→ SS-5: Dashboard-redesign + Autopilot-loop (P2+P3)
+  │      Tidsserie, funnel, frustrasjons-fane, CSV,
+  │      cron som lager autopilot-task fra no-results
+  │
+  └─→ SS-6: Personalisering + A/B + bot-deteksjon (P4+P5)
+         Re-rank, A/B-rammeverk, trending now, bot-flagg,
+         language-detect, multi-front bryt-ned overalt
+
+Avhengigheter:
+
+SS-1 er foundation
+SS-2 og SS-3 parallelt (uavhengige)
+SS-4 trenger SS-1 (event-modellen knyttes til ny endpoint)
+SS-5 trenger SS-3 + SS-4
+SS-6 trenger SS-5
+Refleksjoner — viktige policy-valg
+Postgres FTS vs. ElasticSearch/Meilisearch?
+Forslag: Postgres FTS holder lenge (< 50k produkter), ingen ny infra. Re-evaluer ved skala.
+
+Hvor mye personalisering før det blir filter-bobler?
+Forslag: Boost ±15 % maks, vis aldri "ingen treff" når det egentlig er 50 treff men dårlig score.
+
+Skal Orb svare når søk gir 0 treff?
+Forslag: Ja, men som tilbud (knapp), ikke automatisk — så søk forblir søk.
+
+Skal vi tracke søk uten samtykke?
+Forslag: Ja, men kun aggregat (visitor_hash er allerede consent-gated, sjekk consent_log).
+
+Hvor lenge beholdes rådata?
+Forslag: 90 dg i search_analytics_events, deretter aggreger til search_daily_rollup for langtidsserie.
+
+Skal autopilot automatisk lage artikler eller bare tasks?
+Forslag: Tasks først (admin godkjenner), full auto kommer senere når kvalitet er bevist.
+
+Foreslår 6 tasks (SS-1 → SS-6) når du bytter til Plan-modus.
+
+Hovedinnsikt: Søkeanalyse-dashbordet er pent, men dataen som mates inn er underutviklet — klient-substring-søk gir overflate-innsikt. Den største gevinsten ligger i å bytte til server-FTS + synonym-loop, som umiddelbart løfter både kunde-opplevelse og analytisk kvalitet.
