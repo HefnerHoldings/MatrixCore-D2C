@@ -79,20 +79,6 @@ export async function processAudienceAnomalyDetection(): Promise<{
   for (const seg of segments) {
     const size = seg.memberCount && seg.memberCount > 0 ? seg.memberCount : seg.estimatedSize ?? 0;
 
-    // Sjekk om dagens snapshot allerede er flagget — hindrer dobbelt
-    // varsel når jobben kjøres flere ganger samme UTC-dato.
-    const existingToday = await db
-      .select({ alreadyFlagged: audienceSegmentDailySizeSnapshots.anomalyFlagged })
-      .from(audienceSegmentDailySizeSnapshots)
-      .where(
-        and(
-          eq(audienceSegmentDailySizeSnapshots.segmentId, seg.id),
-          eq(audienceSegmentDailySizeSnapshots.day, today),
-        ),
-      )
-      .limit(1);
-    const alreadyFlaggedToday = existingToday[0]?.alreadyFlagged === true;
-
     // Hent rullerende vindu BEFORE dagens snapshot.
     const history = await db
       .select({ size: audienceSegmentDailySizeSnapshots.memberCount, date: audienceSegmentDailySizeSnapshots.day })
@@ -117,25 +103,72 @@ export async function processAudienceAnomalyDetection(): Promise<{
       }
     }
 
-    // UPSERT dagens snapshot.
-    await db
-      .insert(audienceSegmentDailySizeSnapshots)
-      .values({
-        segmentId: seg.id,
-        day: today,
-        memberCount: size,
-        zScore,
-        anomalyFlagged: isAnomaly,
-      })
-      .onConflictDoUpdate({
-        target: [audienceSegmentDailySizeSnapshots.segmentId, audienceSegmentDailySizeSnapshots.day],
-        set: { memberCount: size, zScore, anomalyFlagged: isAnomaly },
-      });
+    // Atomisk upsert: vi vil bare varsle når dagens snapshot transitterer
+    // anomaly_flagged fra ikke-true til true. To samtidige scheduler-runs
+    // (eller en re-trigger samme dag) skal til sammen produsere maks ett
+    // varsel pr. (segment, UTC-dag). Mønsteret:
+    //  1. INSERT ... ON CONFLICT DO NOTHING RETURNING — første writer som
+    //     "claimer" dagens rad får RETURNING-hit og avgjør om transition
+    //     skal varsles basert på dagens isAnomaly.
+    //  2. Hvis raden allerede fantes (RETURNING tom), åpner vi en
+    //     SELECT ... FOR UPDATE i samme transaksjon for å låse raden,
+    //     leser eksisterende anomaly_flagged, og UPDATE-er
+    //     member_count/z_score + sett anomaly_flagged = OR(gammel, ny).
+    //     Transition skjer kun hvis (!wasFlagged && isAnomaly).
+    let transitionedToAnomaly = false;
+    await db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(audienceSegmentDailySizeSnapshots)
+        .values({
+          segmentId: seg.id,
+          day: today,
+          memberCount: size,
+          zScore,
+          anomalyFlagged: isAnomaly,
+        })
+        .onConflictDoNothing({
+          target: [audienceSegmentDailySizeSnapshots.segmentId, audienceSegmentDailySizeSnapshots.day],
+        })
+        .returning({ id: audienceSegmentDailySizeSnapshots.id });
+
+      if (inserted.length > 0) {
+        transitionedToAnomaly = isAnomaly;
+        return;
+      }
+
+      // Rad fantes allerede — lås den, les flagg, og oppdater idempotent.
+      const existing = await tx
+        .select({ flag: audienceSegmentDailySizeSnapshots.anomalyFlagged })
+        .from(audienceSegmentDailySizeSnapshots)
+        .where(
+          and(
+            eq(audienceSegmentDailySizeSnapshots.segmentId, seg.id),
+            eq(audienceSegmentDailySizeSnapshots.day, today),
+          ),
+        )
+        .for("update")
+        .limit(1);
+
+      const wasFlagged = existing[0]?.flag === true;
+      const newFlag = wasFlagged || isAnomaly;
+
+      await tx
+        .update(audienceSegmentDailySizeSnapshots)
+        .set({ memberCount: size, zScore, anomalyFlagged: newFlag })
+        .where(
+          and(
+            eq(audienceSegmentDailySizeSnapshots.segmentId, seg.id),
+            eq(audienceSegmentDailySizeSnapshots.day, today),
+          ),
+        );
+
+      transitionedToAnomaly = !wasFlagged && isAnomaly;
+    });
 
     if (isAnomaly) {
       flagged++;
     }
-    if (isAnomaly && !alreadyFlaggedToday) {
+    if (transitionedToAnomaly) {
       const direction = (zScore ?? 0) > 0 ? "økning" : "fall";
       const note = await createAdminNotification(
         "audience_anomaly",
