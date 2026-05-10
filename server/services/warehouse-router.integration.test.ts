@@ -315,4 +315,72 @@ describe("Task #1989 — warehouse-router DB-integrasjon", { skip: SKIP }, () =>
     // Og shipments-raden skal også ha samme warehouse-referanse.
     assert.equal(body.shipment?.warehouseId, wh.id, "shipments.warehouse_id skal samsvare med routing-valget");
   });
+
+  it("POST /api/admin/orders/:id/shipping-label idempotens-grenen overskriver ikke persistert warehouse_id", async () => {
+    // Task #2008 — Hvis ordren allerede har en shipments-rad med
+    // tracking_number, skal handler-en returnere eksisterende shipment
+    // og IKKE kjøre routing-blokken på nytt. Verifiserer at en allerede
+    // persistert `orders.warehouse_id` blir bevart, selv når et annet
+    // (default) lager finnes som ville vært naturlig routing-kandidat.
+    const sku = nextSku("IDEM");
+    const persistedWh = await insertWarehouse({
+      code: nextCode("IDEM-PERSIST"),
+      name: "Allerede valgt lager",
+      priority: 80,
+      servesCountries: ["NO"],
+    });
+    const otherWh = await insertWarehouse({
+      code: nextCode("IDEM-OTHER"),
+      name: "Annet lager",
+      priority: 10,
+      servesCountries: ["NO"],
+      isDefault: true,
+    });
+    await insertStock(persistedWh.id, sku, 5);
+    await insertStock(otherWh.id, sku, 100);
+
+    // Pre-eksisterende ordre med warehouse_id allerede satt (f.eks. fra
+    // tidligere routing eller manuell PATCH) + en shipments-rad med
+    // tracking_number som trigger idempotens-grenen.
+    const order = await insertOrder({
+      countryCode: "NO",
+      zipCode: "0150",
+      warehouseId: persistedWh.id,
+    });
+    await db.insert(orderItems).values({
+      orderId: order.id,
+      productName: "Test produkt",
+      sku,
+      quantity: 1,
+      unitPrice: 19900,
+    });
+    const [existingShipment] = await db.insert(shipments).values({
+      orderId: order.id,
+      warehouseId: persistedWh.id,
+      carrier: "postnord",
+      trackingNumber: "EXISTING-TRACK-2008",
+      trackingUrl: "https://tracking.example/EXISTING-TRACK-2008",
+      labelUrl: "https://labels.example/old.pdf",
+      labelId: "old-label-id",
+      status: "shipped",
+      shippedAt: new Date(),
+    }).returning();
+
+    const app = makeApp();
+    const res = await postJson(app, `/api/admin/orders/${order.id}/shipping-label`, {});
+    assert.equal(res.status, 200, `forventet 200, fikk ${res.status} (body=${JSON.stringify(res.body)})`);
+    const body = res.body as { created?: boolean; shipment?: { id?: string; warehouseId?: string | null } };
+    assert.equal(body.created, false, "idempotens-grenen skal returnere created=false");
+    assert.equal(body.shipment?.id, existingShipment.id, "skal returnere eksisterende shipment-rad");
+
+    // Post-condition: warehouse_id på ordren er IKKE endret av idempotens-
+    // grenen — selv om `otherWh` har lavere priority + bedre stock og
+    // ville vært en kandidat hvis routing hadde kjørt.
+    const [post] = await db.select({ wh: orders.warehouseId }).from(orders).where(eq(orders.id, order.id));
+    assert.equal(post?.wh, persistedWh.id, "warehouse_id skal være uendret etter idempotens-tilfelle");
+
+    // Og det skal fortsatt bare finnes ÉN shipments-rad for ordren.
+    const allShipments = await db.select({ id: shipments.id }).from(shipments).where(eq(shipments.orderId, order.id));
+    assert.equal(allShipments.length, 1, "ingen ny shipments-rad skal være opprettet");
+  });
 });
