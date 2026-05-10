@@ -118,6 +118,207 @@ function StateNote({ children, testId }: { children: React.ReactNode; testId: st
   );
 }
 
+// Task #2010 — Konfig + manuell trigger for auto-rerute-jobben.
+interface RerouteSettings {
+  enabled: boolean;
+  batchSize: number;
+  perFrontEnabled: Record<string, boolean>;
+  lastRunAt: string | null;
+  lastTriggerSource: "scheduler" | "manual" | null;
+  lastResult: { evaluated: number; rerouted: number; unchanged: number; alerted: number; failed: number } | null;
+  lastError: string | null;
+  updatedAt?: string;
+  updatedBy?: string | null;
+}
+
+function RerouteSettingsCard({ fronts }: { fronts: FrontLite[] }) {
+  const qc = useQueryClient();
+  const cfgQ = useQuery<RerouteSettings>({
+    queryKey: ["admin/warehouse-reroute/settings"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/warehouse-reroute/settings", { credentials: "include" });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+  });
+  const [enabled, setEnabled] = useState<boolean>(true);
+  const [batchSize, setBatchSize] = useState<number>(200);
+  const [perFront, setPerFront] = useState<Record<string, boolean>>({});
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (cfgQ.data && !dirty) {
+      setEnabled(cfgQ.data.enabled);
+      setBatchSize(cfgQ.data.batchSize);
+      setPerFront(cfgQ.data.perFrontEnabled ?? {});
+    }
+  }, [cfgQ.data, dirty]);
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      const r = await fetch("/api/admin/warehouse-reroute/settings", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled, batchSize, perFrontEnabled: perFront }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    onSuccess: () => {
+      setDirty(false);
+      qc.invalidateQueries({ queryKey: ["admin/warehouse-reroute/settings"] });
+    },
+  });
+  const runMut = useMutation({
+    mutationFn: async () => {
+      const r = await fetch("/api/admin/warehouse-reroute/run", { method: "POST", credentials: "include" });
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin/warehouse-reroute/settings"] }),
+  });
+
+  const data = cfgQ.data;
+  const last = data?.lastResult;
+  return (
+    <Card
+      title="Auto-rerute (lager)"
+      subtitle="Hourly-jobb som flytter ordrer fra inaktive eller tomme lagre"
+      className="col-span-12"
+      action={
+        <button
+          type="button"
+          className="text-sm bg-blue-600 text-white px-3 py-1.5 disabled:opacity-50"
+          onClick={() => runMut.mutate()}
+          disabled={runMut.isPending}
+          data-testid="btn-warehouse-reroute-run"
+        >
+          {runMut.isPending ? "Kjører…" : "Re-evaluer nå"}
+        </button>
+      }
+    >
+      {cfgQ.isLoading && <StateNote testId="state-warehouse-reroute-loading">Henter konfig…</StateNote>}
+      {cfgQ.isError && (
+        <StateNote testId="state-warehouse-reroute-error">
+          Kunne ikke hente konfig: {(cfgQ.error as Error).message}
+        </StateNote>
+      )}
+      {data && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => { setEnabled(e.target.checked); setDirty(true); }}
+                data-testid="checkbox-warehouse-reroute-enabled"
+              />
+              <span>Hourly-jobb aktiv</span>
+            </label>
+            <label className="block text-sm">
+              <div className="text-slate-500 mb-1">Batch-grense pr. kjøring</div>
+              <input
+                type="number"
+                min={10}
+                max={5000}
+                value={batchSize}
+                onChange={(e) => { setBatchSize(Math.max(10, Math.min(5000, Number(e.target.value) || 200))); setDirty(true); }}
+                className="w-32 border border-slate-200 px-2 py-1.5"
+                data-testid="input-warehouse-reroute-batch-size"
+              />
+            </label>
+            <div className="text-xs text-slate-500 self-end">
+              {data.updatedAt ? `Sist endret: ${formatRelativeFromNow(data.updatedAt)}${data.updatedBy ? ` (${data.updatedBy})` : ""}` : "Ingen endringer registrert"}
+            </div>
+          </div>
+          {fronts.length > 0 && (
+            <div>
+              <div className="text-sm text-slate-700 font-medium mb-2">Per front</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                {fronts.map((f) => {
+                  const isOn = perFront[f.id] !== false;
+                  return (
+                    <label key={f.id} className="flex items-center gap-2 text-sm border border-slate-100 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={isOn}
+                        onChange={(e) => {
+                          setPerFront((prev) => ({ ...prev, [f.id]: e.target.checked }));
+                          setDirty(true);
+                        }}
+                        data-testid={`checkbox-warehouse-reroute-front-${f.slug}`}
+                      />
+                      <span>{f.name}{f.isDefault ? " (default)" : ""}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Av = jobben hopper over ordrer fra denne fronten.</div>
+            </div>
+          )}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="text-sm bg-slate-900 text-white px-4 py-1.5 disabled:opacity-50"
+              onClick={() => saveMut.mutate()}
+              disabled={!dirty || saveMut.isPending}
+              data-testid="btn-warehouse-reroute-save"
+            >
+              {saveMut.isPending ? "Lagrer…" : "Lagre konfig"}
+            </button>
+            {dirty && <span className="text-xs text-amber-700">Du har ulagrede endringer</span>}
+            {saveMut.isError && (
+              <span className="text-xs text-rose-700" data-testid="error-warehouse-reroute-save">
+                {(saveMut.error as Error).message}
+              </span>
+            )}
+            {runMut.isError && (
+              <span className="text-xs text-rose-700" data-testid="error-warehouse-reroute-run">
+                {(runMut.error as Error).message}
+              </span>
+            )}
+          </div>
+          <div className="border-t border-slate-100 pt-3">
+            <div className="text-sm text-slate-700 font-medium mb-2">Siste kjøring</div>
+            {last ? (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
+                <div data-testid="text-warehouse-reroute-evaluated">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">Vurdert</div>
+                  <div className="text-lg font-semibold">{last.evaluated}</div>
+                </div>
+                <div data-testid="text-warehouse-reroute-rerouted">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">Re-rutet</div>
+                  <div className="text-lg font-semibold text-emerald-700">{last.rerouted}</div>
+                </div>
+                <div data-testid="text-warehouse-reroute-unchanged">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">Uendret</div>
+                  <div className="text-lg font-semibold">{last.unchanged}</div>
+                </div>
+                <div data-testid="text-warehouse-reroute-alerted">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">Varslet</div>
+                  <div className="text-lg font-semibold text-amber-700">{last.alerted}</div>
+                </div>
+                <div data-testid="text-warehouse-reroute-failed">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">Feilet</div>
+                  <div className="text-lg font-semibold text-rose-700">{last.failed}</div>
+                </div>
+                <div className="col-span-2 sm:col-span-5 text-[12px] text-slate-500">
+                  {data.lastRunAt ? `Kjørt ${formatRelativeFromNow(data.lastRunAt)}` : "—"}
+                  {data.lastTriggerSource ? ` · ${data.lastTriggerSource === "manual" ? "manuell trigger" : "automatisk (cron)"}` : ""}
+                  {data.lastError ? ` · feil: ${data.lastError}` : ""}
+                </div>
+              </div>
+            ) : (
+              <StateNote testId="state-warehouse-reroute-no-runs">Ingen kjøringer registrert ennå.</StateNote>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function formatRelativeFromNow(iso: string | null | undefined): string {
   if (!iso) return "—";
   const t = new Date(iso).getTime();
@@ -623,6 +824,8 @@ export default function Lager() {
           </div>
         )}
       </Card>
+
+      <RerouteSettingsCard fronts={frontsQ.data ?? []} />
 
       <Card
         title="Lager pr. lokasjon"

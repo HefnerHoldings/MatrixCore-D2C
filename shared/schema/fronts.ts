@@ -159,6 +159,15 @@ export const SYSTEM_SETTING_KEYS = {
   // (`shared/schema/customer-extras.ts`). Leses av
   // `server/services/customer-health-service.ts`.
   CUSTOMER_HEALTH_WEIGHTS: "customer_health_weights",
+  // Task #2010 — Konfig for hourly auto-rerute-jobben
+  // (`processRerouteStaleWarehouseAssignments`). Skjema:
+  // warehouseRerouteSettingsSchema (`server/services/warehouse-reroute-settings.ts`).
+  // { enabled, batchSize, perFrontEnabled: { [frontId]: bool },
+  //   lastRunAt, lastTriggerSource, lastResult: { evaluated, rerouted,
+  //   unchanged, alerted, failed }, updatedAt, updatedBy }. Lar admin
+  // skru av jobben for én front (Black Week, manuell håndtering) eller
+  // heve batchgrensen midlertidig uten ny deploy.
+  WAREHOUSE_REROUTE_SETTINGS: "warehouse_reroute_settings",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.

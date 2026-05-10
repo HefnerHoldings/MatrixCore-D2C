@@ -42,6 +42,7 @@ import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerIntelligenceRoutes } from "./routes/intelligence";
 import { registerInventoryV2Routes } from "./routes/inventory-v2";
+import { registerAdminWarehouseRerouteRoutes } from "./routes/admin-warehouse-reroute";
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
@@ -1009,6 +1010,7 @@ export async function registerRoutes(
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
   registerInventoryV2Routes(app);
+  registerAdminWarehouseRerouteRoutes(app);
   registerSidebarCountsRoutes(app);
   registerMediaSeoRoutes(app);
   registerReviewRoutes(app);

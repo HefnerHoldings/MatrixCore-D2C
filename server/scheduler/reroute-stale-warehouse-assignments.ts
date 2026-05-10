@@ -1,4 +1,8 @@
 // Task #1988 — Auto-rerute ordrer når lager er tomt eller satt inaktivt.
+// Task #2010 — Konfig (enabled, batchSize, perFrontEnabled) leses fra
+// `system_settings.warehouse_reroute_settings`. Admin kan trigge passet
+// manuelt via `POST /api/admin/warehouse-reroute/run` og siste-pass-
+// telleverket persisteres slik at admin-UI viser rerouted/alerted/failed.
 //
 // `pickWarehouseForOrder` velger lager når en fraktlapp bestilles eller en
 // 3PL-pull skjer. Hvis admin etterpå setter et lager inaktivt, eller den
@@ -30,12 +34,17 @@ import {
   stockPerWarehouse,
   type Warehouse,
 } from "@shared/schema/inventory-ext";
+import {
+  getWarehouseRerouteSettings,
+  recordWarehouseRerouteRun,
+  type WarehouseRerouteSettings,
+} from "../services/warehouse-reroute-settings";
 
 const TAG = "RerouteStaleWarehouseAssignments";
 
 const OPEN_STATUSES = ["pending", "processing"] as const;
 const SENT_SHIPMENT_STATUSES = ["shipped", "delivered"] as const;
-const BATCH_LIMIT = 200;
+const DEFAULT_BATCH_LIMIT = 200;
 
 export type RerouteReason = "inactive_warehouse" | "out_of_stock";
 
@@ -45,12 +54,24 @@ export interface RerouteStaleResult {
   unchanged: number;
   alerted: number;
   failed: number;
+  skipped?: "disabled";
+}
+
+export interface RerouteStaleOptions {
+  triggerSource?: "scheduler" | "manual";
+  /** Override `enabled` skipping for manuelle trigger fra admin. */
+  forceEnabled?: boolean;
+  /** Eksplisitt batch-grense (overstyrer settings.batchSize). */
+  batchSize?: number;
 }
 
 /**
  * Hourly tick. Returnerer telleverk for tester/logging.
  */
-export async function processRerouteStaleWarehouseAssignments(): Promise<RerouteStaleResult> {
+export async function processRerouteStaleWarehouseAssignments(
+  opts: RerouteStaleOptions = {},
+): Promise<RerouteStaleResult> {
+  const triggerSource = opts.triggerSource ?? "scheduler";
   const result: RerouteStaleResult = {
     evaluated: 0,
     rerouted: 0,
@@ -59,25 +80,61 @@ export async function processRerouteStaleWarehouseAssignments(): Promise<Reroute
     failed: 0,
   };
 
+  let settings: WarehouseRerouteSettings;
+  try {
+    settings = await getWarehouseRerouteSettings();
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente settings — bruker defaults", { error: String(err) });
+    settings = {
+      enabled: true,
+      batchSize: DEFAULT_BATCH_LIMIT,
+      perFrontEnabled: {},
+      lastRunAt: null,
+      lastTriggerSource: null,
+      lastResult: null,
+      lastError: null,
+    };
+  }
+
+  if (!settings.enabled && !opts.forceEnabled) {
+    return { ...result, skipped: "disabled" };
+  }
+
+  const batchLimit = Math.max(1, Math.min(opts.batchSize ?? settings.batchSize ?? DEFAULT_BATCH_LIMIT, 5_000));
+
   try {
     // 1) Finn åpne ordrer som har et lager satt og som ikke alt har
     //    en sendt/levert shipment. Vi joiner ut shipments-statusen
     //    via NOT EXISTS for å slippe å laste hele shipments-tabellen.
+    //
+    //    Per-front-toggle filtreres på SQL-nivå (`front_id NOT IN
+    //    (...disabled)`) FØR LIMIT, slik at en stor backlog på en
+    //    avskrudd front ikke spiser opp batch-vinduet og sulter
+    //    ordrer fra aktive fronter. NULL-front_id (legacy/global)
+    //    regnes alltid som aktiv (matcher `isFrontEnabled`-defaulten).
+    const disabledFrontIds = Object.entries(settings.perFrontEnabled)
+      .filter(([, enabled]) => enabled === false)
+      .map(([id]) => id);
+    const disabledFilter = disabledFrontIds.length > 0
+      ? sql`AND (o.front_id IS NULL OR o.front_id NOT IN (${sql.join(disabledFrontIds.map((id) => sql`${id}`), sql`, `)}))`
+      : sql``;
     const candidateRows = await db.execute(sql`
       SELECT o.id AS "id",
              o.warehouse_id AS "warehouseId",
              o.country_code AS "countryCode",
-             o.zip_code AS "zipCode"
+             o.zip_code AS "zipCode",
+             o.front_id AS "frontId"
         FROM orders o
        WHERE o.warehouse_id IS NOT NULL
          AND o.status IN ('pending','processing')
+         ${disabledFilter}
          AND NOT EXISTS (
            SELECT 1 FROM shipments s
             WHERE s.order_id = o.id
               AND s.status IN ('shipped','delivered')
          )
        ORDER BY o.created_at ASC
-       LIMIT ${BATCH_LIMIT}
+       LIMIT ${batchLimit}
     `);
 
     const candidates = candidateRows.rows as Array<{
@@ -85,8 +142,17 @@ export async function processRerouteStaleWarehouseAssignments(): Promise<Reroute
       warehouseId: string;
       countryCode: string | null;
       zipCode: string | null;
+      frontId: string | null;
     }>;
-    if (candidates.length === 0) return result;
+
+    if (candidates.length === 0) {
+      await recordWarehouseRerouteRun(
+        { evaluated: 0, rerouted: 0, unchanged: 0, alerted: 0, failed: 0 },
+        triggerSource,
+        null,
+      );
+      return result;
+    }
 
     result.evaluated = candidates.length;
 
@@ -192,6 +258,7 @@ export async function processRerouteStaleWarehouseAssignments(): Promise<Reroute
             from: cand.warehouseId,
             to: newWarehouseId,
             decisionReason: decision.reason,
+            triggerSource,
           },
         });
         result.rerouted += 1;
@@ -211,13 +278,34 @@ export async function processRerouteStaleWarehouseAssignments(): Promise<Reroute
     }
 
     if (result.rerouted > 0 || result.alerted > 0) {
-      logger.info(TAG, "Hourly tick fullført", result);
+      logger.info(TAG, "Pass fullført", { ...result, triggerSource });
     }
+    await recordWarehouseRerouteRun(
+      {
+        evaluated: result.evaluated,
+        rerouted: result.rerouted,
+        unchanged: result.unchanged,
+        alerted: result.alerted,
+        failed: result.failed,
+      },
+      triggerSource,
+      null,
+    );
     return result;
   } catch (err) {
-    logger.error(TAG, "Hourly tick feilet", {
-      error: err instanceof Error ? err.message : String(err),
-    });
+    const errMsg = err instanceof Error ? err.message : String(err);
+    logger.error(TAG, "Pass feilet", { error: errMsg });
+    await recordWarehouseRerouteRun(
+      {
+        evaluated: result.evaluated,
+        rerouted: result.rerouted,
+        unchanged: result.unchanged,
+        alerted: result.alerted,
+        failed: result.failed,
+      },
+      triggerSource,
+      errMsg,
+    );
     return result;
   }
 }
@@ -265,7 +353,7 @@ export async function evaluateCurrentAssignment(args: {
 }
 
 export const __testing = {
-  BATCH_LIMIT,
+  DEFAULT_BATCH_LIMIT,
   OPEN_STATUSES,
   SENT_SHIPMENT_STATUSES,
 };
