@@ -67,6 +67,8 @@ import {
   transportModeSchema,
   TRANSPORT_MODES,
   products,
+  forecastAccuracySnapshots,
+  inventoryBalancingSuggestions,
 } from "@shared/schema";
 import { createHash } from "crypto";
 
@@ -118,6 +120,11 @@ const warehouseInput = z.object({
   // ville `min(1)` gitt 400 i tilfeller der vi egentlig vil frigjøre
   // koblingen. Task #737 dekker dette i integrasjonstesten.
   frontId: z.preprocess((v) => (v === "" ? null : v), z.string().min(1).nullish()),
+  // Task #1973 — 3PL-flagg + kapasitet (volum/vekt). Brukes i Lokasjoner-
+  // tabellen og i kapasitet-varsler ved PO-/transfer-mottak.
+  isThreepl: z.boolean().optional(),
+  capacityVolumeMl: z.number().int().nonnegative().nullish(),
+  capacityWeightG: z.number().int().nonnegative().nullish(),
 });
 
 // Slår opp fronten for å validere at frontId faktisk peker på en eksisterende
@@ -365,6 +372,9 @@ export function registerInventoryV2Routes(app: Express) {
         isActive: body.isActive ?? true,
         notes: body.notes ?? null,
         frontId: effectiveFrontId,
+        isThreepl: body.isThreepl ?? false,
+        capacityVolumeMl: body.capacityVolumeMl ?? null,
+        capacityWeightG: body.capacityWeightG ?? null,
       }).returning();
       res.status(201).json(created);
     } catch (err) {
@@ -582,6 +592,10 @@ export function registerInventoryV2Routes(app: Express) {
         isActive: warehouses.isActive,
         notes: warehouses.notes,
         frontId: warehouses.frontId,
+        // Task #1973 — 3PL-flagg + kapasitet eksponeres i Lokasjoner-tabellen.
+        isThreepl: warehouses.isThreepl,
+        capacityVolumeMl: warehouses.capacityVolumeMl,
+        capacityWeightG: warehouses.capacityWeightG,
         createdAt: warehouses.createdAt,
         updatedAt: warehouses.updatedAt,
         frontName: fronts.name,
@@ -613,6 +627,26 @@ export function registerInventoryV2Routes(app: Express) {
         allocBy[a.sku][a.warehouseId] = { quantity: a.quantity, reserved: a.reserved };
       }
 
+      // Task #1973 — In-transit pr. (sku, warehouse) ≤ 30 dager fra åpne PO-er.
+      const transitCutoff = new Date(Date.now() + 30 * 86400_000);
+      const transitRows = await db.execute<{ sku: string; warehouse_id: string; in_transit: number }>(sql`
+        SELECT pol.sku,
+               COALESCE(po.warehouse_id, '') AS warehouse_id,
+               COALESCE(SUM(pol.quantity - pol.received_quantity), 0)::int AS in_transit
+        FROM purchase_order_lines pol
+        JOIN purchase_orders po ON po.id = pol.purchase_order_id
+        WHERE po.status IN ('sent','partially_received')
+          AND COALESCE(po.eta, po.expected_delivery) <= ${transitCutoff}
+        GROUP BY pol.sku, po.warehouse_id
+      `);
+      const transitBy: Record<string, Record<string, number>> = {};
+      for (const r of transitRows.rows) {
+        const sku = String(r.sku);
+        const whId = String(r.warehouse_id || "");
+        transitBy[sku] ??= {};
+        transitBy[sku][whId] = Number(r.in_transit) || 0;
+      }
+
       // Task #1561 — beriker hver SKU-rad med primær-bilde-URL slik at
       // lager-matrisen kan vise thumbnail. Bruker felles helper (SKU →
       // product_inventory.product_id → product_images) for å unngå N+1.
@@ -633,6 +667,9 @@ export function registerInventoryV2Routes(app: Express) {
             warehouseCode: w.code,
             quantity: allocBy[r.sku]?.[w.id]?.quantity ?? 0,
             reserved: allocBy[r.sku]?.[w.id]?.reserved ?? 0,
+            // Task #1973 — Ledig nå = quantity − reserved (clamped ≥ 0).
+            available: Math.max(0, (allocBy[r.sku]?.[w.id]?.quantity ?? 0) - (allocBy[r.sku]?.[w.id]?.reserved ?? 0)),
+            inTransit30d: transitBy[r.sku]?.[w.id] ?? 0,
           })),
         })),
       });
@@ -996,6 +1033,17 @@ export function registerInventoryV2Routes(app: Express) {
               .where(eq(stockTransfers.id, transfer.id));
           }),
         );
+        // Task #1973 — Kapasitets-varsel for til-lokasjon etter mottak.
+        let capacityWarning: import("../services/inventory-capacity").CapacityStatus | null = null;
+        try {
+          const { evaluateWarehouseCapacity } = await import("../services/inventory-capacity");
+          const cap = await evaluateWarehouseCapacity(transfer.toWarehouseId);
+          if (cap?.overCapacity) capacityWarning = cap;
+        } catch (capErr) {
+          logger.error(TAG, "capacity check failed (non-blocking)", { warehouseId: transfer.toWarehouseId, err: String(capErr) });
+        }
+        res.json({ ok: true, capacityWarning });
+        return;
       } else {
         // cancel — hvis overføringen er in_transit må vi reversere
         // bevegelsen tilbake til fra-lokasjon for å bevare
@@ -1779,7 +1827,22 @@ export function registerInventoryV2Routes(app: Express) {
         });
       }
 
-      res.status(201).json({ receipt, status: newStatus, customs });
+      // Task #1973 — Kapasitets-varsel: hvis mottaket dyttet lokasjonen
+      // over registrert vekt-kapasitet, returnér capacityWarning slik at
+      // admin-UI kan vise rødt banner. Best-innsats — feil her blokkerer
+      // ikke mottaket.
+      let capacityWarning: import("../services/inventory-capacity").CapacityStatus | null = null;
+      if (targetWarehouse) {
+        try {
+          const { evaluateWarehouseCapacity } = await import("../services/inventory-capacity");
+          const cap = await evaluateWarehouseCapacity(targetWarehouse);
+          if (cap?.overCapacity) capacityWarning = cap;
+        } catch (capErr) {
+          logger.error(TAG, "capacity check failed (non-blocking)", { warehouseId: targetWarehouse, err: String(capErr) });
+        }
+      }
+
+      res.status(201).json({ receipt, status: newStatus, customs, capacityWarning });
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ error: "Ugyldig input", details: err.issues });
@@ -2528,6 +2591,21 @@ export function registerInventoryV2Routes(app: Express) {
       const skuFilter = (req.query.sku as string | undefined) ?? null;
       const warehouseFilter = (req.query.warehouseId as string | undefined) ?? null;
 
+      // Code-review-fix: håndhev partner/front-warehouse-scope likt
+      // som /stock-out-risk og øvrige scopede inventory-routes — ellers
+      // kan en front-scopet admin se data fra lagre utenfor egen
+      // tilordning. owned===null ⇒ superadmin (alle), [] ⇒ ingen.
+      const owned = await ownedWarehouseIds(req);
+      // Hvis klient ber om et spesifikt warehouseId må det være innenfor
+      // scope; ellers tom respons.
+      if (warehouseFilter && owned !== null && !owned.includes(warehouseFilter)) {
+        res.json({ items: [] });
+        return;
+      }
+      const scopeCond = owned === null
+        ? sql`true`
+        : (owned.length === 0 ? sql`false` : inArray(stockPerWarehouse.warehouseId, owned));
+
       // Stock pr. (sku, warehouse)
       const stockRows = await db.select({
         sku: stockPerWarehouse.sku,
@@ -2535,6 +2613,7 @@ export function registerInventoryV2Routes(app: Express) {
         quantity: stockPerWarehouse.quantity,
       }).from(stockPerWarehouse)
         .where(and(
+          scopeCond,
           ...(skuFilter ? [eq(stockPerWarehouse.sku, skuFilter)] : []),
           ...(warehouseFilter ? [eq(stockPerWarehouse.warehouseId, warehouseFilter)] : []),
         ));
@@ -2584,6 +2663,435 @@ export function registerInventoryV2Routes(app: Express) {
     } catch (err) {
       logger.error(TAG, "availability-30d failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke beregne tilgjengelighet" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1973 — Stock-out-risk dashboard
+  //
+  // For hver (sku, warehouse) der current_stock + in_transit(≤horizon)
+  // < forecast_p50_units(horizon dager), regn ut antall dager til lager
+  // går tomt (lineær P50-rate). Returner sortert (mest kritisk først).
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/inventory/stock-out-risk", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const horizonRaw = Number(req.query.days ?? 30);
+      const horizon = Number.isFinite(horizonRaw)
+        ? Math.max(7, Math.min(180, Math.round(horizonRaw)))
+        : 30;
+      // Task #1973 — sannsynlighets-terskel (0..1). Default 0.5 =
+      // "mer enn 50 % sjanse for stock-out i horisonten". Klient
+      // kan justere; horisont 7/30/60d kobles med threshold.
+      const thresholdRaw = Number(req.query.threshold ?? 0.5);
+      const threshold = Number.isFinite(thresholdRaw)
+        ? Math.max(0, Math.min(0.99, thresholdRaw))
+        : 0.5;
+      const owned = await ownedWarehouseIds(req);
+      const stockRows = await db.select({
+        sku: stockPerWarehouse.sku,
+        warehouseId: stockPerWarehouse.warehouseId,
+        quantity: stockPerWarehouse.quantity,
+        reserved: stockPerWarehouse.reserved,
+      }).from(stockPerWarehouse)
+        .where(owned === null ? sql`true` : (owned.length === 0 ? sql`false` : inArray(stockPerWarehouse.warehouseId, owned)));
+
+      const cutoff = new Date(Date.now() + horizon * 86400_000);
+      const transitRows = await db.execute<{ sku: string; warehouse_id: string; in_transit: number }>(sql`
+        SELECT pol.sku,
+               COALESCE(po.warehouse_id, '') AS warehouse_id,
+               COALESCE(SUM(pol.quantity - pol.received_quantity), 0)::int AS in_transit
+        FROM purchase_order_lines pol
+        JOIN purchase_orders po ON po.id = pol.purchase_order_id
+        WHERE po.status IN ('sent','partially_received')
+          AND COALESCE(po.eta, po.expected_delivery) <= ${cutoff}
+        GROUP BY pol.sku, po.warehouse_id
+      `);
+      const transitMap = new Map<string, number>();
+      for (const r of transitRows.rows) {
+        transitMap.set(`${r.sku}::${r.warehouse_id}`, Number(r.in_transit) || 0);
+      }
+
+      const whRows = await db.select({ id: warehouses.id, name: warehouses.name, code: warehouses.code })
+        .from(warehouses);
+      const whName = new Map(whRows.map((w) => [w.id, { name: w.name, code: w.code }]));
+
+      type Item = {
+        sku: string;
+        warehouseId: string;
+        warehouseName: string;
+        currentStock: number;
+        reserved: number;
+        availableNow: number;
+        inTransitInHorizon: number;
+        forecastP50InHorizon: number;
+        netInHorizon: number;
+        daysUntilStockOut: number | null;
+        // Task #1973 — sannsynlighet for stock-out i horisonten.
+        // Modellerer etterspørsel som Poisson(λ=horizonP50) og bruker
+        // normal-approks (P(X > supply) ≈ 1 − Φ((supply+0.5−λ)/√λ)).
+        // Grovt, men skiller "rolig nedgang under prognose" fra
+        // "garantert tom om 5 dager" — som var hele poenget.
+        stockOutProbability: number;
+        risk: "kritisk" | "hoy" | "moderat" | "ok";
+      };
+      const items: Item[] = [];
+      for (const row of stockRows) {
+        const fc = await getLatestDemandForecast(row.sku, row.warehouseId, 90)
+          ?? await getLatestDemandForecast(row.sku, null, 90);
+        if (!fc) continue;
+        const p50Series = fc.forecastP50 ?? [];
+        const horizonP50 = p50Series.slice(0, horizon).reduce((a, b) => a + (Number(b) || 0), 0);
+        const inTransit = transitMap.get(`${row.sku}::${row.warehouseId}`) ?? 0;
+        const available = Math.max(0, row.quantity - row.reserved);
+        const supply = available + inTransit;
+        const lambda = horizonP50;
+        // Stock-out-probability: P(demand > supply) over horisonten.
+        let prob: number;
+        if (lambda <= 0) {
+          prob = 0;
+        } else if (supply <= 0) {
+          prob = 1;
+        } else {
+          // Normal-approks med kontinuitets-korreksjon.
+          const z = (supply + 0.5 - lambda) / Math.sqrt(lambda);
+          // Φ(z) via erf-tilnærming (Abramowitz & Stegun 7.1.26).
+          const t = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2);
+          const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741, a4 = -1.453152027, a5 = 1.061405429;
+          const erf = 1 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-(z * z) / 2);
+          const phi = 0.5 * (1 + (z >= 0 ? erf : -erf));
+          prob = Math.max(0, Math.min(1, 1 - phi));
+        }
+        if (prob < threshold) continue; // under terskel → ikke risiko
+
+        // Estimer dager til null: kumulativ P50 til supply er brukt opp.
+        let cum = 0;
+        let daysUntil: number | null = null;
+        for (let i = 0; i < p50Series.length; i++) {
+          cum += Number(p50Series[i]) || 0;
+          if (cum >= supply) { daysUntil = i + 1; break; }
+        }
+        const risk: Item["risk"] = prob >= 0.85
+          ? "kritisk"
+          : prob >= 0.65
+          ? "hoy"
+          : prob >= 0.4
+          ? "moderat"
+          : "ok";
+        items.push({
+          sku: row.sku,
+          warehouseId: row.warehouseId,
+          warehouseName: whName.get(row.warehouseId)?.name ?? row.warehouseId,
+          currentStock: row.quantity,
+          reserved: row.reserved,
+          availableNow: available,
+          inTransitInHorizon: inTransit,
+          forecastP50InHorizon: horizonP50,
+          netInHorizon: supply - lambda,
+          daysUntilStockOut: daysUntil,
+          stockOutProbability: Math.round(prob * 1000) / 1000,
+          risk,
+        });
+      }
+      items.sort((a, b) => b.stockOutProbability - a.stockOutProbability);
+      res.json({ horizonDays: horizon, threshold, items });
+    } catch (err) {
+      logger.error(TAG, "stock-out-risk failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke beregne stock-out-risiko" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1973 — Cross-warehouse balansering (utkast-forslag)
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/inventory/balancing-suggestions", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const status = (req.query.status as string | undefined) ?? "pending";
+      const owned = await ownedWarehouseIds(req);
+      const baseQuery = db.select().from(inventoryBalancingSuggestions);
+      const all = await baseQuery
+        .where(eq(inventoryBalancingSuggestions.status, status))
+        .orderBy(desc(inventoryBalancingSuggestions.generatedAt))
+        .limit(200);
+      const filtered = owned === null
+        ? all
+        : all.filter((s) => owned.includes(s.fromWarehouseId) && owned.includes(s.toWarehouseId));
+      const whRows = await db.select({ id: warehouses.id, name: warehouses.name, code: warehouses.code }).from(warehouses);
+      const whName = new Map(whRows.map((w) => [w.id, { name: w.name, code: w.code }]));
+      res.json({
+        items: filtered.map((s) => ({
+          ...s,
+          fromWarehouseName: whName.get(s.fromWarehouseId)?.name ?? s.fromWarehouseId,
+          toWarehouseName: whName.get(s.toWarehouseId)?.name ?? s.toWarehouseId,
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "balancing-suggestions list failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente balanseringsforslag" });
+    }
+  });
+
+  app.post("/api/admin/inventory/balancing-suggestions/run", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const owned = await ownedWarehouseIds(req);
+      const stockRows = await db.select({
+        sku: stockPerWarehouse.sku,
+        warehouseId: stockPerWarehouse.warehouseId,
+        quantity: stockPerWarehouse.quantity,
+        reserved: stockPerWarehouse.reserved,
+      }).from(stockPerWarehouse)
+        .where(owned === null ? sql`true` : (owned.length === 0 ? sql`false` : inArray(stockPerWarehouse.warehouseId, owned)));
+
+      // Samle pr. SKU på tvers av warehouses.
+      const bySku: Record<string, Array<{ warehouseId: string; available: number; forecast30: number }>> = {};
+      for (const row of stockRows) {
+        const fc = await getLatestDemandForecast(row.sku, row.warehouseId, 90)
+          ?? await getLatestDemandForecast(row.sku, null, 90);
+        const f30 = fc?.total30P50 ?? 0;
+        bySku[row.sku] ??= [];
+        bySku[row.sku].push({
+          warehouseId: row.warehouseId,
+          available: Math.max(0, row.quantity - row.reserved),
+          forecast30: f30,
+        });
+      }
+
+      let created = 0;
+      for (const [sku, rows] of Object.entries(bySku)) {
+        if (rows.length < 2) continue;
+        // Identifiser overskudd (available > 1.5x forecast30) og underskudd (available < forecast30).
+        const surplus = rows
+          .map((r) => ({ ...r, surplusUnits: r.available - Math.ceil(r.forecast30 * 1.5) }))
+          .filter((r) => r.surplusUnits > 0)
+          .sort((a, b) => b.surplusUnits - a.surplusUnits);
+        const deficit = rows
+          .map((r) => ({ ...r, deficitUnits: r.forecast30 - r.available }))
+          .filter((r) => r.deficitUnits > 0)
+          .sort((a, b) => b.deficitUnits - a.deficitUnits);
+        if (surplus.length === 0 || deficit.length === 0) continue;
+        for (const d of deficit) {
+          let need = d.deficitUnits;
+          for (const s of surplus) {
+            if (need <= 0) break;
+            if (s.surplusUnits <= 0) continue;
+            if (s.warehouseId === d.warehouseId) continue;
+            const move = Math.min(need, s.surplusUnits);
+            // Sjekk at det ikke allerede finnes pending-forslag for samme rute+SKU.
+            const exists = await db.select({ id: inventoryBalancingSuggestions.id })
+              .from(inventoryBalancingSuggestions)
+              .where(and(
+                eq(inventoryBalancingSuggestions.sku, sku),
+                eq(inventoryBalancingSuggestions.fromWarehouseId, s.warehouseId),
+                eq(inventoryBalancingSuggestions.toWarehouseId, d.warehouseId),
+                eq(inventoryBalancingSuggestions.status, "pending"),
+              ))
+              .limit(1);
+            if (exists[0]) {
+              need -= move;
+              s.surplusUnits -= move;
+              continue;
+            }
+            await db.insert(inventoryBalancingSuggestions).values({
+              sku,
+              fromWarehouseId: s.warehouseId,
+              toWarehouseId: d.warehouseId,
+              suggestedQuantity: move,
+              reason: `Overskudd på avsender (${s.available} ledig vs prognose ${s.forecast30}/30d) — underskudd på mottaker (${d.available} ledig vs prognose ${d.forecast30}/30d).`,
+              status: "pending",
+            });
+            created += 1;
+            need -= move;
+            s.surplusUnits -= move;
+          }
+        }
+      }
+      res.json({ created });
+    } catch (err) {
+      logger.error(TAG, "balancing run failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke kjøre balanseringsjobb" });
+    }
+  });
+
+  app.patch("/api/admin/inventory/balancing-suggestions/:id", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const body = z.object({
+        action: z.enum(["approve", "reject"]),
+        notes: z.string().nullish(),
+      }).parse(req.body);
+      const [s] = await db.select().from(inventoryBalancingSuggestions)
+        .where(eq(inventoryBalancingSuggestions.id, req.params.id))
+        .limit(1);
+      if (!s) {
+        res.status(404).json({ error: "Forslag ikke funnet" });
+        return;
+      }
+      if (s.status !== "pending") {
+        res.status(409).json({ error: `Forslag er allerede ${s.status}` });
+        return;
+      }
+      // Front-scope-sjekk: partner-admin må eie begge lagre.
+      const owned = await ownedWarehouseIds(req);
+      if (owned !== null) {
+        if (!owned.includes(s.fromWarehouseId) || !owned.includes(s.toWarehouseId)) {
+          res.status(404).json({ error: "Forslag ikke funnet" });
+          return;
+        }
+      }
+
+      if (body.action === "reject") {
+        await db.update(inventoryBalancingSuggestions)
+          .set({ status: "rejected", decidedAt: new Date(), decidedBy: adminUser(req), notes: body.notes ?? null })
+          .where(eq(inventoryBalancingSuggestions.id, s.id));
+        res.json({ ok: true });
+        return;
+      }
+
+      // approve → opprett draft transfer.
+      const reference = makeReference("TR");
+      const [tr] = await db.insert(stockTransfers).values({
+        reference,
+        fromWarehouseId: s.fromWarehouseId,
+        toWarehouseId: s.toWarehouseId,
+        status: "draft",
+        notes: `Auto-balansering — ${s.reason}`,
+        createdBy: adminUser(req),
+      }).returning();
+      await db.insert(stockTransferItems).values({
+        transferId: tr.id,
+        sku: s.sku,
+        quantity: s.suggestedQuantity,
+      });
+      await db.update(inventoryBalancingSuggestions)
+        .set({
+          status: "approved",
+          approvedTransferId: tr.id,
+          decidedAt: new Date(),
+          decidedBy: adminUser(req),
+          notes: body.notes ?? null,
+        })
+        .where(eq(inventoryBalancingSuggestions.id, s.id));
+      res.json({ ok: true, transferId: tr.id, transferReference: reference });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "balancing decide failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke behandle forslag" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1973 — Forecast-treffsikkerhet (MAPE)
+  // -------------------------------------------------------------------------
+
+  // Tar et snapshot for "i går": for hver (sku, wh) hvor vi har en forecast,
+  // les forecastP50[0] (dvs. dagen den ble generert for) og sammenlign mot
+  // gårsdagens faktiske units (sum delta < 0 i adjustments med reason like
+  // 'order' / 'sale'). Skriver UPSERT i forecast_accuracy_snapshots.
+  app.post("/api/admin/inventory/forecast-accuracy/snapshot", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const yesterdayStart = new Date(); yesterdayStart.setUTCHours(0, 0, 0, 0); yesterdayStart.setUTCDate(yesterdayStart.getUTCDate() - 1);
+      const yesterdayEnd = new Date(yesterdayStart.getTime() + 86400_000);
+      const dateStr = yesterdayStart.toISOString().slice(0, 10);
+
+      // Hent siste forecast per (sku, warehouseId) generert FØR yesterdayStart.
+      const fcRows = await db.execute<{ sku: string; warehouse_id: string | null; forecast_p50: unknown; history_dates: unknown; history_units: unknown; model_version: string }>(sql`
+        SELECT DISTINCT ON (sku, warehouse_id)
+          sku, warehouse_id, forecast_p50, history_dates, history_units, model_version
+        FROM demand_forecasts
+        WHERE generated_at < ${yesterdayStart}
+        ORDER BY sku, warehouse_id, generated_at DESC
+      `);
+
+      // Faktisk units pr. (sku, warehouseId) i går = sum(-delta) hvor delta<0 i stock_adjustments
+      // Task #1973 — Faktisk units = ekte salgs-/ordre-konsum, ikke
+      // generelle minus-justeringer. Vi filtrerer på reason='order'
+      // (slik inventory-service.ts:463 logger ordre-uttrekk) og
+      // 'sale' (reservert for evt. eksternt salgs-system). Manuell
+      // korreksjon, transfer_out, damage og count holdes utenfor —
+      // de representerer ikke etterspørsel og ville ellers blåst
+      // opp MAPE.
+      const actualRows = await db.execute<{ sku: string; warehouse_id: string | null; units: number }>(sql`
+        SELECT sku, warehouse_id, COALESCE(SUM(GREATEST(-delta, 0)), 0)::int AS units
+        FROM stock_adjustments
+        WHERE created_at >= ${yesterdayStart} AND created_at < ${yesterdayEnd}
+          AND delta < 0
+          AND reason IN ('order', 'sale')
+        GROUP BY sku, warehouse_id
+      `);
+      const actualMap = new Map<string, number>();
+      for (const a of actualRows.rows) {
+        actualMap.set(`${a.sku}::${a.warehouse_id ?? ""}`, Number(a.units) || 0);
+      }
+
+      let snapshots = 0;
+      for (const r of fcRows.rows) {
+        const arr = Array.isArray(r.forecast_p50) ? (r.forecast_p50 as number[]) : [];
+        const p50 = Number(arr[0] ?? 0);
+        const actual = actualMap.get(`${r.sku}::${r.warehouse_id ?? ""}`) ?? 0;
+        await db.execute(sql`
+          INSERT INTO forecast_accuracy_snapshots (sku, warehouse_id, snapshot_date, forecast_p50_units, actual_units, model_version)
+          VALUES (${r.sku}, ${r.warehouse_id}, ${yesterdayStart}, ${Math.round(p50)}, ${actual}, ${r.model_version})
+          ON CONFLICT (sku, warehouse_id, snapshot_date)
+          DO UPDATE SET forecast_p50_units = EXCLUDED.forecast_p50_units, actual_units = EXCLUDED.actual_units, model_version = EXCLUDED.model_version
+        `);
+        snapshots += 1;
+      }
+      res.json({ snapshots, date: dateStr });
+    } catch (err) {
+      logger.error(TAG, "forecast-accuracy snapshot failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke ta snapshot" });
+    }
+  });
+
+  app.get("/api/admin/inventory/forecast-accuracy", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const daysRaw = Number(req.query.days ?? 30);
+      const days = Number.isFinite(daysRaw) ? Math.max(7, Math.min(180, Math.round(daysRaw))) : 30;
+      const since = new Date(Date.now() - days * 86400_000);
+      const owned = await ownedWarehouseIds(req);
+      const rows = await db.select().from(forecastAccuracySnapshots)
+        .where(and(
+          gte(forecastAccuracySnapshots.snapshotDate, since),
+          ...(owned === null ? [] : owned.length === 0 ? [sql`false`] : [inArray(forecastAccuracySnapshots.warehouseId, owned)]),
+        ))
+        .orderBy(desc(forecastAccuracySnapshots.snapshotDate))
+        .limit(5000);
+
+      // Aggregér MAPE pr. SKU.
+      const bySku = new Map<string, { sku: string; sumAbsPctErr: number; n: number; totalForecast: number; totalActual: number }>();
+      for (const r of rows) {
+        const actual = r.actualUnits;
+        const forecast = r.forecastP50Units;
+        if (actual <= 0 && forecast <= 0) continue;
+        const pctErr = actual > 0 ? Math.abs(forecast - actual) / actual : (forecast > 0 ? 1 : 0);
+        const cur = bySku.get(r.sku) ?? { sku: r.sku, sumAbsPctErr: 0, n: 0, totalForecast: 0, totalActual: 0 };
+        cur.sumAbsPctErr += pctErr;
+        cur.n += 1;
+        cur.totalForecast += forecast;
+        cur.totalActual += actual;
+        bySku.set(r.sku, cur);
+      }
+      const items = Array.from(bySku.values()).map((s) => ({
+        sku: s.sku,
+        samples: s.n,
+        totalForecast: s.totalForecast,
+        totalActual: s.totalActual,
+        mape: s.n > 0 ? Math.round((s.sumAbsPctErr / s.n) * 1000) / 10 : 0, // %, 1 desimal
+        bias: s.totalForecast - s.totalActual,
+      })).sort((a, b) => b.mape - a.mape);
+      res.json({ days, items });
+    } catch (err) {
+      logger.error(TAG, "forecast-accuracy report failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke beregne MAPE" });
     }
   });
 }

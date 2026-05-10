@@ -369,8 +369,48 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_country TEXT`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_email TEXT`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_phone TEXT`);
+      // Task #1973 — Lager-kapasitet (volum + vekt). NULL = ingen grense.
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS capacity_volume_ml INTEGER`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS capacity_weight_g INTEGER`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_threepl_partner_idx ON warehouses (threepl_partner_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_priority_idx ON warehouses (priority)`);
+
+      // Task #1973 — Forecast-treffsikkerhet + cross-warehouse balansering.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS forecast_accuracy_snapshots (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          warehouse_id VARCHAR REFERENCES warehouses(id) ON DELETE CASCADE,
+          snapshot_date TIMESTAMP NOT NULL,
+          forecast_p50_units INTEGER NOT NULL DEFAULT 0,
+          actual_units INTEGER NOT NULL DEFAULT 0,
+          model_version TEXT NOT NULL DEFAULT 'holt-winters-v1',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS forecast_accuracy_sku_wh_date_uq ON forecast_accuracy_snapshots (sku, warehouse_id, snapshot_date)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS forecast_accuracy_sku_idx ON forecast_accuracy_snapshots (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS forecast_accuracy_date_idx ON forecast_accuracy_snapshots (snapshot_date)`);
+
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS inventory_balancing_suggestions (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          from_warehouse_id VARCHAR NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+          to_warehouse_id VARCHAR NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+          suggested_quantity INTEGER NOT NULL,
+          reason TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          approved_transfer_id VARCHAR,
+          notes TEXT,
+          generated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          decided_at TIMESTAMP,
+          decided_by TEXT
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_balancing_status_idx ON inventory_balancing_suggestions (status)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_balancing_sku_idx ON inventory_balancing_suggestions (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_balancing_generated_idx ON inventory_balancing_suggestions (generated_at)`);
 
       // 4) Sirkulær FK warehouses.threepl_partner_id → threepl_partners.id
       //    og threepl_partners.default_warehouse_id → warehouses.id.

@@ -304,6 +304,11 @@ export type LagerRecord = {
   hastighet: string;
   eta: string;
   kritisk: boolean;
+  // Task #1973 — Sum reservert / ledig nå / in-transit (≤30d) for SKU-en.
+  // Optional — populeres av admin-flyt; mockup-grenen lar dem være tomme.
+  reserved?: number;
+  available?: number;
+  inTransit30d?: number;
 };
 
 const standardRecord: LagerRecord = {
@@ -404,6 +409,30 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               </div>
             </div>
           </div>
+
+          {/* Task #1973 — Synlighet: Ledig nå (sum − reservert) + reservert + in-transit. */}
+          {(r.available != null || r.reserved != null || r.inTransit30d != null) && (
+            <div className="grid grid-cols-3 gap-3" data-testid="grid-availability-breakdown">
+              <div className="rounded-md border border-slate-200 p-3">
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Ledig nå</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-1" data-testid="text-drawer-available">
+                  {r.available ?? "—"} {t("lager.drawer.pieces", "stk")}
+                </div>
+              </div>
+              <div className="rounded-md border border-slate-200 p-3">
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Reservert</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-1" data-testid="text-drawer-reserved">
+                  {r.reserved ?? "—"} {t("lager.drawer.pieces", "stk")}
+                </div>
+              </div>
+              <div className="rounded-md border border-slate-200 p-3">
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase">I transit ≤30d</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-1" data-testid="text-drawer-intransit">
+                  {r.inTransit30d ?? "—"} {t("lager.drawer.pieces", "stk")}
+                </div>
+              </div>
+            </div>
+          )}
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("lager.drawer.historyTitle", "Lager-historikk · 30d")}</div>

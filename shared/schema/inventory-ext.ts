@@ -110,6 +110,11 @@ export const warehouses = pgTable("warehouses", {
   shipFromCountry: text("ship_from_country"),
   shipFromEmail: text("ship_from_email"),
   shipFromPhone: text("ship_from_phone"),
+  // Task #1973 — Lager-kapasitet (volum + vekt). Brukes til å varsle ved
+  // PO-mottak / transfer-mottak når estimert tilgjengelig volum/vekt
+  // overstiger lagerets kapasitet. NULL = ingen kapasitets-grense satt.
+  capacityVolumeMl: integer("capacity_volume_ml"),
+  capacityWeightG: integer("capacity_weight_g"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -619,6 +624,58 @@ export const demandForecasts = pgTable("demand_forecasts", {
 ]);
 
 export type DemandForecast = typeof demandForecasts.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Task #1973 — Forecast-treffsikkerhet (MAPE) + Cross-warehouse balansering.
+// ---------------------------------------------------------------------------
+//
+// `forecast_accuracy_snapshots` lagrer (sku, warehouse_id, snapshot_date,
+// forecast_p50_units, actual_units). En enkel daglig job tar gårsdagens
+// forecast (P50, dag 0 i forecastDates) og sammenligner mot dagens faktiske
+// salg (units), så vi kan beregne MAPE pr. SKU over tid.
+//
+// `inventory_balancing_suggestions` lagrer utkast-forslag fra batch-jobben
+// for cross-warehouse-rebalansering. Admin kan godkjenne (→ stock_transfer)
+// eller avvise.
+
+export const forecastAccuracySnapshots = pgTable("forecast_accuracy_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sku: text("sku").notNull(),
+  warehouseId: varchar("warehouse_id").references(() => warehouses.id, { onDelete: "cascade" }),
+  snapshotDate: timestamp("snapshot_date").notNull(),
+  forecastP50Units: integer("forecast_p50_units").notNull().default(0),
+  actualUnits: integer("actual_units").notNull().default(0),
+  modelVersion: text("model_version").notNull().default("holt-winters-v1"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("forecast_accuracy_sku_wh_date_uq").on(table.sku, table.warehouseId, table.snapshotDate),
+  index("forecast_accuracy_sku_idx").on(table.sku),
+  index("forecast_accuracy_date_idx").on(table.snapshotDate),
+]);
+
+export type ForecastAccuracySnapshot = typeof forecastAccuracySnapshots.$inferSelect;
+
+export const inventoryBalancingSuggestions = pgTable("inventory_balancing_suggestions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sku: text("sku").notNull(),
+  fromWarehouseId: varchar("from_warehouse_id").notNull().references(() => warehouses.id, { onDelete: "cascade" }),
+  toWarehouseId: varchar("to_warehouse_id").notNull().references(() => warehouses.id, { onDelete: "cascade" }),
+  suggestedQuantity: integer("suggested_quantity").notNull(),
+  reason: text("reason").notNull(),
+  // 'pending' | 'approved' | 'rejected' | 'expired'
+  status: text("status").notNull().default("pending"),
+  approvedTransferId: varchar("approved_transfer_id"),
+  notes: text("notes"),
+  generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  decidedAt: timestamp("decided_at"),
+  decidedBy: text("decided_by"),
+}, (table) => [
+  index("inv_balancing_status_idx").on(table.status),
+  index("inv_balancing_sku_idx").on(table.sku),
+  index("inv_balancing_generated_idx").on(table.generatedAt),
+]);
+
+export type InventoryBalancingSuggestion = typeof inventoryBalancingSuggestions.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // Task #1969 — Suppliers, 3PL-partners, per-SKU per-warehouse innstillinger
