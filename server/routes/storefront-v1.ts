@@ -2773,12 +2773,24 @@ export function registerStorefrontV1Routes(app: Express): void {
             const componentSku = typeof payloadObj.componentSku === "string" ? payloadObj.componentSku : "";
             if (bundleId && componentSku) {
               await ensureInventoryExtTables();
+              // Task #1976 — Persister sessionId så `getBundleFunnel`
+              // kan koble klikket til etterfølgende cart_add/purchase i
+                // samme sesjon. visitorHash er en sekundær join-key for når
+              // sesjons-cookien byttes ut (f.eks. ny enhet samme bruker).
+              const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+                ?? crypto
+                  .createHash("sha256")
+                  .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+                  .digest("hex")
+                  .slice(0, 32);
               await db.insert(bundleComponentClicks).values({
                 bundleId,
                 bundleSku: typeof payloadObj.bundleSku === "string" ? payloadObj.bundleSku : null,
                 componentSku,
                 productId: typeof payloadObj.productId === "string" ? payloadObj.productId : null,
                 url: parsed.data.url ?? null,
+                sessionId: req.sessionID ?? null,
+                visitorHash,
               });
             }
           }

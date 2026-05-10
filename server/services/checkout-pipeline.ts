@@ -88,6 +88,11 @@ export const checkoutSubmitSchema = z.object({
     sku: z.string().nullable().optional(),
     quantity: z.number().int().positive(),
     unitPrice: z.number().int().nonnegative(),
+    // Task #1976 — Bundle-instans som denne linjen tilhører. Settes av
+    // storefront når linjen er en del av en bundle, og brukes av
+    // discount-scope=`bundle` til å begrense en kode til konkrete
+    // bundles.id. Valgfritt — eksisterende klienter berøres ikke.
+    bundleId: z.string().nullable().optional(),
   })).default([]),
   // Bot-vern + fingerprint
   honeypot: z.string().optional(),
@@ -717,6 +722,15 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         // `product_category_assignments` (Task #1885). Hvis noen produkter
         // i kurven er mappet til en av scope-kategoriene, slipper koden
         // gjennom. Gamle "fail-closed"-regelen ble fjernet.
+        // Task #1976 — Bundle-scope: minst én linje må tilhøre en av
+        // de spesifiserte bundles.id. Linjenes `bundleId` settes av
+        // storefronten når linjen er del av en bundle-instans.
+        if (dc.scope === "bundle" && scopeIds.length > 0) {
+          const itemBundleIds = input.items.map((i) => i.bundleId).filter((id): id is string => !!id);
+          if (!itemBundleIds.some((id) => scopeIds.includes(id))) {
+            throw Object.assign(new Error("discount_bundle_scope"), { __discountReason: "Koden gjelder ingen av bundlene i kurven" });
+          }
+        }
         if (dc.scope === "categories" && scopeIds.length > 0) {
           const itemProductIds = input.items.map((i) => i.productId).filter((id): id is string => !!id);
           let matched = false;

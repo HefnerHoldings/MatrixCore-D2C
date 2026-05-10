@@ -1327,6 +1327,73 @@ export function registerInventoryV2Routes(app: Express) {
     }
   });
 
+  // Task #1976 — Audit-historikk pr. bundle (drawer i Bundles.tsx).
+  app.get("/api/admin/bundles/:id/audit", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+      const rows = await db.execute<{
+        id: string;
+        bundle_id: string;
+        bundle_sku: string | null;
+        action: string;
+        actor: string | null;
+        diff: unknown;
+        notes: string | null;
+        created_at: string;
+      }>(sql`
+        SELECT id, bundle_id, bundle_sku, action, actor, diff, notes, created_at
+        FROM bundle_audit_log
+        WHERE bundle_id = ${req.params.id}
+        ORDER BY created_at DESC
+        LIMIT ${limit}
+      `);
+      res.json({ entries: rows.rows ?? [] });
+    } catch (err) {
+      logger.error(TAG, "bundle audit fetch failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente audit-logg" });
+    }
+  });
+
+  // Task #1976 — Kannibaliserings-rapport (bundle vs. enkeltkomponent-salg).
+  app.get("/api/admin/bundles/insights/cannibalization", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+      const sessionFrontId = currentSessionFrontId(req);
+      const requestedFront = typeof req.query.frontId === "string" && req.query.frontId
+        ? req.query.frontId
+        : null;
+      // Front-scoped admin må holde seg innenfor egen front; super-admin
+      // kan be om en spesifikk front eller la stå tom for "alle fronter".
+      const frontId = sessionFrontId ?? requestedFront;
+      const { getCannibalizationReport } = await import("../services/bundle-insights");
+      const report = await getCannibalizationReport(days, frontId);
+      res.json(report);
+    } catch (err) {
+      logger.error(TAG, "bundle cannibalization failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente rapport" });
+    }
+  });
+
+  // Task #1976 — Funnel pr. bundle: klikk → cart → kjøp via session_id.
+  app.get("/api/admin/bundles/:id/funnel", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+      const { getBundleFunnel } = await import("../services/bundle-insights");
+      const report = await getBundleFunnel(req.params.id, days);
+      if (!report) {
+        res.status(404).json({ error: "Bundle ikke funnet" });
+        return;
+      }
+      res.json(report);
+    } catch (err) {
+      logger.error(TAG, "bundle funnel failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente funnel" });
+    }
+  });
+
   // -------------------------------------------------------------------------
   // Purchase orders
   // -------------------------------------------------------------------------

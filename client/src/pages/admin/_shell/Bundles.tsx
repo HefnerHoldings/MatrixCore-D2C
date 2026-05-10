@@ -25,7 +25,29 @@ interface Bundle {
   description: string | null;
   status: string;
   priceOre: number | null;
+  // Task #1976 — sesong-vindu (kan være null for "alltid gyldig").
+  validFrom?: string | null;
+  validTo?: string | null;
   components: BundleComponent[];
+}
+
+// Task #1976 — Beregner et kort badge basert på valid_from/valid_to.
+// Returnerer null hvis bundlen ikke har en planlagt aktivering eller utløp
+// innen rimelig tid (60 dager). Tonen styrer farge: amber = aktiveres,
+// rose = utløper.
+function seasonBadge(b: Bundle): { text: string; tone: "amber" | "rose" } | null {
+  const now = Date.now();
+  const fromMs = b.validFrom ? new Date(b.validFrom).getTime() : null;
+  const toMs = b.validTo ? new Date(b.validTo).getTime() : null;
+  if (fromMs && fromMs > now) {
+    const days = Math.ceil((fromMs - now) / (24 * 60 * 60 * 1000));
+    return { text: days <= 1 ? "Aktiveres i dag" : `Aktiveres om ${days} dager`, tone: "amber" };
+  }
+  if (toMs && toMs > now) {
+    const days = Math.ceil((toMs - now) / (24 * 60 * 60 * 1000));
+    if (days <= 14) return { text: days <= 1 ? "Utløper i dag" : `Utløper om ${days} dager`, tone: "rose" };
+  }
+  return null;
 }
 
 interface NewComp { componentSku: string; quantity: number }
@@ -207,12 +229,83 @@ function KomponentKlikkPanel({ bundle }: { bundle: Bundle }) {
   );
 }
 
+// Task #1976 — Audit-drawer for en bundle. Viser hvem/hva/når og diff
+// (changedFields). Henter fra `/api/admin/bundles/:id/audit`.
+interface AuditEntry {
+  id: string;
+  bundle_id: string;
+  bundle_sku: string | null;
+  action: string;
+  actor: string | null;
+  diff: { before?: Record<string, unknown>; after?: Record<string, unknown>; changedFields?: string[]; reason?: string } | null;
+  notes: string | null;
+  created_at: string;
+}
+
+function AuditDrawer({ bundle, onClose }: { bundle: Bundle; onClose: () => void }) {
+  const q = useQuery<{ entries: AuditEntry[] }>({
+    queryKey: [`/api/admin/bundles/${bundle.id}/audit`],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/bundles/${bundle.id}/audit`, { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const entries = q.data?.entries ?? [];
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end" data-testid="overlay-audit-drawer">
+      <button className="absolute inset-0 bg-slate-900/40" onClick={onClose} aria-label="Lukk" />
+      <div className="relative bg-white border-l border-slate-200 w-full max-w-lg h-full overflow-auto p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[11px] uppercase tracking-wider text-slate-500">Audit-historikk</div>
+            <div className="text-base font-semibold text-slate-800">{bundle.name}</div>
+            <div className="font-mono text-[11px] text-slate-500">{bundle.bundleSku}</div>
+          </div>
+          <button className="text-slate-400 hover:text-slate-700" onClick={onClose} data-testid="btn-lukk-audit">×</button>
+        </div>
+        {q.isLoading && <div className="text-sm text-slate-500" data-testid="state-audit-loading">Henter…</div>}
+        {q.error && <div className="text-sm text-rose-700" data-testid="state-audit-error">Kunne ikke hente</div>}
+        {!q.isLoading && entries.length === 0 && <div className="text-sm text-slate-500" data-testid="state-audit-empty">Ingen audit-rader enda.</div>}
+        <ol className="space-y-3">
+          {entries.map((e) => (
+            <li key={e.id} className="border border-slate-200 p-3" data-testid={`row-audit-${e.id}`}>
+              <div className="flex items-baseline justify-between">
+                <div className="text-sm font-medium text-slate-800">
+                  {e.action === "create" && "Opprettet"}
+                  {e.action === "update" && "Endret"}
+                  {e.action === "delete" && "Slettet"}
+                  {e.action === "status_toggle" && "Status-endring"}
+                </div>
+                <div className="text-[11px] text-slate-500" title={e.created_at}>
+                  {new Date(e.created_at).toLocaleString("nb-NO")}
+                </div>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {e.actor ?? <span className="italic">Automatisk (scheduler)</span>}
+              </div>
+              {e.diff?.changedFields && e.diff.changedFields.length > 0 && (
+                <div className="text-[11px] text-slate-700 mt-2">
+                  <span className="text-slate-500">Endret felt:</span> {e.diff.changedFields.join(", ")}
+                </div>
+              )}
+              {e.notes && <div className="text-[11px] text-slate-600 mt-1">{e.notes}</div>}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
 export default function Bundles() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Bundle | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Task #1976 — Audit-drawer state.
+  const [auditFor, setAuditFor] = useState<Bundle | null>(null);
   const toggleExpanded = (id: string) => setExpanded((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -288,14 +381,33 @@ export default function Bundles() {
                       <tr className="border-b border-slate-50" data-testid={`row-bundle-${b.bundleSku}`}>
                         <td className="py-2.5 font-mono text-xs">{b.bundleSku}</td>
                         <td className="font-medium text-slate-800">
-                          {b.name}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span>{b.name}</span>
+                            {(() => {
+                              // Task #1976 — sesong-badge basert på valid_from/valid_to.
+                              const badge = seasonBadge(b);
+                              if (!badge) return null;
+                              const cls = badge.tone === "amber"
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-rose-50 text-rose-700 border-rose-200";
+                              return (
+                                <span className={`text-[10px] px-1.5 py-0.5 border ${cls}`} data-testid={`badge-season-${b.bundleSku}`}>
+                                  {badge.text}
+                                </span>
+                              );
+                            })()}
+                          </div>
                           {b.components.length > 0 && (
                             <div className="text-[11px] text-slate-500 mt-0.5">
                               {b.components.map((c) => `${c.componentSku} ×${c.quantity}`).join(" + ")}
                             </div>
                           )}
                         </td>
-                        <td><StatusPill tone={b.status === "active" ? "ok" : "neutral"}>{b.status === "active" ? "Aktiv" : "Inaktiv"}</StatusPill></td>
+                        <td>
+                          <StatusPill tone={b.status === "active" ? "ok" : b.status === "scheduled" ? "warn" : b.status === "expired" ? "crit" : "neutral"}>
+                            {b.status === "active" ? "Aktiv" : b.status === "scheduled" ? "Planlagt" : b.status === "expired" ? "Utløpt" : "Inaktiv"}
+                          </StatusPill>
+                        </td>
                         <td className="text-right tabular-nums">{b.components.length}</td>
                         <td className="text-right tabular-nums">{b.priceOre != null ? `${(b.priceOre / 100).toFixed(2)} kr` : "—"}</td>
                         <td className="text-right whitespace-nowrap">
@@ -307,7 +419,9 @@ export default function Bundles() {
                           >
                             {isOpen ? "Skjul klikk" : "Vis klikk"}
                           </button>
-                          <button className={`text-xs ${accent.text} hover:underline`} onClick={() => { setEditing(b); setShowNew(true); }} data-testid={`btn-rediger-${b.bundleSku}`}>{"Rediger"}</button>
+                          <button className={`text-xs ${accent.text} hover:underline mr-3`} onClick={() => { setEditing(b); setShowNew(true); }} data-testid={`btn-rediger-${b.bundleSku}`}>{"Rediger"}</button>
+                          {/* Task #1976 — Audit-drawer trigger. */}
+                          <button className="text-xs text-slate-600 hover:underline" onClick={() => setAuditFor(b)} data-testid={`btn-audit-${b.bundleSku}`}>Audit</button>
                         </td>
                       </tr>
                       {isOpen && (
@@ -326,6 +440,7 @@ export default function Bundles() {
         </Card>
       </NerveShell>
       {showNew && <NyBundleSkjema existing={editing} onClose={() => { setShowNew(false); setEditing(null); }} onSaved={() => qc.invalidateQueries({ queryKey: ["/api/admin/bundles"] })} />}
+      {auditFor && <AuditDrawer bundle={auditFor} onClose={() => setAuditFor(null)} />}
     </>
   );
 }

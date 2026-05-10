@@ -151,6 +151,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "pris-import": "PrisImport",
       // Task #450 — bundle/kit-administrasjon.
       bundles: "Bundles",
+      // Task #1976 — Bundles B-3: kannibaliserings-rapport + funnel-attribusjon.
+      // Composite slug så URL-en blir /admin/nettbutikk/bundles/innsikt
+      // (samme mønster som betalinger/replay).
+      "bundles/innsikt": "BundlesInnsikt",
       anm: "Anmeldelser",
       // Task #937 — Søke-analyse: topp-spørringer, CTR og no-click-spørringer.
       sokeanalyse: "Sokeanalyse",

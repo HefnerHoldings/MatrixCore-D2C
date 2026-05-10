@@ -227,6 +227,11 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_bundle_idx ON bundle_component_clicks (bundle_id, created_at)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_component_idx ON bundle_component_clicks (component_sku)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_created_idx ON bundle_component_clicks (created_at)`);
+      // Task #1976 — Funnel-attribusjon: koble klikk til etterfølgende
+      // cart_add/purchase via felles session_id. Idempotent ALTER.
+      await db.execute(sql`ALTER TABLE bundle_component_clicks ADD COLUMN IF NOT EXISTS session_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE bundle_component_clicks ADD COLUMN IF NOT EXISTS visitor_hash VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_session_idx ON bundle_component_clicks (session_id)`);
 
       // Task #1884 — to-stegs bulk-pris-import med rollback.
       // Tabellen er separat fra `bulk_price_imports` for å gi en klar

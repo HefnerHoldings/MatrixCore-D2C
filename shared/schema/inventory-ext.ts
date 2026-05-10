@@ -327,11 +327,17 @@ export const bundleComponentClicks = pgTable("bundle_component_clicks", {
   componentSku: text("component_sku").notNull(),
   productId: varchar("product_id"),
   url: text("url"),
+  // Task #1976 — Lar oss koble klikket til etterfølgende `cart_add` /
+  // `purchase` via felles session_id (cookie-sesjon i Express). Brukes
+  // av `getBundleFunnel` for å rangere komponent-klikk → kurv → kjøp.
+  sessionId: varchar("session_id"),
+  visitorHash: varchar("visitor_hash"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("bundle_component_clicks_bundle_idx").on(table.bundleId, table.createdAt),
   index("bundle_component_clicks_component_idx").on(table.componentSku),
   index("bundle_component_clicks_created_idx").on(table.createdAt),
+  index("bundle_component_clicks_session_idx").on(table.sessionId),
 ]);
 
 export type BundleComponentClick = typeof bundleComponentClicks.$inferSelect;

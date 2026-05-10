@@ -24,7 +24,11 @@ import {
 import { combinePromotionsByPriority } from "../services/promotion-stack-policy";
 
 const discountTypes = ["percentage", "fixed_amount", "free_shipping"] as const;
-const discountScopes = ["all", "products", "categories"] as const;
+// Task #1976 — `bundle`-scope lar admin begrense en kode til ett eller
+// flere konkrete bundle-IDer (scopeIds inneholder `bundles.id`). Pipelinen
+// matcher mot kurv-linjenes `bundleId` (som settes når linjen er en
+// bundle-instans i checkout-payloaden).
+const discountScopes = ["all", "products", "categories", "bundle"] as const;
 
 const dateField = z.union([z.string(), z.null()]).optional().transform(v => {
   if (v === null || v === undefined || v === "") return null;
@@ -622,6 +626,9 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     frontId: z.string().max(100).nullable().optional(),
     productIds: z.array(z.string().max(100)).max(500).optional(),
     categoryIds: z.array(z.string().max(100)).max(500).optional(),
+    // Task #1976 — bundle-IDer i kurven (settes av storefront når kurv-
+    // linjen tilhører en bundle-instans). Brukes for scope='bundle'.
+    bundleIds: z.array(z.string().max(100)).max(500).optional(),
     // Task #1963 — Identifikatorer slik at apply-endepunktet kan
     // forhåndsvise et "du har allerede brukt denne koden"-avvis før
     // kunden trykker "Bestill". Selve håndhevelsen skjer fortsatt i
@@ -641,7 +648,7 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (!parsed.success) {
         return res.status(400).json({ ok: false, error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const { code: rawCode, orderAmount, frontId, productIds, categoryIds, customerId, email, phone, context } = parsed.data;
+      const { code: rawCode, orderAmount, frontId, productIds, categoryIds, bundleIds, customerId, email, phone, context } = parsed.data;
       const code = normalizeCode(rawCode);
       // Task #1963 — Front-scopet oppslag: eksakt front-match først,
       // global fallback. Sikrer deterministisk valg når samme kode-
@@ -712,6 +719,11 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (dc.scope === "categories" && scopeIds.length > 0) {
         const match = (categoryIds ?? []).some((id) => scopeIds.includes(id));
         if (!match) return res.status(400).json({ ok: false, error: "Koden gjelder ingen av kategoriene i kurven" });
+      }
+      // Task #1976 — Bundle-scope.
+      if (dc.scope === "bundle" && scopeIds.length > 0) {
+        const match = (bundleIds ?? []).some((id) => scopeIds.includes(id));
+        if (!match) return res.status(400).json({ ok: false, error: "Koden gjelder ingen av bundlene i kurven" });
       }
 
       // Task #1963 — preview av maxUsesPerCustomer. Hvis klienten har

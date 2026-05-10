@@ -96,7 +96,7 @@ export interface PendingShipmentDto {
   orderRef: string | null;
   partnerId: string | null;
   customer: { name: string; email: string | null; phone: string | null; address: string | null; zipCode: string | null; city: string | null };
-  items: Array<{ sku: string | null; productName: string; quantity: number }>;
+  items: Array<{ sku: string | null; productName: string; quantity: number; pickInstructions?: string | null }>;
   invoiceNumber: string | null;
   invoicePdfUrl: string | null;
   /** Task #1987 — lager ordren pakkes fra (orders.warehouse_id). */
@@ -261,9 +261,17 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
         }
       }
 
-      // Hent items
-      const items = await db.execute<{ sku: string | null; productName: string; quantity: number }>(sql`
-        SELECT sku, product_name AS "productName", quantity FROM order_items WHERE order_id = ${order.id}
+      // Hent items. Task #1976 — LEFT JOIN bundles på sku=bundle_sku så
+      // 3PL-payloaden får med pick_instructions for bundle-linjer
+      // (NULL for vanlige produkter).
+      const items = await db.execute<{ sku: string | null; productName: string; quantity: number; pickInstructions: string | null }>(sql`
+        SELECT oi.sku,
+               oi.product_name AS "productName",
+               oi.quantity,
+               b.pick_instructions AS "pickInstructions"
+        FROM order_items oi
+        LEFT JOIN bundles b ON b.bundle_sku = oi.sku
+        WHERE oi.order_id = ${order.id}
       `);
 
       const wh = order.warehouseId ? whInfo.get(order.warehouseId) ?? null : null;
@@ -280,7 +288,7 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
           zipCode: order.zipCode ?? null,
           city: order.city ?? null,
         },
-        items: (items.rows as unknown as Array<{ sku: string | null; productName: string; quantity: number }>) ?? [],
+        items: (items.rows as unknown as Array<{ sku: string | null; productName: string; quantity: number; pickInstructions: string | null }>) ?? [],
         invoiceNumber,
         invoicePdfUrl,
         warehouseId: order.warehouseId ?? null,

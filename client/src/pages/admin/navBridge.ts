@@ -117,6 +117,8 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     prislister: { kind: "hubPage", hub: "nettbutikk", page: "prislister" },
     innkjop: { kind: "hubPage", hub: "nettbutikk", page: "innkjop" },
     bundles: { kind: "hubPage", hub: "nettbutikk", page: "bundles" },
+    // Task #1976 — Bundle-innsikt (kannibalisering + funnel).
+    "bundles/innsikt": { kind: "hubPage", hub: "nettbutikk", page: "bundles/innsikt" },
     "pris-import": { kind: "hubPage", hub: "nettbutikk", page: "pris-import" },
     avstemming: { kind: "hubPage", hub: "nettbutikk", page: "avstemming" },
     tvister: { kind: "hubPage", hub: "nettbutikk", page: "tvister" },
