@@ -35,6 +35,10 @@ import {
   stockPerWarehouse,
   warehouses,
   demandForecasts,
+  inventorySettingsPerSkuWarehouse,
+  suppliers,
+  purchaseOrders,
+  purchaseOrderLines,
 } from "@shared/schema/inventory-ext";
 import {
   fitHoltWinters,
@@ -713,4 +717,258 @@ export async function runWeeklyAbcXyzClassification(): Promise<{ skusClassified:
 
   logger.info(TAG, "weekly ABC/XYZ classification complete", { skusClassified });
   return { skusClassified };
+}
+
+// ---------------------------------------------------------------------------
+// Task #1978 — Stockout-risiko + foreslått auto-påfyll.
+//
+// Bruker den persisterte (eller fersk-beregnede) prognosen til å regne
+// "tom om X dager" for både P50 og P90, og foreslå et innkjøps-antall
+// som dekker lead-time + sikkerhets-vindu på P90-nivå. Tjenesten leser
+// per-SKU per-warehouse-overrides fra `inventory_settings_per_sku_warehouse`
+// og faller tilbake til siste leverandørs lead-time (purchase_orders →
+// suppliers.lead_time_max_days), så til en konservativ default på 14 dager.
+// ---------------------------------------------------------------------------
+
+export type StockoutRiskStatus = "ok" | "warn" | "critical";
+
+export interface StockoutRisk {
+  sku: string;
+  warehouseId: string | null;
+  currentStock: number;
+  safetyStock: number | null;
+  reorderPoint: number | null;
+  maxStock: number | null;
+  leadTimeDays: number;
+  leadTimeSource: "override" | "supplier" | "default";
+  // Antall dager før beholdningen treffer 0 (P50/P90). null = aldri innen
+  // forecast-horisonten (f.eks. fordi etterspørsel ≈ 0).
+  daysToStockoutP50: number | null;
+  daysToStockoutP90: number | null;
+  // Antall dager til vi treffer safety_stock (varsel før vi går tom).
+  daysToSafetyP50: number | null;
+  daysToSafetyP90: number | null;
+  // Foreslått innkjøps-antall (stykk). Dekker P90-etterspørsel i
+  // (lead_time + 30 dagers buffer), pluss safety_stock, minus nåværende
+  // beholdning og åpne innkjøp på vei. Capped på max_stock hvis satt.
+  suggestedReorderQty: number;
+  // Diagnostikk for "hvor kom dette tallet fra":
+  expectedDemandDuringLeadP90: number;
+  openIncomingQty: number;
+  status: StockoutRiskStatus;
+  forecastGeneratedAt: Date;
+  forecastSource: "cache" | "fresh";
+}
+
+const DEFAULT_LEAD_TIME_DAYS = 14;
+const SAFETY_BUFFER_DAYS_AFTER_LEAD = 30;
+
+async function fetchCurrentStock(sku: string, warehouseId: string | null): Promise<number> {
+  try {
+    if (warehouseId) {
+      const r = await db
+        .select({ qty: stockPerWarehouse.quantity })
+        .from(stockPerWarehouse)
+        .where(and(eq(stockPerWarehouse.sku, sku), eq(stockPerWarehouse.warehouseId, warehouseId)))
+        .limit(1);
+      return r[0]?.qty ?? 0;
+    }
+    // Global: prøv sum på tvers av warehouses, fallback til product_inventory.
+    const wh = await db
+      .select({ qty: sql<number>`COALESCE(SUM(${stockPerWarehouse.quantity}),0)::int` })
+      .from(stockPerWarehouse)
+      .where(eq(stockPerWarehouse.sku, sku));
+    const sum = wh[0]?.qty ?? 0;
+    if (sum > 0) return sum;
+    const inv = await db
+      .select({ qty: productInventory.stockQuantity })
+      .from(productInventory)
+      .where(eq(productInventory.sku, sku))
+      .limit(1);
+    return inv[0]?.qty ?? 0;
+  } catch (err) {
+    logger.warn(TAG, "fetchCurrentStock failed", { sku, warehouseId, error: String(err) });
+    return 0;
+  }
+}
+
+async function fetchInventorySettings(
+  sku: string,
+  warehouseId: string | null,
+): Promise<{ safetyStock: number | null; reorderPoint: number | null; maxStock: number | null; leadTimeDaysOverride: number | null }> {
+  if (!warehouseId) return { safetyStock: null, reorderPoint: null, maxStock: null, leadTimeDaysOverride: null };
+  try {
+    const r = await db
+      .select({
+        safetyStock: inventorySettingsPerSkuWarehouse.safetyStock,
+        reorderPoint: inventorySettingsPerSkuWarehouse.reorderPoint,
+        maxStock: inventorySettingsPerSkuWarehouse.maxStock,
+        leadTimeDaysOverride: inventorySettingsPerSkuWarehouse.leadTimeDaysOverride,
+      })
+      .from(inventorySettingsPerSkuWarehouse)
+      .where(and(
+        eq(inventorySettingsPerSkuWarehouse.sku, sku),
+        eq(inventorySettingsPerSkuWarehouse.warehouseId, warehouseId),
+      ))
+      .limit(1);
+    return {
+      safetyStock: r[0]?.safetyStock ?? null,
+      reorderPoint: r[0]?.reorderPoint ?? null,
+      maxStock: r[0]?.maxStock ?? null,
+      leadTimeDaysOverride: r[0]?.leadTimeDaysOverride ?? null,
+    };
+  } catch (err) {
+    logger.warn(TAG, "fetchInventorySettings failed", { sku, warehouseId, error: String(err) });
+    return { safetyStock: null, reorderPoint: null, maxStock: null, leadTimeDaysOverride: null };
+  }
+}
+
+async function fetchSupplierLeadTimeForSku(sku: string): Promise<number | null> {
+  try {
+    const r = await db
+      .select({ leadMax: suppliers.leadTimeMaxDays })
+      .from(purchaseOrderLines)
+      .innerJoin(purchaseOrders, eq(purchaseOrderLines.purchaseOrderId, purchaseOrders.id))
+      .innerJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
+      .where(eq(purchaseOrderLines.sku, sku))
+      .orderBy(sql`${purchaseOrders.createdAt} DESC NULLS LAST`)
+      .limit(1);
+    return r[0]?.leadMax ?? null;
+  } catch (err) {
+    logger.warn(TAG, "fetchSupplierLeadTimeForSku failed", { sku, error: String(err) });
+    return null;
+  }
+}
+
+async function fetchOpenIncomingQty(sku: string, warehouseId: string | null): Promise<number> {
+  try {
+    const conditions = [
+      eq(purchaseOrderLines.sku, sku),
+      sql`${purchaseOrders.status} IN ('draft', 'sent', 'partially_received')`,
+    ];
+    if (warehouseId) conditions.push(eq(purchaseOrders.warehouseId, warehouseId));
+    const rows = await db
+      .select({
+        qty: purchaseOrderLines.quantity,
+        received: purchaseOrderLines.receivedQuantity,
+      })
+      .from(purchaseOrderLines)
+      .innerJoin(purchaseOrders, eq(purchaseOrderLines.purchaseOrderId, purchaseOrders.id))
+      .where(and(...conditions));
+    return rows.reduce((s, r) => s + Math.max(0, (r.qty ?? 0) - (r.received ?? 0)), 0);
+  } catch (err) {
+    logger.warn(TAG, "fetchOpenIncomingQty failed", { sku, warehouseId, error: String(err) });
+    return 0;
+  }
+}
+
+function findDayWhenCumulativeReaches(daily: number[], target: number): number | null {
+  if (target <= 0) return 0;
+  let cum = 0;
+  for (let i = 0; i < daily.length; i++) {
+    cum += Math.max(0, daily[i] ?? 0);
+    if (cum >= target) return i + 1; // dag-tall (1-indeksert) hvor terskelen passeres
+  }
+  return null;
+}
+
+function sumFirstN(arr: number[], n: number): number {
+  let s = 0;
+  const upper = Math.min(arr.length, n);
+  for (let i = 0; i < upper; i++) s += Math.max(0, arr[i] ?? 0);
+  return s;
+}
+
+export async function computeStockoutRisk(
+  sku: string,
+  warehouseId: string | null,
+  opts: { horizonDays?: number } = {},
+): Promise<StockoutRisk> {
+  const horizon = opts.horizonDays ?? 90;
+  // Hent (eller bygg) forecast.
+  let forecastSource: "cache" | "fresh" = "cache";
+  let forecast = await getLatestDemandForecast(sku, warehouseId, horizon);
+  if (!forecast) {
+    forecast = await buildDemandForecast(sku, warehouseId, horizon);
+    forecastSource = "fresh";
+  }
+
+  const [currentStock, settings, openIncoming] = await Promise.all([
+    fetchCurrentStock(sku, warehouseId),
+    fetchInventorySettings(sku, warehouseId),
+    fetchOpenIncomingQty(sku, warehouseId),
+  ]);
+
+  let leadTimeDays: number;
+  let leadTimeSource: "override" | "supplier" | "default";
+  if (settings.leadTimeDaysOverride && settings.leadTimeDaysOverride > 0) {
+    leadTimeDays = settings.leadTimeDaysOverride;
+    leadTimeSource = "override";
+  } else {
+    const supplierLead = await fetchSupplierLeadTimeForSku(sku);
+    if (supplierLead && supplierLead > 0) {
+      leadTimeDays = supplierLead;
+      leadTimeSource = "supplier";
+    } else {
+      leadTimeDays = DEFAULT_LEAD_TIME_DAYS;
+      leadTimeSource = "default";
+    }
+  }
+
+  const safetyStock = settings.safetyStock;
+  const safetyTarget = Math.max(0, currentStock - (safetyStock ?? 0));
+
+  const daysToStockoutP50 = findDayWhenCumulativeReaches(forecast.forecastP50, currentStock);
+  const daysToStockoutP90 = findDayWhenCumulativeReaches(forecast.forecastP90, currentStock);
+  const daysToSafetyP50 = safetyStock != null
+    ? findDayWhenCumulativeReaches(forecast.forecastP50, safetyTarget)
+    : null;
+  const daysToSafetyP90 = safetyStock != null
+    ? findDayWhenCumulativeReaches(forecast.forecastP90, safetyTarget)
+    : null;
+
+  // Foreslått innkjøp: dekk P90 i (lead_time + buffer) + safety, minus
+  // nåværende beholdning og åpne innkjøp på vei.
+  const coverageDays = leadTimeDays + SAFETY_BUFFER_DAYS_AFTER_LEAD;
+  const expectedDemandDuringLeadP90 = sumFirstN(forecast.forecastP90, leadTimeDays);
+  const expectedDemandCoverageP90 = sumFirstN(forecast.forecastP90, coverageDays);
+  let suggested = Math.ceil(expectedDemandCoverageP90 + (safetyStock ?? 0) - currentStock - openIncoming);
+  if (suggested < 0) suggested = 0;
+  if (settings.maxStock && settings.maxStock > 0) {
+    const maxOrderable = Math.max(0, settings.maxStock - currentStock - openIncoming);
+    suggested = Math.min(suggested, maxOrderable);
+  }
+
+  // Status: critical hvis tom (P90) før lead-time er over, warn hvis
+  // P50-stockout innen lead-time + buffer eller hvis vi er under safety.
+  let status: StockoutRiskStatus = "ok";
+  const p90InLead = daysToStockoutP90 != null && daysToStockoutP90 <= leadTimeDays;
+  const p50InCoverage = daysToStockoutP50 != null && daysToStockoutP50 <= coverageDays;
+  const belowSafety = safetyStock != null && currentStock <= safetyStock;
+  if (p90InLead || (belowSafety && (daysToStockoutP50 ?? Infinity) <= leadTimeDays)) {
+    status = "critical";
+  } else if (p50InCoverage || belowSafety) {
+    status = "warn";
+  }
+
+  return {
+    sku,
+    warehouseId,
+    currentStock,
+    safetyStock,
+    reorderPoint: settings.reorderPoint,
+    maxStock: settings.maxStock,
+    leadTimeDays,
+    leadTimeSource,
+    daysToStockoutP50,
+    daysToStockoutP90,
+    daysToSafetyP50,
+    daysToSafetyP90,
+    suggestedReorderQty: suggested,
+    expectedDemandDuringLeadP90: Math.round(expectedDemandDuringLeadP90),
+    openIncomingQty: openIncoming,
+    status,
+    forecastGeneratedAt: forecast.generatedAt,
+    forecastSource,
+  };
 }

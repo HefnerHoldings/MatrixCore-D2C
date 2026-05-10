@@ -34,6 +34,7 @@ import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
 import {
   buildDemandForecast,
   getLatestDemandForecast,
+  computeStockoutRisk,
 } from "../services/demand-forecast";
 import { invalidateStorefrontProductsCache } from "../storage/storefront";
 import { withCacheInvalidation } from "../services/cache-invalidation";
@@ -504,6 +505,53 @@ export function registerInventoryV2Routes(app: Express) {
     } catch (err) {
       logger.error(TAG, "forecast endpoint failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke beregne forecast" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1978 — Stockout-risiko + foreslått auto-påfyll basert på prognosen.
+  // Kobler `demand_forecasts` mot `product_inventory.stock` +
+  // `inventory_settings_per_sku_warehouse.lead_time_days_override` og
+  // returnerer "tom om X dager" (P50/P90), status og forslag til antall.
+  // -------------------------------------------------------------------------
+  app.get("/api/admin/inventory/stockout-risk", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const sku = String(req.query.sku ?? "").trim();
+      if (!sku) return res.status(400).json({ error: "sku er påkrevd" });
+      const warehouseRaw = req.query.warehouseId;
+      const warehouseId = typeof warehouseRaw === "string" && warehouseRaw.length > 0
+        ? warehouseRaw
+        : null;
+      const horizonRaw = Number(req.query.horizon ?? 90);
+      const horizon = Number.isFinite(horizonRaw)
+        ? Math.max(7, Math.min(180, Math.round(horizonRaw)))
+        : 90;
+
+      // Samme front-scope-policy som /forecast: partner-admins MÅ sende
+      // warehouseId mot et lager de eier. Globalt scope er superadmin-only.
+      const sessionFrontId = currentSessionFrontId(req);
+      if (sessionFrontId) {
+        if (!warehouseId) {
+          return res.status(400).json({
+            error: "warehouseId er påkrevd for partner-admin",
+          });
+        }
+        const wh = await db
+          .select({ frontId: warehouses.frontId })
+          .from(warehouses)
+          .where(eq(warehouses.id, warehouseId))
+          .limit(1);
+        if (!wh[0] || wh[0].frontId !== sessionFrontId) {
+          return res.status(403).json({ error: "Mangler tilgang til dette lageret" });
+        }
+      }
+
+      const risk = await computeStockoutRisk(sku, warehouseId, { horizonDays: horizon });
+      return res.json({ risk });
+    } catch (err) {
+      logger.error(TAG, "stockout-risk endpoint failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke beregne stockout-risiko" });
     }
   });
 

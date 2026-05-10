@@ -30,6 +30,155 @@ type ForecastPayload = {
   source: "cache" | "fresh";
 };
 
+// Task #1978 — stockout-risiko + foreslått auto-påfyll fra prognosen.
+type StockoutRiskPayload = {
+  risk: {
+    sku: string;
+    warehouseId: string | null;
+    currentStock: number;
+    safetyStock: number | null;
+    reorderPoint: number | null;
+    maxStock: number | null;
+    leadTimeDays: number;
+    leadTimeSource: "override" | "supplier" | "default";
+    daysToStockoutP50: number | null;
+    daysToStockoutP90: number | null;
+    daysToSafetyP50: number | null;
+    daysToSafetyP90: number | null;
+    suggestedReorderQty: number;
+    expectedDemandDuringLeadP90: number;
+    openIncomingQty: number;
+    status: "ok" | "warn" | "critical";
+    forecastGeneratedAt: string;
+    forecastSource: "cache" | "fresh";
+  };
+};
+
+function useStockoutRisk(sku: string | undefined, warehouseId: string | null | undefined) {
+  return useQuery<StockoutRiskPayload>({
+    queryKey: ["/api/admin/inventory/stockout-risk", sku, warehouseId ?? "global"],
+    enabled: !!sku,
+    queryFn: async () => {
+      const params = new URLSearchParams({ sku: sku!, horizon: "90" });
+      if (warehouseId) params.set("warehouseId", warehouseId);
+      const r = await fetch(`/api/admin/inventory/stockout-risk?${params.toString()}`, {
+        credentials: "include",
+      });
+      if (!r.ok) throw new Error(`stockout-risk http ${r.status}`);
+      return r.json();
+    },
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+}
+
+function StockoutRiskSection({ sku, warehouseId }: { sku: string; warehouseId?: string | null }) {
+  const { t } = useTranslation();
+  const q = useStockoutRisk(sku, warehouseId ?? null);
+
+  if (q.isLoading) {
+    return (
+      <section data-testid="section-stockout-loading">
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+          {t("lager.drawer.stockoutTitle", "Utsolgt-risiko")}
+        </div>
+        <div className="rounded-md border border-slate-200 p-3 text-[12px] text-slate-500">
+          {t("lager.drawer.stockoutLoading", "Beregner risiko…")}
+        </div>
+      </section>
+    );
+  }
+  if (q.isError || !q.data) {
+    return (
+      <section data-testid="section-stockout-error">
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+          {t("lager.drawer.stockoutTitle", "Utsolgt-risiko")}
+        </div>
+        <div className="rounded-md border border-amber-200 bg-amber-50/40 p-3 text-[12px] text-amber-800">
+          {t("lager.drawer.stockoutUnavailable", "Risiko ikke tilgjengelig for dette SKU enda.")}
+        </div>
+      </section>
+    );
+  }
+
+  const r = q.data.risk;
+  const tone =
+    r.status === "critical" ? { box: "border-rose-300 bg-rose-50/60", text: "text-rose-700", chip: "bg-rose-100 text-rose-700" }
+    : r.status === "warn"   ? { box: "border-amber-300 bg-amber-50/60", text: "text-amber-700", chip: "bg-amber-100 text-amber-800" }
+    :                          { box: "border-emerald-200 bg-emerald-50/40", text: "text-emerald-700", chip: "bg-emerald-100 text-emerald-700" };
+
+  const fmtDays = (n: number | null) =>
+    n == null
+      ? t("lager.drawer.stockoutBeyondHorizon", ">{{d}}d", { d: 90 })
+      : t("lager.drawer.stockoutDays", "{{n}}d", { n });
+
+  const leadTimeSourceLabel =
+    r.leadTimeSource === "override"
+      ? t("lager.drawer.stockoutLeadOverride", "egen override")
+      : r.leadTimeSource === "supplier"
+        ? t("lager.drawer.stockoutLeadSupplier", "leverandør")
+        : t("lager.drawer.stockoutLeadDefault", "default");
+
+  const statusLabel =
+    r.status === "critical"
+      ? t("lager.drawer.stockoutCritical", "Kritisk")
+      : r.status === "warn"
+        ? t("lager.drawer.stockoutWarn", "Bør bestilles")
+        : t("lager.drawer.stockoutOk", "OK");
+
+  return (
+    <section data-testid="section-stockout">
+      <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+        {t("lager.drawer.stockoutTitle", "Utsolgt-risiko")}
+      </div>
+      <div className={`rounded-md border ${tone.box} p-3 space-y-2`}>
+        <div className="flex items-center justify-between">
+          <div className="text-[12px] text-slate-700">
+            {t("lager.drawer.stockoutLead", "Ledetid")}:
+            <span className="ml-1 font-semibold tabular-nums">{r.leadTimeDays} {t("lager.drawer.days", "dager")}</span>
+            <span className="ml-1 text-[10px] text-slate-500">({leadTimeSourceLabel})</span>
+          </div>
+          <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded ${tone.chip}`} data-testid="chip-stockout-status">
+            {statusLabel}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded border border-slate-200 bg-white/60 p-2">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("lager.drawer.stockoutP50", "Tom om (P50)")}</div>
+            <div className={`text-base font-semibold tabular-nums ${tone.text}`} data-testid="text-stockout-p50">{fmtDays(r.daysToStockoutP50)}</div>
+          </div>
+          <div className="rounded border border-slate-200 bg-white/60 p-2">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">{t("lager.drawer.stockoutP90", "Tom om (P90)")}</div>
+            <div className={`text-base font-semibold tabular-nums ${tone.text}`} data-testid="text-stockout-p90">{fmtDays(r.daysToStockoutP90)}</div>
+          </div>
+        </div>
+        {r.safetyStock != null && (
+          <div className="text-[11px] text-slate-600 pt-1 border-t border-slate-200">
+            {t(
+              "lager.drawer.stockoutSafetyLine",
+              "Når sikkerhetslager ({{safety}} stk) — P50 {{p50}} · P90 {{p90}}",
+              {
+                safety: r.safetyStock,
+                p50: fmtDays(r.daysToSafetyP50),
+                p90: fmtDays(r.daysToSafetyP90),
+              },
+            )}
+          </div>
+        )}
+        {r.openIncomingQty > 0 && (
+          <div className="text-[11px] text-slate-600">
+            {t(
+              "lager.drawer.stockoutIncoming",
+              "Åpne innkjøp på vei: {{qty}} stk (allerede trukket fra forslaget)",
+              { qty: r.openIncomingQty },
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function ForecastSection({ sku, warehouseId }: { sku: string; warehouseId?: string | null }) {
   const { t } = useTranslation();
   const params = new URLSearchParams({ sku, horizon: "90" });
@@ -179,7 +328,17 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const data = getLagerDrawerData(r);
   const pct = r.maks > 0 ? Math.round((r.beholdning / r.maks) * 100) : 0;
   const totalt = data.fordeling.reduce((sum, l) => sum + l.antall, 0);
-  const innkjopAntall = Math.max(r.maks - r.beholdning, 0);
+  // Task #1978 — Bytt ut det naive `maks - beholdning` med foreslått antall
+  // fra prognose-endepunktet når vi har et ekte SKU. Faller tilbake til
+  // gammel beregning hvis risiko-data mangler (mockup/preview).
+  const riskQuery = useStockoutRisk(record?.sku, record?.warehouseId ?? null);
+  const suggestedQty = riskQuery.data?.risk.suggestedReorderQty;
+  const innkjopAntall = typeof suggestedQty === "number"
+    ? suggestedQty
+    : Math.max(r.maks - r.beholdning, 0);
+  const innkjopKilde = typeof suggestedQty === "number"
+    ? t("lager.drawer.purchaseSourceForecast", "fra prognose")
+    : t("lager.drawer.purchaseSourceFallback", "maks − beholdning");
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-lager-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-lager-detalj" />
@@ -277,7 +436,10 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           </section>
 
           {record && record.sku ? (
-            <ForecastSection sku={record.sku} warehouseId={record.warehouseId ?? null} />
+            <>
+              <ForecastSection sku={record.sku} warehouseId={record.warehouseId ?? null} />
+              <StockoutRiskSection sku={record.sku} warehouseId={record.warehouseId ?? null} />
+            </>
           ) : null}
 
           <section>
@@ -289,7 +451,10 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">{t("lager.drawer.quantity", "Antall")}</span>
-                <span className="font-semibold tabular-nums">{innkjopAntall} {t("lager.drawer.pieces", "stk")}</span>
+                <span className="font-semibold tabular-nums" data-testid="text-foreslatt-antall">
+                  {innkjopAntall} {t("lager.drawer.pieces", "stk")}
+                  <span className="ml-1 text-[10px] font-normal text-slate-500">({innkjopKilde})</span>
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">{t("lager.drawer.leadTime", "Ledetid")}</span>
