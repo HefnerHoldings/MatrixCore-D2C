@@ -278,6 +278,16 @@ export const withdrawalRequests = pgTable("withdrawal_requests", {
   carrierState: text("carrier_state"), // siste statusoppdatering fra fraktselskap
   carrierUpdatedAt: timestamp("carrier_updated_at"),
   receivedAt: timestamp("received_at"), // når lager mottok returen
+  // Task #2003 (RR-1) — kunde-styrt retur-skjema. Disse feltene fanger
+  // hva slags retur det er, en standardisert årsakskode + fri tekst, og
+  // et JSON-spor for auto-evaluering (policy-vurdering, fraud-flags) som
+  // RR-2..RR-5 bygger videre på. Alle er nullable for bakoverkompat med
+  // eksisterende rader fra admin-flyten / kunde-portalen.
+  requestType: text("request_type"),          // 'angrerett' | 'reklamasjon' | 'bytt' | 'annet'
+  idempotencyKey: text("idempotency_key"),    // klient-generert UUID — UNIQUE (order_id, idempotency_key)
+  customerReasonCode: text("customer_reason_code"), // standardisert taksonomi (se RETURN_REASON_CODES)
+  customerReasonText: text("customer_reason_text"), // fri tekst (≤ 1000 tegn)
+  autoDecisionReason: jsonb("auto_decision_reason"), // { policyChecks: [...], fraudSignals: [...], autoApprovedAmountOre?: number }
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("withdrawal_requests_order_idx").on(table.orderId),
@@ -285,6 +295,62 @@ export const withdrawalRequests = pgTable("withdrawal_requests", {
   index("withdrawal_requests_front_idx").on(table.frontId),
   index("withdrawal_requests_customer_idx").on(table.customerId),
 ]);
+
+// =====================================================================
+// return_fraud_signals — Task #2003 (RR-1). Rullerende 90-dagers teller
+// for retur-frekvens per kunde + per kontaktpunkt (e-post/telefon for
+// gjeste-kjøp). RR-2 vil legge til flere signaler (samme bilde brukt på
+// flere saker, samme adresse på flere kontoer, osv.) — denne tabellen
+// er fundamentet de fyller.
+// =====================================================================
+export const returnFraudSignals = pgTable("return_fraud_signals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Identifikator-type: 'customer' | 'email' | 'phone'.
+  identifierType: text("identifier_type").notNull(),
+  identifierValue: text("identifier_value").notNull(),
+  // Antall retur-saker innenfor 90-dagers vinduet, beregnet ved insert.
+  returnsCount90d: integer("returns_count_90d").notNull().default(0),
+  // Sist sett — `withdrawalRequestId` peker på saken som trigget oppdatering.
+  lastWithdrawalRequestId: varchar("last_withdrawal_request_id"),
+  // Markert for review når terskel passeres (RR-2 enforcer; RR-1 logger).
+  flaggedAt: timestamp("flagged_at"),
+  flagReason: text("flag_reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("return_fraud_signals_identifier_uq").on(table.identifierType, table.identifierValue),
+  index("return_fraud_signals_flagged_idx").on(table.flaggedAt),
+]);
+
+export const insertReturnFraudSignalSchema = createInsertSchema(returnFraudSignals).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertReturnFraudSignal = z.infer<typeof insertReturnFraudSignalSchema>;
+export type ReturnFraudSignal = typeof returnFraudSignals.$inferSelect;
+
+// Standardisert årsaks-taksonomi for kunde-retur-skjemaet (Task #2003 RR-1).
+// Frontend mapper disse til lokaliserte labels; admin-rapporter og
+// auto-decision-engine (RR-2) bruker den samme enumen.
+export const RETURN_REASON_CODES = [
+  "not_as_described",
+  "damaged",
+  "wrong_item",
+  "changed_mind",
+  "too_late",
+  "quality",
+  "other",
+] as const;
+export type ReturnReasonCode = (typeof RETURN_REASON_CODES)[number];
+
+export const RETURN_REQUEST_TYPES = [
+  "angrerett",
+  "reklamasjon",
+  "bytt",
+  "annet",
+] as const;
+export type ReturnRequestType = (typeof RETURN_REQUEST_TYPES)[number];
 
 export const insertWithdrawalRequestSchema = createInsertSchema(withdrawalRequests).omit({
   id: true,

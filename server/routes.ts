@@ -470,6 +470,17 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2003 (RR-1) — sørg for at withdrawal_requests har de nye
+  // retur-skjema-kolonnene og at return_fraud_signals-tabellen finnes
+  // før routes/scheduler-jobber leser/skriver mot dem.
+  try {
+    const { ensureReturnFundament } = await import("./services/return-fraud-ensure");
+    await ensureReturnFundament();
+    logger.info("ReturnFundament", "withdrawal_requests + return_fraud_signals verified");
+  } catch (err: unknown) {
+    logger.error("ReturnFundament", "ensureReturnFundament failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #910 — sørg for at storefront_health_probes-tabellen finnes
   // (live-statussjekken skriver dit hver tikk og admin-panelet leser
   // tidslinje + uptime). Egen try/catch så et tabell-problem ikke

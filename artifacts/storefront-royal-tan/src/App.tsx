@@ -52,6 +52,7 @@ export default function App() {
             <Route path="/takk" component={Takk} />
             <Route path="/vilkar" component={Vilkar} />
             <Route path="/integritetspolicy" component={Integritetspolicy} />
+            <Route path="/angrerett" component={AngrerettRetur} />
             <Route path="/angrerett-retur" component={AngrerettRetur} />
             <Route path="/blogg" component={Blogg} />
             <Route path="/blogg/:slug" component={Article} />
@@ -73,7 +74,7 @@ export default function App() {
         <nav style={{ display: "flex", gap: 16 }}>
           <Link href="/vilkar">Vilkår</Link>
           <Link href="/integritetspolicy">Personvern</Link>
-          <Link href="/angrerett-retur">Angrerett &amp; retur</Link>
+          <Link href="/angrerett">Angrerett &amp; retur</Link>
         </nav>
       </footer>
 

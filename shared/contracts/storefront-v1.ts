@@ -1139,6 +1139,11 @@ export const STOREFRONT_ROUTES = {
 
   // Task #780 — Per-front design-slot innhold (admin-styrt tekst per side).
   designSlots:        { method: "GET",  path: "/design-slots/:surface" },
+
+  // Task #2003 (RR-1) — Selvbetjent retur-skjema.
+  returnLookup:       { method: "POST", path: "/returns/lookup" },
+  returnSubmit:       { method: "POST", path: "/returns" },
+  returnUploadUrl:    { method: "POST", path: "/returns/upload-url" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -1425,3 +1430,168 @@ export const searchSuggestResponse = z.object({
   suggestions: z.array(searchSuggestion),
 });
 export type SearchSuggestResponse = z.infer<typeof searchSuggestResponse>;
+
+// ---------------------------------------------------------------------
+// Task #2003 (RR-1) — Selvbetjent retur-skjema.
+// Standardisert årsak-taksonomi (matcher RETURN_REASON_CODES i
+// shared/schema/billing.ts) + multi-felt ordre-oppslag + linje-utvalg
+// + bilde-vedlegg via signed PUT mot object storage.
+// ---------------------------------------------------------------------
+export const returnReasonCode = z.enum([
+  "not_as_described",
+  "damaged",
+  "wrong_item",
+  "changed_mind",
+  "too_late",
+  "quality",
+  "other",
+]);
+export type ReturnReasonCode = z.infer<typeof returnReasonCode>;
+
+export const returnRequestType = z.enum([
+  "angrerett",
+  "reklamasjon",
+  "bytt",
+  "annet",
+]);
+export type ReturnRequestType = z.infer<typeof returnRequestType>;
+
+// Multi-modus oppslag — kunden velger én av fire identifikasjons-modi:
+//   1. orderRef + (email|phone|zipCode)   — direkte oppslag, single match
+//   2. email + approxDate                 — ingen ordre-nr, fuzzy dato
+//   3. phone + approxDate                 — ingen ordre-nr, fuzzy dato
+//   4. name + zipCode                     — fallback uten kontakt-info
+//
+// Server normaliserer (case/trim/digits-only) og kan returnere én av
+// to respons-varianter: `single` (eksakt match) eller `multiMatch`
+// (flere kandidater — viser maskerte stubs så kunden bekrefter hvilken
+// ordre uten at vi lekker andre kunders data).
+export const returnLookupRequest = z.object({
+  orderRef: z.string().trim().min(1).max(64).optional(),
+  email: z.string().trim().email().max(254).optional(),
+  phone: z.string().trim().min(4).max(32).optional(),
+  zipCode: z.string().trim().min(2).max(16).optional(),
+  name: z.string().trim().min(2).max(120).optional(),
+  // ISO-dato (YYYY-MM-DD) — server matcher ±7 dager rundt orderDate.
+  approxDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).refine(
+  (v) => {
+    const hasOrderRef = Boolean(v.orderRef);
+    const hasContactWithRef = hasOrderRef && Boolean(v.email || v.phone || v.zipCode);
+    const hasEmailDate = Boolean(v.email && v.approxDate);
+    const hasPhoneDate = Boolean(v.phone && v.approxDate);
+    const hasNameZip = Boolean(v.name && v.zipCode);
+    return hasContactWithRef || hasEmailDate || hasPhoneDate || hasNameZip;
+  },
+  {
+    message:
+      "Bruk én av: ordrenummer + e-post/telefon/postnr, e-post + dato, telefon + dato, eller navn + postnr",
+  },
+);
+export type ReturnLookupRequest = z.infer<typeof returnLookupRequest>;
+
+export const returnLookupLine = z.object({
+  orderItemId: z.string(),
+  productName: z.string(),
+  sku: z.string().nullable(),
+  quantity: z.number().int().positive(),
+  unitPriceOre: z.number().int().nonnegative(),
+});
+
+export const returnLookupSingleMatch = z.object({
+  matchType: z.literal("single"),
+  orderId: z.string(),
+  wooOrderId: z.string().nullable(),
+  customerName: z.string(),
+  orderDate: isoDate,
+  withinWithdrawalWindow: z.boolean(),
+  withdrawalDeadline: isoDate.nullable(),
+  totalOre: z.number().int().nonnegative(),
+  currency: z.string(),
+  lines: z.array(returnLookupLine),
+  // Eksisterende åpne saker mot ordren — UI-en bruker dette til å
+  // hindre dobbel-innsending mens en sak er pending/approved.
+  hasOpenWithdrawal: z.boolean(),
+});
+
+// Maskert kandidat — viser nok info til at kunden gjenkjenner ordren
+// uten å eksponere andres PII. UI viser "ordre fra <dato>, slutter på
+// e@d***.no, sum 449,- ".
+export const returnLookupCandidate = z.object({
+  orderId: z.string(),
+  wooOrderId: z.string().nullable(),
+  orderDate: isoDate,
+  // Maskerte stubs — server bygger disse, klient viser dem rått.
+  emailMasked: z.string().nullable(),
+  phoneMasked: z.string().nullable(),
+  nameMasked: z.string().nullable(),
+  zipMasked: z.string().nullable(),
+  totalOre: z.number().int().nonnegative(),
+  currency: z.string(),
+});
+
+export const returnLookupMultiMatch = z.object({
+  matchType: z.literal("multi"),
+  candidates: z.array(returnLookupCandidate).max(10),
+});
+
+export const returnLookupResponse = z.discriminatedUnion("matchType", [
+  returnLookupSingleMatch,
+  returnLookupMultiMatch,
+]);
+export type ReturnLookupResponse = z.infer<typeof returnLookupResponse>;
+
+export const returnSubmitRequest = z.object({
+  orderId: z.string().min(1),
+  // Identifikator-feltene fra lookup — server re-validerer identitet
+  // i tilfelle klient hopper over lookup-steget eller orderId er
+  // gjettet.
+  email: z.string().trim().email().max(254).optional(),
+  phone: z.string().trim().min(4).max(32).optional(),
+  zipCode: z.string().trim().min(2).max(16).optional(),
+  name: z.string().trim().min(2).max(120).optional(),
+  requestType: returnRequestType,
+  reasonCode: returnReasonCode,
+  reasonText: z.string().trim().max(1000).optional(),
+  lines: z.array(z.object({
+    orderItemId: z.string().min(1),
+    quantity: z.number().int().positive(),
+  })).min(1).max(50),
+  // Sti returnert fra /returns/upload-url etter at kunden lastet opp
+  // bildet direkte til signed PUT-URL-en. Server normaliserer til
+  // /objects/<id>-format før lagring. OBLIGATORISK når
+  // requestType='reklamasjon' og return_policy.requirePhotoForReklamasjon
+  // er true (default).
+  customerPhotoPath: z.string().max(512).optional(),
+  // Klient-generert UUID — server dedupliserer på (orderId, idempotencyKey)
+  // i 24t så dobbel-klikk / nettverks-retry ikke produserer to saker.
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+export type ReturnSubmitRequest = z.infer<typeof returnSubmitRequest>;
+
+export const returnSubmitResponse = z.object({
+  ok: z.literal(true),
+  withdrawalRequestId: z.string(),
+  status: z.string(),
+  // Foreslått refusjon i øre (auto-beregnet fra valgte linjer; admin
+  // kan justere ved godkjenning).
+  proposedRefundAmountOre: z.number().int().nonnegative(),
+  // RR-1 logger fraud-signaler men enforcer ingenting; UI viser kun
+  // bekreftelse. RR-2 vil bytte til `requiresReview: boolean`.
+  flaggedForReview: z.boolean(),
+});
+export type ReturnSubmitResponse = z.infer<typeof returnSubmitResponse>;
+
+export const returnUploadUrlRequest = z.object({
+  contentType: z.string().trim().max(128).optional(),
+});
+export type ReturnUploadUrlRequest = z.infer<typeof returnUploadUrlRequest>;
+
+export const returnUploadUrlResponse = z.object({
+  uploadUrl: z.string().url(),
+  // Sti UI-en sender tilbake i /returns body — server normaliserer
+  // signed-URL-en til en /objects/<id>-sti før den persisteres.
+  objectPath: z.string(),
+  expiresInSeconds: z.number().int().positive(),
+});
+export type ReturnUploadUrlResponse = z.infer<typeof returnUploadUrlResponse>;

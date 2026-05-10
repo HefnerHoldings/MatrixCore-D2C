@@ -168,6 +168,12 @@ export const SYSTEM_SETTING_KEYS = {
   // skru av jobben for én front (Black Week, manuell håndtering) eller
   // heve batchgrensen midlertidig uten ny deploy.
   WAREHOUSE_REROUTE_SETTINGS: "warehouse_reroute_settings",
+  // Task #2003 (RR-1) — Selvbetjent retur-policy. Konfig styrer
+  // angrefrist (dager), reklamasjons-vindu, om bilde er obligatorisk
+  // for reklamasjon, og fraud-terskel (≥ N returer på 90 dager flagger
+  // saken for review). Skjema: returnPolicySchema i
+  // `server/services/return-policy.ts`.
+  RETURN_POLICY: "return_policy",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.

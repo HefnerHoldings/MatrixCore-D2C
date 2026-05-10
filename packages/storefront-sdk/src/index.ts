@@ -65,6 +65,18 @@ import {
   tryOnCreateResponse,
   tryOnSessionView,
   type TryOnCreateRequest,
+  returnLookupRequest,
+  returnLookupResponse,
+  returnSubmitRequest,
+  returnSubmitResponse,
+  returnUploadUrlRequest,
+  returnUploadUrlResponse,
+  type ReturnLookupRequest,
+  type ReturnLookupResponse,
+  type ReturnSubmitRequest,
+  type ReturnSubmitResponse,
+  type ReturnUploadUrlRequest,
+  type ReturnUploadUrlResponse,
   liveShowPublic,
   liveShowEventRequest,
   liveShowEventResponse,
@@ -554,5 +566,28 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         : "";
       return get(`${path}${qs}`, landingPage);
     },
+
+    // ---- Selvbetjent retur (Task #2003 RR-1) ----
+    lookupReturnOrder: (body: ReturnLookupRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnLookup.path,
+        body,
+        returnLookupRequest,
+        returnLookupResponse,
+      ),
+    submitReturn: (body: ReturnSubmitRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnSubmit.path,
+        body,
+        returnSubmitRequest,
+        returnSubmitResponse,
+      ),
+    requestReturnUploadUrl: (body: ReturnUploadUrlRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnUploadUrl.path,
+        body,
+        returnUploadUrlRequest,
+        returnUploadUrlResponse,
+      ),
   };
 }

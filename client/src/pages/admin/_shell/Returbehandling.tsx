@@ -414,6 +414,29 @@ export default function Returbehandling() {
                           <div className="flex flex-col gap-2 text-[12px]">
                             <div className="flex flex-wrap gap-x-6 gap-y-1 text-slate-600">
                               <div><span className="text-slate-400">{t("returns.expand.proposedRefund")}</span> <span className="font-semibold tabular-nums">{formatCurrency(proposed)}</span></div>
+                              {(w as { requestType?: string }).requestType && (
+                                <div data-testid={`text-request-type-${w.id}`}>
+                                  <span className="text-slate-400">Type:</span>{" "}
+                                  <span className="font-medium">{(w as { requestType?: string }).requestType}</span>
+                                </div>
+                              )}
+                              {(w as { customerReasonCode?: string }).customerReasonCode && (
+                                <div data-testid={`text-reason-code-${w.id}`}>
+                                  <span className="text-slate-400">Årsak:</span>{" "}
+                                  <span className="font-medium">{(w as { customerReasonCode?: string }).customerReasonCode}</span>
+                                </div>
+                              )}
+                              {(w as { customerReasonText?: string }).customerReasonText && (
+                                <div className="basis-full" data-testid={`text-reason-text-${w.id}`}>
+                                  <span className="text-slate-400">Kundens utdyping:</span>{" "}
+                                  <span>{(w as { customerReasonText?: string }).customerReasonText}</span>
+                                </div>
+                              )}
+                              {(w as { autoDecisionReason?: { fraudSignals?: Array<{ flagged?: boolean }> } }).autoDecisionReason?.fraudSignals?.some?.((s) => s.flagged) && (
+                                <div data-testid={`text-fraud-flag-${w.id}`} className="text-amber-700 font-medium">
+                                  ⚠ Fraud-signal: kunden har ≥3 returer på 90 dager
+                                </div>
+                              )}
                               {w.lineSelections && (
                                 <div><span className="text-slate-400">{t("returns.expand.lines")}</span> {t("returns.expand.linesValue", { count: w.lineSelections.reduce((s, l) => s + l.quantity, 0) })}</div>
                               )}
