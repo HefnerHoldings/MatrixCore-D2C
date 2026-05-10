@@ -26,21 +26,21 @@ export const returnPolicySchema = z.object({
   // Maks bilde-størrelse (MB) for opplasting.
   maxPhotoSizeMb: z.number().int().min(1).max(50).default(10),
   // Task #2004 (RR-2) — auto-decision-motor terskler.
-  // Maks beløp (øre) som kan auto-godkjennes uten manuell review. Saker
-  // over grensen rutes til manual_review selv om alle hard-gates passerer.
-  autoApproveMaxAmountOre: z.number().int().min(0).max(1_000_000_000).default(500_000), // 5000 kr default
-  // Soft-flag: ordre over dette beløpet markeres som "stor ordre" — ikke
-  // blokkerende, men speilet i auto_decision_reason så agent ser det.
-  softFlagLargeOrderOre: z.number().int().min(0).max(1_000_000_000).default(300_000), // 3000 kr default
-  // Soft-flag på historikk: ≥ N tidligere returer fra kunden noensinne
-  // markerer saken (mens fraudFlagThreshold90d er den HARDE gate-en på
-  // 90-dagers vinduet). Kun varsel-pille i admin-UI.
+  autoApproveMaxAmountOre: z.number().int().min(0).max(1_000_000_000).default(500_000),
+  softFlagLargeOrderOre: z.number().int().min(0).max(1_000_000_000).default(300_000),
   historicalReturnsSoftFlag: z.number().int().min(2).max(50).default(3),
-  // Snooze-konfig for tracking-mangel: når shipment ikke har 'delivered'-
-  // event ennå snoozer vi saken og kjører jobben på nytt etter N timer,
-  // maksimalt M ganger før vi gir opp og rutes til manual_review.
   snoozeIntervalHours: z.number().int().min(1).max(168).default(6),
   snoozeMaxRetries: z.number().int().min(1).max(20).default(4),
+  // Task #2005 (RR-3) — retur-frakt-policy. customer_pays trekker
+  // returShippingFlatOre fra refund. conditional_above_amount betyr
+  // "vi betaler hvis ordrebeløp ≥ freeReturnThresholdOre".
+  returnShippingPolicy: z
+    .enum(["customer_pays", "we_pay", "conditional_above_amount"])
+    .default("we_pay"),
+  returnShippingFlatOre: z.number().int().min(0).max(100000).default(7900),
+  freeReturnThresholdOre: z.number().int().min(0).default(50000),
+  // Idempotens-cache TTL for refund-endepunktet (timer).
+  refundIdempotencyTtlHours: z.number().int().min(1).max(168).default(24),
   updatedAt: z.string().optional(),
   updatedBy: z.string().nullable().optional(),
 });
@@ -62,6 +62,10 @@ export const DEFAULT_RETURN_POLICY: ReturnPolicy = {
   historicalReturnsSoftFlag: 3,
   snoozeIntervalHours: 6,
   snoozeMaxRetries: 4,
+  returnShippingPolicy: "we_pay",
+  returnShippingFlatOre: 7900,
+  freeReturnThresholdOre: 50000,
+  refundIdempotencyTtlHours: 24,
 };
 
 export async function getReturnPolicy(): Promise<ReturnPolicy> {

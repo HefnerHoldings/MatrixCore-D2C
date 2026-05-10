@@ -29,6 +29,7 @@ import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
 import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
 import { registerRefundsAdminRoutes } from "./routes/admin-refunds";
+import { registerReturnInspectionRoutes } from "./routes/admin-return-inspection";
 import { registerAdminSavedViewsRoutes } from "./routes/admin-saved-views";
 import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
 import { registerTwilioWebhookRoutes } from "./routes/webhooks-twilio";
@@ -1165,6 +1166,7 @@ export async function registerRoutes(
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
   registerRefundsAdminRoutes(app);
+  registerReturnInspectionRoutes(app);
   registerAdminSavedViewsRoutes(app);
   // Task #486 — SaaS-økonomi: tenant-fakturering + per-front rate-limit.
   registerTenantBillingRoutes(app);

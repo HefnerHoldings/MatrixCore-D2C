@@ -82,12 +82,12 @@ export async function processAudienceAnomalyDetection(): Promise<{
     // Sjekk om dagens snapshot allerede er flagget — hindrer dobbelt
     // varsel når jobben kjøres flere ganger samme UTC-dato.
     const existingToday = await db
-      .select({ alreadyFlagged: audienceSegmentSizeSnapshots.anomalyFlagged })
-      .from(audienceSegmentSizeSnapshots)
+      .select({ alreadyFlagged: audienceSegmentDailySizeSnapshots.anomalyFlagged })
+      .from(audienceSegmentDailySizeSnapshots)
       .where(
         and(
-          eq(audienceSegmentSizeSnapshots.segmentId, seg.id),
-          eq(audienceSegmentSizeSnapshots.day, today),
+          eq(audienceSegmentDailySizeSnapshots.segmentId, seg.id),
+          eq(audienceSegmentDailySizeSnapshots.day, today),
         ),
       )
       .limit(1);

@@ -758,3 +758,103 @@ export const insertCookieBannerConfigSchema = createInsertSchema(cookieBannerCon
 });
 export type InsertCookieBannerConfig = z.infer<typeof insertCookieBannerConfigSchema>;
 export type CookieBannerConfig = typeof cookieBannerConfig.$inferSelect;
+
+// =====================================================================
+// return_inspection — Task #2005 (RR-3). Tilstandskontroll når retur-
+// pakken ankommer lager. Én rad per `withdrawal_request`. Hard-gater
+// PSP-refund: `POST /api/admin/refunds` returnerer 409 hvis det ikke
+// finnes en inspeksjon med `calculatedRefundOre` satt for ordren.
+// =====================================================================
+export const returnInspection = pgTable("return_inspection", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  withdrawalRequestId: varchar("withdrawal_request_id").notNull(),
+  orderId: varchar("order_id").notNull(),
+  // 'as_new' | 'used' | 'damaged' | 'incomplete'
+  conditionCode: text("condition_code").notNull(),
+  inspectorId: text("inspector_id"),
+  // Array av { url, uploadedAt, sha256? } — bilder lagret i object storage.
+  photos: jsonb("photos").default(sql`'[]'::jsonb`).notNull(),
+  notes: text("notes"),
+  restockingFeeOre: integer("restocking_fee_ore").notNull().default(0),
+  // Dette er den endelige refund-summen som hard-gater POST /api/admin/refunds.
+  calculatedRefundOre: integer("calculated_refund_ore").notNull().default(0),
+  // Trekk for retur-frakt når kunden betaler.
+  returnShippingDeductionOre: integer("return_shipping_deduction_ore").notNull().default(0),
+  // 'received_inspecting' | 'ready_for_refund' | 'disputed'
+  status: text("status").notNull().default("received_inspecting"),
+  inspectedAt: timestamp("inspected_at"),
+  // For 'damaged' opprettes en support-tråd; lagrer FK her for sporing.
+  disputeThreadId: varchar("dispute_thread_id"),
+  // Snapshot av policy som ble brukt — sikrer at endringer i policy
+  // senere ikke kan endre hva som ble besluttet.
+  policySnapshot: jsonb("policy_snapshot").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("return_inspection_request_uq").on(table.withdrawalRequestId),
+  index("return_inspection_order_idx").on(table.orderId),
+  index("return_inspection_status_idx").on(table.status),
+]);
+
+export const insertReturnInspectionSchema = createInsertSchema(returnInspection).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertReturnInspection = z.infer<typeof insertReturnInspectionSchema>;
+export type ReturnInspection = typeof returnInspection.$inferSelect;
+
+// =====================================================================
+// return_policies — Task #2005 (RR-3). Per condition-code (× evt.
+// produkt-kategori) regler for restocking fee og refund-prosent.
+// Default-radene seedes via `ensureReturnInspectionTables()`.
+// =====================================================================
+export const returnPolicies = pgTable("return_policies", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // 'as_new' | 'used' | 'damaged' | 'incomplete'
+  conditionCode: text("condition_code").notNull(),
+  // NULL = gjelder alle kategorier (default fallback).
+  productCategory: text("product_category"),
+  // Restocking fee i prosent (0–100). Trekkes fra refund-grunnlaget.
+  restockingFeePct: integer("restocking_fee_pct").notNull().default(0),
+  // Hvor mye av refund-grunnlaget kunden får tilbake (0–100). For
+  // damaged er default 0 (ingen refund — håndteres som tvist).
+  refundPct: integer("refund_pct").notNull().default(100),
+  active: boolean("active").notNull().default(true),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("return_policies_condition_category_uq")
+    .on(table.conditionCode, sql`COALESCE(${table.productCategory}, '__default__')`),
+  index("return_policies_condition_idx").on(table.conditionCode),
+]);
+
+export const insertReturnPolicySchema = createInsertSchema(returnPolicies).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertReturnPolicy = z.infer<typeof insertReturnPolicySchema>;
+export type ReturnPolicy = typeof returnPolicies.$inferSelect;
+
+// =====================================================================
+// refund_idempotency_keys — Task #2005 (RR-3). Cacher respons på
+// (key, endpoint, request_hash) i 24 timer slik at dobbeltklikk på
+// "krediter"-knappen ikke utløser to PSP-refusjoner.
+// =====================================================================
+export const refundIdempotencyKeys = pgTable("refund_idempotency_keys", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  idempotencyKey: text("idempotency_key").notNull(),
+  endpoint: text("endpoint").notNull(),
+  requestHash: text("request_hash").notNull(),
+  responseStatus: integer("response_status").notNull(),
+  responseBody: jsonb("response_body").notNull(),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+}, (table) => [
+  uniqueIndex("refund_idempotency_keys_uq").on(table.idempotencyKey, table.endpoint),
+  index("refund_idempotency_keys_expires_idx").on(table.expiresAt),
+]);
+

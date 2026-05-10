@@ -144,6 +144,33 @@ const autoDecisionTone: Record<string, "info" | "warn" | "ok" | "neutral" | "cri
   snoozed:       "info",
 };
 
+// Task #2005 (RR-3) — hard-gate i UI: disable «marker som refundert»-
+// knappen når det ikke finnes en finalisert (ready_for_refund) tilstand-
+// kontroll for ordren. Vi henter alle inspeksjoner (kø) én gang og
+// indekserer på orderId → status, så hver rad kan vise riktig CTA.
+type InspectionQueueResponse = {
+  items: Array<{
+    request: { id: string; orderId: string };
+    inspection: { id: string; status: string; calculatedRefundOre: number; conditionCode: string } | null;
+  }>;
+};
+
+function useInspectionStatusByOrder() {
+  const q = useQuery<InspectionQueueResponse>({
+    queryKey: ["/api/admin/return-inspection", "all"],
+    queryFn: () => fetchJson("/api/admin/return-inspection?onlyOpen=false"),
+    staleTime: 30_000,
+  });
+  return useMemo(() => {
+    const map = new Map<string, { status: string; calculatedRefundOre: number; conditionCode: string } | null>();
+    for (const item of q.data?.items ?? []) {
+      map.set(item.request.orderId, item.inspection);
+    }
+    return map;
+  }, [q.data]);
+}
+
+
 export default function Returbehandling() {
   const { t } = useTranslation();
   const withdrawalStatusLabel: Record<string, string> = {
@@ -162,6 +189,7 @@ export default function Returbehandling() {
     snoozed:       t("returns.autoDecision.snoozed"),
   };
   const ordersQ = useOrders({ limit: 100 });
+  const inspectionByOrder = useInspectionStatusByOrder();
   const statsQ = useOrderStats(30);
   const withdrawalsQ = useWithdrawals({ limit: 50 });
   const qc = useQueryClient();
@@ -562,16 +590,39 @@ export default function Returbehandling() {
                                   </button>
                                 </>
                               )}
-                              {isApprovedTrack && (
-                                <button
-                                  disabled={busy}
-                                  onClick={() => actionMut.mutate({ id: w.id, action: "mark_refunded", refundAmount: proposed })}
-                                  className="text-[11px] bg-amber-500 text-white rounded px-3 py-1.5 hover:bg-amber-600 disabled:opacity-50"
-                                  data-testid={`btn-mark-refunded-${w.id}`}
-                                >
-                                  {busy ? "…" : t("returns.expand.markRefunded")}
-                                </button>
-                              )}
+                              {isApprovedTrack && (() => {
+                                // RR-3 hard-gate: kreditering krever finalisert
+                                // tilstandskontroll. Knappen er disabled med
+                                // tooltip-årsak hvis det mangler eller står i
+                                // disputed.
+                                const insp = inspectionByOrder.get(w.orderId);
+                                const ready = insp && insp.status === "ready_for_refund";
+                                const disputed = insp && insp.status === "disputed";
+                                const blockedReason = !insp
+                                  ? t("returns.expand.creditBlocked.noInspection", "Tilstandskontroll mangler — registrer inspeksjon under Retur → Inspeksjon først.")
+                                  : disputed
+                                    ? t("returns.expand.creditBlocked.disputed", "Inspeksjonen er markert som tvist (skadet). Løs tvisten før kreditering.")
+                                    : !ready
+                                      ? t("returns.expand.creditBlocked.notReady", "Inspeksjonen er ikke ferdigstilt — åpne Retur → Inspeksjon for å fullføre.")
+                                      : null;
+                                return (
+                                  <span className="inline-flex items-center" title={blockedReason ?? undefined}>
+                                    <button
+                                      disabled={busy || !!blockedReason}
+                                      onClick={() => actionMut.mutate({ id: w.id, action: "mark_refunded", refundAmount: proposed })}
+                                      className="text-[11px] bg-amber-500 text-white rounded px-3 py-1.5 hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                                      data-testid={`btn-mark-refunded-${w.id}`}
+                                    >
+                                      {busy ? "…" : t("returns.expand.markRefunded")}
+                                    </button>
+                                    {blockedReason && (
+                                      <span className="ml-2 text-[10px] text-amber-700" data-testid={`text-credit-blocked-${w.id}`}>
+                                        ⛔ {blockedReason}
+                                      </span>
+                                    )}
+                                  </span>
+                                );
+                              })()}
                               {(w.status === "refunded" || w.status === "rejected") && (
                                 <span className="text-[11px] text-slate-500 italic">{t("returns.expand.completed")}</span>
                               )}

@@ -342,7 +342,7 @@ export const audienceSegments = pgTable("audience_segments", {
 // den utvidede definisjonen lenger nede (Task #1999 + #2000) som har
 // `day`/`zScore`/`anomalyFlagged`. Den gamle deklarasjonen er fjernet
 // for å unngå dobbel `export`.
-
+//
 // Task #1997 (S-1) — materialiserte medlemskap. En rad pr. (segment, kunde)
 // som er inne i segmentet akkurat nå. Diff-en mellom forrige og denne
 // recompute-en driver `audienceSegmentEvents` (entered/exited).
@@ -1020,12 +1020,10 @@ export const orbNotifications = pgTable("orb_notifications", {
   // `acknowledgeOrbNotification` for å markere når en admin har
   // håndtert et varsel manuelt. Migreres inn av `ensureOrbTables`.
   acknowledgedAt: timestamp("acknowledged_at"),
-  // Task #983 — Display name / e-post på admin-en som kvitterte ut
-  // varselet, slik at andre admins ser "Kvittert ut av <bruker>" i
-  // QualityAlertsWidget i stedet for kun et tidsstempel. Lagres som
-  // fritekst (ingen FK) siden user-rader sjelden slettes og verdien
-  // er ren UI-info. Migreres inn av `ensureOrbTables`.
-  acknowledgedBy: text("acknowledged_by"),
+  // Task #983 — opprinnelig text-versjon av acknowledged_by er erstattet
+  // av varchar-versjonen lenger ned i samme tabell-definisjon (Task #1607).
+  // Definisjonen her er fjernet for å unngå "duplicate property"-feil ved
+  // tsc strict-build.
   // Task #1538 — Per-bruker varsel-routing. NULL = bredspekteret varsel
   // (synlig for alle admins, bevarer eksisterende oppførsel for f.eks.
   // `block_customer_log`). Satt til en konkret bruker (typisk siste

@@ -2,7 +2,7 @@ import { db } from "../db";
 import {
   orders, customers, audienceSegments, audienceSegmentMembers, audienceSyncRuns,
   // Task #1998 (S-2) — utvidede tabeller for snapshots og "Brukt i".
-  audienceSegmentSizeSnapshots, marketingFlows, adCampaigns,
+  audienceSegmentDailySizeSnapshots, marketingFlows, adCampaigns,
 } from "@shared/schema";
 import { eq, and, sql, desc, isNull, inArray } from "drizzle-orm";
 import crypto from "crypto";
@@ -1411,9 +1411,9 @@ export async function recordSegmentSizeSnapshot(segmentId: string, memberCount: 
   try {
     const [last] = await db
       .select()
-      .from(audienceSegmentSizeSnapshots)
-      .where(eq(audienceSegmentSizeSnapshots.segmentId, segmentId))
-      .orderBy(desc(audienceSegmentSizeSnapshots.createdAt))
+      .from(audienceSegmentDailySizeSnapshots)
+      .where(eq(audienceSegmentDailySizeSnapshots.segmentId, segmentId))
+      .orderBy(desc(audienceSegmentDailySizeSnapshots.createdAt))
       .limit(1);
     const now = Date.now();
     const lastTs = last?.createdAt ? new Date(last.createdAt).getTime() : 0;
@@ -1421,10 +1421,10 @@ export async function recordSegmentSizeSnapshot(segmentId: string, memberCount: 
     if (last && last.memberCount === memberCount && !stale) return;
     const today = new Date().toISOString().slice(0, 10);
     await db
-      .insert(audienceSegmentSizeSnapshots)
+      .insert(audienceSegmentDailySizeSnapshots)
       .values({ segmentId, memberCount, day: today })
       .onConflictDoUpdate({
-        target: [audienceSegmentSizeSnapshots.segmentId, audienceSegmentSizeSnapshots.day],
+        target: [audienceSegmentDailySizeSnapshots.segmentId, audienceSegmentDailySizeSnapshots.day],
         set: { memberCount },
       });
   } catch (e) {
@@ -1435,9 +1435,9 @@ export async function recordSegmentSizeSnapshot(segmentId: string, memberCount: 
 export async function listSegmentSizeSnapshots(segmentId: string, limit = 30) {
   return db
     .select()
-    .from(audienceSegmentSizeSnapshots)
-    .where(eq(audienceSegmentSizeSnapshots.segmentId, segmentId))
-    .orderBy(desc(audienceSegmentSizeSnapshots.createdAt))
+    .from(audienceSegmentDailySizeSnapshots)
+    .where(eq(audienceSegmentDailySizeSnapshots.segmentId, segmentId))
+    .orderBy(desc(audienceSegmentDailySizeSnapshots.createdAt))
     .limit(limit);
 }
 
