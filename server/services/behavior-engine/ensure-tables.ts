@@ -201,6 +201,22 @@ export async function ensureBehavioralTables(): Promise<void> {
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS model_runs_tenant_kind_version_uq ON model_runs(tenant_id, model_kind, version)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS model_runs_status_idx ON model_runs(status)`);
 
+      // Task #403 — engine_one_time_keys persisterer auto-genererte
+      // engang-nøkler på tvers av restart/multi-instans. Tidligere lå
+      // dette kun i prosess-minne, så en re-deploy mistet nøkkelen.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS engine_one_time_keys (
+          tenant_id VARCHAR PRIMARY KEY,
+          api_key TEXT,
+          expires_at TIMESTAMP NOT NULL,
+          consumed_at TIMESTAMP,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS engine_one_time_keys_consumed_idx ON engine_one_time_keys(consumed_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS engine_one_time_keys_expires_idx ON engine_one_time_keys(expires_at)`);
+
       logger.info("BehavioralTables", "ensure complete");
     } catch (err: unknown) {
       logger.error("BehavioralTables", `ensureBehavioralTables error: ${errMsg(err)}`);
