@@ -8,7 +8,7 @@ import { db } from "../db";
 import { eq, sql, and, ilike, or, inArray, desc } from "drizzle-orm";
 import { products, productInventory } from "@shared/schema/intelligence";
 import { fronts } from "@shared/schema/fronts";
-import { mcpClients, mcpActionLog, frontProducts, MCP_SCOPES, type McpScope, type McpClient } from "@shared/schema/mcp";
+import { mcpClients, mcpActionLog, frontProducts, mcpOneTimeKeys, MCP_SCOPES, type McpScope, type McpClient } from "@shared/schema/mcp";
 import { auditLogs } from "@shared/schema";
 import { systemSettings } from "@shared/schema/fronts";
 import {
@@ -83,20 +83,121 @@ async function ensureMcpTables(): Promise<void> {
   await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_action_log_front_idx ON mcp_action_log(front_id);`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_action_log_created_idx ON mcp_action_log(created_at);`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_action_log_tool_idx ON mcp_action_log(tool);`);
+
+  // Task #2055 — persistent one-time-key buffer (speil av engine_one_time_keys).
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS mcp_one_time_keys (
+      client_id varchar PRIMARY KEY,
+      api_key text,
+      expires_at timestamp NOT NULL,
+      consumed_at timestamp,
+      created_at timestamp NOT NULL DEFAULT NOW(),
+      updated_at timestamp NOT NULL DEFAULT NOW()
+    );
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_one_time_keys_consumed_idx ON mcp_one_time_keys(consumed_at);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_one_time_keys_expires_idx ON mcp_one_time_keys(expires_at);`);
 }
 
 // ---------------------------------------------------------------------
-// One-time-key buffer — samme mønster som engine-api: når admin oppretter
-// en klient eller roterer nøkkel, returneres rå-nøkkelen ÉN gang i UI-et,
-// og holdes i minnet i 5 minutter for nedlasting.
+// One-time-key buffer — Task #2055. Speil av engine-api-mønsteret i
+// `server/routes/engine-api.ts` (`engine_one_time_keys`): rå-nøkkelen
+// returneres ÉN gang i UI-et og persisteres i `mcp_one_time_keys` slik
+// at den overlever en re-deploy / instans-bytte. Pickup-endepunktet
+// returnerer fortsatt 410 Gone i 60 min etter konsum, og en periodisk
+// ryddejobb sletter rader hvor (consumed_at + 60 min < now()) ELLER
+// (consumed_at IS NULL AND expires_at + 60 min < now()).
 // ---------------------------------------------------------------------
 const ONE_TIME_TTL_MS = 5 * 60 * 1000;
-const oneTimeKeys = new Map<string, { key: string; expiresAt: number }>();
+const CONSUMED_KEY_MEMORY_MS = 60 * 60 * 1000;
 
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of oneTimeKeys) if (v.expiresAt < now) oneTimeKeys.delete(k);
-}, 60_000).unref?.();
+async function rememberOneTimeKey(clientId: string, key: string): Promise<void> {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + ONE_TIME_TTL_MS);
+  await db
+    .insert(mcpOneTimeKeys)
+    .values({ clientId, apiKey: key, expiresAt, consumedAt: null, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: mcpOneTimeKeys.clientId,
+      set: { apiKey: key, expiresAt, consumedAt: null, updatedAt: now },
+    });
+}
+
+type OneTimeKeyResult =
+  | { status: "ok"; key: string }
+  | { status: "gone" }
+  | { status: "missing" };
+
+async function consumeOneTimeKey(clientId: string): Promise<OneTimeKeyResult> {
+  const now = new Date();
+  // Atomisk consume — kun ÉN samtidig kaller vinner UPDATE-et og får
+  // returnert nøkkelen. Race-fritt på tvers av prosesser/instanser.
+  const consumed = await db.execute(sql`
+    WITH picked AS (
+      SELECT client_id, api_key
+        FROM mcp_one_time_keys
+       WHERE client_id = ${clientId}
+         AND consumed_at IS NULL
+         AND api_key IS NOT NULL
+         AND expires_at > ${now}
+       FOR UPDATE SKIP LOCKED
+    )
+    UPDATE mcp_one_time_keys AS k
+       SET api_key = NULL,
+           consumed_at = ${now},
+           updated_at = ${now}
+      FROM picked
+     WHERE k.client_id = picked.client_id
+   RETURNING picked.api_key AS api_key
+  `);
+  const winningRow = (consumed.rows ?? consumed) as Array<{ api_key: string | null }>;
+  if (winningRow.length > 0 && winningRow[0]?.api_key) {
+    return { status: "ok", key: winningRow[0].api_key };
+  }
+
+  // UPDATE traff ikke — enten finnes ingen rad, eller raden er allerede
+  // konsumert/utløpt. Skill mellom "missing" og "gone" via en ren les.
+  const [row] = await db
+    .select()
+    .from(mcpOneTimeKeys)
+    .where(eq(mcpOneTimeKeys.clientId, clientId))
+    .limit(1);
+  if (!row) return { status: "missing" };
+
+  if (row.consumedAt) {
+    if (row.consumedAt.getTime() + CONSUMED_KEY_MEMORY_MS > now.getTime()) {
+      return { status: "gone" };
+    }
+    return { status: "missing" };
+  }
+
+  // Pending men utløpt — brenn raden idempotent.
+  await db.execute(sql`
+    UPDATE mcp_one_time_keys
+       SET api_key = NULL,
+           consumed_at = ${now},
+           updated_at = ${now}
+     WHERE client_id = ${clientId}
+       AND consumed_at IS NULL
+  `);
+  return { status: "gone" };
+}
+
+async function purgeOneTimeKeys(): Promise<void> {
+  const now = new Date();
+  const consumedCutoff = new Date(now.getTime() - CONSUMED_KEY_MEMORY_MS);
+  const expiredCutoff = new Date(now.getTime() - CONSUMED_KEY_MEMORY_MS);
+  try {
+    await db.execute(sql`
+      DELETE FROM mcp_one_time_keys
+      WHERE (consumed_at IS NOT NULL AND consumed_at < ${consumedCutoff})
+         OR (consumed_at IS NULL AND expires_at < ${expiredCutoff})
+    `);
+  } catch (err) {
+    logger.warn("MCP", "purgeOneTimeKeys failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+setInterval(() => { void purgeOneTimeKeys(); }, 60_000).unref?.();
 
 // ---------------------------------------------------------------------
 // Cart-state — gjenbruker `system_settings`-tabellen som lett-vekts
@@ -1219,7 +1320,7 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
       rotatedAt: new Date(),
     }).returning();
     invalidateMcpClientCache();
-    oneTimeKeys.set(row.id, { key: gen.key, expiresAt: Date.now() + ONE_TIME_TTL_MS });
+    await rememberOneTimeKey(row.id, gen.key);
     await logAudit(req, "mcp_client.create", "mcp_client", row.id, {
       frontId: row.frontId,
       displayName: row.displayName,
@@ -1286,7 +1387,7 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
       .set({ apiKeyHash: gen.hash, apiKeyHint: gen.hint, rotatedAt: new Date(), updatedAt: new Date() })
       .where(eq(mcpClients.id, id));
     invalidateMcpClientCache();
-    oneTimeKeys.set(id, { key: gen.key, expiresAt: Date.now() + ONE_TIME_TTL_MS });
+    await rememberOneTimeKey(id, gen.key);
     await logAudit(req, "mcp_client.rotate_key", "mcp_client", id, { hint: gen.hint });
     res.json({
       ok: true,
@@ -1538,14 +1639,16 @@ export async function registerMcpRoutes(app: Express): Promise<void> {
       res.status(403).json({ ok: false, error: "front_mismatch" });
       return;
     }
-    const entry = oneTimeKeys.get(id);
-    if (!entry || entry.expiresAt < Date.now()) {
-      oneTimeKeys.delete(id);
+    const result = await consumeOneTimeKey(id);
+    if (result.status === "ok") {
+      res.json({ ok: true, api_key: result.key });
+      return;
+    }
+    if (result.status === "gone") {
       res.status(410).json({ ok: false, error: "One-time key already consumed or expired" });
       return;
     }
-    oneTimeKeys.delete(id);
-    res.json({ ok: true, api_key: entry.key });
+    res.status(404).json({ ok: false, error: "No pending one-time key for this client" });
   }));
 
   logger.info("MCP", "Registered /mcp endpoint + admin routes");

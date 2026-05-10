@@ -117,3 +117,33 @@ export const insertMcpActionLogSchema = createInsertSchema(mcpActionLog).omit({
 });
 export type InsertMcpActionLog = z.infer<typeof insertMcpActionLogSchema>;
 export type McpActionLog = typeof mcpActionLog.$inferSelect;
+
+// =====================================================================
+// mcp_one_time_keys — Task #2055. Speil av `engine_one_time_keys` for
+// MCP-klient-onboarding: når admin oppretter en klient eller roterer
+// en nøkkel returneres rå-nøkkelen ÉN gang i UI-et. Tidligere lå dette
+// i en in-memory `Map`, så en re-deploy eller et bytte mellom
+// instanser mistet nøkkelen før admin rakk å plukke den opp via
+// `GET /api/admin/mcp/clients/:id/onetime-key`.
+//
+// Modellen: én rad per klient. `apiKey` er klartekst og NULLES når
+// nøkkelen er konsumert (vist eller annulert) — vi vil aldri lekke
+// den igjen. `consumedAt` markerer når raden ble brent; raden beholdes
+// i 60 minutter etter konsum slik at endepunktet kan returnere
+// 410 Gone i stedet for 404 når superadmin lukker modalen og prøver
+// igjen. Ryddejobben sletter rader hvor (consumed_at + 60 min < now())
+// ELLER (consumed_at IS NULL AND expires_at + 60 min < now()).
+// =====================================================================
+export const mcpOneTimeKeys = pgTable("mcp_one_time_keys", {
+  clientId: varchar("client_id").primaryKey(),
+  apiKey: text("api_key"),                      // null etter konsum
+  expiresAt: timestamp("expires_at").notNull(), // når pickup utløper
+  consumedAt: timestamp("consumed_at"),         // null = pending
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("mcp_one_time_keys_consumed_idx").on(table.consumedAt),
+  index("mcp_one_time_keys_expires_idx").on(table.expiresAt),
+]);
+
+export type McpOneTimeKeyRow = typeof mcpOneTimeKeys.$inferSelect;
