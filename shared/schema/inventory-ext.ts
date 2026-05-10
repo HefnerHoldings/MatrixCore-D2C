@@ -729,3 +729,82 @@ export type InsertInventorySettingsPerSkuWarehouse = z.infer<
   typeof insertInventorySettingsPerSkuWarehouseSchema
 >;
 export type InventorySettingsPerSkuWarehouse = typeof inventorySettingsPerSkuWarehouse.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Task #1972 — HS-koder pr. SKU + toll-/MVA-bilag pr. PO-mottak.
+// ---------------------------------------------------------------------------
+//
+// `productHsCodes` lagrer toll-tariff-koden (HS) for hvert SKU sammen med
+// duty-/MVA-sats og standard enhetsvekt brukt av transport-strategi-
+// simulatoren. NULL-rad = SKU har ingen HS-kode satt og kan ikke beregne
+// toll automatisk ved mottak fra ikke-EØS-leverandører.
+//
+// `customsEntries` lagrer kalkulert toll + import-MVA for hver mottak
+// (po_receipt) som genererte et bilag i `accounting_entries`. Idempotent
+// pr. (purchaseOrderId, receiptId) — én rad pr. mottak.
+
+export const productHsCodes = pgTable("product_hs_codes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sku: text("sku").notNull(),
+  hsCode: text("hs_code").notNull(),
+  // Toll-sats i prosent (0-100). 0 for de fleste varer som er tollfrie.
+  dutyRatePct: integer("duty_rate_pct").notNull().default(0),
+  // MVA-sats ved innførsel (typisk 25 i Norge).
+  vatRatePct: integer("vat_rate_pct").notNull().default(25),
+  // Opprinnelsesland (ISO-alpha-2). Brukes til frihandelsavtale-vurdering
+  // og som default `customs_origin_country` på PO-er.
+  originCountry: text("origin_country"),
+  // Standard enhetsvekt (gram) — brukes av transport-strategi-simulator
+  // til å regne ut frakt-pris-per-kg.
+  unitWeightGrams: integer("unit_weight_grams"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("product_hs_codes_sku_uq").on(table.sku),
+  index("product_hs_codes_hs_idx").on(table.hsCode),
+]);
+
+export const insertProductHsCodeSchema = createInsertSchema(productHsCodes).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  dutyRatePct: z.number().int().min(0).max(100),
+  vatRatePct: z.number().int().min(0).max(100),
+});
+export type InsertProductHsCode = z.infer<typeof insertProductHsCodeSchema>;
+export type ProductHsCode = typeof productHsCodes.$inferSelect;
+
+export const customsEntries = pgTable("customs_entries", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  purchaseOrderId: varchar("purchase_order_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
+  receiptId: varchar("receipt_id").notNull().references(() => poReceipts.id, { onDelete: "cascade" }),
+  // Snapshot av tariff-grunnlag — bevart selv om HS-rad endres senere.
+  customsValueOre: integer("customs_value_ore").notNull(),
+  customsCurrency: text("customs_currency").notNull().default("NOK"),
+  dutyOre: integer("duty_ore").notNull().default(0),
+  vatOre: integer("vat_ore").notNull().default(0),
+  // Sammendrag av HS-kode-bidrag (én rad pr. SKU i mottaket):
+  //   [{ sku, hsCode, qty, lineValueOre, dutyRatePct, vatRatePct, dutyOre, vatOre }]
+  hsBreakdown: jsonb("hs_breakdown").$type<Array<{
+    sku: string;
+    hsCode: string | null;
+    qty: number;
+    lineValueOre: number;
+    dutyRatePct: number;
+    vatRatePct: number;
+    dutyOre: number;
+    vatOre: number;
+  }>>().default(sql`'[]'::jsonb`).notNull(),
+  voucherNumber: text("voucher_number"),
+  accountingPeriodId: varchar("accounting_period_id"),
+  postedAt: timestamp("posted_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("customs_entries_receipt_uq").on(table.receiptId),
+  index("customs_entries_po_idx").on(table.purchaseOrderId),
+  index("customs_entries_voucher_idx").on(table.voucherNumber),
+]);
+
+export type CustomsEntry = typeof customsEntries.$inferSelect;

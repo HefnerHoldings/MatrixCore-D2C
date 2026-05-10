@@ -502,6 +502,9 @@ async function runDailyTasks(): Promise<void> {
     // Task #1970 — daglig stykk-forecast (Holt-Winters) per SKU per lager.
     // Idempotent på (sku, warehouse_id, horizon) via UPSERT i tjenesten.
     const { runDailyDemandForecastJob } = await import("../services/demand-forecast");
+    // Task #1972 — daglig auto-generering av draft-PO basert på forecast.
+    // Idempotent pr. UTC-dato via automation_runs.kind='auto_po_from_forecast'.
+    const { runAutoPoFromForecast } = await import("./auto-po-from-forecast");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -545,6 +548,7 @@ async function runDailyTasks(): Promise<void> {
       runCardExpiryWatch(),
       runPauseEndingWatch(),
       runDailyDemandForecastJob(),
+      runAutoPoFromForecast(),
     ]);
 
     const tasks = [
@@ -580,6 +584,7 @@ async function runDailyTasks(): Promise<void> {
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
       "DemandForecast",
+      "AutoPoFromForecast",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

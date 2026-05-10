@@ -146,6 +146,28 @@ export default function Lager() {
       return r.json();
     },
   });
+  // Task #1972 — tilgjengelighet 30d (stock + in-transit < 30d − forecast P50).
+  // Aggregeres pr. SKU på tvers av lagre for matrise-kolonnen.
+  const availabilityQ = useQuery<{ items: Array<{ sku: string; warehouseId: string; currentStock: number; inTransit30d: number; forecast30dP50: number; availableIn30d: number }> }>({
+    queryKey: ["/api/admin/inventory/availability-30d"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/inventory/availability-30d", { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const availabilityBySku = useMemo(() => {
+    const map = new Map<string, { inTransit30d: number; forecast30dP50: number; availableIn30d: number }>();
+    for (const it of availabilityQ.data?.items ?? []) {
+      const cur = map.get(it.sku) ?? { inTransit30d: 0, forecast30dP50: 0, availableIn30d: 0 };
+      map.set(it.sku, {
+        inTransit30d: cur.inTransit30d + it.inTransit30d,
+        forecast30dP50: cur.forecast30dP50 + it.forecast30dP50,
+        availableIn30d: cur.availableIn30d + it.availableIn30d,
+      });
+    }
+    return map;
+  }, [availabilityQ.data]);
   const transfersQ = useQuery<{ transfers: Array<{ id: string; reference: string; status: string; fromWarehouseId: string; toWarehouseId: string; createdAt: string; items: Array<{ sku: string; quantity: number }> }> }>({
     queryKey: ["/api/admin/inventory/transfers"],
     queryFn: async () => {
@@ -648,12 +670,14 @@ export default function Lager() {
                   <th role="columnheader" className="text-left">Produkt</th>
                   {matrix.warehouses.map((w) => <th role="columnheader" key={w.id} className="text-right">{w.code}</th>)}
                   <th role="columnheader" className="text-right">Sum</th>
+                  <th role="columnheader" className="text-right" title="Tilgjengelig om 30 dager: lager + innkommende (ETA ≤ 30d) − forecast P50 30d">Tilg. 30d</th>
                   <th role="columnheader" className="text-right" title="Lagerterskel — varslingsgrense per SKU">Terskel</th>
                 </tr>
               </thead>
               <tbody>
                 {matrix.rows.slice(0, 50).map((r, rowIdx) => {
                   const isBelow = (r.totalStock ?? 0) <= (r.threshold ?? 0);
+                  const avail = availabilityBySku.get(r.sku);
                   return (
                   <tr key={r.sku} role="row" aria-rowindex={rowIdx + 2} className="border-b border-slate-50" data-testid={`row-matrix-${r.sku}`}>
                     <td className="py-2 font-mono text-xs">{r.sku}</td>
@@ -675,6 +699,13 @@ export default function Lager() {
                       return <td key={w.id} className="text-right tabular-nums" data-testid={`cell-${r.sku}-${w.code}`}>{cell?.quantity ?? 0}</td>;
                     })}
                     <td className={`text-right tabular-nums font-medium ${isBelow ? "text-rose-700" : ""}`}>{r.totalStock}</td>
+                    <td
+                      className={`text-right tabular-nums ${avail && avail.availableIn30d < 0 ? "text-rose-700 font-medium" : "text-slate-700"}`}
+                      title={avail ? `Lager: ${r.totalStock} + I transit ≤30d: ${avail.inTransit30d} − Forecast P50: ${avail.forecast30dP50}` : "Ingen forecast"}
+                      data-testid={`cell-avail30-${r.sku}`}
+                    >
+                      {avail ? avail.availableIn30d : "—"}
+                    </td>
                     <td className="text-right">
                       <ThresholdEditor
                         sku={r.sku}

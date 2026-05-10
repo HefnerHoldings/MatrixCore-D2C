@@ -734,6 +734,43 @@ export async function ensureInventoryExtTables(): Promise<void> {
           END IF;
         END$$;
       `);
+      // Task #1972 — HS-koder pr. SKU + customs-entries pr. PO-mottak.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS product_hs_codes (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          hs_code TEXT NOT NULL,
+          duty_rate_pct INTEGER NOT NULL DEFAULT 0,
+          vat_rate_pct INTEGER NOT NULL DEFAULT 25,
+          origin_country TEXT,
+          unit_weight_grams INTEGER,
+          notes TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS product_hs_codes_sku_uq ON product_hs_codes (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS product_hs_codes_hs_idx ON product_hs_codes (hs_code)`);
+
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS customs_entries (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          purchase_order_id VARCHAR NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          receipt_id VARCHAR NOT NULL REFERENCES po_receipts(id) ON DELETE CASCADE,
+          customs_value_ore INTEGER NOT NULL,
+          customs_currency TEXT NOT NULL DEFAULT 'NOK',
+          duty_ore INTEGER NOT NULL DEFAULT 0,
+          vat_ore INTEGER NOT NULL DEFAULT 0,
+          hs_breakdown JSONB NOT NULL DEFAULT '[]'::jsonb,
+          voucher_number TEXT,
+          accounting_period_id VARCHAR,
+          posted_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS customs_entries_receipt_uq ON customs_entries (receipt_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS customs_entries_po_idx ON customs_entries (purchase_order_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS customs_entries_voucher_idx ON customs_entries (voucher_number)`);
 
       logger.info(TAG, "inventory-ext tables ensured");
     } catch (err) {

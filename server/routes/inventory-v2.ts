@@ -58,6 +58,13 @@ import {
   type BulkPriceDiffEntry,
   productInventory,
   fronts,
+  suppliers,
+  productHsCodes,
+  customsEntries,
+  inventorySettingsPerSkuWarehouse,
+  insertProductHsCodeSchema,
+  transportModeSchema,
+  TRANSPORT_MODES,
 } from "@shared/schema";
 import { createHash } from "crypto";
 
@@ -243,10 +250,18 @@ const purchaseOrderInput = z.object({
   supplierName: z.string().min(1).max(200),
   supplierEmail: z.string().email().nullish().or(z.literal("")),
   supplierContact: z.string().nullish(),
+  supplierId: z.string().nullish(),
   warehouseId: z.string().nullish(),
   expectedDelivery: z.string().nullish(), // ISO date
   notes: z.string().nullish(),
   currency: z.string().default("NOK").optional(),
+  // Task #1972 — Transport- og toll-felter (alle nullish for legacy-PO).
+  transportMode: transportModeSchema.nullish(),
+  etd: z.string().nullish(), // ISO date
+  eta: z.string().nullish(), // ISO date
+  incoterm: z.string().max(8).nullish(),
+  customsValueOre: z.number().int().nonnegative().nullish(),
+  customsCurrency: z.string().max(3).nullish(),
   lines: z.array(z.object({
     sku: z.string().min(1),
     productName: z.string().min(1),
@@ -1346,8 +1361,16 @@ export function registerInventoryV2Routes(app: Express) {
         supplierName: body.supplierName,
         supplierEmail: body.supplierEmail || null,
         supplierContact: body.supplierContact ?? null,
+        supplierId: body.supplierId ?? null,
         warehouseId: body.warehouseId ?? null,
         status: "draft",
+        // Task #1972 — transport- og toll-felter.
+        transportMode: body.transportMode ?? null,
+        etd: body.etd ? new Date(body.etd) : null,
+        eta: body.eta ? new Date(body.eta) : null,
+        incoterm: body.incoterm ?? null,
+        customsValueOre: body.customsValueOre ?? null,
+        customsCurrency: body.customsCurrency ?? null,
         expectedDelivery: body.expectedDelivery ? new Date(body.expectedDelivery) : null,
         totalOre,
         currency: body.currency ?? "NOK",
@@ -1542,7 +1565,26 @@ export function registerInventoryV2Routes(app: Express) {
       }),
       );
 
-      res.status(201).json({ receipt, status: newStatus });
+      // Task #1972 — Toll-/MVA-bilag for ikke-EØS-mottak. Beste-innsats —
+      // feil her etterlater receipt + lager intakt; admin kan re-poste senere.
+      let customs: { posted: boolean; reason?: string; voucherNumber?: string; dutyOre?: number; vatOre?: number } | undefined;
+      try {
+        const { postCustomsEntryForReceipt } = await import("../services/customs-calc");
+        const [poFresh] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, po.id)).limit(1);
+        if (poFresh) {
+          customs = await postCustomsEntryForReceipt({
+            po: poFresh,
+            receipt,
+            receiptLines: nonZero,
+          });
+        }
+      } catch (customsErr) {
+        logger.error(TAG, "customs posting failed (non-blocking)", {
+          poId: po.id, receiptId: receipt.id, err: String(customsErr),
+        });
+      }
+
+      res.status(201).json({ receipt, status: newStatus, customs });
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ error: "Ugyldig input", details: err.issues });
@@ -2031,6 +2073,322 @@ export function registerInventoryV2Routes(app: Express) {
     } catch (err) {
       logger.error(TAG, "bulk-price rollback failed", { err: String(err) });
       res.status(500).json({ error: "Kunne ikke rulle tilbake" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1972 — Leverandører (lett-liste for PO-modal)
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/suppliers", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const rows = await db.select({
+        id: suppliers.id,
+        name: suppliers.name,
+        country: suppliers.country,
+        contactEmail: suppliers.contactEmail,
+        defaultTransportModes: suppliers.defaultTransportModes,
+        leadTimeMinDays: suppliers.leadTimeMinDays,
+        leadTimeMaxDays: suppliers.leadTimeMaxDays,
+        currency: suppliers.currency,
+        incoterm: suppliers.incoterm,
+        isActive: suppliers.isActive,
+      }).from(suppliers)
+        .where(eq(suppliers.isActive, true))
+        .orderBy(suppliers.name);
+      res.json({ suppliers: rows });
+    } catch (err) {
+      logger.error(TAG, "list suppliers failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente leverandører" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1972 — HS-koder pr. SKU (CRUD)
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/products/hs-codes", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const rows = await db.select().from(productHsCodes).orderBy(productHsCodes.sku);
+      res.json({ hsCodes: rows });
+    } catch (err) {
+      logger.error(TAG, "list hs-codes failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente HS-koder" });
+    }
+  });
+
+  app.put("/api/admin/products/:sku/hs-code", requireAdmin, async (req, res) => {
+    try {
+      const sku = req.params.sku;
+      const body = insertProductHsCodeSchema.omit({ sku: true }).parse(req.body);
+      await ensureInventoryExtTables();
+      const [existing] = await db.select().from(productHsCodes).where(eq(productHsCodes.sku, sku)).limit(1);
+      if (existing) {
+        const [updated] = await db.update(productHsCodes)
+          .set({ ...body, updatedAt: new Date() })
+          .where(eq(productHsCodes.sku, sku))
+          .returning();
+        res.json(updated);
+      } else {
+        const [created] = await db.insert(productHsCodes).values({ sku, ...body }).returning();
+        res.status(201).json(created);
+      }
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "upsert hs-code failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke lagre HS-kode" });
+    }
+  });
+
+  app.delete("/api/admin/products/:sku/hs-code", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      await db.delete(productHsCodes).where(eq(productHsCodes.sku, req.params.sku));
+      res.status(204).send();
+    } catch (err) {
+      logger.error(TAG, "delete hs-code failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke slette HS-kode" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1972 — Transport-strategi-simulator + suggest-modus
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/purchase-orders/suggest-transport", requireAdmin, async (req, res) => {
+    try {
+      const needByDays = Math.max(1, Number(req.query.needByDays ?? 30));
+      const supplierId = (req.query.supplierId as string | undefined) ?? null;
+      let supplierCtx = null;
+      if (supplierId) {
+        const [s] = await db.select().from(suppliers).where(eq(suppliers.id, supplierId)).limit(1);
+        if (s) {
+          supplierCtx = {
+            defaultTransportModes: s.defaultTransportModes,
+            leadTimeMinDays: s.leadTimeMinDays,
+            leadTimeMaxDays: s.leadTimeMaxDays,
+          };
+        }
+      }
+      const { suggestTransportMode, TRANSPORT_DEFAULTS } = await import("../services/transport-strategy");
+      const result = suggestTransportMode(needByDays, supplierCtx);
+      res.json({
+        ...result,
+        defaults: TRANSPORT_DEFAULTS[result.mode],
+        availableModes: TRANSPORT_MODES,
+      });
+    } catch (err) {
+      logger.error(TAG, "suggest-transport failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke foreslå transport" });
+    }
+  });
+
+  app.post("/api/admin/purchase-orders/simulate-strategy", requireAdmin, async (req, res) => {
+    try {
+      const body = z.object({
+        qty: z.number().int().positive(),
+        needByDays: z.number().int().positive(),
+        unitWeightGrams: z.number().int().positive().default(500),
+        supplierId: z.string().nullish(),
+        sku: z.string().nullish(),
+      }).parse(req.body);
+
+      let supplierCtx = null;
+      if (body.supplierId) {
+        const [s] = await db.select().from(suppliers).where(eq(suppliers.id, body.supplierId)).limit(1);
+        if (s) {
+          supplierCtx = {
+            defaultTransportModes: s.defaultTransportModes,
+            leadTimeMinDays: s.leadTimeMinDays,
+            leadTimeMaxDays: s.leadTimeMaxDays,
+          };
+        }
+      }
+
+      // Hvis SKU er satt, bruk vekten fra HS-koden hvis vi ikke fikk den i body.
+      let weight = body.unitWeightGrams;
+      if (body.sku) {
+        const [hs] = await db.select().from(productHsCodes).where(eq(productHsCodes.sku, body.sku)).limit(1);
+        if (hs?.unitWeightGrams) weight = hs.unitWeightGrams;
+      }
+
+      const { simulateStrategies } = await import("../services/transport-strategy");
+      const scenarios = simulateStrategies({
+        qty: body.qty,
+        needByDays: body.needByDays,
+        unitWeightGrams: weight,
+        supplier: supplierCtx,
+      });
+      res.json({ scenarios, unitWeightGramsUsed: weight });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "simulate-strategy failed", { err: String(err) });
+      res.status(500).json({ error: "Simulering feilet" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1972 — In-transit kanban (åpne PO-er gruppert pr. ankomst-uke)
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/purchase-orders/in-transit", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const sessionFrontId = currentSessionFrontId(req);
+      const baseSelect = db.select({
+        id: purchaseOrders.id,
+        poNumber: purchaseOrders.poNumber,
+        supplierName: purchaseOrders.supplierName,
+        status: purchaseOrders.status,
+        transportMode: purchaseOrders.transportMode,
+        etd: purchaseOrders.etd,
+        eta: purchaseOrders.eta,
+        expectedDelivery: purchaseOrders.expectedDelivery,
+        warehouseId: purchaseOrders.warehouseId,
+        totalOre: purchaseOrders.totalOre,
+        currency: purchaseOrders.currency,
+        frontId: warehouses.frontId,
+        frontName: fronts.name,
+      })
+        .from(purchaseOrders)
+        .leftJoin(warehouses, eq(warehouses.id, purchaseOrders.warehouseId))
+        .leftJoin(fronts, eq(fronts.id, warehouses.frontId));
+      const conditions = [inArray(purchaseOrders.status, ["sent", "partially_received"])];
+      if (sessionFrontId) conditions.push(eq(warehouses.frontId, sessionFrontId));
+      const rows = await baseSelect.where(and(...conditions))
+        .orderBy(purchaseOrders.eta, purchaseOrders.expectedDelivery);
+
+      // Linjer summert pr. PO (sum(quantity − receivedQuantity)).
+      const ids = rows.map((r) => r.id);
+      const lines = ids.length
+        ? await db.select({
+            poId: purchaseOrderLines.purchaseOrderId,
+            sku: purchaseOrderLines.sku,
+            productName: purchaseOrderLines.productName,
+            outstanding: sql<number>`(${purchaseOrderLines.quantity} - ${purchaseOrderLines.receivedQuantity})`.as("outstanding"),
+          }).from(purchaseOrderLines).where(inArray(purchaseOrderLines.purchaseOrderId, ids))
+        : [];
+      const linesBy = new Map<string, Array<{ sku: string; productName: string; outstanding: number }>>();
+      for (const l of lines) {
+        if (l.outstanding <= 0) continue;
+        const arr = linesBy.get(l.poId) ?? [];
+        arr.push({ sku: l.sku, productName: l.productName, outstanding: Number(l.outstanding) });
+        linesBy.set(l.poId, arr);
+      }
+
+      // Grupper pr. ISO-uke av eta (eller expectedDelivery som fallback).
+      const isoWeek = (d: Date): string => {
+        const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+        const dayNr = (target.getUTCDay() + 6) % 7;
+        target.setUTCDate(target.getUTCDate() - dayNr + 3);
+        const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+        const week = 1 + Math.round(((target.getTime() - firstThursday.getTime()) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+        return `${target.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+      };
+
+      const buckets = new Map<string, Array<typeof rows[number] & { lines: Array<{ sku: string; productName: string; outstanding: number }>; arrivalIso: string | null }>>();
+      for (const r of rows) {
+        const arrival = r.eta ?? r.expectedDelivery ?? null;
+        const key = arrival ? isoWeek(new Date(arrival)) : "ukjent";
+        const arr = buckets.get(key) ?? [];
+        arr.push({
+          ...r,
+          lines: linesBy.get(r.id) ?? [],
+          arrivalIso: arrival ? new Date(arrival).toISOString().slice(0, 10) : null,
+        });
+        buckets.set(key, arr);
+      }
+
+      const columns = Array.from(buckets.entries())
+        .map(([weekKey, items]) => ({
+          weekKey,
+          itemCount: items.length,
+          totalOutstandingUnits: items.reduce((s, x) => s + x.lines.reduce((a, b) => a + b.outstanding, 0), 0),
+          orders: items,
+        }))
+        .sort((a, b) => a.weekKey.localeCompare(b.weekKey));
+
+      res.json({ columns });
+    } catch (err) {
+      logger.error(TAG, "in-transit failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente in-transit" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Task #1972 — Tilgjengelighet 30d pr. SKU (stock + in-transit < 30d − forecast)
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/inventory/availability-30d", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const skuFilter = (req.query.sku as string | undefined) ?? null;
+      const warehouseFilter = (req.query.warehouseId as string | undefined) ?? null;
+
+      // Stock pr. (sku, warehouse)
+      const stockRows = await db.select({
+        sku: stockPerWarehouse.sku,
+        warehouseId: stockPerWarehouse.warehouseId,
+        quantity: stockPerWarehouse.quantity,
+      }).from(stockPerWarehouse)
+        .where(and(
+          ...(skuFilter ? [eq(stockPerWarehouse.sku, skuFilter)] : []),
+          ...(warehouseFilter ? [eq(stockPerWarehouse.warehouseId, warehouseFilter)] : []),
+        ));
+
+      const cutoff = new Date(Date.now() + 30 * 86400_000);
+      // In-transit innen 30 dager (eta ≤ cutoff).
+      const transitRows = await db.execute<{ sku: string; warehouse_id: string; in_transit_30d: number }>(sql`
+        SELECT pol.sku,
+               COALESCE(po.warehouse_id, '') AS warehouse_id,
+               COALESCE(SUM(pol.quantity - pol.received_quantity), 0)::int AS in_transit_30d
+        FROM purchase_order_lines pol
+        JOIN purchase_orders po ON po.id = pol.purchase_order_id
+        WHERE po.status IN ('sent','partially_received')
+          AND COALESCE(po.eta, po.expected_delivery) <= ${cutoff}
+        GROUP BY pol.sku, po.warehouse_id
+      `);
+      const transitMap = new Map<string, number>();
+      for (const r of transitRows.rows) {
+        transitMap.set(`${r.sku}::${r.warehouse_id}`, Number(r.in_transit_30d));
+      }
+
+      // Forecast 30d P50 — én lookup pr. (sku, warehouse).
+      const result: Array<{
+        sku: string;
+        warehouseId: string;
+        currentStock: number;
+        inTransit30d: number;
+        forecast30dP50: number;
+        availableIn30d: number;
+      }> = [];
+      for (const row of stockRows) {
+        const fc = await getLatestDemandForecast(row.sku, row.warehouseId, 90)
+          ?? await getLatestDemandForecast(row.sku, null, 90);
+        const forecast30 = fc?.total30P50 ?? 0;
+        const inTransit = transitMap.get(`${row.sku}::${row.warehouseId}`) ?? 0;
+        result.push({
+          sku: row.sku,
+          warehouseId: row.warehouseId,
+          currentStock: row.quantity,
+          inTransit30d: inTransit,
+          forecast30dP50: forecast30,
+          availableIn30d: row.quantity + inTransit - forecast30,
+        });
+      }
+
+      res.json({ items: result });
+    } catch (err) {
+      logger.error(TAG, "availability-30d failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke beregne tilgjengelighet" });
     }
   });
 }

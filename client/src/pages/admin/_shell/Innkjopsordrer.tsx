@@ -90,16 +90,76 @@ interface NewLine {
   unitPriceOre: number;
 }
 
+// Task #1972 — leverandør, transport-modus, ETD/ETA, Incoterm og toll-grunnlag.
+interface SupplierLite {
+  id: string;
+  name: string;
+  country: string | null;
+  defaultTransportModes: string[] | null;
+  leadTimeMinDays: number | null;
+  leadTimeMaxDays: number | null;
+  currency: string | null;
+  incoterm: string | null;
+}
+type TransportMode = "air_express" | "air_freight" | "sea_freight" | "truck_eu";
+const TRANSPORT_LABELS: Record<TransportMode, string> = {
+  air_express: "Fly express (3 dg)",
+  air_freight: "Fly frakt (7 dg)",
+  sea_freight: "Båt (35 dg)",
+  truck_eu: "Lastebil EU (10 dg)",
+};
+
 function NyPOSkjema({ warehouses, onClose, onCreated }: { warehouses: Warehouse[]; onClose: () => void; onCreated: () => void }) {
+  const [supplierId, setSupplierId] = useState<string>("");
   const [supplierName, setSupplierName] = useState("");
   const [supplierEmail, setSupplierEmail] = useState("");
   const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
   const [expectedDelivery, setExpectedDelivery] = useState("");
+  const [needByDays, setNeedByDays] = useState<number>(30);
+  const [transportMode, setTransportMode] = useState<TransportMode | "">("");
+  const [etd, setEtd] = useState("");
+  const [eta, setEta] = useState("");
+  const [incoterm, setIncoterm] = useState("");
+  const [customsValueOre, setCustomsValueOre] = useState<number>(0);
+  const [customsCurrency, setCustomsCurrency] = useState("NOK");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<NewLine[]>([{ sku: "", productName: "", quantity: 1, unitPriceOre: 0 }]);
   const [error, setError] = useState<string | null>(null);
 
+  const suppliersQ = useQuery<{ suppliers: SupplierLite[] }>({
+    queryKey: ["/api/admin/suppliers"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/suppliers", { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const suppliers = suppliersQ.data?.suppliers ?? [];
+
+  // Forslag-hint basert på need-by + valgt leverandørs default-modi.
+  const suggestQ = useQuery<{ mode: TransportMode; reason: string }>({
+    queryKey: ["/api/admin/purchase-orders/suggest-transport", supplierId, needByDays],
+    queryFn: async () => {
+      const params = new URLSearchParams({ needByDays: String(needByDays) });
+      if (supplierId) params.set("supplierId", supplierId);
+      const r = await fetch(`/api/admin/purchase-orders/suggest-transport?${params}`, { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+    enabled: needByDays > 0,
+  });
+
   const total = lines.reduce((s, l) => s + l.quantity * l.unitPriceOre, 0);
+
+  const onPickSupplier = (id: string) => {
+    setSupplierId(id);
+    const s = suppliers.find((x) => x.id === id);
+    if (s) {
+      setSupplierName(s.name);
+      if (s.incoterm && !incoterm) setIncoterm(s.incoterm);
+      if (s.currency && customsCurrency === "NOK") setCustomsCurrency(s.currency);
+    }
+  };
 
   const submit = async () => {
     setError(null);
@@ -112,10 +172,17 @@ function NyPOSkjema({ warehouses, onClose, onCreated }: { warehouses: Warehouse[
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          supplierId: supplierId || null,
           supplierName,
           supplierEmail: supplierEmail || null,
           warehouseId: warehouseId || null,
           expectedDelivery: expectedDelivery || null,
+          transportMode: transportMode || null,
+          etd: etd || null,
+          eta: eta || null,
+          incoterm: incoterm || null,
+          customsValueOre: customsValueOre || null,
+          customsCurrency: customsValueOre > 0 ? customsCurrency : null,
           notes: notes || null,
           lines: cleanLines,
         }),
@@ -140,8 +207,21 @@ function NyPOSkjema({ warehouses, onClose, onCreated }: { warehouses: Warehouse[
         </div>
         {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2" data-testid="text-feil-ny-po">{error}</div>}
         <div className="grid grid-cols-2 gap-3">
+          {suppliers.length > 0 && (
+            <label className="block text-sm col-span-2">
+              <div className="text-slate-500 mb-1">Leverandør (fra register)</div>
+              <select className="w-full border border-slate-200 px-2 py-1.5" value={supplierId} onChange={(e) => onPickSupplier(e.target.value)} data-testid="select-supplier">
+                <option value="">— velg eller fyll ut manuelt —</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}{s.country ? ` (${s.country})` : ""}{s.leadTimeMinDays && s.leadTimeMaxDays ? ` · ${s.leadTimeMinDays}–${s.leadTimeMaxDays} dg` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="block text-sm">
-            <div className="text-slate-500 mb-1">{"Leverandør *"}</div>
+            <div className="text-slate-500 mb-1">{"Leverandør-navn *"}</div>
             <input className="w-full border border-slate-200 px-2 py-1.5" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} data-testid="input-supplier-name" />
           </label>
           <label className="block text-sm">
@@ -159,6 +239,56 @@ function NyPOSkjema({ warehouses, onClose, onCreated }: { warehouses: Warehouse[
             <div className="text-slate-500 mb-1">Forventet levering</div>
             <input type="date" className="w-full border border-slate-200 px-2 py-1.5" value={expectedDelivery} onChange={(e) => setExpectedDelivery(e.target.value)} data-testid="input-expected" />
           </label>
+        </div>
+
+        {/* Task #1972 — transport-strategi */}
+        <div className="border border-slate-100 bg-slate-50/50 p-3 rounded space-y-2">
+          <div className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Transport & toll</div>
+          <div className="grid grid-cols-3 gap-3">
+            <label className="block text-sm">
+              <div className="text-slate-500 mb-1">Behov om (dager)</div>
+              <input type="number" min={1} className="w-full border border-slate-200 px-2 py-1.5" value={needByDays} onChange={(e) => setNeedByDays(Math.max(1, Number(e.target.value) || 1))} data-testid="input-need-by-days" />
+            </label>
+            <label className="block text-sm col-span-2">
+              <div className="text-slate-500 mb-1">
+                Transport-modus
+                {suggestQ.data && (
+                  <button
+                    type="button"
+                    className="ml-2 text-[11px] text-blue-600 hover:underline"
+                    onClick={() => setTransportMode(suggestQ.data!.mode)}
+                    data-testid="btn-bruk-foreslatt-transport"
+                  >Foreslått: {TRANSPORT_LABELS[suggestQ.data.mode]} ({suggestQ.data.reason})</button>
+                )}
+              </div>
+              <select className="w-full border border-slate-200 px-2 py-1.5" value={transportMode} onChange={(e) => setTransportMode(e.target.value as TransportMode | "")} data-testid="select-transport-mode">
+                <option value="">— ikke spesifisert —</option>
+                {(Object.keys(TRANSPORT_LABELS) as TransportMode[]).map((m) => (
+                  <option key={m} value={m}>{TRANSPORT_LABELS[m]}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              <div className="text-slate-500 mb-1">ETD</div>
+              <input type="date" className="w-full border border-slate-200 px-2 py-1.5" value={etd} onChange={(e) => setEtd(e.target.value)} data-testid="input-etd" />
+            </label>
+            <label className="block text-sm">
+              <div className="text-slate-500 mb-1">ETA</div>
+              <input type="date" className="w-full border border-slate-200 px-2 py-1.5" value={eta} onChange={(e) => setEta(e.target.value)} data-testid="input-eta" />
+            </label>
+            <label className="block text-sm">
+              <div className="text-slate-500 mb-1">Incoterm</div>
+              <input className="w-full border border-slate-200 px-2 py-1.5" placeholder="DDP, EXW, FOB…" value={incoterm} onChange={(e) => setIncoterm(e.target.value.toUpperCase())} data-testid="input-incoterm" />
+            </label>
+            <label className="block text-sm">
+              <div className="text-slate-500 mb-1">Toll-grunnlag (kr)</div>
+              <input type="number" min={0} step="0.01" className="w-full border border-slate-200 px-2 py-1.5" value={(customsValueOre / 100).toFixed(2)} onChange={(e) => setCustomsValueOre(Math.round(Number(e.target.value) * 100) || 0)} data-testid="input-customs-value" />
+            </label>
+            <label className="block text-sm">
+              <div className="text-slate-500 mb-1">Valuta</div>
+              <input className="w-full border border-slate-200 px-2 py-1.5" value={customsCurrency} onChange={(e) => setCustomsCurrency(e.target.value.toUpperCase().slice(0, 3))} data-testid="input-customs-currency" />
+            </label>
+          </div>
         </div>
         <div>
           <div className="text-sm text-slate-700 font-medium mb-2">Linjer</div>
@@ -286,6 +416,167 @@ function MottakSkjema({ po, onClose, onReceived }: { po: PurchaseOrder; onClose:
       </div>
       {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
     </div>
+  );
+}
+
+// Task #1972 — Strategi-simulator: sammenligner fly/båt/split for et kvantum.
+interface StrategyScenario {
+  name: string;
+  mode: TransportMode | "split";
+  totalLeadDays: number;
+  freightCostOre: number;
+  meetsNeedBy: boolean;
+  description: string;
+  splits?: Array<{ mode: TransportMode; qty: number; leadDays: number; freightOre: number }>;
+}
+function StrategiSimulator() {
+  const [qty, setQty] = useState<number>(1000);
+  const [needByDays, setNeedByDays] = useState<number>(21);
+  const [unitWeightGrams, setUnitWeightGrams] = useState<number>(500);
+  const [result, setResult] = useState<StrategyScenario[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setLoading(true); setError(null);
+    try {
+      const r = await fetch("/api/admin/purchase-orders/simulate-strategy", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ qty, needByDays, unitWeightGrams }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      const data = await r.json();
+      setResult(data.scenarios as StrategyScenario[]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally { setLoading(false); }
+  };
+  return (
+    <Card title="Strategi-simulator" subtitle="Sammenlign fly, båt og split for et kvantum og leveringsfrist" className="col-span-12">
+      <div className="px-3 pb-3 space-y-3">
+        <div className="grid grid-cols-4 gap-3">
+          <label className="block text-sm">
+            <div className="text-slate-500 mb-1">Antall stk</div>
+            <input type="number" min={1} className="w-full border border-slate-200 px-2 py-1.5" value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} data-testid="input-sim-qty" />
+          </label>
+          <label className="block text-sm">
+            <div className="text-slate-500 mb-1">Behov om (dager)</div>
+            <input type="number" min={1} className="w-full border border-slate-200 px-2 py-1.5" value={needByDays} onChange={(e) => setNeedByDays(Math.max(1, Number(e.target.value) || 1))} data-testid="input-sim-need" />
+          </label>
+          <label className="block text-sm">
+            <div className="text-slate-500 mb-1">Vekt/stk (g)</div>
+            <input type="number" min={1} className="w-full border border-slate-200 px-2 py-1.5" value={unitWeightGrams} onChange={(e) => setUnitWeightGrams(Math.max(1, Number(e.target.value) || 1))} data-testid="input-sim-weight" />
+          </label>
+          <div className="flex items-end">
+            <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={run} disabled={loading} data-testid="btn-simulate-strategy">{loading ? "Beregner…" : "Simuler"}</button>
+          </div>
+        </div>
+        {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2">{error}</div>}
+        {result && result.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Strategi</th>
+                <th className="text-left">Beskrivelse</th>
+                <th className="text-right">Lead-tid</th>
+                <th className="text-right">Frakt-kost</th>
+                <th className="text-right">Møter frist?</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.map((s) => (
+                <tr key={s.name} className="border-b border-slate-50" data-testid={`row-strategy-${s.name}`}>
+                  <td className="py-2 font-medium">{s.name}</td>
+                  <td className="text-xs text-slate-600">{s.description}</td>
+                  <td className="text-right tabular-nums">{s.totalLeadDays} dg</td>
+                  <td className="text-right tabular-nums">{formatKr(s.freightCostOre)}</td>
+                  <td className="text-right">
+                    <StatusPill tone={s.meetsNeedBy ? "ok" : "warn"}>{s.meetsNeedBy ? "Ja" : "Nei"}</StatusPill>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// Task #1972 — In-transit kanban: åpne PO-er gruppert pr. ankomst-uke.
+interface KanbanColumn {
+  weekKey: string;
+  itemCount: number;
+  totalOutstandingUnits: number;
+  orders: Array<{
+    id: string;
+    poNumber: string;
+    supplierName: string;
+    status: string;
+    transportMode: string | null;
+    eta: string | null;
+    expectedDelivery: string | null;
+    arrivalIso: string | null;
+    frontName: string | null;
+    lines: Array<{ sku: string; productName: string; outstanding: number }>;
+  }>;
+}
+function InTransitKanban() {
+  const q = useQuery<{ columns: KanbanColumn[] }>({
+    queryKey: ["/api/admin/purchase-orders/in-transit"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/purchase-orders/in-transit", { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const cols = q.data?.columns ?? [];
+  return (
+    <Card title="Underveis (kanban)" subtitle={cols.length ? `${cols.length} ankomst-uker` : "Ingen åpne PO-er"} className="col-span-12">
+      {q.isLoading && <div className="text-sm text-slate-500 px-3 py-2">Henter…</div>}
+      {!q.isLoading && cols.length === 0 && <AdminEmptyState />}
+      {cols.length > 0 && (
+        <div className="overflow-x-auto px-3 pb-3">
+          <div className="flex gap-3 min-w-max">
+            {cols.map((c) => (
+              <div key={c.weekKey} className="w-72 flex-shrink-0 border border-slate-200 bg-slate-50/40 rounded" data-testid={`kanban-col-${c.weekKey}`}>
+                <div className="px-3 py-2 border-b border-slate-200 bg-white text-xs uppercase tracking-wider text-slate-700 font-semibold flex items-center justify-between">
+                  <span>Uke {c.weekKey === "ukjent" ? "ukjent" : c.weekKey.replace("-W", " · uke ")}</span>
+                  <span className="text-slate-500 normal-case font-normal">{c.itemCount} PO · {c.totalOutstandingUnits} stk</span>
+                </div>
+                <div className="p-2 space-y-2">
+                  {c.orders.map((o) => (
+                    <div key={o.id} className="bg-white border border-slate-200 p-2 text-xs" data-testid={`kanban-card-${o.poNumber}`}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-mono text-slate-700">{o.poNumber}</span>
+                        <StatusPill tone={statusTone(o.status)}>{statusLabel(o.status)}</StatusPill>
+                      </div>
+                      <div className="font-medium text-slate-800">{o.supplierName}</div>
+                      <div className="text-slate-500 text-[11px]">
+                        {o.frontName ? `${o.frontName} · ` : ""}
+                        {o.transportMode ? TRANSPORT_LABELS[o.transportMode as TransportMode] ?? o.transportMode : "uten modus"}
+                      </div>
+                      <div className="text-slate-500 text-[11px] mt-1">
+                        ETA: {o.arrivalIso ?? "ukjent"}
+                      </div>
+                      {o.lines.length > 0 && (
+                        <ul className="mt-1 text-[11px] text-slate-600 space-y-0.5">
+                          {o.lines.slice(0, 4).map((l) => (
+                            <li key={l.sku}><span className="font-mono">{l.sku}</span> · {l.outstanding} stk</li>
+                          ))}
+                          {o.lines.length > 4 && <li className="text-slate-400">+{o.lines.length - 4} flere…</li>}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -467,6 +758,9 @@ export default function Innkjopsordrer() {
             </table>
           )}
         </Card>
+
+        <InTransitKanban />
+        <StrategiSimulator />
       </NerveShell>
       {showNew && <NyPOSkjema warehouses={warehouses} onClose={() => setShowNew(false)} onCreated={() => qc.invalidateQueries({ queryKey: ["/api/admin/purchase-orders"] })} />}
       {receivePO && <MottakSkjema po={receivePO} onClose={() => setReceivePO(null)} onReceived={() => qc.invalidateQueries({ queryKey: ["/api/admin/purchase-orders"] })} />}
