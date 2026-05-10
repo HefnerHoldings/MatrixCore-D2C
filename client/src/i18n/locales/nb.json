@@ -738,7 +738,18 @@
       "missingId": "Hendelser er ikke tilgjengelig for denne ordren.",
       "actorSystem": "System",
       "actorUnknown": "Ukjent aktør",
-      "diffLabel": "{{count}} endring(er)"
+      "diffLabel": "{{count}} endring(er)",
+      "warehouseAutoReroute": {
+        "reroutedSummary": "Lager auto-byttet: {{from}} → {{to}} (årsak: {{reason}})",
+        "failedSummary": "Auto-bytte feilet for lager {{from}} (årsak: {{reason}}) — ingen gyldig erstatning funnet",
+        "openWarehouseConfig": "Åpne lager-konfig",
+        "unknownWarehouse": "ukjent lager",
+        "reasons": {
+          "inactive_warehouse": "lager satt inaktivt",
+          "out_of_stock": "tomt for nødvendige SKU-er",
+          "unknown": "ukjent årsak"
+        }
+      }
     },
     "refundModal": {
       "title": "Refunder linjer",

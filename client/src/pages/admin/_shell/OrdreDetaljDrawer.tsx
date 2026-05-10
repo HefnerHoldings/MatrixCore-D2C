@@ -129,16 +129,38 @@ function initialer(navn: string) {
     .toUpperCase();
 }
 
+// Task #2009 — leselige etiketter for auto-rerute-årsaker. Speiler verdiene
+// `reroute-stale-warehouse-assignments`-jobben skriver i payload.reason.
+function rerouteReasonLabel(
+  reason: unknown,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  switch (reason) {
+    case "inactive_warehouse":
+      return t("orders.events.warehouseAutoReroute.reasons.inactive_warehouse");
+    case "out_of_stock":
+      return t("orders.events.warehouseAutoReroute.reasons.out_of_stock");
+    default:
+      return typeof reason === "string" && reason
+        ? reason
+        : t("orders.events.warehouseAutoReroute.reasons.unknown");
+  }
+}
+
 // Task #1865 — Audit-event-rad. Memo-isert slik at en ny event-fetch ikke
 // re-rendrer alle eksisterende rader (bare den nye dukker opp).
 const HendelseRad = memo(function HendelseRad({
   ev,
   index,
   t,
+  resolveWarehouseName,
 }: {
   ev: OrderEventRow;
   index: number;
   t: (key: string, opts?: Record<string, unknown>) => string;
+  // Task #2009 — Slår opp lager-navn fra ID via useOrderWarehouseRouting.
+  // Returnerer null hvis ID-en ikke matcher noe kjent lager (vis ID i UI).
+  resolveWarehouseName: (id: unknown) => string | null;
 }) {
   const aktor = ev.actor;
   const aktorTekst = aktor
@@ -154,14 +176,70 @@ const HendelseRad = memo(function HendelseRad({
     }
   })();
   const diffCount = ev.diff ? Object.keys(ev.diff).length : 0;
+
+  // Task #2009 — Spesial-rendring for auto-rerute-events. Payload-felter:
+  //   warehouse_auto_rerouted        → { reason, from, to, decisionReason }
+  //   warehouse_auto_reroute_failed  → { reason, previousWarehouseId,
+  //                                       suggestion, suggestionInvalidReason,
+  //                                       decisionReason }
+  // Faller pent tilbake til ID når lager-navn ikke kan slås opp og til
+  // "—" når feltene mangler helt.
+  const erRerouted = ev.kind === "warehouse_auto_rerouted";
+  const erRerouteFailed = ev.kind === "warehouse_auto_reroute_failed";
+  const payload = (ev.payload ?? null) as Record<string, unknown> | null;
+  const fromId = payload ? (payload.from ?? payload.previousWarehouseId) : undefined;
+  const toId = payload ? (payload.to ?? payload.suggestion) : undefined;
+  const fromNavn =
+    resolveWarehouseName(fromId) ??
+    (typeof fromId === "string" && fromId ? fromId : t("orders.events.warehouseAutoReroute.unknownWarehouse"));
+  const toNavn =
+    resolveWarehouseName(toId) ??
+    (typeof toId === "string" && toId ? toId : t("orders.events.warehouseAutoReroute.unknownWarehouse"));
+  const aarsakTekst = rerouteReasonLabel(payload?.reason, t);
+
   return (
-    <li className="rounded-md border border-slate-200 p-3 text-sm space-y-1" data-testid={`event-row-${index}`}>
+    <li
+      className={
+        erRerouteFailed
+          ? "rounded-md border border-amber-300 bg-amber-50 p-3 text-sm space-y-1"
+          : "rounded-md border border-slate-200 p-3 text-sm space-y-1"
+      }
+      data-testid={`event-row-${index}`}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-mono text-slate-500" data-testid={`event-kind-${index}`}>{ev.kind}</span>
         <span className="text-[11px] text-slate-500 tabular-nums" data-testid={`event-ts-${index}`}>{tidFmt}</span>
       </div>
-      {ev.summary && (
-        <div className="text-slate-700" data-testid={`event-summary-${index}`}>{ev.summary}</div>
+      {erRerouted ? (
+        <div className="text-slate-800" data-testid={`event-summary-${index}`}>
+          <span data-testid={`event-warehouse-rerouted-${index}`}>
+            {t("orders.events.warehouseAutoReroute.reroutedSummary", {
+              from: fromNavn,
+              to: toNavn,
+              reason: aarsakTekst,
+            })}
+          </span>
+        </div>
+      ) : erRerouteFailed ? (
+        <div className="space-y-1" data-testid={`event-summary-${index}`}>
+          <div className="text-amber-800 font-medium" data-testid={`event-warehouse-reroute-failed-${index}`}>
+            {t("orders.events.warehouseAutoReroute.failedSummary", {
+              from: fromNavn,
+              reason: aarsakTekst,
+            })}
+          </div>
+          <Link
+            href="/admin/nettbutikk/lager"
+            className="inline-block text-[12px] text-amber-900 underline hover:text-amber-950"
+            data-testid={`link-warehouse-config-${index}`}
+          >
+            {t("orders.events.warehouseAutoReroute.openWarehouseConfig")}
+          </Link>
+        </div>
+      ) : (
+        ev.summary && (
+          <div className="text-slate-700" data-testid={`event-summary-${index}`}>{ev.summary}</div>
+        )
       )}
       <div className="text-[11px] text-slate-500 flex items-center gap-2">
         <span data-testid={`event-actor-${index}`}>{aktorTekst}</span>
@@ -249,6 +327,21 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const [aktivFane, setAktivFane] = useState<"detaljer" | "hendelser">("detaljer");
   useEffect(() => { setAktivFane("detaljer"); }, [r.id]);
   const eventsQ = useOrderEvents(r.dbId ?? null);
+  // Task #2009 — Slå opp lager-navn fra ID for auto-rerute-events i
+  // tidslinjen. Bruker samme query som WarehouseRoutingPanel; TanStack
+  // dedupliserer kallet så ingen ekstra request fyres.
+  const warehouseRoutingQ = useOrderWarehouseRouting(r.dbId ?? null);
+  const warehouseNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of warehouseRoutingQ.data?.warehouses ?? []) {
+      map.set(w.id, w.name);
+    }
+    return map;
+  }, [warehouseRoutingQ.data]);
+  const resolveWarehouseName = useCallback(
+    (id: unknown): string | null => (typeof id === "string" ? warehouseNameById.get(id) ?? null : null),
+    [warehouseNameById],
+  );
 
   // Task #1865 — abonner på realtime events for denne ordren slik at en
   // statusoppdatering eller en ny audit-event speiles uten at brukeren må
@@ -719,7 +812,13 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             ) : (
               <ul className="space-y-2" data-testid="list-events">
                 {(eventsQ.data ?? []).map((ev, i) => (
-                  <HendelseRad key={ev.id ?? `${ev.kind}-${ev.ts}-${i}`} ev={ev} index={i} t={t} />
+                  <HendelseRad
+                    key={ev.id ?? `${ev.kind}-${ev.ts}-${i}`}
+                    ev={ev}
+                    index={i}
+                    t={t}
+                    resolveWarehouseName={resolveWarehouseName}
+                  />
                 ))}
               </ul>
             )}

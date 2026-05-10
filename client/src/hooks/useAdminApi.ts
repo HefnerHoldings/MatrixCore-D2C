@@ -6149,6 +6149,11 @@ export interface OrderEventRow {
   summary: string | null;
   actor: OrderEventActor;
   diff: Record<string, { from: unknown; to: unknown }> | null;
+  // Task #2009 — Auto-rerute-events (warehouse_auto_rerouted /
+  // warehouse_auto_reroute_failed) lagrer fra/til-lager-IDer + årsak i
+  // payload. Beholdes optional fordi eldre kinds (label_*, refund_issued
+  // m.fl.) ikke alltid serialiserer payload.
+  payload?: Record<string, unknown> | null;
 }
 
 async function fetchOrderEvents(id: string): Promise<OrderEventRow[]> {
