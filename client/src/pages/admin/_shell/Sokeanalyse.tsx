@@ -942,7 +942,18 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
     queryFn: async () => {
       const r = await fetch(`/api/admin/reports/search-ab${baseQs}`, { credentials: "include" });
       if (!r.ok) throw new Error("kunne ikke laste AB-rapport");
-      return r.json() as Promise<{ variants: Array<{ tag: string; experimentId: string; variantKey: string; searches: number; clicks: number; ctr: number }> }>;
+      return r.json() as Promise<{
+        variants: Array<{
+          tag: string; experimentId: string; variantKey: string;
+          searches: number; clicks: number; ctr: number;
+          isControl: boolean; controlCtr: number | null;
+          lift: number | null; pValue: number | null;
+          confidenceLow: number | null; confidenceHigh: number | null;
+          recommendation: "winner" | "loser" | "needs_more_data" | "control" | "inconclusive";
+          minSamplePerVariant: number; significanceAlpha: number;
+        }>;
+        config: { minSamplePerVariant: number; significanceAlpha: number };
+      }>;
     },
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["search-ab-experiments"] });
@@ -1052,36 +1063,44 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
           onSaved={() => { setEditorOpen(false); invalidate(); }}
         />
       )}
-      <Card title="Variant-resultater" subtitle="Klikk en rad for å se hvilke produkter ble vist" className="mt-4">
+      <Card
+        title="Variant-resultater"
+        subtitle={
+          reportQ.data?.config
+            ? `CTR pr. variant · two-proportion z-test (α=${reportQ.data.config.significanceAlpha}, min ${reportQ.data.config.minSamplePerVariant} søk/variant) · klikk en rad for å se produkter`
+            : "Klikk en rad for å se hvilke produkter ble vist"
+        }
+        className="mt-4"
+      >
         {variants.length === 0 ? (
           <div className="text-[12px] text-slate-500" data-testid="empty-ab-report">Ingen AB-events i perioden.</div>
         ) : (
           <table className="w-full text-[12px]" data-testid="table-ab-report">
             <thead><tr className="text-slate-500 text-left">
-              <th className="pb-1">Variant</th><th className="pb-1">Søk</th><th className="pb-1">Klikk</th><th className="pb-1">CTR</th><th className="pb-1"></th>
+              <th className="pb-1">Variant</th>
+              <th className="pb-1">Søk</th>
+              <th className="pb-1">Klikk</th>
+              <th className="pb-1">CTR</th>
+              <th className="pb-1">Lift vs kontroll</th>
+              <th className="pb-1">95 % KI</th>
+              <th className="pb-1">p-verdi</th>
+              <th className="pb-1">Status</th>
+              <th className="pb-1">Anbefaling</th>
+              <th className="pb-1"></th>
             </tr></thead>
             <tbody>
               {variants.map((v) => {
                 const isOpen = selectedVariant?.experimentId === v.experimentId && selectedVariant?.variantKey === v.variantKey;
-                const isControl = v.variantKey === "control";
                 return (
-                  <tr
+                  <AbReportRow
                     key={v.tag}
-                    className={`border-t border-slate-100 ${isControl ? "" : "cursor-pointer hover:bg-slate-50"} ${isOpen ? "bg-slate-50" : ""}`}
-                    onClick={() => {
-                      if (isControl) return;
+                    v={v}
+                    isOpen={isOpen}
+                    onSelect={() => {
+                      if (v.isControl) return;
                       setSelectedVariant(isOpen ? null : { experimentId: v.experimentId, variantKey: v.variantKey });
                     }}
-                    data-testid={`row-ab-variant-${v.tag}`}
-                  >
-                    <td className="py-1">{v.variantKey}{isControl && <span className="ml-1 text-[10px] text-slate-400">(baseline)</span>}</td>
-                    <td className="py-1 tabular-nums">{v.searches}</td>
-                    <td className="py-1 tabular-nums">{v.clicks}</td>
-                    <td className="py-1 tabular-nums">{formatPct(v.ctr)}</td>
-                    <td className="py-1 text-right text-[11px] text-slate-500">
-                      {isControl ? "" : (isOpen ? "Skjul" : "Produkter ▸")}
-                    </td>
-                  </tr>
+                  />
                 );
               })}
             </tbody>
@@ -1189,6 +1208,107 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
         </table>
       )}
     </div>
+  );
+}
+
+type AbReportVariant = {
+  tag: string; experimentId: string; variantKey: string;
+  searches: number; clicks: number; ctr: number;
+  isControl: boolean; controlCtr: number | null;
+  lift: number | null; pValue: number | null;
+  confidenceLow: number | null; confidenceHigh: number | null;
+  recommendation: "winner" | "loser" | "needs_more_data" | "control" | "inconclusive";
+  minSamplePerVariant: number; significanceAlpha: number;
+};
+
+function formatSignedPctPoints(diff: number | null): string {
+  if (diff === null || !Number.isFinite(diff)) return "—";
+  const pp = diff * 100;
+  const sign = pp >= 0 ? "+" : "";
+  return `${sign}${pp.toFixed(2).replace(".", ",")} pp`;
+}
+function formatPValue(p: number | null): string {
+  if (p === null || !Number.isFinite(p)) return "—";
+  if (p < 0.001) return "< 0,001";
+  return p.toFixed(3).replace(".", ",");
+}
+
+function AbReportRow({ v, isOpen, onSelect }: {
+  v: AbReportVariant;
+  isOpen: boolean;
+  onSelect: () => void;
+}) {
+  const badge = (() => {
+    switch (v.recommendation) {
+      case "control":
+        return { label: "Kontroll", cls: "bg-slate-100 text-slate-700" };
+      case "winner":
+        return { label: "Vinner", cls: "bg-emerald-100 text-emerald-800" };
+      case "loser":
+        return { label: "Tapende", cls: "bg-rose-100 text-rose-800" };
+      case "needs_more_data":
+        return { label: "Trenger mer data", cls: "bg-amber-100 text-amber-800" };
+      case "inconclusive":
+      default:
+        return { label: "Ikke signifikant", cls: "bg-slate-100 text-slate-600" };
+    }
+  })();
+  const advice = (() => {
+    if (v.recommendation === "control") return "—";
+    if (v.recommendation === "winner") {
+      return "Avslutt eksperimentet og rull ut variant til 100 %.";
+    }
+    if (v.recommendation === "loser") {
+      return "Avslutt eksperimentet og forkast variant.";
+    }
+    if (v.recommendation === "needs_more_data") {
+      const need = v.minSamplePerVariant;
+      const have = v.searches;
+      const remaining = Math.max(0, need - have);
+      return `La kjøre videre — minst ${need} søk pr. variant kreves (mangler ${remaining}).`;
+    }
+    return "La kjøre videre — ingen signifikant forskjell ennå.";
+  })();
+  const ci = v.confidenceLow !== null && v.confidenceHigh !== null
+    ? `${formatSignedPctPoints(v.confidenceLow)} … ${formatSignedPctPoints(v.confidenceHigh)}`
+    : "—";
+  return (
+    <tr
+      className={`border-t border-slate-100 align-top ${v.isControl ? "" : "cursor-pointer hover:bg-slate-50"} ${isOpen ? "bg-slate-50" : ""}`}
+      onClick={onSelect}
+      data-testid={`row-ab-variant-${v.tag}`}
+    >
+      <td className="py-1">
+        <div className="font-medium text-slate-800">{v.variantKey}</div>
+        {v.isControl && <div className="text-[10px] text-slate-500">kontroll</div>}
+      </td>
+      <td className="py-1 tabular-nums">{v.searches}</td>
+      <td className="py-1 tabular-nums">{v.clicks}</td>
+      <td className="py-1 tabular-nums">{formatPct(v.ctr)}</td>
+      <td className="py-1 tabular-nums" data-testid={`text-ab-lift-${v.tag}`}>
+        {v.isControl ? "—" : formatSignedPctPoints(v.lift)}
+      </td>
+      <td className="py-1 tabular-nums text-slate-600" data-testid={`text-ab-ci-${v.tag}`}>
+        {v.isControl ? "—" : ci}
+      </td>
+      <td className="py-1 tabular-nums" data-testid={`text-ab-pvalue-${v.tag}`}>
+        {v.isControl ? "—" : formatPValue(v.pValue)}
+      </td>
+      <td className="py-1">
+        <span
+          className={`inline-block px-1.5 py-0.5 rounded text-[11px] ${badge.cls}`}
+          data-testid={`badge-ab-recommendation-${v.tag}`}
+        >
+          {badge.label}
+        </span>
+      </td>
+      <td className="py-1 text-[11px] text-slate-700" data-testid={`text-ab-advice-${v.tag}`}>
+        {advice}
+      </td>
+      <td className="py-1 text-right text-[11px] text-slate-500">
+        {v.isControl ? "" : (isOpen ? "Skjul" : "Produkter ▸")}
+      </td>
+    </tr>
   );
 }
 
