@@ -2,11 +2,16 @@
 // rader fra audit_logs (entityType='withdrawal_request') og fletter
 // inn evt. relaterte order_events/subscription_events. Brukes av
 // drawer-en på Returbehandling-siden.
+//
+// Task #2061 — endepunktet returnerer nå også et `supportThread`-
+// objekt + meldinger når `withdrawal_requests.support_thread_id`
+// peker på en sak i `support_threads`. Admin-UI bruker dette i en
+// egen «Support»-fane i utvidet rad.
 
 import type { Express, Request, Response } from "express";
 import { db } from "../db";
-import { eq, desc, and, inArray, sql } from "drizzle-orm";
-import { auditLogs, withdrawalRequests, orderEvents, subscriptionEvents } from "@shared/schema";
+import { eq, desc, and } from "drizzle-orm";
+import { auditLogs, withdrawalRequests, orderEvents, supportThreads, supportMessages } from "@shared/schema";
 import { requireAdmin } from "../auth";
 
 interface TimelineItem {
@@ -79,7 +84,59 @@ export function registerAdminReturnTimelineRoutes(app: Express): void {
       }
 
       items.sort((a, b) => (a.at < b.at ? 1 : -1));
-      return res.json({ withdrawalId: id, items });
+
+      // Task #2061 — koblet support-tråd (kundeservice-sak), valgfri.
+      let supportThread: {
+        id: string;
+        subject: string | null;
+        status: string;
+        priority: string;
+        channel: string;
+        createdAt: string;
+        resolvedAt: string | null;
+        messages: Array<{
+          id: string;
+          direction: string;
+          channel: string;
+          body: string;
+          sender: string | null;
+          createdAt: string;
+        }>;
+      } | null = null;
+      const threadId = (w as { supportThreadId?: string | null }).supportThreadId ?? null;
+      if (threadId) {
+        try {
+          const [t] = await db.select().from(supportThreads).where(eq(supportThreads.id, threadId)).limit(1);
+          if (t) {
+            const msgs = await db
+              .select()
+              .from(supportMessages)
+              .where(eq(supportMessages.threadId, threadId))
+              .orderBy(supportMessages.createdAt);
+            supportThread = {
+              id: t.id,
+              subject: t.subject ?? null,
+              status: t.status,
+              priority: t.priority,
+              channel: t.channel,
+              createdAt: t.createdAt.toISOString(),
+              resolvedAt: t.resolvedAt?.toISOString() ?? null,
+              messages: msgs.slice(0, 100).map((m) => ({
+                id: m.id,
+                direction: m.direction,
+                channel: m.channel,
+                body: m.body,
+                sender: m.sender ?? null,
+                createdAt: m.createdAt.toISOString(),
+              })),
+            };
+          }
+        } catch {
+          // best-effort: hvis støtte-tabellene ikke eksisterer, hopper vi over.
+        }
+      }
+
+      return res.json({ withdrawalId: id, items, supportThread });
     },
   );
 }

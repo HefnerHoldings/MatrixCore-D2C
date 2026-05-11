@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
 import { EmailNotificationPill } from "@/components/admin/EmailNotificationPill";
+import { ReturnAuditTimeline, ReturnSupportThreadPanel } from "@/components/admin/ReturnAuditTimeline";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // Task #1044 — re-sendings-historikk fra audit-loggen, returneres
@@ -195,6 +196,9 @@ export default function Returbehandling() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [actingId, setActingId] = useState<string | null>(null);
+  // Task #2061 — fane-valg i utvidet rad. Standard er «sporing» som
+  // bevarer tidligere oppførsel (kun tracking + resend-historikk).
+  const [detailTab, setDetailTab] = useState<"sporing" | "tidslinje" | "support">("sporing");
 
   // Task #2007 (RR-5) — tabs, filtre og bulk-utvalg.
   const [rmaTab, setRmaTab] = useState<"angrerett" | "reklamasjon" | "bytt" | "inspeksjon">("angrerett");
@@ -757,11 +761,37 @@ export default function Returbehandling() {
                                 </div>
                               );
                             })()}
-                            {/* Task #615 + #1044 — visuell sporings-tidslinje
-                                for retur-pakka og historikk for re-sendinger
-                                av returlapp-e-posten. Vi viser panelet selv
-                                uten tracking hvis det finnes audit-historikk. */}
-                            <WithdrawalDetailPanel withdrawalId={w.id} hasTracking={!!w.trackingNumber} />
+                            {/* Task #615 + #1044 + #2061 — fane-valg mellom
+                                sporings-tidslinje for retur-pakka, kronologisk
+                                audit-tidslinje (alle hendelser på saken) og
+                                koblet kundeservice-tråd. */}
+                            <div className="border border-slate-200 rounded bg-white">
+                              <div className="flex items-center gap-1 border-b border-slate-100 px-2" data-testid={`detail-tabs-${w.id}`}>
+                                {([
+                                  ["sporing", "Sporing"],
+                                  ["tidslinje", "Tidslinje"],
+                                  ["support", "Support"],
+                                ] as const).map(([id, label]) => (
+                                  <button
+                                    key={id}
+                                    onClick={() => setDetailTab(id)}
+                                    className={`px-2.5 py-1.5 text-[11px] -mb-px border-b-2 ${detailTab === id ? `${accent.text} border-current font-semibold` : "border-transparent text-slate-600 hover:text-slate-900"}`}
+                                    data-testid={`tab-detail-${id}-${w.id}`}
+                                  >{label}</button>
+                                ))}
+                              </div>
+                              <div className="p-2">
+                                {detailTab === "sporing" && (
+                                  <WithdrawalDetailPanel withdrawalId={w.id} hasTracking={!!w.trackingNumber} />
+                                )}
+                                {detailTab === "tidslinje" && (
+                                  <ReturnAuditTimeline withdrawalId={w.id} />
+                                )}
+                                {detailTab === "support" && (
+                                  <ReturnSupportThreadPanel withdrawalId={w.id} />
+                                )}
+                              </div>
+                            </div>
                             <div className="flex gap-2 pt-1">
                               {isPending && (
                                 <>
