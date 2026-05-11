@@ -275,7 +275,7 @@ function FinalFailedInkassoCard() {
       subtitle={
         list.isLoading
           ? "Henter rader …"
-          : t("inkassoOversikt.itemslengthRaderHvorFlushJobben", { itemslength: items.length })
+          : t("inkassoOversikt.flushStuckEmailRows", { count: items.length })
       }
       className="mt-4"
     >
@@ -420,7 +420,7 @@ function FinalFailedSmsCard() {
       subtitle={
         list.isLoading
           ? "Henter rader …"
-          : t("inkassoOversikt.itemslengthRaderHvorFlushJobben2", { itemslength: items.length })
+          : t("inkassoOversikt.flushStuckSmsRows", { count: items.length })
       }
       className="mt-4"
     >

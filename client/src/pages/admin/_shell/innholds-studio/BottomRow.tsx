@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { Card, Bars, type NerveAccent } from "../_shell";
 import { contentWindowLabel, type ContentWindowKey, type ContentPublishedThisWeekRow, type ContentTopPerformer, type ContentStats } from "@/hooks/useAdminApi";
 import { StateNote, ErrorNote, dayLabels, formatNumber } from "./helpers";
+import { EmptyChartState } from "./AnalyticsCharts";
 
 export function BottomRow({
   accent,
@@ -62,21 +63,13 @@ export function BottomRow({
           />
         )}
         {publishedWeekQ.isSuccess && publishedWeekData.total === 0 && (
-          <div data-testid="state-week-empty" className="text-[12px] text-slate-500 px-3 py-3 bg-slate-50 border border-slate-100 rounded">
-            {"Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca."}{" "}
-            <span className="font-semibold text-slate-700">
-              {Math.max(1, Math.round((stats?.published ?? 0) / 52))}–{Math.max(2, Math.round((stats?.published ?? 0) / 26))} artikler
-            </span>{" "}
-            denne uka.
-            <button
-              type="button"
-              onClick={goto("kalender")}
-              className={`ml-2 text-[11px] ${accent.text} underline`}
-              data-testid="btn-week-empty-cta"
-            >
-              {"Åpne kalender →"}
-            </button>
-          </div>
+          <EmptyChartState
+            testId="state-week-empty"
+            accent={accent}
+            message={`Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca. ${Math.max(1, Math.round((stats?.published ?? 0) / 52))}–${Math.max(2, Math.round((stats?.published ?? 0) / 26))} artikler.`}
+            ctaHref="/admin/innhold/auto"
+            ctaLabel="Åpne kalender"
+          />
         )}
         {publishedWeekQ.isSuccess && publishedWeekData.total > 0 && (
           <>

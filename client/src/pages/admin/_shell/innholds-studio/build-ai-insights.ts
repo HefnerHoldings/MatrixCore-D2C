@@ -28,7 +28,7 @@ export function buildAiInsights({
     items.push({
       tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
       label: "REVIEW-KØ",
-      text: t("innholdsStudio.statsneedsReviewElementerVenterPaaReview", { statsneedsReview: stats.needsReview }),
+      text: t("innholdsStudio.itemsAwaitingReview", { count: stats.needsReview }),
       sub: "Auto-tildeling kjører hver time. Dekker vakuum mens du sover.",
       onClick: goto("review"),
       testId: "ai-insight-review",

@@ -196,7 +196,7 @@ export default function InnholdsStudio() {
       {upcomingError && (
         <ErrorNote
           testId="state-upcoming-action-error"
-          message={t("innholdsStudio.handlingFeiletUpcomingerror", { upcomingError })}
+          message={t("innholdsStudio.upcomingActionFailed", { error: upcomingError })}
         />
       )}
 

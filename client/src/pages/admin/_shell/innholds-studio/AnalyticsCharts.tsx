@@ -1,7 +1,41 @@
 import { useMemo } from "react";
+import { Link } from "wouter";
 import { Card, LineChart, Donut, type NerveAccent } from "../_shell";
 import { contentWindowLabel, type ContentWindowKey, type ContentVolumePoint, type ContentTypeRow } from "@/hooks/useAdminApi";
 import { StateNote, ErrorNote, mndShort, donutPalette } from "./helpers";
+
+// Task #2088 — felles tom-tilstand for studio-charts. Viser et kort
+// forklarings-avsnitt + CTA-link slik at brukeren har en neste-handling
+// i stedet for bare en tørr «ingen data».
+export function EmptyChartState({
+  testId,
+  message,
+  ctaHref,
+  ctaLabel,
+  accent,
+}: {
+  testId: string;
+  message: string;
+  ctaHref: string;
+  ctaLabel: string;
+  accent: NerveAccent;
+}) {
+  return (
+    <div
+      className="text-[12px] text-slate-600 px-3 py-4 bg-slate-50 border border-slate-100 rounded text-center"
+      data-testid={testId}
+    >
+      <div>{message}</div>
+      <Link
+        href={ctaHref}
+        className={`inline-block mt-2 text-[12px] font-medium ${accent.text} underline`}
+        data-testid={`${testId}-cta`}
+      >
+        {ctaLabel} →
+      </Link>
+    </div>
+  );
+}
 
 export function ChartsWindowSelector({
   accent,
@@ -131,9 +165,13 @@ export function VolumeAndTypesRow({
           />
         )}
         {volumeQ.isSuccess && volumeChart.total === 0 && (
-          <StateNote testId="state-volume-empty">
-            {"Ingen historikk ennå — anslår ~5 artikler/mnd basert på publiseringskadens."}
-          </StateNote>
+          <EmptyChartState
+            testId="state-volume-empty"
+            accent={accent}
+            message={"Ingen historikk ennå — anslår ~5 artikler/mnd basert på publiseringskadens. Start en pipeline for å fylle på data."}
+            ctaHref="/admin/innhold/auto"
+            ctaLabel="Åpne Innholds-automatikk"
+          />
         )}
         {volumeQ.isSuccess && volumeChart.total > 0 && (
           <div data-testid="chart-volume">
@@ -169,9 +207,13 @@ export function VolumeAndTypesRow({
           />
         )}
         {typesQ.isSuccess && typesData.total === 0 && (
-          <StateNote testId="state-types-empty">
-            {"Ingen kategorisert data ennå — første kategori får 100% andel."}
-          </StateNote>
+          <EmptyChartState
+            testId="state-types-empty"
+            accent={accent}
+            message={"Ingen kategorisert data ennå — første kategori får 100 % andel. Opprett kategorier eller publiser en artikkel for å fylle fordelingen."}
+            ctaHref="/admin/innhold/art"
+            ctaLabel="Åpne Artikler"
+          />
         )}
         {typesQ.isSuccess && typesData.total > 0 && (
           <>

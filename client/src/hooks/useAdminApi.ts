@@ -2836,6 +2836,48 @@ export async function classifyGlobalSearchNl(query: string): Promise<NlActionDto
   return body?.action ?? null;
 }
 
+// Task #2088 — naturlig-språk → innholds-handling. Kalles fra ⌘K-paletten
+// parallelt med global-search/nl slik at brukeren også får innholds-spesifikke
+// forslag (f.eks. «mangler meta», «utkast eldre enn 7 dager», «planlegg
+// artikkel om kollagen»).
+export interface ContentNlActionDto {
+  intent: string;
+  message: string;
+  href: string | null;
+}
+
+const CONTENT_NL_NAV_TO_HREF: Record<string, string> = {
+  bibliotek: "/admin/innhold/art",
+  kalender: "/admin/innhold/auto",
+  pipeline: "/admin/innhold/auto",
+  review: "/admin/innhold/art?filter=review",
+  studio: "/admin/innhold/studio",
+};
+
+export async function classifyContentNl(query: string): Promise<ContentNlActionDto | null> {
+  const r = await fetch("/api/admin/content/nl-command", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command: query }),
+  });
+  if (!r.ok) return null;
+  const body = await r.json().catch(() => ({} as Record<string, unknown>));
+  const intent = typeof body?.intent === "string" ? body.intent : "ukjent";
+  if (intent === "ukjent") return null;
+  const navigateTo = typeof body?.navigateTo === "string" ? body.navigateTo : "";
+  const filter = (body?.filter && typeof body.filter === "object") ? body.filter as Record<string, string> : {};
+  const baseHref = CONTENT_NL_NAV_TO_HREF[navigateTo] ?? null;
+  let href: string | null = baseHref;
+  if (baseHref && Object.keys(filter).length > 0) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) params.set(k, String(v));
+    href = `${baseHref}${baseHref.includes("?") ? "&" : "?"}${params.toString()}`;
+  }
+  const message = typeof body?.message === "string" ? body.message : "";
+  return { intent, message, href };
+}
+
 /**
  * SSE-puls fra dashbordet. Faller tilbake til polling hvis EventSource
  * ikke er tilgjengelig eller mister forbindelsen. Kaller `onSnapshot`
