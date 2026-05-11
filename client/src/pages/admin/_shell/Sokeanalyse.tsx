@@ -835,13 +835,31 @@ function TrenderTab({ tsQs, baseQs }: { tsQs: string; baseQs: string }) {
 // ---------------------------------------------------------------------
 // Task #2016 (SS-6) — AB-test og bot-flagg-faner.
 // ---------------------------------------------------------------------
+type AbVariant = {
+  key: string;
+  label: string;
+  weights?: { fts?: number; trigram?: number; personalized?: number };
+};
+type AbExperiment = {
+  id: string;
+  name: string;
+  description?: string | null;
+  status: "draft" | "active" | "paused" | "ended";
+  trafficSplit: number;
+  variants: AbVariant[];
+};
+const AB_STATUSES: AbExperiment["status"][] = ["draft", "active", "paused", "ended"];
+
 function AbTestTab({ baseQs }: { baseQs: string }) {
+  const qc = useQueryClient();
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editing, setEditing] = useState<AbExperiment | null>(null);
   const expsQ = useQuery({
     queryKey: ["search-ab-experiments"],
     queryFn: async () => {
       const r = await fetch(`/api/admin/search-ab-experiments`, { credentials: "include" });
       if (!r.ok) throw new Error("kunne ikke laste AB-eksperimenter");
-      return r.json() as Promise<{ experiments: Array<{ id: string; name: string; status: string; trafficSplit: number; variants: Array<{ key: string; label: string }> }> }>;
+      return r.json() as Promise<{ experiments: AbExperiment[] }>;
     },
   });
   const reportQ = useQuery({
@@ -852,31 +870,113 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
       return r.json() as Promise<{ variants: Array<{ tag: string; experimentId: string; variantKey: string; searches: number; clicks: number; ctr: number }> }>;
     },
   });
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["search-ab-experiments"] });
+  const patchMut = useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: Partial<AbExperiment> }) => {
+      const r = await fetch(`/api/admin/search-ab-experiments/${id}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "patch_failed");
+      return r.json();
+    },
+    onSuccess: invalidate,
+  });
+  const deleteMut = useMutation({
+    mutationFn: async (id: string) => {
+      const r = await fetch(`/api/admin/search-ab-experiments/${id}`, { method: "DELETE", credentials: "include" });
+      if (!r.ok) throw new Error("delete_failed");
+      return r.json();
+    },
+    onSuccess: invalidate,
+  });
   const exps = expsQ.data?.experiments ?? [];
   const variants = reportQ.data?.variants ?? [];
+  const openCreate = () => { setEditing(null); setEditorOpen(true); };
+  const openEdit = (e: AbExperiment) => { setEditing(e); setEditorOpen(true); };
+  const onDelete = (e: AbExperiment) => {
+    if (!confirm(`Slette eksperiment "${e.name}"?`)) return;
+    deleteMut.mutate(e.id);
+  };
   return (
     <>
-      <Card title="Aktive eksperimenter" subtitle="re-rank-varianter for søke-resultater">
+      <Card
+        title="Aktive eksperimenter"
+        subtitle="re-rank-varianter for søke-resultater"
+        action={
+          <button
+            type="button"
+            onClick={openCreate}
+            className="text-[12px] px-3 py-1.5 bg-slate-800 text-white rounded hover:bg-slate-700"
+            data-testid="button-ab-new"
+          >
+            Nytt eksperiment
+          </button>
+        }
+      >
         {exps.length === 0 ? (
           <div className="text-[12px] text-slate-500" data-testid="empty-ab">Ingen eksperimenter opprettet ennå.</div>
         ) : (
           <table className="w-full text-[12px]" data-testid="table-ab-experiments">
             <thead><tr className="text-slate-500 text-left">
-              <th className="pb-1">Navn</th><th className="pb-1">Status</th><th className="pb-1">Trafikk %</th><th className="pb-1">Varianter</th>
+              <th className="pb-1">Navn</th><th className="pb-1">Status</th><th className="pb-1">Trafikk %</th><th className="pb-1">Varianter</th><th className="pb-1 text-right">Handlinger</th>
             </tr></thead>
             <tbody>
               {exps.map((e) => (
-                <tr key={e.id} className="border-t border-slate-100" data-testid={`row-ab-${e.id}`}>
-                  <td className="py-1">{e.name}</td>
-                  <td className="py-1">{e.status}</td>
-                  <td className="py-1 tabular-nums">{e.trafficSplit}</td>
-                  <td className="py-1">{e.variants.map((v) => v.key).join(", ")}</td>
+                <tr key={e.id} className="border-t border-slate-100 align-middle" data-testid={`row-ab-${e.id}`}>
+                  <td className="py-1.5">{e.name}</td>
+                  <td className="py-1.5">
+                    <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] ${
+                      e.status === "active" ? "bg-emerald-100 text-emerald-800" :
+                      e.status === "paused" ? "bg-amber-100 text-amber-800" :
+                      e.status === "ended" ? "bg-slate-200 text-slate-700" :
+                      "bg-slate-100 text-slate-600"
+                    }`} data-testid={`status-ab-${e.id}`}>{e.status}</span>
+                  </td>
+                  <td className="py-1.5 tabular-nums">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      defaultValue={e.trafficSplit}
+                      onBlur={(ev) => {
+                        const v = Math.max(0, Math.min(100, Math.round(Number(ev.target.value))));
+                        if (v !== e.trafficSplit) patchMut.mutate({ id: e.id, patch: { trafficSplit: v } });
+                      }}
+                      className="w-16 px-1.5 py-0.5 border border-slate-300 rounded text-[12px] tabular-nums"
+                      data-testid={`input-ab-traffic-${e.id}`}
+                    />
+                  </td>
+                  <td className="py-1.5">{e.variants.map((v) => v.key).join(", ")}</td>
+                  <td className="py-1.5 text-right">
+                    <div className="inline-flex items-center gap-2">
+                      {e.status === "active" ? (
+                        <button onClick={() => patchMut.mutate({ id: e.id, patch: { status: "paused" } })}
+                          className="text-[11px] text-amber-700 hover:underline" data-testid={`button-ab-pause-${e.id}`}>Pause</button>
+                      ) : (
+                        <button onClick={() => patchMut.mutate({ id: e.id, patch: { status: "active" } })}
+                          className="text-[11px] text-emerald-700 hover:underline" data-testid={`button-ab-activate-${e.id}`}>Aktiver</button>
+                      )}
+                      <button onClick={() => openEdit(e)} className="text-[11px] text-slate-700 hover:underline" data-testid={`button-ab-edit-${e.id}`}>Rediger</button>
+                      <button onClick={() => onDelete(e)} className="text-[11px] text-red-600 hover:underline" data-testid={`button-ab-delete-${e.id}`}>Slett</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
+        {patchMut.isError && <div className="mt-2 text-[11px] text-red-600" data-testid="error-ab-patch">Kunne ikke oppdatere eksperiment.</div>}
       </Card>
+      {editorOpen && (
+        <AbExperimentEditor
+          initial={editing}
+          onClose={() => setEditorOpen(false)}
+          onSaved={() => { setEditorOpen(false); invalidate(); }}
+        />
+      )}
       <Card title="Variant-resultater" subtitle="CTR og klikk per variant" className="mt-4">
         {variants.length === 0 ? (
           <div className="text-[12px] text-slate-500" data-testid="empty-ab-report">Ingen AB-events i perioden.</div>
@@ -899,6 +999,295 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
         )}
       </Card>
     </>
+  );
+}
+
+function AbExperimentEditor({
+  initial,
+  onClose,
+  onSaved,
+}: {
+  initial: AbExperiment | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const isEdit = !!initial;
+  const [name, setName] = useState(initial?.name ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [status, setStatus] = useState<AbExperiment["status"]>(initial?.status ?? "draft");
+  const [trafficSplit, setTrafficSplit] = useState<number>(initial?.trafficSplit ?? 100);
+  const [variants, setVariants] = useState<AbVariant[]>(
+    initial?.variants && initial.variants.length > 0
+      ? initial.variants
+      : [
+          { key: "control", label: "Kontroll" },
+          { key: "variant_a", label: "Variant A", weights: { personalized: 1.1 } },
+        ],
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const updateVariant = (idx: number, patch: Partial<AbVariant>) => {
+    setVariants((prev) => prev.map((v, i) => (i === idx ? { ...v, ...patch } : v)));
+  };
+  const updatePersonalizedWeight = (idx: number, value: number | null) => {
+    setVariants((prev) =>
+      prev.map((v, i) => {
+        if (i !== idx) return v;
+        if (value === null) {
+          const { weights, ...rest } = v;
+          if (!weights) return v;
+          const next = { ...weights };
+          delete next.personalized;
+          if (Object.keys(next).length === 0) return rest as AbVariant;
+          return { ...v, weights: next };
+        }
+        return { ...v, weights: { ...(v.weights ?? {}), personalized: value } };
+      }),
+    );
+  };
+  const addVariant = () => {
+    const used = new Set(variants.map((v) => v.key));
+    let i = variants.length;
+    let key = `variant_${String.fromCharCode(96 + i)}`;
+    while (used.has(key)) { i += 1; key = `variant_${i}`; }
+    setVariants((prev) => [...prev, { key, label: `Variant ${variants.length}` }]);
+  };
+  const removeVariant = (idx: number) => {
+    setVariants((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const validate = (): string | null => {
+    if (!name.trim()) return "Navn er påkrevd";
+    if (trafficSplit < 0 || trafficSplit > 100) return "Trafikk-split må være mellom 0 og 100";
+    if (variants.length < 2) return "Minst to varianter er påkrevd";
+    if (variants.length > 8) return "Maks åtte varianter";
+    if (!variants.some((v) => v.key === "control")) return "Minst én variant må ha key 'control'";
+    const keys = variants.map((v) => v.key);
+    if (new Set(keys).size !== keys.length) return "Variant-keys må være unike";
+    for (const v of variants) {
+      if (!v.key.match(/^[a-z0-9_-]+$/i)) return `Ugyldig key '${v.key}' (kun a-z, 0-9, _ og -)`;
+      if (!v.label.trim()) return `Variant '${v.key}' mangler label`;
+      if (v.weights?.personalized != null && (v.weights.personalized < 0 || v.weights.personalized > 5)) {
+        return `Personalisert vekt for '${v.key}' må være 0..5`;
+      }
+    }
+    return null;
+  };
+
+  const submit = async () => {
+    const v = validate();
+    if (v) { setError(v); return; }
+    setError(null);
+    setSaving(true);
+    try {
+      const payload = {
+        name: name.trim(),
+        description: description?.trim() || null,
+        status,
+        trafficSplit,
+        variants: variants.map((vv) => ({
+          key: vv.key.trim(),
+          label: vv.label.trim(),
+          ...(vv.weights && Object.keys(vv.weights).length > 0 ? { weights: vv.weights } : {}),
+        })),
+      };
+      const url = isEdit ? `/api/admin/search-ab-experiments/${initial!.id}` : `/api/admin/search-ab-experiments`;
+      const method = isEdit ? "PATCH" : "POST";
+      const r = await fetch(url, {
+        method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.error ?? `${method.toLowerCase()}_failed`);
+      }
+      onSaved();
+    } catch (e: any) {
+      setError(e?.message ?? "Lagring feilet");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-6 overflow-y-auto"
+      onClick={onClose}
+      data-testid="modal-ab-editor"
+    >
+      <div
+        className="bg-white rounded-md shadow-xl w-full max-w-2xl my-8"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between px-5 py-3 border-b border-slate-200">
+          <div>
+            <div className="text-[14px] font-semibold text-slate-800">
+              {isEdit ? "Rediger eksperiment" : "Nytt AB-eksperiment"}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Re-rank-varianter for søke-resultater. Minst én variant må hete <code className="font-mono">control</code>.
+            </div>
+          </div>
+          <button onClick={onClose} className="text-slate-500 hover:text-slate-800 text-[18px]" data-testid="button-ab-close" aria-label="Lukk">×</button>
+        </div>
+        <div className="px-5 py-4 space-y-4">
+          <label className="block text-[12px]">
+            <span className="text-slate-600">Navn</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded text-[13px]"
+              data-testid="input-ab-name"
+              autoFocus
+            />
+          </label>
+          <label className="block text-[12px]">
+            <span className="text-slate-600">Beskrivelse (valgfritt)</span>
+            <textarea
+              value={description ?? ""}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded text-[13px]"
+              data-testid="input-ab-description"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-[12px]">
+              <span className="text-slate-600">Status</span>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as AbExperiment["status"])}
+                className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded text-[13px]"
+                data-testid="select-ab-status"
+              >
+                {AB_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </label>
+            <label className="block text-[12px]">
+              <span className="text-slate-600">Trafikk-split (%)</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={trafficSplit}
+                onChange={(e) => setTrafficSplit(Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))))}
+                className="mt-1 w-full px-2 py-1.5 border border-slate-300 rounded text-[13px] tabular-nums"
+                data-testid="input-ab-traffic-split"
+              />
+            </label>
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[12px] text-slate-600">Varianter (2–8)</span>
+              <button
+                type="button"
+                onClick={addVariant}
+                disabled={variants.length >= 8}
+                className="text-[11px] text-slate-700 hover:underline disabled:text-slate-400 disabled:no-underline"
+                data-testid="button-ab-add-variant"
+              >
+                + Legg til variant
+              </button>
+            </div>
+            <div className="space-y-2">
+              {variants.map((v, idx) => {
+                const personalized = v.weights?.personalized;
+                const sliderValue = personalized ?? 1;
+                return (
+                  <div key={idx} className="border border-slate-200 rounded p-2.5" data-testid={`row-ab-variant-edit-${idx}`}>
+                    <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+                      <label className="block text-[11px]">
+                        <span className="text-slate-500">Key</span>
+                        <input
+                          value={v.key}
+                          onChange={(e) => updateVariant(idx, { key: e.target.value })}
+                          placeholder="control / variant_a"
+                          className="mt-0.5 w-full px-2 py-1 border border-slate-300 rounded text-[12px] font-mono"
+                          data-testid={`input-ab-variant-key-${idx}`}
+                        />
+                      </label>
+                      <label className="block text-[11px]">
+                        <span className="text-slate-500">Label</span>
+                        <input
+                          value={v.label}
+                          onChange={(e) => updateVariant(idx, { label: e.target.value })}
+                          className="mt-0.5 w-full px-2 py-1 border border-slate-300 rounded text-[12px]"
+                          data-testid={`input-ab-variant-label-${idx}`}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => removeVariant(idx)}
+                        disabled={variants.length <= 2}
+                        className="text-[11px] text-red-600 hover:underline disabled:text-slate-400 disabled:no-underline pb-1"
+                        data-testid={`button-ab-variant-remove-${idx}`}
+                      >
+                        Fjern
+                      </button>
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={personalized != null}
+                          onChange={(e) => updatePersonalizedWeight(idx, e.target.checked ? 1.1 : null)}
+                          data-testid={`checkbox-ab-personalized-${idx}`}
+                        />
+                        Personalisert vekt
+                      </label>
+                      {personalized != null && (
+                        <>
+                          <input
+                            type="range"
+                            min={0}
+                            max={5}
+                            step={0.05}
+                            value={sliderValue}
+                            onChange={(e) => updatePersonalizedWeight(idx, Number(e.target.value))}
+                            className="flex-1"
+                            data-testid={`slider-ab-personalized-${idx}`}
+                          />
+                          <span className="text-[11px] tabular-nums text-slate-700 w-10 text-right" data-testid={`text-ab-personalized-${idx}`}>
+                            {sliderValue.toFixed(2)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          {error && (
+            <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded px-2 py-1.5" data-testid="error-ab-editor">
+              {error}
+            </div>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[12px] px-3 py-1.5 border border-slate-300 rounded hover:bg-slate-50"
+            data-testid="button-ab-cancel"
+          >
+            Avbryt
+          </button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={saving}
+            className="text-[12px] px-3 py-1.5 bg-slate-800 text-white rounded hover:bg-slate-700 disabled:opacity-50"
+            data-testid="button-ab-save"
+          >
+            {saving ? "Lagrer…" : isEdit ? "Lagre endringer" : "Opprett eksperiment"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
