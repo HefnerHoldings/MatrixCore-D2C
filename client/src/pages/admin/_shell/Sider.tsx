@@ -1,75 +1,138 @@
-import { NerveShell, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { useMemo, useState } from "react";
+import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import {
+  useAdminPages,
+  useExperiments,
+  usePageTemplates,
+  formatRelative,
+  type AdminPageRow,
+  type MarketingExperiment,
+} from "@/hooks/useAdminApi";
 
-import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
 
-
-type PageType = "Hovedside" | "Landingsside" | "Juridisk";
 type Tone = "ok" | "warn" | "crit" | "info" | "neutral";
 
-const typeChip: Record<PageType, string> = {
-  Hovedside:    "bg-violet-50 text-violet-700",
-  Landingsside: "bg-pink-50 text-pink-700",
-  Juridisk:     "bg-slate-100 text-slate-600",
+const TYPE_LABELS: Record<string, string> = {
+  conversion_lp: "Konverterings-LP",
+  native_advertorial: "Native",
+  editorial_review: "Redaksjonell",
+};
+const TYPE_CHIP_CLASS: Record<string, string> = {
+  conversion_lp: "bg-pink-50 text-pink-700",
+  native_advertorial: "bg-violet-50 text-violet-700",
+  editorial_review: "bg-slate-100 text-slate-600",
 };
 
-type PageRow = {
-  tittel: string;
-  slug: string;
-  type: PageType;
-  status: string;
-  statusTone: Tone;
-  visn: string;
-  spark: number[];
-  konv: string;
-  endret: string;
-  abFlag?: boolean;
+const STATUS_LABELS: Record<string, string> = {
+  draft: "Utkast",
+  published: "Publisert",
+  archived: "Arkivert",
+  scheduled: "Planlagt",
 };
+function statusTone(status: string): Tone {
+  if (status === "published") return "ok";
+  if (status === "draft") return "warn";
+  if (status === "archived") return "neutral";
+  return "info";
+}
 
-const sider: PageRow[] = [
-  { tittel: "Forsiden",                     slug: "/",                  type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "24 820", spark: [18,22,26,28,32,38,42], konv: "4,2 %", endret: "i går" },
-  { tittel: "Om Royal Tan",                 slug: "/om",                type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "8 480",  spark: [12,14,16,18,20,22,24], konv: "2,1 %", endret: "for 2 dager" },
-  { tittel: "Slik fungerer det",            slug: "/slik-fungerer-det", type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "12 240", spark: [10,14,18,22,26,30,34], konv: "3,8 %", endret: "for 3 dager" },
-  { tittel: "Sommer 2026 — Bronze Glow",    slug: "/sommer-2026",       type: "Landingsside", status: "Publisert", statusTone: "ok",      visn: "18 480", spark: [22,28,34,40,48,52,58], konv: "7,2 %", endret: "for 4 t", abFlag: true },
-  { tittel: "VIP-klubb innmelding",         slug: "/vip",               type: "Landingsside", status: "Publisert", statusTone: "ok",      visn: "6 240",  spark: [14,18,22,24,26,30,32], konv: "5,4 %", endret: "i går", abFlag: true },
-  { tittel: "Kontakt",                      slug: "/kontakt",           type: "Hovedside",    status: "Publisert", statusTone: "ok",      visn: "1 240",  spark: [4,6,8,7,9,10,12],     konv: "0,8 %", endret: "for 7 dager" },
-  { tittel: "Vilkår",                       slug: "/vilkar",            type: "Juridisk",     status: "Publisert", statusTone: "neutral", visn: "480",    spark: [2,3,3,4,4,5,5],       konv: "—",     endret: "for 14 dager" },
-  { tittel: "Personvern",                   slug: "/personvern",        type: "Juridisk",     status: "Publisert", statusTone: "neutral", visn: "320",    spark: [1,2,2,3,3,3,4],       konv: "—",     endret: "for 14 dager" },
-  { tittel: "Black Week — Nordic Glow",     slug: "/black-week",        type: "Landingsside", status: "Utkast",    statusTone: "warn",    visn: "—",      spark: [0,0,0,0,0,0,0],       konv: "—",     endret: "for 8 t" },
-  { tittel: "After-Sun guide — kampanje",   slug: "/after-sun-2026",    type: "Landingsside", status: "Utkast",    statusTone: "warn",    visn: "—",      spark: [0,0,0,0,0,0,0],       konv: "—",     endret: "for 12 t" },
+type FilterKey = "alle" | "conversion_lp" | "native_advertorial" | "editorial_review" | "ab" | "drafts";
+const FILTERS: { slug: FilterKey; label: string }[] = [
+  { slug: "alle", label: "Alle" },
+  { slug: "conversion_lp", label: "Konverterings-LP" },
+  { slug: "native_advertorial", label: "Native" },
+  { slug: "editorial_review", label: "Redaksjonell" },
+  { slug: "ab", label: "A/B-varianter" },
+  { slug: "drafts", label: "Utkast" },
 ];
 
-type AbTest = {
-  side: string;
-  variantA: string;
-  konvA: string;
-  variantB: string;
-  konvB: string;
-  vinner: "A" | "B" | null;
-  sig: string;
-  status: "Pågår" | "Vinner kåret";
-  statusTone: Tone;
-};
-
-const abTester: AbTest[] = [
-  { side: "Sommer 2026 — Hero-CTA",     variantA: "«Bestill nå»",          konvA: "5,8 %", variantB: "«Få sommerfargen»",  konvB: "7,2 %", vinner: "B",   sig: "95 % konfidens", status: "Vinner kåret", statusTone: "ok" },
-  { side: "VIP-klubb — overskrift",     variantA: "«Bli VIP i dag»",       konvA: "4,8 %", variantB: "«Lås opp VIP-fordeler»", konvB: "5,4 %", vinner: null, sig: "78 % konfidens", status: "Pågår",        statusTone: "info" },
-  { side: "Forsiden — produktkort",     variantA: "Bilde + pris",          konvA: "3,9 %", variantB: "Bilde + tilbud-badge", konvB: "4,2 %", vinner: null,  sig: "62 % konfidens", status: "Pågår",        statusTone: "info" },
+const TEMPLATE_GRADIENTS = [
+  "from-violet-200 to-fuchsia-300",
+  "from-amber-200 to-orange-300",
+  "from-pink-200 to-rose-300",
+  "from-cyan-200 to-blue-300",
+  "from-emerald-200 to-teal-300",
+  "from-slate-200 to-slate-400",
 ];
 
-type Mal = { name: string; sub: string; grad: string };
-const maler: Mal[] = [
-  { name: "Hero + CTA",     sub: "Stor visuell topp + ett mål",       grad: "from-violet-200 to-fuchsia-300" },
-  { name: "Long-form",      sub: "Lang artikkel-side med innholdsf.", grad: "from-amber-200 to-orange-300" },
-  { name: "Quiz-side",      sub: "Interaktiv 5-stegs personalisering", grad: "from-pink-200 to-rose-300" },
-  { name: "Sammenligning",  sub: "Tabell med produkter side om side",  grad: "from-cyan-200 to-blue-300" },
-  { name: "FAQ",            sub: "Spørsmål/svar i accordion",         grad: "from-emerald-200 to-teal-300" },
-  { name: "Kategori-side",  sub: "Filter + produkt-grid",             grad: "from-slate-200 to-slate-400" },
-];
+function fmtNumber(n: number): string {
+  return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(n);
+}
+function fmtPct(rate: number | null): string {
+  if (rate == null) return "—";
+  return `${(rate * 100).toFixed(1).replace(".", ",")} %`;
+}
+
+function isAbRunning(e: MarketingExperiment): boolean {
+  return e.status === "running" || e.status === "active";
+}
+
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-3 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
 
 export default function Sider() {
   const onNavSelect = useNerveNavSelect();
-  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
+  const navigate = (id: string) => onNavSelect?.(id, "innhold");
+  const goto = (id: string) => () => navigate(id);
+
+  const pagesQ = useAdminPages();
+  const expQ = useExperiments();
+  const templatesQ = usePageTemplates();
+
+  const [filter, setFilter] = useState<FilterKey>("alle");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "draft" | "published" | "archived">("all");
+
+  const rows = useMemo<AdminPageRow[]>(() => pagesQ.data?.rows ?? [], [pagesQ.data]);
+  const counts = pagesQ.data?.counts;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (filter === "ab" && r.abVariantOf === null) return false;
+      if (filter === "drafts" && r.status !== "draft") return false;
+      if ((filter === "conversion_lp" || filter === "native_advertorial" || filter === "editorial_review") && r.pageType !== filter) return false;
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (q && !r.title.toLowerCase().includes(q) && !r.slug.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [rows, filter, statusFilter, search]);
+
+  const filterChips = useMemo(() => {
+    return FILTERS.map((f) => {
+      let count = 0;
+      if (counts) {
+        if (f.slug === "alle") count = counts.all;
+        else if (f.slug === "ab") count = counts.ab_variants;
+        else if (f.slug === "drafts") count = counts.drafts;
+        else count = (counts as Record<string, number>)[f.slug] ?? 0;
+      }
+      return { ...f, count };
+    });
+  }, [counts]);
+
+  const activeAbTests = useMemo(() => (expQ.data ?? []).filter(isAbRunning).slice(0, 4), [expQ.data]);
+
+  const templates = useMemo(() => {
+    const data = templatesQ.data ?? {};
+    return Object.entries(data).map(([key, spec], i) => ({
+      key,
+      label: spec.label,
+      description: spec.description,
+      grad: TEMPLATE_GRADIENTS[i % TEMPLATE_GRADIENTS.length],
+    }));
+  }, [templatesQ.data]);
+
+  const subtitle = pagesQ.isSuccess && counts
+    ? `${counts.all} sider · ${counts.published} publisert · ${counts.drafts} utkast · ${counts.ab_variants} A/B-varianter`
+    : pagesQ.isLoading
+      ? "Henter sider…"
+      : "—";
+
   return (
     <NerveShell
       activeHub="innhold"
@@ -77,48 +140,52 @@ export default function Sider() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "Sider"]}
       pageTitle="Sider"
-      pageSubtitle={"Alle landingssider, hovedsider og juridiske sider — én oversikt"}
+      pageSubtitle="Alle landingssider og kampanjesider — én oversikt"
       nav={innholdNav("sider")}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-import-page">⊕ Importer side</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-page">+ Ny side</button>
+          <button
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="btn-import-page"
+            onClick={goto("lp")}
+          >⊕ Importer side</button>
+          <button
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+            data-testid="btn-new-page"
+            onClick={goto("lp")}
+          >+ Ny side</button>
         </>
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Sider — alle 28</div>
-        <div className="text-sm text-slate-500 mt-0.5">{"22 publisert, 4 utkast, 2 A/B-tester aktive på landingssider."}</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-pages-heading">
+          {pagesQ.isSuccess ? `Sider — ${counts?.all ?? 0}` : "Sider"}
+        </div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-pages-subtitle">{subtitle}</div>
       </div>
 
       <div className="flex gap-2 flex-wrap">
-        {[
-          { slug: "alle",        label: "Alle",          count: 47, active: true  },
-          { slug: "hovedsider",  label: "Hovedsider",    count: 4,  active: false },
-          { slug: "landingssider", label: "Landingssider", count: 18, active: false },
-          { slug: "juridiske",   label: "Juridiske",     count: 6,  active: false },
-          { slug: "hjelp-faq",   label: "Hjelp & FAQ",   count: 7,  active: false },
-          { slug: "ai-genererte", label: "AI-genererte", count: 12, active: false },
-        ].map((c) => (
+        {filterChips.map((c) => (
           <button
             key={c.slug}
             data-testid={`chip-filter-${c.slug}`}
+            onClick={() => setFilter(c.slug)}
             className={`rounded-full px-4 py-2 text-[13px] font-medium border transition ${
-              c.active
+              filter === c.slug
                 ? "bg-violet-500 text-white border-violet-500"
                 : "border-slate-200 text-slate-700 bg-white hover:border-violet-300"
             }`}
           >
-            {c.label} <span className={`ml-1 tabular-nums ${c.active ? "text-violet-100" : "text-slate-400"}`}>({c.count})</span>
+            {c.label} <span className={`ml-1 tabular-nums ${filter === c.slug ? "text-violet-100" : "text-slate-400"}`}>({c.count})</span>
           </button>
         ))}
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · LP", text: "Sommer 2026-LP konverterer 7,2 % — dupliser malen til Black Week", sub: "Estimert +18 % konvertering for Black Week med samme hero-mønster og badge-stil.", onClick: goto("lp"), testId: "ai-sider-0" },
-          { tone: "advarsel", label: "ADVARSEL · SEO", text: "Slik fungerer det-siden mangler strukturert data for FAQ", sub: "AI har skissert FAQPage-JSON-LD — godkjenn for å forbedre rike søkeresultater-trefning.", onClick: goto("radar"), testId: "ai-sider-1" },
+          { tone: "mulighet", label: "MULIGHET · LP", text: "Bygg en ny landingsside for neste kampanje", sub: "Åpne LandingsBygger for å duplisere best-konverterende mønster og koble til en ny kampanje.", onClick: goto("lp"), testId: "ai-sider-0" },
+          { tone: "advarsel", label: "TIPS · A/B", text: "Test to varianter mot hverandre før du publiserer for fullt", sub: "Sett opp et A/B-eksperiment fra A/B-test-oppsetteren — vinn med data, ikke magefølelse.", onClick: goto("abtest"), testId: "ai-sider-1" },
         ]}
       />
 
@@ -131,117 +198,150 @@ export default function Sider() {
             <div className="flex items-center gap-2">
               <input
                 type="text"
-                placeholder={"Søk i tittel eller slug…"}
+                placeholder="Søk i tittel eller slug…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
                 className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-56 focus:outline-none focus:ring-1 focus:ring-violet-500"
                 data-testid="input-search-pages"
               />
-              <select className="text-[11px] border border-slate-200 rounded-md px-2 py-1.5 bg-white text-slate-600" data-testid="select-filter-type">
-                <option>Alle typer</option>
-                <option>Hovedside</option>
-                <option>Landingsside</option>
-                <option>Juridisk</option>
+              <select
+                className="text-[11px] border border-slate-200 rounded-md px-2 py-1.5 bg-white text-slate-600"
+                data-testid="select-filter-status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+              >
+                <option value="all">Alle statuser</option>
+                <option value="draft">Utkast</option>
+                <option value="published">Publisert</option>
+                <option value="archived">Arkivert</option>
               </select>
             </div>
           }
         >
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Tittel</th>
-                <th className="text-left">URL-slug</th>
-                <th className="text-left">Type</th>
-                <th className="text-left">Status</th>
-                <th className="text-right">Visninger 7 d</th>
-                <th className="text-right">Konvertering</th>
-                <th className="text-right">Sist endret</th>
-                <th className="text-right pr-2">Handling</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sider.map((s, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60" data-testid={`row-page-${i}`}>
-                  <td className="py-2.5 font-medium text-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate max-w-[280px]">{s.tittel}</span>
-                      {s.abFlag && <span className="text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">A/B</span>}
-                    </div>
-                  </td>
-                  <td className="font-mono text-[12px] text-slate-500">{s.slug}</td>
-                  <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${typeChip[s.type]}`}>{s.type}</span></td>
-                  <td><StatusPill tone={s.statusTone}>{s.status}</StatusPill></td>
-                  <td className="text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {s.visn !== "—" && <Sparkline data={s.spark} color={accent.hex} height={20} />}
-                      <span className="tabular-nums font-semibold text-slate-800 text-[12px]">{s.visn}</span>
-                    </div>
-                  </td>
-                  <td className="text-right tabular-nums text-slate-600 text-[12px]">{s.konv}</td>
-                  <td className="text-right text-[11px] text-slate-500">{s.endret}</td>
-                  <td className="text-right pr-2">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-page-${i}`}>{"Rediger →"}</button>
-                  </td>
+          {pagesQ.isLoading && <StateNote testId="state-pages-loading">Henter sider…</StateNote>}
+          {pagesQ.isError && <StateNote testId="state-pages-error">Kunne ikke hente sider: {(pagesQ.error as Error).message}</StateNote>}
+          {pagesQ.isSuccess && rows.length === 0 && (
+            <StateNote testId="state-pages-empty">
+              Ingen sider ennå. Åpne <button onClick={goto("lp")} className={`underline ${accent.text}`} data-testid="link-empty-open-lp">LandingsBygger</button> for å opprette din første side.
+            </StateNote>
+          )}
+          {pagesQ.isSuccess && rows.length > 0 && filtered.length === 0 && (
+            <StateNote testId="state-pages-no-match">Ingen sider matcher filteret.</StateNote>
+          )}
+          {pagesQ.isSuccess && filtered.length > 0 && (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Tittel</th>
+                  <th className="text-left">URL-slug</th>
+                  <th className="text-left">Type</th>
+                  <th className="text-left">Status</th>
+                  <th className="text-right">Visninger 7 d</th>
+                  <th className="text-right">Konvertering 7 d</th>
+                  <th className="text-right">Sist endret</th>
+                  <th className="text-right pr-2">Handling</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((s) => {
+                  const typeLabel = TYPE_LABELS[s.pageType] ?? s.pageType;
+                  const typeClass = TYPE_CHIP_CLASS[s.pageType] ?? "bg-slate-100 text-slate-600";
+                  return (
+                    <tr key={s.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60" data-testid={`row-page-${s.id}`}>
+                      <td className="py-2.5 font-medium text-slate-800">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate max-w-[280px]" data-testid={`text-page-title-${s.id}`}>{s.title}</span>
+                          {s.abVariantOf && <span className="text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">A/B</span>}
+                        </div>
+                      </td>
+                      <td className="font-mono text-[12px] text-slate-500" data-testid={`text-page-slug-${s.id}`}>/{s.slug}</td>
+                      <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${typeClass}`} data-testid={`text-page-type-${s.id}`}>{typeLabel}</span></td>
+                      <td><StatusPill tone={statusTone(s.status)}>{STATUS_LABELS[s.status] ?? s.status}</StatusPill></td>
+                      <td className="text-right tabular-nums font-semibold text-slate-800 text-[12px]" data-testid={`text-page-views-${s.id}`}>
+                        {s.views7d > 0 ? fmtNumber(s.views7d) : "—"}
+                      </td>
+                      <td className="text-right tabular-nums text-slate-600 text-[12px]" data-testid={`text-page-cvr-${s.id}`}>
+                        {fmtPct(s.conversionRate7d)}
+                      </td>
+                      <td className="text-right text-[11px] text-slate-500">{formatRelative(s.updatedAt)}</td>
+                      <td className="text-right pr-2">
+                        <button
+                          className={`text-[11px] ${accent.text} font-medium hover:underline`}
+                          data-testid={`btn-edit-page-${s.id}`}
+                          onClick={goto("lp")}
+                        >Rediger →</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </Card>
 
         <Card
           title="A/B-tester aktive"
-          subtitle={"3 pågående tester på landingssider"}
+          subtitle={expQ.isSuccess ? `${activeAbTests.length} pågående eksperimenter` : "Henter eksperimenter…"}
           className="col-span-7"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-ab-tests">Se alle →</button>}
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-ab-tests" onClick={goto("abtest")}>Se alle →</button>}
         >
-          <ul className="divide-y divide-slate-100">
-            {abTester.map((t, i) => (
-              <li key={i} className="py-3 first:pt-0 last:pb-0" data-testid={`row-ab-test-${i}`}>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="text-sm font-medium text-slate-800">{t.side}</div>
-                  <StatusPill tone={t.statusTone}>{t.status}</StatusPill>
-                </div>
-                <div className="grid grid-cols-2 gap-3 text-[12px]">
-                  <div className={`rounded border ${t.vinner === "A" ? "border-emerald-300 bg-emerald-50/40" : "border-slate-200"} p-2.5`}>
-                    <div className="flex items-center justify-between">
-                      <div className="text-[10px] tracking-wider text-slate-500 uppercase">Variant A {t.vinner === "A" && <span className="ml-1 text-emerald-600">★ vinner</span>}</div>
-                      <div className="font-semibold tabular-nums text-slate-800">{t.konvA}</div>
-                    </div>
-                    <div className="text-slate-700 mt-1 truncate">{t.variantA}</div>
+          {expQ.isLoading && <StateNote testId="state-ab-loading">Henter eksperimenter…</StateNote>}
+          {expQ.isError && <StateNote testId="state-ab-error">Kunne ikke hente eksperimenter</StateNote>}
+          {expQ.isSuccess && activeAbTests.length === 0 && (
+            <StateNote testId="state-ab-empty">
+              Ingen aktive A/B-eksperimenter. <button onClick={goto("abtest")} className={`underline ${accent.text}`} data-testid="link-empty-open-abtest">Start ditt første</button>.
+            </StateNote>
+          )}
+          {expQ.isSuccess && activeAbTests.length > 0 && (
+            <ul className="divide-y divide-slate-100">
+              {activeAbTests.map((t) => (
+                <li key={t.id} className="py-3 first:pt-0 last:pb-0" data-testid={`row-ab-test-${t.id}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="text-sm font-medium text-slate-800" data-testid={`text-ab-name-${t.id}`}>{t.name}</div>
+                    <StatusPill tone="info">Kjører</StatusPill>
                   </div>
-                  <div className={`rounded border ${t.vinner === "B" ? "border-emerald-300 bg-emerald-50/40" : "border-slate-200"} p-2.5`}>
-                    <div className="flex items-center justify-between">
-                      <div className="text-[10px] tracking-wider text-slate-500 uppercase">Variant B {t.vinner === "B" && <span className="ml-1 text-emerald-600">★ vinner</span>}</div>
-                      <div className="font-semibold tabular-nums text-slate-800">{t.konvB}</div>
-                    </div>
-                    <div className="text-slate-700 mt-1 truncate">{t.variantB}</div>
+                  <div className="text-[12px] text-slate-600">
+                    {t.productSlug ? <span className="font-mono text-[11px] text-slate-500 mr-2">{t.productSlug}</span> : null}
+                    {t.goalMetric ? <span>Mål: <span className="font-medium">{t.goalMetric}</span>{t.goalTarget !== null ? <span className="text-slate-500"> ({t.goalTarget})</span> : null}</span> : <span className="text-slate-500">Ingen måleparameter satt</span>}
                   </div>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-2">Statistisk signifikans: <span className="font-semibold text-slate-700">{t.sig}</span></div>
-              </li>
-            ))}
-          </ul>
+                  {t.goalDescription && (
+                    <div className="text-[11px] text-slate-500 mt-1 line-clamp-2">{t.goalDescription}</div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         <Card
           title="Sidemal-bibliotek"
-          subtitle="6 maler — start fra ferdig oppsett"
+          subtitle={templatesQ.isSuccess ? `${templates.length} maler — start fra ferdig oppsett` : "Henter maler…"}
           className="col-span-5"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-browse-templates">Bla i alle →</button>}
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-browse-templates" onClick={goto("lp")}>Bla i alle →</button>}
         >
-          <div className="grid grid-cols-3 gap-3">
-            {maler.map((m, i) => (
-              <button
-                key={i}
-                className="text-left rounded-md border border-slate-200 hover:border-violet-300 hover:shadow-sm transition overflow-hidden bg-white"
-                data-testid={`btn-template-${i}`}
-              >
-                <div className={`h-16 bg-gradient-to-br ${m.grad}`} />
-                <div className="p-2.5">
-                  <div className="text-[12px] font-semibold text-slate-800">{m.name}</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">{m.sub}</div>
-                </div>
-              </button>
-            ))}
-          </div>
+          {templatesQ.isLoading && <StateNote testId="state-templates-loading">Henter maler…</StateNote>}
+          {templatesQ.isError && <StateNote testId="state-templates-error">Kunne ikke hente maler</StateNote>}
+          {templatesQ.isSuccess && templates.length === 0 && (
+            <StateNote testId="state-templates-empty">Ingen maler tilgjengelig.</StateNote>
+          )}
+          {templatesQ.isSuccess && templates.length > 0 && (
+            <div className="grid grid-cols-2 gap-3">
+              {templates.map((m, i) => (
+                <button
+                  key={m.key}
+                  className="text-left rounded-md border border-slate-200 hover:border-violet-300 hover:shadow-sm transition overflow-hidden bg-white"
+                  data-testid={`btn-template-${i}`}
+                  onClick={goto("lp")}
+                >
+                  <div className={`h-16 bg-gradient-to-br ${m.grad}`} />
+                  <div className="p-2.5">
+                    <div className="text-[12px] font-semibold text-slate-800">{m.label}</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5 leading-snug line-clamp-2">{m.description}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     </NerveShell>

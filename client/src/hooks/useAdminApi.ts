@@ -1942,6 +1942,62 @@ export function useCampaignPages() {
   });
 }
 
+// Task #2083 — Sider-oversikten i admin (Sider.tsx). Returnerer en
+// flat liste over alle `campaign_pages` med 7-dagers visnings- og
+// konverteringstall aggregert fra `campaign_page_segment_views_daily`,
+// pluss tellere brukt til filter-chips.
+export interface AdminPageRow {
+  id: string;
+  campaignId: string | null;
+  title: string;
+  slug: string;
+  pageType: "conversion_lp" | "native_advertorial" | "editorial_review" | string;
+  status: string;
+  lifetimeViews: number;
+  lifetimeConversions: number;
+  views7d: number;
+  conversions7d: number;
+  conversionRate7d: number | null;
+  abVariantOf: string | null;
+  abVariantLabel: string | null;
+  updatedAt: string | null;
+  createdAt: string | null;
+  publishedAt: string | null;
+}
+export interface AdminPagesResponse {
+  rows: AdminPageRow[];
+  counts: {
+    all: number;
+    conversion_lp: number;
+    native_advertorial: number;
+    editorial_review: number;
+    ab_variants: number;
+    drafts: number;
+    published: number;
+  };
+}
+export function useAdminPages() {
+  return useQuery<AdminPagesResponse>({
+    queryKey: ["/api/admin/pages"],
+    queryFn: () => fetchJson<AdminPagesResponse>("/api/admin/pages"),
+  });
+}
+
+// Task #2083 — Reuse av eksisterende `/api/campaign-pages/templates`-
+// endepunktet (returnerer `Record<pageType, { label, description, sectionTypes }>`).
+export interface PageTemplateSpec {
+  label: string;
+  description: string;
+  sectionTypes: string[];
+}
+export type PageTemplatesResponse = Record<string, PageTemplateSpec>;
+export function usePageTemplates() {
+  return useQuery<PageTemplatesResponse>({
+    queryKey: ["/api/campaign-pages/templates"],
+    queryFn: () => fetchJson<PageTemplatesResponse>("/api/campaign-pages/templates"),
+  });
+}
+
 // --- Marketing connections, Woo sync, webhook log (from HEAD) ---
 export interface MarketingConnectionRow {
   id: string;
