@@ -38,6 +38,12 @@ export default function Sok() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trending, setTrending] = useState<TrendingSearchResponse["queries"]>([]);
+  // Task #2068 — Når brukeren starter et søk via trending-widgeten, husker
+  // vi det her slik at påfølgende `product_click` kan forwarde
+  // `searchSource: "trending"` og admin-rapporten kan attribuere klikket
+  // (og dermed konvertering) til widgeten. Resettes så snart brukeren
+  // skriver i input-feltet — da er det ikke lenger trending-trafikk.
+  const [searchSource, setSearchSource] = useState<string | null>(null);
   const { track } = useTracking();
 
   // Task #2057 — Hent trending-søk én gang ved mount; vises som chips
@@ -135,7 +141,7 @@ export default function Sok() {
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setSearchSource(null); }}
           placeholder="Hva leter du etter?"
           data-testid="input-search-query"
           style={{ padding: "8px 10px", border: "1px solid #ccc", borderRadius: 6, fontSize: 14, width: "100%", maxWidth: 360 }}
@@ -166,6 +172,10 @@ export default function Sok() {
                         data-testid={`button-search-trending-${tq.query}`}
                         onClick={() => {
                           setQuery(tq.query);
+                          // Task #2068 — markér påfølgende klikk som
+                          // trending-trafikk så CTR + konvertering kan
+                          // attribueres til widgeten i admin-rapporten.
+                          setSearchSource("trending");
                           void track({
                             eventName: "search_performed",
                             url: typeof window !== "undefined" ? window.location.pathname : null,
@@ -255,6 +265,10 @@ export default function Sok() {
                         productSlug: p.slug,
                         query: debounced,
                         source: "search_result",
+                        // Task #2068 — videresend kilde-attribusjon for
+                        // klikket. Server vil arve den fra siste
+                        // search_performed hvis ikke satt eksplisitt.
+                        searchSource: searchSource ?? undefined,
                         position: idx,
                       },
                     });

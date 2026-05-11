@@ -593,6 +593,93 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
     }
   });
 
+  // 3c) By-source — Task #2068. Splitter søk/klikk/CTR pr. `source`-felt
+  // (`trending`, `suggest`, `direct`, …) og joiner med
+  // attribution_meta->>'search_source' for konvertering. Dette lar admin
+  // se om trending-widgeten faktisk gir høyere CTR/konvertering enn
+  // organiske søk.
+  app.get("/api/admin/reports/search-analytics/by-source", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+
+      const evRes = await db.execute<{
+        source: string | null; searches: number; clicks: number;
+      }>(sql`
+        SELECT COALESCE(source, 'direct') AS source,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks
+          FROM search_analytics_events
+         WHERE created_at >= ${from} AND created_at < ${to}
+           AND bot_flagged = FALSE
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         GROUP BY 1
+      `);
+
+      // Konvertering pr. kilde: ordre der søke-attribusjons-jobben har
+      // satt `attribution_meta->>'search_source' = '<kilde>'`. Hvis
+      // kolonnene mangler (legacy-DB) faller vi pent tilbake til 0.
+      let orderRows: Array<{ source: string | null; orders: number; revenue_ore: number }> = [];
+      try {
+        const oRes = await db.execute<{ source: string | null; orders: number; revenue_ore: number }>(sql`
+          SELECT COALESCE(attribution_meta->>'search_source', 'direct') AS source,
+                 COUNT(*)::int AS orders,
+                 COALESCE(SUM(order_value), 0)::bigint AS revenue_ore
+            FROM orders
+           WHERE attribution_source = 'site_search'
+             AND created_at >= ${from} AND created_at < ${to}
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY 1
+        `);
+        orderRows = oRes.rows;
+      } catch (err) {
+        logger.warn("AdminSearchAnalytics", "by-source orders unavailable — degrading", {
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      const orderBySource = new Map<string, { orders: number; revenueOre: number }>();
+      for (const r of orderRows) {
+        orderBySource.set(String(r.source ?? "direct"), {
+          orders: Number(r.orders ?? 0),
+          revenueOre: Number(r.revenue_ore ?? 0),
+        });
+      }
+
+      const sources = new Set<string>([
+        ...evRes.rows.map((r) => String(r.source ?? "direct")),
+        ...orderBySource.keys(),
+      ]);
+      const segments = Array.from(sources).map((source) => {
+        const ev = evRes.rows.find((r) => String(r.source ?? "direct") === source);
+        const searches = Number(ev?.searches ?? 0);
+        const clicks = Number(ev?.clicks ?? 0);
+        const ord = orderBySource.get(source) ?? { orders: 0, revenueOre: 0 };
+        return {
+          source,
+          searches,
+          clicks,
+          ctr: searches > 0 ? clicks / searches : 0,
+          orders: ord.orders,
+          revenueOre: ord.revenueOre,
+          conversionRate: clicks > 0 ? ord.orders / clicks : 0,
+          revenuePerSearchOre: searches > 0 ? Math.round(ord.revenueOre / searches) : 0,
+        };
+      }).sort((a, b) => b.searches - a.searches);
+
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        segments,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "by-source failed", { err: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "search_analytics_by_source_failed" });
+    }
+  });
+
   // 4) Position bias: klikk-fordeling pr. resultat-posisjon.
   app.get("/api/admin/reports/search-analytics/position-bias", requireAdmin, async (req, res) => {
     try {

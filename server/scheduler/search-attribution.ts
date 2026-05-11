@@ -85,7 +85,7 @@ export async function runSearchAttribution(opts?: {
           created_at: string;
         } & Record<string, unknown>
       >(sql`
-        SELECT s.query_text, s.query_id, s.product_slug, s.created_at
+        SELECT s.query_text, s.query_id, s.product_slug, s.created_at, s.source
         FROM search_analytics_events s
         INNER JOIN order_items oi ON oi.product_slug = s.product_slug
         WHERE oi.order_id = ${order.id}
@@ -116,6 +116,10 @@ export async function runSearchAttribution(opts?: {
         product_slug: m.product_slug,
         days_to_purchase: daysToPurchase,
         clicked_at: clickedAt.toISOString(),
+        // Task #2068 — Lagre kilden for søke-klikket (`trending`,
+        // `suggest`, `direct`, …) slik at admin-rapporten kan
+        // beregne konvertering pr. trending-widget.
+        search_source: (m as { source?: string | null }).source ?? null,
       };
 
       await db.execute(sql`

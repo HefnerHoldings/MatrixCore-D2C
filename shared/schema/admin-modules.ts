@@ -1624,6 +1624,13 @@ export const searchAnalyticsEvents = pgTable("search_analytics_events", {
   language: text("language"),
   abVariant: text("ab_variant"),
   botFlagged: boolean("bot_flagged").notNull().default(false),
+  // Task #2068 — Opphav for søke-eventet (f.eks. `trending`, `suggest`,
+  // `direct`). For `search_performed` settes verdien fra `payload.source`
+  // som klienten sender (Task #2057 fyrer `source: "trending"` fra
+  // trending-widgeten). For `search_click` arver vi den fra siste
+  // `search_performed` for samme (visitor, query_norm) innen 30 min, slik
+  // at admin-rapporten kan beregne CTR og konvertering pr. kilde.
+  source: text("source"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("search_analytics_events_query_idx").on(table.queryNorm),
@@ -1633,6 +1640,7 @@ export const searchAnalyticsEvents = pgTable("search_analytics_events", {
   index("search_analytics_events_language_idx").on(table.language),
   index("search_analytics_events_ab_variant_idx").on(table.abVariant),
   index("search_analytics_events_bot_flagged_idx").on(table.botFlagged),
+  index("search_analytics_events_source_idx").on(table.source),
 ]);
 
 export const SEARCH_ANALYTICS_EVENT_NAMES = [

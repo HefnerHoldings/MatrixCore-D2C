@@ -36,6 +36,13 @@ interface TimeseriesResponse {
   series: TimeseriesPoint[];
   compare: { rangeFrom: string; rangeTo: string; series: TimeseriesPoint[] } | null;
 }
+interface BySourceSegment {
+  source: string; searches: number; clicks: number; ctr: number;
+  orders: number; revenueOre: number; conversionRate: number; revenuePerSearchOre: number;
+}
+interface BySourceResponse {
+  rangeFrom: string; rangeTo: string; segments: BySourceSegment[];
+}
 interface FunnelResponse {
   rangeFrom: string; rangeTo: string;
   steps: { searches: number; clicks: number; productViews: number; orders: number };
@@ -338,6 +345,8 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
           testId="kpi-attributed-revenue" />
       </div>
 
+      <BySourceCard baseQs={baseQs} />
+
       <div className="grid grid-cols-12 gap-4 mt-4">
         <Card title="Søk pr. dag" subtitle={`Periode: ${series.length} dager`} className="col-span-7">
           {tsQ.isLoading && <StateNote testId="state-overview-ts-loading">Henter…</StateNote>}
@@ -365,6 +374,70 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
         </Card>
       </div>
     </>
+  );
+}
+
+// Task #2068 — Trending-widget effekt-måling. Splitter søk/klikk/CTR
+// pr. `source`-felt og viser konvertering fra søke-attribuerte ordre
+// (siste 24t-jobb setter `attribution_meta.search_source`).
+function BySourceCard({ baseQs }: { baseQs: string }) {
+  const q = useQuery<BySourceResponse>({
+    queryKey: ["/api/admin/reports/search-analytics/by-source", baseQs],
+    queryFn: () => fetchJson<BySourceResponse>(`/api/admin/reports/search-analytics/by-source${baseQs}`),
+  });
+  const segments = q.data?.segments ?? [];
+  const totalSearches = segments.reduce((acc, s) => acc + s.searches, 0);
+  return (
+    <Card
+      title="Effekt pr. søke-kilde"
+      subtitle="Trending-widget vs. organiske søk — CTR + konvertering"
+      className="mt-4"
+    >
+      {q.isLoading && <StateNote testId="state-by-source-loading">Henter…</StateNote>}
+      {!q.isLoading && segments.length === 0 && (
+        <StateNote testId="state-by-source-empty">Ingen søke-events i perioden.</StateNote>
+      )}
+      {segments.length > 0 && (
+        <table className="w-full text-[12px]" data-testid="table-by-source">
+          <thead className="text-[11px] text-slate-500">
+            <tr className="border-b border-slate-100">
+              <th className="text-left py-1.5 px-2">Kilde</th>
+              <th className="text-right py-1.5 px-2">Søk</th>
+              <th className="text-right py-1.5 px-2">Andel</th>
+              <th className="text-right py-1.5 px-2">Klikk</th>
+              <th className="text-right py-1.5 px-2">CTR</th>
+              <th className="text-right py-1.5 px-2">Ordre</th>
+              <th className="text-right py-1.5 px-2">Konv. (klikk→ordre)</th>
+              <th className="text-right py-1.5 px-2">Inntekt</th>
+              <th className="text-right py-1.5 px-2">Kr / søk</th>
+            </tr>
+          </thead>
+          <tbody>
+            {segments.map((s) => (
+              <tr key={s.source} className="border-b border-slate-50" data-testid={`row-by-source-${s.source}`}>
+                <td className="py-1.5 px-2 font-semibold text-slate-800">
+                  {s.source === "trending" ? "Trending-widget" : s.source === "direct" ? "Direkte søk" : s.source}
+                </td>
+                <td className="py-1.5 px-2 text-right tabular-nums" data-testid={`cell-searches-${s.source}`}>{s.searches}</td>
+                <td className="py-1.5 px-2 text-right tabular-nums text-slate-500">
+                  {totalSearches > 0 ? formatPct(s.searches / totalSearches) : "—"}
+                </td>
+                <td className="py-1.5 px-2 text-right tabular-nums">{s.clicks}</td>
+                <td className="py-1.5 px-2 text-right tabular-nums" data-testid={`cell-ctr-${s.source}`}>{formatPct(s.ctr)}</td>
+                <td className="py-1.5 px-2 text-right tabular-nums">{s.orders}</td>
+                <td className="py-1.5 px-2 text-right tabular-nums" data-testid={`cell-conv-${s.source}`}>{formatPct(s.conversionRate)}</td>
+                <td className="py-1.5 px-2 text-right tabular-nums">{formatNok(s.revenueOre)}</td>
+                <td className="py-1.5 px-2 text-right tabular-nums text-slate-500">{formatNok(s.revenuePerSearchOre)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="text-[11px] text-slate-500 mt-2">
+        Konvertering måles via daglig søke-attribusjons-jobb som lagrer kilden i <code>attribution_meta.search_source</code>.
+        Trending-trafikk attribueres når brukeren klikker et trending-forslag og deretter et resultat.
+      </p>
+    </Card>
   );
 }
 

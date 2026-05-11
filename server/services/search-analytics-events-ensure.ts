@@ -55,6 +55,10 @@ export async function ensureSearchAnalyticsEventsTable(): Promise<void> {
       await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS bot_flagged BOOLEAN NOT NULL DEFAULT FALSE`);
       await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS session_id TEXT`);
       await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS visitor_id TEXT`);
+      // Task #2068 — `source` (f.eks. 'trending'/'suggest'/'direct') så
+      // admin kan måle effekten av trending-widgeten i søke-rapporten.
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS source TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_source_idx ON search_analytics_events (source)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_query_id_idx ON search_analytics_events (query_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_visitor_created_idx ON search_analytics_events (visitor_hash, created_at)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_language_idx ON search_analytics_events (language)`);

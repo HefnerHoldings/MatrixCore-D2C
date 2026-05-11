@@ -3468,6 +3468,43 @@ export function registerStorefrontV1Routes(app: Express): void {
               : isSearchImpression
                 ? "search_impression"
                 : "search_click";
+            // Task #2068 — `source` markerer opphavet til søket
+            // (`trending`, `suggest`, `direct` …). Trending-widgeten
+            // (Task #2057) sender `payload.source = "trending"` på
+            // `search_performed`. For clicks/impressions arver vi
+            // kilden fra siste matchende `search_performed` for samme
+            // (visitor_hash, query_norm) innen 30 min, så CTR/konv.
+            // pr. kilde kan beregnes uten at klienten må huske state.
+            const rawSource = typeof payloadObj.source === "string" ? payloadObj.source.toLowerCase().trim() : null;
+            // `product_click` bruker `source: "search_result"` til andre
+            // formål — for klikk leser vi `searchSource` i stedet, og
+            // faller tilbake til DB-oppslag hvis klienten ikke sendte den.
+            const rawSearchSource = typeof payloadObj.searchSource === "string"
+              ? payloadObj.searchSource.toLowerCase().trim()
+              : null;
+            let source: string | null = null;
+            if (isSearchPerformed) {
+              source = rawSource && rawSource.length > 0 && rawSource.length <= 32 ? rawSource : null;
+            } else {
+              // For impression/click: bruk eksplisitt `searchSource` hvis
+              // satt, ellers slå opp siste search_performed.
+              if (rawSearchSource && rawSearchSource.length > 0 && rawSearchSource.length <= 32) {
+                source = rawSearchSource;
+              } else {
+                try {
+                  const r = await db.execute<{ source: string | null }>(sql`
+                    SELECT source FROM search_analytics_events
+                     WHERE event_name = 'search_performed'
+                       AND query_norm = ${queryNorm}
+                       AND visitor_hash = ${visitorHash}
+                       AND created_at >= NOW() - INTERVAL '30 minutes'
+                     ORDER BY created_at DESC
+                     LIMIT 1
+                  `);
+                  source = r.rows[0]?.source ?? null;
+                } catch { source = null; }
+              }
+            }
             // Task #2016 (SS-6) — språk + AB-variant + bot-flagg.
             const language = detectSearchLanguage(queryNorm);
             const abVariantPayload = typeof payloadObj.abVariant === "string"
@@ -3502,6 +3539,7 @@ export function registerStorefrontV1Routes(app: Express): void {
               language,
               abVariant: abVariantPayload,
               botFlagged,
+              source,
             });
           }
         } catch (err) {
