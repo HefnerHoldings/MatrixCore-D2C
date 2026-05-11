@@ -1845,6 +1845,32 @@ export function useArticle(id: string | null | undefined) {
   });
 }
 
+// Task #2086 — Aggregert kvalitets-data for én artikkel (score + svakheter +
+// updatedAt). Brukes av ArtikkelEditorFullskjerm sitt høyre-panel slik at vi
+// ikke lenger leser hardkodede mock-fixturer.
+export interface ArticleQualityWeakness {
+  tittel: string;
+  sub: string;
+  alvor: "advarsel" | "info" | "ok";
+}
+export interface ArticleQuality {
+  qualityScore: number;
+  qualityTone: "ok" | "warn" | "low";
+  qualityText: string;
+  weaknesses: ArticleQualityWeakness[];
+  wordCount: number;
+  internalLinks: number;
+  novelty: { status: "green" | "yellow" | "red"; score: number; suggestion: string | null } | null;
+  lastSavedAt: string | null;
+}
+export function useArticleQuality(id: string | null | undefined) {
+  return useQuery<ArticleQuality>({
+    queryKey: [`/api/admin/articles/${id}/quality`],
+    queryFn: () => fetchJson<ArticleQuality>(`/api/admin/articles/${id}/quality`),
+    enabled: Boolean(id),
+  });
+}
+
 // --- Innhold: media library (Task #160) ---
 export interface MediaAsset {
   id: string;
@@ -1913,6 +1939,62 @@ export function useCampaignPages() {
   return useQuery<CampaignPage[]>({
     queryKey: ["/api/campaign-pages"],
     queryFn: () => fetchJson<CampaignPage[]>("/api/campaign-pages"),
+  });
+}
+
+// Task #2083 — Sider-oversikten i admin (Sider.tsx). Returnerer en
+// flat liste over alle `campaign_pages` med 7-dagers visnings- og
+// konverteringstall aggregert fra `campaign_page_segment_views_daily`,
+// pluss tellere brukt til filter-chips.
+export interface AdminPageRow {
+  id: string;
+  campaignId: string | null;
+  title: string;
+  slug: string;
+  pageType: "conversion_lp" | "native_advertorial" | "editorial_review" | string;
+  status: string;
+  lifetimeViews: number;
+  lifetimeConversions: number;
+  views7d: number;
+  conversions7d: number;
+  conversionRate7d: number | null;
+  abVariantOf: string | null;
+  abVariantLabel: string | null;
+  updatedAt: string | null;
+  createdAt: string | null;
+  publishedAt: string | null;
+}
+export interface AdminPagesResponse {
+  rows: AdminPageRow[];
+  counts: {
+    all: number;
+    conversion_lp: number;
+    native_advertorial: number;
+    editorial_review: number;
+    ab_variants: number;
+    drafts: number;
+    published: number;
+  };
+}
+export function useAdminPages() {
+  return useQuery<AdminPagesResponse>({
+    queryKey: ["/api/admin/pages"],
+    queryFn: () => fetchJson<AdminPagesResponse>("/api/admin/pages"),
+  });
+}
+
+// Task #2083 — Reuse av eksisterende `/api/campaign-pages/templates`-
+// endepunktet (returnerer `Record<pageType, { label, description, sectionTypes }>`).
+export interface PageTemplateSpec {
+  label: string;
+  description: string;
+  sectionTypes: string[];
+}
+export type PageTemplatesResponse = Record<string, PageTemplateSpec>;
+export function usePageTemplates() {
+  return useQuery<PageTemplatesResponse>({
+    queryKey: ["/api/campaign-pages/templates"],
+    queryFn: () => fetchJson<PageTemplatesResponse>("/api/campaign-pages/templates"),
   });
 }
 
@@ -2091,6 +2173,34 @@ export function useExperiments() {
   return useQuery<MarketingExperiment[]>({
     queryKey: ["/api/admin/experiments"],
     queryFn: () => fetchJson<MarketingExperiment[]>("/api/admin/experiments"),
+  });
+}
+
+// Task #2084 — opprett A/B-test fra modalen i AbTestOppsetter.
+export interface CreateExperimentInput {
+  name: string;
+  description?: string | null;
+  goalDescription?: string | null;
+  variantALabel: string;
+  variantBLabel: string;
+  trafficSplitA: number;
+  goalMetric: "conversion_rate" | "aov" | "revenue_per_visit" | "cpa" | "roas" | "revenue";
+  minSampleSize: number;
+  runtimeDays: number;
+  significancePct: number;
+  productSlug?: string | null;
+}
+
+export function useCreateExperiment() {
+  const qc = useQueryClient();
+  return useMutation<MarketingExperiment, Error, CreateExperimentInput>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/admin/experiments", input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
+    },
   });
 }
 
@@ -2724,6 +2834,48 @@ export async function classifyGlobalSearchNl(query: string): Promise<NlActionDto
   if (!r.ok) return null;
   const body = await r.json().catch(() => ({}));
   return body?.action ?? null;
+}
+
+// Task #2088 — naturlig-språk → innholds-handling. Kalles fra ⌘K-paletten
+// parallelt med global-search/nl slik at brukeren også får innholds-spesifikke
+// forslag (f.eks. «mangler meta», «utkast eldre enn 7 dager», «planlegg
+// artikkel om kollagen»).
+export interface ContentNlActionDto {
+  intent: string;
+  message: string;
+  href: string | null;
+}
+
+const CONTENT_NL_NAV_TO_HREF: Record<string, string> = {
+  bibliotek: "/admin/innhold/art",
+  kalender: "/admin/innhold/auto",
+  pipeline: "/admin/innhold/auto",
+  review: "/admin/innhold/art?filter=review",
+  studio: "/admin/innhold/studio",
+};
+
+export async function classifyContentNl(query: string): Promise<ContentNlActionDto | null> {
+  const r = await fetch("/api/admin/content/nl-command", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ command: query }),
+  });
+  if (!r.ok) return null;
+  const body = await r.json().catch(() => ({} as Record<string, unknown>));
+  const intent = typeof body?.intent === "string" ? body.intent : "ukjent";
+  if (intent === "ukjent") return null;
+  const navigateTo = typeof body?.navigateTo === "string" ? body.navigateTo : "";
+  const filter = (body?.filter && typeof body.filter === "object") ? body.filter as Record<string, string> : {};
+  const baseHref = CONTENT_NL_NAV_TO_HREF[navigateTo] ?? null;
+  let href: string | null = baseHref;
+  if (baseHref && Object.keys(filter).length > 0) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) params.set(k, String(v));
+    href = `${baseHref}${baseHref.includes("?") ? "&" : "?"}${params.toString()}`;
+  }
+  const message = typeof body?.message === "string" ? body.message : "";
+  return { intent, message, href };
 }
 
 /**

@@ -168,6 +168,102 @@ export function registerCampaignPageRoutes(app: Express) {
     }
   });
 
+  // Task #2083 — Sider-oversikten i admin trenger en ekte liste med
+  // 7-dagers visninger/konvertering aggregert pr side. Vi leser
+  // `campaign_pages` (master-listen) og venstre-joiner mot
+  // `campaign_page_segment_views_daily` for siste 7 dager (alle segmenter
+  // summeres). Sider uten daglig aktivitet i vinduet returneres med
+  // `views7d=0`. Templates leses fra eksisterende
+  // `/api/campaign-pages/templates`-endepunkt; A/B-eksperimenter fra
+  // `/api/admin/experiments`. Front-scoped admin får alle pages — det
+  // finnes ingen front_id-kolonne på `campaign_pages` (jf.
+  // `resolvePublishFrontId` over).
+  app.get("/api/admin/pages", requireAdmin, async (_req, res) => {
+    try {
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const start = new Date(today);
+      start.setUTCDate(today.getUTCDate() - 6);
+      const startIso = start.toISOString().slice(0, 10);
+
+      const pages = await db
+        .select({
+          id: campaignPages.id,
+          campaignId: campaignPages.campaignId,
+          title: campaignPages.title,
+          slug: campaignPages.slug,
+          pageType: campaignPages.pageType,
+          status: campaignPages.status,
+          views: campaignPages.views,
+          conversions: campaignPages.conversions,
+          abVariantOf: campaignPages.abVariantOf,
+          abVariantLabel: campaignPages.abVariantLabel,
+          updatedAt: campaignPages.updatedAt,
+          createdAt: campaignPages.createdAt,
+          publishedAt: campaignPages.publishedAt,
+        })
+        .from(campaignPages)
+        .orderBy(desc(campaignPages.updatedAt))
+        .limit(500);
+
+      const daily = await db
+        .select({
+          pageId: campaignPageSegmentViewsDaily.pageId,
+          views: sql<number>`COALESCE(SUM(${campaignPageSegmentViewsDaily.views}), 0)`,
+          conversions: sql<number>`COALESCE(SUM(${campaignPageSegmentViewsDaily.conversions}), 0)`,
+        })
+        .from(campaignPageSegmentViewsDaily)
+        .where(gte(campaignPageSegmentViewsDaily.day, startIso))
+        .groupBy(campaignPageSegmentViewsDaily.pageId);
+
+      const byId = new Map<string, { views7d: number; conversions7d: number }>();
+      for (const row of daily) {
+        byId.set(row.pageId, {
+          views7d: Number(row.views ?? 0),
+          conversions7d: Number(row.conversions ?? 0),
+        });
+      }
+
+      const rows = pages.map((p) => {
+        const seven = byId.get(p.id) ?? { views7d: 0, conversions7d: 0 };
+        const cvr = seven.views7d > 0 ? seven.conversions7d / seven.views7d : null;
+        return {
+          id: p.id,
+          campaignId: p.campaignId,
+          title: p.title,
+          slug: p.slug,
+          pageType: p.pageType,
+          status: p.status,
+          lifetimeViews: Number(p.views ?? 0),
+          lifetimeConversions: Number(p.conversions ?? 0),
+          views7d: seven.views7d,
+          conversions7d: seven.conversions7d,
+          conversionRate7d: cvr,
+          abVariantOf: p.abVariantOf,
+          abVariantLabel: p.abVariantLabel,
+          updatedAt: p.updatedAt?.toISOString() ?? null,
+          createdAt: p.createdAt?.toISOString() ?? null,
+          publishedAt: p.publishedAt?.toISOString() ?? null,
+        };
+      });
+
+      const counts = {
+        all: rows.length,
+        conversion_lp: rows.filter((r) => r.pageType === "conversion_lp").length,
+        native_advertorial: rows.filter((r) => r.pageType === "native_advertorial").length,
+        editorial_review: rows.filter((r) => r.pageType === "editorial_review").length,
+        ab_variants: rows.filter((r) => r.abVariantOf !== null).length,
+        drafts: rows.filter((r) => r.status === "draft").length,
+        published: rows.filter((r) => r.status === "published").length,
+      };
+
+      res.json({ rows, counts });
+    } catch (e) {
+      logger.error("CampaignPages", "Failed to build admin pages list", { error: String(e) });
+      res.status(500).json({ error: "Failed to fetch admin pages" });
+    }
+  });
+
   // Task #1546 — Bulk CSV-eksport av CVR pr segment for alle landingssider.
   // Marketing/analyse trenger å kunne dumpe hele tabellen til Excel/Sheets
   // for ad-hoc-analyse uten å være begrenset til topp-12 i UI-en. Vi

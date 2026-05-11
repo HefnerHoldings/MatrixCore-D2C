@@ -1760,7 +1760,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
     const id = newId();
     const next: CanvasArea = {
       id,
-      name: t("automatiseringsBygger.omraadeAreaslength1", { areaslength1: areas.length + 1 }),
+      name: t("automatiseringsBygger.newAreaLabel", { n: areas.length + 1 }),
       color: DEFAULT_AREA_COLOR,
       x: baseX,
       y: baseY,

@@ -21,6 +21,8 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   classifyGlobalSearchNl,
+  classifyContentNl,
+  type ContentNlActionDto,
   recordRecentRoute,
   reorderFavoriteRoutes,
   toggleFavoriteRoute,
@@ -303,11 +305,17 @@ export default function KommandoPalett() {
   // Task #1135 — naturlig språk → palette-handling. Kalles separat fra
   // tradisjonelt søk så vi også kan vise treff som "vis ordre i dag".
   const [nlAction, setNlAction] = useState<NlActionDto | null>(null);
+  // Task #2088 — parallelt content-NL-treff («mangler meta»,
+  // «planlegg artikkel om kollagen», osv). Surfaces som egen INNHOLD-AI-gruppe.
+  const [contentNlAction, setContentNlAction] = useState<ContentNlActionDto | null>(null);
   useEffect(() => {
-    if (debounced.length < 2) { setNlAction(null); return; }
+    if (debounced.length < 2) { setNlAction(null); setContentNlAction(null); return; }
     let cancelled = false;
     void classifyGlobalSearchNl(debounced).then((res) => {
       if (!cancelled) setNlAction(res);
+    });
+    void classifyContentNl(debounced).then((res) => {
+      if (!cancelled) setContentNlAction(res);
     });
     return () => { cancelled = true; };
   }, [debounced]);
@@ -399,6 +407,17 @@ export default function KommandoPalett() {
         }],
       });
     }
+    if (contentNlAction && contentNlAction.href) {
+      dyn.push({
+        label: "INNHOLD-AI",
+        items: [{
+          id: `content-nl-${contentNlAction.intent}`,
+          label: contentNlAction.message || `Innhold: ${contentNlAction.intent}`,
+          sub: contentNlAction.href,
+          href: contentNlAction.href,
+        }],
+      });
+    }
     if (data?.customers?.length)     dyn.push({ label: "KUNDER",         items: data.customers.slice(0, 5).map(customerToItem) });
     if (data?.orders?.length)        dyn.push({ label: "ORDRER",         items: data.orders.slice(0, 5).map(orderToItem) });
     if (data?.products?.length)      dyn.push({ label: "PRODUKTER",      items: data.products.slice(0, 5).map(productToItem) });
@@ -416,7 +435,7 @@ export default function KommandoPalett() {
     if (matchingDrift.length > 0) dyn.push({ label: "DRIFT", items: matchingDrift });
     if (matchingActions.length > 0) dyn.push({ label: "HURTIGHANDLINGER", items: matchingActions });
     return dyn;
-  }, [debounced, data, favorites, recentRoutes, quickActions, nlAction]);
+  }, [debounced, data, favorites, recentRoutes, quickActions, nlAction, contentNlAction]);
 
   // Flat liste for tastatur-navigasjon.
   const flatItems = useMemo(() => groups.flatMap((g) => g.items.map((it) => ({ ...it, _group: g.label }))), [groups]);

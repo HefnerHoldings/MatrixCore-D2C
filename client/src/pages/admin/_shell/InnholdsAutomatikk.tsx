@@ -12,6 +12,7 @@ import {
 } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -126,6 +127,7 @@ function AutopilotControlCard() {
   const scheduleRunsQ = useScheduleRunsRecent(5);
   const [busy, setBusy] = useState<"toggle" | "trigger" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
 
   const cfg = cfgQ.data;
   const enabled = cfg?.enabled ?? false;
@@ -139,7 +141,13 @@ function AutopilotControlCard() {
   };
 
   const handleTrigger = async () => {
-    if (!confirm(t("innholdsAutomatikk.autopilotConfirmTrigger"))) return;
+    const ok = await askConfirm({
+      title: t("innholdsAutomatikk.autopilotConfirmManualTrigger"),
+      description: t("innholdsAutomatikk.autopilotConfirmManualTriggerDescription"),
+      confirmLabel: t("innholdsAutomatikk.autopilotTriggerNow"),
+      tone: "default",
+    });
+    if (!ok) return;
     setBusy("trigger"); setError(null);
     try { await triggerRun.mutateAsync(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -255,6 +263,7 @@ function AutopilotControlCard() {
           </ul>
         )}
       </div>
+      {confirmDialog}
     </Card>
   );
 }
@@ -262,6 +271,7 @@ function AutopilotControlCard() {
 export default function InnholdsAutomatikk() {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const sugQ = useAutomationSuggestions();
@@ -287,7 +297,13 @@ export default function InnholdsAutomatikk() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/content/pipelines"] });
 
   const onDelete = async (p: ContentPipelineRow) => {
-    if (!confirm(`Slette pipeline «${p.name}»?`)) return;
+    const ok = await askConfirm({
+      title: t("innholdsAutomatikk.deletePipelineConfirmTitle", { name: p.name }),
+      description: t("innholdsAutomatikk.deletePipelineConfirmDescription"),
+      confirmLabel: t("innholdsAutomatikk.slett"),
+      tone: "danger",
+    });
+    if (!ok) return;
     await adminModulesApi.deleteContentPipeline(p.id);
     refresh();
   };
@@ -309,7 +325,7 @@ export default function InnholdsAutomatikk() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-auto-heading">Innholds-automatikk</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-auto-sub">
           {sugQ.isSuccess
-            ? t("innholdsAutomatikk.queueLengthAiForslagI", { total: total })
+            ? t("innholdsAutomatikk.queueSummary", { queueLength: queue.length, total: total })
             : "Henter automatikk-data…"}
         </div>
       </div>
@@ -435,6 +451,7 @@ export default function InnholdsAutomatikk() {
       <ArticleScrollEngagementCard />
 
       <PipelineDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} />
+      {confirmDialog}
     </NerveShell>
   );
 }

@@ -13,7 +13,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, innholdNav } from "./_shell";
-import { fetchJson } from "@/hooks/useAdminApi";
+import { fetchJson, useAutopilotConfig } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
@@ -277,9 +277,9 @@ function NoveltyBar({ percentages, counts }: { percentages: { green: number; yel
   return (
     <div className="space-y-3" data-testid="novelty-distribution">
       <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
-        <div className="bg-emerald-500" style={{ width: `${percentages.green}%` }} title={t("kvalitetsDashboard.groenn2", { percentagesgree: percentages.green })} data-testid="bar-green" />
+        <div className="bg-emerald-500" style={{ width: `${percentages.green}%` }} title={t("kvalitetsDashboard.greenLabel", { pct: percentages.green })} data-testid="bar-green" />
         <div className="bg-amber-400" style={{ width: `${percentages.yellow}%` }} title={`Gul: ${percentages.yellow}%`} data-testid="bar-yellow" />
-        <div className="bg-rose-500" style={{ width: `${percentages.red}%` }} title={t("kvalitetsDashboard.roed2", { percentagesred: percentages.red })} data-testid="bar-red" />
+        <div className="bg-rose-500" style={{ width: `${percentages.red}%` }} title={t("kvalitetsDashboard.redLabel", { pct: percentages.red })} data-testid="bar-red" />
       </div>
       <div className="grid grid-cols-3 gap-3">
         <div className="border border-emerald-100 bg-emerald-50/40 rounded-md p-3" data-testid="cell-green">
@@ -343,6 +343,12 @@ export default function KvalitetsDashboard() {
     queryKey: ["article-hub-quality-stats", days, clusterId, categoryId],
     queryFn: () => fetchJson<QualityStats>(queryUrl),
   });
+
+  // Task #2088 — krysslenke til Autopilot sin kvalitets-port. Viser
+  // hvor mange røde/gule artikler som ligger UNDER terskelen (novelty
+  // green = «over port», ellers under), og lenker til /admin/innhold/auto.
+  const autopilotCfgQ = useAutopilotConfig();
+  const qualityGateThreshold = autopilotCfgQ.data?.qualityGateThreshold ?? null;
 
   const drilldownUrl = useMemo(() => {
     if (!openWidgetType) return null;
@@ -446,6 +452,29 @@ export default function KvalitetsDashboard() {
               : "Henter kvalitets-data…"}
         </div>
       </div>
+
+      {qualityGateThreshold !== null && statsQ.isSuccess && noveltyTotal > 0 && (
+        <div
+          className="flex items-center justify-between gap-3 px-4 py-2.5 bg-violet-50 border border-violet-100 rounded-md"
+          data-testid="banner-quality-gate-link"
+        >
+          <div className="text-[12px] text-violet-900">
+            <span className="font-semibold">Autopilot kvalitets-port:</span>{" "}
+            <span className="tabular-nums">≥ {qualityGateThreshold}</span> ·{" "}
+            <span className="text-violet-700">
+              {noveltyCounts.red + noveltyCounts.yellow} av {noveltyTotal} artikler har novelty-status gul/rød
+              ({noveltyPct.red + noveltyPct.yellow} %)
+            </span>
+          </div>
+          <Link
+            href="/admin/innhold/auto"
+            className="text-[12px] font-medium text-violet-700 hover:text-violet-900 underline"
+            data-testid="link-quality-gate-autopilot"
+          >
+            Juster i Autopilot →
+          </Link>
+        </div>
+      )}
 
       <Card title="Filter" subtitle={"Begrens målingen til en bestemt klynge eller kategori."}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

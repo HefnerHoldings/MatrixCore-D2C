@@ -17,6 +17,7 @@ import {
 } from "@/hooks/useAdminApi";
 import { themeToCssVars } from "@/contexts/ThemeContext";
 import { useToast } from "@/hooks/use-toast";
+import { useConfirm } from "@/components/admin/ConfirmDialog";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.violet;
@@ -135,6 +136,7 @@ function ColorInput({ label, value, onChange, testId }: { label: string; value: 
 }
 
 export default function Tema() {
+  const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const { toast } = useToast();
   const themesQ = useThemes();
   const frontsQ = useFronts();
@@ -239,7 +241,13 @@ export default function Tema() {
 
   async function handleDeleteTheme(t: ThemeRow) {
     if (t.kind === "built_in") return;
-    if (!confirm(`Slette temaet "${t.name}"?`)) return;
+    const ok = await askConfirm({
+      title: `Slette temaet «${t.name}»?`,
+      description: "Temaet fjernes permanent. Fronts som bruker det faller tilbake til standard.",
+      confirmLabel: "Slett",
+      tone: "danger",
+    });
+    if (!ok) return;
     try {
       await deleteThemeM.mutateAsync(t.id);
       if (activeThemeId === t.id) setActiveThemeId(null);
@@ -254,8 +262,8 @@ export default function Tema() {
       activeHub="innhold"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Innhold & SEO", "Tema"]}
-      pageTitle="Tema"
+      pageCrumbs={["Innhold & SEO", "Front-stil"]}
+      pageTitle="Front-stil"
       pageSubtitle={"Velg en mal, finjuster per front, og se endringen live"}
       nav={innholdNav("tema")}
       accent={accent}
@@ -572,6 +580,7 @@ export default function Tema() {
           )}
         </Card>
       </div>
+    {confirmDialog}
     </NerveShell>
   );
 }
