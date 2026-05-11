@@ -47,8 +47,19 @@ export async function ensureSearchAnalyticsEventsTable(): Promise<void> {
       await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS had_typo_correction BOOLEAN`);
       await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS device_class TEXT`);
       await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS from_query TEXT`);
+      // Task #2016 (SS-6) — språk-deteksjon (`nb`/`en`/`other`), AB-variant
+      // (eksperiment-id::variant-key) og bot-flagg-markør for filtrering
+      // i admin-rapporten. Idempotent ADD COLUMN.
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS language TEXT`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS ab_variant TEXT`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS bot_flagged BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS session_id TEXT`);
+      await db.execute(sql`ALTER TABLE search_analytics_events ADD COLUMN IF NOT EXISTS visitor_id TEXT`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_query_id_idx ON search_analytics_events (query_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_visitor_created_idx ON search_analytics_events (visitor_hash, created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_language_idx ON search_analytics_events (language)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_ab_variant_idx ON search_analytics_events (ab_variant)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS search_analytics_events_bot_flagged_idx ON search_analytics_events (bot_flagged)`);
       logger.info(TAG, "search_analytics_events ensured");
     } catch (err) {
       logger.error(TAG, "ensureSearchAnalyticsEventsTable failed", { err: err instanceof Error ? err.message : String(err) });

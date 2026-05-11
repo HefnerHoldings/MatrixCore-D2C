@@ -19,6 +19,19 @@ import { requireAdmin, currentSessionFrontId, userCanAccessFront } from "../auth
 import { logger } from "../logger";
 import { ensureSearchAnalyticsEventsTable } from "../services/search-analytics-events-ensure";
 import { ensureSearchNoResultsTasksTable } from "../services/search-no-results-tasks-ensure";
+// Task #2016 (SS-6) — AB-eksperimenter, bot-flagg og personalisering.
+import {
+  ensureSearchAbExperimentsTable,
+  invalidateAbCache,
+} from "../services/search-ab-experiments";
+import {
+  searchAbExperiments,
+  searchBotFlags,
+  insertSearchAbExperimentSchema,
+  SEARCH_AB_EXPERIMENT_STATUSES,
+} from "@shared/schema/admin-modules";
+import { eq, desc } from "drizzle-orm";
+import { z } from "zod";
 import {
   getAutopilotNoResultsSettings,
   updateAutopilotNoResultsSettings,
@@ -870,6 +883,253 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
     } catch (err) {
       logger.error("AdminSearchAnalytics", "csv export failed", { err: err instanceof Error ? err.message : String(err) });
       res.status(500).json({ error: "search_analytics_csv_export_failed" });
+    }
+  });
+
+  // -------------------------------------------------------------------
+  // Task #2016 (SS-6) — AB-eksperimenter for søke-ranking + bot-flagg.
+  // -------------------------------------------------------------------
+
+  // List AB-eksperimenter (front-scopet for front-bundet admin).
+  app.get("/api/admin/search-ab-experiments", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAbExperimentsTable();
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const rows = front.frontFilter
+        ? await db.select().from(searchAbExperiments).where(eq(searchAbExperiments.frontId, front.frontFilter)).orderBy(desc(searchAbExperiments.createdAt))
+        : await db.select().from(searchAbExperiments).orderBy(desc(searchAbExperiments.createdAt));
+      res.json({ experiments: rows });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "list ab failed", { err: String(err) });
+      res.status(500).json({ error: "list_ab_failed" });
+    }
+  });
+
+  // Opprett AB-eksperiment.
+  app.post("/api/admin/search-ab-experiments", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAbExperimentsTable();
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const body = { ...(req.body ?? {}) };
+      // Front-bundet admin kan ikke opprette eksperimenter for andre fronter.
+      if (currentSessionFrontId(req)) body.frontId = currentSessionFrontId(req);
+      const parsed = insertSearchAbExperimentSchema.safeParse(body);
+      if (!parsed.success) return res.status(400).json({ error: "invalid_payload", issues: parsed.error.issues });
+      const [row] = await db.insert(searchAbExperiments).values({
+        ...parsed.data,
+        createdBy: getAckBy(req),
+      }).returning();
+      invalidateAbCache();
+      res.status(201).json(row);
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "create ab failed", { err: String(err) });
+      res.status(500).json({ error: "create_ab_failed" });
+    }
+  });
+
+  // Patch (status/trafficSplit/varianter).
+  app.patch("/api/admin/search-ab-experiments/:id", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAbExperimentsTable();
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(searchAbExperiments).where(eq(searchAbExperiments.id, id));
+      if (!existing) return res.status(404).json({ error: "not_found" });
+      // Front-tilgangs-sjekk.
+      if (existing.frontId && !userCanAccessFront(req, existing.frontId)) {
+        return res.status(403).json({ error: "front_access_denied" });
+      }
+      const patchSchema = insertSearchAbExperimentSchema.partial().extend({
+        frontId: z.string().optional().nullable(),
+      });
+      const parsed = patchSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "invalid_payload", issues: parsed.error.issues });
+      const [row] = await db.update(searchAbExperiments)
+        .set({ ...parsed.data, updatedAt: new Date() })
+        .where(eq(searchAbExperiments.id, id))
+        .returning();
+      invalidateAbCache();
+      res.json(row);
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "patch ab failed", { err: String(err) });
+      res.status(500).json({ error: "patch_ab_failed" });
+    }
+  });
+
+  app.delete("/api/admin/search-ab-experiments/:id", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAbExperimentsTable();
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(searchAbExperiments).where(eq(searchAbExperiments.id, id));
+      if (!existing) return res.status(404).json({ error: "not_found" });
+      if (existing.frontId && !userCanAccessFront(req, existing.frontId)) {
+        return res.status(403).json({ error: "front_access_denied" });
+      }
+      await db.delete(searchAbExperiments).where(eq(searchAbExperiments.id, id));
+      invalidateAbCache();
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "delete ab failed", { err: String(err) });
+      res.status(500).json({ error: "delete_ab_failed" });
+    }
+  });
+
+  // AB-rapport: CTR + konv-rate per variant (siste 30 dager default).
+  app.get("/api/admin/reports/search-ab", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      await ensureSearchAbExperimentsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const r = await db.execute<{
+        ab_variant: string;
+        searches: number;
+        clicks: number;
+        impressions: number;
+      }>(sql`
+        SELECT ab_variant,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks,
+               COUNT(*) FILTER (WHERE event_name = 'search_impression')::int AS impressions
+          FROM search_analytics_events
+          WHERE ab_variant IS NOT NULL
+            AND created_at >= ${from} AND created_at < ${to}
+            AND COALESCE(bot_flagged, FALSE) = FALSE
+            ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+          GROUP BY ab_variant
+          ORDER BY searches DESC
+      `);
+      const variants = r.rows.map((row) => {
+        const [experimentId, variantKey] = String(row.ab_variant).split("::");
+        const searches = Number(row.searches ?? 0);
+        const clicks = Number(row.clicks ?? 0);
+        return {
+          experimentId,
+          variantKey,
+          tag: String(row.ab_variant),
+          searches,
+          clicks,
+          impressions: Number(row.impressions ?? 0),
+          ctr: searches > 0 ? clicks / searches : 0,
+        };
+      });
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        variants,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "ab report failed", { err: String(err) });
+      res.status(500).json({ error: "ab_report_failed" });
+    }
+  });
+
+  // List bot-flagg (front-scopet).
+  app.get("/api/admin/search-bot-flags", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAbExperimentsTable();
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const rows = front.frontFilter
+        ? await db.select().from(searchBotFlags).where(eq(searchBotFlags.frontId, front.frontFilter)).orderBy(desc(searchBotFlags.lastSeenAt)).limit(200)
+        : await db.select().from(searchBotFlags).orderBy(desc(searchBotFlags.lastSeenAt)).limit(200);
+      res.json({ flags: rows });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "list bot flags failed", { err: String(err) });
+      res.status(500).json({ error: "list_bot_flags_failed" });
+    }
+  });
+
+  // Slett (un-flag) en visitor.
+  app.delete("/api/admin/search-bot-flags/:id", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAbExperimentsTable();
+      const id = String(req.params.id);
+      const [existing] = await db.select().from(searchBotFlags).where(eq(searchBotFlags.id, id));
+      if (!existing) return res.status(404).json({ error: "not_found" });
+      if (existing.frontId && !userCanAccessFront(req, existing.frontId)) {
+        return res.status(403).json({ error: "front_access_denied" });
+      }
+      await db.delete(searchBotFlags).where(eq(searchBotFlags.id, id));
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "delete bot flag failed", { err: String(err) });
+      res.status(500).json({ error: "delete_bot_flag_failed" });
+    }
+  });
+
+  // Per-front-aggregat for superadmin (search/click/CTR + bot-flagg-tellere).
+  app.get("/api/admin/reports/search-analytics/by-front", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const sessionFrontId = currentSessionFrontId(req);
+      // Kun superadmin (uten frontId-binding) ser hele tverrsnittet.
+      if (sessionFrontId) return res.status(403).json({ error: "superadmin_only" });
+      const { from, to } = parseRangeFromQuery(req);
+      const r = await db.execute<{
+        front_id: string | null;
+        searches: number; clicks: number; bot_searches: number;
+      }>(sql`
+        SELECT front_id,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed' AND bot_flagged = TRUE)::int AS bot_searches
+          FROM search_analytics_events
+          WHERE created_at >= ${from} AND created_at < ${to}
+          GROUP BY front_id
+          ORDER BY searches DESC
+      `);
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        fronts: r.rows.map((row) => {
+          const searches = Number(row.searches ?? 0);
+          const clicks = Number(row.clicks ?? 0);
+          return {
+            frontId: row.front_id,
+            searches,
+            clicks,
+            botSearches: Number(row.bot_searches ?? 0),
+            ctr: searches > 0 ? clicks / searches : 0,
+          };
+        }),
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "by-front failed", { err: String(err) });
+      res.status(500).json({ error: "by_front_failed" });
+    }
+  });
+
+  // Språk-distribusjon (siste 30 dager default).
+  app.get("/api/admin/reports/search-analytics/languages", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const r = await db.execute<{ language: string | null; searches: number }>(sql`
+        SELECT COALESCE(language, 'unknown') AS language,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches
+          FROM search_analytics_events
+          WHERE created_at >= ${from} AND created_at < ${to}
+            AND COALESCE(bot_flagged, FALSE) = FALSE
+            ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+          GROUP BY COALESCE(language, 'unknown')
+          ORDER BY searches DESC
+      `);
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        languages: r.rows.map((row) => ({
+          language: String(row.language ?? "unknown"),
+          searches: Number(row.searches ?? 0),
+        })),
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "languages failed", { err: String(err) });
+      res.status(500).json({ error: "languages_failed" });
     }
   });
 }

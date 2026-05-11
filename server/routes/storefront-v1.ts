@@ -143,7 +143,15 @@ import {
   searchSuggestResponse as searchSuggestResponseSchema,
   returnStatusResponse as returnStatusResponseSchema,
   type ReturnStatusResponse,
+  trendingSearchResponse as trendingSearchResponseSchema,
 } from "@shared/contracts/storefront-v1";
+// Task #2016 (SS-6) — bot-deteksjon, språk-deteksjon og trending-tjeneste.
+import {
+  recordSearchAndCheckBot,
+  isVisitorFlaggedAsBot,
+} from "../services/search-bot-detection";
+import { detectSearchLanguage } from "../services/search-language";
+import { getTrendingSearchQueries } from "../services/search-trending";
 import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
@@ -2775,12 +2783,22 @@ export function registerStorefrontV1Routes(app: Express): void {
       const categorySlug = typeof req.query.category === "string" && req.query.category.trim()
         ? req.query.category.trim()
         : null;
+      // Task #2016 (SS-6) — visitor-hash til personalisering + AB-tildeling.
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+        ?? crypto
+          .createHash("sha256")
+          .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+          .digest("hex")
+          .slice(0, 32);
+      const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
       const result = await searchStorefrontProducts({
         query: q,
         limit,
         offset,
         frontId: frontIdOf(req),
         categorySlug,
+        visitorHash,
+        customerId,
       });
       // Generer en stabil ID for spørringen slik at klienten kan ekko
       // den i `search_impression`/`search_click` — uten dette kan ikke
@@ -2796,6 +2814,23 @@ export function registerStorefrontV1Routes(app: Express): void {
       ok(res, searchResponseSchema, { ...result, queryId });
     } catch (err) {
       logger.error("StorefrontV1", "GET /search feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #2016 (SS-6) — Trending nå-widget. Topp 5 søkespørringer siste
+  // 24 timer (cache 5 min via SharedCache). Bots filtreres bort.
+  app.get(`${base}/search/trending`, async (req, res) => {
+    try {
+      const limitRaw = Number(req.query.limit ?? 5);
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(20, Math.floor(limitRaw))) : 5;
+      const queries = await getTrendingSearchQueries({ frontId: frontIdOf(req), limit });
+      res.set("Cache-Control", "public, max-age=60");
+      ok(res, trendingSearchResponseSchema, {
+        queries: queries.map((q) => ({ query: q.queryText, searches: q.searches })),
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /search/trending feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });
@@ -3054,6 +3089,24 @@ export function registerStorefrontV1Routes(app: Express): void {
               : isSearchImpression
                 ? "search_impression"
                 : "search_click";
+            // Task #2016 (SS-6) — språk + AB-variant + bot-flagg.
+            const language = detectSearchLanguage(queryNorm);
+            const abVariantPayload = typeof payloadObj.abVariant === "string"
+              ? payloadObj.abVariant.slice(0, 200)
+              : null;
+            // Bot-deteksjon: kun for `search_performed` (impressions og
+            // clicks gjør oss ikke til bot — det er volum av distinkte
+            // queries vi sjekker mot terskel).
+            let botFlagged = false;
+            if (isSearchPerformed) {
+              try {
+                botFlagged = await recordSearchAndCheckBot(visitorHash, frontIdOf(req), queryNorm);
+              } catch { botFlagged = false; }
+            } else {
+              try {
+                botFlagged = await isVisitorFlaggedAsBot(visitorHash, frontIdOf(req));
+              } catch { botFlagged = false; }
+            }
             await ensureSearchAnalyticsEventsTable();
             await db.insert(searchAnalyticsEvents).values({
               frontId: frontIdOf(req),
@@ -3067,6 +3120,9 @@ export function registerStorefrontV1Routes(app: Express): void {
               visitorHash,
               customerId: parsed.data.customerId ?? null,
               url: parsed.data.url ?? null,
+              language,
+              abVariant: abVariantPayload,
+              botFlagged,
             });
           }
         } catch (err) {

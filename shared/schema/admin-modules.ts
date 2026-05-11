@@ -1618,12 +1618,21 @@ export const searchAnalyticsEvents = pgTable("search_analytics_events", {
   visitorHash: text("visitor_hash"),
   customerId: varchar("customer_id"),
   url: text("url"),
+  // Task #2016 (SS-6) — språk-deteksjon (`nb`/`en`/`other`) via franc-min
+  // på `query_norm`, AB-variant (`<experimentId>::<variantKey>`) og
+  // bot-flagg-markør for å gjemme bot-genererte rader fra default-rapporten.
+  language: text("language"),
+  abVariant: text("ab_variant"),
+  botFlagged: boolean("bot_flagged").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("search_analytics_events_query_idx").on(table.queryNorm),
   index("search_analytics_events_event_idx").on(table.eventName),
   index("search_analytics_events_created_idx").on(table.createdAt),
   index("search_analytics_events_front_idx").on(table.frontId),
+  index("search_analytics_events_language_idx").on(table.language),
+  index("search_analytics_events_ab_variant_idx").on(table.abVariant),
+  index("search_analytics_events_bot_flagged_idx").on(table.botFlagged),
 ]);
 
 export const SEARCH_ANALYTICS_EVENT_NAMES = [
@@ -1701,3 +1710,89 @@ export const insertSearchRedirectSchema = createInsertSchema(searchRedirects, {
 }).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertSearchRedirect = z.infer<typeof insertSearchRedirectSchema>;
 export type SearchRedirect = typeof searchRedirects.$inferSelect;
+
+// ---------------------------------------------------------------------
+// 19. SS-6 (Task #2016) — AB-eksperimenter for søke-ranking + bot-flagg.
+//
+// `search_ab_experiments` styrer hvilke ranking-varianter som testes
+// mot hverandre. Hver rad er ETT eksperiment med 2..N varianter (JSON
+// array) og en `traffic_split`-prosent som styrer hvor stor andel av
+// trafikken som er med i eksperimentet (resten faller tilbake til
+// `control`-varianten). Variant-tildeling skjer deterministisk per
+// (visitor, eksperiment) i `search-ab-experiments.ts` slik at samme
+// bruker alltid får samme variant innenfor samme eksperiment.
+//
+// `search_bot_flags` lagrer visitor-hash-er som har overskredet
+// terskelen (>50 unike spørringer på 5 min). Brukes til å filtrere
+// admin-rapporten (default: skjul bot-rader; admin kan toggle frem
+// "vis bots" for å granske trafikk).
+// ---------------------------------------------------------------------
+export const SEARCH_AB_EXPERIMENT_STATUSES = ["draft", "active", "paused", "ended"] as const;
+export type SearchAbExperimentStatus = (typeof SEARCH_AB_EXPERIMENT_STATUSES)[number];
+
+export const searchAbExperiments = pgTable("search_ab_experiments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  // Variants: { key: string, label: string, weights?: { fts?: number, trigram?: number, personalized?: number } }[]
+  // `key` brukes som suffix i `search_analytics_events.ab_variant`
+  // (`<expId>::<key>`). Minst én variant må hete "control".
+  variants: jsonb("variants").$type<Array<{
+    key: string;
+    label: string;
+    weights?: { fts?: number; trigram?: number; personalized?: number };
+  }>>().notNull(),
+  // Andelen trafikk (0..100) som tildeles eksperimentet. Resten ser
+  // ren `control`-variant uten ab_variant-tag.
+  trafficSplit: integer("traffic_split").notNull().default(100),
+  status: text("status").notNull().default("draft"),
+  startsAt: timestamp("starts_at"),
+  endsAt: timestamp("ends_at"),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_ab_experiments_front_idx").on(table.frontId),
+  index("search_ab_experiments_status_idx").on(table.status),
+]);
+
+export const insertSearchAbExperimentSchema = createInsertSchema(searchAbExperiments, {
+  name: z.string().min(1).max(120),
+  variants: z.array(z.object({
+    key: z.string().min(1).max(64).regex(/^[a-z0-9_-]+$/i),
+    label: z.string().min(1).max(120),
+    weights: z.object({
+      fts: z.number().min(0).max(5).optional(),
+      trigram: z.number().min(0).max(5).optional(),
+      personalized: z.number().min(0).max(5).optional(),
+    }).optional(),
+  })).min(2).max(8).refine(
+    (v) => v.some((x) => x.key === "control"),
+    { message: "minst én variant må ha key='control'" },
+  ).refine(
+    (v) => new Set(v.map((x) => x.key)).size === v.length,
+    { message: "variant-keys må være unike" },
+  ),
+  trafficSplit: z.number().int().min(0).max(100),
+  status: z.enum(SEARCH_AB_EXPERIMENT_STATUSES),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertSearchAbExperiment = z.infer<typeof insertSearchAbExperimentSchema>;
+export type SearchAbExperiment = typeof searchAbExperiments.$inferSelect;
+
+export const searchBotFlags = pgTable("search_bot_flags", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  visitorHash: text("visitor_hash").notNull(),
+  uniqueQueryCount: integer("unique_query_count").notNull(),
+  windowStartedAt: timestamp("window_started_at").notNull(),
+  reason: text("reason").notNull().default("query_burst"),
+  firstFlaggedAt: timestamp("first_flagged_at").defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("search_bot_flags_visitor_unq").on(table.visitorHash, table.frontId),
+  index("search_bot_flags_front_idx").on(table.frontId),
+  index("search_bot_flags_last_seen_idx").on(table.lastSeenAt),
+]);
+
+export type SearchBotFlag = typeof searchBotFlags.$inferSelect;

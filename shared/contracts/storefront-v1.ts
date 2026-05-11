@@ -1400,8 +1400,29 @@ export const searchResponse = z.object({
   hadTypoCorrection: z.boolean(),
   hadSynonymExpansion: z.boolean().optional(),
   redirect: searchRedirect.nullable().optional(),
+  // Task #2016 (SS-6) — personaliserings- og AB-meta. `personalized=true`
+  // betyr at klient har fått en re-rangert liste basert på kunde-historikk.
+  // `abVariant` (`<expId>::<variantKey>`) skal ekkoes på påfølgende
+  // `search_click`/`search_impression`-events slik at admin-rapporten
+  // kan beregne CTR/conv per variant.
+  personalization: z.object({
+    personalized: z.boolean(),
+    abVariant: z.string().nullable(),
+    abExperimentId: z.string().nullable(),
+  }).optional(),
 });
 export type SearchResponse = z.infer<typeof searchResponse>;
+
+// Task #2016 (SS-6) — "Trending nå"-widget. Topp N spørringer siste 24t.
+export const trendingSearchQuery = z.object({
+  query: z.string(),
+  searches: z.number().int().nonnegative(),
+});
+export type TrendingSearchQuery = z.infer<typeof trendingSearchQuery>;
+export const trendingSearchResponse = z.object({
+  queries: z.array(trendingSearchQuery),
+});
+export type TrendingSearchResponse = z.infer<typeof trendingSearchResponse>;
 
 export const searchSuggestion = z.object({
   kind: z.enum(["product", "query"]),

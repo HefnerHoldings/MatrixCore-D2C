@@ -35,6 +35,12 @@ import {
   findRedirectInSnapshot,
   type RedirectMatch,
 } from "./search-synonyms-redirects";
+import { resolveAbAssignment, type AbAssignment } from "./search-ab-experiments";
+import {
+  buildPersonalizationContext,
+  applyPersonalizationRerank,
+} from "./search-personalization";
+import { isVisitorFlaggedAsBot } from "./search-bot-detection";
 
 const TAG = "StorefrontSearch";
 
@@ -66,6 +72,8 @@ export interface SearchResult {
   redirect?: { url: string; matchedBy: "exact" | "prefix" } | null;
   /** True hvis FTS-queryen ble ekspandert via synonym-grupper. */
   hadSynonymExpansion?: boolean;
+  /** Task #2016 (SS-6) — personaliserings- og AB-meta. */
+  personalization?: SearchPersonalizationMeta;
 }
 
 export interface SearchSuggestion {
@@ -119,6 +127,17 @@ interface SearchOpts {
   frontId?: string | null;
   /** Filtrer treff til ett kategori-slug. */
   categorySlug?: string | null;
+  // Task #2016 (SS-6) — personalisering + AB-test.
+  visitorHash?: string | null;
+  customerId?: string | null;
+}
+
+// Task #2016 (SS-6) — utvidet kontrakt: viser om resultatet ble re-rangert
+// og hvilken AB-variant kunden eventuelt traff.
+export interface SearchPersonalizationMeta {
+  personalized: boolean;
+  abVariant: string | null;
+  abExperimentId: string | null;
 }
 
 /**
@@ -260,15 +279,19 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
     } catch (err) {
       logger.warn(TAG, "FTS-count feilet, faller tilbake til page size", { err: String(err) });
     }
+    let products = rows.map((r) => mapRow(r, "fts"));
+    const personalization = await maybeRerankAndAssign(products, opts, frontId);
+    products = personalization.products;
     return {
       query,
       queryId,
-      products: rows.map((r) => mapRow(r, "fts")),
+      products,
       totalCount,
       tookMs: Date.now() - start,
       hadTypoCorrection: false,
       redirect: null,
       hadSynonymExpansion: synonymExpansion !== null,
+      personalization: personalization.meta,
     };
   }
 
@@ -328,16 +351,74 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
     }
   }
 
+  let trigramProducts = trigramRows.map((r) => mapRow(r, "trigram"));
+  const trigramPers = await maybeRerankAndAssign(trigramProducts, opts, frontId);
+  trigramProducts = trigramPers.products;
   return {
     query,
     queryId,
-    products: trigramRows.map((r) => mapRow(r, "trigram")),
+    products: trigramProducts,
     totalCount: trigramTotal,
     tookMs: Date.now() - start,
     hadTypoCorrection: trigramRows.length > 0,
     redirect: null,
     hadSynonymExpansion: synonymExpansion !== null,
+    personalization: trigramPers.meta,
   };
+}
+
+// Task #2016 (SS-6) — kjør personalisering + AB-tildeling samlet for
+// både FTS- og trigram-grenen. Bots er ekskludert fra både re-rank og
+// AB-tildeling slik at eksperiment-statistikken forblir ren.
+async function maybeRerankAndAssign(
+  products: SearchProductHit[],
+  opts: SearchOpts,
+  frontId: string | null,
+): Promise<{ products: SearchProductHit[]; meta: SearchPersonalizationMeta }> {
+  const meta: SearchPersonalizationMeta = {
+    personalized: false,
+    abVariant: null,
+    abExperimentId: null,
+  };
+  if (products.length === 0) return { products, meta };
+  const visitorHash = opts.visitorHash ?? null;
+  const customerId = opts.customerId ?? null;
+
+  // Kjente bots: returnér produkter uendret, ingen re-rank, ingen AB-tag.
+  if (visitorHash) {
+    try {
+      const bot = await isVisitorFlaggedAsBot(visitorHash, frontId);
+      if (bot) return { products, meta };
+    } catch { /* degradér til normal flow */ }
+  }
+
+  let assignment: AbAssignment | null = null;
+  if (visitorHash) {
+    try {
+      assignment = await resolveAbAssignment(frontId, visitorHash);
+    } catch { assignment = null; }
+  }
+  if (assignment) {
+    meta.abVariant = assignment.tag;
+    meta.abExperimentId = assignment.experimentId;
+  }
+  // Personaliserings-vekt: AB-variant kan skru personalisering opp/ned.
+  // `control` skal alltid være weights.personalized = 0 (ingen re-rank).
+  const personalizedWeight = assignment?.weights.personalized
+    ?? (assignment?.variantKey === "control" ? 0 : 1);
+  if (personalizedWeight <= 0) return { products, meta };
+
+  if (!visitorHash && !customerId) return { products, meta };
+  try {
+    const ctx = await buildPersonalizationContext({ customerId, visitorHash, frontId });
+    const reranked = await applyPersonalizationRerank(products, ctx, {
+      weightMultiplier: personalizedWeight,
+    });
+    if (reranked !== products) meta.personalized = true;
+    return { products: reranked, meta };
+  } catch {
+    return { products, meta };
+  }
 }
 
 function mapRow(r: ProductRow, matchKind: "fts" | "trigram"): SearchProductHit {

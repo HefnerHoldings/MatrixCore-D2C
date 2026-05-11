@@ -117,7 +117,7 @@ function Sparkline({ values, height = 36, width = 220, stroke = "#1e40af" }: {
 }
 
 // ---------- hovedkomponent ----------
-type TabId = "oversikt" | "topp" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer";
+type TabId = "oversikt" | "topp" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer" | "ab-test" | "bots";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "oversikt", label: "Oversikt" },
@@ -127,6 +127,9 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "konvertering", label: "Konvertering" },
   { id: "trender", label: "Trender" },
   { id: "synonymer", label: "Synonymer & redirects" },
+  // Task #2016 (SS-6) — AB-eksperimenter + bot-flagg.
+  { id: "ab-test", label: "AB-test" },
+  { id: "bots", label: "Bot-flagg" },
 ];
 
 export default function Sokeanalyse() {
@@ -261,6 +264,8 @@ export default function Sokeanalyse() {
         {tab === "konvertering" && <KonverteringTab baseQs={baseQs} />}
         {tab === "trender" && <TrenderTab tsQs={tsQs} baseQs={baseQs} />}
         {tab === "synonymer" && <SynonymsRedirectsTab />}
+        {tab === "ab-test" && <AbTestTab baseQs={baseQs} />}
+        {tab === "bots" && <BotFlagsTab />}
       </div>
     </NerveShell>
   );
@@ -824,5 +829,118 @@ function TrenderTab({ tsQs, baseQs }: { tsQs: string; baseQs: string }) {
         )}
       </Card>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Task #2016 (SS-6) — AB-test og bot-flagg-faner.
+// ---------------------------------------------------------------------
+function AbTestTab({ baseQs }: { baseQs: string }) {
+  const expsQ = useQuery({
+    queryKey: ["search-ab-experiments"],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/search-ab-experiments`, { credentials: "include" });
+      if (!r.ok) throw new Error("kunne ikke laste AB-eksperimenter");
+      return r.json() as Promise<{ experiments: Array<{ id: string; name: string; status: string; trafficSplit: number; variants: Array<{ key: string; label: string }> }> }>;
+    },
+  });
+  const reportQ = useQuery({
+    queryKey: ["search-ab-report", baseQs],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/reports/search-ab${baseQs}`, { credentials: "include" });
+      if (!r.ok) throw new Error("kunne ikke laste AB-rapport");
+      return r.json() as Promise<{ variants: Array<{ tag: string; experimentId: string; variantKey: string; searches: number; clicks: number; ctr: number }> }>;
+    },
+  });
+  const exps = expsQ.data?.experiments ?? [];
+  const variants = reportQ.data?.variants ?? [];
+  return (
+    <>
+      <Card title="Aktive eksperimenter" subtitle="re-rank-varianter for søke-resultater">
+        {exps.length === 0 ? (
+          <div className="text-[12px] text-slate-500" data-testid="empty-ab">Ingen eksperimenter opprettet ennå.</div>
+        ) : (
+          <table className="w-full text-[12px]" data-testid="table-ab-experiments">
+            <thead><tr className="text-slate-500 text-left">
+              <th className="pb-1">Navn</th><th className="pb-1">Status</th><th className="pb-1">Trafikk %</th><th className="pb-1">Varianter</th>
+            </tr></thead>
+            <tbody>
+              {exps.map((e) => (
+                <tr key={e.id} className="border-t border-slate-100" data-testid={`row-ab-${e.id}`}>
+                  <td className="py-1">{e.name}</td>
+                  <td className="py-1">{e.status}</td>
+                  <td className="py-1 tabular-nums">{e.trafficSplit}</td>
+                  <td className="py-1">{e.variants.map((v) => v.key).join(", ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      <Card title="Variant-resultater" subtitle="CTR og klikk per variant" className="mt-4">
+        {variants.length === 0 ? (
+          <div className="text-[12px] text-slate-500" data-testid="empty-ab-report">Ingen AB-events i perioden.</div>
+        ) : (
+          <table className="w-full text-[12px]" data-testid="table-ab-report">
+            <thead><tr className="text-slate-500 text-left">
+              <th className="pb-1">Variant</th><th className="pb-1">Søk</th><th className="pb-1">Klikk</th><th className="pb-1">CTR</th>
+            </tr></thead>
+            <tbody>
+              {variants.map((v) => (
+                <tr key={v.tag} className="border-t border-slate-100" data-testid={`row-ab-variant-${v.tag}`}>
+                  <td className="py-1">{v.variantKey}</td>
+                  <td className="py-1 tabular-nums">{v.searches}</td>
+                  <td className="py-1 tabular-nums">{v.clicks}</td>
+                  <td className="py-1 tabular-nums">{formatPct(v.ctr)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </>
+  );
+}
+
+function BotFlagsTab() {
+  const flagsQ = useQuery({
+    queryKey: ["search-bot-flags"],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/search-bot-flags`, { credentials: "include" });
+      if (!r.ok) throw new Error("kunne ikke laste bot-flagg");
+      return r.json() as Promise<{ flags: Array<{ id: string; visitorHash: string; uniqueQueryCount: number; reason: string; lastSeenAt: string }> }>;
+    },
+  });
+  const flags = flagsQ.data?.flags ?? [];
+  const remove = async (id: string) => {
+    if (!confirm("Fjerne dette bot-flagget?")) return;
+    await fetch(`/api/admin/search-bot-flags/${id}`, { method: "DELETE", credentials: "include" });
+    flagsQ.refetch();
+  };
+  return (
+    <Card title="Visitor-flagg" subtitle={`Visitorer som overskred terskel — ${flags.length} aktive`}>
+      {flags.length === 0 ? (
+        <div className="text-[12px] text-slate-500" data-testid="empty-bots">Ingen visitorer er flagget.</div>
+      ) : (
+        <table className="w-full text-[12px]" data-testid="table-bot-flags">
+          <thead><tr className="text-slate-500 text-left">
+            <th className="pb-1">Visitor</th><th className="pb-1">Unike spørringer</th><th className="pb-1">Årsak</th><th className="pb-1">Sist sett</th><th />
+          </tr></thead>
+          <tbody>
+            {flags.map((f) => (
+              <tr key={f.id} className="border-t border-slate-100" data-testid={`row-bot-${f.id}`}>
+                <td className="py-1 font-mono text-[11px]">{f.visitorHash.slice(0, 12)}…</td>
+                <td className="py-1 tabular-nums">{f.uniqueQueryCount}</td>
+                <td className="py-1">{f.reason}</td>
+                <td className="py-1">{new Date(f.lastSeenAt).toLocaleString("nb-NO")}</td>
+                <td className="py-1 text-right">
+                  <button onClick={() => remove(f.id)} className="text-[11px] text-red-600 hover:underline" data-testid={`button-bot-remove-${f.id}`}>Fjern</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
   );
 }
