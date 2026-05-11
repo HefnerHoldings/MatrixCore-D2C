@@ -927,6 +927,8 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
   const qc = useQueryClient();
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<AbExperiment | null>(null);
+  // Task #2063 — drill-down: hvilke produkter ble vist for valgt variant.
+  const [selectedVariant, setSelectedVariant] = useState<{ experimentId: string; variantKey: string } | null>(null);
   const expsQ = useQuery({
     queryKey: ["search-ab-experiments"],
     queryFn: async () => {
@@ -1050,28 +1052,143 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
           onSaved={() => { setEditorOpen(false); invalidate(); }}
         />
       )}
-      <Card title="Variant-resultater" subtitle="CTR og klikk per variant" className="mt-4">
+      <Card title="Variant-resultater" subtitle="Klikk en rad for å se hvilke produkter ble vist" className="mt-4">
         {variants.length === 0 ? (
           <div className="text-[12px] text-slate-500" data-testid="empty-ab-report">Ingen AB-events i perioden.</div>
         ) : (
           <table className="w-full text-[12px]" data-testid="table-ab-report">
             <thead><tr className="text-slate-500 text-left">
-              <th className="pb-1">Variant</th><th className="pb-1">Søk</th><th className="pb-1">Klikk</th><th className="pb-1">CTR</th>
+              <th className="pb-1">Variant</th><th className="pb-1">Søk</th><th className="pb-1">Klikk</th><th className="pb-1">CTR</th><th className="pb-1"></th>
             </tr></thead>
             <tbody>
-              {variants.map((v) => (
-                <tr key={v.tag} className="border-t border-slate-100" data-testid={`row-ab-variant-${v.tag}`}>
-                  <td className="py-1">{v.variantKey}</td>
-                  <td className="py-1 tabular-nums">{v.searches}</td>
-                  <td className="py-1 tabular-nums">{v.clicks}</td>
-                  <td className="py-1 tabular-nums">{formatPct(v.ctr)}</td>
-                </tr>
-              ))}
+              {variants.map((v) => {
+                const isOpen = selectedVariant?.experimentId === v.experimentId && selectedVariant?.variantKey === v.variantKey;
+                const isControl = v.variantKey === "control";
+                return (
+                  <tr
+                    key={v.tag}
+                    className={`border-t border-slate-100 ${isControl ? "" : "cursor-pointer hover:bg-slate-50"} ${isOpen ? "bg-slate-50" : ""}`}
+                    onClick={() => {
+                      if (isControl) return;
+                      setSelectedVariant(isOpen ? null : { experimentId: v.experimentId, variantKey: v.variantKey });
+                    }}
+                    data-testid={`row-ab-variant-${v.tag}`}
+                  >
+                    <td className="py-1">{v.variantKey}{isControl && <span className="ml-1 text-[10px] text-slate-400">(baseline)</span>}</td>
+                    <td className="py-1 tabular-nums">{v.searches}</td>
+                    <td className="py-1 tabular-nums">{v.clicks}</td>
+                    <td className="py-1 tabular-nums">{formatPct(v.ctr)}</td>
+                    <td className="py-1 text-right text-[11px] text-slate-500">
+                      {isControl ? "" : (isOpen ? "Skjul" : "Produkter ▸")}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
+        {selectedVariant && (
+          <AbVariantProductsPanel
+            experimentId={selectedVariant.experimentId}
+            variantKey={selectedVariant.variantKey}
+            baseQs={baseQs}
+            onClose={() => setSelectedVariant(null)}
+          />
+        )}
       </Card>
     </>
+  );
+}
+
+interface AbVariantProductsResponse {
+  experimentId: string; variantKey: string;
+  rangeFrom: string; rangeTo: string;
+  variantTotals: { clicks: number };
+  controlTotals: { clicks: number };
+  products: Array<{
+    productSlug: string;
+    variant: { impressions: number; clicks: number; ctr: number; clickShare: number };
+    control: { impressions: number; clicks: number; ctr: number; clickShare: number };
+    diffClickShare: number;
+  }>;
+}
+
+function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
+  experimentId: string; variantKey: string; baseQs: string; onClose: () => void;
+}) {
+  const q = useQuery({
+    queryKey: ["search-ab-products", experimentId, variantKey, baseQs],
+    queryFn: async () => {
+      const sep = baseQs ? `${baseQs}&` : "?";
+      const r = await fetch(
+        `/api/admin/reports/search-ab/${encodeURIComponent(experimentId)}/products${sep}variantKey=${encodeURIComponent(variantKey)}`,
+        { credentials: "include" },
+      );
+      if (!r.ok) throw new Error("kunne ikke laste produkter for variant");
+      return r.json() as Promise<AbVariantProductsResponse>;
+    },
+  });
+  return (
+    <div className="mt-4 border border-slate-200 rounded-md bg-slate-50/50 p-3" data-testid={`panel-ab-products-${experimentId}-${variantKey}`}>
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-[12px] text-slate-700">
+          Produkter vist i variant <span className="font-semibold">«{variantKey}»</span> vs control
+          {q.data && (
+            <span className="text-[11px] text-slate-500 ml-2">
+              ({q.data.variantTotals.clicks} klikk · control {q.data.controlTotals.clicks} klikk)
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[11px] text-slate-500 hover:text-slate-800"
+          data-testid="button-ab-products-close"
+        >
+          Lukk
+        </button>
+      </div>
+      {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-ab-products-loading">Henter…</div>}
+      {q.isError && <div className="text-[12px] text-red-600" data-testid="state-ab-products-error">Kunne ikke laste produkter.</div>}
+      {q.data && q.data.products.length === 0 && (
+        <div className="text-[12px] text-slate-500" data-testid="empty-ab-products">Ingen produkt-events for denne varianten i perioden.</div>
+      )}
+      {q.data && q.data.products.length > 0 && (
+        <table className="w-full text-[11px]" data-testid="table-ab-products">
+          <thead><tr className="text-slate-500 text-left">
+            <th className="pb-1">Produkt</th>
+            <th className="pb-1 text-right">Variant<br/>visn.</th>
+            <th className="pb-1 text-right">Variant<br/>klikk</th>
+            <th className="pb-1 text-right">Variant<br/>klikk-andel</th>
+            <th className="pb-1 text-right">Control<br/>visn.</th>
+            <th className="pb-1 text-right">Control<br/>klikk</th>
+            <th className="pb-1 text-right">Control<br/>klikk-andel</th>
+            <th className="pb-1 text-right">Δ klikk-andel</th>
+          </tr></thead>
+          <tbody>
+            {q.data.products.map((p) => {
+              const diffPct = p.diffClickShare * 100;
+              const sign = diffPct >= 0 ? "+" : "";
+              const tone = Math.abs(diffPct) < 0.05 ? "text-slate-500" : diffPct > 0 ? "text-emerald-700" : "text-red-700";
+              return (
+                <tr key={p.productSlug} className="border-t border-slate-100 align-top" data-testid={`row-ab-product-${p.productSlug}`}>
+                  <td className="py-1 font-mono text-slate-800">{p.productSlug}</td>
+                  <td className="py-1 text-right tabular-nums">{p.variant.impressions}</td>
+                  <td className="py-1 text-right tabular-nums">{p.variant.clicks}</td>
+                  <td className="py-1 text-right tabular-nums">{formatPct(p.variant.clickShare)}</td>
+                  <td className="py-1 text-right tabular-nums text-slate-500">{p.control.impressions}</td>
+                  <td className="py-1 text-right tabular-nums text-slate-500">{p.control.clicks}</td>
+                  <td className="py-1 text-right tabular-nums text-slate-500">{formatPct(p.control.clickShare)}</td>
+                  <td className={`py-1 text-right tabular-nums font-semibold ${tone}`} data-testid={`text-ab-diff-${p.productSlug}`}>
+                    {sign}{diffPct.toFixed(1)} %
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
   );
 }
 

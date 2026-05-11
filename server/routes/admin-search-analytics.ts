@@ -1113,6 +1113,101 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
     }
   });
 
+  // Task #2063 — drill-down: hvilke produkter ble vist (impressions) og
+  // klikket per AB-variant + samme topp for control som baseline.
+  // Diff = variant-andel av klikk minus control-andel av klikk.
+  app.get("/api/admin/reports/search-ab/:experimentId/products", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      await ensureSearchAbExperimentsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const experimentId = String(req.params.experimentId ?? "").trim();
+      const variantKey = typeof req.query.variantKey === "string" ? req.query.variantKey.trim() : "";
+      if (!experimentId || !variantKey) return res.status(400).json({ error: "missing_params" });
+      const limit = clampLimit(req.query.limit, 20, 100);
+
+      const variantTag = `${experimentId}::${variantKey}`;
+      const controlTag = `${experimentId}::control`;
+
+      const r = await db.execute<{
+        ab_variant: string;
+        product_slug: string | null;
+        impressions: number;
+        clicks: number;
+      }>(sql`
+        SELECT ab_variant,
+               product_slug,
+               COUNT(*) FILTER (WHERE event_name = 'search_impression')::int AS impressions,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+          FROM search_analytics_events
+          WHERE ab_variant IN (${variantTag}, ${controlTag})
+            AND product_slug IS NOT NULL
+            AND created_at >= ${from} AND created_at < ${to}
+            AND COALESCE(bot_flagged, FALSE) = FALSE
+            ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+          GROUP BY ab_variant, product_slug
+      `);
+
+      type Row = { impressions: number; clicks: number };
+      const variantBySlug = new Map<string, Row>();
+      const controlBySlug = new Map<string, Row>();
+      let variantTotalClicks = 0;
+      let controlTotalClicks = 0;
+      for (const row of r.rows) {
+        const slug = String(row.product_slug);
+        const impressions = Number(row.impressions ?? 0);
+        const clicks = Number(row.clicks ?? 0);
+        if (row.ab_variant === variantTag) {
+          variantBySlug.set(slug, { impressions, clicks });
+          variantTotalClicks += clicks;
+        } else if (row.ab_variant === controlTag) {
+          controlBySlug.set(slug, { impressions, clicks });
+          controlTotalClicks += clicks;
+        }
+      }
+      const slugs = new Set<string>([...variantBySlug.keys(), ...controlBySlug.keys()]);
+      const products = Array.from(slugs).map((slug) => {
+        const v = variantBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
+        const c = controlBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
+        const variantClickShare = variantTotalClicks > 0 ? v.clicks / variantTotalClicks : 0;
+        const controlClickShare = controlTotalClicks > 0 ? c.clicks / controlTotalClicks : 0;
+        return {
+          productSlug: slug,
+          variant: {
+            impressions: v.impressions,
+            clicks: v.clicks,
+            ctr: v.impressions > 0 ? v.clicks / v.impressions : 0,
+            clickShare: variantClickShare,
+          },
+          control: {
+            impressions: c.impressions,
+            clicks: c.clicks,
+            ctr: c.impressions > 0 ? c.clicks / c.impressions : 0,
+            clickShare: controlClickShare,
+          },
+          diffClickShare: variantClickShare - controlClickShare,
+        };
+      })
+      .sort((a, b) => (b.variant.clicks + b.variant.impressions) - (a.variant.clicks + a.variant.impressions))
+      .slice(0, limit);
+
+      res.json({
+        experimentId,
+        variantKey,
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        variantTotals: { clicks: variantTotalClicks },
+        controlTotals: { clicks: controlTotalClicks },
+        products,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "ab products drill-down failed", { err: String(err) });
+      res.status(500).json({ error: "ab_products_failed" });
+    }
+  });
+
   // List bot-flagg (front-scopet).
   app.get("/api/admin/search-bot-flags", requireAdmin, async (req, res) => {
     try {
