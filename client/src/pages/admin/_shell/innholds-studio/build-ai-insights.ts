@@ -40,8 +40,8 @@ export function buildAiInsights({
       label: "SIST PUBLISERT",
       text: stats.lastPublished.title,
       sub: stats.lastPublished.publishedAt
-        ? t("innholdsStudio.publisertFormatrelativeStatsLastpublishedPublished", { statslastPublishedsl: stats.lastPublished.slug })
-        : t("innholdsStudio.publisertPaaStatslastpublishedsl", { statslastPublishedsl: stats.lastPublished.slug }),
+        ? t("innholdsStudio.publisert", { statslastPublishedsl: stats.lastPublished.slug })
+        : t("innholdsStudio.publisertPaaSlug", { statslastPublishedsl: stats.lastPublished.slug }),
       onClick: goto("art"),
       testId: "ai-insight-sist",
     });
@@ -53,7 +53,7 @@ export function buildAiInsights({
     items.push({
       tone: anomaly?.anomaly ? "kritisk" : "mulighet",
       label: "AI-KØ",
-      text: t("innholdsStudio.statsqueuedElementerIAiGenereringskoe", { statsqueued: stats.queued }),
+      text: t("innholdsStudio.elementerAiGenereringskoe", { statsqueued: stats.queued }),
       sub,
       onClick: goto("auto"),
       testId: "ai-insight-ai-ko",

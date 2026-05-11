@@ -426,7 +426,7 @@ export default function Driftsko() {
         kind: sourceKind(r),
         lastCheck: r.lastRunAt ? formatRelative(r.lastRunAt) : "ikke kjørt",
         items: r.consecutiveErrors > 0
-          ? t("driftsko.rconsecutiveErrorsFeilPaaRad", { rconsecutiveErrors: r.consecutiveErrors })
+          ? t("driftsko.feilRad", { rconsecutiveErrors: r.consecutiveErrors })
           : "OK",
         detail: r.note,
         icon: iconForSource(r.sourceId, r.label),
@@ -558,7 +558,7 @@ export default function Driftsko() {
           onSuccess: (result) => {
             const skippedCount = result.skipped.length;
             toast({
-              title: t("driftsko.resultcancelledKjoeringErAvbrutt", { resultcancelled: result.cancelled }),
+              title: t("driftsko.kjoeringerAvbruttAntall", { resultcancelled: result.cancelled }),
               description:
                 skippedCount > 0
                   ? `${skippedCount} ble hoppet over (status endret seg eller var allerede ferdig).`
@@ -761,7 +761,7 @@ export default function Driftsko() {
           <span
             className="text-[10px] text-red-700 font-medium"
             data-testid="text-total-failed"
-            title={t("driftsko.totaltTotalfailedFeiletPaaTvers", { totalFailed: totalFailed })}
+            title={t("driftsko.totaltFeiletTversVideo", { totalFailed: totalFailed })}
           >
             · {totalFailed} feilet
           </span>
@@ -873,7 +873,7 @@ export default function Driftsko() {
                   {t.count.failed > 0 && (
                     <span
                       className="text-[9px] px-1.5 py-0.5 bg-red-100 text-red-800 font-bold tabular-nums"
-                      title={ t("driftsko.tcountfailedFeilet", { tcountfailed: t.count.failed })}
+                      title={ t("driftsko.feilet", { tcountfailed: t.count.failed })}
                       data-testid={`tab-failed-${t.id}`}
                     >
                       {t.count.failed}
@@ -1069,7 +1069,7 @@ export default function Driftsko() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {cancelConfirm?.kind === "bulk"
-                ? t("driftsko.avbrytCancelconfirmidslengKjoeringEr", { cancelConfirmidsleng: cancelConfirm.ids.length })
+                ? t("driftsko.avbrytKjoeringerBekreft", { cancelConfirmidsleng: cancelConfirm.ids.length })
                 : "Avbryt kjøring?"}
             </AlertDialogTitle>
             <AlertDialogDescription>

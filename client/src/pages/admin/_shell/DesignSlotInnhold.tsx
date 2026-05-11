@@ -212,7 +212,7 @@ export function DesignSlotInnhold() {
                   }}
                   onCleared={() => {
                     qc.invalidateQueries({ queryKey: ["/api/admin/design-slots", selectedFrontId] });
-                    toast({ title: "Fjernet", description: t("designSlotInnhold.slotlabelBrukerNaaTomSkinnet", { slotlabel: slot.label }) });
+                    toast({ title: "Fjernet", description: t("designSlotInnhold.brukerNaaTomSkinnet", { slotlabel: slot.label }) });
                   }}
                 />
               ))}

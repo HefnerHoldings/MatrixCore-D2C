@@ -153,7 +153,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
       ? "Klarte ikke hente sync-logg fra serveren."
       : combined.length === 0
         ? "Ingen sync-aktivitet registrert ennå."
-        : t("syncLogg.countsTotalHendelserTotaltCounts", { countsfailed: counts.failed });
+        : t("syncLogg.hendelserTotaltSisteDoegn", { countsfailed: counts.failed });
 
   return (
     <>
@@ -240,7 +240,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
         }
       >
         <div className="flex flex-wrap items-center gap-3 pb-4 mb-4 border-b border-slate-100">
-          <FilterDropdown label="Kilde" value={ t("syncLogg.alleNewsetcombinedmapccs", { newSetcombinedmapccs: new Set(combined.map((c) => c.source)).size })} testid="filter-kilde" />
+          <FilterDropdown label="Kilde" value={ t("syncLogg.alle", { newSetcombinedmapccs: new Set(combined.map((c) => c.source)).size })} testid="filter-kilde" />
           <FilterDropdown label="Event-type" value="Alle" testid="filter-type" />
           <div className="flex items-center gap-1" data-testid="filter-status-buttons">
             {(["alle", "ok", "warn", "crit"] as const).map((id) => (

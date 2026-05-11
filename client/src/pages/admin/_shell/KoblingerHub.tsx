@@ -657,7 +657,7 @@ function OversiktPane() {
       aiItems.push({
         tone: "advarsel",
         label: "SYNC-FEIL",
-        text: t("koblingerHub.statsQdatasyncErrorsSyncFeilSiste24", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
+        text: t("koblingerHub.syncFeilSisteTimer", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
         sub: "Se sync-loggen for å spille av eller markere som løst.",
       });
     }
@@ -716,7 +716,7 @@ function OversiktPane() {
               ? "Laster …"
               : sources.length === 0
                 ? "Ingen kilder registrert ennå"
-                : t("koblingerHub.sourceslengthKilderSortertAlfabetisk", { sourceslength: sources.length })
+                : t("koblingerHub.kilderSortertAlfabetisk", { sourceslength: sources.length })
           }
           className="col-span-2"
           action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-se-logg">SE LOGG →</button>}
@@ -947,7 +947,7 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
               ? "CSV-importør er ikke aktivert i denne builden"
               : sources.length === 0
                 ? "Ingen kilder registrert"
-                : t("koblingerHub.sourceslengthKilderNKatalogN", { sourceslength: sources.length })
+                : t("koblingerHub.kilderKatalogOrdreKoe", { sourceslength: sources.length })
         }
       >
         {isLoading && (

@@ -216,7 +216,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                 data-testid="button-bulk-save"
               >
                 {bulkSaving ? <RefreshCw size={14} className="animate-spin" /> : <Calendar size={14} />}
-                {bulkSaving ? "Lagrer plan..." : t("contentPlanTabDialogs.lagreBulkpreviewslotslengArtikkelslots", { bulkPreviewSlotsleng: bulkPreviewSlots.length })}
+                {bulkSaving ? "Lagrer plan..." : t("contentPlanTabDialogs.lagreArtikkelslots", { bulkPreviewSlotsleng: bulkPreviewSlots.length })}
               </button>
               <button
                 onClick={() => setBulkPreviewSlots(null)}

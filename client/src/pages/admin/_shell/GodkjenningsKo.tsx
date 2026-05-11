@@ -594,7 +594,7 @@ export default function GodkjenningsKo(): JSX.Element {
                       <div>
                         <strong>{a.actorName ?? "ukjent"}</strong>{" "}
                         {a.fieldLabel && (a.action === "check" || a.action === "uncheck")
-                          ? (a.action === "check" ? `hakket «${a.fieldLabel}»` : t("godkjenningsKo.fjernetHakPaaAfieldlabel", { afieldLabel: a.fieldLabel }))
+                          ? (a.action === "check" ? `hakket «${a.fieldLabel}»` : t("godkjenningsKo.fjernetHak", { afieldLabel: a.fieldLabel }))
                           : a.actionLabel}
                       </div>
                       <div style={{ color: "#64748b" }}>{formatDate(a.createdAt)}</div>
@@ -1034,7 +1034,7 @@ export default function GodkjenningsKo(): JSX.Element {
                     <div key={a.id} style={{ borderBottom: "1px solid #f3f4f6", padding: "4px 0" }} data-testid={`audit-entry-${a.id}`}>
                       {formatDate(a.createdAt)} — <strong>{a.actorName ?? "ukjent"}</strong>{" "}
                       {a.fieldLabel && (a.action === "check" || a.action === "uncheck")
-                        ? (a.action === "check" ? `hakket «${a.fieldLabel}»` : t("godkjenningsKo.fjernetHakPaaAfieldlabel", { afieldLabel: a.fieldLabel }))
+                        ? (a.action === "check" ? `hakket «${a.fieldLabel}»` : t("godkjenningsKo.fjernetHak", { afieldLabel: a.fieldLabel }))
                         : a.actionLabel}
                       {Object.keys(a.details ?? {}).filter((k) => k !== "field").length > 0 && (
                         <span style={{ color: "#888" }}> · {JSON.stringify(

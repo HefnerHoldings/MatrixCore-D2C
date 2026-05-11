@@ -319,7 +319,7 @@ function ImportDiffPreview({
           disabled={isPending || totalChanges === 0}
           className="px-3 py-1 bg-violet-700 hover:bg-violet-600 rounded text-xs disabled:opacity-40"
         >
-          {isPending ? "Importerer …" : totalChanges === 0 ? "Ingen endringer" : t("sprak.bekreftTotalchangesEndringer", { totalChanges: totalChanges })}
+          {isPending ? "Importerer …" : totalChanges === 0 ? "Ingen endringer" : t("sprak.bekreftEndringer", { totalChanges: totalChanges })}
         </button>
       </div>
     </div>
@@ -854,10 +854,10 @@ function StringsEditor({
           data-testid="button-suggest-all-empty"
           disabled={bulkSuggesting || suggestingKey !== null}
           onClick={() => suggestAllEmpty(allKeys)}
-          title={t("sprak.brukerAiTilAaOversette", { sourceLocale: sourceLocale })}
+          title={t("sprak.brukerAiOversetteAlle", { sourceLocale: sourceLocale })}
           className="px-3 py-1 bg-violet-800/60 hover:bg-violet-700 rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {bulkSuggesting ? "Foreslår …" : t("sprak.foreslaaAlleTommeSourcelocaleLocale", { locale: locale })}
+          {bulkSuggesting ? "Foreslår …" : t("sprak.foreslaaAlleTomme", { locale: locale })}
         </button>
       </div>
       {aiError && (

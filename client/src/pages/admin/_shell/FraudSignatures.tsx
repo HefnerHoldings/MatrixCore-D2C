@@ -133,7 +133,7 @@ export default function FraudSignatures() {
       });
       await load();
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudSignatures.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudSignatures.feil", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setActing(null);
     }
@@ -154,7 +154,7 @@ export default function FraudSignatures() {
       setFeedback({ kind: "ok", msg: `Promoterte ${j.promoted}, pensjonerte ${j.retired}, ${j.candidates} kandidater.` });
       await load();
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudSignatures.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudSignatures.feil", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setPromoting(false);
     }
@@ -404,7 +404,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
       await refetch();
       onAfterAction();
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudSignatures.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudSignatures.feil", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     }
   };
 
@@ -419,7 +419,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
         candidates: res.candidates,
       });
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudSignatures.feilUnderForhaandsvisningEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudSignatures.feilForhaandsvisning", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     }
   };
 
@@ -431,7 +431,7 @@ function PendingPromotionsPanel({ onAfterAction }: { onAfterAction: () => void }
       await refetch();
       onAfterAction();
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudSignatures.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudSignatures.feil", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     }
   };
 

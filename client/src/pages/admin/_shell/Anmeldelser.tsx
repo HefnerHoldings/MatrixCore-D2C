@@ -137,7 +137,7 @@ export default function Anmeldelser() {
         items={[
           {
             tone: stats && stats.averageRating >= 4 ? "mulighet" : "advarsel", label: "RATING",
-            text: stats ? t("anmeldelser.snittRatingStatsAverageratingPaa", { statsapprovedReviews: stats.approvedReviews }) : "Henter rating…",
+            text: stats ? t("anmeldelser.snittRatingGodkjenteAnmeldelser", { statsapprovedReviews: stats.approvedReviews }) : "Henter rating…",
             sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Vurder å løfte topp-anmeldelser til produktsidene.",
             onClick: goto("prod"), testId: "ai-anm-0",
           },
@@ -157,7 +157,7 @@ export default function Anmeldelser() {
             filter === "flagged"
               ? `${flagged.length} flaggede anmeldelser`
               : pending.length > 0
-                ? t("anmeldelser.pendinglengthVenterAvgjoerelse", { pendinglength: pending.length })
+                ? t("anmeldelser.venterAvgjoerelse", { pendinglength: pending.length })
                 : "Alle behandlet"
           }
           className="col-span-8"

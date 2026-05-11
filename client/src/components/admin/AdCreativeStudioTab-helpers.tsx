@@ -65,7 +65,7 @@ export function validateImageDimensions(
     const errors: string[] = [];
     const sizeKb = file.size / 1024;
     if (sizeKb > maxSizeKb) {
-      errors.push( t("adCreativeStudioTabHelpers.filstoerrelseErSizekbTofixed0", { maxSizeKb: maxSizeKb }));
+      errors.push( t("adCreativeStudioTabHelpers.filstoerrelseKbMaksKb", { maxSizeKb: maxSizeKb }));
     }
     const url = URL.createObjectURL(file);
     const img = new window.Image();
@@ -76,7 +76,7 @@ export function validateImageDimensions(
       }
       if (!allowNonSquareRatio) {
         if (img.width !== img.height) {
-          errors.push( t("adCreativeStudioTabHelpers.bildetMaaHa11", { imgheight: img.height }));
+          errors.push( t("adCreativeStudioTabHelpers.bildetHaRatioKvadratisk", { imgheight: img.height }));
         }
       }
       resolve(errors.length === 0 ? { status: "valid" } : { status: "invalid", errors });

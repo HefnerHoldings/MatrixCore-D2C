@@ -495,7 +495,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                 {customerLink?.customerId && (
                   <div className="pt-2 mt-2 border-t border-stone-200">
                     <Link
-                      href={ t("ordersTabDetail.adminSalgKunderCustomerlinkcustomer", { customerLinkcustomer: customerLink.customerId })}
+                      href={ t("ordersTabDetail.adminSalgKunder", { customerLinkcustomer: customerLink.customerId })}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-700 hover:text-[#D4AF37]"
                       data-testid="link-customer-hub"
                     >

@@ -275,7 +275,7 @@ export function TrackingVeiviser() {
                               const trend = it.recentTests.slice(0, 5).slice().reverse();
                               const oldest = trend[0];
                               const titleText =
-                                t("trackingVeiviser.sisteTrendLengthTestkjoeringer", { trendLength: trend.length }) + " " +
+                                t("trackingVeiviser.sisteTestkjoeringerEldstNyest", { trendLength: trend.length }) + " " +
                                 `Eldste: ${formatRelative(oldest.createdAt)}.`;
                               return (
                                 <span
@@ -340,7 +340,7 @@ export function TrackingVeiviser() {
                         >
                           <div className="flex items-center justify-between gap-2 mb-2">
                             <p className="text-xs font-medium text-amber-900">
-                              {"Mangler"} {missing.length === 1 ? "nøkkel" : t("trackingVeiviser.missinglengthNoekler", { missinglength: missing.length })} —
+                              {"Mangler"} {missing.length === 1 ? "nøkkel" : t("trackingVeiviser.noekler", { missinglength: missing.length })} —
                               legg til i Replit Secrets:
                             </p>
                             {missing.length > 1 && (

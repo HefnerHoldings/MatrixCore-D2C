@@ -120,7 +120,7 @@ export default function KampanjeDetalj() {
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Kampanjer", kortTittel]}
       pageTitle={tittel}
-      pageSubtitle={isReadyMain ? t("kampanjeDetalj.kampanjePaaKanalFormatdatocampaignst", { formatDatocampaignst: formatDato(campaign?.startDate ?? null) }) : isLoadingMain ? "Laster kampanje …" : isErrorMain ? "Kampanje-data feilet" : "Ingen kampanje funnet"}
+      pageSubtitle={isReadyMain ? t("kampanjeDetalj.kampanje", { formatDatocampaignst: formatDato(campaign?.startDate ?? null) }) : isLoadingMain ? "Laster kampanje …" : isErrorMain ? "Kampanje-data feilet" : "Ingen kampanje funnet"}
       nav={markedNav("kamp")}
       accent={accent}
       headerActions={

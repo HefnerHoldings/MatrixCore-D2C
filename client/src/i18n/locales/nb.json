@@ -1729,12 +1729,12 @@
         "priorityHigh": "Høy prioritet",
         "priorityMedium": "Medium",
         "priorityLow": "Lav",
-        "suggestedSubject": "Foreslått emne: {{subject}}",
-        "suggestedSegment": "Foreslått segment: {{segment}}",
         "execute": "Utfør",
         "confirmBlock": "Er du sikker på at du vil blokkere denne kunden?",
         "toastBlocked": "Kunde blokkert",
-        "toastManualFollowup": "Manuell oppfølging"
+        "toastManualFollowup": "Manuell oppfølging",
+        "foreslaattEmne": "Foreslått emne: {{subject}}",
+        "foreslaattSegment": "Foreslått segment: {{segment}}"
       },
       "tools": {
         "title": "Verktøy",
@@ -2348,7 +2348,6 @@
     "markedsfoeringKreativPlaybook": "Markedsføring → Kreativ → Playbook",
     "markedsfoeringKreativStrategibriefs": "Markedsføring → Kreativ → Strategibriefs",
     "markedsfoeringPartnereAnnonserOversikt": "Markedsføring → Partnere & Annonser → Oversikt",
-    "markedsfoeringPartnereAnnonserPartnereKa": "Markedsføring → Partnere & Annonser → Partnere & Kampanjer",
     "markedsfoeringPartnereAnnonserSporingsra": "Markedsføring → Partnere & Annonser → Sporingsrapporter",
     "markedsfoeringPartnereAnnonserAiAnalyse": "Markedsføring → Partnere & Annonser → AI-analyse",
     "markedsfoeringPartnereAnnonserForespoers": "Markedsføring → Partnere & Annonser → Forespørsler",
@@ -2364,9 +2363,7 @@
     "soeker": "Søker...",
     "nyligeSoek": "Nylige søk",
     "salgOversikt": "salg-oversikt",
-    "salgOversikt2": "Salg → Oversikt",
     "salgKunder": "salg-kunder",
-    "salgKunder2": "Salg → Kunder",
     "kunder": "kunder",
     "autopilotOversikt": "autopilot-oversikt",
     "innholdAutopilotInnstillinger": "innhold-autopilot-innstillinger",
@@ -2394,7 +2391,10 @@
     "innstillinger": "innstillinger",
     "systemBrukereKommunikasjonPortal": "System → Brukere & Kommunikasjon → Portal",
     "systemBrukereKommunikasjonKommunikasjonslogg": "System → Brukere & Kommunikasjon → Kommunikasjonslogg",
-    "systemBrukereKommunikasjonEPostmaler": "System → Brukere & Kommunikasjon → E-postmaler"
+    "systemBrukereKommunikasjonEPostmaler": "System → Brukere & Kommunikasjon → E-postmaler",
+    "markedsfoeringPartnereAnnonserPartnere": "Markedsføring → Partnere & Annonser → Partnere & Kampanjer",
+    "salgOversiktAlt": "Salg → Oversikt",
+    "salgKunderAlt": "Salg → Kunder"
   },
   "helpTour": {
     "ariaClose": "Lukk rundtur",
@@ -2560,15 +2560,15 @@
     "systemetFallerTilbakeTilOpenai": "Systemet faller tilbake til OpenAI inntil Anthropic er klar igjen.",
     "lagrerKomplettSporJustRbart": "Lagrer komplett spor (justérbart i innstillinger).",
     "sikkerhetsReglerUnderPiiRedaksjon": "Sikkerhets-regler under (PII-redaksjon, prompt-injeksjon-deteksjon, audit, allowlist) er foreslåtte standard-policies og ikke koblet til en backend-tabell ennå.",
-    "aktivLeverandoerProviderlabelStatusActiveprovider": "Aktiv leverandør: ${providerLabel(status.activeProvider)} · {{policieslength}} policies avledet",
     "aIFeil": "AI-FEIL",
     "sisteAiKallReturnerteEn": "Siste AI-kall returnerte en feil",
-    "maksConfigtextsperrunTeksterPerKjoering": "Maks {{configtextsPerRun}} tekster per kjøring",
-    "maksConfigimagesperrunBilderPerKjoering": "Maks {{configimagesPerRun}} bilder per kjøring",
-    "maksConfigvideosperrunVideoerPerKjoering": "Maks {{configvideosPerRun}} videoer per kjøring",
-    "maksConfiglandingpagespePerKjoering": "Maks {{configlandingPagesPe}} per kjøring",
     "sISTEFeil": "SISTE FEIL",
-    "lasterPolicies": "Laster policies …"
+    "lasterPolicies": "Laster policies …",
+    "aktivLeverandoerPoliciesAvledet": "Aktiv leverandør: ${providerLabel(status.activeProvider)} · {{policieslength}} policies avledet",
+    "maksTeksterKjoering": "Maks {{configtextsPerRun}} tekster per kjøring",
+    "maksBilderKjoering": "Maks {{configimagesPerRun}} bilder per kjøring",
+    "maksVideoerKjoering": "Maks {{configvideosPerRun}} videoer per kjøring",
+    "maksKjoering": "Maks {{configlandingPagesPe}} per kjøring"
   },
   "backup": {
     "page": {
@@ -4176,8 +4176,8 @@
     },
     "siblingVariant": "siblingVariant",
     "aapneBlueprintetSomBleBrukt": "Åpne blueprintet som ble brukt",
-    "tArticlehubClusterSelectpillarVelg": "{t(\"articleHub.cluster.selectPillar\", \"Velg pillar…\")}",
-    "blueprintSiblingsLengthSoeskenVariantBlueprintsibl": "${blueprintSiblings.length} søsken-variant{{blueprintSiblingslen}}"
+    "articlehubClusterSelectpillar": "{t(\"articleHub.cluster.selectPillar\", \"Velg pillar…\")}",
+    "soeskenVariant": "${blueprintSiblings.length} søsken-variant{{blueprintSiblingslen}}"
   },
   "articleStudio": {
     "toolbar": {
@@ -7229,9 +7229,9 @@
       "needsImprovement": "Trenger forbedring",
       "poor": "Dårlig",
       "unknown": "Ukjent",
-      "percentGood": "{{percent}}% bra",
-      "percentOk": "{{percent}}% ok",
-      "percentPoor": "{{percent}}% dårlig"
+      "andelBra": "{{percent}}% bra",
+      "andelOk": "{{percent}}% ok",
+      "andelDaarlig": "{{percent}}% dårlig"
     },
     "welcomeModal": {
       "title": "Velkommen til",
@@ -7367,7 +7367,6 @@
     "tooltipRevenue": "Total omsetning fra alle ordrer i valgt periode (ekskl. kansellerte/refunderte).",
     "tooltipOrganic": "Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler.",
     "tooltipConvRate": "Andel besøkende som fullfører et kjøp: (antall betalte ordrer / unike besøkende) × 100.",
-    "cancelledOf": "{{cancelled}} kansellert av {{total}} ordrer",
     "tooltipCancellationRate": "Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken.",
     "tooltipSubscription": "Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt.",
     "tooltipApproved": "Ordren er godkjent ved import",
@@ -7379,7 +7378,8 @@
     "aiStrategyError": "Kunne ikke generere strategiplan. Prøv igjen.",
     "customizeLayout": "Tilpass layout",
     "daysLeftShort": "d igjen",
-    "deadline": "Frist"
+    "deadline": "Frist",
+    "kansellertOrdrer": "{{cancelled}} kansellert av {{total}} ordrer"
   },
   "actionItems": {
     "requiresAction": "Krever handling",
@@ -7972,7 +7972,6 @@
       "pipelineAvgDuration": "Snitt levetid (dager)",
       "pipelineAvgClv": "Snitt CLV (abo-kunder)",
       "pipelineNoActive": "Ingen aktive abonnementer ennå. Tall fylles inn etter første abo-ordre.",
-      "pipelineChampions": "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling.",
       "crumbShop": "Nettbutikk",
       "crumbSubs": "Abonnementer",
       "crumbCustomers": "Kunder",
@@ -8000,7 +7999,8 @@
       "windowOverdue": "Forsinket",
       "openDetails": "Åpne detaljer for",
       "openActions": "Åpne handlinger for",
-      "openRiskDetails": "Åpne risiko-detaljer for"
+      "openRiskDetails": "Åpne risiko-detaljer for",
+      "championsLoyalKunderKlare": "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling."
     }
   },
   "lager": {
@@ -8030,12 +8030,12 @@
     "slikAtEnFrontMed": "slik at en front med høyere overstyring varsles tidligere.",
     "aapneSku": "Åpne SKU {{rslug}}",
     "opprettOverfoering": "Opprett overføring",
-    "matrixRowsLengthSkuEr": "${matrix.rows.length} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)",
     "syncfailuresLast24hFeilSiste24t": "{{syncfailuresLast24h}} feil siste 24t",
     "statsTotalProdukterIKatalog": "{{count}} produkter i katalogen — lokal lagerdata ikke tilgjengelig ennå (kobling til WooCommerce ventes)",
     "henterKatalog": "Henter katalog…",
     "transfersLengthOverfoeringer": "{{count}} overføringer",
-    "henter": "Henter…"
+    "henter": "Henter…",
+    "skuFordeltLokasjon": "${matrix.rows.length} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)"
   },
   "articleStudioPanels": {
     "beskrivelseForSoekemotorer": "Beskrivelse for søkemotorer...",
@@ -8070,12 +8070,12 @@
     "duHarIngenAktiveA": "Du har ingen aktive A/B-eksperimenter ennå.",
     "avbryt": "Avbryt",
     "opprettABTest": "Opprett A/B-test",
-    "statsRunningEksperimenterKjoererStats": "${stats.running} eksperimenter kjører · ${stats.completed} avsluttet · {{statsplanned}} planlagt",
     "iNGENEksperimenter": "INGEN EKSPERIMENTER",
     "maalTGoaltargetSpanNull": "> · mål {t.goalTarget}</span> : null}</> :",
     "aKTIVEEksperimenter": "AKTIVE EKSPERIMENTER",
     "forAktiveEksperimenter": "for aktive eksperimenter",
-    "snittKjoretid": "SNITT KJØRETID"
+    "snittKjoretid": "SNITT KJØRETID",
+    "eksperimenterKjoererAvsluttetPlanlagt": "${stats.running} eksperimenter kjører · ${stats.completed} avsluttet · {{statsplanned}} planlagt"
   },
   "abokampanjer": {
     "foerstegangsOmsetning": "Førstegangs-omsetning",
@@ -8154,17 +8154,17 @@
     "nameErSattPaaPause": "{{name}} er satt på pause.",
     "nameLoeperIgjen": "{{name}} løper igjen.",
     "nameAvsluttesNaarInnevaerendePeriode": "{{name}} avsluttes når inneværende periode er ute.",
-    "nameResulterrorsFeilSjekkSiste": "{{name}}: {{resulterrors}} feil. Sjekk siste-kjøring-loggen.",
-    "resultrenewedFornyetResulterrorsFeilResultskipped": "{{resultrenewed}} fornyet · {{resulterrors}} feil · {{resultskipped}} hoppet over.",
-    "eksportFeiletResstatus": "Eksport feilet: {{resstatus}}",
-    "subsactiveAktiveSubspausedPausetSubsonhold": "{{subsactive}} aktive · {{subspaused}} pauset · {{subsonHold}} fakturahold · {{subschurned30d}} churn (30 d)",
     "aKTIVEAbo": "AKTIVE ABO",
-    "subsrenewalSuccessRaSuksessRatePaaFornyings": "{{subsrenewalSuccessRa}}% suksess-rate på fornyings-betalinger.",
-    "subsonHoldKunderHarMislykketBetaling": "{{subsonHold}} kunder har mislykket betaling — krever manuell oppfølging.",
     "aKTIVE": "AKTIVE",
-    "championsChampionsOgLoyalLoyal": "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling.",
     "detteVilOpprette": "Dette vil opprette en ny fornyings-ordre for",
-    "umiddelbart": "umiddelbart, selv om nextBillingAt ligger litt fram i tid. Handlingen kan ikke angres."
+    "umiddelbart": "umiddelbart, selv om nextBillingAt ligger litt fram i tid. Handlingen kan ikke angres.",
+    "feilSjekkSisteKjoering": "{{name}}: {{resulterrors}} feil. Sjekk siste-kjøring-loggen.",
+    "fornyetFeilHoppet": "{{resultrenewed}} fornyet · {{resulterrors}} feil · {{resultskipped}} hoppet over.",
+    "eksportFeilet": "Eksport feilet: {{resstatus}}",
+    "aktivePausetFakturaholdChurn": "{{subsactive}} aktive · {{subspaused}} pauset · {{subsonHold}} fakturahold · {{subschurned30d}} churn (30 d)",
+    "suksessRateFornyingsBetalinger": "{{subsrenewalSuccessRa}}% suksess-rate på fornyings-betalinger.",
+    "kunderMislykketBetalingKrever": "{{subsonHold}} kunder har mislykket betaling — krever manuell oppfølging.",
+    "championsLoyalKunderKlare": "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling."
   },
   "abonnementsplaner": {
     "definerPlanerPrisFaserOg": "Definer planer, pris-faser og lojalitetsnivåer for interne abonnementer",
@@ -8209,12 +8209,12 @@
     "ingenLojalitetsnivaaerHeltValgfrittPlane": "Ingen lojalitetsnivåer. Helt valgfritt — planen fungerer uten.",
     "toFaserHarSammeRekkefoelge": "To faser har samme rekkefølge ({{psequence}}). Juster verdiene.",
     "toLojalitetsnivaaerHarSammeRekkefoelge": "To lojalitetsnivåer har samme rekkefølge ({{tsequence}}).",
-    "activeCountAktiveAbonnementBrukerDenne": "{{activeCount}} aktive abonnement bruker denne planen. Migrer eller kanseller dem først.",
     "aktivePlaner": "Aktive planer",
     "aktiveAbonnement": "Aktive abonnement",
-    "activeSubscriptionsCAktiveAbonnementBrukerDenne": "{{activeSubscriptionsC}} aktive abonnement bruker denne planen",
     "definerGrunninfoPrisFaserOgLojalitetsnivaaer": "Definer grunninfo, pris-faser og lojalitetsnivåer",
-    "kanIkkeSlette": "Kan ikke slette — {{count}} aktive abonnement(er) bruker denne planen. Migrer eller kanseller dem først."
+    "kanIkkeSlette": "Kan ikke slette — {{count}} aktive abonnement(er) bruker denne planen. Migrer eller kanseller dem først.",
+    "aktiveAbonnementBrukerDenne": "{{activeCount}} aktive abonnement bruker denne planen. Migrer eller kanseller dem først.",
+    "aktiveAbonnementBrukerPlanenKort": "{{activeSubscriptionsC}} aktive abonnement bruker denne planen"
   },
   "adCreativeStudio": {
     "maal": "Mål",
@@ -8245,7 +8245,7 @@
     "selskapFakturaMotOrgNr": "Selskap (faktura mot org.nr)",
     "eksternFakturaSenderSelv": "Ekstern faktura (sender selv)",
     "faktura": "Faktura",
-    "lagUtbetalingForPeriodOpencount": "Lag utbetaling for {{period}} ({{openCount}} åpne)"
+    "lagUtbetalingAapne": "Lag utbetaling for {{period}} ({{openCount}} åpne)"
   },
   "aiAssistent": {
     "spoerOmHvaSomHelst": "Spør om hva som helst — assistenten har tilgang til hubs-data",
@@ -8281,10 +8281,10 @@
     "utfoering": "utføring.",
     "avbryt": "Avbryt",
     "utfoerMedEndringer": "Utfør med endringer",
-    "vilPaavirkePreviewCountPreviewcount1radrade": "Vil påvirke ${preview.count} {{previewcount1radrade}}",
     "fnameMaaVaereEtTall": "'{{fname}}' må være et tall.",
     "aiCopilotForeslaerHandlinger": "AI-copilot foreslår {{count}} handlinger",
-    "forhaandsvisningFeilet": "Forhåndsvisning feilet"
+    "forhaandsvisningFeilet": "Forhåndsvisning feilet",
+    "paavirke": "Vil påvirke ${preview.count} {{previewcount1radrade}}"
   },
   "aiPolicyDetaljDrawer": {
     "bruksomraade": "Bruksområde",
@@ -8326,9 +8326,9 @@
     "fULLFoeRTE": "FULLFØRTE",
     "lasterAktivitetsStroem": "Laster aktivitets-strøm …",
     "fullfoert": "Fullført",
-    "countsOkFullfoerteCountsInfo": "${counts.ok} fullførte, ${counts.info} informasjons-hendelser, {{countswarn}} varsler i strømmen",
     "alleHubs": "Alle hubs",
-    "alleTyper": "Alle typer"
+    "alleTyper": "Alle typer",
+    "fullfoerteInformasjonsHendelserVarsler": "${counts.ok} fullførte, ${counts.info} informasjons-hendelser, {{countswarn}} varsler i strømmen"
   },
   "aktivitetsPeek": {
     "sanntidsStroemFraAlleHubs": "Sanntids-strøm fra alle hubs",
@@ -8346,10 +8346,10 @@
     "gyllenGloed": "Gyllen glød",
     "sendEPostForespoersel": "✉ Send e-post-forespørsel",
     "aapneAnmeldelseFra": "Åpne anmeldelse fra {{navn}}",
-    "snittRatingStatsAverageratingPaa": "Snitt-rating ${stats.averageRating} på {{statsapprovedReviews}} godkjente anmeldelser",
-    "pendinglengthVenterAvgjoerelse": "{{pendinglength}} venter avgjørelse",
     "viserFlaggede": "Viser flaggede ({{count}})",
-    "filterPaaFlagg": "Filter på flagg"
+    "filterPaaFlagg": "Filter på flagg",
+    "snittRatingGodkjenteAnmeldelser": "Snitt-rating ${stats.averageRating} på {{statsapprovedReviews}} godkjente anmeldelser",
+    "venterAvgjoerelse": "{{pendinglength}} venter avgjørelse"
   },
   "annonser": {
     "annonseBibliotekPaaTversAv": "Annonse-bibliotek på tvers av plattformer",
@@ -8401,12 +8401,12 @@
     "henterNoekkelListe": "Henter nøkkel-liste …",
     "ingenNoeklerRegistrert": "Ingen nøkler registrert.",
     "genererNyNoekkel": "+ Generer ny nøkkel",
-    "totalsAktiveAktiveNoeklerTotals": "${totals.aktive} aktive nøkler · ${totals.overAlder} over 90 dager gamle · {{totalsutlopende}} utløper innen 30 dager.",
-    "totalsUtlopendeNoekkelTotalsutlopende1lerUtloeper": "${totals.utlopende} nøkkel{{totalsutlopende1ler}} utløper innen 30 dager.",
-    "totalsOveralderNoekkelTotalsoveralder1lerEr": "${totals.overAlder} nøkkel{{totalsoverAlder1ler}} er over 90 dager gamle.",
-    "rowslengthNoeklerSortertSomMottatt": "{{rowslength}} nøkler — sortert som mottatt",
     "avTotalsTotalt": "av {{total}} totalt",
-    "aktiveNoekler": "AKTIVE NØKLER"
+    "aktiveNoekler": "AKTIVE NØKLER",
+    "aktiveNoeklerDagerGamle": "${totals.aktive} aktive nøkler · ${totals.overAlder} over 90 dager gamle · {{totalsutlopende}} utløper innen 30 dager.",
+    "noekkelUtloeperInnenDager": "${totals.utlopende} nøkkel{{totalsutlopende1ler}} utløper innen 30 dager.",
+    "noekkelDagerGamle": "${totals.overAlder} nøkkel{{totalsoverAlder1ler}} er over 90 dager gamle.",
+    "noeklerSortertMottatt": "{{rowslength}} nøkler — sortert som mottatt"
   },
   "artikkelEditorFullskjerm": {
     "ikkeForPubliseringAapneEn": "— ikke for publisering. Åpne en ekte artikkel for å redigere produksjonsdata.",
@@ -8479,7 +8479,7 @@
     "tilbakeTilArtikler": "Tilbake til Artikler",
     "ingenSvakheterFunnetPaaDenne": "Ingen svakheter funnet på denne artikkelen.",
     "lagreUtkast": "Lagre utkast",
-    "detaljsvakheterlengtDetaljsvakheterlengtFunnetGjen": "{{detaljsvakheterlengt}} {{detaljsvakheterlengt}} funnet — gjennomgå før publisering."
+    "funnetGjennomgaaFoerPublisering": "{{detaljsvakheterlengt}} {{detaljsvakheterlengt}} funnet — gjennomgå før publisering."
   },
   "artikler": {
     "aIUtkastIProduksjonVenter": "AI-utkast i produksjon — venter på syntese, fakta-sjekk eller review.",
@@ -8533,9 +8533,9 @@
     "aIForeslaatt": "AI-foreslått",
     "reverseringsVinduUtloept": "Reverserings­vindu utløpt",
     "ingenBrukereFunnet": "Ingen brukere funnet.",
-    "countswarnEndringsSlettingHendelserBoer": "{{countswarn}} endrings-/sletting-hendelser bør gjennomgås",
     "lasterAuditLogg": "Laster audit-logg …",
-    "kunAiForeslaat": "Kun AI-foreslått"
+    "kunAiForeslaat": "Kun AI-foreslått",
+    "endringsSlettingHendelserGjennomgaas": "{{countswarn}} endrings-/sletting-hendelser bør gjennomgås"
   },
   "automatiseringRegelDrawer": {
     "paa": "På",
@@ -8564,21 +8564,21 @@
     "gjennomgaaIInnholdsKoeen": "Gjennomgå i innholds-køen.",
     "paa": "PÅ",
     "ingenKjoeringerRegistrert": "Ingen kjøringer registrert.",
-    "autopilotConfigEnabledPaaAv": "Autopilot ${config.enabled ? \"på\" : \"av\"} · ${recentRuns.length} kjøringer i utvalget · {{pending}} venter på review",
-    "autopilotGenererConfigtextsperrunTeksterPer": "Autopilot — generer {{configtextsPerRun}} tekster per kjøring",
-    "autopilotGenererConfigimagesperrunBilderPer": "Autopilot — generer {{configimagesPerRun}} bilder per kjøring",
-    "autopilotGenererConfigvideosperrunVideoerPer": "Autopilot — generer {{configvideosPerRun}} videoer per kjøring",
-    "autopilotGenererConfiglandingpagespeLandingsSider": "Autopilot — generer {{configlandingPagesPe}} landings-sider per kjøring",
-    "failedCountAvRecentrunslengthKjoeringerHar": "{{failedCount}} av {{recentRunslength}} kjøringer har feilet",
     "pendingArtefakterVenterPaaReview": "{{pending}} artefakter venter på review",
-    "successCountOkFailedcountFeilet": "{{successCount}} ok · {{failedCount}} feilet",
     "lasterKonfig": "Laster konfig …",
     "laster": "Laster …",
     "total": "Total",
     "kjoeringer": "kjøringer",
     "sisteFeiladeKjoeringer": "Siste feilede kjøringer",
     "failedCountFeiledeIUtvalget": "{{count}} feilede i utvalget",
-    "kjoeringId": "Kjøring #{{id}}"
+    "kjoeringId": "Kjøring #{{id}}",
+    "autopilotKjoeringerUtvalgetVenter": "Autopilot ${config.enabled ? \"på\" : \"av\"} · ${recentRuns.length} kjøringer i utvalget · {{pending}} venter på review",
+    "autopilotGenererTeksterKjoering": "Autopilot — generer {{configtextsPerRun}} tekster per kjøring",
+    "autopilotGenererBilderKjoering": "Autopilot — generer {{configimagesPerRun}} bilder per kjøring",
+    "autopilotGenererVideoerKjoering": "Autopilot — generer {{configvideosPerRun}} videoer per kjøring",
+    "autopilotGenererLandingsSider": "Autopilot — generer {{configlandingPagesPe}} landings-sider per kjøring",
+    "kjoeringerFeilet": "{{failedCount}} av {{recentRunslength}} kjøringer har feilet",
+    "okFeilet": "{{successCount}} ok · {{failedCount}} feilet"
   },
   "automatiseringsBygger": {
     "varselEtterFeilPaaRad": "Varsel etter feil på rad",
@@ -8656,31 +8656,31 @@
     "ingenKjoeringerRegistrertEnnaaKlikk": "Ingen kjøringer registrert ennå. Klikk «Kjør nå» eller vent på neste scheduler-tick.",
     "besoekt": "● besøkt",
     "newAreaLabel": "Område {{n}}",
-    "medlemAvOmraadeMemberareaname": "Medlem av område: {{memberAreaname}}",
-    "varselSendtDetStreaklengthFeil": "Varsel sendt: ${det.streakLength} feil på rad (terskel {{detstreakThreshold}})",
-    "kunneIkkeKjoereEinstanceoferroremes": "Kunne ikke kjøre: {{einstanceofErroremes}}",
     "alle": "Alle",
     "utfoertSpanClassname": "}Utført: <span className=",
-    "streakenErActivestreaklengthPaafoelgendeFeil": "Streaken er {{activeStreakLength}} påfølgende feil totalt",
     "kjoeringsLogg": "Kjørings-logg",
     "slett": "slett",
     "brukJaNeiFeltAltidJa": "Bruk «Ja →» / «Nei →» på selve noden for å koble grenene. Tomt felt = alltid Ja.",
     "noder": "Noder:",
     "kanter": "Kanter:",
-    "viserRunsLengthAvTotal": "Viser {{runsLength}} av {{total}} kjøringer",
     "klarteIkkeHenteKjoerinsgLogg": "Klarte ikke hente kjørings-logg",
-    "executedLengthActionsUtfoert": "{{executedLength}} action(s) utført · {{visitedLength}} noder besøkt",
     "ingenActionNoderBleUtfoert": "Ingen action-noder ble utført i denne kjøringen",
     "triggerHaddeIngenTreff": " — trigger-en hadde ingen treff.",
     "unormaltHoeytAntallHoppetOver": "Unormalt høyt antall hoppet over",
     "varselSendtTilAdmin": "Varsel sendt til admin.",
-    "streakFlowCountFlowsMedAktivFeilStreak": "{{streakFlowCount}} flows med aktiv feil-streak",
     "kreverUndersokelse": "krever undersøkelse",
     "opprettDinFoersteAutomatisering": "Opprett din første automatisering",
     "feilPaaRad": "feil på rad",
     "sistKjoert": "Sist kjørt:",
     "aapneFlow": "Åpne flow",
-    "innstillinger": "Innstillinger"
+    "innstillinger": "Innstillinger",
+    "medlemOmraade": "Medlem av område: {{memberAreaname}}",
+    "varselSendtFeilRad": "Varsel sendt: ${det.streakLength} feil på rad (terskel {{detstreakThreshold}})",
+    "kunneKjoere": "Kunne ikke kjøre: {{einstanceofErroremes}}",
+    "streakenPaafoelgendeFeilTotalt": "Streaken er {{activeStreakLength}} påfølgende feil totalt",
+    "viserKjoeringer": "Viser {{runsLength}} av {{total}} kjøringer",
+    "actionSUtfoertNoder": "{{executedLength}} action(s) utført · {{visitedLength}} noder besøkt",
+    "flowsAktivFeilStreak": "{{streakFlowCount}} flows med aktiv feil-streak"
   },
   "avstemming": {
     "klikkEnRadForAa": "Klikk en rad for å se underliggende transaksjons-linjer og koble til bank-rad.",
@@ -8692,8 +8692,8 @@
     "kunneIkkeLagre": "Kunne ikke lagre",
     "ingenUtbetalingerRegistrertIPerioden": "Ingen utbetalinger registrert i perioden. Trykk «Hent fra PSP» for å synke siste 30 dager.",
     "lagreKobling": "Lagre kobling",
-    "syncFullfoertSummary": "Sync fullført — {{summary}}",
-    "seRapport": "Se rapport →"
+    "seRapport": "Se rapport →",
+    "syncFullfoert": "Sync fullført — {{summary}}"
   },
   "bankImportMatching": {
     "ukvittertBeloep": "ukvittert beløp",
@@ -8712,8 +8712,8 @@
     "endreStandardverdierOgLagreSom": "Endre standardverdier og lagre som ny variant. Base-blokken er uendret.",
     "lagreVariant": "Lagre variant",
     "slett": "Slett",
-    "blockslengthBlokkTyperVariantslengthEgendefinerte": "{{blockslength}} blokk-typer · {{variantslength}} egendefinerte varianter · {{blocksfilterbbisActi}} aktive",
-    "subtitleKlikkLagVariant": "Klikk «Lag variant» for å opprette en kopi med justerte standardverdier"
+    "subtitleKlikkLagVariant": "Klikk «Lag variant» for å opprette en kopi med justerte standardverdier",
+    "blokkTyperEgendefinerteVarianter": "{{blockslength}} blokk-typer · {{variantslength}} egendefinerte varianter · {{blocksfilterbbisActi}} aktive"
   },
   "blokkGalleri": {
     "soekOgFilter": "Søk og filter",
@@ -8740,7 +8740,7 @@
     "toemCache": "Tøm cache",
     "toemmer": "Tømmer…",
     "klarteIkkeAaHenteCache": "Klarte ikke å hente cache-statistikk.",
-    "dataClearedOppfoeringErFjernet": "${data.cleared} oppføring(er) fjernet fra {{titletoLowerCase}}-cachen."
+    "oppfoeringFjernetCachen": "${data.cleared} oppføring(er) fjernet fra {{titletoLowerCase}}-cachen."
   },
   "storefrontV1Failures": {
     "subtitle": "Hver rad tilsvarer en strukturert `storefront_v1.write_failed`-logglinje på serveren.",
@@ -8867,15 +8867,15 @@
     "lagrer": "Lagrer…",
     "lagre": "Lagre",
     "stubVippsHarIkkeAapnet": "Stub — Vipps har ikke åpnet «Senere» for vår merchant ennå. Kall mot adapteren returnerer 501.",
-    "feilEmessage": "Feil: {{emessage}}",
-    "avbetalingsmaaneder": "Avbetalingsmåneder"
+    "avbetalingsmaaneder": "Avbetalingsmåneder",
+    "feil": "Feil: {{emessage}}"
   },
   "designSlotInnhold": {
     "velgEnSideTilVenstre": "Velg en side til venstre for å redigere.",
     "lagrer": "Lagrer …",
     "lagre": "Lagre",
     "broedtekst": "Brødtekst",
-    "slotlabelBrukerNaaTomSkinnet": "{{slotlabel}} bruker nå tom-skinnet."
+    "brukerNaaTomSkinnet": "{{slotlabel}} bruker nå tom-skinnet."
   },
   "designerOversikt": {
     "skannFullfoert": "Skann fullført",
@@ -8898,9 +8898,9 @@
     "innstillinger": "Innstillinger →",
     "iNGENAktive": "INGEN AKTIVE",
     "ingenSiderErAktive": "Ingen sider er aktive",
-    "rowslengthSiderAktiveAktiveMeddomene": "{{rowslength}} sider · {{aktive}} aktive · {{medDomene}} med URL · {{medType}} med type",
     "lasterSider": "Laster sider …",
-    "pageSubtitle": "Sider, base-URLer og typer på tvers av markeder"
+    "pageSubtitle": "Sider, base-URLer og typer på tvers av markeder",
+    "siderAktiveUrlType": "{{rowslength}} sider · {{aktive}} aktive · {{medDomene}} med URL · {{medType}} med type"
   },
   "driftsko": {
     "kjoeringLagtIKoePaa": "Kjøring lagt i kø på nytt",
@@ -8941,11 +8941,6 @@
     "historikkSisteKjoeringer": "Historikk · siste kjøringer",
     "sjekkenKjoeresHverTime": "Sjekken kjøres hver time",
     "alle": "Alle",
-    "resultcancelledKjoeringErAvbrutt": "{{resultcancelled}} kjøring(er) avbrutt",
-    "totaltTotalfailedFeiletPaaTvers": "Totalt {{totalFailed}} feilet på tvers av video, innhold og synk",
-    "rconsecutiveErrorsFeilPaaRad": "{{rconsecutiveErrors}} feil på rad",
-    "tcountfailedFeilet": "{{tcountfailed}} feilet",
-    "avbrytCancelconfirmidslengKjoeringEr": "Avbryt {{cancelConfirmidsleng}} kjøring(er)?",
     "oppdaterNaa": "Oppdater nå",
     "integrasjonerErIKritiskStatus": "integrasjon(er) er i kritisk status",
     "sjekKoblingerOgKjoer": "sjekk koblinger og kjør sjekk på nytt.",
@@ -8959,7 +8954,12 @@
     "aapne": "Åpne",
     "sistKjoert": "Sist kjørt:",
     "akkuratNaa": "akkurat nå",
-    "forSekundSiden": "for {{sec}} s siden"
+    "forSekundSiden": "for {{sec}} s siden",
+    "totaltFeiletTversVideo": "Totalt {{totalFailed}} feilet på tvers av video, innhold og synk",
+    "feilRad": "{{rconsecutiveErrors}} feil på rad",
+    "feilet": "{{tcountfailed}} feilet",
+    "kjoeringerAvbruttAntall": "{{resultcancelled}} kjøring(er) avbrutt",
+    "avbrytKjoeringerBekreft": "Avbryt {{cancelConfirmidsleng}} kjøring(er)?"
   },
   "ecomKommandoSentral": {
     "siste12MndVsForrige": "Siste 12 mnd vs. forrige år (NOK ÷ 1000)",
@@ -8996,27 +8996,27 @@
     "aapne2": "Åpne {{rname}} i Creative Intelligence",
     "genererRapport": "≡ Generer rapport",
     "kjoerAiAnalyse": "◎ Kjør AI-analyse",
-    "topChannelStaarForTopsharetofixed0": "${top.channel} står for {{topsharetoFixed0}}% av omsetningen",
-    "formatNokTopRevenueKrSiste": "${formatNok(top.revenue)} kr siste døgn — {{toporders}} ordre.",
     "forventetIDagP50Venter": "Forventet i dag (P50) — venter på første ordre",
-    "totalAapneSakTotal1erPaa": "${total} åpne sak{{total1er}} på tvers av drift, ordre og abonnement.",
     "henter": "henter…",
     "klarerIkkeHenteAlleDatakilder": "Klarer ikke hente alle datakilder",
     "henterSanntidssignaler": "Henter sanntidssignaler…",
     "ingenKritiskeVarsler": "Ingen kritiske varsler",
-    "actionslengthHandlingActionslength1erUtfoertSiste": "{{actionslength}} handling{{actionslength1er}} utført siste 24t — reverserbart innen vinduet.",
     "manuellCaptureEllerNyInnkrevings": "Manuell capture eller ny innkrevings-runde",
     "ingenAapneGjoeremaalAkkuratNaa": "Ingen åpne gjøremål akkurat nå.",
-    "rangeMetasubSortbarOversiktOverHver": "{{rangeMetasub}} — sortbar oversikt over hver SKU med trend og lenke til Creative Intelligence",
     "signVtofixed1VsIGaar": "{{sign}}{{vtoFixed1}}% vs i går",
-    "28dBaselineAsamplesizeSammeUkedags": "28d baseline ({{asampleSize}} samme-ukedags-prøver)",
     "aKTIVEHandlekurver": "AKTIVE HANDLEKURVER",
     "totalIKoe": "● {{total}} I KØ",
-    "completedFullfoert": "{{completed}} fullført",
     "fullfoertTotaltIDag": "fullført / totalt i dag",
     "kunneIkkeHenteMaanedsomsetning": "Kunne ikke hente månedsomsetning",
     "fullfoertIDag": "FULLFØRT I DAG",
-    "completedAvOrdersOrdreFullfoert": "{{completed}} av {{orders}} ordre fullført"
+    "staarOmsetningen": "${top.channel} står for {{topsharetoFixed0}}% av omsetningen",
+    "krSisteDoegnOrdre": "${formatNok(top.revenue)} kr siste døgn — {{toporders}} ordre.",
+    "aapneSakTversDrift": "${total} åpne sak{{total1er}} på tvers av drift, ordre og abonnement.",
+    "handlingUtfoertSisteReverserbart": "{{actionslength}} handling{{actionslength1er}} utført siste 24t — reverserbart innen vinduet.",
+    "sortbarOversiktHverSku": "{{rangeMetasub}} — sortbar oversikt over hver SKU med trend og lenke til Creative Intelligence",
+    "baselineSammeUkedagsProever": "28d baseline ({{asampleSize}} samme-ukedags-prøver)",
+    "fullfoert": "{{completed}} fullført",
+    "ordreFullfoert": "{{completed}} av {{orders}} ordre fullført"
   },
   "engineTenants": {
     "nyNoekkelFEksSupervised": "Ny nøkkel (f.eks. supervised)",
@@ -9092,15 +9092,15 @@
     "proevIgjen": "↻ Prøv igjen",
     "sendPaaNytt": "↻ Send på nytt",
     "ingenEngasjementsDataEnnaaKonfigurer": "Ingen engasjements-data ennå. Konfigurer Resend webhook for å aktivere åpne-/klikk-sporing.",
-    "resSucceededResAttemptedSendt": "${res.succeeded}/${res.attempted} sendt på nytt ({{resfailed}} feilet).",
     "outboxFlushJobbenPlukkerDem": "Outbox-flush-jobben plukker dem opp ved neste kjøring og forsøker å sende dem på nytt.",
     "alleStatuser": "Alle statuser",
     "alleTyper": "Alle typer",
-    "gittOppEtterRetrycountForsoek": "Gitt opp etter {{retryCount}} forsøk — flush-jobben har sluttet å prøve. Bruk \"Prøv igjen\" for å re-trigge.",
-    "resupdatedRadResupdated1ErRe": "{{resupdated}} rad{{resupdated1__er}} re-trigget — outbox-flush plukker dem opp ved neste kjøring.",
     "sENDT": "SENDT",
     "fEILET": "FEILET",
-    "gittOppEtterForsoek": "Gitt opp etter {{count}} forsøk"
+    "gittOppEtterForsoek": "Gitt opp etter {{count}} forsøk",
+    "sendtNyttFeilet": "${res.succeeded}/${res.attempted} sendt på nytt ({{resfailed}} feilet).",
+    "radReTriggetOutbox": "{{resupdated}} rad{{resupdated1__er}} re-trigget — outbox-flush plukker dem opp ved neste kjøring.",
+    "gittOppEtterForsoekFlush": "Gitt opp etter {{retryCount}} forsøk — flush-jobben har sluttet å prøve. Bruk \"Prøv igjen\" for å re-trigge."
   },
   "fakturaPdfMal": {
     "duKanOverstyreAdressenFoer": "Du kan overstyre adressen før utsending.",
@@ -9117,13 +9117,13 @@
     "fakturaDelvisSendt": "? \"Faktura delvis sendt\"",
     "fAKTURA": "FAKTURA",
     "fakturaNr": "Faktura-nr",
-    "proevPaaNyttFeiletantallvisning": "Prøv på nytt ({{feiletAntallVisning}})",
-    "velgKundeMottakernavn": "Velg kunde {{mottakerNavn}}",
     "velgMnavn": "Velg {{mnavn}}",
-    "fakturaOptsfakturanrPdf": "Faktura-{{optsfakturaNr}}.pdf",
     "sendtTilMepost": "Sendt til {{mepost}}",
     "feiletMepost": "Feilet: {{mepost}}",
-    "sekvensFullfoertMedFeil": "Sekvens fullført med feil."
+    "sekvensFullfoertMedFeil": "Sekvens fullført med feil.",
+    "proevNytt": "Prøv på nytt ({{feiletAntallVisning}})",
+    "velgKunde": "Velg kunde {{mottakerNavn}}",
+    "fakturaPdf": "Faktura-{{optsfakturaNr}}.pdf"
   },
   "featureFlags": {
     "distinkteNoekler": "Distinkte nøkler",
@@ -9137,8 +9137,8 @@
     "avbryt": "Avbryt",
     "lagrer": "Lagrer …",
     "lagre": "Lagre",
-    "feilEmessage": "Feil: {{emessage}}",
-    "segmentTomAlle": "Segment (tom = alle)"
+    "segmentTomAlle": "Segment (tom = alle)",
+    "feil": "Feil: {{emessage}}"
   },
   "feilrapport": {
     "boerSjekkes": "bør sjekkes",
@@ -9153,18 +9153,18 @@
     "klarteIkkeHenteFeilRapport": "Klarte ikke hente feil-rapport",
     "iNGENFeil": "INGEN FEIL",
     "ingenAktiveFeilRegistrertI": "Ingen aktive feil registrert i hentet vindu.",
-    "feilFilteredlength": "Feil ({{filteredlength}})",
-    "rsyncTypeFeilet": "{{rsyncType}} feilet",
-    "syncMedStatusRstatusIngen": "Sync med status {{rstatus}} — ingen feilmelding registrert.",
     "webhookFraRplatformUkjentFeilet": "Webhook fra {{rplatform__ukjent}} feilet",
     "errsFeiledeForsoekPaaRad": "{{errs}} feilede forsøk på rad",
     "statusCstatusUkjentErrsFeilede": "Status: {{cstatus__ukjent}} · {{errs}} feilede forsøk siden siste suksess.",
-    "alleCountstotal": "Alle ({{countstotal}})",
-    "countskritiskKritiskeFeilKreverOppmerksomhet": "{{countskritisk}} kritiske feil krever oppmerksomhet.",
-    "statsQdatasyncErrorsSyncFeilSiste24": "{{statsQdatasyncErrors}} sync-feil siste 24 timer (fra integrasjons-stats).",
-    "countstotalFeilTotaltIngenKritiske": "{{countstotal}} feil totalt — ingen kritiske.",
     "fEILTotalt": "FEIL TOTALT",
-    "alleAlvorlighetsgrader": "alle alvorlighetsgrader"
+    "alleAlvorlighetsgrader": "alle alvorlighetsgrader",
+    "feil": "Feil ({{filteredlength}})",
+    "feilet": "{{rsyncType}} feilet",
+    "syncStatusIngenFeilmelding": "Sync med status {{rstatus}} — ingen feilmelding registrert.",
+    "alle": "Alle ({{countstotal}})",
+    "kritiskeFeilKreverOppmerksomhet": "{{countskritisk}} kritiske feil krever oppmerksomhet.",
+    "syncFeilSisteTimer": "{{statsQdatasyncErrors}} sync-feil siste 24 timer (fra integrasjons-stats).",
+    "feilTotaltIngenKritiske": "{{countstotal}} feil totalt — ingen kritiske."
   },
   "fraudProfiles": {
     "compositeScorePerBesoekendeBekreft": "Composite-score per besøkende — bekreft svindel/trygg for å trene signaturmotoren.",
@@ -9175,11 +9175,11 @@
     "aapne": "Åpne",
     "bekreftSvindel": "Bekreft svindel",
     "bekreftTrygg": "Bekreft trygg",
-    "modellVJVersionTrent": "Modell v${j.version} trent på ${j.rowCount} rader (precision {{fmtPctjmetricsprecis}}).",
-    "feilEinstanceoferroremes": "Feil: {{einstanceofErroremes}}",
     "ingenModellTrentEnnaa": "Ingen modell trent ennå. Trenger {{needed}} flere etiketter ({{current}}/{{required}}).",
     "kreverEtiketter": "Krever ≥ {{count}} etiketter",
-    "trenModellenPaaNyttNaa": "Tren modellen på nytt nå"
+    "trenModellenPaaNyttNaa": "Tren modellen på nytt nå",
+    "modellVTrentRader": "Modell v${j.version} trent på ${j.rowCount} rader (precision {{fmtPctjmetricsprecis}}).",
+    "feil": "Feil: {{einstanceofErroremes}}"
   },
   "fraudSignatures": {
     "aktiveKandidaterOgPensjonerteMoenstre": "Aktive, kandidater og pensjonerte mønstre — bekreft eller pensjoner for å justere stoppkraft.",
@@ -9199,10 +9199,10 @@
     "toemValg": "Tøm valg",
     "avbryt": "Avbryt",
     "forhaandsvisningAvAutoPromotering": "Forhåndsvisning av auto-promotering",
-    "feilUnderForhaandsvisningEinstanceoferroremes": "Feil under forhåndsvisning: {{einstanceofErroremes}}",
-    "feilEinstanceoferroremes": "Feil: {{einstanceofErroremes}}",
     "aktiveSignaturer": "Aktive signaturer",
-    "velgSignaturSsignatureHashslice": "Velg signatur {{ssignature_hashslice}}"
+    "velgSignaturSsignatureHashslice": "Velg signatur {{ssignature_hashslice}}",
+    "feilForhaandsvisning": "Feil under forhåndsvisning: {{einstanceofErroremes}}",
+    "feil": "Feil: {{einstanceofErroremes}}"
   },
   "frontProvisioningWizard": {
     "proevIgjen": "Prøv igjen",
@@ -9244,13 +9244,13 @@
     "fortsettUtenAaVente": "Fortsett uten å vente",
     "avbryt": "Avbryt",
     "opprettStandardlagerForDenneFronten": "Opprett standardlager for denne fronten",
-    "venterPaaNesteSjekkElapsedsec": "Venter på neste sjekk · {{elapsedSec}}s siden start",
     "feilSjekkRecords": "Feil — sjekk records",
-    "kunneIkkeOppretteStandardlagerAwaitrtext": "Kunne ikke opprette standardlager: {{awaitrtext}}",
     "feilJmessageUkjentfeil": "Feil: {{jmessage__ukjentfeil}}",
     "feilEinstanceoferrorEme": "Feil: {{einstanceofError_eme}}",
     "feilJmessageKunneikkeh": "Feil: {{jmessage__kunneikkeh}}",
-    "forsoekNr": "forsøk #{{n}}"
+    "forsoekNr": "forsøk #{{n}}",
+    "venterNesteSjekkS": "Venter på neste sjekk · {{elapsedSec}}s siden start",
+    "kunneOppretteStandardlager": "Kunne ikke opprette standardlager: {{awaitrtext}}"
   },
   "fronts": {
     "bakgrunnsKortTekstOgBorder": "Bakgrunns-, kort-, tekst- og border-farger i partner-portalen. La feltene stå tomme for å bruke default-mørk.",
@@ -9296,7 +9296,7 @@
     "henterHistorikk": "Henter historikk …",
     "henterProfiler": "Henter profiler …",
     "anvendeProfilenPlabelDetteSkriver": "Anvende profilen «{{plabel}}»? Dette skriver {{ptoggleslength}} toggles atomisk og kan reverseres ved å bruke en annen profil eller endre individuelt.",
-    "togglesOgScoper": "{{toggles}} toggles på tvers av {{scopes}} scope(r)."
+    "togglesTversScopeR": "{{toggles}} toggles på tvers av {{scopes}} scope(r)."
   },
   "funksjonerPerFront": {
     "skruStorefrontFunksjonerAvPaa": "Skru storefront-funksjoner av/på for hver front. AV gjør at /api/storefront/v1/* returnerer 404 i stedet for å eksponere funksjonen.",
@@ -9351,27 +9351,27 @@
     "denneFrontenHalterIkkeEtter": "Denne fronten halter ikke etter på noen features — alle features andre fronter har på er allerede aktivert her.",
     "frontenHarIkkeKobletEt": "Fronten har ikke koblet et eget domene ennå —",
     "meldingNaarFunksjonenErAv": "Melding når funksjonen er av (valgfri)",
-    "klikkForAaFiltrereTabellen": "Klikk for å filtrere tabellen til de {{laggingN}} ${laggingN === 1 ? \"featuren\" : \"featurene\"} denne fronten mangler",
     "velgFrontenDuVilEndre": "Velg fronten du vil endre.",
     "detteSetterPerFrontFlagget": "Dette setter per-front-flagget til «På» for hver av dem og kan reverseres ved å sette",
-    "klikkForAaSeMissingn": "Klikk for å se ${missingN} front{{missingN1er}} som mangler",
-    "paaEnablednTotaln": "på ${enabledN} / {{totalN}}",
-    "aktivereFeaturelabelPaaMissingLength": "Aktivere «${featureLabel}» på ${missing.length} {{missinglength1frontf}}?",
     "detteOverstyrerPerFrontFlagget": "Dette overstyrer per-front-flagget umiddelbart og kan reverseres ved å sette",
-    "aktiverPaaAlleGjenstaaendeMissinglength": "Aktiver på alle gjenstående ({{missinglength}})",
-    "unknownNFronterLasterFortsattEller": "{{unknownN}} fronter laster fortsatt eller fikk feil ved henting",
     "bryterenTilbakeTilDefaultEller": "bryteren tilbake til «Default» eller «Av».",
-    "lagreEndringerDirtykeyslength": "Lagre endringer ({{dirtyKeyslength}})",
     "henterFronter": "Henter fronter …",
     "henterFunksjoner": "Henter funksjoner …",
-    "aktiverAlleLaggingrowslengthHalterFeatures": "Aktiver alle {{laggingRowslength}} halter-features på denne fronten",
     "featureLabelErIkkeTilgjengeligPaa": "{{featureLabel}} er ikke tilgjengelig på denne butikken.",
     "aktivereCountFeaturesAaDenneFronten": "Aktivere {{count}} feature(s) på denne fronten?",
     "avRowsLengthFunksjoner": "av {{count}} funksjoner — der denne fronten er av men minst én annen front har på.",
-    "aktiverteOkCountFeaturesAaDenneFronten": "Aktiverte {{okCount}} feature(s) på denne fronten.",
-    "testPaaFrontPath": "test på {{frontPath}} når domenet er satt",
-    "featurenErAktivertPaaAlleTotalKnownFronter": "Featuren er aktivert på alle {{totalKnown}} fronter. Ingenting å rulle ut.",
-    "aktiverteFeaturenPaaResultOkCount": "Aktiverte featuren på {{okCount}} front(er)."
+    "klikkFiltrereTabellenDenne": "Klikk for å filtrere tabellen til de {{laggingN}} ${laggingN === 1 ? \"featuren\" : \"featurene\"} denne fronten mangler",
+    "klikkSeFrontMangler": "Klikk for å se ${missingN} front{{missingN1er}} som mangler",
+    "aktivere": "Aktivere «${featureLabel}» på ${missing.length} {{missinglength1frontf}}?",
+    "aktiverAlleGjenstaaende": "Aktiver på alle gjenstående ({{missinglength}})",
+    "fronterLasterFortsattFikk": "{{unknownN}} fronter laster fortsatt eller fikk feil ved henting",
+    "lagreEndringer": "Lagre endringer ({{dirtyKeyslength}})",
+    "aktiverAlleHalterFeatures": "Aktiver alle {{laggingRowslength}} halter-features på denne fronten",
+    "aktiverteFeatureSDenne": "Aktiverte {{okCount}} feature(s) på denne fronten.",
+    "testDomenetSatt": "test på {{frontPath}} når domenet er satt",
+    "featurenAktivertAlleFronter": "Featuren er aktivert på alle {{totalKnown}} fronter. Ingenting å rulle ut.",
+    "aktiverteFeaturenFron": "Aktiverte featuren på {{okCount}} front(er).",
+    "paaAvTotaltKort": "på ${enabledN} / {{totalN}}"
   },
   "ga4Konfig": {
     "tilkoblingFullfoert": "✓ Tilkobling fullført",
@@ -9404,12 +9404,12 @@
     "lagre": "Lagre",
     "gavekortOversikt": "Gavekort-oversikt",
     "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-gavekort-0\" },",
-    "activeCountAktive": "{{activeCount}} aktive",
     "aKTIVEDesigns": "AKTIVE DESIGNS",
     "completedOrdersFullfoert": "{{count}} fullført",
     "rediger": "Rediger",
     "slett": "Slett",
-    "searchPlaceholder": "Søk design…"
+    "searchPlaceholder": "Søk design…",
+    "aktive": "{{activeCount}} aktive"
   },
   "gavekortAdministrasjon": {
     "utestaaendeSaldo": "Utestående saldo",
@@ -9435,10 +9435,10 @@
     "avbryt": "Avbryt",
     "ingenUtsendtePaaminnelserEnnaaTallene": "Ingen utsendte påminnelser ennå. Tallene fylles ut etter hvert som scheduleren kjører.",
     "velgFronter": "Velg fronter",
-    "sistAutoUtloepWhenLastautoexpiryrun": "Sist auto-utløp: ${when}, ${lastAutoExpiryRun.expiredCount} kort ({{triggerLabel}})",
     "refunderePaaKortCcodeKr": "Refundere på kort {{ccode}} (kr, f.eks 50.00):",
     "resendProKostnad": "(Resend Pro ≈ bash.0004 ≈ 0,44 øre). Justeres via system-innstillingen",
-    "dagerFoerUtloep": "dager før utløp"
+    "dagerFoerUtloep": "dager før utløp",
+    "sistAutoUtloepKort": "Sist auto-utløp: ${when}, ${lastAutoExpiryRun.expiredCount} kort ({{triggerLabel}})"
   },
   "gavekortDetaljDrawer": {
     "gjenstaar": "Gjenstår",
@@ -9470,7 +9470,7 @@
     "ingenGyldigeTersklerPaaminnelserVil": "Ingen gyldige terskler — påminnelser vil ikke sendes for denne fronten.",
     "lagrer": "Lagrer…",
     "lagreEndringer": "Lagre endringer",
-    "aktiveThresholdssortabbajoDagerFoerUtloep": "Aktive: {{thresholdssortabbajo}} dager før utløp"
+    "aktiveDagerFoerUtloep": "Aktive: {{thresholdssortabbajo}} dager før utløp"
   },
   "godkjenningsKo": {
     "undersoekelserGodkjenningsKoe": "Undersøkelser — Godkjennings-kø",
@@ -9491,12 +9491,12 @@
     "bekreftAvvisning": "Bekreft avvisning",
     "koeen": "Køen ({{rowslength}})",
     "velgBegrunnelse": "Velg begrunnelse",
-    "fjernetHakPaaAfieldlabel": "fjernet hak på «{{afieldLabel}}»",
     "alle": "Alle",
     "channelLabelSendtTilRecipientKunden": "{{channelLabel}} sendt til {{recipient__kunden}}.",
     "undersoekelse": "Undersøkelse",
     "beloening": "Belønning",
-    "gavekort": "gavekort"
+    "gavekort": "gavekort",
+    "fjernetHak": "fjernet hak på «{{afieldLabel}}»"
   },
   "hjemskjermOppsett": {
     "bekreftFoerFjerningViaSoeppelkasse": "Bekreft før fjerning via søppelkasse-dra",
@@ -9579,17 +9579,17 @@
     "proevIgjen": "↻ Prøv igjen",
     "ingenForfalteFakturaerIDette": "Ingen forfalte fakturaer i dette spennet. ✓",
     "ingenInkassoVarselHarGitt": "Ingen inkasso-varsel har gitt opp. ✓ Lovpålagt §9-flyt er sunn.",
-    "sumUtestaaendeFormatnokstatssumore": "Sum utestående: {{formatNokstatssumOre}}",
-    "inkassoTickJReminders0": "Inkasso-tick: ${j.reminders ?? 0} påminnelser, ${j.notices ?? 0} inkasso-varsler, {{jhandoffs0}} klar for Riverty.",
     "reTriggetInkassoVarselFor": "Re-trigget inkasso-varsel for faktura #{{rowinvoiceNumberrowi}}. Flush-jobben prøver på nytt ved neste kjøring.",
-    "gittOppEtterRowretrycountForsoek": "Gitt opp etter {{rowretryCount}} forsøk — flush-jobben har sluttet å prøve. Bruk \"Prøv igjen\" for å re-trigge.",
     "reTriggetSmsPurringFor": "Re-trigget SMS-purring for faktura #{{rowinvoiceNumberrowi}}. Flush-jobben prøver på nytt ved neste kjøring.",
     "flushStuckEmailRows": "{{count}} rader hvor flush-jobben har sluttet å prøve (retryCount ≥ 3, ingen e-post sendt)",
     "flushStuckSmsRows": "{{count}} rader hvor flush-jobben har sluttet å prøve (retryCount ≥ 3, ingen SMS sendt)",
     "forfallFmtDateRDueAt": "Forfall {{date}}",
     "sistPurring": "sist purring",
     "ingenEnnaa": "ingen ennå",
-    "gittOppEtterRetryCountForsok": "Gitt opp etter {{count}} forsøk"
+    "gittOppEtterRetryCountForsok": "Gitt opp etter {{count}} forsøk",
+    "sumUtestaaende": "Sum utestående: {{formatNokstatssumOre}}",
+    "inkassoTickPaaminnelserInkasso": "Inkasso-tick: ${j.reminders ?? 0} påminnelser, ${j.notices ?? 0} inkasso-varsler, {{jhandoffs0}} klar for Riverty.",
+    "gittOppEtterForsoek": "Gitt opp etter {{rowretryCount}} forsøk — flush-jobben har sluttet å prøve. Bruk \"Prøv igjen\" for å re-trigge."
   },
   "innboksMakroer": {
     "brukesIKundeserviceInnboksenMest": "Brukes i kundeservice-innboksen. Mest brukte kommer øverst.",
@@ -9683,20 +9683,20 @@
     "aapneKalender": "Åpne kalender →",
     "fullRapport": "Full rapport →",
     "forTidligAaRangereFoerste": "For tidlig å rangere — første publiserte artikkel vil dukke opp her etter ~24 timer trafikk.",
-    "itemslengthUtfoerteCoPilotHandlinger": "{{itemslength}} utførte co-pilot-handlinger siste 24 t",
-    "publisertFormatrelativeStatsLastpublishedPublished": "Publisert ${formatRelative(stats.lastPublished.publishedAt)} på /{{statslastPublishedsl}}.",
-    "publisertPaaStatslastpublishedsl": "Publisert på /{{statslastPublishedsl}}.",
     "autoPublishFeilForJobageminutes": "Auto-publish: feil for {{jobageMinutes__0}} min siden",
-    "rullTilbakeFormatrevertwindowit": "Rull tilbake · {{formatRevertWindowit}}",
     "itemsAwaitingReview": "{{count}} elementer venter på review",
-    "statsqueuedElementerIAiGenereringskoe": "{{statsqueued}} elementer i AI-genereringskø",
     "upcomingActionFailed": "Handling feilet: {{error}}",
-    "tilbakerullingFeiletReverterror": "Tilbakerulling feilet: {{revertError}}",
     "draForAAOmplanlegge": "Dra for å omplanlegge",
     "genererBildeNaa": "Generer bilde nå",
-    "statsTotalArticlesArtiklerTotalt": "{{totalArticles}} artikler totalt — {{published}} publisert, {{drafts}} utkast, {{needsReview}} til review, {{queued}} i AI-kø.",
     "henterInnholdsStatistikk": "Henter innholds-statistikk…",
-    "ingenPubliseringerDenneUka": "Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca."
+    "ingenPubliseringerDenneUka": "Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca.",
+    "utfoerteCoPilotHandlinger": "{{itemslength}} utførte co-pilot-handlinger siste 24 t",
+    "publisert": "Publisert ${formatRelative(stats.lastPublished.publishedAt)} på /{{statslastPublishedsl}}.",
+    "rullTilbake": "Rull tilbake · {{formatRevertWindowit}}",
+    "elementerAiGenereringskoe": "{{statsqueued}} elementer i AI-genereringskø",
+    "tilbakerullingFeilet": "Tilbakerulling feilet: {{revertError}}",
+    "artiklerTotaltPublisertUtkast": "{{totalArticles}} artikler totalt — {{published}} publisert, {{drafts}} utkast, {{needsReview}} til review, {{queued}} i AI-kø.",
+    "publisertPaaSlug": "Publisert på /{{statslastPublishedsl}}."
   },
   "innkjopsordrer": {
     "nyInnkjoepsordre": "Ny innkjøpsordre",
@@ -9752,8 +9752,8 @@
     "innholdKampanjer": "Innhold + kampanjer",
     "avbryt": "Avbryt",
     "velgHvilkeFronterBrukerenSkal": "Velg hvilke fronter brukeren skal ha tilgang til, og rolle per front.",
-    "invitasjonSendtTilResultinviteemail": "Invitasjon sendt til {{resultinviteemail}}.",
-    "invitasjonOpprettetMenEPost": "Invitasjon opprettet, men e-post kunne ikke sendes. Del lenken manuelt."
+    "invitasjonOpprettetMenEPost": "Invitasjon opprettet, men e-post kunne ikke sendes. Del lenken manuelt.",
+    "invitasjonSendt": "Invitasjon sendt til {{resultinviteemail}}."
   },
   "jobber": {
     "soekJobber": "Søk jobber",
@@ -9766,7 +9766,7 @@
     "kjoerer": "Kjører",
     "slaaPaa": "Slå på",
     "slaaAv": "Slå av",
-    "failedImportCountFeiletButikkImportSiste": "{{failedImportCount}} feilet butikk-import siste 24t"
+    "feiletButikkImportSiste": "{{failedImportCount}} feilet butikk-import siste 24t"
   },
   "kampanjeDetalj": {
     "maal": "Mål",
@@ -9777,11 +9777,11 @@
     "pauseKampanje": "▢ Pause kampanje",
     "kampanjePrestasjon": "Kampanje-prestasjon",
     "ingenKampanjeFunnetForId": "Ingen kampanje funnet for ID.",
-    "kampanjePaaKanalFormatdatocampaignst": "Kampanje på ${kanal} — {{formatDatocampaignst}}",
     "varianterHarRoasUnder": "{{count}} varianter har ROAS under 1,5x",
     "alleVarianterHolderRoas": "Alle varianter holder over 1,5x ROAS",
     "vurderAaPause": "Vurder å pause eller bytte ut underpresenterende kreative.",
-    "fortsettAaOvervaake": "Fortsett å overvåke daglig spend mot budsjett."
+    "fortsettAaOvervaake": "Fortsett å overvåke daglig spend mot budsjett.",
+    "kampanje": "Kampanje på ${kanal} — {{formatDatocampaignst}}"
   },
   "kampanjeDetaljDrawer": {
     "maal": "Mål",
@@ -9800,8 +9800,8 @@
     "lagrer": "Lagrer…",
     "iNGENData": "INGEN DATA",
     "ingenHelseSjekkerRegistrert": "Ingen helse-sjekker registrert",
-    "okCountCheckslengthSjekkerGroenne": "{{okCount}}/{{checkslength}} sjekker grønne",
-    "slett": "Slett"
+    "slett": "Slett",
+    "sjekkerGroenne": "{{okCount}}/{{checkslength}} sjekker grønne"
   },
   "klarnaBetalinger": {
     "fULLFoeRTE": "FULLFØRTE",
@@ -9819,19 +9819,19 @@
     "rediger": "Rediger",
     "slett": "Slett",
     "produkter": "Produkter",
-    "nAvslaatteKlarnaBestillingN1er": "${n} avslåtte Klarna-bestilling{{n1er}} de siste 50.",
     "payLaterFaktura": "Pay later (faktura)",
     "iNGENKonfig": "INGEN KONFIG",
     "ingenKlarnaKontoErKonfigurert": "Ingen Klarna-konto er konfigurert.",
     "alleKlarnaKontoerErI": "Alle Klarna-kontoer er i playground.",
     "sjekkFraudStatusMestVanlig": "Sjekk fraud_status; mest vanlig årsak er fraud-rejection.",
-    "paymentslengthOrdrePaymentslength1SortertNyest": "{{paymentslength}} ordre{{paymentslength1__}} — sortert nyest først",
     "laStaaTomForAaBeholde": "— la stå tom for å beholde",
     "avbryt": "AVBRYT",
     "ingenKontoerKonfigurertEnnaa": "Ingen kontoer konfigurert ennå.",
     "providersLengthKontoer": "{{count}} konto(er)",
     "totalsLiveLiveKontoerTarImotKlarna": "{{count}} live-konto(er) tar imot Klarna.",
-    "huskKlarnaHarIkkeRecurring": "Husk: Klarna har ikke recurring — abonnement må kjøre via Stripe eller Vipps."
+    "huskKlarnaHarIkkeRecurring": "Husk: Klarna har ikke recurring — abonnement må kjøre via Stripe eller Vipps.",
+    "avslaatteKlarnaBestillingSiste": "${n} avslåtte Klarna-bestilling{{n1er}} de siste 50.",
+    "ordreSortertNyestFoerst": "{{paymentslength}} ordre{{paymentslength1__}} — sortert nyest først"
   },
   "koblingerHub": {
     "markedsfoeringsKanalerOgKontoer": "Markedsførings-kanaler og kontoer",
@@ -9869,12 +9869,12 @@
     "sYNCFeil": "SYNC-FEIL",
     "alleKoblingerLevererNormalt": "Alle koblinger leverer normalt.",
     "nedeKildeNede1REr": "{{nede}} kilde{{nede1__r}} er nede eller har 3+ feil på rad.",
-    "statsQdatasyncErrorsSyncFeilSiste24": "{{statsQdatasyncErrors}} sync-feil siste 24 timer.",
     "aKTIVEKoblinger": "AKTIVE KOBLINGER",
     "sYNCFeil24t": "SYNC-FEIL 24T",
-    "sourceslengthKilderSortertAlfabetisk": "{{sourceslength}} kilder — sortert alfabetisk",
-    "sourceslengthKilderNKatalogN": "{{sourceslength}} kilder — én katalog, én ordre-kø",
-    "feilPaaRad": "! {{count}} feil på rad"
+    "feilPaaRad": "! {{count}} feil på rad",
+    "syncFeilSisteTimer": "{{statsQdatasyncErrors}} sync-feil siste 24 timer.",
+    "kilderSortertAlfabetisk": "{{sourceslength}} kilder — sortert alfabetisk",
+    "kilderKatalogOrdreKoe": "{{sourceslength}} kilder — én katalog, én ordre-kø"
   },
   "kommandoPalett": {
     "draForAaEndreRekkefoelge": "Dra for å endre rekkefølge",
@@ -9896,7 +9896,7 @@
     "nyOrdre": "Ny ordre",
     "nyKampanje": "Ny kampanje",
     "pRODUKTER": "PRODUKTER",
-    "adminNettbutikkKunderFocusEncodeuricomponentci": "/admin/nettbutikk/kunder?focus={{encodeURIComponentci}}"
+    "adminNettbutikkKunderFocus": "/admin/nettbutikk/kunder?focus={{encodeURIComponentci}}"
   },
   "kunnskapsbase": {
     "artiklerAgenteneOgAiAssistenten": "Artikler agentene og AI-assistenten slår opp i. Hold dem korte, klare og oppdaterte.",
@@ -10024,20 +10024,20 @@
     "slett": "Slett",
     "ingenSiderHarSignifikanteSegment": "Ingen sider har signifikante segment-utslag ennå.",
     "velgBlokkType": "Velg blokk-type",
-    "baselineLabelBaselineHarForFaa": "${baselineLabel}-baseline har for få visn. (${baselineViews.toLocaleString(\"nb-NO\")} < {{minViews}}).",
     "baadeSegmentetOgBaselineHar": "Både segmentet og baseline har < {{minViews}} visn.",
-    "titleNforLiteDataTil": "${title}\\nFor lite data til å si om forskjellen er reell. {{reasonText}}",
-    "direkteFmtDirectnUtmLandings": "Direkte ${fmt(directN)} (utm/landings-side på checkout) · Indirekte {{fmtindirectN}} (via produkt-side)",
     "sesongKampanje": "Sesong-kampanje",
-    "fallTilbakeTilGlobaltCfgglobalminviewsmin": "Fall tilbake til globalt ({{cfgglobalMinViewsMIN}}).",
-    "sectionslengthBlokkerKlikkForAa": "{{sectionslength}} blokker · klikk for å redigere",
-    "mathroundconversionAUtmLandingsSidePaa": "{{MathroundconversionA}}% — utm/landings-side på checkout",
     "overstyringSattForDenneFronten": "Overstyring satt for denne fronten — fall tilbake til globalt ({{cfg_globalMinViews__}}).",
     "henterSegmentRapport": "Henter segment-rapport…",
     "kunneIkkeHenteSegmentRapport": "Kunne ikke hente segment-rapport for en eller flere sider.",
     "gul": "Gul",
     "ingenVariantKonfigurert": "ingen variant konfigurert (besøkere får Standard).",
-    "minVisningerPrSegment": "Min. visninger pr segment før vi rapporterer signifikans ({{scopeLabel}})"
+    "minVisningerPrSegment": "Min. visninger pr segment før vi rapporterer signifikans ({{scopeLabel}})",
+    "baselineFaaVisn": "${baselineLabel}-baseline har for få visn. (${baselineViews.toLocaleString(\"nb-NO\")} < {{minViews}}).",
+    "nforLiteDataSi": "${title}\\nFor lite data til å si om forskjellen er reell. {{reasonText}}",
+    "direkteUtmLandingsSide": "Direkte ${fmt(directN)} (utm/landings-side på checkout) · Indirekte {{fmtindirectN}} (via produkt-side)",
+    "fallTilbakeGlobalt": "Fall tilbake til globalt ({{cfgglobalMinViewsMIN}}).",
+    "blokkerKlikkRedigere": "{{sectionslength}} blokker · klikk for å redigere",
+    "utmLandingsSideCheckout": "{{MathroundconversionA}}% — utm/landings-side på checkout"
   },
   "liveShopping": {
     "planleggSendingerMedProduktOverlay": "Planlegg sendinger med produkt-overlay og ett-klikks-kjøp",
@@ -10102,12 +10102,10 @@
     "nivaerRfm": "Nivåer (RFM-mapping)",
     "belonningsKatalog": "Belønnings-katalog",
     "aapneMedlemsDetaljerFor": "Åpne medlems-detaljer for {{mnavn}}",
-    "tierslengthNivaaerPoengTersklerOg": "{{tierslength}} nivåer · poeng-terskler og multiplikatorer",
     "sletteBeloenningenRname": "Slette belønningen «{{rname}}»?",
     "sletteProgrammetPnameOgAlle": "Slette programmet «{{pname}}» og alle belønningene?",
     "hoeyesteRfmSegment": "høyeste RFM-segment",
     "trengOppmerksomhet": "trenger oppmerksomhet",
-    "totalActiveAktive": "{{totalActive}} aktive",
     "henterKunder": "Henter kunder…",
     "ingenKunder": "Ingen kunder.",
     "opprettDinFoersteLojalitetsprogram": "Opprett din første lojalitetsprogram",
@@ -10115,7 +10113,9 @@
     "velgProgram": "Velg program",
     "nyBelonning": "Ny belønning",
     "opprettDinFoersteBelonning": "Opprett din første belønning",
-    "loyalSegment": "loyal-segment"
+    "loyalSegment": "loyal-segment",
+    "nivaaerPoengTersklerMultiplikatorer": "{{tierslength}} nivåer · poeng-terskler og multiplikatorer",
+    "aktive": "{{totalActive}} aktive"
   },
   "lpDagRetensjon": {
     "bestemHvorLengeDagData": "Bestem hvor lenge dag-data for landings-side-segmenter skal tas vare på før den nattlige prune-jobben sletter dem.",
@@ -10133,11 +10133,11 @@
     "lagre": "Lagre",
     "ingenKjoeringerRegistrertEnnaa": "Ingen kjøringer registrert ennå.",
     "brukerNaavaerendeRetentionVerdiIdempoten": "Bruker nåværende retention-verdi. Idempotent — sletter bare det som matcher cutoff'en.",
-    "sisteVellykkedeKjoeringFmtdatetimelastsucce": "Siste vellykkede kjøring: {{fmtDateTimelastSucce}}.",
-    "nyRetentionNextsettingsretentioDager": "Ny retention: {{nextsettingsretentio}} dager.",
     "pruneJobbenHarIkkeFullfoertPaaOver": "Prune-jobben har ikke fullført på over {{hours}} timer.",
     "sjekkSchedulerHelsen": "Sjekk scheduler-helsen, eller bruk «Kjør prune nå» under for å verifisere at jobben fungerer.",
-    "maaVaereEtHeltallMellom": "Må være et heltall mellom {{min}} og {{max}}."
+    "maaVaereEtHeltallMellom": "Må være et heltall mellom {{min}} og {{max}}.",
+    "sisteVellykkedeKjoering": "Siste vellykkede kjøring: {{fmtDateTimelastSucce}}.",
+    "nyRetentionDager": "Ny retention: {{nextsettingsretentio}} dager."
   },
   "malBibliotek": {
     "paaTversAvMaler": "på tvers av maler",
@@ -10182,15 +10182,15 @@
     "markedsfoering": "Markedsføring",
     "insightsVenterPaaData": "Insights venter på data …",
     "lojaleKunder": "Lojale kunder",
-    "totalsatRiskKunderErIRfm": "{{totalsatRisk}} kunder er i RFM-segmentet «i fare»",
-    "totalsblockedKunderErBlokkertEller": "{{totalsblocked}} kunder er blokkert eller flagget som fraud",
     "segmenterLengthRfmSegmenterFraKundeStats": "{{count}} RFM-segmenter fra kunde-stats — {{total}} kunder",
     "rfmBaserteMaalgrupper": "RFM-baserte målgrupper",
     "totalsKunderFordeltPaSegmenter": "{{total}} kunder fordelt på {{count}} RFM-segmenter · {{champions}} champions · {{loyal}} lojale.",
     "vurderVinnTilbakeFlow": "Vurder vinn-tilbake-flow eller rabatt-kampanje for å reaktivere.",
     "ingenKunderIRisiko": "Ingen kunder identifisert som i risiko nå.",
     "maaHoldesUtenfor": "Disse må holdes utenfor markedsføring-flows og lookalike-modeller.",
-    "ingenBlokkerte": "Ingen blokkerte kunder i basen."
+    "ingenBlokkerte": "Ingen blokkerte kunder i basen.",
+    "kunderRfmSegmentetFare": "{{totalsatRisk}} kunder er i RFM-segmentet «i fare»",
+    "kunderBlokkertFlaggetFraud": "{{totalsblocked}} kunder er blokkert eller flagget som fraud"
   },
   "matrixCorePanel": {
     "aIInnsiktPaaTversAv": "AI-innsikt på tvers av hubs",
@@ -10205,16 +10205,16 @@
     "eksporterRapport": "Eksporter rapport",
     "velgPerspektivAlleDelerSamme": "Velg perspektiv — alle deler samme datalag",
     "vurderInnkjoepEllerPauseI": "Vurder innkjøp eller pause i markedsføring til lager er fylt.",
-    "snittRoasErMarketingstatsData": "Snitt-ROAS er ${marketingStats.data.roas.toFixed(1)}x på {{marketingStatsdataac}} aktive kampanjer",
-    "marketingStatsDataTotalconversionsKonverteringerPa": "${marketingStats.data.totalConversions} konverteringer på kr {{formatNokmarketingSt}} brukt siste 30 d.",
     "aKTIVEKoblinger": "AKTIVE KOBLINGER",
     "wEBHOOKSAktive": "WEBHOOKS AKTIVE",
     "nyKampanje": "Ny kampanje",
-    "integrationsdatasyncSyncFeilSiste24": "{{integrationsdatasync}} sync-feil siste 24 t — feilsøk i Koblinger-hub.",
-    "integrationsdatasyncSyncFeil24T": "{{integrationsdatasync}} sync-feil 24 t. Vurder re-autentisering.",
     "statusFraAlle4Hubs": "Status fra alle 4 hubs · {{systemStatsdataunrea}} uleste varsler · {{systemStatsdataaudit}} hendelser 24t",
     "lasterAktivitet": "Laster aktivitet …",
-    "foerstUt": "Først ut"
+    "foerstUt": "Først ut",
+    "snittRoasXAktive": "Snitt-ROAS er ${marketingStats.data.roas.toFixed(1)}x på {{marketingStatsdataac}} aktive kampanjer",
+    "konverteringerKrBruktSiste": "${marketingStats.data.totalConversions} konverteringer på kr {{formatNokmarketingSt}} brukt siste 30 d.",
+    "syncFeilSisteT": "{{integrationsdatasync}} sync-feil siste 24 t — feilsøk i Koblinger-hub.",
+    "syncFeilTVurder": "{{integrationsdatasync}} sync-feil 24 t. Vurder re-autentisering."
   },
   "mcpKlienter": {
     "verktoeyKallTotalt": "Verktøy-kall (totalt)",
@@ -10258,7 +10258,7 @@
     "slippFilerHerEllerKlikk": "⊕ Slipp filer her — eller klikk for å bla",
     "stoetterPngJpgMp4Svg": "Støtter PNG, JPG, MP4, SVG, AI-generert (PSD ved import). Maks 100 MB per fil.",
     "soekIFilnavnAltTekst": "Søk i filnavn, alt-tekst…",
-    "alleStatstotal": "Alle {{statstotal}}"
+    "alle": "Alle {{statstotal}}"
   },
   "mediebibliotekFeilTilstand": {
     "proevPaaNytt": "Prøv på nytt ↻"
@@ -10305,9 +10305,9 @@
     "ingenNattRapporterFunnetFor": "Ingen natt-rapporter funnet for valgt filter.",
     "ingenRapporterSiste30Dager": "Ingen rapporter siste 30 dager.",
     "lasterRapport": "Laster rapport …",
-    "sortertNyesteFoerstViserRows": "Sortert nyeste først. Viser ${rows.length} av ${total}{{searchtreffforsearch}}»",
-    "visFlereTotalrowslengthIgjen": "Vis flere ({{totalrowslength}} igjen)",
-    "gfrontNameDaylabelTotalRapporterFailed": "{{gfrontName}} {{dayLabel}}: {{total}} rapporter, {{failed}} feilet"
+    "sortertNyesteFoerstViser": "Sortert nyeste først. Viser ${rows.length} av ${total}{{searchtreffforsearch}}»",
+    "visFlereIgjen": "Vis flere ({{totalrowslength}} igjen)",
+    "rapporterFeilet": "{{gfrontName}} {{dayLabel}}: {{total}} rapporter, {{failed}} feilet"
   },
   "nettbutikkInnstillinger": {
     "totalAapenSaldoNyOrdre": "Total åpen saldo + ny ordre over hard cap → blokk.",
@@ -10351,27 +10351,27 @@
     "alleProdukter": "Alle produkter →",
     "alleKunder": "Alle kunder →",
     "eksporterRapport": "Eksporter rapport",
-    "omsetningPerMaanedSisteMonthsback": "Omsetning per måned (siste {{monthsBack}} mnd) · sammenlikning mot året før",
-    "visningerHandlekurvKjoepPerioddeflabeltolowe": "Visninger → handlekurv → kjøp · {{periodDeflabeltoLowe}}",
     "andelAvProduktBesoekSom": "Andel av produkt-besøk som leste til 50 % og 90 % · {{periodDeflabeltoLowe}}",
-    "statsCompletedordersFullfoertStatspendingordersVen": "${stats.completedOrders} fullført · {{statspendingOrders}} venter",
-    "channelsLengthSalgskanalerAktiveChannels": "${channels.length} salgskanaler aktive — ${channels[0].channel} står for {{channels0revenueMath}} %",
-    "mestSolgteProdukterToprangelabel": "Mest solgte produkter — {{topRangeLabel}}",
-    "sendtTilRecipientstrim": "Sendt til {{recipientstrim}}.",
-    "adminNettbutikkProdFocusEncodeuricomponentps": "/admin/nettbutikk/prod?focus={{encodeURIComponentps}}&from=salgs-rapport&name={{encodeURIComponentpn}}",
     "kjoepAggregeres": "Kjøp aggregeres fra ordrelinjer og ekskluderer kansellerte/refunderte ordrer.",
     "henterToppProdukter": "Henter topp-produkter…",
     "ingenProdukterSolgtIValgtPeriode": "Ingen produkter solgt i valgt periode.",
-    "henterKunder": "Henter kunder…"
+    "henterKunder": "Henter kunder…",
+    "omsetningMaanedSisteMnd": "Omsetning per måned (siste {{monthsBack}} mnd) · sammenlikning mot året før",
+    "visningerHandlekurvKjoep": "Visninger → handlekurv → kjøp · {{periodDeflabeltoLowe}}",
+    "fullfoertVenter": "${stats.completedOrders} fullført · {{statspendingOrders}} venter",
+    "salgskanalerAktiveStaar": "${channels.length} salgskanaler aktive — ${channels[0].channel} står for {{channels0revenueMath}} %",
+    "mestSolgteProdukter": "Mest solgte produkter — {{topRangeLabel}}",
+    "sendt": "Sendt til {{recipientstrim}}.",
+    "adminNettbutikkProdFocus": "/admin/nettbutikk/prod?focus={{encodeURIComponentps}}&from=salgs-rapport&name={{encodeURIComponentpn}}"
   },
   "networkAdmin": {
     "duMaaHaSuperAdmin": "Du må ha super-admin-rolle for å se nettverks-oversikten.",
     "oversiktOverAlleFronterKpier": "Oversikt over alle fronter — KPIer, helse og sist-innlogget per front",
-    "totalsdisputesAapneDisputer": "{{totalsdisputes}} åpne disputer",
     "kunder": "Kunder",
-    "formatNoktotalsfailuFeilet": "{{formatNoktotalsfailu}} feilet",
     "aktiveAbonnementer": "Aktive abonnementer",
-    "superAdminRoleRequired": "Du må ha super-admin-rolle for å se nettverks-oversikten."
+    "superAdminRoleRequired": "Du må ha super-admin-rolle for å se nettverks-oversikten.",
+    "aapneDisputer": "{{totalsdisputes}} åpne disputer",
+    "feilet": "{{formatNoktotalsfailu}} feilet"
   },
   "onboardingVeiviser": {
     "fyllInnBaadeDomeneOg": "Fyll inn både domene og admin-token før du tester.",
@@ -10405,10 +10405,10 @@
     "broennoeysundOrgNr": "Brønnøysund (org.nr)",
     "velgAlle": "Velg alle",
     "avbryt": "Avbryt",
-    "broennoeysundResFieldsCompanynameCleaned": "Brønnøysund · ${res.fields.companyName ?? cleaned}{{metameta}}",
     "lasterOrgProfil": "Laster org-profil …",
     "feltFyltInn": "{{count}} felt fylt inn",
-    "huskAaLagre": "Husk å lagre endringene."
+    "huskAaLagre": "Husk å lagre endringene.",
+    "broennoeysund": "Brønnøysund · ${res.fields.companyName ?? cleaned}{{metameta}}"
   },
   "plattformFakturering": {
     "planKatalogRessursforbrukPerFront": "Plan-katalog, ressursforbruk per front, månedlige plattform-fakturaer og rate-limit",
@@ -10429,9 +10429,9 @@
     "planSnapshotIkkeTilgjengeligFor": "Plan-snapshot ikke tilgjengelig for denne fakturaen (utstedt før Task #964).",
     "plattformFakturaer": "Plattform-fakturaer",
     "lasterFakturaer": "Laster fakturaer…",
-    "fakturaKjoeringFullfoertDataResult": "Faktura-kjøring fullført: ${data.result.generated} generert, ${data.result.skipped} hoppet over, {{dataresultfailed}} feilet.",
-    "kvoteSjekkDataresultalertssentVarslerSendt": "Kvote-sjekk: {{dataresultalertsSent}} varsler sendt ({{dataresultchecked}} fronter).",
-    "fakturaGenerertForFrontFrontidslice08": "Faktura generert for front {{frontIdslice08}}… ({{dataresultgenerated}} fakturaer)."
+    "fakturaGenerertForFrontFrontidslice08": "Faktura generert for front {{frontIdslice08}}… ({{dataresultgenerated}} fakturaer).",
+    "fakturaKjoeringFullfoertGenerert": "Faktura-kjøring fullført: ${data.result.generated} generert, ${data.result.skipped} hoppet over, {{dataresultfailed}} feilet.",
+    "kvoteSjekkVarslerSendt": "Kvote-sjekk: {{dataresultalertsSent}} varsler sendt ({{dataresultchecked}} fronter)."
   },
   "produktDetaljDrawer": {
     "publisertPaa": "Publisert på",
@@ -10466,10 +10466,10 @@
     "soen": "Søn",
     "loer": "Lør",
     "vurderAaRePlanleggeEller": "Vurder å re-planlegge eller avpublisere disse for å holde kalenderen ren.",
-    "statsTotalOppfoeringerIPlanen": "${stats.total} oppføringer i planen · ${stats.plannedNext7} planlagt neste 7 dager{{currentPlanstatussta}}",
     "kampanje": "Kampanje",
-    "statsoverduePlanlagteOppfoeringerHarPassert": "{{statsoverdue}} planlagte oppføringer har passert publiseringstid uten å være publisert",
-    "statsplannedNext7OppfoeringerPlanlagtForDe": "{{statsplannedNext7}} oppføringer planlagt for de neste 7 dagene"
+    "statsplannedNext7OppfoeringerPlanlagtForDe": "{{statsplannedNext7}} oppføringer planlagt for de neste 7 dagene",
+    "oppfoeringerPlanenPlanlagtNeste": "${stats.total} oppføringer i planen · ${stats.plannedNext7} planlagt neste 7 dager{{currentPlanstatussta}}",
+    "planlagteOppfoeringerPassertPubliseringstid": "{{statsoverdue}} planlagte oppføringer har passert publiseringstid uten å være publisert"
   },
   "pushFlows": {
     "brukKnappeneForAaTeste": "Bruk knappene for å teste fra din egen enhet",
@@ -10611,8 +10611,8 @@
     "sletter": "Sletter …",
     "slett": "Slett",
     "redigerKode": "Rediger kode",
-    "slettRabattkodenRecordcode": "Slett rabattkoden {{recordcode}}?",
-    "utloeper": "utløper"
+    "utloeper": "utløper",
+    "slettRabattkoden": "Slett rabattkoden {{recordcode}}?"
   },
   "rabattSkaper": {
     "settOppEnKupongKode": "Sett opp en kupong-kode med regler og forhåndsvisning",
@@ -10638,10 +10638,10 @@
     "brukNyKodeForAa": "Bruk «+ Ny kode» for å sette opp en ny kupong.",
     "knyttRabattBrukTilOrdre": "Knytt rabatt-bruk til ordre for å fordele AOV-løft per kode.",
     "aapne": "Åpne →",
-    "codeslengthKoderAktiveantallAktiveTotalbruk": "{{codeslength}} koder · {{aktiveAntall}} aktive · {{totalBruk}} totale innløsninger",
     "alleKoderAllTime": "alle koder · all-time",
-    "aktiveAntallAktiveKoderKlareFor": "{{aktiveAntall}} aktive koder klare for kampanje",
-    "avCodesLengthTotalt": "av {{total}} totalt"
+    "avCodesLengthTotalt": "av {{total}} totalt",
+    "koderAktiveTotaleInnloesninger": "{{codeslength}} koder · {{aktiveAntall}} aktive · {{totalBruk}} totale innløsninger",
+    "aktiveKoderKlareKampanje": "{{aktiveAntall}} aktive koder klare for kampanje"
   },
   "rapportBygger": {
     "maanedlig": "Månedlig",
@@ -10675,8 +10675,6 @@
     "ingenRaderMatcherDeValgte": "Ingen rader matcher de valgte filtrene i forhåndsvisningens datospenn.",
     "produkter": "Produkter",
     "brukere": "Brukere",
-    "ingenValgBrukerDefaultManifestrowdefaultco": "Ingen valg — bruker default ({{manifestRowdefaultCo}})",
-    "ingenTerskelViserAlleNflabeltolowercase": "Ingen terskel — viser alle {{nflabeltoLowerCase}}-verdier",
     "sletteRapportRname": "Slette rapport «{{rname}}»?",
     "velgAlle": "Velg alle",
     "rowKeyErIkkeEtGyldigFilter": "«{{key}}» er ikke et gyldig filter for denne datakilden — fjern eller bytt nøkkel.",
@@ -10685,7 +10683,9 @@
     "henter": "Henter…",
     "henterRapporter": "Henter rapporter…",
     "rediger": "Rediger",
-    "slett": "Slett"
+    "slett": "Slett",
+    "ingenValgBrukerDefault": "Ingen valg — bruker default ({{manifestRowdefaultCo}})",
+    "ingenTerskelViserAlle": "Ingen terskel — viser alle {{nflabeltoLowerCase}}-verdier"
   },
   "rebestillingsInvitasjoner": {
     "oversiktOverNKlikkRebestillingslenker": "Oversikt over én-klikk-rebestillingslenker. Send manuelt når kunder ringer inn.",
@@ -10727,9 +10727,9 @@
     "ingenOrdrerVenterPaaReview": "Ingen ordrer venter på review akkurat nå. ✓",
     "avbryt": "Avbryt",
     "bekreftAvvisning": "Bekreft avvisning",
-    "foerstRowslengthListet": "(først {{rowslength}} listet)",
-    "viserAlleTotalinqueuematchedtMatchedtotalrowsleng": "Viser alle {{totalInQueuematchedT}}{{matchedTotalrowsleng}}) : \"\"}",
-    "hoeyAdferd": "Høy adferd (≥{{threshold}})"
+    "hoeyAdferd": "Høy adferd (≥{{threshold}})",
+    "foerstListet": "(først {{rowslength}} listet)",
+    "viserAlle": "Viser alle {{totalInQueuematchedT}}{{matchedTotalrowsleng}}) : \"\"}"
   },
   "sakDetaljDrawer": {
     "soekerIKunnskapsbasen": "Søker i kunnskapsbasen…",
@@ -10783,10 +10783,10 @@
     "ingenSporedeSoekeordEnnaa": "Ingen sporede søkeord ennå.",
     "eksporterRapport": "↧ Eksporter rapport",
     "soekeordsAnalyse": "⌕ Søkeords-analyse",
-    "aiKeywordscitedAvAiKeywordschecked": "${ai.keywordsCited} av ${ai.keywordsChecked} søkeord sitert · siterings-rate {{aicitationRate}} %.",
     "snittPosisjonPaaSporedeSoekeord": "Snitt-posisjon på sporede søkeord: {{kwStatsavgPos}}.",
-    "kwStatsTotalSporedeSoekeordKwstats": "${kwStats.total} sporede søkeord · ${kwStats.top3} på topp 1–3 · AI-synlighet ${ai?.currentScore ?? \"—\"}/100{{ailastCheckedAtsists}}",
-    "kwStatstop3SoekeordLiggerPaaTopp": "{{kwStatstop3}} søkeord ligger på topp 1–3"
+    "kwStatstop3SoekeordLiggerPaaTopp": "{{kwStatstop3}} søkeord ligger på topp 1–3",
+    "soekeordSitertSiteringsRate": "${ai.keywordsCited} av ${ai.keywordsChecked} søkeord sitert · siterings-rate {{aicitationRate}} %.",
+    "sporedeSoekeordToppAi": "${kwStats.total} sporede søkeord · ${kwStats.top3} på topp 1–3 · AI-synlighet ${ai?.currentScore ?? \"—\"}/100{{ailastCheckedAtsists}}"
   },
   "setup": {
     "klikkForAaAapne": "Klikk for å åpne",
@@ -10836,9 +10836,9 @@
     "klarteIkkeAaHenteKonfig": "Klarte ikke å hente konfig.",
     "lagre": "Lagre",
     "fronterSomHarEgenTerskel": "Fronter som har egen terskel. Tallene «Visn p50 / p90 pr segment» viser hvor mange visninger en typisk side på fronten faktisk fikk pr kunde-segment siste {{frontStatsdays30}} dager — bruk dem som faktagrunnlag for å sette terskelen. Klikk «Bruk globalt» for å fjerne overstyringen.",
-    "fallTilbakeTilGlobaltCfgglobalminviewsmin": "Fall tilbake til globalt ({{cfgglobalMinViewsMIN}}).",
     "aktiveFronterSomFallerTilbake": "Aktive fronter som faller tilbake til {{cfgglobalMinViewsMIN}}. Sammenlign p50/p90 (siste {{frontStatsdays30}} dager) med terskelen for å se om global-verdien gir mening for fronten.",
-    "settOverstyringTilFmtnumsuggestedMedian": "Sett overstyring til {{fmtNumsuggested}} (median p50 av segmentene med trafikk)."
+    "fallTilbakeGlobalt": "Fall tilbake til globalt ({{cfgglobalMinViewsMIN}}).",
+    "settOverstyringMedianP50": "Sett overstyring til {{fmtNumsuggested}} (median p50 av segmentene med trafikk)."
   },
   "smsFlows": {
     "soeKFilter": "SØK / FILTER",
@@ -10886,11 +10886,11 @@
     "klikkEnSpoerringIListen": "Klikk en spørring i listen for å se hvilke produkter som ble klikket.",
     "ingenKlikkForDenneSpoerringen": "Ingen klikk for denne spørringen ennå. Vurder å justere produkt-navn,",
     "alleSoekFikkMinstEtt": "Alle søk fikk minst ett klikk. Bra jobba med katalogen.",
-    "dataTotalsUniquequeriesUnikeSoek": "${data.totals.uniqueQueries} unike søk siste 30 dager · ${data.totals.searches} totalt søk · ${data.totals.clicks} klikk ({{formatPctdatatotalsc}} CTR).",
-    "datazeroClickQueriesSpoerringerHvorIngenKlikket": "{{datazeroClickQueries}} spørringer hvor ingen klikket et resultat",
     "dataTopQueriesLengthSpoerringer": "{{count}} spørringer (sortert på aktivitet)",
     "kunneIkkeHenteSoekeData": "Kunne ikke hente søke-data",
-    "klikk": "klikk"
+    "klikk": "klikk",
+    "unikeSoekSisteDager": "${data.totals.uniqueQueries} unike søk siste 30 dager · ${data.totals.searches} totalt søk · ${data.totals.clicks} klikk ({{formatPctdatatotalsc}} CTR).",
+    "spoerringerIngenKlikketResultat": "{{datazeroClickQueries}} spørringer hvor ingen klikket et resultat"
   },
   "sporingsSnippets": {
     "blokkHuskAaPakkeI": "-blokk. Husk å pakke i",
@@ -10912,14 +10912,14 @@
     "slett": "Slett",
     "opprettDinFoersteSnippetFor": "Opprett din første snippet for å begynne å levere sporings-koder til frontend.",
     "huskAaPakkeInnI": "— husk å pakke inn i",
-    "platformsConnectedSizeMarkedsfoeringsplattformPlat": "${platformsConnected.size} markedsføringsplattform{{platformsConnectedsi}} er koblet til via API.",
     "limInnHeleScriptScript": "Lim inn hele <script>…</script>-blokken fra leverandøren.",
     "scriptScriptHvisDetSkal": ")}<script>…</script> hvis det skal kjøre JS.",
-    "providerCoverageUlikeLeverandoerer": "{{providerCoverage}} ulike leverandører",
     "aKTIVE": "AKTIVE",
     "mEDFeil": "MED FEIL",
-    "activeCountAktiveSnippetActivecount1S": "{{activeCount}} aktive snippet{{activeCount1__s}} injiseres ved sidelast (5 min cache).",
-    "totalTotaltActivecountAktive": "{{total}} totalt · {{activeCount}} aktive"
+    "markedsfoeringsplattformKobletViaApi": "${platformsConnected.size} markedsføringsplattform{{platformsConnectedsi}} er koblet til via API.",
+    "ulikeLeverandoerer": "{{providerCoverage}} ulike leverandører",
+    "aktiveSnippetInjiseresVed": "{{activeCount}} aktive snippet{{activeCount1__s}} injiseres ved sidelast (5 min cache).",
+    "totaltAktive": "{{total}} totalt · {{activeCount}} aktive"
   },
   "sprak": {
     "spraakTekster": "Språk-tekster",
@@ -10943,11 +10943,11 @@
     "slettOverstyringOgFallTilbake": "Slett overstyring og fall tilbake til default",
     "avbryt": "Avbryt",
     "ingenNoeklerMatcherFilteret": "Ingen nøkler matcher filteret.",
-    "brukerAiTilAaOversette": "Bruker AI til å oversette ALLE tomme felt (ignorerer filteret) fra {{sourceLocale}} til ${locale}. Du må fortsatt klikke Lagre.",
     "foreslaaAiOversettelseFra": "Foreslå AI-oversettelse fra {{sourceLocale}}",
-    "foreslaaAlleTommeSourcelocaleLocale": "Foreslå alle tomme (${sourceLocale} → {{locale}})",
-    "bekreftTotalchangesEndringer": "Bekreft {{totalChanges}} endringer",
-    "ingenKildeTekstForKey": "Ingen kilde-tekst for \"{{key}}\" i {{sourceLocale}}."
+    "ingenKildeTekstForKey": "Ingen kilde-tekst for \"{{key}}\" i {{sourceLocale}}.",
+    "brukerAiOversetteAlle": "Bruker AI til å oversette ALLE tomme felt (ignorerer filteret) fra {{sourceLocale}} til ${locale}. Du må fortsatt klikke Lagre.",
+    "foreslaaAlleTomme": "Foreslå alle tomme (${sourceLocale} → {{locale}})",
+    "bekreftEndringer": "Bekreft {{totalChanges}} endringer"
   },
   "ssoKonfig": {
     "sSOOgPaalogging": "SSO og pålogging",
@@ -11053,17 +11053,17 @@
     "triggerRestartHookOgVenter": "Trigger restart-hook og venter på at /healthz speiler ny config…",
     "avbryt": "Avbryt",
     "ingenV1KallHarGaatt": "Ingen v1-kall har gått gjennom legacy-koden siden prosess-start. Det er",
-    "verifisertPollattemptsForsoekPollmsnullpollmsMs": "Verifisert (${pollAttempts} forsøk{{pollMsnullpollMs}}ms",
-    "timeoutEtterPollattemptsForsoekPollmsnullpollms": "Timeout etter ${pollAttempts} forsøk{{pollMsnullpollMs}}ms)",
-    "resultStatusPaaResultmsMs": "${result.status} på {{resultms}}ms",
-    "storefrontRestartetOgVerifisertRestartresult": "Storefront restartet og verifisert (${restartResult.poll?.attempts ?? \"?\"} polling-forsøk, {{restartResultpolltot}}ms)",
-    "verifisertViaHealthzEtterResultpollattempts": "Verifisert via /healthz etter {{resultpollattempts}} forsøk.",
     "ingenTrafikk": "ingen trafikk",
     "pingerDataenvstorefrontPuHealthzHvert": "Pinger {{dataenvSTOREFRONT_PU}}/healthz hvert {{effintervalMinutes}}. min. Varsler drift etter {{efffailureThreshold}} mislykkede sjekker på rad.",
     "moMaanedSiden": "{{count}} måned(er) siden",
     "yrAarSiden": "{{count}} år siden",
     "storefrontNede": "Storefront nede ({{failures}} feil på rad)",
-    "overrideAvStorefrontDistDir": "Override av STOREFRONT_DIST_DIR. La stå tom for å bruke default (dist/storefront-royal-tan)."
+    "overrideAvStorefrontDistDir": "Override av STOREFRONT_DIST_DIR. La stå tom for å bruke default (dist/storefront-royal-tan).",
+    "verifisertForsoekMs": "Verifisert (${pollAttempts} forsøk{{pollMsnullpollMs}}ms",
+    "timeoutEtterForsoekMs": "Timeout etter ${pollAttempts} forsøk{{pollMsnullpollMs}}ms)",
+    "storefrontRestartetVerifisertPolling": "Storefront restartet og verifisert (${restartResult.poll?.attempts ?? \"?\"} polling-forsøk, {{restartResultpolltot}}ms)",
+    "verifisertViaHealthzEtter": "Verifisert via /healthz etter {{resultpollattempts}} forsøk.",
+    "statusMs": "${result.status} på {{resultms}}ms"
   },
   "stripeBetalinger": {
     "fULLFoeRTEBetal": "FULLFØRTE BETAL.",
@@ -11083,7 +11083,6 @@
     "ingenStripeKontoErKonfigurert": "Ingen Stripe-konto er konfigurert.",
     "alleStripeKonfigurasjonerErI": "Alle Stripe-konfigurasjoner er i testmodus.",
     "nyStripeKonto": "+ Ny Stripe-konto",
-    "paymentslengthBetalingPaymentslength1ErSortert": "{{paymentslength}} betaling{{paymentslength1__er}} — sortert nyest først",
     "totalsLiveLiveKontoerTarImotBetaling": "{{count}} live-konto(er) tar imot betaling.",
     "webhookLeveranserOvaarvaakes": "Webhook-leveranser overvåkes via koblinger > webhooks.",
     "nMislykkededeBetalingerDeSiste50": "{{n}} mislykkede betaling(er) de siste 50.",
@@ -11091,7 +11090,8 @@
     "laStaaTomForAaBeholde": "— la stå tom for å beholde",
     "avbryt": "AVBRYT",
     "ingenKontoerKonfigurertEnnaa": "Ingen kontoer konfigurert ennå.",
-    "providersLengthKontoerFronterMedFallback": "{{count}} konto(er) — fronter med fallback"
+    "providersLengthKontoerFronterMedFallback": "{{count}} konto(er) — fronter med fallback",
+    "betalingSortertNyestFoerst": "{{paymentslength}} betaling{{paymentslength1__er}} — sortert nyest først"
   },
   "studioRenderKo": {
     "renderKoe": "Render-kø",
@@ -11116,13 +11116,13 @@
     "forhaandsvis": "Forhåndsvis",
     "kampanje": "Kampanje",
     "ikkeKnyttetTilKampanje": "— ikke knyttet til kampanje",
-    "jobbShortidjobidErLagtI": "Jobb {{shortIdjobid}} er lagt i kø.",
     "renderJobbStartetPaaNytt": "Render-jobb startet på nytt",
     "fEILET24T": "FEILET 24 T",
     "queueDataStatusSummary": "{{active}} aktive · {{pending}} venter · {{completed}} fullført siste 24 t · {{failed}} feilet siste 24 t.",
     "processingKjoererIBakgrunn": "{{count}} kjører i bakgrunn",
     "henter": "henter …",
-    "queueDepthIInternKoe": "{{count}} i intern-kø"
+    "queueDepthIInternKoe": "{{count}} i intern-kø",
+    "jobbLagtKoe": "Jobb {{shortIdjobid}} er lagt i kø."
   },
   "svindelSenter": {
     "aIRisikoScoringAvOrdre": "AI-risiko-scoring av ordre, mønster-deteksjon og chargeback-håndtering",
@@ -11149,8 +11149,6 @@
     "bankIDViaVippsForNye": "BankID via Vipps for nye kunder",
     "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-svindel-1\" },",
     "eksporterRapport": "⊕ Eksporter rapport",
-    "fraudlengthHoeyRisikoOrdreSortert": "{{fraudlength}} høy-risiko-ordre · sortert etter score",
-    "fraudLengthHoeyRisikoOrdre": "${fraud.length} høy-risiko-ordre · ${blocked7d} blokkert/feilet siste 7 d · {{profileslength}} aktive risiko-profiler.",
     "hoeyRisikoOrdre": "HØY-RISIKO-ORDRE",
     "risikoKoe": "Risiko-kø",
     "flaggNyEPostNy": "Flagg ny e-post + ny adresse",
@@ -11188,7 +11186,9 @@
     "autoDiscardHeader": "Auto-forkast gamle pending-events",
     "autoDiscardLabel": "Aktiver auto-forkast",
     "autoDiscardSub": "Pending events eldre enn {{days}} dager flyttes til discarded.",
-    "autoDiscardDager": "Etter dager"
+    "autoDiscardDager": "Etter dager",
+    "hoeyRisikoOrdreSortert": "{{fraudlength}} høy-risiko-ordre · sortert etter score",
+    "hoeyRisikoOrdreBlokkert": "${fraud.length} høy-risiko-ordre · ${blocked7d} blokkert/feilet siste 7 d · {{profileslength}} aktive risiko-profiler."
   },
   "syncLogg": {
     "ingenSyncAktivitetEnnaa": "Ingen sync-aktivitet ennå",
@@ -11196,11 +11196,11 @@
     "ingenSyncAktivitetRegistrertEnnaa": "Ingen sync-aktivitet registrert ennå.",
     "klarteIkkeAaHenteSync": "Klarte ikke å hente sync-loggen fra serveren.",
     "ingenAktivitetVisHerNaar": "Ingen aktivitet — vis her når sync kjører",
-    "countsTotalHendelserTotaltCounts": "${counts.total} hendelser totalt · ${counts.last24h} siste døgn · {{countsfailed}} feilede.",
     "alleKilderSamlet": "alle kilder samlet",
-    "alleNewsetcombinedmapccs": "Alle ({{newSetcombinedmapccs}})",
     "fraIntegrasjonsstats": "{{count}} fra integrasjons-stats",
-    "kreverOppfoelging": "krever oppfølging"
+    "kreverOppfoelging": "krever oppfølging",
+    "hendelserTotaltSisteDoegn": "${counts.total} hendelser totalt · ${counts.last24h} siste døgn · {{countsfailed}} feilede.",
+    "alle": "Alle ({{newSetcombinedmapccs}})"
   },
   "teamMedlemDetaljDrawer": {
     "sendMfaPaaminnelse": "Send MFA-påminnelse",
@@ -11226,11 +11226,11 @@
     "trekkTilbake": "Trekk tilbake",
     "synkronisertFraOrganisasjonensBrukere": "Synkronisert fra organisasjonens brukere",
     "sjekkAtAlleAdministratorerHar": "Sjekk at alle administratorer har MFA aktivert",
-    "totaltMedlemmerAvTotaltmedlemmerBrukere": "{{totaltMedlemmer}} av {{totaltMedlemmer}} brukere",
     "lasterMedlemmer": "Laster medlemmer …",
     "totaltMedlemmerAktiveMedlemmer": "{{count}} aktive medlemmer · {{roles}} roller · {{pending}} åpne invitasjoner venter på aksept",
     "redigerPil": "Rediger →",
-    "redigerRolerPil": "Rediger roller →"
+    "redigerRolerPil": "Rediger roller →",
+    "brukere": "{{totaltMedlemmer}} av {{totaltMedlemmer}} brukere"
   },
   "tema": {
     "endringeneGjelderNaaForValgt": "Endringene gjelder nå for valgt front.",
@@ -11389,15 +11389,15 @@
     "aPINoekkelenErGyldigSelv": "API-nøkkelen er gyldig — selv om sendingen ikke finnes returneres det riktig",
     "henterTrackingStatus": "Henter tracking-status …",
     "fEIL": "FEIL",
-    "missinglengthNoekler": "{{missinglength}} nøkler",
-    "sisteTrendLengthTestkjoeringer": "Siste {{trendLength}} testkjøringer (eldst → nyest).",
     "mangler": "Mangler",
     "replitSecretsEr": "Replit Secrets er et workspace-verktøy for å lagre sensitive nøkler trygt.",
     "noekkel": "nøkkel",
     "produksjonAapneWorkspacetDittPaa": "produksjon. Åpne workspacet ditt på",
     "valgfrieNoeklerSatt": "Valgfrie nøkler satt:",
     "sisteItRecentTestsLengthTestkjoeringer": "Siste {{count}} testkjøringer",
-    "ingenFeilIDeSiste": "Ingen feil i de siste {{count}} kjøringene"
+    "ingenFeilIDeSiste": "Ingen feil i de siste {{count}} kjøringene",
+    "noekler": "{{missinglength}} nøkler",
+    "sisteTestkjoeringerEldstNyest": "Siste {{trendLength}} testkjøringer (eldst → nyest)."
   },
   "trafikkKonvertering": {
     "filtrerRapportenPaaFront": "Filtrer rapporten på front",
@@ -11427,7 +11427,7 @@
     "lagreUtkast": "Lagre utkast",
     "kunAapne": "Kun åpne",
     "manueltSendtNotatPaakrevd": "Manuelt sendt — notat (påkrevd)",
-    "syncFullfoertJFetched0": "Sync fullført — ${j.fetched ?? 0} hentet, {{jwritten0}} oppdatert."
+    "syncFullfoertHentetOppdatert": "Sync fullført — ${j.fetched ?? 0} hentet, {{jwritten0}} oppdatert."
   },
   "undersokelseBygger": {
     "undersoekelserBygger": "Undersøkelser — Bygger",
@@ -11520,13 +11520,13 @@
     "ingenVippsKontoErKonfigurert": "Ingen Vipps-konto er konfigurert.",
     "alleVippsKontoerErI": "Alle Vipps-kontoer er i testmodus.",
     "alle": "Alle",
-    "totalstrengerHandlinAutoriserteVippsBetalingTotals": "{{totalstrengerHandlin}} autoriserte Vipps-betaling{{totalstrengerHandlin}} venter på manuell capture.",
-    "filteredPaymentslengAvPaymentslengthBetalingPaymen": "{{filteredPaymentsleng}} av {{paymentslength}} betaling{{paymentslength1__er}} — sortert nyest først",
-    "captureFormatnoknumberpamouFraVippsNaa": "Capture {{formatNokNumberpamou}} fra Vipps nå?",
     "laStaaTomForAaBeholde": "— la stå tom for å beholde",
     "avbryt": "AVBRYT",
     "ingenKontoerKonfigurertEnnaa": "Ingen kontoer konfigurert ennå.",
-    "providersLengthKontoer": "{{count}} konto(er)"
+    "providersLengthKontoer": "{{count}} konto(er)",
+    "autoriserteVippsBetalingVenter": "{{totalstrengerHandlin}} autoriserte Vipps-betaling{{totalstrengerHandlin}} venter på manuell capture.",
+    "betalingSortertNyestFoerst": "{{filteredPaymentsleng}} av {{paymentslength}} betaling{{paymentslength1__er}} — sortert nyest først",
+    "captureVippsNaa": "Capture {{formatNokNumberpamou}} fra Vipps nå?"
   },
   "webhookReplay": {
     "velgPspFrontOgLim": "Velg PSP, front og lim inn rå JSON-body fra et tidligere webhook-kall",
@@ -11574,8 +11574,8 @@
     "visuellWorkflowBuilderIpaasMotor": "Visuell workflow-builder (iPaaS-motor) — bygg automatiseringer på tvers av connectorer.",
     "kjoereHistorikk": "Kjøre-historikk",
     "rediger": "Rediger",
-    "nyWorkflowNewdatetolocaledates": "Ny workflow — {{newDatetoLocaleDateS}}",
-    "lasterWorkflows": "Laster workflows…"
+    "lasterWorkflows": "Laster workflows…",
+    "nyWorkflow": "Ny workflow — {{newDatetoLocaleDateS}}"
   },
   "_BulkOpplasterOverlay": {
     "slippFilerHerEllerKlikk": "Slipp filer her eller klikk for å bla",
@@ -11612,14 +11612,14 @@
     "ingenDagligeTallEnnaa": "Ingen daglige tall ennå.",
     "registrertSomHandletPaa": "Registrert som handlet på.",
     "ingenAnbefalingerEnnaaForDette": "Ingen anbefalinger ennå for dette filteret.",
-    "fjoraarsSnittKrFormatnoktargetperdaDag": "Fjorårs-snitt: kr {{formatNoktargetPerDa}}/dag",
-    "runsTodayCountKjoeringRunstodaycount1erIDag": "${runsTodayCount} kjøring{{runsTodayCount1er}} i dag",
     "ingenKjoeringer": "Ingen kjøringer",
     "henter": "henter …",
     "ingenKunderSiste90d": "ingen kunder siste 90d",
-    "reprepeatCustomersAvReptotalcustomersKunder90d": "{{reprepeatCustomers}} av {{reptotalCustomers}} kunder · 90d",
-    "forrigeRepwindowdaysDPrevrepeatcustomersAv": "Forrige {{repwindowDays}}d: {{prevrepeatCustomers}} av {{prevtotalCustomers}} kunder = {{prevPctFormatted}}",
-    "overBudgetKampanjeOverbudget1R": "{{overBudget}} kampanje{{overBudget1__r}}"
+    "fjoraarsSnittKrDag": "Fjorårs-snitt: kr {{formatNoktargetPerDa}}/dag",
+    "kjoeringDag": "${runsTodayCount} kjøring{{runsTodayCount1er}} i dag",
+    "kunder": "{{reprepeatCustomers}} av {{reptotalCustomers}} kunder · 90d",
+    "forrigeDKunder": "Forrige {{repwindowDays}}d: {{prevrepeatCustomers}} av {{prevtotalCustomers}} kunder = {{prevPctFormatted}}",
+    "kampanje": "{{overBudget}} kampanje{{overBudget1__r}}"
   },
   "_demoRolle": {
     "adminSerRedigerOgSlett": "Admin ser Rediger og Slett på alle notater.",
@@ -11747,14 +11747,14 @@
     "administrer": "Administrer",
     "velgAlle": "Velg alle",
     "toem": "Tøm",
-    "byttSideEllerButikkNaa": "Bytt side eller butikk — nå: {{workspacename}} (${workspace.domain})",
     "byttMiljoeNaa": "Bytt miljø — nå: {{envlabel}}",
     "nyOrdre": "Ny ordre",
     "lansRKampanje": "Lansér kampanje",
     "kobleNyKilde": "Koble ny kilde",
     "alle": "Alle",
-    "liveerrorReasonKlartTalletKanVaereUtdatert": "{{liveerrorReasonKlart}}. Tallet kan være utdatert — sjekk backend/DB.",
-    "stegGjenstaar": "{{outstanding}} påkrevd(e) steg gjenstår ({{done}}/{{total}} ferdig)."
+    "stegGjenstaar": "{{outstanding}} påkrevd(e) steg gjenstår ({{done}}/{{total}} ferdig).",
+    "byttSideButikkNaa": "Bytt side eller butikk — nå: {{workspacename}} (${workspace.domain})",
+    "talletVaereUtdatertSjekk": "{{liveerrorReasonKlart}}. Tallet kan være utdatert — sjekk backend/DB."
   },
   "ackDialog": {
     "fEksVarsletLeverandoerVenter": "F.eks. Varslet leverandør, venter på svar",
@@ -11783,9 +11783,9 @@
     "lagrer": "Lagrer…",
     "lagreSomNyMapping": "Lagre som ny mapping",
     "fullPayloadKlikkITreet": "Full payload — klikk i treet for å bygge sti",
-    "kunneIkkeLagreErraserrormessage": "Kunne ikke lagre: {{errasErrormessage}}",
     "feilLiveqdataerrorUkje": "feil: {{liveQdataerror__ukje}}",
-    "henterFullPayload": "Henter full payload…"
+    "henterFullPayload": "Henter full payload…",
+    "kunneLagre": "Kunne ikke lagre: {{errasErrormessage}}"
   },
   "installedRow": {
     "ingenPaakrevdeHemmeligheterForDenne": "Ingen påkrevde hemmeligheter for denne connectoren.",
@@ -11849,8 +11849,8 @@
     "webhookInnboksPaaTversAv": "Webhook-innboks (på tvers av connectors)",
     "proevIgjen": "Prøv igjen",
     "mottattEnnaa": "mottatt ennå",
-    "raaPayloadItexternaleventidext": "Rå payload{{itexternalEventIdext}})",
-    "lasterWebhookInnboks": "Laster webhook-innboks…"
+    "lasterWebhookInnboks": "Laster webhook-innboks…",
+    "raaPayload": "Rå payload{{itexternalEventIdext}})"
   },
   "weeklyReportSettingsCard": {
     "hvaGjoerViIEn": "Hva gjør vi i en stille uke?",
@@ -11866,8 +11866,8 @@
     "lagre": "Lagre",
     "duVelgerSendTomRapport": "du velger \"Send tom rapport\".",
     "sendRapportMedTomCsv": "Send rapport med tom CSV likevel",
-    "rapportSendtResultitemscountMappingEr": "Rapport sendt ({{resultitemsCount}} mapping(er), {{resulttotalAlerts}} alarmer, {{resultsent}}/{{resultsentresultfail}} mottakere)",
-    "feiletReasonlabelUkjentf": "Feilet: {{reasonLabel__ukjentf}}"
+    "feiletReasonlabelUkjentf": "Feilet: {{reasonLabel__ukjentf}}",
+    "rapportSendtMappingAlarmer": "Rapport sendt ({{resultitemsCount}} mapping(er), {{resulttotalAlerts}} alarmer, {{resultsent}}/{{resultsentresultfail}} mottakere)"
   },
   "aBTestingTab": {
     "ingenABTesterEnnaa": "Ingen A/B-tester ennå",
@@ -11913,7 +11913,7 @@
     "beloepetIKronerBrukesVed": "Beløpet i kroner brukes ved neste renewal og nullstilles automatisk etterpå. Lagres som øre i databasen.",
     "ingenHendelserEnnaa": "Ingen hendelser ennå.",
     "ingenOrdrerEnnaa": "Ingen ordrer ennå.",
-    "nivaaTsequence": "Nivå {{tsequence}}"
+    "nivaa": "Nivå {{tsequence}}"
   },
   "adCreativeStudioTabCards": {
     "visVgNativeForhaandsvisning": "Vis VG native forhåndsvisning",
@@ -11942,10 +11942,10 @@
     "kampanje": "Kampanje",
     "toppKampanjerEtterKonverteringsrate": "Topp kampanjer (etter konverteringsrate)",
     "topCampaigns0nameHarHoeyesteKonverteringsrateVurde": "\"{{topCampaigns0name}}\" har høyeste konverteringsrate — vurder økt budsjett",
-    "lowPerformerslengthKampanjeRHarUnder": "{{lowPerformerslength}} kampanje(r) har under 1% konverteringsrate — vurder å pause",
     "totaltHarPartnerne": "Totalt har partnerne generert {{revenue}} i inntekter fra {{conversions}} konverteringer på tvers av {{campaigns}} kampanjer.",
     "aktiveKampanjer": "aktive kampanjer",
-    "dinPartnerannonseringRoas": "Din partnerannonsering viser en samlet ROAS på"
+    "dinPartnerannonseringRoas": "Din partnerannonsering viser en samlet ROAS på",
+    "kampanjeRKonverteringsrateVurder": "{{lowPerformerslength}} kampanje(r) har under 1% konverteringsrate — vurder å pause"
   },
   "adsPartnersSeksjonSections": {
     "variantForespoersler": "Variant-forespørsler",
@@ -12181,9 +12181,9 @@
     "kampanjeIkkeFunnet": "Kampanje ikke funnet",
     "genererEnUnikLenkeTil": "Generer en unik lenke til en offentlig rapport som oppdateres automatisk.",
     "naavaerendeCpa0cpaKr": "Nåværende: {{cpa0cpa}} kr",
-    "windowlocationoriginRapportRessharetoken": "{{windowlocationorigin}}/rapport/{{resshareToken}}",
-    "vgSyncStatuslatestcaKampanjeRMatchet": "— {{vgSyncStatuslatestca}} kampanje(r) matchet",
-    "cpaMaalMaksCampaigngoalvaluetolKr": "{{cpa}}) : \"–\"} / mål: maks {{campaigngoalValuetoL}} kr"
+    "rapport": "{{windowlocationorigin}}/rapport/{{resshareToken}}",
+    "kampanjeRMatchet": "— {{vgSyncStatuslatestca}} kampanje(r) matchet",
+    "maalMaksKr": "{{cpa}}) : \"–\"} / mål: maks {{campaigngoalValuetoL}} kr"
   },
   "campaignAnalysisTabWizard": {
     "kampanjemaal": "Kampanjemål",
@@ -12228,7 +12228,7 @@
     "fEksVitenskapeligForklaringAv": "F.eks: Vitenskapelig forklaring av melaninproduksjon og hvordan betakaroten støtter naturlig brunfarge",
     "forhaandsvisSidenOgPubliserNaar": "Forhåndsvis siden og publiser når du er klar.",
     "forhaandsvis": "Forhåndsvis",
-    "tPagesCampaignwizardWizardNocampaign": "{t(\"pages.campaignWizard.wizard.noCampaign\", \"Ingen kampanje\")}"
+    "pagesCampaignwizardWizard": "{t(\"pages.campaignWizard.wizard.noCampaign\", \"Ingen kampanje\")}"
   },
   "cannibalizationPanel": {
     "soekeordDerOrganiskAlleredeDominerer": "Søkeord der organisk allerede dominerer og betalte annonser kan kuttes",
@@ -12317,8 +12317,8 @@
     "forhaandsvisPlan": "Forhåndsvis plan",
     "avbryt": "Avbryt",
     "lagre": "Lagre",
-    "lagreBulkpreviewslotslengArtikkelslots": "Lagre {{bulkPreviewSlotsleng}} artikkelslots",
-    "redigerElement": "Rediger element"
+    "redigerElement": "Rediger element",
+    "lagreArtikkelslots": "Lagre {{bulkPreviewSlotsleng}} artikkelslots"
   },
   "contentPlanTabHealth": {
     "genereringStartetPaaNytt": "Generering startet på nytt",
@@ -12327,7 +12327,7 @@
     "pipenKjoererNormalt": "Pipen kjører normalt",
     "generererNaa": "Genererer nå",
     "proevIgjen": "Prøv igjen",
-    "avUkemaalStatsweeklytarget": "av ukemål {{statsweeklyTarget}}"
+    "ukemaal": "av ukemål {{statsweeklyTarget}}"
   },
   "contentPlanTabKeywords": {
     "soekeordGenerert": "Søkeord generert",
@@ -12444,9 +12444,9 @@
     "brukRePushForAa": "Bruk «Re-push» for å overstyre.",
     "vilDuPauseAutoSync": "Vil du pause auto-sync mens du jobber? Den slås på igjen automatisk",
     "ikkeNaa": "Ikke nå",
-    "duHarLagretBurstcountGanger": "Du har lagret ${burstCount} ganger på kort tid. Slås på igjen etter {{MathroundAUTO_PAUSE_}} min uten nye lagringer.",
     "ingenNyeLagringerPaaMathroundauto": "Ingen nye lagringer på {{MathroundAUTO_PAUSE_}} min — auto-sync er slått på igjen.",
-    "feilResstatus": "Feil ({{resstatus}})"
+    "duLagretGangerKort": "Du har lagret ${burstCount} ganger på kort tid. Slås på igjen etter {{MathroundAUTO_PAUSE_}} min uten nye lagringer.",
+    "feil": "Feil ({{resstatus}})"
   },
   "dashboardTabActions": {
     "venterPaaGodkjenning": "Venter på godkjenning",
@@ -12502,10 +12502,7 @@
     "velgPeriode": "Velg periode",
     "proevIgjen": "Prøv igjen",
     "rapportHtml": "Rapport (HTML)",
-    "completedFullfoertAvTotalSnitt": "${completed} fullført av ${total} · snitt {{formatKrorderStatsav}}",
-    "fmtOverviewUniquevisitors0Totalt": "${fmt(overview?.uniqueVisitors || 0)} totalt besøkende{{pagePerformancesiteM}} sider/sesjon",
     "nyArtikkel": "Ny artikkel",
-    "totalBestillingTotal1ErPartsjoin": "{{total}} bestilling{{total1__er}} · {{partsjoin}}",
     "salg": "salg",
     "organisk": "Organisk",
     "salgsrate": "Salgsrate",
@@ -12514,7 +12511,10 @@
     "tooltipSalgsrate": "Andel besøkende som gjennomfører et kjøp.",
     "tooltipAbonnement": "Abonnement og gjenkjøp — andel av totale kjøp.",
     "kansellertAvOrdrer": "{{cancelled}} kansellert av {{total}} ordrer",
-    "publishedCountArtiklerLiveVenter": "{{count}} artikler live · {{pending}} venter"
+    "publishedCountArtiklerLiveVenter": "{{count}} artikler live · {{pending}} venter",
+    "fullfoertSnitt": "${completed} fullført av ${total} · snitt {{formatKrorderStatsav}}",
+    "totaltBesoekendeSiderSesjon": "${fmt(overview?.uniqueVisitors || 0)} totalt besøkende{{pagePerformancesiteM}} sider/sesjon",
+    "bestilling": "{{total}} bestilling{{total1__er}} · {{partsjoin}}"
   },
   "driftDashboard": {
     "enEllerFlereDriftspoerringerFeilet": "En eller flere driftspørringer feilet. Tallene kan være ufullstendige.",
@@ -12763,11 +12763,11 @@
     "velg": "Velg...",
     "velgProdukt": "Velg produkt...",
     "produkter": "Produkter",
-    "nyLabeltolowercase": "Ny {{labeltoLowerCase}}...",
     "opplosning": "Oppløsning",
     "skarphet": "Skarphet",
     "komposisjon": "Komposisjon",
-    "redigerProfil": "Rediger profil"
+    "redigerProfil": "Rediger profil",
+    "nyMedLabel": "Ny {{labeltoLowerCase}}..."
   },
   "kreativtVerkstedTabProduction": {
     "klarTilAaProdusere": "Klar til å produsere",
@@ -12896,7 +12896,7 @@
     "soekEtterVideoer": "Søk etter videoer...",
     "soekEtterBilder": "Søk etter bilder...",
     "soek": "Søk",
-    "feilResstatus": "Feil {{resstatus}}"
+    "feil": "Feil {{resstatus}}"
   },
   "pipelineKanbanBoard": {
     "handlingUtfoert": "Handling utført",
@@ -12915,8 +12915,8 @@
     "eksperimentOpprettetInnstillingerAktiver": "Eksperiment opprettet — innstillinger aktiveres ved neste generering",
     "avbryt": "Avbryt",
     "fullfoerOgEvaluer": "Fullfør og evaluer",
-    "forslagRegistrertForSuggestionarticletitAapne": "Forslag registrert for \"{{suggestionarticleTit}}\" — åpne artikkelen for å gjøre endringer",
-    "opprettNyttEksperiment": "Opprett nytt eksperiment"
+    "opprettNyttEksperiment": "Opprett nytt eksperiment",
+    "forslagRegistrertAapneArtikkelen": "Forslag registrert for \"{{suggestionarticleTit}}\" — åpne artikkelen for å gjøre endringer"
   },
   "portalUsersTab": {
     "abonnererPaaDagligNattRapport": "Abonnerer på daglig natt-rapport (06:00 Oslo)",
@@ -12972,10 +12972,10 @@
     "ingenBilderLastetOppEnnaa": "Ingen bilder lastet opp ennå. Klikk «Last opp bilde» for å legge til det første.",
     "detFinnesIngenAndreProduktbilder": "Det finnes ingen andre produktbilder å bytte referansene til.",
     "aapne": "Åpne →",
-    "iBrukUsagecountStedUsagecount1er": "I bruk {{usageCount}} sted{{usageCount1er}} — klikk for å se hvor",
     "frameCountHjelp": "Tom = utled fra sprite-størrelsen (kvadratiske frames antas). Sett et heltall mellom 1 og 360 for ikke-kvadratiske rigger.",
     "rekkefolgenLagret": "Rekkefølgen er lagret",
-    "bilderOppdatert": "{{count}} bilder oppdatert."
+    "bilderOppdatert": "{{count}} bilder oppdatert.",
+    "brukStedKlikkSe": "I bruk {{usageCount}} sted{{usageCount1er}} — klikk for å se hvor"
   },
   "productionWizardSteps": {
     "fokusSoekeord": "Fokus-søkeord",
@@ -12994,12 +12994,12 @@
     "ingenTrafikkdataEnnaaPubliserNoen": "Ingen trafikkdata ennå. Publiser noen artikler først.",
     "boerVaere100": " (bør være 100%)",
     "anbefaltBasertPaaTrafikkdata": "Anbefalt basert på trafikkdata",
-    "basertPaaRecsstrategytotalartPubliserteArtikler": "basert på {{recsstrategytotalArt}} publiserte artikler",
     "soekeord": "søkeord",
     "scrollDybde": "Scroll-dybde",
     "tidPaaSide": "Tid på side",
     "fluktrate": "Fluktrate",
-    "ctaKlikk": "CTA-klikk"
+    "ctaKlikk": "CTA-klikk",
+    "basertPubliserteArtikler": "basert på {{recsstrategytotalArt}} publiserte artikler"
   },
   "productionWizardSteps2": {
     "boerVaere100": "(bør være 100%)",
@@ -13027,7 +13027,7 @@
     "norskeKvinner2555Aar": "Norske kvinner 25-55 år",
     "aIFylteInnAutomatikkInnstillinger": "AI fylte inn automatikk-innstillinger",
     "tilbake": "Tilbake",
-    "keywordsLengthSoekeordOgTopicslength": "${keywords.length} søkeord og {{topicslength}} emner basert på data."
+    "soekeordEmnerBasertData": "${keywords.length} søkeord og {{topicslength}} emner basert på data."
   },
   "redirectsTab": {
     "beggeUrlFeltMaaFylles": "Begge URL-felt må fylles ut",
@@ -13137,7 +13137,7 @@
     "statusVisesSomSynkEr": "Status vises som «Synk er forsinket» når siste vellykkede synk er eldre enn dette antallet timer. Standard: 2 t.",
     "statusVisesSomSynkfeilNaar": "Status vises som «Synkfeil» når andelen feilede synker i tidsvinduet er minst denne prosenten. Standard: 20 %.",
     "administrerNettstedetsIdentitetKontaktinfoSosiale": "Administrer nettstedets identitet, kontaktinfo, sosiale medier og SEO-standarder.",
-    "feilResstatus": "Feil {{resstatus}}"
+    "feil": "Feil {{resstatus}}"
   },
   "smartReportingPanel": {
     "kunneIkkeParseDataSjekk": "Kunne ikke parse data. Sjekk formatet og prøv igjen.",
@@ -13200,11 +13200,11 @@
     "aVBRYT": "AVBRYT",
     "tILBAKE": "← TILBAKE",
     "lASTER": "LASTER…",
-    "disconnectFeiletHttpResstatus": "Disconnect feilet (HTTP {{resstatus}})",
     "tillatelser": "Tillatelser = Lese/Skrive",
     "gaaT": "Gå til",
     "klikkLeggTil": "Klikk",
-    "giNavnVelgBrukerSett": ", gi den et beskrivende navn (f.eks. «MatrixCore»), velg bruker, og sett"
+    "giNavnVelgBrukerSett": ", gi den et beskrivende navn (f.eks. «MatrixCore»), velg bruker, og sett",
+    "disconnectFeiletHttp": "Disconnect feilet (HTTP {{resstatus}})"
   },
   "ytelseDashboard": {
     "sEOScoringInnholdsanalyseTrafikkOg": "SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen.",
@@ -13227,7 +13227,7 @@
     "avKlyngenErISammeBotte": "av klyngen er i samme bøtte.",
     "autoRegenPctVellykket": "{{pct}} % vellykket",
     "vellykkeedeForsok": "vellykkede / forsøk",
-    "articlesLengthArtiklerInjectedCountSuggestedOnly": "{{total}} artikler · {{injected}} injisert · {{suggested}} kun foreslått"
+    "artiklerInjisertForeslaatt": "{{total}} artikler · {{injected}} injisert · {{suggested}} kun foreslått"
   },
   "dashboardCharts": {
     "ingenTrafikkdataEnnaa": "Ingen trafikkdata ennå",
@@ -13268,8 +13268,8 @@
     "ingenPlattformdataEnnaa": "Ingen plattformdata ennå",
     "targetingForslagVisesHerNaar": "Targeting-forslag vises her når annonsedata fra Meta, Google eller TikTok er tilgjengelig",
     "forslageneOverErBasertPaa": "Forslagene over er basert på historiske data og vises som informasjon. Endringer i targeting og budsjett styres via MatrixCORE.",
-    "hoeyCpaFormatkrscpaBoerOptimaliseres": "Høy CPA ({{formatKrscpa}}) — bør optimaliseres",
-    "svaertLavCtrSctrKreativene": "Svært lav CTR ({{sctr}}%) — kreativene engasjerer ikke"
+    "svaertLavCtrSctrKreativene": "Svært lav CTR ({{sctr}}%) — kreativene engasjerer ikke",
+    "hoeyCpaOptimaliseres": "Høy CPA ({{formatKrscpa}}) — bør optimaliseres"
   },
   "articlesSection": {
     "ingenPubliserteArtiklerEnnaa": "Ingen publiserte artikler ennå",
@@ -13452,8 +13452,8 @@
   },
   "kunde360Drawer": {
     "akkuratNaa": "akkurat nå",
-    "statusOStatusPaaOid": "Status «${o.status}» på {{oid}}",
-    "beloepObelop": "Beløp {{obelop}}"
+    "beloepObelop": "Beløp {{obelop}}",
+    "status": "Status «${o.status}» på {{oid}}"
   },
   "kundeserviceInnboks": {
     "hoey": "Høy",
@@ -13493,8 +13493,8 @@
     "sporingBleNettoppOppdatertVent": "Sporing ble nettopp oppdatert — vent et minutt før neste forsøk",
     "hentSisteSporingsEventsFra": "Hent siste sporings-events fra transportør nå",
     "oppdaterSporingNaa": "Oppdater sporing nå",
-    "kunneIkkeNaaTransportoerResperror": "Kunne ikke nå transportør ({{resperror}})",
-    "feil": "feil"
+    "feil": "feil",
+    "kunneNaaTransportoer": "Kunne ikke nå transportør ({{resperror}})"
   },
   "prislister": {
     "produktnavnOgPrisErPaakrevd": "Produktnavn og pris er påkrevd"
@@ -13540,12 +13540,12 @@
     "naarDetteEndepunktetTriggesVil": "Når dette endepunktet trigges vil leveranse-historikk dukke opp her.",
     "iNGENWebhooks": "INGEN WEBHOOKS",
     "alleAktiveWebhooksSvarerNormalt": "Alle aktive webhooks svarer normalt.",
-    "totalsaktiveAktiveEndepunkterTotalsplatformerPlatt": "{{totalsaktive}} aktive endepunkter · {{totalsplatformer}} plattformer · {{totalsfeilede}} med feil siste døgn.",
-    "totalsfeiledeWebhookTotalsfeilede1SHar": "{{totalsfeilede}} webhook{{totalsfeilede1__s}} har registrert feil.",
-    "statsBucketsdownWebhookStatsbucketsdown1ErNede": "{{statsBucketsdown}} webhook{{statsBucketsdown1_er}} nede eller har 3+ feil på rad.",
     "mEDFeil": "MED FEIL",
-    "rowslengthRegistrerteEndepunkterSortertEtter": "{{rowslength}} registrerte endepunkter — sortert etter sist trigget",
-    "forsoek": "forsøk"
+    "forsoek": "forsøk",
+    "aktiveEndepunkterPlattformerFeil": "{{totalsaktive}} aktive endepunkter · {{totalsplatformer}} plattformer · {{totalsfeilede}} med feil siste døgn.",
+    "webhookRegistrertFeil": "{{totalsfeilede}} webhook{{totalsfeilede1__s}} har registrert feil.",
+    "webhookNedeFeilRad": "{{statsBucketsdown}} webhook{{statsBucketsdown1_er}} nede eller har 3+ feil på rad.",
+    "registrerteEndepunkterSortertEtter": "{{rowslength}} registrerte endepunkter — sortert etter sist trigget"
   },
   "_states": {
     "ingenDataAaVise": "Ingen data å vise",
@@ -13590,14 +13590,14 @@
     "formatOverskriftPaaLinje1": "Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.",
     "fyllInnBaadeOverskriftOg": "Fyll inn både overskrift og URL.",
     "forhaandsvisningVgNative": "Forhåndsvisning — VG Native",
-    "filstoerrelseErSizekbTofixed0": "Filstørrelse er ${sizeKb.toFixed(0)} KB — maks er {{maxSizeKb}} KB",
-    "bildetMaaHa11": "Bildet må ha 1:1-ratio (kvadratisk) — er ${img.width}×{{imgheight}}px",
-    "startNaaRaskSommerfargeSterkere": "Start nå: Rask sommerfarge, sterkere hår og negler\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\\n\\nRaskt dyp farge med 20mg betakaroten + vitaminer\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg"
+    "startNaaRaskSommerfargeSterkere": "Start nå: Rask sommerfarge, sterkere hår og negler\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\\n\\nRaskt dyp farge med 20mg betakaroten + vitaminer\\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg",
+    "filstoerrelseKbMaksKb": "Filstørrelse er ${sizeKb.toFixed(0)} KB — maks er {{maxSizeKb}} KB",
+    "bildetHaRatioKvadratisk": "Bildet må ha 1:1-ratio (kvadratisk) — er ${img.width}×{{imgheight}}px"
   },
   "adCreativeStudioTabPreview": {
     "handleNaa": "Handle nå",
     "lagringFeiletProevIgjen": "Lagring feilet. Prøv igjen.",
-    "tAdcreativePreviewSelectcampaignplaceholderVelg": "{t(\"adCreative.preview.selectCampaignPlaceholder\", \"Velg kampanje…\")}"
+    "adcreativePreviewSelectcampaignplaceholder": "{t(\"adCreative.preview.selectCampaignPlaceholder\", \"Velg kampanje…\")}"
   },
   "adCreativeStudioTabProjects": {
     "ingenAssetsAaLagre": "Ingen assets å lagre",
@@ -13663,7 +13663,7 @@
     "venterPaaKonto": "Venter på konto",
     "synkroniserNaa": "Synkroniser nå",
     "klikkVerktoeyOgInnstillingerApi": "Klikk Verktøy og innstillinger > API-senter",
-    "tAdsmanagerPlatformSelectaccountVelg": "? t(\"adsManager.platform.selectAccount\", \"Velg konto…\")"
+    "adsmanagerPlatformSelectaccount": "? t(\"adsManager.platform.selectAccount\", \"Velg konto…\")"
   },
   "adPreviewMockup": {
     "kjoepNaa": "Kjøp nå",
@@ -13675,7 +13675,7 @@
   "adminUrlBuilder": {
     "opprettAnnonseVarianterIKampanjer": "Opprett annonse-varianter i kampanjer for å generere sporings-URLer",
     "bannerstoerrelse": "Bannerstørrelse",
-    "tAdsmanagerUrlbuilderFilterallcampaignsAlle": "{t(\"adsManager.urlBuilder.filterAllCampaigns\", \"Alle kampanjer\")}"
+    "adsmanagerUrlbuilderFilterallcampaigns": "{t(\"adsManager.urlBuilder.filterAllCampaigns\", \"Alle kampanjer\")}"
   },
   "adsManagerTabBuilder": {
     "heiLaOssByggeEn": "Hei! La oss bygge en annonsekampanje for Royal Tan. Beskriv hva du vil oppnå, eller fyll ut skjemaet til venstre — jeg hjelper deg underveis. Du kan også be meg generere annonsetekster, foreslå målgrupper, eller optimalisere for lavere CPA.",
@@ -13703,7 +13703,7 @@
     "ingenVarianterMedDataEnnaa": "Ingen varianter med data ennå.",
     "kjoerAnalyse": "Kjør analyse",
     "klikkKjoerAnalyseForAi": "Klikk «Kjør analyse» for AI-baserte anbefalinger.",
-    "tAdsmanagerBuilderVarianttitleVariant": "--- ${t(\"adsManager.builder.variantTitle\", \"Variant {{label}}\", { label: variant.variantLabel })} ---\\n\\n${t(\"adsManager.views.detail.primaryText\", \"Primærtekst\")}:\\n${variant.primaryText}\\n\\n${t(\"adsManager.views.detail.headline\", \"Overskrift\")}:\\n${variant.headline}\\n\\n${t(\"adsManager.views.detail.description\", \"Beskrivelse\")}:\\n${variant.description}\\n\\n${t(\"adsManager.views.detail.cta\", \"CTA\")}: ${CTA_OPTIONS.find(c => c.value === variant.callToAction)?.label || variant.callToAction}\\n\\n${t(\"adsManager.views.detail.trackingUrl\", \"Sporingslenke\")}:\\n{{varianttrackingUrl}}"
+    "variantClipboardText": "--- ${t(\"adsManager.builder.variantTitle\", \"Variant {{label}}\", { label: variant.variantLabel })} ---\\n\\n${t(\"adsManager.views.detail.primaryText\", \"Primærtekst\")}:\\n${variant.primaryText}\\n\\n${t(\"adsManager.views.detail.headline\", \"Overskrift\")}:\\n${variant.headline}\\n\\n${t(\"adsManager.views.detail.description\", \"Beskrivelse\")}:\\n${variant.description}\\n\\n${t(\"adsManager.views.detail.cta\", \"CTA\")}: ${CTA_OPTIONS.find(c => c.value === variant.callToAction)?.label || variant.callToAction}\\n\\n${t(\"adsManager.views.detail.trackingUrl\", \"Sporingslenke\")}:\\n{{varianttrackingUrl}}"
   },
   "adsManagerTab": {
     "annonsehaandtering": "Annonsehåndtering"
@@ -13715,11 +13715,11 @@
     "forslagUtfoert": "Forslag utført",
     "kunneIkkeUtfoereForslaget": "Kunne ikke utføre forslaget.",
     "alleForslagErAlleredeUtfoert": "Alle forslag er allerede utført.",
-    "appliedForbedringerUtfoertFailedFeilet": "{{applied}} forbedringer utført, {{failed}} feilet.",
     "klikkAnalyserArtikkelForAa": "Klikk \\\"Analyser artikkel\\\" for å få AI-drevne forbedringsforslag.",
     "utfoerer": "Utfører...",
     "utfoert": "Utført",
-    "versjonshistorikkKlikkForAaGjenopprette": "Versjonshistorikk (klikk for å gjenopprette)"
+    "versjonshistorikkKlikkForAaGjenopprette": "Versjonshistorikk (klikk for å gjenopprette)",
+    "forbedringerUtfoertFeilet": "{{applied}} forbedringer utført, {{failed}} feilet."
   },
   "audiencesTabSections": {
     "ingenTrentModellEnnaa": "Ingen trent modell ennå",
@@ -13759,10 +13759,10 @@
     "forslagMerketPaaForhaandEr": "Forslag merket på forhånd er det vi anbefaler basert på siste kjøringer. Du kan velge bort.",
     "sjekkAtAltStemmerFoer": "Sjekk at alt stemmer før du starter.",
     "laFeltetStaaTomtFor": "La feltet stå tomt for å starte umiddelbart.",
-    "tWorkflowWizardSteptitlesConfirm": "t(\"workflow.wizard.stepTitles.confirm\", \"Bekreft og start\"),",
-    "tWorkflowWizardSteptitlesBrief": "t(\"workflow.wizard.stepTitles.brief\", \"Brief og innstillinger\"),",
-    "tWorkflowWizardStep1Single": "{t(\"workflow.wizard.step1.single.planItemPlaceholder\", \"— Velg fra plan —\")}",
-    "tWorkflowWizardStep1Campaign": "{t(\"workflow.wizard.step1.campaign.clusterPlaceholder\", \"— Velg cluster —\")}"
+    "workflowWizardSteptitles": "t(\"workflow.wizard.stepTitles.confirm\", \"Bekreft og start\"),",
+    "stepTitleBriefInnstillinger": "t(\"workflow.wizard.stepTitles.brief\", \"Brief og innstillinger\"),",
+    "stepSinglePlanItemPlaceholder": "{t(\"workflow.wizard.step1.single.planItemPlaceholder\", \"— Velg fra plan —\")}",
+    "stepCampaignClusterPlaceholder": "{t(\"workflow.wizard.step1.campaign.clusterPlaceholder\", \"— Velg cluster —\")}"
   },
   "autopilotDashboardWidget": {
     "loer": "Lør",
@@ -13775,9 +13775,9 @@
     "mangeSubmitForsoek": "Mange submit-forsøk",
     "mLModellenFlaggetMoensteret": "ML-modellen flagget mønsteret",
     "fantIngenAdferdsProfilFor": "Fant ingen adferds-profil for besøkende.",
-    "treffPaaSigidsLengthKjent": "Treff på ${sigIds.length} kjent svindel-signatur{{sigIdslength1er}}",
-    "feilResstatus": "Feil ({{resstatus}})",
-    "notFoundForVisitor": "Fant ingen adferds-profil for besøkende."
+    "notFoundForVisitor": "Fant ingen adferds-profil for besøkende.",
+    "treffKjentSvindelSignatur": "Treff på ${sigIds.length} kjent svindel-signatur{{sigIdslength1er}}",
+    "feil": "Feil ({{resstatus}})"
   },
   "bildeloggTab": {
     "aktivUtendoers": "Aktiv utendørs",
@@ -13822,7 +13822,7 @@
   "coreWebVitals": {
     "daarlig": "Dårlig",
     "coreWebVitalsDataEr": "Core Web Vitals-data er ikke tilgjengelig ennå.",
-    "percentDaarlig": "{{percent}}% dårlig"
+    "andelDaarlig": "{{percent}}% dårlig"
   },
   "creativeFeedbackPanel": {
     "beAiDirektoerOmKontroll": "Be AI-direktør om kontroll-vurdering",
@@ -13957,7 +13957,6 @@
   "qualityAlertsWidget": {
     "forMangeRoedeNoveltyRapporter": "For mange røde novelty-rapporter",
     "roedeNovelty": "Røde novelty",
-    "sistUtloestRelativeCooldownHours": "Sist utløst {{relative}} · cooldown {{hours}} t",
     "maaVaere0100": "Må være 0–100 %",
     "maaVaereHeltall1720": "Må være heltall 1–720",
     "fraDenDagligeKvalitetsOvervaakeren": "Fra den daglige kvalitets-overvåkeren. Tersklene under settes i pipeline-innstillingene.",
@@ -13965,14 +13964,15 @@
     "terskelRoede2": "Terskel røde (%)",
     "lagresTilPipelineInnstillingeneOg": "Lagres til pipeline-innstillingene og påvirker scheduleren umiddelbart.",
     "overvaakerenKjoererDagligOgVarsler": "Overvåkeren kjører daglig og varsler bare når en terskel passeres i siste 7 dager.",
-    "markerSomHaandtertOgNullstill": "Marker som håndtert og nullstill cooldown for denne varsel-typen"
+    "markerSomHaandtertOgNullstill": "Marker som håndtert og nullstill cooldown for denne varsel-typen",
+    "sistUtloestCooldownT": "Sist utløst {{relative}} · cooldown {{hours}} t"
   },
   "qualityReport": {
-    "fiksFoelgendeSvakhetWeakness": "Fiks følgende svakhet: {{weakness}}",
     "kjoerAnalyse": "Kjør analyse",
     "kjoerPaaNytt": "Kjør på nytt",
     "kjoerer": "Kjører...",
-    "klikkKjoerAnalyseForAa": "Klikk «Kjør analyse» for å se kvalitetsrapport"
+    "klikkKjoerAnalyseForAa": "Klikk «Kjør analyse» for å se kvalitetsrapport",
+    "fiksFoelgendeSvakhet": "Fiks følgende svakhet: {{weakness}}"
   },
   "toolsSidepanel": {
     "maalgruppe": "Målgruppe",
@@ -14009,9 +14009,9 @@
     "adminMarkedTilfredshetsRapport": "/admin/marked/tilfredshets-rapport",
     "kontaktEnSuperadminForAa": "Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet.",
     "tilbakeTilAdmin": "↶ tilbake til admin",
-    "tilbakeTilAdminComponentname": "Tilbake til admin · {{componentName}}",
-    "componentNameHarIngenDefaultEksport": "«{{componentName}}» har ingen default-eksport.",
-    "kontaktSuperadminAktivere": "Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet."
+    "kontaktSuperadminAktivere": "Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet.",
+    "tilbakeAdmin": "Tilbake til admin · {{componentName}}",
+    "ingenDefaultEksport": "«{{componentName}}» har ingen default-eksport."
   },
   "bundles": {
     "redigerBundle": "Rediger bundle",
@@ -14028,10 +14028,10 @@
     "trukketTilbake": "Trukket tilbake",
     "slett": "Slett",
     "lagreNotat": "Lagre notat",
-    "pendinglengthVenterSortertEldsteFoerst": "{{pendinglength}} venter — sortert eldste først",
     "venterPaaBehandling": "venter på behandling",
     "requestsLengthTotalt": "{{count}} totalt",
-    "aapne": "Åpne →"
+    "aapne": "Åpne →",
+    "venterSortertEldsteFoerst": "{{pendinglength}} venter — sortert eldste først"
   },
   "globalSok": {
     "kunder": "kunder"
@@ -14043,7 +14043,7 @@
     "oversikt": "oversikt",
     "partnereKampanjer": "partnere-kampanjer",
     "oversiktTAdspartnersseksjontypesOversikt": "oversikt: t(\"adsPartnersSeksjonTypes:oversikt\"),",
-    "tAdspartnersseksjontypesPartnerekampanje": "t(\"adsPartnersSeksjonTypes:partnereKampanjer\"): \"partnere-kampanjer\","
+    "partnereKampanjerInline": "t(\"adsPartnersSeksjonTypes:partnereKampanjer\"): \"partnere-kampanjer\","
   },
   "adsPartnersSeksjon": {
     "oversikt": "oversikt",
@@ -14151,16 +14151,16 @@
     "tilbakeTilOversikt": "Tilbake til oversikt"
   },
   "fakturaer": {
-    "tAdminpagesFakturaerAllstatuses": "{t(\"adminPages.fakturaer.allStatuses\")}",
-    "tAdminpagesFakturaerStatusissued": "{t(\"adminPages.fakturaer.statusIssued\")}",
-    "tAdminpagesFakturaerStatusoverdue": "{t(\"adminPages.fakturaer.statusOverdue\")}",
-    "tAdminpagesFakturaerStatuspaid": "{t(\"adminPages.fakturaer.statusPaid\")}",
-    "tAdminpagesFakturaerStatuscredited": "{t(\"adminPages.fakturaer.statusCredited\")}",
-    "tAdminpagesFakturaerStatuscancelled": "{t(\"adminPages.fakturaer.statusCancelled\")}",
-    "tAdminpagesFakturaerAlltypes": "{t(\"adminPages.fakturaer.allTypes\")}",
-    "tAdminpagesFakturaerTypestandard": "{t(\"adminPages.fakturaer.typeStandard\")}",
-    "tAdminpagesFakturaerTypemanual": "{t(\"adminPages.fakturaer.typeManual\")}",
-    "tAdminpagesFakturaerTyperenewal": "{t(\"adminPages.fakturaer.typeRenewal\")}"
+    "adminpagesFakturaerAllstatuses": "{t(\"adminPages.fakturaer.allStatuses\")}",
+    "adminpagesFakturaerStatusissued": "{t(\"adminPages.fakturaer.statusIssued\")}",
+    "adminpagesFakturaerStatusoverdue": "{t(\"adminPages.fakturaer.statusOverdue\")}",
+    "adminpagesFakturaerStatuspaid": "{t(\"adminPages.fakturaer.statusPaid\")}",
+    "adminpagesFakturaerStatuscredited": "{t(\"adminPages.fakturaer.statusCredited\")}",
+    "adminpagesFakturaerStatuscancelled": "{t(\"adminPages.fakturaer.statusCancelled\")}",
+    "adminpagesFakturaerAlltypes": "{t(\"adminPages.fakturaer.allTypes\")}",
+    "adminpagesFakturaerTypestandard": "{t(\"adminPages.fakturaer.typeStandard\")}",
+    "adminpagesFakturaerTypemanual": "{t(\"adminPages.fakturaer.typeManual\")}",
+    "adminpagesFakturaerTyperenewal": "{t(\"adminPages.fakturaer.typeRenewal\")}"
   },
   "configFieldInput": {
     "velg": "— velg —"
@@ -14168,7 +14168,7 @@
   "jsonTreeNode": {
     "velgPath": "Velg {{path}}",
     "brukPathAlleElementer": "Bruk {{path}}[*] (alle elementer)",
-    "velgChildpath": "Velg {{childPath}}"
+    "velg": "Velg {{childPath}}"
   },
   "fakturaAbo": {},
   "markedsPlassen": {},
@@ -14185,7 +14185,7 @@
     "adminSalgKunderId": "/admin/salg/kunder/{{id}}"
   },
   "ordersTabDetail": {
-    "adminSalgKunderCustomerlinkcustomer": "/admin/salg/kunder/{{customerLinkcustomer}}"
+    "adminSalgKunder": "/admin/salg/kunder/{{customerLinkcustomer}}"
   },
   "pulseToppen": {
     "omsetningPerDag": "Omsetning per dag · {{count}} dagsbøtter",

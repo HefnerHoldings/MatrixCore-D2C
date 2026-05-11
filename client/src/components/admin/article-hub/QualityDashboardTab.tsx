@@ -1103,7 +1103,7 @@ function WidgetArticlesDrawer({
                 className="text-[11px] text-stone-500"
                 data-testid="hub-drill-summary"
               >
-                {t("qualityDashboardTab.articlesLengthArtiklerInjectedCountSuggestedOnly", { total: articles.length, injected: injectedCount, suggested: suggestedOnly })}
+                {t("qualityDashboardTab.artiklerInjisertForeslaatt", { total: articles.length, injected: injectedCount, suggested: suggestedOnly })}
               </div>
               <ul className="divide-y divide-stone-200 border border-stone-200">
                 {articles.map((a) => {

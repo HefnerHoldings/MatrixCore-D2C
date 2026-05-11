@@ -223,7 +223,7 @@ export function InviterMedlemModal({
             <div className="p-6 space-y-4" data-testid="invite-success">
               <div className={`rounded-md border p-3 text-sm ${result.emailSent ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
                 {result.emailSent
-                  ? t("inviterMedlemModal.invitasjonSendtTilResultinviteemail", { resultinviteemail: result.invite.email })
+                  ? t("inviterMedlemModal.invitasjonSendt", { resultinviteemail: result.invite.email })
                   : "Invitasjon opprettet, men e-post kunne ikke sendes. Del lenken manuelt."}
               </div>
               <div>

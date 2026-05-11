@@ -184,7 +184,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
     return lazy(async () => {
       const mod = await loader();
       if (typeof mod.default !== "function") {
-        throw new Error( t("page.componentNameHarIngenDefaultEksport", { componentName: componentName }));
+        throw new Error( t("page.ingenDefaultEksport", { componentName: componentName }));
       }
       return mod;
     });
@@ -275,7 +275,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           href="/admin"
           className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded border border-slate-600 bg-[#0E1626]/95 px-3 py-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
           data-testid="link-back-admin"
-          title={t("page.tilbakeTilAdminComponentname", { componentName: componentName })}
+          title={t("page.tilbakeAdmin", { componentName: componentName })}
         >
           <span>↶</span>
           <span>{"tilbake"}</span>

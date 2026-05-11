@@ -160,7 +160,7 @@ export default function Avstemming() {
       const summary = (j.results ?? [])
         .map((r: { provider: string; fetched: number; written: number }) => `${r.provider}: ${r.written}/${r.fetched}`)
         .join(", ");
-      setFeedback({ kind: "ok", msg: t("avstemming.syncFullfoertSummary", { summary: summary }) });
+      setFeedback({ kind: "ok", msg: t("avstemming.syncFullfoert", { summary: summary }) });
       await load();
     } catch (e) {
       setFeedback({ kind: "err", msg: e instanceof Error ? e.message : "Sync feilet" });

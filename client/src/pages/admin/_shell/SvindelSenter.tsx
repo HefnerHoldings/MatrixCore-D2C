@@ -180,7 +180,7 @@ export default function SvindelSenter() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Svindel-senter</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {fraudQ.isSuccess
-            ? t("svindelSenter.fraudLengthHoeyRisikoOrdre", { profileslength: profiles.length })
+            ? t("svindelSenter.hoeyRisikoOrdreBlokkert", { profileslength: profiles.length })
             : "Henter risiko-data…"}
         </div>
       </div>
@@ -232,7 +232,7 @@ export default function SvindelSenter() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Risiko-kø" subtitle={t("svindelSenter.fraudlengthHoeyRisikoOrdreSortert", { fraudlength: fraud.length })} className="col-span-7">
+        <Card title="Risiko-kø" subtitle={t("svindelSenter.hoeyRisikoOrdreSortert", { fraudlength: fraud.length })} className="col-span-7">
           {fraudQ.isLoading && <StateNote testId="state-fraud-loading">Henter risiko-data…</StateNote>}
           {fraudQ.isError && <StateNote testId="state-fraud-error" tone="warn">Feil: {(fraudQ.error as Error).message}</StateNote>}
           {fraudQ.isSuccess && fraud.length === 0 && <StateNote testId="state-fraud-empty">Ingen ordre over score-terskel.</StateNote>}

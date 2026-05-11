@@ -305,7 +305,7 @@ function ExportModal({
                     includeCustomers && "Topp-kunder",
                   ].filter(Boolean).join(", ") || "Hovedrapport";
                   const target = recipients.trim()
-                    ? t("nettbutikkRapport.sendtTilRecipientstrim", { recipientstrim: recipients.trim() })
+                    ? t("nettbutikkRapport.sendt", { recipientstrim: recipients.trim() })
                     : " Klar i nedlastings-listen.";
                   setDone(`${format.toUpperCase()} generert (${sections}).${target}`);
                 }, 800);
@@ -444,7 +444,7 @@ export default function NettbutikkRapport() {
           accent={accent}
           label="Antall ordre"
           value={stats ? stats.totalOrders.toLocaleString("nb-NO") : "—"}
-          sub={stats ? t("nettbutikkRapport.statsCompletedordersFullfoertStatspendingordersVen", { statspendingOrders: stats.pendingOrders }) : "Henter…"}
+          sub={stats ? t("nettbutikkRapport.fullfoertVenter", { statspendingOrders: stats.pendingOrders }) : "Henter…"}
           testId="kpi-orders"
         />
         <KpiCard
@@ -487,7 +487,7 @@ export default function NettbutikkRapport() {
             tone: "advarsel",
             label: "TIPS",
             text: channels.length > 0
-              ? t("nettbutikkRapport.channelsLengthSalgskanalerAktiveChannels", { channels0revenueMath: ((channels[0].revenue / Math.max(1, totalChannelRev)) * 100).toFixed(1) })
+              ? t("nettbutikkRapport.salgskanalerAktiveStaar", { channels0revenueMath: ((channels[0].revenue / Math.max(1, totalChannelRev)) * 100).toFixed(1) })
               : "Ingen kanal-data tilgjengelig",
             sub: "Bredere kanal-miks reduserer risiko ved kanal-svikt.",
           },
@@ -495,7 +495,7 @@ export default function NettbutikkRapport() {
       />
 
       {/* Salgsutvikling */}
-      <Card title="Salgsutvikling" subtitle={t("nettbutikkRapport.omsetningPerMaanedSisteMonthsback", { monthsBack: monthsBack })}>
+      <Card title="Salgsutvikling" subtitle={t("nettbutikkRapport.omsetningMaanedSisteMnd", { monthsBack: monthsBack })}>
         {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
         {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
         {revenue && revenue.current.length > 0 && (
@@ -620,7 +620,7 @@ export default function NettbutikkRapport() {
       {/* Konverteringstrakt per produkt — Task #922 */}
       <Card
         title="Konverteringstrakt per produkt"
-        subtitle={t("nettbutikkRapport.visningerHandlekurvKjoepPerioddeflabeltolowe", { periodDeflabeltoLowe: periodDef.label.toLowerCase() })}
+        subtitle={t("nettbutikkRapport.visningerHandlekurvKjoep", { periodDeflabeltoLowe: periodDef.label.toLowerCase() })}
       >
         {funnelQ.isLoading && (
           <StateNote testId="state-funnel-loading">Henter produkt-trakt…</StateNote>
@@ -910,7 +910,7 @@ export default function NettbutikkRapport() {
         {/* Topp-produkter */}
         <Card
           title={"Topp-produkter"}
-          subtitle={t("nettbutikkRapport.mestSolgteProdukterToprangelabel", { topRangeLabel: topRangeLabel })}
+          subtitle={t("nettbutikkRapport.mestSolgteProdukter", { topRangeLabel: topRangeLabel })}
           className="col-span-12 lg:col-span-7"
           action={
             <button
@@ -945,7 +945,7 @@ export default function NettbutikkRapport() {
                     <td className="py-2.5 text-[11px] text-slate-400 font-mono w-6">{i + 1}</td>
                     <td>
                       <button
-                        onClick={() => setLocation( t("nettbutikkRapport.adminNettbutikkProdFocusEncodeuricomponentps", { encodeURIComponentps: encodeURIComponent(p.slug), encodeURIComponentpn: encodeURIComponent(p.name) }))}
+                        onClick={() => setLocation( t("nettbutikkRapport.adminNettbutikkProdFocus", { encodeURIComponentps: encodeURIComponent(p.slug), encodeURIComponentpn: encodeURIComponent(p.name) }))}
                         className="font-medium text-slate-800 hover:text-blue-700 text-left"
                         data-testid={`link-product-${i}`}
                       >

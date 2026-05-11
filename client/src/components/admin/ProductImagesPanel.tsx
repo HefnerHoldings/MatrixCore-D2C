@@ -255,7 +255,7 @@ function SortableTile({
           }}
           disabled={busy}
           className={`absolute ${image.isPrimary ? "top-6" : "top-1"} left-1 text-[9px] uppercase tracking-wider bg-sky-600 hover:bg-sky-700 text-white rounded px-1.5 py-0.5 font-semibold shadow-sm disabled:opacity-60`}
-          title={t("productImagesPanel.iBrukUsagecountStedUsagecount1er", { usageCount: usageCount, usageCount1er: usageCount === 1 ? "" : "er" })}
+          title={t("productImagesPanel.brukStedKlikkSe", { usageCount: usageCount, usageCount1er: usageCount === 1 ? "" : "er" })}
           data-testid={`badge-usage-${image.id}`}
         >
           {usageCount} bruk

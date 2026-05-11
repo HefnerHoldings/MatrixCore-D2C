@@ -718,7 +718,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500" data-testid="text-columns-summary">
                   {selectedColumns.length === 0
-                    ? t("rapportBygger.ingenValgBrukerDefaultManifestrowdefaultco", { manifestRowdefaultCo: manifestRow.defaultColumns.join(", ") })
+                    ? t("rapportBygger.ingenValgBrukerDefault", { manifestRowdefaultCo: manifestRow.defaultColumns.join(", ") })
                     : `${selectedColumns.length} kolonner valgt`}
                 </div>
                 {/* Task #675 — rekkefølge-liste. Drawer-en viser kolonnene i
@@ -959,7 +959,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                 </div>
                 <div className="mt-1 text-[11px] text-slate-500" data-testid={`text-numeric-filter-summary-${nf.key}`}>
                   {!isSet
-                    ? t("rapportBygger.ingenTerskelViserAlleNflabeltolowercase", { nflabeltoLowerCase: nf.label.toLowerCase() })
+                    ? t("rapportBygger.ingenTerskelViserAlle", { nflabeltoLowerCase: nf.label.toLowerCase() })
                     : `Filter: ${cur.min !== "" ? `≥ ${cur.min}` : "uten min"} ${cur.max !== "" ? `og ≤ ${cur.max}` : "og uten max"}`}
                 </div>
               </div>

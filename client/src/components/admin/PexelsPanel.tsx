@@ -78,7 +78,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
     const res = await fetch(`/api/admin/pexels/photos?${params}`, { credentials: "include" });
     if (!res.ok) {
       const data = await res.json().catch(() => ({ error: "Ukjent feil" }));
-      throw new Error(data.error ||  t("pexelsPanel.feilResstatus", { resstatus: res.status }));
+      throw new Error(data.error ||  t("pexelsPanel.feil", { resstatus: res.status }));
     }
     const data = await res.json();
     setPhotos(prev => append ? [...prev, ...data.photos] : data.photos);
@@ -96,7 +96,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
     const res = await fetch(`/api/admin/pexels/videos?${params}`, { credentials: "include" });
     if (!res.ok) {
       const data = await res.json().catch(() => ({ error: "Ukjent feil" }));
-      throw new Error(data.error ||  t("pexelsPanel.feilResstatus", { resstatus: res.status }));
+      throw new Error(data.error ||  t("pexelsPanel.feil", { resstatus: res.status }));
     }
     const data = await res.json();
     setVideos(prev => append ? [...prev, ...data.videos] : data.videos);

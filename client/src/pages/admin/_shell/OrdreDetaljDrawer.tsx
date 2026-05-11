@@ -640,7 +640,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
         setTrackingMelding({
           tone: "feil",
           tekst: resp.error
-            ? t("ordreDetaljDrawer.kunneIkkeNaaTransportoerResperror", { resperror: resp.error })
+            ? t("ordreDetaljDrawer.kunneNaaTransportoer", { resperror: resp.error })
             : "Kunne ikke nå transportør",
         });
         return;

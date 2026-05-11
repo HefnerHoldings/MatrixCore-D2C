@@ -84,7 +84,7 @@ export default function Automatiseringer() {
     if (config.textsPerRun > 0) {
       rows.push({
         id: "autopilot-tekst",
-        navn: t("automatiseringer.autopilotGenererConfigtextsperrunTeksterPer", { configtextsPerRun: config.textsPerRun }),
+        navn: t("automatiseringer.autopilotGenererTeksterKjoering", { configtextsPerRun: config.textsPerRun }),
         trigger: `Ukentlig (${DAYS[config.scheduleDayOfWeek]} kl. ${String(config.scheduleHour).padStart(2, "0")}:00)`,
         betingelse: `Kvalitets-terskel ${config.qualityGateThreshold}`,
         handling: "Generer tekst-innhold via AI",
@@ -98,7 +98,7 @@ export default function Automatiseringer() {
     if (config.imagesPerRun > 0) {
       rows.push({
         id: "autopilot-bilde",
-        navn: t("automatiseringer.autopilotGenererConfigimagesperrunBilderPer", { configimagesPerRun: config.imagesPerRun }),
+        navn: t("automatiseringer.autopilotGenererBilderKjoering", { configimagesPerRun: config.imagesPerRun }),
         trigger: `Ukentlig (${DAYS[config.scheduleDayOfWeek]} kl. ${String(config.scheduleHour).padStart(2, "0")}:00)`,
         handling: "Generer bilder via AI",
         kjor7d: recentRuns.filter((r) => (r.imagesGenerated ?? 0) > 0).length,
@@ -111,7 +111,7 @@ export default function Automatiseringer() {
     if (config.videosPerRun > 0) {
       rows.push({
         id: "autopilot-video",
-        navn: t("automatiseringer.autopilotGenererConfigvideosperrunVideoerPer", { configvideosPerRun: config.videosPerRun }),
+        navn: t("automatiseringer.autopilotGenererVideoerKjoering", { configvideosPerRun: config.videosPerRun }),
         trigger: `Ukentlig (${DAYS[config.scheduleDayOfWeek]} kl. ${String(config.scheduleHour).padStart(2, "0")}:00)`,
         handling: "Generer video-innhold via AI",
         kjor7d: recentRuns.filter((r) => (r.videosGenerated ?? 0) > 0).length,
@@ -124,7 +124,7 @@ export default function Automatiseringer() {
     if (config.landingPagesPerRun > 0) {
       rows.push({
         id: "autopilot-landing",
-        navn: t("automatiseringer.autopilotGenererConfiglandingpagespeLandingsSider", { configlandingPagesPe: config.landingPagesPerRun }),
+        navn: t("automatiseringer.autopilotGenererLandingsSider", { configlandingPagesPe: config.landingPagesPerRun }),
         trigger: `Ukentlig (${DAYS[config.scheduleDayOfWeek]} kl. ${String(config.scheduleHour).padStart(2, "0")}:00)`,
         handling: "Generer landings-side via AI",
         kjor7d: recentRuns.filter((r) => (r.landingPagesGenerated ?? 0) > 0).length,
@@ -156,7 +156,7 @@ export default function Automatiseringer() {
     aiInsights.push({
       tone: failedCount >= 3 ? "kritisk" : "advarsel",
       label: "FEILEDE KJØRINGER",
-      text: t("automatiseringer.failedCountAvRecentrunslengthKjoeringerHar", { failedCount: failedCount, recentRunslength: recentRuns.length }),
+      text: t("automatiseringer.kjoeringerFeilet", { failedCount: failedCount, recentRunslength: recentRuns.length }),
       sub: last?.errorMessage ?? "Se detaljer i kjørings-loggen.",
     });
   }
@@ -204,7 +204,7 @@ export default function Automatiseringer() {
             {dashboard.isLoading
               ? "Laster …"
               : config
-              ? t("automatiseringer.autopilotConfigEnabledPaaAv", { pending: pending })
+              ? t("automatiseringer.autopilotKjoeringerUtvalgetVenter", { pending: pending })
               : "Ingen konfigurasjon"}
           </div>
         </div>
@@ -221,7 +221,7 @@ export default function Automatiseringer() {
             accent={accent}
             label={"KJØRINGER"}
             value={runs.isLoading ? "…" : String(recentRuns.length)}
-            sub={ t("automatiseringer.successCountOkFailedcountFeilet", { successCount: successCount, failedCount: failedCount })}
+            sub={ t("automatiseringer.okFeilet", { successCount: successCount, failedCount: failedCount })}
             icon="◎"
           />
           <KpiCard

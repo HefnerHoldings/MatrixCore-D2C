@@ -1725,7 +1725,7 @@ export function NerveShell({
             data-testid="btn-workspace"
             aria-haspopup="menu"
             aria-expanded={workspaceOpen}
-            aria-label={t("_shell.byttSideEllerButikkNaa", { workspacename: workspace.name })}
+            aria-label={t("_shell.byttSideButikkNaa", { workspacename: workspace.name })}
           >
             <div className="relative shrink-0 ml-0.5">
               <div
@@ -2472,7 +2472,7 @@ export function NerveShell({
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title={t("_shell.liveerrorReasonKlartTalletKanVaereUtdatert", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
+                              title={t("_shell.talletVaereUtdatertSjekk", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
                               role="img"
                               aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"

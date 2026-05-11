@@ -227,7 +227,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
     aiItems.push({
       tone: "advarsel",
       label: "VENTER CAPTURE",
-      text: t("vippsBetalinger.totalstrengerHandlinAutoriserteVippsBetalingTotals", { totalstrengerHandlin: totals.trengerHandling, totalstrengerHandlin: totals.trengerHandling === 1 ? "" : "er" }),
+      text: t("vippsBetalinger.autoriserteVippsBetalingVenter", { totalstrengerHandlin: totals.trengerHandling, totalstrengerHandlin: totals.trengerHandling === 1 ? "" : "er" }),
       sub: "Vipps trekker ikke pengene før admin trykker Capture; autorisasjonen utløper etter 7 dager.",
       onClick: () => setFilter("trenger_handling"),
       testId: "ai-vipps-needs-action",
@@ -488,7 +488,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
 
         <Card
           title="Siste transaksjoner"
-          subtitle={paymentsQ.isLoading ? "Laster …" : t("vippsBetalinger.filteredPaymentslengAvPaymentslengthBetalingPaymen", { filteredPaymentsleng: filteredPayments.length, paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
+          subtitle={paymentsQ.isLoading ? "Laster …" : t("vippsBetalinger.betalingSortertNyestFoerst", { filteredPaymentsleng: filteredPayments.length, paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
           className="col-span-12"
           action={
             <div className="flex gap-1" role="tablist" aria-label="Transaksjons-filter">
@@ -569,7 +569,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                               type="button"
                               className="px-2.5 py-1 text-[11px] font-mono tracking-wider rounded-md bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
                               onClick={() => {
-                                if (confirm( t("vippsBetalinger.captureFormatnoknumberpamouFraVippsNaa", { formatNokNumberpamou: formatNok(Number(p.amount), p.currency) }))) {
+                                if (confirm( t("vippsBetalinger.captureVippsNaa", { formatNokNumberpamou: formatNok(Number(p.amount), p.currency) }))) {
                                   captureM.mutate(p.id);
                                 }
                               }}

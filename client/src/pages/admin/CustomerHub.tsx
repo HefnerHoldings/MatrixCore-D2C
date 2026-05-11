@@ -1561,10 +1561,10 @@ function AiTab({
                     <h4 className="text-sm font-semibold text-stone-900" data-testid={`text-recommendation-title-${idx}`}>{action.title}</h4>
                     <p className="text-sm text-stone-600 mt-1 leading-relaxed">{action.description}</p>
                     {action.actionType === "send_email" && action.params.subject && (
-                      <p className="text-xs text-stone-500 mt-2 italic">{t("customers.hub.ai.suggestedSubject", { subject: action.params.subject })}</p>
+                      <p className="text-xs text-stone-500 mt-2 italic">{t("customers.hub.ai.foreslaattEmne", { subject: action.params.subject })}</p>
                     )}
                     {action.actionType === "adjust_rfm" && action.params.rfmSegment && (
-                      <p className="text-xs text-stone-500 mt-2 italic">{t("customers.hub.ai.suggestedSegment", { segment: action.params.rfmSegment })}</p>
+                      <p className="text-xs text-stone-500 mt-2 italic">{t("customers.hub.ai.foreslaattSegment", { segment: action.params.rfmSegment })}</p>
                     )}
                   </div>
                   {action.actionType !== "note" && (

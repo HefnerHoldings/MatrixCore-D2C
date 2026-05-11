@@ -90,7 +90,7 @@ export function SiteSettingsTab() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ||  t("siteSettingsTab.feilResstatus", { resstatus: res.status }));
+        throw new Error(data.error ||  t("siteSettingsTab.feil", { resstatus: res.status }));
       }
       const { imageUrl } = await res.json();
       updateField("logoUrl", imageUrl);
@@ -123,7 +123,7 @@ export function SiteSettingsTab() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ||  t("siteSettingsTab.feilResstatus", { resstatus: res.status }));
+        throw new Error(data.error ||  t("siteSettingsTab.feil", { resstatus: res.status }));
       }
       const { imageUrl } = await res.json();
       updateField("seoOgImage", imageUrl);

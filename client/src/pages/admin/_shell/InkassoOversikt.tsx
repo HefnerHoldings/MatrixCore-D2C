@@ -84,7 +84,7 @@ export default function InkassoOversikt() {
       if (!res.ok) throw new Error(j?.error ?? "Feil");
       setFeedback({
         kind: "ok",
-        msg: t("inkassoOversikt.inkassoTickJReminders0", { jhandoffs0: j.handoffs ?? 0 }),
+        msg: t("inkassoOversikt.inkassoTickPaaminnelserInkasso", { jhandoffs0: j.handoffs ?? 0 }),
       });
       await load();
     } catch (e) {
@@ -191,7 +191,7 @@ export default function InkassoOversikt() {
 
       <FinalFailedSmsCard />
 
-      <Card title={"Forfalte fakturaer"} subtitle={t("inkassoOversikt.sumUtestaaendeFormatnokstatssumore", { formatNokstatssumOre: formatNok(stats.sumOre / 100) })} className="mt-4">
+      <Card title={"Forfalte fakturaer"} subtitle={t("inkassoOversikt.sumUtestaaende", { formatNokstatssumOre: formatNok(stats.sumOre / 100) })} className="mt-4">
         {loading ? (
           <div className="text-[12px] text-slate-500 py-4">Laster…</div>
         ) : filtered.length === 0 ? (
@@ -324,7 +324,7 @@ function FinalFailedInkassoCard() {
                       </span>
                       <span
                         className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                        title={t("inkassoOversikt.gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
+                        title={t("inkassoOversikt.gittOppEtterForsoek", { rowretryCount: row.retryCount })}
                         data-testid={`badge-final-failed-${row.id}`}
                       >
                         ⛔ {t("inkassoOversikt.gittOppEtterRetryCountForsok", { count: row.retryCount })}
@@ -469,7 +469,7 @@ function FinalFailedSmsCard() {
                       </span>
                       <span
                         className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                        title={t("inkassoOversikt.gittOppEtterRowretrycountForsoek", { rowretryCount: row.retryCount })}
+                        title={t("inkassoOversikt.gittOppEtterForsoek", { rowretryCount: row.retryCount })}
                         data-testid={`badge-sms-final-failed-${row.id}`}
                       >
                         ⛔ {t("inkassoOversikt.gittOppEtterRetryCountForsok", { count: row.retryCount })}
