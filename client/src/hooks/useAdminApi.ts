@@ -3209,7 +3209,7 @@ export interface SegmentOverlapResponse {
   pairs: Array<{ a: string; b: string; intersection: number; jaccard: number }>;
 }
 
-export function useSegmentOverlap() {
+export function useSegmentOverlapMutation() {
   return useMutation<SegmentOverlapResponse, Error, { segmentIds: string[] }>({
     mutationFn: async (body) => {
       const res = await apiRequest("POST", "/api/admin/segments/overlap", body);
@@ -5856,6 +5856,29 @@ export function useUpdateFraudConfig(frontId?: string | null) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/fraud/config") });
+    },
+  });
+}
+
+export function useFraudDecision() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { orderId: string; action: FraudDecisionAction; reason?: string }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", `/api/admin/orders/${body.orderId}/fraud-decision`, {
+        action: body.action,
+        reason: body.reason,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = String(q.queryKey[0] ?? "");
+        return k.startsWith("/api/admin/pending-tracking")
+          || k.startsWith("/api/admin/discarded-tracking")
+          || k.startsWith("/api/admin/fraud/high-risk-orders")
+          || k.startsWith("/api/admin/fraud-firewall/kpis")
+          || k.startsWith("/api/admin/orders");
+      }});
     },
   });
 }

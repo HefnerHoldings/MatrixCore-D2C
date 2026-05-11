@@ -40,9 +40,9 @@ import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import {
   parseMarkdown,
-  type MarkdownBlockNode,
-  type MarkdownInlineNode,
-} from "@matrixcore/storefront-sdk";
+  type BlockNode as MarkdownBlockNode,
+  type InlineNode as MarkdownInlineNode,
+} from "../../../../../packages/storefront-sdk/src/markdown";
 
 import { useTranslation } from "react-i18next";
 // ---------------- Types -----------------

@@ -11,7 +11,7 @@ import {
   useSegmentDriftFlags,
   useBulkSyncSegments,
   usePromoteSegmentToLookalike,
-  useSegmentOverlap,
+  useSegmentOverlapMutation,
   useSegmentUsage,
   formatOreAsKr,
   useAiRecommendSegmentsFromMl,
@@ -67,7 +67,7 @@ function BruktIBadge({ segmentId }: { segmentId: string }) {
 
 // Overlapps-matrise modal — kjører ad-hoc beregning på utvalgte segmenter.
 function OverlapMatriseModal({ segmentIds, onClose }: { segmentIds: string[]; onClose: () => void }) {
-  const overlap = useSegmentOverlap();
+  const overlap = useSegmentOverlapMutation();
   const [ran, setRan] = useState(false);
   const handleRun = () => { setRan(true); overlap.mutate({ segmentIds }); };
   const matrix = useMemo(() => {

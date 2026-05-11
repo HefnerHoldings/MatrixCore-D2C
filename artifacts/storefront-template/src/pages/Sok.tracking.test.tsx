@@ -18,6 +18,7 @@ vi.mock("@/lib/sdk", () => ({
   sdk: {
     search: (...args: unknown[]) => searchMock(...args),
     trackEvent: (...args: unknown[]) => trackEventMock(...args),
+    fetchTrending: () => Promise.resolve({ queries: [] }),
   },
 }));
 
