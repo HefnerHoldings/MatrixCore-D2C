@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import type {
   Article,
+  ProductListResponse,
   ReturnLookupResponse,
   ReturnReasonCode,
   ReturnRequestType,
 } from "@matrixcore/storefront-sdk";
+
+type VariantOption = ProductListResponse["products"][number];
 
 // Task #2003 (RR-1) — Selvbetjent retur-skjema. Multi-steg:
 //   1. Oppslag (4 modi: ordrenr+kontakt, e-post+dato, tlf+dato, navn+postnr)
@@ -66,6 +69,9 @@ export default function AngrerettRetur() {
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [submitBusy, setSubmitBusy] = useState(false);
   const [idempotencyKey] = useState(() => newIdempotencyKey());
+  // Task #2060 — bytte-variant-velger.
+  const [variants, setVariants] = useState<VariantOption[]>([]);
+  const [exchangeVariantId, setExchangeVariantId] = useState<string>("");
   const [confirmation, setConfirmation] = useState<{
     id: string;
     refundOre: number;
@@ -74,7 +80,14 @@ export default function AngrerettRetur() {
 
   useEffect(() => {
     sdk.getArticle("angrerett-retur").then(setArticle).catch(() => { /* fallback ok */ });
+    sdk.listProducts({ inStock: true, perPage: 50 })
+      .then((r) => setVariants(r.products))
+      .catch(() => { /* tom liste = ingen bytte-valg */ });
   }, []);
+
+  useEffect(() => {
+    if (requestType !== "bytt") setExchangeVariantId("");
+  }, [requestType]);
 
   const proposedRefundOre = useMemo(() => {
     if (!lookup) return 0;
@@ -83,6 +96,14 @@ export default function AngrerettRetur() {
       return sum + line.unitPriceOre * q;
     }, 0);
   }, [lookup, qtyByLine]);
+
+  const exchangeVariant = useMemo(
+    () => variants.find((v) => v.id === exchangeVariantId) ?? null,
+    [variants, exchangeVariantId],
+  );
+  const exchangePriceDiffOre = exchangeVariant
+    ? exchangeVariant.priceMinor - proposedRefundOre
+    : 0;
 
   const photoRequired = requestType === "reklamasjon";
 
@@ -192,6 +213,10 @@ export default function AngrerettRetur() {
       setSubmitErr("Reklamasjon krever at du laster opp bilde av varen.");
       return;
     }
+    if (requestType === "bytt" && !exchangeVariantId) {
+      setSubmitErr("Velg hvilken variant du vil bytte til.");
+      return;
+    }
     setSubmitBusy(true);
     try {
       const res = await sdk.submitReturn({
@@ -206,6 +231,7 @@ export default function AngrerettRetur() {
         lines,
         customerPhotoPath: photoPath ?? undefined,
         idempotencyKey,
+        exchangeRequestedVariantId: requestType === "bytt" ? exchangeVariantId : undefined,
       });
       setConfirmation({
         id: res.withdrawalRequestId,
@@ -437,6 +463,52 @@ export default function AngrerettRetur() {
               Foreslått refusjon: {fmtKr(proposedRefundOre)}
             </div>
           </fieldset>
+
+          {requestType === "bytt" && (
+            <fieldset
+              data-testid="fieldset-exchange-variant"
+              style={{ border: "1px solid #e5e7eb", padding: 12, borderRadius: 8 }}
+            >
+              <legend>Bytt til</legend>
+              {variants.length === 0 ? (
+                <p data-testid="text-exchange-empty" style={{ color: "#64748b" }}>
+                  Ingen varianter tilgjengelig akkurat nå.
+                </p>
+              ) : (
+                <>
+                  <label style={{ display: "block" }}>
+                    Velg variant
+                    <select
+                      value={exchangeVariantId}
+                      onChange={(e) => setExchangeVariantId(e.target.value)}
+                      data-testid="select-exchange-variant"
+                      required
+                      style={{ display: "block", marginTop: 4, width: "100%", maxWidth: 360 }}
+                    >
+                      <option value="">— Velg —</option>
+                      {variants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} — {fmtKr(v.priceMinor)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {exchangeVariant && (
+                    <p
+                      data-testid="text-exchange-price-diff"
+                      style={{ marginTop: 8, fontWeight: 500 }}
+                    >
+                      {exchangePriceDiffOre === 0
+                        ? "Ingen prisforskjell."
+                        : exchangePriceDiffOre > 0
+                          ? `Du må betale ${fmtKr(exchangePriceDiffOre)} ekstra.`
+                          : `Du får ${fmtKr(Math.abs(exchangePriceDiffOre))} tilbake.`}
+                    </p>
+                  )}
+                </>
+              )}
+            </fieldset>
+          )}
 
           <label>
             Årsak

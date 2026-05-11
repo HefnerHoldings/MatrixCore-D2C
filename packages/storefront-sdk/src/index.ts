@@ -70,6 +70,15 @@ import {
   searchSuggestResponse,
   trendingSearchResponse,
   returnStatusResponse,
+  returnLookupRequest,
+  returnLookupResponse,
+  returnSubmitRequest,
+  returnSubmitResponse,
+  returnUploadUrlRequest,
+  returnUploadUrlResponse,
+  type ReturnLookupRequest,
+  type ReturnSubmitRequest,
+  type ReturnUploadUrlRequest,
   landingPage,
   cookieBannerConfig,
   designSlotsResponse,
@@ -314,7 +323,15 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     routes: STOREFRONT_ROUTES,
 
     // ---- Visnings-data ----
-    listProducts: () => get(STOREFRONT_ROUTES.productList.path, productListResponse),
+    listProducts: (opts?: { limit?: number; inStock?: boolean; perPage?: number }) => {
+      const params = new URLSearchParams();
+      const limit = opts?.limit ?? opts?.perPage;
+      if (typeof limit === "number" && Number.isFinite(limit)) params.set("limit", String(limit));
+      if (opts?.inStock === true) params.set("inStock", "true");
+      const qs = params.toString();
+      const path = qs ? `${STOREFRONT_ROUTES.productList.path}?${qs}` : STOREFRONT_ROUTES.productList.path;
+      return get(path, productListResponse);
+    },
     getProduct: (slug: string) =>
       get(STOREFRONT_ROUTES.productBySlug.path.replace(":slug", encodeURIComponent(slug)), product),
     listCategories: () => get(STOREFRONT_ROUTES.categoryList.path, categoryListResponse),
@@ -486,6 +503,38 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       get(
         STOREFRONT_ROUTES.returnStatus.path.replace(":token", encodeURIComponent(token)),
         returnStatusResponse,
+      ),
+
+    // ---- Selvbetjent retur (Task #2003 RR-1 + Task #2060) ----
+    /** Slå opp ordre for selvbetjent retur. Returnerer enten én konkret
+     *  ordre med linjer (matchType="single") eller en liste maskerte
+     *  kandidater når flere matcher (matchType="multi"). */
+    lookupReturnOrder: (body: ReturnLookupRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnsLookup.path,
+        body,
+        returnLookupRequest,
+        returnLookupResponse,
+      ),
+    /** Send inn returforespørsel. Hvis `requestType === "bytt"` og
+     *  `exchangeRequestedVariantId` er satt, oppretter server et
+     *  draft_order (sales_offers) som vises i admin-salgs-listen. */
+    submitReturn: (body: ReturnSubmitRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnsSubmit.path,
+        body,
+        returnSubmitRequest,
+        returnSubmitResponse,
+      ),
+    /** Be om signert PUT-URL for opplasting av kunde-foto (defekt-bevis).
+     *  Klienten gjør PUT direkte mot `uploadUrl` og sender `objectPath`
+     *  med i `submitReturn` som `customerPhotoPath`. */
+    requestReturnUploadUrl: (body: ReturnUploadUrlRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnsUploadUrl.path,
+        body,
+        returnUploadUrlRequest,
+        returnUploadUrlResponse,
       ),
 
     // ---- Quiz (Task #772 + #781) ----

@@ -1121,6 +1121,14 @@ export const STOREFRONT_ROUTES = {
 
   // Retur-status (Task #2006 — RR-4). Signert HMAC-token (30d) i URL.
   returnStatus:       { method: "GET",  path: "/returns/status/:token" },
+
+  // Selvbetjent retur (Task #2003 RR-1 + Task #2060). Public lookup +
+  // submit. Lookup støtter 4 modi (orderRef+kontakt, e-post+dato,
+  // tlf+dato, navn+postnr). Submit POSTer evt. exchangeRequestedVariantId
+  // som trigger draft_order-oppretting i sales_offers (RR-5).
+  returnsLookup:      { method: "POST", path: "/returns/lookup" },
+  returnsSubmit:      { method: "POST", path: "/returns/submit" },
+  returnsUploadUrl:   { method: "POST", path: "/returns/upload-url" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -1478,3 +1486,145 @@ export const returnStatusResponse = z.object({
   })).default([]),
 });
 export type ReturnStatusResponse = z.infer<typeof returnStatusResponse>;
+
+// ---------------------------------------------------------------------
+// Selvbetjent retur (Task #2003 RR-1 + Task #2060 bytte-variant).
+// Public-flyt (ingen kunde-pålogging): lookup → submit. Lookup støtter
+// fire input-modi (validert via XOR-refine), submit POSTer linjevalg +
+// optional `exchangeRequestedVariantId` som trigger draft_order i RR-5.
+// ---------------------------------------------------------------------
+export const RETURN_REASON_CODES = [
+  "not_as_described",
+  "damaged",
+  "wrong_item",
+  "changed_mind",
+  "too_late",
+  "quality",
+  "other",
+] as const;
+export const RETURN_REQUEST_TYPES = [
+  "angrerett",
+  "reklamasjon",
+  "bytt",
+  "annet",
+] as const;
+export const returnReasonCode = z.enum(RETURN_REASON_CODES);
+export const returnRequestType = z.enum(RETURN_REQUEST_TYPES);
+export type ReturnReasonCode = z.infer<typeof returnReasonCode>;
+export type ReturnRequestType = z.infer<typeof returnRequestType>;
+
+export const returnLookupRequest = z
+  .object({
+    orderRef: z.string().min(1).optional(),
+    email: z.string().email().optional(),
+    phone: z.string().min(3).optional(),
+    zipCode: z.string().min(2).optional(),
+    name: z.string().min(1).optional(),
+    approxDate: z.string().min(4).optional(),
+  })
+  .refine(
+    (v) => {
+      // Modus A: orderRef + minst én av (email/phone/zipCode)
+      if (v.orderRef) return Boolean(v.email || v.phone || v.zipCode);
+      // Modus B/C: e-post|telefon + omtrentlig dato
+      if (v.email && v.approxDate) return true;
+      if (v.phone && v.approxDate) return true;
+      // Modus D: navn + postnr
+      if (v.name && v.zipCode) return true;
+      return false;
+    },
+    {
+      message:
+        "Ugyldig kombinasjon. Bruk én av: ordrenr+kontakt, e-post+dato, telefon+dato, eller navn+postnr.",
+    },
+  );
+export type ReturnLookupRequest = z.infer<typeof returnLookupRequest>;
+
+export const returnLookupSingleLine = z.object({
+  orderItemId: z.string().min(1),
+  productName: z.string(),
+  sku: z.string().nullable().optional(),
+  unitPriceOre: moneyMinor,
+  quantity: z.number().int().nonnegative(),
+});
+export type ReturnLookupSingleLine = z.infer<typeof returnLookupSingleLine>;
+
+export const returnLookupSingle = z.object({
+  matchType: z.literal("single"),
+  orderId: uuid,
+  wooOrderId: z.string().nullable().optional(),
+  customerName: z.string(),
+  orderDate: isoDate,
+  withdrawalDeadline: isoDate.nullable().optional(),
+  withinWithdrawalWindow: z.boolean(),
+  hasOpenWithdrawal: z.boolean(),
+  lines: z.array(returnLookupSingleLine),
+});
+
+export const returnLookupCandidate = z.object({
+  orderId: uuid,
+  wooOrderId: z.string().nullable().optional(),
+  orderDate: isoDate,
+  totalOre: moneyMinor,
+  currency: z.string().length(3),
+  nameMasked: z.string().nullable().optional(),
+  emailMasked: z.string().nullable().optional(),
+  phoneMasked: z.string().nullable().optional(),
+  zipMasked: z.string().nullable().optional(),
+});
+export type ReturnLookupCandidate = z.infer<typeof returnLookupCandidate>;
+
+export const returnLookupMulti = z.object({
+  matchType: z.literal("multi"),
+  candidates: z.array(returnLookupCandidate),
+});
+
+export const returnLookupResponse = z.discriminatedUnion("matchType", [
+  returnLookupSingle,
+  returnLookupMulti,
+]);
+export type ReturnLookupResponse = z.infer<typeof returnLookupResponse>;
+
+export const returnSubmitLine = z.object({
+  orderItemId: z.string().min(1),
+  quantity: z.number().int().min(1).max(999),
+});
+
+export const returnSubmitRequest = z.object({
+  orderId: uuid,
+  // Identitets-bekreftelse — minst én bør oppgis (server matcher mot ordren).
+  email: z.string().email().optional(),
+  phone: z.string().min(3).optional(),
+  zipCode: z.string().min(2).optional(),
+  name: z.string().min(1).optional(),
+  requestType: returnRequestType,
+  reasonCode: returnReasonCode,
+  reasonText: z.string().max(2000).optional(),
+  lines: z.array(returnSubmitLine).min(1),
+  customerPhotoPath: z.string().max(500).optional(),
+  // Task #2060 — kunden velger ny variant ved bytte. Server kobler
+  // valget til `withdrawal_requests.exchange_requested_variant_id` og
+  // RR-5-tjenesten oppretter et `sales_offers`-utkast (draft_order)
+  // som vises i admin-salgs-listen.
+  exchangeRequestedVariantId: uuid.optional(),
+  idempotencyKey: z.string().min(8).max(128),
+});
+export type ReturnSubmitRequest = z.infer<typeof returnSubmitRequest>;
+
+export const returnSubmitResponse = z.object({
+  withdrawalRequestId: uuid,
+  proposedRefundAmountOre: moneyMinor,
+  flaggedForReview: z.boolean(),
+});
+export type ReturnSubmitResponse = z.infer<typeof returnSubmitResponse>;
+
+export const returnUploadUrlRequest = z.object({
+  contentType: z.string().min(1).max(100),
+});
+export type ReturnUploadUrlRequest = z.infer<typeof returnUploadUrlRequest>;
+
+export const returnUploadUrlResponse = z.object({
+  uploadUrl: z.string(),
+  objectPath: z.string(),
+});
+export type ReturnUploadUrlResponse = z.infer<typeof returnUploadUrlResponse>;

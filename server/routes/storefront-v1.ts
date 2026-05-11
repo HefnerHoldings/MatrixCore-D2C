@@ -2987,6 +2987,385 @@ export function registerStorefrontV1Routes(app: Express): void {
   });
 
   // -----------------------------------------------------------------
+  // Selvbetjent retur (Task #2003 RR-1 + Task #2060 bytte-variant)
+  // -----------------------------------------------------------------
+  // Public-flyt uten kunde-pålogging. Identitets-bekreftelse skjer ved
+  // at submit re-validerer mot ordren med samme kriterier som lookup.
+  // Idempotency: (orderId, idempotencyKey) UNIQUE — duplikat returnerer
+  // samme withdrawal-id i stedet for å lage ny rad.
+
+  // In-memory rate-limit-bucket: 10 lookup-forsøk per minutt per IP.
+  // Holder seg lokalt i prosessen — for prod-skalering er dette én av
+  // flere lag (Cloudflare/edge har egen WAF foran).
+  const RETURN_LOOKUP_BUCKET = new Map<string, { count: number; resetAt: number }>();
+  const RETURN_LOOKUP_LIMIT = 10;
+  const RETURN_LOOKUP_WINDOW_MS = 60_000;
+  function checkReturnLookupRate(ip: string): boolean {
+    const now = Date.now();
+    const cur = RETURN_LOOKUP_BUCKET.get(ip);
+    if (!cur || cur.resetAt < now) {
+      RETURN_LOOKUP_BUCKET.set(ip, { count: 1, resetAt: now + RETURN_LOOKUP_WINDOW_MS });
+      return true;
+    }
+    if (cur.count >= RETURN_LOOKUP_LIMIT) return false;
+    cur.count += 1;
+    return true;
+  }
+
+  function maskEmail(s: string | null): string | null {
+    if (!s) return null;
+    const [user, domain] = s.split("@");
+    if (!domain) return null;
+    return `${user.slice(0, 1)}***@${domain}`;
+  }
+  function maskPhone(s: string | null): string | null {
+    if (!s) return null;
+    const digits = s.replace(/\D/g, "");
+    if (digits.length < 4) return null;
+    return `***${digits.slice(-4)}`;
+  }
+  function maskZip(s: string | null): string | null {
+    if (!s || s.length < 2) return null;
+    return `${s.slice(0, 2)}**`;
+  }
+  function maskName(first: string | null, last: string | null): string | null {
+    const f = first?.trim();
+    const l = last?.trim();
+    if (!f && !l) return null;
+    return `${f ? f[0] + "." : ""} ${l ? l[0] + "." : ""}`.trim();
+  }
+  function normalizePhone(s: string | undefined | null): string | null {
+    if (!s) return null;
+    const d = s.replace(/\D/g, "");
+    return d.length >= 6 ? d.slice(-8) : null;
+  }
+
+  type LookupCriteria = {
+    orderRef?: string;
+    email?: string;
+    phone?: string;
+    zipCode?: string;
+    name?: string;
+    approxDate?: string;
+  };
+
+  async function findOrdersForLookup(criteria: LookupCriteria, frontId: string | null) {
+    const conditions: ReturnType<typeof sql>[] = [];
+    if (frontId) conditions.push(sql`${ordersTable.frontId} = ${frontId}`);
+
+    if (criteria.orderRef) {
+      const ref = criteria.orderRef.trim();
+      conditions.push(sql`(${ordersTable.wooOrderId} = ${ref} OR ${ordersTable.id} = ${ref} OR ${ordersTable.id}::text ILIKE ${ref + "%"})`);
+      const subOr: ReturnType<typeof sql>[] = [];
+      if (criteria.email) subOr.push(sql`LOWER(${ordersTable.email}) = LOWER(${criteria.email})`);
+      if (criteria.phone) {
+        const p = normalizePhone(criteria.phone);
+        if (p) subOr.push(sql`regexp_replace(${ordersTable.phone}, '\\D', '', 'g') ILIKE ${"%" + p}`);
+      }
+      if (criteria.zipCode) subOr.push(sql`${ordersTable.zipCode} = ${criteria.zipCode.trim()}`);
+      if (subOr.length === 0) return [];
+      conditions.push(sql`(${sql.join(subOr, sql` OR `)})`);
+    } else if (criteria.email && criteria.approxDate) {
+      conditions.push(sql`LOWER(${ordersTable.email}) = LOWER(${criteria.email})`);
+      const d = new Date(criteria.approxDate);
+      if (!isNaN(d.getTime())) {
+        const lo = new Date(d.getTime() - 7 * 86400_000).toISOString();
+        const hi = new Date(d.getTime() + 7 * 86400_000).toISOString();
+        conditions.push(sql`${ordersTable.createdAt} BETWEEN ${lo}::timestamp AND ${hi}::timestamp`);
+      }
+    } else if (criteria.phone && criteria.approxDate) {
+      const p = normalizePhone(criteria.phone);
+      if (!p) return [];
+      conditions.push(sql`regexp_replace(${ordersTable.phone}, '\\D', '', 'g') ILIKE ${"%" + p}`);
+      const d = new Date(criteria.approxDate);
+      if (!isNaN(d.getTime())) {
+        const lo = new Date(d.getTime() - 7 * 86400_000).toISOString();
+        const hi = new Date(d.getTime() + 7 * 86400_000).toISOString();
+        conditions.push(sql`${ordersTable.createdAt} BETWEEN ${lo}::timestamp AND ${hi}::timestamp`);
+      }
+    } else if (criteria.name && criteria.zipCode) {
+      const parts = criteria.name.trim().split(/\s+/).filter(Boolean);
+      const first = parts[0] ?? "";
+      const last = parts.slice(1).join(" ");
+      conditions.push(sql`${ordersTable.zipCode} = ${criteria.zipCode.trim()}`);
+      if (first) conditions.push(sql`LOWER(${ordersTable.firstName}) = LOWER(${first})`);
+      if (last) conditions.push(sql`LOWER(${ordersTable.lastName}) = LOWER(${last})`);
+    } else {
+      return [];
+    }
+
+    const rows = await db
+      .select()
+      .from(ordersTable)
+      .where(sql`${sql.join(conditions, sql` AND `)}`)
+      .orderBy(sql`${ordersTable.createdAt} DESC`)
+      .limit(20);
+    return rows;
+  }
+
+  app.post(`${base}/returns/lookup`, async (req, res) => {
+    try {
+      const { returnLookupRequest } = await import("@shared/contracts/storefront-v1");
+      const parsed = returnLookupRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig oppslag", parsed.error.issues);
+
+      const ip = (req.ip || req.socket.remoteAddress || "unknown").toString();
+      if (!checkReturnLookupRate(ip)) {
+        return res.status(429).json({ error: "rate_limited", message: "For mange forsøk. Vent ett minutt og prøv igjen." });
+      }
+
+      const frontId = frontIdOf(req);
+      const matches = await findOrdersForLookup(parsed.data, frontId);
+      if (matches.length === 0) return notFound(res, "not_found");
+
+      if (matches.length > 1) {
+        return res.json({
+          matchType: "multi" as const,
+          candidates: matches.map((o) => ({
+            orderId: o.id,
+            wooOrderId: o.wooOrderId ?? null,
+            orderDate: (o.createdAt ?? new Date()).toISOString(),
+            totalOre: Number(o.orderValue ?? 0),
+            currency: (o.currency ?? "NOK").toUpperCase().slice(0, 3),
+            nameMasked: maskName(o.firstName, o.lastName),
+            emailMasked: maskEmail(o.email),
+            phoneMasked: maskPhone(o.phone),
+            zipMasked: maskZip(o.zipCode),
+          })),
+        });
+      }
+
+      const order = matches[0];
+      const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
+
+      const { withdrawalRequests } = await import("@shared/schema");
+      const existing = await db.select({ id: withdrawalRequests.id }).from(withdrawalRequests)
+        .where(and(
+          eq(withdrawalRequests.orderId, order.id),
+          inArray(withdrawalRequests.status, ["pending", "approved", "in_transit", "received", "refunded"]),
+        )).limit(1);
+
+      const { getReturnPolicy } = await import("../services/return-policy");
+      const policy = await getReturnPolicy().catch(() => ({ withdrawalWindowDays: 14 } as { withdrawalWindowDays: number }));
+      const orderDate = order.createdAt ?? new Date();
+      const deadline = new Date(orderDate.getTime() + (policy.withdrawalWindowDays ?? 14) * 86400_000);
+      const withinWindow = Date.now() <= deadline.getTime();
+
+      return res.json({
+        matchType: "single" as const,
+        orderId: order.id,
+        wooOrderId: order.wooOrderId ?? null,
+        customerName: [order.firstName, order.lastName].filter(Boolean).join(" ").trim() || (order.email ?? "Kunde"),
+        orderDate: orderDate.toISOString(),
+        withdrawalDeadline: deadline.toISOString(),
+        withinWithdrawalWindow: withinWindow,
+        hasOpenWithdrawal: existing.length > 0,
+        lines: items.map((it) => ({
+          orderItemId: it.id,
+          productName: it.productName ?? "Vare",
+          sku: it.sku ?? null,
+          unitPriceOre: Number(it.unitPrice ?? 0),
+          quantity: Number(it.quantity ?? 0),
+        })),
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "POST /returns/lookup feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Misbruks-kontroller for public upload-flyten:
+  //  - 5 opplastings-URL-er per IP per minutt (in-memory bucket)
+  //  - MIME-allowlist: kun bilder (jpeg/png/webp/heic/gif)
+  // Dette er et public endepunkt uten auth, så uten begrensninger ville
+  // det være trivielt å hamre ut storage-URL-er og pumpe opp lager-kost.
+  const RETURN_UPLOAD_BUCKET = new Map<string, { count: number; resetAt: number }>();
+  const RETURN_UPLOAD_LIMIT = 5;
+  const RETURN_UPLOAD_WINDOW_MS = 60_000;
+  const RETURN_UPLOAD_MIME_ALLOWLIST = new Set([
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/heic",
+    "image/heif",
+    "image/gif",
+  ]);
+  function checkReturnUploadRate(ip: string): boolean {
+    const now = Date.now();
+    const cur = RETURN_UPLOAD_BUCKET.get(ip);
+    if (!cur || cur.resetAt < now) {
+      RETURN_UPLOAD_BUCKET.set(ip, { count: 1, resetAt: now + RETURN_UPLOAD_WINDOW_MS });
+      return true;
+    }
+    if (cur.count >= RETURN_UPLOAD_LIMIT) return false;
+    cur.count += 1;
+    return true;
+  }
+
+  app.post(`${base}/returns/upload-url`, async (req, res) => {
+    try {
+      const { returnUploadUrlRequest } = await import("@shared/contracts/storefront-v1");
+      const parsed = returnUploadUrlRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig forespørsel", parsed.error.issues);
+
+      const mime = parsed.data.contentType.toLowerCase().split(";")[0].trim();
+      if (!RETURN_UPLOAD_MIME_ALLOWLIST.has(mime)) {
+        return res.status(400).json({
+          error: "unsupported_media_type",
+          message: "Bare bilde-filer (JPG, PNG, WEBP, HEIC, GIF) er tillatt.",
+        });
+      }
+
+      const ip = (req.ip || req.socket.remoteAddress || "unknown").toString();
+      if (!checkReturnUploadRate(ip)) {
+        return res.status(429).json({
+          error: "rate_limited",
+          message: "For mange opplastinger. Vent ett minutt og prøv igjen.",
+        });
+      }
+
+      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const svc = new ObjectStorageService();
+      const uploadUrl = await svc.getObjectEntityUploadURL();
+      const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+      res.json({ uploadUrl, objectPath });
+    } catch (err) {
+      logger.error("StorefrontV1", "POST /returns/upload-url feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post(`${base}/returns/submit`, async (req, res) => {
+    try {
+      const { returnSubmitRequest } = await import("@shared/contracts/storefront-v1");
+      const parsed = returnSubmitRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig forespørsel", parsed.error.issues);
+      const body = parsed.data;
+      const frontId = frontIdOf(req);
+
+      // Identitets-bekreftelse: re-resolve via samme kriterier som lookup.
+      const idCriteria: Record<string, string> = {};
+      if (body.email) idCriteria.email = body.email;
+      if (body.phone) idCriteria.phone = body.phone;
+      if (body.zipCode) idCriteria.zipCode = body.zipCode;
+      if (body.name) idCriteria.name = body.name;
+      const matched = await findOrdersForLookup(
+        { orderRef: body.orderId, ...idCriteria } as LookupCriteria,
+        frontId,
+      );
+      const order = matched.find((o) => o.id === body.orderId);
+      if (!order) return res.status(403).json({ error: "identity_mismatch", message: "Vi kunne ikke bekrefte at du eier ordren." });
+
+      const { withdrawalRequests, termsVersions } = await import("@shared/schema");
+
+      // Idempotency: samme (orderId, idempotencyKey) returnerer tidligere rad.
+      const idem = await db.select().from(withdrawalRequests)
+        .where(and(eq(withdrawalRequests.orderId, order.id), eq(withdrawalRequests.idempotencyKey, body.idempotencyKey)))
+        .limit(1);
+      if (idem.length > 0) {
+        const w = idem[0];
+        return res.json({
+          withdrawalRequestId: w.id,
+          proposedRefundAmountOre: Number(w.proposedRefundAmount ?? 0),
+          flaggedForReview: w.status === "pending",
+        });
+      }
+
+      // Én aktiv retur per ordre.
+      const existing = await db.select({ id: withdrawalRequests.id }).from(withdrawalRequests)
+        .where(and(
+          eq(withdrawalRequests.orderId, order.id),
+          inArray(withdrawalRequests.status, ["pending", "approved", "in_transit", "received", "refunded"]),
+        )).limit(1);
+      if (existing.length > 0) {
+        return res.status(409).json({ error: "withdrawal_exists", message: "Det finnes allerede en aktiv returforespørsel for denne ordren.", id: existing[0].id });
+      }
+
+      // Foreslått refusjon basert på linje-valg.
+      const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
+      const itemMap = new Map(items.map((it) => [it.id, it]));
+      let proposedRefund = 0;
+      for (const sel of body.lines) {
+        const it = itemMap.get(sel.orderItemId);
+        if (!it) return badRequest(res, `Ukjent varelinje: ${sel.orderItemId}`);
+        if (sel.quantity > Number(it.quantity ?? 0)) {
+          return badRequest(res, `Du kan ikke returnere flere enn ${it.quantity} av ${it.productName}`);
+        }
+        proposedRefund += Number(it.unitPrice ?? 0) * sel.quantity;
+      }
+
+      // Reklamasjon krever bilde.
+      if (body.requestType === "reklamasjon" && !body.customerPhotoPath) {
+        return res.status(400).json({ error: "photo_required", message: "Reklamasjon krever bilde av varen." });
+      }
+
+      const [terms] = await db.select().from(termsVersions)
+        .where(eq(termsVersions.kind, "withdrawal"))
+        .orderBy(sql`${termsVersions.effectiveAt} DESC`).limit(1);
+
+      const [created] = await db.insert(withdrawalRequests).values({
+        orderId: order.id,
+        frontId: order.frontId ?? null,
+        customerId: order.customerId ?? null,
+        reason: body.reasonText ?? null,
+        status: "pending",
+        lineSelections: body.lines,
+        customerPhotoPath: body.customerPhotoPath ?? null,
+        proposedRefundAmount: proposedRefund,
+        requestType: body.requestType,
+        idempotencyKey: body.idempotencyKey,
+        customerReasonCode: body.reasonCode,
+        customerReasonText: body.reasonText ?? null,
+        exchangeRequestedVariantId: body.requestType === "bytt"
+          ? (body.exchangeRequestedVariantId ?? null)
+          : null,
+        termsVersionId: terms?.id ?? null,
+      }).returning();
+
+      // Task #2060 — opprett bytte-utkast (sales_offers draft_order) når
+      // kunden valgte ny variant. Best-effort: feil her stopper ikke
+      // returen, men admin må da trigge oppretting manuelt.
+      if (body.requestType === "bytt" && body.exchangeRequestedVariantId) {
+        try {
+          const { createExchangeOrder } = await import("../services/return-exchange-service");
+          await createExchangeOrder({
+            withdrawalId: created.id,
+            variantId: body.exchangeRequestedVariantId,
+          });
+        } catch (err) {
+          logger.warn("StorefrontV1", "RR-5 bytte-utkast feilet — admin må trigge manuelt", {
+            withdrawalRequestId: created.id, error: String(err),
+          });
+        }
+      }
+
+      // RR-2 auto-decision (best-effort).
+      let postStatus = created.status;
+      try {
+        const { evaluateAndPersist } = await import("../services/return-auto-decision");
+        await evaluateAndPersist(created.id, { triggeredBy: "submit" });
+        const [reread] = await db.select({ status: withdrawalRequests.status })
+          .from(withdrawalRequests).where(eq(withdrawalRequests.id, created.id)).limit(1);
+        if (reread) postStatus = reread.status;
+      } catch (err) {
+        logger.warn("StorefrontV1", "RR-2 auto-decision feilet — saken forblir pending", {
+          withdrawalRequestId: created.id, error: String(err),
+        });
+      }
+
+      return res.json({
+        withdrawalRequestId: created.id,
+        proposedRefundAmountOre: proposedRefund,
+        flaggedForReview: postStatus === "pending",
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "POST /returns/submit feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // -----------------------------------------------------------------
   // (f) Tracking — gated på tracking_pixels
   // -----------------------------------------------------------------
 
