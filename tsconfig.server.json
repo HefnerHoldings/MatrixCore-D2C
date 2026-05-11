@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/server.tsbuildinfo",
+    "outDir": "./node_modules/.cache/tsc/server",
+    "rootDir": ".",
+    "paths": {
+      "@shared/*": ["./shared/*"]
+    }
+  },
+  "include": [
+    "server/**/*",
+    "vite.config.ts",
+    "vite-plugin-meta-images.ts",
+    "vite-plugins/**/*"
+  ],
+  "exclude": ["node_modules", "build", "dist", "**/*.test.ts", "**/*.test.tsx"],
+  "references": [{ "path": "./tsconfig.shared.json" }]
+}

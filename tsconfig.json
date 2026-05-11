@@ -1,17 +1,12 @@
 {
-  "include": [
-    "client/src/**/*",
-    "shared/**/*",
-    "server/**/*",
-    "artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/**/*",
-    "artifacts/mockup-sandbox/src/components/mockups/matrixcore-logos/**/*",
-    "artifacts/mockup-sandbox/src/lib/**/*"
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.shared.json" },
+    { "path": "./tsconfig.server.json" },
+    { "path": "./tsconfig.client.json" },
+    { "path": "./artifacts/storefront-template" }
   ],
-  "exclude": ["node_modules", "build", "dist", "**/*.test.ts", "**/*.test.tsx"],
   "compilerOptions": {
-    "incremental": true,
-    "tsBuildInfoFile": "./node_modules/typescript/tsbuildinfo",
-    "noEmit": true,
     "module": "ESNext",
     "target": "ES2020",
     "strict": true,
@@ -22,6 +17,7 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "moduleResolution": "bundler",
+    "noEmit": true,
     "baseUrl": ".",
     "types": ["node", "vite/client"],
     "paths": {

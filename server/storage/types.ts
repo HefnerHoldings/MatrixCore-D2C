@@ -334,7 +334,7 @@ export interface IStorage {
   getPipelineSettings(): Promise<PipelineSettings | undefined>;
   upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings>;
 
-  getCustomers(options?: { limit?: number; search?: string; rfmSegment?: string; minFraudScore?: number }): Promise<Customer[]>;
+  getCustomers(options?: import("./orders").GetCustomersOptions): Promise<Customer[]>;
   getCustomerById(id: string): Promise<Customer | undefined>;
   getCustomerByPhone(phone: string): Promise<Customer | undefined>;
   upsertCustomerByPhone(data: InsertCustomer): Promise<Customer>;

@@ -1449,6 +1449,27 @@ export async function ensureDiscountCodeColumns(): Promise<void> {
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS discount_codes_code_front_uidx
     ON discount_codes (code, COALESCE(front_id, '__global__'))`);
 
+  // Task #1965 — Promotion-paraply (R-3) idempotente kolonner. db:push
+  // legger dem i alle vanlige miljøer, men test-DB-en kjører ikke push
+  // før denne funksjonen, og auto-promo-koder treffes uansett av
+  // `apply`-endepunktet — så vi bærer dem her sammen med R-4.
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS trigger_kind TEXT NOT NULL DEFAULT 'code'`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS applies_to TEXT NOT NULL DEFAULT 'all'`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS stack_with TEXT[] DEFAULT '{}'::text[]`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS audience_rules JSONB`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_codes_trigger_idx ON discount_codes(trigger_kind, is_active)`);
+
+  // Task #1966 — Avanserte typer (R-4) + batch-spor.
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS tiers JSONB`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS buy_quantity INTEGER`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS get_quantity INTEGER`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS get_product_ids TEXT[] DEFAULT '{}'::text[]`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS bundle_product_ids TEXT[] DEFAULT '{}'::text[]`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS bundle_total_ore INTEGER`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS batch_id VARCHAR`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_codes_batch_idx ON discount_codes(batch_id)`);
+
   // Task #1963 — discount_code_uses-tabell. Idempotent CREATE så vi ikke
   // er avhengige av at `db:push` har kjørt før første ordre med
   // rabatt-kode lander.
@@ -1532,6 +1553,55 @@ export async function ensureDiscountCodeColumns(): Promise<void> {
       )
     ON CONFLICT (discount_code_id, order_id) DO NOTHING
   `);
+}
+
+// Task #1966 — Batch-opprettelse av rabatt-koder.
+//
+// Brukes av POST /api/admin/discount-codes/batch. Forskjellen fra
+// flere enkeltvise createDiscountCode-kall: vi kjører alt i én
+// transaksjon og deler en `batchId` mellom radene slik at admin kan
+// liste/slette/disable hele settet senere. Kollisjoner (kode finnes
+// allerede på samme front) returneres til caller.
+export interface BatchCreateInput {
+  template: Omit<InsertDiscountCode, "code">;
+  codes: string[];
+  batchId: string;
+}
+export interface BatchCreateResult {
+  created: DiscountCode[];
+  collisions: string[];
+}
+export async function createDiscountCodesBatch(
+  input: BatchCreateInput,
+): Promise<BatchCreateResult> {
+  const { template, codes, batchId } = input;
+  const targetFront = template.frontId ?? null;
+  const collisions: string[] = [];
+  const created: DiscountCode[] = [];
+  await db.transaction(async (tx) => {
+    for (const code of codes) {
+      const existing = await tx
+        .select({ id: discountCodes.id })
+        .from(discountCodes)
+        .where(and(
+          eq(discountCodes.code, code),
+          targetFront
+            ? eq(discountCodes.frontId, targetFront)
+            : sql`${discountCodes.frontId} IS NULL`,
+        ))
+        .limit(1);
+      if (existing.length > 0) {
+        collisions.push(code);
+        continue;
+      }
+      const [row] = await tx
+        .insert(discountCodes)
+        .values({ ...template, code, batchId } as InsertDiscountCode)
+        .returning();
+      created.push(row);
+    }
+  });
+  return { created, collisions };
 }
 
 // =====================================================================

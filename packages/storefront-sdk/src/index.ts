@@ -66,6 +66,19 @@ import {
   liveShowEventResponse,
   liveShowLiveResponse,
   type LiveShowEventRequest,
+  searchResponse,
+  searchSuggestResponse,
+  trendingSearchResponse,
+  returnStatusResponse,
+  returnLookupRequest,
+  returnLookupResponse,
+  returnSubmitRequest,
+  returnSubmitResponse,
+  returnUploadUrlRequest,
+  returnUploadUrlResponse,
+  type ReturnLookupRequest,
+  type ReturnSubmitRequest,
+  type ReturnUploadUrlRequest,
   landingPage,
   cookieBannerConfig,
   designSlotsResponse,
@@ -310,7 +323,15 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     routes: STOREFRONT_ROUTES,
 
     // ---- Visnings-data ----
-    listProducts: () => get(STOREFRONT_ROUTES.productList.path, productListResponse),
+    listProducts: (opts?: { limit?: number; inStock?: boolean; perPage?: number }) => {
+      const params = new URLSearchParams();
+      const limit = opts?.limit ?? opts?.perPage;
+      if (typeof limit === "number" && Number.isFinite(limit)) params.set("limit", String(limit));
+      if (opts?.inStock === true) params.set("inStock", "true");
+      const qs = params.toString();
+      const path = qs ? `${STOREFRONT_ROUTES.productList.path}?${qs}` : STOREFRONT_ROUTES.productList.path;
+      return get(path, productListResponse);
+    },
     getProduct: (slug: string) =>
       get(STOREFRONT_ROUTES.productBySlug.path.replace(":slug", encodeURIComponent(slug)), product),
     listCategories: () => get(STOREFRONT_ROUTES.categoryList.path, categoryListResponse),
@@ -443,6 +464,78 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     // ---- Tracking ----
     trackEvent: (body: TrackingEventRequest) =>
       post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
+
+    // ---- Søk (Task #2011 / #2012) ----
+    /** Server-side full-text-søk. Returnerer rangerte produkt-treff +
+     *  metadata (totalCount, tookMs, hadTypoCorrection). Ingen feature-
+     *  gate — søk er en grunnleggende del av enhver storefront. */
+    search: (q: string, opts?: { limit?: number; offset?: number; category?: string }) => {
+      const params = new URLSearchParams({ q });
+      if (opts?.limit != null) params.set("limit", String(opts.limit));
+      if (opts?.offset != null) params.set("offset", String(opts.offset));
+      if (opts?.category) params.set("category", opts.category);
+      return get(`${STOREFRONT_ROUTES.search.path}?${params.toString()}`, searchResponse);
+    },
+    /** Task #2057 — Trending nå-widget. Topp N søkespørringer siste 24t
+     *  (server-cachet 5 min, bot-events filtrert). */
+    fetchTrending: (opts?: { limit?: number }) => {
+      const params = new URLSearchParams();
+      if (opts?.limit != null) params.set("limit", String(opts.limit));
+      const qs = params.toString();
+      return get(
+        `${STOREFRONT_ROUTES.searchTrending.path}${qs ? `?${qs}` : ""}`,
+        trendingSearchResponse,
+      );
+    },
+    /** Autocomplete-forslag for et prefiks (≥ 2 tegn). Returnerer
+     *  maks 5 (produkt + populære spørringer). */
+    searchSuggest: (q: string, opts?: { limit?: number }) => {
+      const params = new URLSearchParams({ q });
+      if (opts?.limit != null) params.set("limit", String(opts.limit));
+      return get(
+        `${STOREFRONT_ROUTES.searchSuggest.path}?${params.toString()}`,
+        searchSuggestResponse,
+      );
+    },
+
+    /** Task #2006 (RR-4) — Hent retur-status via signert HMAC-token. */
+    getReturnStatus: (token: string) =>
+      get(
+        STOREFRONT_ROUTES.returnStatus.path.replace(":token", encodeURIComponent(token)),
+        returnStatusResponse,
+      ),
+
+    // ---- Selvbetjent retur (Task #2003 RR-1 + Task #2060) ----
+    /** Slå opp ordre for selvbetjent retur. Returnerer enten én konkret
+     *  ordre med linjer (matchType="single") eller en liste maskerte
+     *  kandidater når flere matcher (matchType="multi"). */
+    lookupReturnOrder: (body: ReturnLookupRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnsLookup.path,
+        body,
+        returnLookupRequest,
+        returnLookupResponse,
+      ),
+    /** Send inn returforespørsel. Hvis `requestType === "bytt"` og
+     *  `exchangeRequestedVariantId` er satt, oppretter server et
+     *  draft_order (sales_offers) som vises i admin-salgs-listen. */
+    submitReturn: (body: ReturnSubmitRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnsSubmit.path,
+        body,
+        returnSubmitRequest,
+        returnSubmitResponse,
+      ),
+    /** Be om signert PUT-URL for opplasting av kunde-foto (defekt-bevis).
+     *  Klienten gjør PUT direkte mot `uploadUrl` og sender `objectPath`
+     *  med i `submitReturn` som `customerPhotoPath`. */
+    requestReturnUploadUrl: (body: ReturnUploadUrlRequest) =>
+      post(
+        STOREFRONT_ROUTES.returnsUploadUrl.path,
+        body,
+        returnUploadUrlRequest,
+        returnUploadUrlResponse,
+      ),
 
     // ---- Quiz (Task #772 + #781) ----
     getQuiz: (quizSlug: string) =>

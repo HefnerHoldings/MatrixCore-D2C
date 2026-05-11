@@ -1,6 +1,7 @@
 import { Route, Switch, Link } from "wouter";
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useState } from "react";
 import AdminDebugBanner from "./components/AdminDebugBanner";
+import SearchModal from "./components/SearchModal";
 
 const Home = lazy(() => import("./pages/Home"));
 const SlikFungererDet = lazy(() => import("./pages/SlikFungererDet"));
@@ -11,6 +12,7 @@ const Takk = lazy(() => import("./pages/Takk"));
 const Vilkar = lazy(() => import("./pages/Vilkar"));
 const Integritetspolicy = lazy(() => import("./pages/Integritetspolicy"));
 const AngrerettRetur = lazy(() => import("./pages/AngrerettRetur"));
+const ReturStatus = lazy(() => import("./pages/ReturStatus"));
 const Blogg = lazy(() => import("./pages/Blogg"));
 const Article = lazy(() => import("./pages/Article"));
 const Category = lazy(() => import("./pages/Category"));
@@ -20,12 +22,14 @@ const Undersokelse = lazy(() => import("./pages/Undersokelse"));
 const UndersokelseOpplasting = lazy(() => import("./pages/UndersokelseOpplasting"));
 const Landing = lazy(() => import("./pages/Landing"));
 const NotFound = lazy(() => import("./pages/NotFound"));
+const Sok = lazy(() => import("./pages/Sok"));
 
 function PageLoader() {
   return <div className="rt-card" style={{ textAlign: "center" }}>Laster …</div>;
 }
 
 export default function App() {
+  const [searchOpen, setSearchOpen] = useState(false);
   return (
     <div className="rt-shell">
       <header className="rt-header">
@@ -36,9 +40,27 @@ export default function App() {
           <Link href="/teknologi">Teknologi</Link>
           <Link href="/blogg">Blogg</Link>
           <Link href="/min-side">Min side</Link>
+          <button
+            type="button"
+            data-testid="button-open-search"
+            aria-label="Søk"
+            onClick={() => setSearchOpen(true)}
+            style={{
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              fontSize: "1.1rem",
+              padding: "0 8px",
+              color: "inherit",
+            }}
+          >
+            🔍
+          </button>
           <Link href="/bestill" className="rt-button" style={{ padding: "8px 16px", fontSize: "0.85rem" }}>Bestill</Link>
         </nav>
       </header>
+
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 
       <main>
         <Suspense fallback={<PageLoader />}>
@@ -52,7 +74,9 @@ export default function App() {
             <Route path="/takk" component={Takk} />
             <Route path="/vilkar" component={Vilkar} />
             <Route path="/integritetspolicy" component={Integritetspolicy} />
+            <Route path="/angrerett" component={AngrerettRetur} />
             <Route path="/angrerett-retur" component={AngrerettRetur} />
+            <Route path="/retur/status/:token" component={ReturStatus} />
             <Route path="/blogg" component={Blogg} />
             <Route path="/blogg/:slug" component={Article} />
             <Route path="/artikkel/:slug" component={Article} />
@@ -63,6 +87,7 @@ export default function App() {
             <Route path="/undersokelse/opplasting/:token" component={UndersokelseOpplasting} />
             <Route path="/undersokelse/:token" component={Undersokelse} />
             <Route path="/landing/:slug" component={Landing} />
+            <Route path="/sok" component={Sok} />
             <Route component={NotFound} />
           </Switch>
         </Suspense>
@@ -73,7 +98,7 @@ export default function App() {
         <nav style={{ display: "flex", gap: 16 }}>
           <Link href="/vilkar">Vilkår</Link>
           <Link href="/integritetspolicy">Personvern</Link>
-          <Link href="/angrerett-retur">Angrerett &amp; retur</Link>
+          <Link href="/angrerett">Angrerett &amp; retur</Link>
         </nav>
       </footer>
 

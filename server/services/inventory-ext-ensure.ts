@@ -227,6 +227,11 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_bundle_idx ON bundle_component_clicks (bundle_id, created_at)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_component_idx ON bundle_component_clicks (component_sku)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_created_idx ON bundle_component_clicks (created_at)`);
+      // Task #1976 — Funnel-attribusjon: koble klikk til etterfølgende
+      // cart_add/purchase via felles session_id. Idempotent ALTER.
+      await db.execute(sql`ALTER TABLE bundle_component_clicks ADD COLUMN IF NOT EXISTS session_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE bundle_component_clicks ADD COLUMN IF NOT EXISTS visitor_hash VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_component_clicks_session_idx ON bundle_component_clicks (session_id)`);
 
       // Task #1884 — to-stegs bulk-pris-import med rollback.
       // Tabellen er separat fra `bulk_price_imports` for å gi en klar
@@ -354,6 +359,8 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS is_3pl BOOLEAN NOT NULL DEFAULT FALSE`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS threepl_partner_id VARCHAR`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS serves_countries TEXT[]`);
+      // Task #1971 — postnummer-prefiks for postnummer-aware routing.
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS serves_postal_prefixes TEXT[]`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 100`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_name TEXT`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_street TEXT`);
@@ -362,8 +369,48 @@ export async function ensureInventoryExtTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_country TEXT`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_email TEXT`);
       await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS ship_from_phone TEXT`);
+      // Task #1973 — Lager-kapasitet (volum + vekt). NULL = ingen grense.
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS capacity_volume_ml INTEGER`);
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS capacity_weight_g INTEGER`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_threepl_partner_idx ON warehouses (threepl_partner_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_priority_idx ON warehouses (priority)`);
+
+      // Task #1973 — Forecast-treffsikkerhet + cross-warehouse balansering.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS forecast_accuracy_snapshots (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          warehouse_id VARCHAR REFERENCES warehouses(id) ON DELETE CASCADE,
+          snapshot_date TIMESTAMP NOT NULL,
+          forecast_p50_units INTEGER NOT NULL DEFAULT 0,
+          actual_units INTEGER NOT NULL DEFAULT 0,
+          model_version TEXT NOT NULL DEFAULT 'holt-winters-v1',
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS forecast_accuracy_sku_wh_date_uq ON forecast_accuracy_snapshots (sku, warehouse_id, snapshot_date)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS forecast_accuracy_sku_idx ON forecast_accuracy_snapshots (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS forecast_accuracy_date_idx ON forecast_accuracy_snapshots (snapshot_date)`);
+
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS inventory_balancing_suggestions (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          from_warehouse_id VARCHAR NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+          to_warehouse_id VARCHAR NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
+          suggested_quantity INTEGER NOT NULL,
+          reason TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          approved_transfer_id VARCHAR,
+          notes TEXT,
+          generated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          decided_at TIMESTAMP,
+          decided_by TEXT
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_balancing_status_idx ON inventory_balancing_suggestions (status)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_balancing_sku_idx ON inventory_balancing_suggestions (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_balancing_generated_idx ON inventory_balancing_suggestions (generated_at)`);
 
       // 4) Sirkulær FK warehouses.threepl_partner_id → threepl_partners.id
       //    og threepl_partners.default_warehouse_id → warehouses.id.
@@ -451,6 +498,41 @@ export async function ensureInventoryExtTables(): Promise<void> {
         END$$;
       `);
 
+      // Task #1971 — Routed warehouse på ordre + shipment. Lar admin
+      // overstyre og lar 3PL-pull filtrere på lager. Idempotent ALTER.
+      await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS warehouse_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS orders_warehouse_idx ON orders (warehouse_id)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'orders'
+              AND constraint_name = 'orders_warehouse_id_fk'
+          ) THEN
+            ALTER TABLE orders
+              ADD CONSTRAINT orders_warehouse_id_fk
+              FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL;
+          END IF;
+        END$$;
+      `);
+      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS warehouse_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS shipments_warehouse_idx ON shipments (warehouse_id)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'shipments'
+              AND constraint_name = 'shipments_warehouse_id_fk'
+          ) THEN
+            ALTER TABLE shipments
+              ADD CONSTRAINT shipments_warehouse_id_fk
+              FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL;
+          END IF;
+        END$$;
+      `);
+
       // 6) Per-SKU per-warehouse-innstillinger.
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS inventory_settings_per_sku_warehouse (
@@ -468,6 +550,289 @@ export async function ensureInventoryExtTables(): Promise<void> {
       `);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS inv_settings_sku_wh_uq ON inventory_settings_per_sku_warehouse (sku, warehouse_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS inv_settings_warehouse_idx ON inventory_settings_per_sku_warehouse (warehouse_id)`);
+
+      // -------------------------------------------------------------------
+      // Task #1970 — Stykk-forecast per SKU per warehouse + ABC/XYZ.
+      // -------------------------------------------------------------------
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS demand_forecasts (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          warehouse_id VARCHAR REFERENCES warehouses(id) ON DELETE CASCADE,
+          horizon_days INTEGER NOT NULL DEFAULT 90,
+          generated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          model_version TEXT NOT NULL DEFAULT 'holt-winters-v1',
+          history_dates JSONB NOT NULL DEFAULT '[]'::jsonb,
+          history_units JSONB NOT NULL DEFAULT '[]'::jsonb,
+          forecast_dates JSONB NOT NULL DEFAULT '[]'::jsonb,
+          forecast_p50 JSONB NOT NULL DEFAULT '[]'::jsonb,
+          forecast_p90 JSONB NOT NULL DEFAULT '[]'::jsonb,
+          total_30_p50 INTEGER NOT NULL DEFAULT 0,
+          total_30_p90 INTEGER NOT NULL DEFAULT 0,
+          total_60_p50 INTEGER NOT NULL DEFAULT 0,
+          total_90_p50 INTEGER NOT NULL DEFAULT 0,
+          total_90_p90 INTEGER NOT NULL DEFAULT 0,
+          avg_daily_subscription_units INTEGER NOT NULL DEFAULT 0,
+          avg_daily_one_time_units INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+      // UNIQUE-indeks må håndtere NULL i warehouse_id (global forecast).
+      // Postgres regner NULL som distinkt i UNIQUE; vi løser det med to
+      // partielle indekser så (sku, NULL, horizon) kun finnes én gang.
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS demand_forecasts_sku_wh_horizon_uq
+          ON demand_forecasts (sku, warehouse_id, horizon_days)
+          WHERE warehouse_id IS NOT NULL
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS demand_forecasts_sku_global_horizon_uq
+          ON demand_forecasts (sku, horizon_days)
+          WHERE warehouse_id IS NULL
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS demand_forecasts_sku_idx ON demand_forecasts (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS demand_forecasts_wh_idx ON demand_forecasts (warehouse_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS demand_forecasts_generated_idx ON demand_forecasts (generated_at)`);
+
+      // ABC/XYZ-klassifisering på product_inventory. Idempotent ALTER.
+      // ABC: A=topp 80% av enhets-omsetning, B=neste 15%, C=siste 5%.
+      // XYZ: X=stabil (CV<0.5), Y=middels (0.5-1.0), Z=erratisk (>1.0).
+      await db.execute(sql`ALTER TABLE product_inventory ADD COLUMN IF NOT EXISTS abc_class TEXT`);
+      await db.execute(sql`ALTER TABLE product_inventory ADD COLUMN IF NOT EXISTS xyz_class TEXT`);
+      await db.execute(sql`ALTER TABLE product_inventory ADD COLUMN IF NOT EXISTS abc_xyz_classified_at TIMESTAMP`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'product_inventory'
+              AND constraint_name = 'product_inventory_abc_class_chk'
+          ) THEN
+            ALTER TABLE product_inventory
+              ADD CONSTRAINT product_inventory_abc_class_chk
+              CHECK (abc_class IS NULL OR abc_class IN ('A','B','C'));
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'product_inventory'
+              AND constraint_name = 'product_inventory_xyz_class_chk'
+          ) THEN
+            ALTER TABLE product_inventory
+              ADD CONSTRAINT product_inventory_xyz_class_chk
+              CHECK (xyz_class IS NULL OR xyz_class IN ('X','Y','Z'));
+          END IF;
+        END$$;
+      `);
+
+      // -------------------------------------------------------------------
+      // Task #1974 — Bundles B-1: FK til products, kind/valid_from/valid_to,
+      // discount-modell, dynamic-komponenter, varianter, audit-logg.
+      // Alle ALTER er idempotente; FK-er guards av DO-blokker.
+      // -------------------------------------------------------------------
+
+      // 1) Utvid bundles med produkt-FK + kampanje-/discount-felter.
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'static'`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS valid_from TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS valid_to TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS discount_kind TEXT`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS discount_value INTEGER`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS image_url TEXT`);
+      await db.execute(sql`ALTER TABLE bundles ADD COLUMN IF NOT EXISTS pick_instructions TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_product_idx ON bundles (product_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_kind_idx ON bundles (kind)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_valid_from_idx ON bundles (valid_from)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundles_valid_to_idx ON bundles (valid_to)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundles'
+              AND constraint_name = 'bundles_product_id_fk'
+          ) THEN
+            ALTER TABLE bundles
+              ADD CONSTRAINT bundles_product_id_fk
+              FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL;
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundles'
+              AND constraint_name = 'bundles_kind_chk'
+          ) THEN
+            ALTER TABLE bundles
+              ADD CONSTRAINT bundles_kind_chk
+              CHECK (kind IN ('static', 'dynamic', 'seasonal', 'gift_set'));
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundles'
+              AND constraint_name = 'bundles_discount_kind_chk'
+          ) THEN
+            ALTER TABLE bundles
+              ADD CONSTRAINT bundles_discount_kind_chk
+              CHECK (discount_kind IS NULL OR discount_kind IN (
+                'fixed_total', 'percent_off_components', 'fixed_off_components', 'bxgy'
+              ));
+          END IF;
+        END$$;
+      `);
+
+      // 2) Utvid bundle_components med produkt-FK + dynamic-felter.
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS is_optional BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS min_quantity INTEGER NOT NULL DEFAULT 1`);
+      await db.execute(sql`ALTER TABLE bundle_components ADD COLUMN IF NOT EXISTS max_quantity INTEGER NOT NULL DEFAULT 1`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_components_product_idx ON bundle_components (product_id)`);
+      // Task #1974 — FK ON DELETE RESTRICT (strengere enn bundles.product_id
+      // som er SET NULL) — komponenten ER bundlens struktur, så vi nekter
+      // sletting av produktet inntil bundlen er ryddet. Hvis en eldre
+      // versjon av denne ensure-koden hadde lagt på SET NULL, dropper vi
+      // den og re-skaper med RESTRICT.
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.referential_constraints
+            WHERE constraint_name = 'bundle_components_product_id_fk'
+              AND delete_rule <> 'RESTRICT'
+          ) THEN
+            ALTER TABLE bundle_components DROP CONSTRAINT bundle_components_product_id_fk;
+          END IF;
+          IF EXISTS (
+            SELECT 1 FROM information_schema.referential_constraints
+            WHERE constraint_name = 'bundle_components_product_id_products_id_fk'
+              AND delete_rule <> 'RESTRICT'
+          ) THEN
+            ALTER TABLE bundle_components DROP CONSTRAINT bundle_components_product_id_products_id_fk;
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundle_components'
+              AND constraint_name = 'bundle_components_product_id_fk'
+          ) AND NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'bundle_components'
+              AND constraint_name = 'bundle_components_product_id_products_id_fk'
+          ) THEN
+            ALTER TABLE bundle_components
+              ADD CONSTRAINT bundle_components_product_id_fk
+              FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT;
+          END IF;
+        END$$;
+      `);
+
+      // 3) bundle_variants — variant-valg per komponent (dynamic).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS bundle_variants (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          bundle_component_id VARCHAR NOT NULL REFERENCES bundle_components(id) ON DELETE CASCADE,
+          variant_sku TEXT NOT NULL,
+          product_id VARCHAR REFERENCES products(id) ON DELETE SET NULL,
+          label TEXT NOT NULL,
+          price_adjustment_ore INTEGER,
+          is_default BOOLEAN NOT NULL DEFAULT FALSE,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS bundle_variants_component_sku_uq ON bundle_variants (bundle_component_id, variant_sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_variants_component_idx ON bundle_variants (bundle_component_id)`);
+
+      // Task #1977 — Bundle B-4: order_items utvides med kobling til bundle-
+      // instans + variant-SKU så admin/refund/3PL kan ekspandere et bundle-
+      // kjøp til komponenter, og slik at variant-valg per komponent
+      // persisteres på linjen. Alle nullable for legacy backward-compat.
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS parent_bundle_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS bundle_instance_id TEXT`);
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS bundle_component_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_sku TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS order_items_bundle_instance_idx ON order_items (bundle_instance_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS order_items_parent_bundle_idx ON order_items (parent_bundle_id)`);
+
+      // Task #1977 — Bundle B-4: subscriptions.product_id peker på et
+      // produkt (vanligvis bundle-produktet via `bundles.product_id`) så
+      // renewal-flyten kan finne bundle-en og ekspandere komponenter.
+      await db.execute(sql`ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS product_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS subscriptions_product_idx ON subscriptions (product_id)`);
+
+      // 4) bundle_audit_log — sentral CRUD-historikk for bundles.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS bundle_audit_log (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          bundle_id VARCHAR NOT NULL,
+          bundle_sku TEXT,
+          action TEXT NOT NULL,
+          actor TEXT,
+          diff JSONB NOT NULL DEFAULT '{}'::jsonb,
+          notes TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_audit_log_bundle_idx ON bundle_audit_log (bundle_id, created_at)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_audit_log_action_idx ON bundle_audit_log (action)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS bundle_audit_log_created_idx ON bundle_audit_log (created_at)`);
+
+      // Task #1974 — Hev `bundle_components.product_id` til NOT NULL etter
+      // backfill. Vi gjør det betinget: kun når det IKKE finnes noen rader
+      // med NULL `product_id` (legacy SKU-er som backfillen ikke fant noe
+      // produkt for). Slik blir bootstrap-en idempotent og selvhelbredende
+      // — så snart admin har ryddet orphan-radene (eller backfillen kjøres
+      // på en ren DB) klikker constraint-en på, og videre inserts uten
+      // FK-kobling avvises.
+      await db.execute(sql`
+        DO $$
+        DECLARE
+          orphan_count INTEGER;
+          col_is_nullable TEXT;
+        BEGIN
+          SELECT is_nullable INTO col_is_nullable
+          FROM information_schema.columns
+          WHERE table_name = 'bundle_components' AND column_name = 'product_id';
+          IF col_is_nullable = 'YES' THEN
+            SELECT COUNT(*) INTO orphan_count FROM bundle_components WHERE product_id IS NULL;
+            IF orphan_count = 0 THEN
+              ALTER TABLE bundle_components ALTER COLUMN product_id SET NOT NULL;
+            END IF;
+          END IF;
+        END$$;
+      `);
+      // Task #1972 — HS-koder pr. SKU + customs-entries pr. PO-mottak.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS product_hs_codes (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          sku TEXT NOT NULL,
+          hs_code TEXT NOT NULL,
+          duty_rate_pct INTEGER NOT NULL DEFAULT 0,
+          vat_rate_pct INTEGER NOT NULL DEFAULT 25,
+          origin_country TEXT,
+          unit_weight_grams INTEGER,
+          notes TEXT,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS product_hs_codes_sku_uq ON product_hs_codes (sku)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS product_hs_codes_hs_idx ON product_hs_codes (hs_code)`);
+
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS customs_entries (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          purchase_order_id VARCHAR NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          receipt_id VARCHAR NOT NULL REFERENCES po_receipts(id) ON DELETE CASCADE,
+          customs_value_ore INTEGER NOT NULL,
+          customs_currency TEXT NOT NULL DEFAULT 'NOK',
+          duty_ore INTEGER NOT NULL DEFAULT 0,
+          vat_ore INTEGER NOT NULL DEFAULT 0,
+          hs_breakdown JSONB NOT NULL DEFAULT '[]'::jsonb,
+          voucher_number TEXT,
+          accounting_period_id VARCHAR,
+          posted_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS customs_entries_receipt_uq ON customs_entries (receipt_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS customs_entries_po_idx ON customs_entries (purchase_order_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS customs_entries_voucher_idx ON customs_entries (voucher_number)`);
 
       logger.info(TAG, "inventory-ext tables ensured");
     } catch (err) {

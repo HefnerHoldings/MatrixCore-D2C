@@ -115,6 +115,13 @@ export const SYSTEM_SETTING_KEYS = {
   // verdiene i stedet for hardkodede konstanter slik at vi kan tune
   // terskel og varighet uten ny deploy.
   CROSS_FRONT_AUTO_PAUSE_TUNING: "cross_front_auto_pause_tuning",
+  // Task #2000 (S-4) — CPM-estimater (NOK pr. 1000 medlemmer) brukt for å
+  // vise kostnadsforventning før manuell sync til hver kanal. Skjema:
+  // audienceSyncCpmSchema (`server/services/audience-sync-cpm.ts`).
+  AUDIENCE_SYNC_CPM: "audience_sync_cpm",
+  // Task #2000 (S-4) — Tuning av anomaly-detection på audience_segment_size_snapshots.
+  // Skjema: audienceAnomalyTuningSchema (`server/services/segment-anomaly.ts`).
+  AUDIENCE_ANOMALY_TUNING: "audience_anomaly_tuning",
   // Task #1861 — Tuning av per-admin rate limits på Ordre-API-et
   // (`adminOrdersListLimiter`, `adminOrdersDetailLimiter`,
   // `adminOrdersExportLimiter`). Skjema: adminOrdersLimitsSchema
@@ -154,6 +161,45 @@ export const SYSTEM_SETTING_KEYS = {
   // Skjema: storefrontProductEventsRetentionSchema
   // (`server/scheduler/storefront-product-events-prune.ts`).
   STOREFRONT_PRODUCT_EVENTS_RETENTION: "storefront_product_events_retention",
+  // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
+  // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
+  // (`shared/schema/customer-extras.ts`). Leses av
+  // `server/services/customer-health-service.ts`.
+  CUSTOMER_HEALTH_WEIGHTS: "customer_health_weights",
+  // Task #2010 — Konfig for hourly auto-rerute-jobben
+  // (`processRerouteStaleWarehouseAssignments`). Skjema:
+  // warehouseRerouteSettingsSchema (`server/services/warehouse-reroute-settings.ts`).
+  // { enabled, batchSize, perFrontEnabled: { [frontId]: bool },
+  //   lastRunAt, lastTriggerSource, lastResult: { evaluated, rerouted,
+  //   unchanged, alerted, failed }, updatedAt, updatedBy }. Lar admin
+  // skru av jobben for én front (Black Week, manuell håndtering) eller
+  // heve batchgrensen midlertidig uten ny deploy.
+  WAREHOUSE_REROUTE_SETTINGS: "warehouse_reroute_settings",
+  // Task #2003 (RR-1) — Selvbetjent retur-policy. Konfig styrer
+  // angrefrist (dager), reklamasjons-vindu, om bilde er obligatorisk
+  // for reklamasjon, og fraud-terskel (≥ N returer på 90 dager flagger
+  // saken for review). Skjema: returnPolicySchema i
+  // `server/services/return-policy.ts`.
+  RETURN_POLICY: "return_policy",
+  // Task #1986 — Kunder K-4: konfig for prediktiv churn-alert
+  // (`server/scheduler/customer-churn-alert.ts`). Skjema:
+  // `customerChurnAlertConfigSchema` i `shared/schema/customer-extras.ts`.
+  CUSTOMER_CHURN_ALERT_CONFIG: "customer_churn_alert_config",
+  // Task #2015 (SS-5) — Konfig for nattlig autopilot-loop som forvandler
+  // hot no-results-queries (volum > terskel siste 7 dg) til
+  // `search_no_results_tasks`. Skjema:
+  // `autopilotNoResultsSettingsSchema` i
+  // `server/scheduler/autopilot-no-results.ts`.
+  AUTOPILOT_NO_RESULTS_LOOP: "autopilot_no_results_loop",
+  // Task #2081 — Konfig for nattlig overvåkning av søke-kilders
+  // konvertering. Når kjøps-rate (orders/searches) for en kilde
+  // (`trending`, `suggest`, `direct`, …) faller mer enn `dropPct`
+  // mellom siste `windowDays` og forrige periode på samme lengde,
+  // og volumet i ett av vinduene er ≥ `minSearches`, opprettes en
+  // `inbox_signals`-rad (type=`search_source_conversion_drop`).
+  // Skjema: `searchSourceDropAlertConfigSchema` i
+  // `shared/schema/admin-modules.ts`.
+  SEARCH_SOURCE_DROP_ALERT_CONFIG: "search_source_drop_alert_config",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.

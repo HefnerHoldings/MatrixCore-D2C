@@ -68,6 +68,30 @@ export const PROMOTION_STACK_KINDS = [
 ] as const;
 export type PromotionStackKind = (typeof PROMOTION_STACK_KINDS)[number];
 
+// Task #1966 — Avanserte rabatt-typer (R-4).
+//
+// `tiered`        : trapp-rabatt — discountValue fra `tiers` velges etter
+//                   den HØYESTE matchende `minOrderValueOre`.
+// `bxgy`          : "kjøp X få Y gratis" — billigste matchende vare(r)
+//                   trekkes fra. `getProductIds` valgfritt; tom liste =
+//                   "samme som de kjøpte" (greedy, billigste først).
+// `bundle_fixed`  : "alle disse 3 produktene for kr 999" — kurven MÅ
+//                   inneholde alle `bundleProductIds`; samlet pris for
+//                   bundle-varene overstyres til `bundleTotalOre`.
+export const ADVANCED_DISCOUNT_TYPES = ["tiered", "bxgy", "bundle_fixed"] as const;
+export type AdvancedDiscountType = (typeof ADVANCED_DISCOUNT_TYPES)[number];
+
+export const discountTierSchema = z.object({
+  // Min ordre-beløp i ØRE for å aktivere dette trinnet.
+  minOrderValueOre: z.number().int().min(0).max(100_000_000_00),
+  // Verdi i prosent (0..100) eller ØRE (avhengig av tierKind).
+  discountValue: z.number().int().min(0).max(100_000_000),
+  // 'percent' = prosent av ordre, 'fixed_ore' = ØRE av ordre.
+  tierKind: z.enum(["percent", "fixed_ore"]).default("percent"),
+}).strict();
+export type DiscountTier = z.infer<typeof discountTierSchema>;
+export const discountTiersSchema = z.array(discountTierSchema).max(10);
+
 export const discountCodes = pgTable("discount_codes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   code: text("code").notNull(),
@@ -110,6 +134,21 @@ export const discountCodes = pgTable("discount_codes", {
   // Strukturert audience-regelsett (se `promotionAudienceRulesSchema`).
   // Tom/null = "alle kunder" (bakoverkompatibel).
   audienceRules: jsonb("audience_rules").$type<PromotionAudienceRules>(),
+  // Task #1966 — Avanserte typer (R-4).
+  // tiers: array av terskler for `discountType='tiered'`.
+  tiers: jsonb("tiers").$type<DiscountTier[]>(),
+  // BxGy: kjøp X kvantum, få Y kvantum gratis (av billigste matchende vare).
+  buyQuantity: integer("buy_quantity"),
+  getQuantity: integer("get_quantity"),
+  // Hvilke produkt-IDer regnes som "Y" (tom liste = samme som de kjøpte X).
+  getProductIds: text("get_product_ids").array().default(sql`'{}'::text[]`),
+  // Bundle-fixed: alle disse produkt-IDene MÅ være i kurven; samlet bundle-pris
+  // settes til `bundleTotalOre` (uavhengig av enhetspris).
+  bundleProductIds: text("bundle_product_ids").array().default(sql`'{}'::text[]`),
+  bundleTotalOre: integer("bundle_total_ore"),
+  // Task #1966 — Batch-spor: koder som er generert i bulk får samme batchId
+  // slik at admin kan slette/aktivere/disable hele batchen.
+  batchId: varchar("batch_id"),
   createdByUserId: varchar("created_by_user_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial, uniqueIndex, primaryKey, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { orders } from "./orders";
@@ -309,12 +309,93 @@ export const audienceSegments = pgTable("audience_segments", {
   lastSyncAt: timestamp("last_sync_at"),
   remoteMetaAudienceId: text("remote_meta_audience_id"),
   remoteGoogleAudienceId: text("remote_google_audience_id"),
+  // Task #2000 (S-4) — Per-kanal remote audience-IDer for de nye adapterne.
+  remoteKlaviyoListId: text("remote_klaviyo_list_id"),
+  remoteTiktokAudienceId: text("remote_tiktok_audience_id"),
+  remoteSnapchatSegmentId: text("remote_snapchat_segment_id"),
+  remotePinterestAudienceId: text("remote_pinterest_audience_id"),
+  // Task #1997 (S-1) — modus styrer recompute-oppførsel:
+  //   live         — evaluer ad-hoc, ingen materialisering
+  //   cached       — evaluer ad-hoc, men cache `member_count` ved recompute
+  //   materialized — recompute fyller `audience_segment_members` + emitter
+  //                  entered/exited-events
+  //   frozen       — bevar eksisterende medlemmer uendret, ingen recompute
+  computationMode: text("computation_mode").notNull().default("live"),
+  // 'manual' | 'hourly' | 'daily' | 'realtime'
+  refreshSchedule: text("refresh_schedule").notNull().default("manual"),
+  lastComputedAt: timestamp("last_computed_at"),
+  memberCount: integer("member_count").default(0).notNull(),
+  frozenAt: timestamp("frozen_at"),
+  // Task #1998 (S-2) — front-scope. NULL = "alle fronter / global".
+  // Brukes av builderens front-scope-velger og av listesidens filter-bar.
+  frontId: varchar("front_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("audience_segments_active_idx").on(table.isActive),
   index("audience_segments_type_idx").on(table.segmentType),
+  index("audience_segments_refresh_idx").on(table.refreshSchedule, table.computationMode),
+  index("audience_segments_front_idx").on(table.frontId),
 ]);
+
+// Task #1998 (S-2) — første versjon av daglig snapshot ble erstattet av
+// den utvidede definisjonen lenger nede (Task #1999 + #2000) som har
+// `day`/`zScore`/`anomalyFlagged`. Den gamle deklarasjonen er fjernet
+// for å unngå dobbel `export`.
+//
+// Task #1997 (S-1) — materialiserte medlemskap. En rad pr. (segment, kunde)
+// som er inne i segmentet akkurat nå. Diff-en mellom forrige og denne
+// recompute-en driver `audienceSegmentEvents` (entered/exited).
+export const audienceSegmentMembers = pgTable("audience_segment_members", {
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").notNull(),
+  enteredAt: timestamp("entered_at").defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.segmentId, table.customerId] }),
+  index("audience_segment_members_segment_idx").on(table.segmentId),
+  index("audience_segment_members_customer_idx").on(table.customerId),
+]);
+
+export type AudienceSegmentMember = typeof audienceSegmentMembers.$inferSelect;
+
+// Task #1997 (S-1) — versjons-snapshot av regler. Skrives FØR commit i
+// PATCH/POST-routes, slik at en endring lagrer det som var "før" som en
+// historikk-rad og det som er "nå" på selve segmentet.
+export const audienceSegmentHistory = pgTable("audience_segment_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  rules: jsonb("rules").notNull(),
+  name: text("name"),
+  description: text("description"),
+  computationMode: text("computation_mode"),
+  refreshSchedule: text("refresh_schedule"),
+  changedBy: varchar("changed_by"),
+  changedAt: timestamp("changed_at").defaultNow().notNull(),
+  // 'created' | 'rules_changed' | 'meta_changed' | 'mode_changed' | 'frozen' | 'unfrozen'
+  changeKind: text("change_kind").notNull().default("rules_changed"),
+}, (table) => [
+  index("audience_segment_history_segment_idx").on(table.segmentId, table.changedAt),
+]);
+
+export type AudienceSegmentHistory = typeof audienceSegmentHistory.$inferSelect;
+
+// Task #1997 (S-1) — entry/exit-events fra recompute-tjenesten.
+// Marketing-orchestration plukker opp disse og trigger flows.
+// `consumedAt` settes når en flow har plukket opp eventet (S-3+).
+export const audienceSegmentEvents = pgTable("audience_segment_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").notNull(),
+  // 'entered' | 'exited'
+  kind: text("kind").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  consumedAt: timestamp("consumed_at"),
+}, (table) => [
+  index("audience_segment_events_segment_kind_idx").on(table.segmentId, table.kind, table.createdAt),
+  index("audience_segment_events_unconsumed_idx").on(table.consumedAt, table.createdAt),
+]);
+
+export type AudienceSegmentEvent = typeof audienceSegmentEvents.$inferSelect;
 
 export const insertAudienceSegmentSchema = createInsertSchema(audienceSegments).omit({
   id: true,
@@ -346,6 +427,69 @@ export const audienceSyncRuns = pgTable("audience_sync_runs", {
 ]);
 
 export type AudienceSyncRun = typeof audienceSyncRuns.$inferSelect;
+
+// Task #1999 (S-3) + Task #2000 (S-4) — daglige snapshots av member_count
+// for tidsserie-grafen i segment-detalj-drawer (S-3) OG for z-score-basert
+// anomaly-detection (S-4). UNIQUE(segment_id, day) hindrer dobbelt-skriving
+// hvis daily-tikk kjøres flere ganger. zScore/anomalyFlagged skrives av
+// scheduler/segment-anomaly.ts pr. UTC-dag.
+// NB: Renamed fra `audienceSegmentSizeSnapshots` til
+// `audienceSegmentDailySizeSnapshots` (table `audience_segment_daily_size_snapshots`)
+// fordi navnet kolliderte med S-2-deklarasjonen høyere oppe (capturedAt/
+// memberCount) og brakk server-builden (`Multiple exports with the same name`).
+export const audienceSegmentDailySizeSnapshots = pgTable("audience_segment_daily_size_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  day: text("day").notNull(),
+  memberCount: integer("member_count").notNull().default(0),
+  zScore: doublePrecision("z_score"),
+  anomalyFlagged: boolean("anomaly_flagged").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("audience_segment_daily_size_snapshots_seg_day_uniq").on(table.segmentId, table.day),
+  index("audience_segment_daily_size_snapshots_seg_idx").on(table.segmentId, table.day),
+]);
+
+export type AudienceSegmentDailySizeSnapshot = typeof audienceSegmentDailySizeSnapshots.$inferSelect;
+
+// Task #1999 (S-3) — entry/exit-trigger-config: kobler et segment til en
+// flow som skal kjøres når kunder enters/exits. flowKind er enten
+// 'marketing' (marketing_flows) eller 'automation' (automation_flows).
+export const audienceSegmentTriggers = pgTable("audience_segment_triggers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull().references(() => audienceSegments.id, { onDelete: "cascade" }),
+  // 'entered' | 'exited'
+  eventType: text("event_type").notNull(),
+  // 'marketing' | 'automation'
+  flowKind: text("flow_kind").notNull().default("automation"),
+  flowId: varchar("flow_id").notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  lastConsumedAt: timestamp("last_consumed_at"),
+  consumedCount: integer("consumed_count").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("audience_segment_triggers_segment_idx").on(table.segmentId, table.eventType),
+]);
+
+export type AudienceSegmentTrigger = typeof audienceSegmentTriggers.$inferSelect;
+
+// Task #1999 (S-3) — audit-logg for CSV-eksporter. Lagrer hvem som
+// eksporterte hva og når, slik at vi kan rapportere GDPR-/personvern-
+// uttrekk på etterspørsel.
+export const dataExportAudit = pgTable("data_export_audit", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  purpose: text("purpose").notNull(),
+  segmentId: varchar("segment_id"),
+  exportedBy: varchar("exported_by"),
+  rowCount: integer("row_count").notNull().default(0),
+  format: text("format").notNull().default("csv"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("data_export_audit_purpose_idx").on(table.purpose, table.createdAt),
+  index("data_export_audit_segment_idx").on(table.segmentId, table.createdAt),
+]);
+
+export type DataExportAudit = typeof dataExportAudit.$inferSelect;
 
 export const audiencePlatformConnections = pgTable("audience_platform_connections", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -876,12 +1020,10 @@ export const orbNotifications = pgTable("orb_notifications", {
   // `acknowledgeOrbNotification` for å markere når en admin har
   // håndtert et varsel manuelt. Migreres inn av `ensureOrbTables`.
   acknowledgedAt: timestamp("acknowledged_at"),
-  // Task #983 — Display name / e-post på admin-en som kvitterte ut
-  // varselet, slik at andre admins ser "Kvittert ut av <bruker>" i
-  // QualityAlertsWidget i stedet for kun et tidsstempel. Lagres som
-  // fritekst (ingen FK) siden user-rader sjelden slettes og verdien
-  // er ren UI-info. Migreres inn av `ensureOrbTables`.
-  acknowledgedBy: text("acknowledged_by"),
+  // Task #983 — opprinnelig text-versjon av acknowledged_by er erstattet
+  // av varchar-versjonen lenger ned i samme tabell-definisjon (Task #1607).
+  // Definisjonen her er fjernet for å unngå "duplicate property"-feil ved
+  // tsc strict-build.
   // Task #1538 — Per-bruker varsel-routing. NULL = bredspekteret varsel
   // (synlig for alle admins, bevarer eksisterende oppførsel for f.eks.
   // `block_customer_log`). Satt til en konkret bruker (typisk siste

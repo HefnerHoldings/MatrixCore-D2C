@@ -34,6 +34,26 @@ export function bootConnectorRegistry(): void {
   registerAccountingBridges();
   registerPaymentBridges();
   registerRoundOneProviders();
+  // Task #1966 — Default audit-subscriber for plattform-event-bussen
+  // (`discount_code_redeemed`). Vendor-spesifikke connectors
+  // (Klaviyo/HubSpot/regnskap) registreres med subscribePlatformEvent
+  // i sin egen provider-init når de aktiveres pr. tenant. Default-
+  // subscriberen sørger for at admin uansett ser dispatch-logg.
+  try {
+    // Lazy-require for å unngå sirkulær avhengighet ved boot.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const bus = require("./platform-event-bus") as typeof import("./platform-event-bus");
+    bus.subscribePlatformEvent("discount_code_redeemed", "audit-log", (payload) => {
+      logger.info(TAG, "discount_code_redeemed", {
+        code: payload.code,
+        orderId: payload.orderId,
+        amountOre: payload.amountOre,
+        frontId: payload.frontId,
+      });
+    });
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke registrere default platform-event-subscriber", { error: String(err) });
+  }
   logger.info(TAG, `registrert ${listConnectors().length} connectors i base-registry`);
 
   // Task #601 — proaktivt sørge for at kritiske connector-indekser finnes

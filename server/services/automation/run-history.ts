@@ -20,7 +20,10 @@ export type AutomationRunKind =
   | "content_pipeline"
   | "report_definition"
   | "automation_flow"
-  | "ai_pulse";
+  | "ai_pulse"
+  // Task #1976 — Sesong-scheduler for bundles (auto-flip basert på
+  // valid_from/valid_to). Én rad pr. tick som faktisk endret status.
+  | "bundle_season_flip";
 
 export type AutomationRunStatus = "running" | "completed" | "failed" | "skipped";
 

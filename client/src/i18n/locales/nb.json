@@ -480,8 +480,13 @@
       "kampanje": "Kampanje",
       "fraud": "Fraud",
       "plattform": "Plattform",
+      "lager": "Lager",
       "handling": "Handling",
       "kundetype": "Kundetype"
+    },
+    "filterWarehouse": "Lager:",
+    "warehouseOptions": {
+      "unrouted": "Ikke rutet"
     },
     "show": "Vis →",
     "pageSizeLabel": "Side per side:",
@@ -733,7 +738,18 @@
       "missingId": "Hendelser er ikke tilgjengelig for denne ordren.",
       "actorSystem": "System",
       "actorUnknown": "Ukjent aktør",
-      "diffLabel": "{{count}} endring(er)"
+      "diffLabel": "{{count}} endring(er)",
+      "warehouseAutoReroute": {
+        "reroutedSummary": "Lager auto-byttet: {{from}} → {{to}} (årsak: {{reason}})",
+        "failedSummary": "Auto-bytte feilet for lager {{from}} (årsak: {{reason}}) — ingen gyldig erstatning funnet",
+        "openWarehouseConfig": "Åpne lager-konfig",
+        "unknownWarehouse": "ukjent lager",
+        "reasons": {
+          "inactive_warehouse": "lager satt inaktivt",
+          "out_of_stock": "tomt for nødvendige SKU-er",
+          "unknown": "ukjent årsak"
+        }
+      }
     },
     "refundModal": {
       "title": "Refunder linjer",
@@ -1366,11 +1382,69 @@
         "detaljer": "Detaljer",
         "reise": "Reise",
         "aktivitet": "Aktivitet",
+        "helse": "Helse",
+        "notater": "Notater & oppgaver",
+        "anbefalinger": "Anbefalinger",
         "dokumenter": "Dokumenter",
         "vilkar": "Vilkår",
         "fingerprint": "Fingerprint",
         "sporing": "Sporing",
-        "reskontro": "Reskontro"
+        "reskontro": "Reskontro",
+        "reisekart": "Reise-kart",
+        "innsikt": "AI-innsikt",
+        "abtest": "A/B-rapport"
+      },
+      "b2b": {
+        "label": "B2B-konto",
+        "outstanding": "Utestående",
+        "creditAvailable": "Tilgjengelig kreditt",
+        "creditLimit": "Kredittgrense",
+        "of": "av",
+        "priceList": "Prisliste",
+        "related": "{{count}} relaterte enheter (samme org-prefiks)",
+        "bucket": {
+          "current": "Ikke forfalt",
+          "0_30": "0–30 dager",
+          "31_60": "31–60 dager",
+          "61_90": "61–90 dager",
+          "over_90": "Over 90 dager"
+        }
+      },
+      "journeyMap": {
+        "intro": "Tidslinje på tvers av kjøp, kommunikasjon, helse og support.",
+        "loading": "Laster reise-kart …",
+        "empty": "Ingen registrerte hendelser i valgt tidsvindu.",
+        "lane": {
+          "order": "Ordre",
+          "communication": "Kommunikasjon",
+          "survey": "Survey",
+          "health": "Helse",
+          "touchpoint": "Aktivitet",
+          "support": "Support",
+          "subscription": "Abonnement"
+        }
+      },
+      "aiInsight": {
+        "intro": "AI-generert kvalitativt sammendrag av kunden.",
+        "loading": "Laster innsikt …",
+        "generating": "Genererer …",
+        "regenerate": "Regenerer",
+        "empty": "Ingen AI-innsikt generert ennå. Klikk «Regenerer» for å lage en.",
+        "summary": "Sammendrag",
+        "facet": {
+          "strengths": "Styrker",
+          "risks": "Risiko",
+          "opportunities": "Muligheter",
+          "tone": "Anbefalt tone"
+        },
+        "nextActions": "Anbefalte neste steg",
+        "generatedAt": "Generert {{time}}"
+      },
+      "abReport": {
+        "intro": "A/B-tester denne kunden har vært eksponert for (via besøker-id på ordre).",
+        "loading": "Laster A/B-rapport …",
+        "empty": "Ingen A/B-eksponering registrert for denne kunden.",
+        "winner": "Vinner"
       },
       "activity": {
         "types": {
@@ -1429,7 +1503,83 @@
         "exporting": "Eksporterer…",
         "exportCase": "Eksporter saksmappe ⇩",
         "sendEmail": "Send e-post ✉",
+        "sendSms": "Send SMS ✆",
         "mergeDuplicates": "Slå sammen duplikater"
+      },
+      "health": {
+        "scoreLabel": "Helse-score",
+        "lastUpdated": "Sist oppdatert",
+        "components": "Score-komponenter",
+        "trend90d": "Trend siste 90 dager",
+        "noHistory": "Ingen historikk registrert ennå.",
+        "predictions": "Prediksjoner",
+        "lastNps": "Siste NPS",
+        "predictedNextOrder": "Neste ordre (estimert)",
+        "predictedClv": "Predikert CLV (12 mnd)"
+      },
+      "notes": {
+        "heading": "Notater",
+        "placeholder": "Skriv et internt notat…",
+        "save": "Lagre notat",
+        "empty": "Ingen notater registrert ennå.",
+        "pin": "Fest øverst",
+        "unpin": "Løsne",
+        "confirmDelete": "Slette notatet?"
+      },
+      "tasks": {
+        "heading": "Oppgaver",
+        "titlePlaceholder": "Oppgavetittel…",
+        "create": "Opprett oppgave",
+        "empty": "Ingen oppgaver registrert ennå.",
+        "unassigned": "Ikke tildelt",
+        "due": "Frist"
+      },
+      "recommendations": {
+        "heading": "AI-anbefalinger",
+        "intro": "Få konkrete handlingsforslag basert på kundens historikk og adferd.",
+        "generate": "Generer anbefalinger",
+        "regenerate": "Generer på nytt",
+        "generating": "Genererer…",
+        "placeholder": "Trykk på «Generer anbefalinger» for å hente AI-forslag.",
+        "empty": "AI-en hadde ingen konkrete forslag denne gangen.",
+        "priority": {
+          "high": "Høy",
+          "medium": "Middels",
+          "low": "Lav"
+        }
+      },
+      "tags": {
+        "add": "Legg til tag",
+        "edit": "Rediger tags",
+        "remove": "Fjern tag",
+        "addPlaceholder": "Ny tag…"
+      },
+      "send": {
+        "emailTitle": "Send e-post til kunde",
+        "smsTitle": "Send SMS til kunde",
+        "subjectPlaceholder": "Emne…",
+        "bodyPlaceholder": "Melding…",
+        "sendBtn": "Send",
+        "emailSent": "E-post sendt."
+      },
+      "merge": {
+        "title": "Slå sammen kunder",
+        "intro": "Limte inn kunde-ID-ene som skal slås inn i denne kunden. Ordrer overføres og duplikatene slettes.",
+        "primary": "Primær",
+        "placeholder": "F.eks. cust_abc123, cust_def456",
+        "confirm": "Slå sammen",
+        "noIds": "Skriv inn minst én duplikat-ID."
+      },
+      "detaljer": {
+        "loyaltyPoints": "Lojalitetspoeng",
+        "nextRenewal": "Neste fornyelse",
+        "daysCount": "{{count}} dager",
+        "daysCount_one": "{{count}} dag",
+        "activeSubs": "{{count}} aktive abo",
+        "activeSubs_one": "{{count}} aktivt abo",
+        "openCases": "Åpne saker",
+        "casesTotal": "av {{count}} totalt",
+        "recentCases": "Nylige saker"
       }
     },
     "hub": {
@@ -6855,8 +7005,23 @@
       "approved": "Godkjent",
       "in_transit": "På vei",
       "received": "Mottatt på lager",
+      "received_inspecting": "Under inspeksjon",
       "rejected": "Avvist",
       "refunded": "Refundert"
+    },
+    "autoDecision": {
+      "auto_approve": "Auto-godkjent",
+      "manual_review": "Manuell vurdering",
+      "auto_reject": "Auto-avslått",
+      "snoozed": "Venter på sporing",
+      "panelTitle": "Auto-vurdering",
+      "softFlags": "Soft-flagg",
+      "overridden": "Overstyrt",
+      "rerun": "Kjør på nytt",
+      "forceApprove": "Tving godkjenn",
+      "overridePrompt": "Begrunnelse for overstyring (valgfri):",
+      "toastUpdated": "Auto-vurdering oppdatert",
+      "toastFailed": "Kunne ikke oppdatere auto-vurdering"
     },
     "list": {
       "title": "Angrerett-saker — kunde-initiert",

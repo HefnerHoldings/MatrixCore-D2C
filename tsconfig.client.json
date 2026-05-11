@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/client.tsbuildinfo",
+    "outDir": "./node_modules/.cache/tsc/client",
+    "rootDir": ".",
+    "paths": {
+      "@/*": ["./client/src/*"],
+      "@shared/*": ["./shared/*"],
+      "@admin-nerve/*": ["./client/src/pages/admin/_shell/*"],
+      "@admin-nerve-lib/*": ["./artifacts/mockup-sandbox/src/lib/*"],
+      "@admin-nerve-mockups/*": ["./artifacts/mockup-sandbox/src/components/mockups/*"]
+    }
+  },
+  "include": [
+    "client/src/**/*",
+    "artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/**/*",
+    "artifacts/mockup-sandbox/src/components/mockups/matrixcore-logos/**/*",
+    "artifacts/mockup-sandbox/src/lib/**/*"
+  ],
+  "exclude": ["node_modules", "build", "dist", "**/*.test.ts", "**/*.test.tsx"],
+  "references": [{ "path": "./tsconfig.shared.json" }]
+}

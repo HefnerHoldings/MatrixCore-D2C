@@ -20,6 +20,7 @@
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
+import crypto from "crypto";
 import { db } from "../db";
 import { eq, desc, and, inArray, sql } from "drizzle-orm";
 import {
@@ -31,14 +32,29 @@ import {
   fronts,
   stockAdjustments,
   warehouses,
+  returnInspection,
+  refundIdempotencyKeys,
 } from "@shared/schema";
 import { payments } from "@shared/schema/payments";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
+
+// RR-3: brukes til å avbryte tx-en ved idempotency-key-race uten å
+// lekke en halvferdig refund. Catches utenfor tx-en.
+class IdempotencyRaceError extends Error {
+  constructor() {
+    super("idempotency_race");
+    this.name = "IdempotencyRaceError";
+  }
+}
 import { logOrderEvent } from "../services/order-events";
 import { ensureRefundsTables } from "../services/refunds-ensure";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+import { ensureReturnInspectionTables } from "../services/return-inspection-ensure";
+import { findReadyInspectionForOrder } from "../services/return-inspection-service";
+import { getReturnPolicy } from "../services/return-policy";
+import { refundDiscountCodeUsesForOrder } from "../storage/system";
 // Task #1883 — refund-restocking muterer product_inventory; vi må
 // bumpe storefront-list-cachen så fronten ser oppdaterte lager-tall.
 import { invalidateStorefrontProductsCache } from "../storage/storefront";
@@ -423,6 +439,54 @@ export function registerRefundsAdminRoutes(app: Express): void {
   app.post("/api/admin/refunds", requireAdmin, async (req: Request, res: Response) => {
     try {
       await ensureRefundsTables();
+      await ensureReturnInspectionTables();
+
+      // Task #2005 (RR-3) — Idempotency-Key er obligatorisk for å hindre
+      // dobbel PSP-refund ved retry/dobbeltklikk. Cacher (key, endpoint,
+      // request_hash) → respons i 24t (konfigurerbart).
+      const idemKey = (req.headers["idempotency-key"] as string | undefined)?.trim();
+      if (!idemKey) {
+        res.status(400).json({ error: "missing_idempotency_key", message: "Idempotency-Key header er påkrevd" });
+        return;
+      }
+      const endpoint = "POST /api/admin/refunds";
+      const requestHash = crypto
+        .createHash("sha256")
+        .update(JSON.stringify(req.body ?? {}))
+        .digest("hex");
+
+      // Sjekk cache — returner samme respons hvis ikke utløpt.
+      try {
+        const [cached] = await db
+          .select()
+          .from(refundIdempotencyKeys)
+          .where(
+            and(
+              eq(refundIdempotencyKeys.idempotencyKey, idemKey),
+              eq(refundIdempotencyKeys.endpoint, endpoint),
+            ),
+          )
+          .limit(1);
+        if (cached) {
+          if (cached.expiresAt.getTime() < Date.now()) {
+            await db
+              .delete(refundIdempotencyKeys)
+              .where(eq(refundIdempotencyKeys.id, cached.id));
+          } else if (cached.requestHash !== requestHash) {
+            res.status(409).json({
+              error: "idempotency_key_conflict",
+              message: "Idempotency-Key gjenbrukt med ulik request-payload",
+            });
+            return;
+          } else {
+            res.status(cached.responseStatus).json(cached.responseBody);
+            return;
+          }
+        }
+      } catch (err: unknown) {
+        logger.warn(TAG, "idempotency cache read failed", { error: String(err) });
+      }
+
       const parsed = createSchema.safeParse(req.body ?? {});
       if (!parsed.success) {
         res.status(400).json({ error: "Ugyldig request", details: parsed.error.format() });
@@ -435,6 +499,43 @@ export function registerRefundsAdminRoutes(app: Express): void {
       if (!userCanAccessFront(req, order.frontId ?? null)) {
         res.status(403).json({ error: "front_mismatch" });
         return;
+      }
+
+      // Task #2005 (RR-3) — Hard-gate: krever en `return_inspection`-rad
+      // med `calculated_refund_ore` for ordren. Returnerer 409 ellers.
+      // Unntak: refusjons-årsaker som IKKE krever fysisk retur (duplicate,
+      // fraudulent, late_delivery uten retur) kan bypasses ved å sende
+      // `bypassInspection: true` i body — krever at admin har explicit
+      // begrunnelse i adminNote/reasonText.
+      const bypassInspection =
+        req.body?.bypassInspection === true &&
+        (data.reason === "duplicate" || data.reason === "fraudulent" || data.reason === "late_delivery");
+      if (!bypassInspection) {
+        const inspection = await findReadyInspectionForOrder(data.orderId);
+        if (!inspection) {
+          res.status(409).json({
+            error: "inspection_required",
+            message:
+              "Refusjon kan ikke kreditteres uten gjennomført tilstandskontroll. Registrer inspeksjonen under Retur → Inspeksjon først.",
+          });
+          return;
+        }
+        if (inspection.status === "disputed") {
+          res.status(409).json({
+            error: "inspection_disputed",
+            message: "Inspeksjonen er markert som tvist (skadet retur). Løs tvisten før refund.",
+          });
+          return;
+        }
+        if (inspection.calculatedRefundOre <= 0 && data.reason !== "damaged") {
+          res.status(409).json({
+            error: "inspection_calculated_refund_zero",
+            message: "Tilstandskontrollen beregnet 0 i refund. Bruk overstyring kun ved behov.",
+          });
+          return;
+        }
+        // Lagre referanse til inspeksjonen i request-objektet for senere bruk.
+        (req as Request & { _rr3Inspection?: typeof inspection })._rr3Inspection = inspection;
       }
 
       // Beregn beløp:
@@ -496,35 +597,74 @@ export function registerRefundsAdminRoutes(app: Express): void {
       }
 
       const adminUser = adminUserName(req);
+      const inspectionRef = (req as Request & { _rr3Inspection?: { id: string; calculatedRefundOre: number; conditionCode: string } })._rr3Inspection ?? null;
 
-      const [created] = await db.insert(refunds).values({
-        orderId: data.orderId,
-        frontId: order.frontId ?? null,
-        customerId: order.customerId ?? null,
-        type: data.type,
-        amountOre,
-        currency: "NOK",
-        reason: data.reason,
-        reasonText: data.reasonText ?? null,
-        status: "open",
-        createdBy: adminUser,
-        adminNote: data.adminNote ?? null,
-      }).returning();
+      // Task #2005 (RR-3) — wrap insert + line-items + idempotency-cache
+      // i én transaksjon så vi ikke får orphaned refunds hvis cache-skrivingen feiler.
+      const ttlHours = (await getReturnPolicy()).refundIdempotencyTtlHours;
+      const expiresAt = new Date(Date.now() + ttlHours * 60 * 60 * 1000);
 
-      if (lineRows.length > 0) {
-        await db.insert(refundLineItems).values(
-          lineRows.map((l) => ({
-            refundId: created.id,
-            orderItemId: l.orderItemId,
-            sku: l.sku,
-            productName: l.productName,
-            quantity: l.quantity,
-            unitPriceOre: l.unitPriceOre,
-            lineAmountOre: l.lineAmountOre,
-            warehouseId: l.warehouseId,
-          })),
-        );
-      }
+      const created = await db.transaction(async (tx) => {
+        const [r] = await tx.insert(refunds).values({
+          orderId: data.orderId,
+          frontId: order.frontId ?? null,
+          customerId: order.customerId ?? null,
+          type: data.type,
+          amountOre,
+          currency: "NOK",
+          reason: data.reason,
+          reasonText: data.reasonText ?? null,
+          status: "open",
+          createdBy: adminUser,
+          adminNote: data.adminNote ?? null,
+        }).returning();
+
+        if (lineRows.length > 0) {
+          await tx.insert(refundLineItems).values(
+            lineRows.map((l) => ({
+              refundId: r.id,
+              orderItemId: l.orderItemId,
+              sku: l.sku,
+              productName: l.productName,
+              quantity: l.quantity,
+              unitPriceOre: l.unitPriceOre,
+              lineAmountOre: l.lineAmountOre,
+              warehouseId: l.warehouseId,
+            })),
+          );
+        }
+
+        // RR-3: skriv idempotency-recorden FØRST i tx så en parallell
+        // request på samme key kolliderer på UNIQUE-indeksen og kastes
+        // ut før vi rekker å lage en duplikat-refund. onConflictDoNothing
+        // gjør at vi heller fortsetter med kollisjonen og lar concurrency-
+        // sjekken under fange opp.
+        const [idemRow] = await tx
+          .insert(refundIdempotencyKeys)
+          .values({
+            idempotencyKey: idemKey,
+            endpoint,
+            requestHash,
+            responseStatus: 201,
+            responseBody: {} as Record<string, unknown>,
+            createdBy: adminUser,
+            expiresAt,
+          })
+          .onConflictDoNothing({
+            target: [refundIdempotencyKeys.idempotencyKey, refundIdempotencyKeys.endpoint],
+          })
+          .returning();
+        if (!idemRow) {
+          // Annen request stjal nøkkelen mens vi var i tx — abort.
+          throw new IdempotencyRaceError();
+        }
+        // Oppdater body med faktisk refund-id når den finnes.
+        await tx
+          .update(refundIdempotencyKeys)
+          .set({ responseBody: { refund: r, inspectionId: inspectionRef?.id ?? null } })
+          .where(eq(refundIdempotencyKeys.id, idemRow.id));
+        return r;
+      });
 
       await logAudit(req, "refund.created", "refund", created.id, {
         orderId: data.orderId,
@@ -532,6 +672,8 @@ export function registerRefundsAdminRoutes(app: Express): void {
         amountOre,
         reason: data.reason,
         lineCount: lineRows.length,
+        inspectionId: inspectionRef?.id ?? null,
+        bypassInspection,
       });
 
       // Task #1861 — ordre-sentrert audit-spor: hver refusjon som
@@ -551,8 +693,39 @@ export function registerRefundsAdminRoutes(app: Express): void {
         },
       }).catch(() => undefined);
 
-      res.status(201).json({ refund: created });
+      res.status(201).json({ refund: created, inspectionId: inspectionRef?.id ?? null });
     } catch (err: unknown) {
+      if (err instanceof IdempotencyRaceError) {
+        // Annen samtidig request vant kappløpet — peker klienten
+        // på cached respons. Sjekk en gang til om det nå finnes en
+        // cached entry med matchende hash.
+        try {
+          const idemKey = (req.headers["idempotency-key"] as string | undefined)?.trim() ?? "";
+          const endpoint = "POST /api/admin/refunds";
+          const requestHash = crypto
+            .createHash("sha256")
+            .update(JSON.stringify(req.body ?? {}))
+            .digest("hex");
+          const [cached] = await db
+            .select()
+            .from(refundIdempotencyKeys)
+            .where(
+              and(
+                eq(refundIdempotencyKeys.idempotencyKey, idemKey),
+                eq(refundIdempotencyKeys.endpoint, endpoint),
+              ),
+            )
+            .limit(1);
+          if (cached && cached.requestHash === requestHash) {
+            res.status(cached.responseStatus).json(cached.responseBody);
+            return;
+          }
+        } catch {
+          // ignore
+        }
+        res.status(409).json({ error: "idempotency_race", message: "Samtidig request — prøv igjen om et øyeblikk." });
+        return;
+      }
       logger.error(TAG, "create failed", { error: String(err) });
       res.status(500).json({ error: String(err) });
     }
@@ -622,9 +795,22 @@ export function registerRefundsAdminRoutes(app: Express): void {
         }
         updates.status = "received";
         updates.receivedAt = new Date();
-        updates.restocked = data.restock;
 
-        if (data.restock) {
+        // Task #2005 (RR-3) — Restock SKAL kun skje når inspeksjonen sa
+        // tilstanden er 'as_new'. For 'used'/'damaged'/'incomplete'
+        // settes restocked=false uavhengig av request.
+        let allowRestock = data.restock;
+        try {
+          const insp = await findReadyInspectionForOrder(row.orderId);
+          if (insp && insp.conditionCode !== "as_new") {
+            allowRestock = false;
+          }
+        } catch (err: unknown) {
+          logger.warn(TAG, "inspection lookup failed for restock-gate", { refundId: row.id, error: String(err) });
+        }
+        updates.restocked = allowRestock;
+
+        if (allowRestock) {
           // Hent linjer og tilbakefør én og én. Hvis linjen ikke har
           // warehouseId, fall tilbake til defaultWarehouseId, så til
           // første default-warehouse i systemet.
@@ -665,6 +851,17 @@ export function registerRefundsAdminRoutes(app: Express): void {
           return;
         }
         updates.status = "done";
+        // Task #2006 (RR-4) — refund-saken er ferdig. Hvis den
+        // tilhørende ordren er første-leverans i et abo OG flagget
+        // pendingFirstDeliveryWithdrawal er satt → kanseller sub-en
+        // umiddelbart. No-op ellers.
+        try {
+          const { cancelSubscriptionIfPendingFirstDeliveryWithdrawal } =
+            await import("../services/return-first-delivery-cancel");
+          await cancelSubscriptionIfPendingFirstDeliveryWithdrawal(row.orderId);
+        } catch (err: unknown) {
+          logger.warn(TAG, "first-delivery cancel failed", { refundId: row.id, error: String(err) });
+        }
       } else if (data.action === "set_psp_reference") {
         if (!data.pspRefundReference) {
           res.status(400).json({ error: "pspRefundReference mangler" });
@@ -672,6 +869,33 @@ export function registerRefundsAdminRoutes(app: Express): void {
         }
         updates.pspRefundReference = data.pspRefundReference;
         updates.pspRefundedAt = new Date();
+      }
+
+      // Task #2005 (RR-3) — Side-effekter når PSP bekrefter refunden:
+      // dekrement rabattkode-bruk, oppdater kundens totalRevenue, marker
+      // inspeksjonen som ferdig. Wrap i transaksjon: alt eller ingenting.
+      if (data.action === "set_psp_reference") {
+        try {
+          await db.transaction(async (tx) => {
+            // Frigjør rabatt-kode-bruken så koden ikke "lekker" en bruk.
+            await refundDiscountCodeUsesForOrder(row.orderId, "refunded", tx);
+            // Trekk refund-beløp fra customer.total_revenue (lagret i øre).
+            if (row.customerId) {
+              await tx.execute(sql`
+                UPDATE customers
+                SET total_revenue = GREATEST(0, COALESCE(total_revenue, 0) - ${Number(row.amountOre ?? 0)})
+                WHERE id = ${row.customerId}
+              `);
+            }
+            // Marker inspeksjonen som ferdig-refundert.
+            await tx
+              .update(returnInspection)
+              .set({ status: "ready_for_refund", updatedAt: new Date() })
+              .where(eq(returnInspection.orderId, row.orderId));
+          });
+        } catch (err: unknown) {
+          logger.error(TAG, "side-effects on set_psp_reference failed", { refundId: row.id, error: String(err) });
+        }
       }
 
       const [updated] = await db.update(refunds).set(updates).where(eq(refunds.id, row.id)).returning();

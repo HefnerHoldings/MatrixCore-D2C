@@ -34,7 +34,12 @@ export type NotificationType =
   // som er hard 410 Gone (`/api/order/create`, `/api/reviews`,
   // `/api/consent`). Throttlet til ett alert per sti per 24t fra
   // `processLegacySunsetWatch`.
-  | "legacy_endpoint_hit";
+  | "legacy_endpoint_hit"
+  // Task #2000 (S-4) — En segments-størrelse har avveket > z-terskel
+  // (default 3σ) fra rullerende 14-dagers gjennomsnitt. Anomaly-jobben
+  // i `server/scheduler/segment-anomaly.ts` lager varsel hver gang en
+  // ny anomali er funnet for et segment.
+  | "audience_anomaly";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error"];
 

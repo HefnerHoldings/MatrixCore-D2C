@@ -88,6 +88,19 @@ export const checkoutSubmitSchema = z.object({
     sku: z.string().nullable().optional(),
     quantity: z.number().int().positive(),
     unitPrice: z.number().int().nonnegative(),
+    // Task #1976 — Bundle-instans som denne linjen tilhører. Settes av
+    // storefront når linjen er en del av en bundle, og brukes av
+    // discount-scope=`bundle` til å begrense en kode til konkrete
+    // bundles.id. Valgfritt — eksisterende klienter berøres ikke.
+    bundleId: z.string().nullable().optional(),
+    // Task #1977 — Bundle B-4: når raden kommer fra et bundle-kjøp,
+    // bærer disse koblingen til bundlen + komponent-slot + variant-SKU.
+    // Persisteres som-er på order_items slik at admin/refund/3PL kan
+    // ekspandere kjøpet til komponenter etter ordreoppretting.
+    parentBundleId: z.string().nullable().optional(),
+    bundleInstanceId: z.string().nullable().optional(),
+    bundleComponentId: z.string().nullable().optional(),
+    variantSku: z.string().nullable().optional(),
   })).default([]),
   // Bot-vern + fingerprint
   honeypot: z.string().optional(),
@@ -717,6 +730,15 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         // `product_category_assignments` (Task #1885). Hvis noen produkter
         // i kurven er mappet til en av scope-kategoriene, slipper koden
         // gjennom. Gamle "fail-closed"-regelen ble fjernet.
+        // Task #1976 — Bundle-scope: minst én linje må tilhøre en av
+        // de spesifiserte bundles.id. Linjenes `bundleId` settes av
+        // storefronten når linjen er del av en bundle-instans.
+        if (dc.scope === "bundle" && scopeIds.length > 0) {
+          const itemBundleIds = input.items.map((i) => i.bundleId).filter((id): id is string => !!id);
+          if (!itemBundleIds.some((id) => scopeIds.includes(id))) {
+            throw Object.assign(new Error("discount_bundle_scope"), { __discountReason: "Koden gjelder ingen av bundlene i kurven" });
+          }
+        }
         if (dc.scope === "categories" && scopeIds.length > 0) {
           const itemProductIds = input.items.map((i) => i.productId).filter((id): id is string => !!id);
           let matched = false;
@@ -740,6 +762,34 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
           amount = Math.round((finalOrderValue * dc.discountValue) / 100);
         } else if (dc.discountType === "fixed_amount") {
           amount = Math.min(dc.discountValue, finalOrderValue);
+        } else if (dc.discountType === "tiered" || dc.discountType === "bxgy" || dc.discountType === "bundle_fixed") {
+          // Task #1966 — Avanserte typer (R-4). Faktisk uttrekk i pipeline,
+          // ikke kun preview i /apply. `input.items[].price` er ØRE pr.
+          // enhet (samme normalisering som finalOrderValue).
+          const { computeAdvancedDiscountAmountOre } = await import("./discount-advanced-pricing");
+          const pricingItems = input.items.map((it) => ({
+            productId: it.productId ?? null,
+            unitPriceOre: Math.max(0, Math.round(it.price ?? 0)),
+            quantity: Math.max(0, it.quantity ?? 0),
+          }));
+          amount = computeAdvancedDiscountAmountOre(dc, {
+            orderAmountOre: finalOrderValue,
+            items: pricingItems,
+          });
+          // Kvalifiserings-feil: bxgy/bundle som ikke matcher kurven
+          // returnerer 0 — da skal koden avvises (ikke "konsumeres" som
+          // 0-kr-rabatt). Trapp uten matchende trinn = samme regel.
+          if (amount <= 0) {
+            throw Object.assign(new Error("discount_advanced_no_match"), {
+              __discountReason: dc.discountType === "bxgy"
+                ? "Kurven mangler kvalifiserende produkter for koden"
+                : dc.discountType === "bundle_fixed"
+                  ? "Kurven mangler bundle-produkter for koden"
+                  : "Ordren når ikke noe rabatt-trinn",
+              __discountErrorCode: "ADVANCED_NO_MATCH",
+            });
+          }
+          amount = Math.min(amount, finalOrderValue);
         }
         const isFreeShipping = dc.discountType === "free_shipping";
 
@@ -932,18 +982,32 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       // Task #301 — composite-score + signaturtreff (kolonnene legges til av
       // ensureBehavioralTables; ikke i Drizzle-schema for å unngå migrasjons-
       // krav på eksisterende tabell).
+      // Drizzle's `sql` template ekspanderer JS-arrays til komma-separerte
+      // params (`($1,$2)`), som Postgres tolker som record — ikke text[].
+      // Vi bygger derfor array-literalet eksplisitt, og bruker `'{}'::text[]`
+      // når det ikke finnes signaturtreff.
+      const sigArrSql =
+        signatureMatchIds.length === 0
+          ? sql`'{}'::text[]`
+          : sql`ARRAY[${sql.join(
+              signatureMatchIds.map((s) => sql`${s}`),
+              sql`, `,
+            )}]::text[]`;
       await tx.execute(sql`
         UPDATE orders
           SET composite_fraud_score = ${behavioralScore},
-              signature_match_ids = ${signatureMatchIds}::text[]
+              signature_match_ids = ${sigArrSql}
           WHERE id = ${orderId}
       `);
 
       // Items
       if (input.items.length > 0) {
+        // Task #1977 — Bundle B-4: skriver også de fire bundle-koblings-
+        // kolonnene per linje (legacy-kall sender `null` på alle fire og
+        // INSERT-en oppfører seg som før).
         await tx.execute(sql`
-          INSERT INTO order_items (order_id, product_id, product_name, product_slug, sku, quantity, unit_price)
-          SELECT ${orderId}, x.product_id, x.product_name, x.product_slug, x.sku, x.quantity, x.unit_price
+          INSERT INTO order_items (order_id, product_id, product_name, product_slug, sku, quantity, unit_price, parent_bundle_id, bundle_instance_id, bundle_component_id, variant_sku)
+          SELECT ${orderId}, x.product_id, x.product_name, x.product_slug, x.sku, x.quantity, x.unit_price, x.parent_bundle_id, x.bundle_instance_id, x.bundle_component_id, x.variant_sku
             FROM jsonb_to_recordset(${JSON.stringify(input.items.map(i => ({
               product_id: i.productId ?? null,
               product_name: i.productName,
@@ -951,8 +1015,12 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
               sku: i.sku ?? null,
               quantity: i.quantity,
               unit_price: i.unitPrice,
+              parent_bundle_id: i.parentBundleId ?? null,
+              bundle_instance_id: i.bundleInstanceId ?? null,
+              bundle_component_id: i.bundleComponentId ?? null,
+              variant_sku: i.variantSku ?? null,
             })))}::jsonb)
-              AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int)
+              AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int, parent_bundle_id text, bundle_instance_id text, bundle_component_id text, variant_sku text)
         `);
       }
 
@@ -1111,6 +1179,28 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     });
   } catch (err) {
     logger.warn("CheckoutPipeline", "campaign-page conversion bump failed (soft)", {
+      orderId: createdOrderId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Task #1966 — Post-commit-emit av rabatt-innløsning til
+  // platform-event-buss (connector-registry). Best-effort: feil her
+  // må aldri ruller tilbake ordren — den er allerede committet.
+  try {
+    if (discountSnapshot && createdOrderId) {
+      const { emitDiscountCodeRedeemed } = await import("./discount-redemption-events");
+      await emitDiscountCodeRedeemed({
+        discountCodeId: discountSnapshot.codeId,
+        code: discountSnapshot.code,
+        orderId: createdOrderId,
+        amountOre: discountSnapshot.amount,
+        frontId: input.frontId ?? null,
+        occurredAt: new Date().toISOString(),
+      });
+    }
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "discount-redemption-emit feilet (soft)", {
       orderId: createdOrderId,
       error: err instanceof Error ? err.message : String(err),
     });

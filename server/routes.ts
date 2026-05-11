@@ -28,13 +28,22 @@ import { registerSalesEngineRoutes } from "./routes/sales-engine";
 import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
 import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
+import { registerAdminReturnExchangeRoutes } from "./routes/admin-return-exchange";
+import { registerAdminReturnBulkRoutes } from "./routes/admin-return-bulk";
+import { registerAdminReturnTimelineRoutes } from "./routes/admin-return-timeline";
+import { registerAdminReturnRateReportRoutes } from "./routes/admin-return-rate-report";
+import { registerAdminCustomerFraudSummaryRoutes } from "./routes/admin-customer-fraud-summary";
+import { registerAdminReturnAiRoutes } from "./routes/admin-return-ai";
 import { registerRefundsAdminRoutes } from "./routes/admin-refunds";
+import { registerReturnInspectionRoutes } from "./routes/admin-return-inspection";
 import { registerAdminSavedViewsRoutes } from "./routes/admin-saved-views";
 import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
 import { registerTwilioWebhookRoutes } from "./routes/webhooks-twilio";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
 import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
+import { registerCustomerExtrasRoutes } from "./routes/customer-extras";
+import { registerCustomerK4Routes } from "./routes/customer-k4";
 import { registerAccountingReportsRoutes } from "./routes/accounting-reports";
 import { registerFinanceReconciliationRoutes } from "./routes/finance-reconciliation";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
@@ -42,6 +51,7 @@ import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerIntelligenceRoutes } from "./routes/intelligence";
 import { registerInventoryV2Routes } from "./routes/inventory-v2";
+import { registerAdminWarehouseRerouteRoutes } from "./routes/admin-warehouse-reroute";
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
@@ -104,6 +114,7 @@ import { registerAdminServicesRoutes } from "./routes/admin-services";
 import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-config";
 import { registerAdminReferralReportRoutes } from "./routes/admin-referral-report";
 import { registerAdminSearchAnalyticsRoutes } from "./routes/admin-search-analytics";
+import { registerAdminSearchContentRoutes } from "./routes/admin-search-content";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
@@ -466,6 +477,17 @@ export async function registerRoutes(
     logger.info("Fronts", "Provisioning columns verified");
   } catch (err: unknown) {
     logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2003 (RR-1) — sørg for at withdrawal_requests har de nye
+  // retur-skjema-kolonnene og at return_fraud_signals-tabellen finnes
+  // før routes/scheduler-jobber leser/skriver mot dem.
+  try {
+    const { ensureReturnFundament } = await import("./services/return-fraud-ensure");
+    await ensureReturnFundament();
+    logger.info("ReturnFundament", "withdrawal_requests + return_fraud_signals verified");
+  } catch (err: unknown) {
+    logger.error("ReturnFundament", "ensureReturnFundament failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #910 — sørg for at storefront_health_probes-tabellen finnes
@@ -1009,6 +1031,7 @@ export async function registerRoutes(
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
   registerInventoryV2Routes(app);
+  registerAdminWarehouseRerouteRoutes(app);
   registerSidebarCountsRoutes(app);
   registerMediaSeoRoutes(app);
   registerReviewRoutes(app);
@@ -1071,6 +1094,7 @@ export async function registerRoutes(
   registerAdminTrackingConfigRoutes(app);
   registerAdminReferralReportRoutes(app);
   registerAdminSearchAnalyticsRoutes(app);
+  registerAdminSearchContentRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);
@@ -1091,6 +1115,18 @@ export async function registerRoutes(
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn("ensureProductImagesTable failed at boot", err);
+    }
+  })();
+  // Task #2011 (SS-1) — Storefront-søk: tsvector + pg_trgm + GIN-indekser.
+  // Best-effort ved boot; service-laget kjører også ensure() før første
+  // søk slik at vi ikke krasjer om DDL ikke er klar enda.
+  void (async () => {
+    try {
+      const { ensureStorefrontSearchInfra } = await import("./services/storefront-search-ensure");
+      await ensureStorefrontSearchInfra();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("ensureStorefrontSearchInfra failed at boot", err);
     }
   })();
   // Gift card balances — best-effort on boot;
@@ -1136,6 +1172,15 @@ export async function registerRoutes(
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
   registerRefundsAdminRoutes(app);
+  registerReturnInspectionRoutes(app);
+  // Task #2007 (RR-5) — Bytte-ordre, bulk-handlinger, audit-tidslinje,
+  // Returrate-rapport, fraud-sammendrag pr. kunde, AI-utkast.
+  registerAdminReturnExchangeRoutes(app);
+  registerAdminReturnBulkRoutes(app);
+  registerAdminReturnTimelineRoutes(app);
+  registerAdminReturnRateReportRoutes(app);
+  registerAdminCustomerFraudSummaryRoutes(app);
+  registerAdminReturnAiRoutes(app);
   registerAdminSavedViewsRoutes(app);
   // Task #486 — SaaS-økonomi: tenant-fakturering + per-front rate-limit.
   registerTenantBillingRoutes(app);
@@ -1157,6 +1202,8 @@ export async function registerRoutes(
   registerBnplRoutes(app);
   registerAccountingAdminRoutes(app);
   registerCollectionsAdminRoutes(app);
+  registerCustomerExtrasRoutes(app);
+  registerCustomerK4Routes(app);
   registerAccountingReportsRoutes(app);
   registerFinanceReconciliationRoutes(app);
   app.use(emailTemplateRoutes);

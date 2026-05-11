@@ -218,6 +218,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "prod",     label: "nav.items.products",        icon: <span>▣</span>, active: isActive("prod") },
         { id: "lager",    label: "nav.items.warehouse",       icon: <span>▦</span>, active: isActive("lager") },
         { id: "bundles",  label: "nav.items.bundlesAndKits",  icon: <span>◇</span>, active: isActive("bundles") },
+        { id: "bundles/innsikt", label: "Bundle-innsikt",      icon: <span>◐</span>, active: isActive("bundles/innsikt") },
         { id: "anm",      label: "nav.items.reviews",         icon: <span>★</span>, active: isActive("anm") },
         // Task #937 — Søke-analyse: topp-spørringer + CTR fra Sok-siden.
         { id: "sokeanalyse", label: "nav.items.searchAnalytics", icon: <span>⌕</span>, active: isActive("sokeanalyse") },

@@ -525,6 +525,36 @@ export type InsertEngineFeedback = z.infer<typeof insertEngineFeedbackSchema>;
 export type EngineFeedbackRow = typeof engineFeedback.$inferSelect;
 
 // =====================================================================
+// engine_one_time_keys — Task #403. Persisterer rå API-nøkler vi har
+// auto-generert ved oppstart eller manuell rotering, slik at superadmin
+// kan plukke nøkkelen opp via /api/admin/engine/onetime-key/:tenantId
+// på tvers av server-restarts og horisontal skalering. Tidligere lå
+// dette kun i prosess-minne (Map<string, …>) med 5 min TTL, så en
+// re-deploy mistet nøkkelen før admin-UI rakk å vise den.
+//
+// Modellen: én rad per tenant. `apiKey` er klartekst og NULLES når
+// nøkkelen er konsumert (vist eller annulert) — vi vil aldri lekke den
+// igjen. `consumedAt` markerer når raden ble brent; raden beholdes i 60
+// minutter etter konsum slik at endepunktet kan returnere 410 Gone i
+// stedet for 404 når superadmin lukker modalen og prøver igjen.
+// Ryddejobben sletter rader hvor (consumed_at + 60 min < now()) ELLER
+// (consumed_at IS NULL AND expires_at + 60 min < now()).
+// =====================================================================
+export const engineOneTimeKeys = pgTable("engine_one_time_keys", {
+  tenantId: varchar("tenant_id").primaryKey(),
+  apiKey: text("api_key"),                         // null etter konsum
+  expiresAt: timestamp("expires_at").notNull(),    // når pickup utløper
+  consumedAt: timestamp("consumed_at"),            // null = pending
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("engine_one_time_keys_consumed_idx").on(table.consumedAt),
+  index("engine_one_time_keys_expires_idx").on(table.expiresAt),
+]);
+
+export type EngineOneTimeKeyRow = typeof engineOneTimeKeys.$inferSelect;
+
+// =====================================================================
 // Konstanter brukt av engine-API + middleware (F5).
 // =====================================================================
 export const SHARED_TENANT_ID = "shared" as const;

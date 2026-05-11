@@ -19,6 +19,12 @@ export interface ThreePLPartner {
   allowedFronts?: string[]; // begrens til disse front-id-ene; undefined = alle
   rateLimitPerMin?: number;
   contactEmail?: string;
+  // Task #1971 — hvilke warehouses tilhører partneren. Brukes av
+  // `pullPendingShipments` til å filtrere så hver partner kun ser
+  // sine egne ordre. Kan også resolves dynamisk fra
+  // `warehouses.threepl_partner_id = partner.id` for partnere som er
+  // synket fra `threepl_partners`-tabellen.
+  warehouseIds?: string[];
 }
 
 interface ThreePLConfig {

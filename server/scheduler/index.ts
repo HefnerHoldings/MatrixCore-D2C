@@ -268,9 +268,12 @@ async function runQuickTasks(): Promise<void> {
       // Task #1965 — Schedulert auto-aktivering / auto-pause av
       // rabatt-koder basert på startsAt/expiresAt.
       (await import("./discount-auto-activation")).processDiscountAutoActivation(),
+      // Task #1976 — Sesong-scheduler for bundles (auto-flip status
+      // basert på valid_from/valid_to). Logges i automation_runs.
+      (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "DunningTick", "DiscountAutoActivation"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -315,6 +318,18 @@ async function runHourlyTasks(): Promise<void> {
   const ONE_HOUR = 60 * 60 * 1000;
   if (now - lastHourlyRun < ONE_HOUR) return;
 
+  // Task #1966 — LTV-aggregat for rabatt-koder (R-4). Best-effort,
+  // egen try/catch internt slik at en feil ikke blokkerer resten av
+  // hourly-tasks.
+  try {
+    const { processDiscountLtvAggregation } = await import("./discount-ltv-aggregator");
+    await processDiscountLtvAggregation();
+  } catch (err) {
+    logger.warn("DiscountLtv", "Hourly aggregat feilet", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   try {
     const { processPayoutSync } = await import("../services/payments/payouts-service");
     // Task #615 — tracking-poller flyttes til hourly slik at vi ikke
@@ -337,6 +352,15 @@ async function runHourlyTasks(): Promise<void> {
     // Task #1940 — markerer sendte/sette salgs-tilbud som utløpt når
     // `expires_at < NOW()`. Idempotent.
     const { processExpireSalesOffers } = await import("./expire-sales-offers");
+    // Task #1988 — re-evaluerer åpne ordrer (status pending/processing) som
+    // står med warehouse_id pekende på et inaktivt eller utsolgt lager,
+    // og ruter dem til et gyldig lager via `pickWarehouseForOrder`. Når
+    // ingen gyldig erstatning finnes opprettes et `automation_failed`-
+    // admin-varsel. Idempotent: ingen mutasjon hvis nåværende rute er OK.
+    const { processRerouteStaleWarehouseAssignments } = await import("./reroute-stale-warehouse-assignments");
+    // Task #1997 (S-1) — segment-recompute. Kjøres pr. time for 'hourly'+
+    // 'realtime'-segmenter; idempotent pr. UTC-time i automation_runs.
+    const { processSegmentRecomputeHourly } = await import("./segment-recompute");
     // Task #1014 — ukentlig "topp gjentakende mappinger"-rapport på e-post
     // mandag 07:xx Europe/Oslo. Egen idempotens-sjekk pr. ISO-uke i
     // automation_runs, så å kalle den hver time er trygt.
@@ -373,6 +397,15 @@ async function runHourlyTasks(): Promise<void> {
       await processEcbRateRefresh();
       await processEcbRateStaleWatch();
     })();
+    // Task #2004 (RR-2) — snooze-jobb for retur-saker hvor tracking
+    // mangler 'delivered'-event. Hver kjøring filtrerer på rader hvor
+    // auto_decision_next_attempt_at <= NOW(), så å kalle hver time uten
+    // at policy-intervallet (default 6 t) er nådd er trygt — den er en no-op.
+    const { processReturnAutoDecisionSnoozed } = await import("../services/return-auto-decision");
+    // Task #2006 (RR-4) — auto-utløp av returer (21d approved → expired,
+    // 30d in_transit → admin-alert).
+    const { processReturnAutoExpiry } = await import("./return-expiry");
+
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -394,9 +427,13 @@ async function runHourlyTasks(): Promise<void> {
       processSubscriptionPriceChangeNotice(),
       processProductCostRecalc(),
       processExpireSalesOffers(),
+      processRerouteStaleWarehouseAssignments(),
+      processSegmentRecomputeHourly(),
+      processReturnAutoDecisionSnoozed(),
+      processReturnAutoExpiry(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -499,6 +536,39 @@ async function runDailyTasks(): Promise<void> {
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
     // Task #1867 — proaktive abo-varsler.
     const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
+    // Task #1970 — daglig stykk-forecast (Holt-Winters) per SKU per lager.
+    // Idempotent på (sku, warehouse_id, horizon) via UPSERT i tjenesten.
+    const { runDailyDemandForecastJob } = await import("../services/demand-forecast");
+    // Task #1972 — daglig auto-generering av draft-PO basert på forecast.
+    // Idempotent pr. UTC-dato via automation_runs.kind='auto_po_from_forecast'.
+    const { runAutoPoFromForecast } = await import("./auto-po-from-forecast");
+    // Task #1997 (S-1) — daglig segment-recompute for 'daily'-segmenter.
+    const { processSegmentRecomputeDaily } = await import("./segment-recompute");
+    // Task #1983 — Daglig health-score, predicted-next-order og 12m-CLV
+    // beregning + NPS-denormalisering. Idempotent pr. UTC-dag via
+    // automation_runs (kind='customer_health_daily').
+    const { processCustomerHealthDaily } = await import("./customer-health-daily");
+    // Task #2014 (SS-4) — nattlig søke-attribusjon: tildeler
+    // `attribution_source='site_search'` til ordre der kunden klikket et
+    // produkt fra et søkeresultat innen 30 dager før kjøp. Idempotent
+    // via WHERE attribution_source IS NULL.
+    const { processSearchAttribution } = await import("./search-attribution");
+    // Task #2015 (SS-5) — Nattlig autopilot-loop: hot no-results-queries
+    // (volum > terskel siste N dg) blir til `search_no_results_tasks`.
+    // Idempotent pr ISO-uke via automation_runs.
+    const { processAutopilotNoResultsLoop } = await import("./autopilot-no-results");
+    // Task #1986 — Kunder K-4: prediktiv churn-alert. Sjekker fall i
+    // health-score over konfig-vindu og oppretter inbox_signals
+    // (kind='customer_churn_drop'). Idempotent pr. UTC-dag og pr. ISO-uke
+    // pr. kunde via context_key.
+    const { processCustomerChurnAlert } = await import("./customer-churn-alert");
+    // Task #2081 — daglig overvåkning av kjøps-rate pr. søke-kilde.
+    // Sammenligner siste vindu mot forrige like lange vindu og
+    // oppretter `inbox_signals` (kind=`search_source_conversion_drop`)
+    // når en kilde mister konvertering. Idempotent pr. UTC-dag.
+    const { processSearchSourceDropAlert } = await import("./search-source-drop-alert");
+    // Task #2000 (S-4) — daglig anomaly-detection på segment-størrelse.
+    const { processAudienceAnomalyDaily } = await import("./segment-anomaly");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -541,6 +611,15 @@ async function runDailyTasks(): Promise<void> {
       processStorefrontProductEventsPrune(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
+      runDailyDemandForecastJob(),
+      runAutoPoFromForecast(),
+      processSegmentRecomputeDaily(),
+      processCustomerHealthDaily(),
+      processSearchAttribution(),
+      processAutopilotNoResultsLoop(),
+      processCustomerChurnAlert(),
+      processSearchSourceDropAlert(),
+      processAudienceAnomalyDaily(),
     ]);
 
     const tasks = [
@@ -575,6 +654,15 @@ async function runDailyTasks(): Promise<void> {
       "StorefrontProductEventsPrune",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
+      "DemandForecast",
+      "AutoPoFromForecast",
+      "SegmentRecomputeDaily",
+      "CustomerHealthDaily",
+      "SearchAttribution",
+      "AutopilotNoResultsLoop",
+      "CustomerChurnAlert",
+      "SearchSourceDropAlert",
+      "AudienceAnomalyDetection",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -611,12 +699,15 @@ async function runWeeklyTasks(): Promise<void> {
   try {
     logger.info("Scheduler", `Running weekly tasks for ${weekKey}`);
 
+    // Task #1970 — ukentlig ABC/XYZ-klassifisering (skrives på product_inventory).
+    const { runWeeklyAbcXyzClassification } = await import("../services/demand-forecast");
     const results = await Promise.allSettled([
       processModelRetraining(),
       processHypothesisLoopClosing(),
+      runWeeklyAbcXyzClassification(),
     ]);
 
-    const tasks = ["ModelRetraining", "HypothesisLoopClosing"];
+    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

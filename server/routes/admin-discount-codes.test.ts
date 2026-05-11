@@ -12,7 +12,7 @@
 //
 // Krever DATABASE_URL (samme mønster som de øvrige integration-testene
 // under server/routes/).
-import { describe, it, before, after } from "node:test";
+import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
@@ -26,6 +26,17 @@ import {
   countActiveDiscountCodeUsesForCustomer,
   refundDiscountCodeUsesForOrder,
 } from "../storage/system";
+import { _resetIpRateLimitForTests } from "../middleware/ip-rate-limit";
+import { ensureDiscountCodeColumns } from "../storage/system";
+
+// Task #1966 — Sørg for at idempotente ALTER-er på discount_codes (tiers,
+// buy/get-quantity, batch_id, trigger_kind etc) er kjørt i test-DB-en før
+// noe seedes — db:push i CI rekker ikke alle nye kolonner i tide.
+before(async () => {
+  if (process.env.DATABASE_URL) {
+    await ensureDiscountCodeColumns();
+  }
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
@@ -80,6 +91,10 @@ describe("/api/discount-codes/apply — valideringsregler (Task #814)", { skip: 
   const app = makeApp();
   const suffix = `t814-${Date.now()}`;
   const insertedIds: string[] = [];
+
+  // Task #1966 — Reset IP-rate-limit-buckets mellom hver test så loopback
+  // ikke treffer 10/min-grensen og kollapser eldre apply-tester.
+  beforeEach(() => { _resetIpRateLimitForTests(); });
 
   async function seed(overrides: Partial<typeof discountCodes.$inferInsert> & { code: string }) {
     const [row] = await db
@@ -383,6 +398,9 @@ describe("Task #1963 — maxUsesPerCustomer + refund-aware uses", { skip: SKIP }
   const suffix = `t1963-${Date.now()}`;
   const insertedCodeIds: string[] = [];
 
+  // Task #1966 — Samme begrunnelse som #814-suiten over.
+  beforeEach(() => { _resetIpRateLimitForTests(); });
+
   async function seed(overrides: Partial<typeof discountCodes.$inferInsert> & { code: string }) {
     const [row] = await db
       .insert(discountCodes)
@@ -624,5 +642,83 @@ describe("Task #1963 — maxUsesPerCustomer + refund-aware uses", { skip: SKIP }
       dupErr = e;
     }
     assert.ok(dupErr, "duplikat (code, front-A) skal feile");
+  });
+});
+
+// Task #1966 — IP-rate-limit på /api/discount-codes/apply.
+describe("Task #1966 — IP-rate-limit på apply", { skip: SKIP }, () => {
+  const app = makeApp();
+  const suffix = `t1966-${Date.now()}`;
+  const insertedIds: string[] = [];
+
+  before(async () => {
+    _resetIpRateLimitForTests();
+    const [row] = await db
+      .insert(discountCodes)
+      .values({
+        code: `RATE-${suffix}`.toUpperCase(),
+        discountType: "percentage",
+        discountValue: 10,
+        isActive: true,
+        scope: "all",
+      })
+      .returning();
+    insertedIds.push(row.id);
+  });
+
+  after(async () => {
+    if (insertedIds.length) {
+      await db.delete(discountCodes).where(inArray(discountCodes.id, insertedIds));
+    }
+    _resetIpRateLimitForTests();
+  });
+
+  it("returnerer 429 RATE_LIMITED etter mer enn 10 forsøk innenfor 60s", async () => {
+    _resetIpRateLimitForTests();
+    let lastStatus = 0;
+    let lastBody: any = null;
+    for (let i = 0; i < 12; i++) {
+      const r = await call(app, "/api/discount-codes/apply", {
+        code: `RATE-${suffix}`,
+        orderAmount: 1000,
+      });
+      lastStatus = r.status;
+      lastBody = r.body;
+    }
+    assert.equal(lastStatus, 429);
+    assert.equal(lastBody?.errorCode, "RATE_LIMITED");
+  });
+});
+
+// Task #1966 — Batch-collision: createDiscountCodesBatch skal returnere
+// allerede-eksisterende kode som `collisions[]`, ikke kaste/duplisere.
+describe("Task #1966 — createDiscountCodesBatch kollisjon", { skip: SKIP }, () => {
+  const suffix = `t1966b-${Date.now()}`;
+  const cleanupCodes: string[] = [];
+
+  after(async () => {
+    if (cleanupCodes.length) {
+      await db.delete(discountCodes).where(inArray(discountCodes.code, cleanupCodes));
+    }
+  });
+
+  it("hopper over duplikat og inserterer resten", async () => {
+    const { createDiscountCodesBatch } = await import("../storage/system");
+    const dupCode = `DUP-${suffix}`.toUpperCase();
+    cleanupCodes.push(dupCode, `NEW1-${suffix}`.toUpperCase(), `NEW2-${suffix}`.toUpperCase());
+
+    // Seed: insert dupCode først.
+    await db.insert(discountCodes).values({
+      code: dupCode, discountType: "percentage", discountValue: 5, isActive: true, scope: "all",
+    });
+
+    const result = await createDiscountCodesBatch({
+      template: { discountType: "percentage", discountValue: 10, isActive: true, scope: "all" } as never,
+      codes: [dupCode, `NEW1-${suffix}`.toUpperCase(), `NEW2-${suffix}`.toUpperCase()],
+      batchId: "test-batch-1966",
+    });
+    assert.equal(result.collisions.length, 1, "DUP-koden skal være i collisions");
+    assert.equal(result.collisions[0], dupCode);
+    assert.equal(result.created.length, 2, "to nye koder skal være opprettet");
   });
 });

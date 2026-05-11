@@ -13,8 +13,10 @@ import {
   PROMOTION_APPLIES_TO,
   PROMOTION_STACK_KINDS,
   promotionAudienceRulesSchema,
+  discountTiersSchema,
   type PromotionAudienceRules,
   type PromotionStackKind,
+  type DiscountTier,
 } from "@shared/schema";
 import {
   evaluateAudienceRules,
@@ -22,9 +24,25 @@ import {
   appliesToMatches,
 } from "../services/promotion-segment-resolver";
 import { combinePromotionsByPriority } from "../services/promotion-stack-policy";
+import { computeAdvancedDiscountAmountOre, type PricingItem } from "../services/discount-advanced-pricing";
+import { ipRateLimitDiscountApply } from "../middleware/ip-rate-limit";
+import { createDiscountCodesBatch } from "../storage/system";
+import { randomBytes } from "node:crypto";
 
-const discountTypes = ["percentage", "fixed_amount", "free_shipping"] as const;
-const discountScopes = ["all", "products", "categories"] as const;
+// Task #1966 — Avanserte typer (R-4): tiered, bxgy, bundle_fixed.
+const discountTypes = [
+  "percentage",
+  "fixed_amount",
+  "free_shipping",
+  "tiered",
+  "bxgy",
+  "bundle_fixed",
+] as const;
+// Task #1976 — `bundle`-scope lar admin begrense en kode til ett eller
+// flere konkrete bundle-IDer (scopeIds inneholder `bundles.id`). Pipelinen
+// matcher mot kurv-linjenes `bundleId` (som settes når linjen er en
+// bundle-instans i checkout-payloaden).
+const discountScopes = ["all", "products", "categories", "bundle"] as const;
 
 const dateField = z.union([z.string(), z.null()]).optional().transform(v => {
   if (v === null || v === undefined || v === "") return null;
@@ -59,6 +77,13 @@ const codeShape = {
   priority: z.coerce.number().int().min(-1000).max(1000).optional(),
   stackWith: z.array(z.enum(PROMOTION_STACK_KINDS)).max(20).optional(),
   audienceRules: promotionAudienceRulesSchema.nullable().optional(),
+  // Task #1966 — Avanserte typer (R-4).
+  tiers: discountTiersSchema.nullable().optional(),
+  buyQuantity: z.coerce.number().int().min(1).max(1000).nullable().optional(),
+  getQuantity: z.coerce.number().int().min(1).max(1000).nullable().optional(),
+  getProductIds: z.array(z.string().max(100)).max(500).optional(),
+  bundleProductIds: z.array(z.string().max(100)).max(50).optional(),
+  bundleTotalOre: z.coerce.number().int().min(0).max(100_000_000_00).nullable().optional(),
 };
 
 const createSchema = z.object(codeShape).superRefine((d, ctx) => {
@@ -232,6 +257,151 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       } else {
         res.end();
       }
+    }
+  });
+
+  // Task #1966 — Batch-generering. Lager N koder fra én mal (samme
+  // discount-type/scope/etc) med kryptografisk tilfeldige strenger.
+  // Returnerer både liste over opprettede + kollisjoner. CSV-eksport
+  // er tilgjengelig via ?format=csv på samme respons.
+  const batchSchema = z.object({
+    template: z.object(codeShape),
+    quantity: z.coerce.number().int().min(1).max(5000),
+    prefix: z.string().trim().max(20).optional(),
+    length: z.coerce.number().int().min(6).max(24).optional(),
+    // Task #1966 — `codeTemplate` støtter mønstre som `SUMMER-{6CHAR}`
+    // hvor `{6CHAR}` byttes ut med en kryptografisk-tilfeldig
+    // alfanumerisk streng på N tegn. Lengden må være 4..24.
+    codeTemplate: z.string().trim().max(60).optional(),
+    // Task #1966 — `previewOnly`: returner de første 10 kodene UTEN
+    // å skrive til DB. Lar admin se hva mønsteret produserer.
+    previewOnly: z.boolean().optional(),
+  });
+  app.post("/api/admin/discount-codes/batch", requireAdmin, requireSection("salg"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = batchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const { template, quantity, prefix, length, codeTemplate, previewOnly } = parsed.data;
+      const data = normalizeScopePayload(template);
+      const codeLen = length ?? 10;
+      const prefixUpper = prefix ? normalizeCode(prefix) : "";
+      // Task #1966 — `{NCHAR}`-substitusjon. Hvis ingen template er
+      // angitt faller vi tilbake til klassisk prefix+random.
+      const TEMPLATE_RE = /\{(\d+)CHAR\}/g;
+      function genRandomChars(n: number): string {
+        const out: string[] = [];
+        while (out.join("").length < n) {
+          const chunk = randomBytes(Math.max(8, n)).toString("base64").replace(/[^A-Z0-9]/gi, "").toUpperCase();
+          out.push(chunk);
+        }
+        return out.join("").slice(0, n);
+      }
+      function buildOne(): string | null {
+        if (codeTemplate) {
+          const trimmed = codeTemplate.toUpperCase();
+          const replaced = trimmed.replace(TEMPLATE_RE, (_m, n: string) => {
+            const cnt = Math.max(4, Math.min(24, parseInt(n, 10) || 0));
+            return genRandomChars(cnt);
+          });
+          return replaced.slice(0, 50);
+        }
+        const raw = genRandomChars(codeLen);
+        return (prefixUpper + raw).slice(0, Math.min(50, prefixUpper.length + codeLen));
+      }
+      const seen = new Set<string>();
+      const codes: string[] = [];
+      const attemptsMax = Math.max(quantity * 5, quantity + 100);
+      for (let i = 0; i < attemptsMax && codes.length < quantity; i += 1) {
+        const candidate = buildOne();
+        if (!candidate || candidate.length < 6) continue;
+        if (seen.has(candidate)) continue;
+        seen.add(candidate);
+        codes.push(candidate);
+      }
+      if (codes.length < quantity) {
+        return res.status(500).json({ error: "Klarte ikke å generere nok unike koder" });
+      }
+      if (previewOnly) {
+        return res.json({
+          ok: true,
+          preview: true,
+          sample: codes.slice(0, 10),
+          totalPlanned: quantity,
+        });
+      }
+      const batchId = randomBytes(8).toString("hex");
+      const insertTemplate = {
+        description: data.description ?? null,
+        discountType: data.discountType,
+        discountValue: data.discountValue,
+        minOrderValue: data.minOrderValue ?? 0,
+        maxUses: data.maxUses ?? null,
+        maxUsesPerCustomer: data.maxUsesPerCustomer ?? 1,
+        startsAt: data.startsAt ?? null,
+        expiresAt: data.expiresAt ?? null,
+        isActive: data.isActive ?? true,
+        stackable: data.stackable ?? false,
+        channels: data.channels ?? [],
+        audience: data.audience ?? null,
+        frontId: data.frontId ?? null,
+        scope: data.scope ?? "all",
+        scopeIds: data.scopeIds ?? [],
+        triggerKind: data.triggerKind ?? "code",
+        appliesTo: data.appliesTo ?? "all",
+        priority: data.priority ?? 0,
+        stackWith: data.stackWith ?? [],
+        audienceRules: (data.audienceRules ?? null) as PromotionAudienceRules | null,
+        tiers: (data.tiers ?? null) as DiscountTier[] | null,
+        buyQuantity: data.buyQuantity ?? null,
+        getQuantity: data.getQuantity ?? null,
+        getProductIds: data.getProductIds ?? [],
+        bundleProductIds: data.bundleProductIds ?? [],
+        bundleTotalOre: data.bundleTotalOre ?? null,
+        createdByUserId: req.session.userId ?? null,
+      };
+      const result = await createDiscountCodesBatch({
+        template: insertTemplate as never,
+        codes,
+        batchId,
+      });
+      logAudit(req, "create", "discount_code", batchId, {
+        batch: true,
+        requested: quantity,
+        created: result.created.length,
+        collisions: result.collisions.length,
+      });
+      if (req.query.format === "csv") {
+        const lines = ["code,id,batch_id"];
+        for (const c of result.created) lines.push(`${c.code},${c.id},${batchId}`);
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="rabatt-batch-${batchId}.csv"`);
+        return res.send(lines.join("\n"));
+      }
+      res.json({
+        ok: true,
+        batchId,
+        created: result.created,
+        collisions: result.collisions,
+      });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke generere rabatt-batch", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere rabatt-batch" });
+    }
+  });
+
+  // Task #1966 — LTV-rapport per kode. Leser cachet aggregat fra
+  // system_settings (oppdateres av runHourlyTasks). Tom liste når
+  // aggregatet ennå ikke har kjørt.
+  app.get("/api/admin/discount-codes/ltv-report", requireAdmin, requireSection("salg"), async (_req, res) => {
+    try {
+      const setting = await storage.getSystemSetting("DISCOUNT_LTV_CACHE");
+      const value = (setting?.value ?? null) as { generatedAt: string; rows: unknown[] } | null;
+      res.json(value ?? { generatedAt: null, rows: [] });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke hente LTV-rapport", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente LTV-rapport" });
     }
   });
 
@@ -433,17 +603,44 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       const winners = combinePromotionsByPriority(refs);
       const winnerIds = new Set(winners.map((w) => w.id));
       const matches = audienceMatched.filter((c) => winnerIds.has(c.dc.id));
+      // Task #1980 — "nær treff": kandidater som har bestått alle
+      // strukturelle filtre (aktiv, dato, front, appliesTo,
+      // minOrderValue) men hvor audience-evalueringen feilet. Brukes
+      // av storefront for å vise "du gikk glipp av X fordi …" uten å
+      // lekke kupong-kode (sentinel `_AUTO_*`).
+      const nearMisses = candidates
+        .map((dc) => ({ dc, audience: evaluateAudienceRules(dc.audienceRules ?? null, snapshot) }))
+        .filter((c) => !c.audience.match);
+      // Task #1980 — Auto-promotions er per definisjon ikke noe
+      // kunden skal kunne taste inn. Vi returnerer derfor ALLTID
+      // `code: null` for alle auto-promos (ikke bare sentinel-
+      // prefiksen `_AUTO_*`). Det dekker også eventuelle legacy/feil-
+      // konfigurerte auto-koder med "ekte" kode-streng.
+      const sanitizeCode = (_code: string | null | undefined): string | null => null;
       const payload = {
         ok: true,
         matches: matches.map(({ dc, audience }) => ({
           id: dc.id,
-          code: dc.code,
+          code: sanitizeCode(dc.code),
+          name: dc.description ?? null,
           discountType: dc.discountType,
           discountValue: dc.discountValue,
           appliesTo: dc.appliesTo ?? "all",
           priority: dc.priority ?? 0,
           stackWith: dc.stackWith ?? [],
           audience,
+        })),
+        nearMisses: nearMisses.map(({ dc, audience }) => ({
+          id: dc.id,
+          code: sanitizeCode(dc.code),
+          name: dc.description ?? null,
+          discountType: dc.discountType,
+          discountValue: dc.discountValue,
+          appliesTo: dc.appliesTo ?? "all",
+          priority: dc.priority ?? 0,
+          // Bare avslag-årsakene er nyttige her — pass-reglene gir
+          // ingen verdi til kunden.
+          reasons: audience.reasons.filter((r) => !r.ok),
         })),
       };
       autoEvalCache.set(cacheKey, { at: nowTs, payload });
@@ -510,6 +707,13 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
         priority: data.priority ?? 0,
         stackWith: data.stackWith ?? [],
         audienceRules: (data.audienceRules ?? null) as PromotionAudienceRules | null,
+        // Task #1966 — Avanserte typer (R-4).
+        tiers: (data.tiers ?? null) as DiscountTier[] | null,
+        buyQuantity: data.buyQuantity ?? null,
+        getQuantity: data.getQuantity ?? null,
+        getProductIds: data.getProductIds ?? [],
+        bundleProductIds: data.bundleProductIds ?? [],
+        bundleTotalOre: data.bundleTotalOre ?? null,
         createdByUserId: req.session.userId ?? null,
       });
       logAudit(req, "create", "discount_code", created.id, { code: created.code });
@@ -572,6 +776,13 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (data.priority !== undefined) update.priority = data.priority;
       if (data.stackWith !== undefined) update.stackWith = data.stackWith;
       if (data.audienceRules !== undefined) update.audienceRules = data.audienceRules;
+      // Task #1966 — Avanserte typer (R-4).
+      if (data.tiers !== undefined) update.tiers = data.tiers;
+      if (data.buyQuantity !== undefined) update.buyQuantity = data.buyQuantity;
+      if (data.getQuantity !== undefined) update.getQuantity = data.getQuantity;
+      if (data.getProductIds !== undefined) update.getProductIds = data.getProductIds;
+      if (data.bundleProductIds !== undefined) update.bundleProductIds = data.bundleProductIds;
+      if (data.bundleTotalOre !== undefined) update.bundleTotalOre = data.bundleTotalOre;
 
       const updated = await storage.updateDiscountCode(existing.id, update as never);
       logAudit(req, "update", "discount_code", existing.id, { code: existing.code });
@@ -595,6 +806,17 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     frontId: z.string().max(100).nullable().optional(),
     productIds: z.array(z.string().max(100)).max(500).optional(),
     categoryIds: z.array(z.string().max(100)).max(500).optional(),
+    // Task #1976 — bundle-IDer i kurven (settes av storefront når kurv-
+    // linjen tilhører en bundle-instans). Brukes for scope='bundle'.
+    bundleIds: z.array(z.string().max(100)).max(500).optional(),
+    // Task #1966 — items-kontekst trengs for bxgy/bundle_fixed-typene
+    // (uten enhetspris kan vi ikke regne beløpet). For percentage/
+    // fixed_amount er feltet valgfritt.
+    items: z.array(z.object({
+      productId: z.string().max(100).nullable().optional(),
+      unitPriceOre: z.coerce.number().int().min(0),
+      quantity: z.coerce.number().int().min(1).max(1000),
+    })).max(50).optional(),
     // Task #1963 — Identifikatorer slik at apply-endepunktet kan
     // forhåndsvise et "du har allerede brukt denne koden"-avvis før
     // kunden trykker "Bestill". Selve håndhevelsen skjer fortsatt i
@@ -608,13 +830,13 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     context: z.enum(["one_time", "subscription"]).optional(),
   });
 
-  app.post("/api/discount-codes/apply", async (req, res) => {
+  app.post("/api/discount-codes/apply", ipRateLimitDiscountApply, async (req, res) => {
     try {
       const parsed = applySchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ ok: false, error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const { code: rawCode, orderAmount, frontId, productIds, categoryIds, customerId, email, phone, context } = parsed.data;
+      const { code: rawCode, orderAmount, frontId, productIds, categoryIds, bundleIds, customerId, email, phone, context, items } = parsed.data;
       const code = normalizeCode(rawCode);
       // Task #1963 — Front-scopet oppslag: eksakt front-match først,
       // global fallback. Sikrer deterministisk valg når samme kode-
@@ -686,6 +908,11 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
         const match = (categoryIds ?? []).some((id) => scopeIds.includes(id));
         if (!match) return res.status(400).json({ ok: false, error: "Koden gjelder ingen av kategoriene i kurven" });
       }
+      // Task #1976 — Bundle-scope.
+      if (dc.scope === "bundle" && scopeIds.length > 0) {
+        const match = (bundleIds ?? []).some((id) => scopeIds.includes(id));
+        if (!match) return res.status(400).json({ ok: false, error: "Koden gjelder ingen av bundlene i kurven" });
+      }
 
       // Task #1963 — preview av maxUsesPerCustomer. Hvis klienten har
       // sendt med identifikatorer (innlogget kunde, eller e-post/telefon
@@ -717,6 +944,31 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
         discountAmount = Math.round((orderAmount * dc.discountValue) / 100);
       } else if (dc.discountType === "fixed_amount") {
         discountAmount = Math.min(dc.discountValue, orderAmount);
+      } else if (dc.discountType === "tiered" || dc.discountType === "bxgy" || dc.discountType === "bundle_fixed") {
+        // Task #1966 — Avanserte typer.
+        const pricingItems: PricingItem[] = (items ?? []).map((it) => ({
+          productId: it.productId ?? null,
+          unitPriceOre: it.unitPriceOre,
+          quantity: it.quantity,
+        }));
+        if ((dc.discountType === "bxgy" || dc.discountType === "bundle_fixed") && pricingItems.length === 0) {
+          return res.status(400).json({
+            ok: false,
+            error: "Denne rabatten trenger detaljer om varene i kurven",
+            errorCode: "ITEMS_REQUIRED",
+          });
+        }
+        discountAmount = Math.min(orderAmount, computeAdvancedDiscountAmountOre(dc, {
+          orderAmountOre: orderAmount,
+          items: pricingItems,
+        }));
+        if (discountAmount <= 0 && dc.discountType !== "tiered") {
+          return res.status(400).json({
+            ok: false,
+            error: "Kurven oppfyller ikke kravene for denne rabatten",
+            errorCode: "ADVANCED_NOT_QUALIFIED",
+          });
+        }
       }
 
       res.json({

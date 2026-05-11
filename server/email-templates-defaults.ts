@@ -639,6 +639,125 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`),
   },
   {
+    // Task #2006 (RR-4) — sendes når lager flytter saken til
+    // 'received_inspecting' (pakken er ankommet, blir vurdert).
+    type: "withdrawal_received_inspecting",
+    name: "Retur under inspeksjon",
+    subject: "Vi inspiserer returen din — Royal Tan",
+    variables: ["firstName", "orderNumber", "statusUrl", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Pakken knyttet til ordre <strong>{{orderNumber}}</strong> er ankommet vårt lager og er nå under inspeksjon.
+    Vi behandler refusjonen så snart inspeksjonen er ferdig — vanligvis innen 2 virkedager.
+  </p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Følg saken her: <a href="{{statusUrl}}" style="color:#C9A432">{{statusUrl}}</a>. Spørsmål? <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    // Task #2006 (RR-4) — auto-utløp av godkjent retur som ikke er
+    // sendt innen fristen. Kunden får mulighet til å gjenåpne via
+    // support.
+    type: "withdrawal_expired",
+    name: "Returfrist utløpt",
+    subject: "Returfristen for ordre {{orderNumber}} har utløpt — Royal Tan",
+    variables: ["firstName", "orderNumber", "approvedAt", "supportEmail", "statusUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har ikke registrert pakken i retur for ordre <strong>{{orderNumber}}</strong>.
+    Saken ble godkjent {{approvedAt}}, og fristen for å sende varen er nå utløpt.
+    Vi har derfor lukket saken automatisk.
+  </p>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Hvis du allerede har sendt varen, eller ønsker å gjenåpne saken, kontakt oss på <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.
+  </p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Status: <a href="{{statusUrl}}" style="color:#C9A432">{{statusUrl}}</a>.</p>
+</div>`),
+  },
+  {
+    // Task #2006 (RR-4) — printable PDF-fraktlapp.
+    type: "withdrawal_method_printable_label",
+    name: "Retur-metode: printbar fraktlapp",
+    subject: "Slik returnerer du ordre {{orderNumber}} — Royal Tan",
+    variables: ["firstName", "orderNumber", "statusUrl", "deadlineDate", "carrierName", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Din angremelding for ordre <strong>{{orderNumber}}</strong> er godkjent. Slik returnerer du varen:
+  </p>
+  <ol style="color:#1C1C1C;font-size:14px;line-height:1.8;margin:0 0 20px;padding-left:20px">
+    <li>Skriv ut fraktlappen vi sender deg som PDF (kommer i egen e-post).</li>
+    <li>Pakk varen forsvarlig — gjerne i originalemballasjen.</li>
+    <li>Lever pakken på nærmeste {{carrierName}}-utleveringssted innen <strong>{{deadlineDate}}</strong>.</li>
+    <li>Vi refunderer beløpet senest 14 dager etter at varen er mottatt og inspisert.</li>
+  </ol>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Følg saken: <a href="{{statusUrl}}" style="color:#C9A432">{{statusUrl}}</a>. Spørsmål? <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    // Task #2006 (RR-4) — QR-kode på utleveringssted, ingen utskrift.
+    type: "withdrawal_method_dropoff_qr",
+    name: "Retur-metode: QR-kode på utlevering",
+    subject: "Returnér ordre {{orderNumber}} med QR-kode — Royal Tan",
+    variables: ["firstName", "orderNumber", "statusUrl", "deadlineDate", "carrierName", "qrUrl", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Din angremelding for ordre <strong>{{orderNumber}}</strong> er godkjent. Du slipper å skrive ut noe — bare ta med pakken og QR-koden under.
+  </p>
+  <ol style="color:#1C1C1C;font-size:14px;line-height:1.8;margin:0 0 20px;padding-left:20px">
+    <li>Vis QR-koden på telefonen din: <a href="{{qrUrl}}" style="color:#C9A432">Åpne QR-kode</a></li>
+    <li>Lever pakken på nærmeste {{carrierName}}-utleveringssted — de skanner koden og skriver ut fraktlappen for deg.</li>
+    <li>Frist: <strong>{{deadlineDate}}</strong>.</li>
+    <li>Vi refunderer beløpet senest 14 dager etter at varen er mottatt.</li>
+  </ol>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Følg saken: <a href="{{statusUrl}}" style="color:#C9A432">{{statusUrl}}</a>. Spørsmål? <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    // Task #2006 (RR-4) — transportør henter hjemme.
+    type: "withdrawal_method_pickup_at_home",
+    name: "Retur-metode: henting hjemme",
+    subject: "Vi henter pakken din — ordre {{orderNumber}}",
+    variables: ["firstName", "orderNumber", "statusUrl", "pickupDateLine", "carrierName", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Din angremelding for ordre <strong>{{orderNumber}}</strong> er godkjent. Vi har bestilt henting hjemme hos deg gjennom {{carrierName}}.
+  </p>
+  <ol style="color:#1C1C1C;font-size:14px;line-height:1.8;margin:0 0 20px;padding-left:20px">
+    <li>{{pickupDateLine}}</li>
+    <li>Pakk varen forsvarlig og sett pakken godt synlig før hentetidspunktet.</li>
+    <li>Du trenger ikke skrive ut noe — sjåføren har fraktlappen.</li>
+    <li>Vi refunderer beløpet senest 14 dager etter at varen er mottatt.</li>
+  </ol>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Følg saken: <a href="{{statusUrl}}" style="color:#C9A432">{{statusUrl}}</a>. Spørsmål? <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    // Task #2006 (RR-4) — kunde sender selv via vanlig post.
+    type: "withdrawal_method_mail_to_address",
+    name: "Retur-metode: send til vår adresse",
+    subject: "Slik returnerer du ordre {{orderNumber}} — Royal Tan",
+    variables: ["firstName", "orderNumber", "statusUrl", "deadlineDate", "returnAddressBlock", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Din angremelding for ordre <strong>{{orderNumber}}</strong> er godkjent. Send pakken via vanlig post til:
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:16px 20px;margin:0 0 20px;font-size:13px;line-height:1.6;color:#1C1C1C">
+    {{returnAddressBlock}}
+  </div>
+  <ol style="color:#1C1C1C;font-size:14px;line-height:1.8;margin:0 0 20px;padding-left:20px">
+    <li>Pakk varen forsvarlig og legg ved en lapp med ordrenummer <strong>{{orderNumber}}</strong>.</li>
+    <li>Send pakken så vi har den senest <strong>{{deadlineDate}}</strong>.</li>
+    <li>Ta vare på sporings-/innleverings-kvitteringen til pengene er på konto.</li>
+  </ol>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Følg saken: <a href="{{statusUrl}}" style="color:#C9A432">{{statusUrl}}</a>. Spørsmål? <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
     type: "withdrawal_approved",
     name: "Angrerett godkjent",
     subject: "Din angremelding er godkjent — Royal Tan",
@@ -1433,7 +1552,13 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   return_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-RET-123", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-RET-123", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side" },
+  withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side", trackingSection: "" },
+  withdrawal_received_inspecting: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", supportEmail: "support@vitapura.com" },
+  withdrawal_expired: { firstName: "Ola", orderNumber: "RT-1234", approvedAt: "10. april 2026", supportEmail: "support@vitapura.com", statusUrl: "https://betakaroten.plus/retur/status/eyJ" },
+  withdrawal_method_printable_label: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", deadlineDate: "1. juni 2026", carrierName: "PostNord", supportEmail: "support@vitapura.com" },
+  withdrawal_method_dropoff_qr: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", deadlineDate: "1. juni 2026", carrierName: "PostNord", qrUrl: "https://betakaroten.plus/retur/qr/eyJ", supportEmail: "support@vitapura.com" },
+  withdrawal_method_pickup_at_home: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", pickupDateLine: "Vi henter pakken hos deg torsdag 14. mai mellom kl. 09–17.", carrierName: "Bring", supportEmail: "support@vitapura.com" },
+  withdrawal_method_mail_to_address: { firstName: "Ola", orderNumber: "RT-1234", statusUrl: "https://betakaroten.plus/retur/status/eyJ", deadlineDate: "1. juni 2026", returnAddressBlock: "Vita Pura AS<br>Returavdeling<br>Karl Johans gate 1<br>0154 Oslo", supportEmail: "support@vitapura.com" },
   withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
   refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundBreakdownHtml: "", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },

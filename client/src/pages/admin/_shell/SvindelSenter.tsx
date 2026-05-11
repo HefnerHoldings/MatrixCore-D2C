@@ -651,14 +651,10 @@ function TrackingFirewallSection() {
   const queue = queueQ.data?.queue ?? [];
   const entries = blacklistQ.data?.entries ?? [];
 
-  const queueQ = usePendingTracking({ channel, scoreBand });
-  const discardedQ = useDiscardedTracking(7);
   const channelsQ = useTrackingFirewallChannels();
   const channelsM = useUpdateTrackingFirewallChannels();
   const bulk = useFraudDecisionsBulk();
-
-  const queue = queueQ.data?.queue ?? [];
-  const discarded = discardedQ.data?.log ?? [];
+  const discarded = discardedLogQ.data?.log ?? [];
 
   const toggleSel = (id: string) => {
     const next = new Set(selected);

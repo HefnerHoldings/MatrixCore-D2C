@@ -16,6 +16,8 @@ import Forhandsfyll from "./pages/Forhandsfyll";
 import Undersokelse from "./pages/Undersokelse";
 import Article from "./pages/Article";
 import Sok from "./pages/Sok";
+import AngrerettRetur from "./pages/AngrerettRetur";
+import ReturStatus from "./pages/ReturStatus";
 import OrdreTidslinje from "./pages/min-side/ordre/Tidslinje";
 import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
@@ -77,6 +79,9 @@ export default function App() {
           <Route path="/undersokelse/:token" component={Undersokelse} />
           <Route path="/artikkel/:slug" component={Article} />
           <Route path="/sok" component={Sok} />
+          <Route path="/angrerett" component={AngrerettRetur} />
+          <Route path="/angrerett-retur" component={AngrerettRetur} />
+          <Route path="/retur/status/:token" component={ReturStatus} />
           <Route>
             <div>Side ikke funnet.</div>
           </Route>

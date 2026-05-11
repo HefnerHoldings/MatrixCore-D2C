@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
-import { apiRequest, ApiError } from "@/lib/queryClient";
+import { apiRequest, ApiError, queryClient } from "@/lib/queryClient";
 
 // Task #1861 — alle admin-fetcher går nå via `apiRequest` slik at
 // `error_code`-kontrakten fra Ordre-API-et (og resten av admin-stacken
@@ -66,6 +66,31 @@ export interface CustomerRow {
   isBlocked: boolean;
   lastOrderAt: string | null;
   createdAt: string;
+  // Task #1985 (K-3) — utvidede felter for filter-bar og bulk-action.
+  countryCode?: string | null;
+  subscriptionStatus?: string | null;
+  healthScore?: number | null;
+  lastNpsScore?: number | null;
+  predictedNextOrderAt?: string | null;
+  tags?: string[] | null;
+  clv?: number | null;
+}
+
+// Task #1985 (K-3) — Filter-input for KundeVerkstedet.
+export interface CustomerFilters {
+  search?: string;
+  rfmSegment?: string;
+  countryCode?: string;
+  tag?: string;
+  subscriptionStatus?: string;
+  frontId?: string;
+  healthMin?: number;
+  healthMax?: number;
+  createdFrom?: string;
+  createdTo?: string;
+  minFraudScore?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export interface OrderStats {
@@ -159,11 +184,22 @@ export function useCustomerStats() {
   });
 }
 
-export function useCustomers(opts?: { limit?: number; rfmSegment?: string; search?: string }) {
+export function useCustomers(opts?: CustomerFilters) {
   const params = new URLSearchParams();
-  if (opts?.limit) params.set("limit", String(opts.limit));
-  if (opts?.rfmSegment) params.set("rfmSegment", opts.rfmSegment);
-  if (opts?.search) params.set("search", opts.search);
+  const o = opts ?? {};
+  if (o.limit) params.set("limit", String(o.limit));
+  if (o.offset) params.set("offset", String(o.offset));
+  if (o.rfmSegment) params.set("rfmSegment", o.rfmSegment);
+  if (o.search) params.set("search", o.search);
+  if (o.countryCode) params.set("countryCode", o.countryCode);
+  if (o.tag) params.set("tag", o.tag);
+  if (o.subscriptionStatus) params.set("subscriptionStatus", o.subscriptionStatus);
+  if (o.frontId) params.set("frontId", o.frontId);
+  if (o.healthMin !== undefined) params.set("healthMin", String(o.healthMin));
+  if (o.healthMax !== undefined) params.set("healthMax", String(o.healthMax));
+  if (o.createdFrom) params.set("createdFrom", o.createdFrom);
+  if (o.createdTo) params.set("createdTo", o.createdTo);
+  if (o.minFraudScore !== undefined) params.set("minFraudScore", String(o.minFraudScore));
   const qs = params.toString();
   const url = `/api/admin/customers${qs ? `?${qs}` : ""}`;
   return useQuery<CustomerRow[]>({
@@ -171,6 +207,104 @@ export function useCustomers(opts?: { limit?: number; rfmSegment?: string; searc
     queryFn: () => fetchJson<CustomerRow[]>(url),
   });
 }
+
+// Task #1985 (K-3) — Cohort-retensjon. Backend returnerer { cohortMonth,
+// cohortSize, retention: Record<monthOffset, percent> }.
+export interface CohortRow {
+  cohortMonth: string;
+  cohortSize: number;
+  retention: Record<string, number>;
+}
+export function useCustomerCohort(months = 12) {
+  const url = `/api/admin/customers/cohort?months=${months}`;
+  return useQuery<{ months: number; cohorts: CohortRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+export interface GeoDistribution {
+  countries: { country_code: string | null; customers: number }[];
+  cities: { city: string | null; customers: number; revenueOre: number }[];
+}
+export function useCustomerGeoDistribution() {
+  const url = `/api/admin/customers/geo-distribution`;
+  return useQuery<GeoDistribution>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+// Backend returnerer { segments:[{id,name,memberCount}], matrix:[{segmentId,
+// cells:[{segmentId,shared,jaccard}]}] }. UI plukker jaccard direkte.
+export interface SegmentOverlapCell { segmentId: string; shared: number; jaccard: number }
+export interface SegmentOverlapRow { segmentId: string; cells: SegmentOverlapCell[] }
+export interface SegmentOverlap {
+  segments: { id: string; name: string; memberCount: number }[];
+  matrix: SegmentOverlapRow[];
+}
+export function useSegmentOverlap() {
+  const url = `/api/admin/segments/overlap`;
+  return useQuery<SegmentOverlap>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+  });
+}
+
+// Backend returnerer en flat liste { tag, customers }[]. Hooken eksponerer den
+// som-er; konsumenten projiserer til strenger.
+export interface CustomerTagRow { tag: string; customers: number }
+export function useCustomerTags() {
+  const url = `/api/admin/customers/tags`;
+  return useQuery<CustomerTagRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<CustomerTagRow[]>(url),
+  });
+}
+
+// Bulk-action — feltsett må matche backend-Zod-schemaet (tag, taskTitle,
+// taskBody, taskDueAt, taskAssignee). UI fyller bare det aktuelle feltet pr.
+// action-type.
+export interface BulkCustomerActionInput {
+  ids: string[];
+  action: "add_tag" | "remove_tag" | "block" | "unblock" | "anonymize" | "create_task";
+  tag?: string;
+  taskTitle?: string;
+  taskBody?: string;
+  taskDueAt?: string;
+  taskAssignee?: string;
+}
+export function useBulkCustomerAction() {
+  return useMutation({
+    mutationFn: async (input: BulkCustomerActionInput) => {
+      const res = await apiRequest("POST", `/api/admin/customers/bulk-action`, input);
+      return (await res.json()) as { success: boolean; action: string; affected: number };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/admin/customers") });
+    },
+  });
+}
+
+export function useExportCustomersCsv() {
+  return useMutation({
+    mutationFn: async (input: { columns: string[]; filters?: CustomerFilters; ids?: string[] }) => {
+      const res = await apiRequest("POST", `/api/admin/customers/export-csv`, input);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `kunder_${new Date().toISOString().split("T")[0]}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return { ok: true };
+    },
+  });
+}
+
+// Task #1985 (K-3) — Segment-triggers per audience-segment.
 
 export function useOrderStats(days = 30) {
   return useQuery<OrderStats>({
@@ -2799,10 +2933,18 @@ export interface SegmentPreviewResponse {
 
 // Bygg segment-modal — live evaluering uten å lagre, og lagring av nytt segment.
 export type SegmentRuleClause = { field: string; operator: string; value: string };
-export type SegmentRuleCluster = { mode: "AND" | "OR"; conditions: SegmentRuleClause[] };
+export type SegmentRuleCluster = {
+  mode: "AND" | "OR";
+  conditions: SegmentRuleClause[];
+  // Task #1998 (S-2) — NOT-operator: hele klyngen negeres etter eval.
+  negate?: boolean;
+};
 export interface SegmentRulesPayload {
   clusters: SegmentRuleCluster[];
   outerMode: "AND" | "OR";
+  // Task #1998 (S-2) — segment-eksklusjon: ekskluder kunder som matcher
+  // ett av disse segmentenes materialiserte medlemskap.
+  excludeSegmentIds?: string[];
 }
 
 export interface SegmentEvaluateResponse {
@@ -2835,9 +2977,24 @@ export function useEvaluateSegment(rules: SegmentRulesPayload, opts?: { enabled?
   });
 }
 
+// Task #1997 (S-1) — segment-mode/refresh-typer for admin-UI.
+export type SegmentComputationMode = "live" | "cached" | "materialized" | "frozen";
+export type SegmentRefreshSchedule = "manual" | "hourly" | "daily" | "realtime";
+
 export function useCreateSegment() {
   const qc = useQueryClient();
-  return useMutation<{ id: string; name: string }, Error, { name: string; description?: string; rules: SegmentRulesPayload }>({
+  return useMutation<
+    { id: string; name: string },
+    Error,
+    {
+      name: string;
+      description?: string;
+      rules: SegmentRulesPayload;
+      computationMode?: SegmentComputationMode;
+      refreshSchedule?: SegmentRefreshSchedule;
+      frontId?: string | null;
+    }
+  >({
     mutationFn: async (body) => {
       const res = await apiRequest("POST", "/api/admin/segments", {
         name: body.name,
@@ -2847,6 +3004,9 @@ export function useCreateSegment() {
         segmentType: "custom_audience",
         platforms: [],
         syncFrequency: "daily",
+        computationMode: body.computationMode ?? "live",
+        refreshSchedule: body.refreshSchedule ?? "manual",
+        frontId: body.frontId ?? null,
       });
       return res.json();
     },
@@ -2856,12 +3016,556 @@ export function useCreateSegment() {
   });
 }
 
+// Task #1997 (S-1) — oppdater segment-mode/schedule eller andre felter.
+export function useUpdateSegment() {
+  const qc = useQueryClient();
+  return useMutation<
+    { id: string },
+    Error,
+    {
+      id: string;
+      computationMode?: SegmentComputationMode;
+      refreshSchedule?: SegmentRefreshSchedule;
+      name?: string;
+      description?: string;
+      rules?: SegmentRulesPayload;
+      isActive?: boolean;
+    }
+  >({
+    mutationFn: async ({ id, ...rest }) => {
+      const res = await apiRequest("PUT", `/api/admin/segments/${id}`, rest);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+// Task #1997 (S-1) — manuell trigg av recompute.
+export function useRecomputeSegment() {
+  const qc = useQueryClient();
+  return useMutation<
+    { status: string; matched: number; entered: number; exited: number },
+    Error,
+    { id: string; force?: boolean }
+  >({
+    mutationFn: async ({ id, force }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/recompute`, { force: !!force });
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.id}/history`] });
+    },
+  });
+}
+
+// Task #1997 (S-1) — frys/tin opp segment.
+export function useFreezeSegment() {
+  const qc = useQueryClient();
+  return useMutation<
+    { ok: boolean; action: string },
+    Error,
+    { id: string; action: "freeze" | "unfreeze"; targetMode?: SegmentComputationMode }
+  >({
+    mutationFn: async ({ id, action, targetMode }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/freeze`, { action, targetMode });
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.id}/history`] });
+    },
+  });
+}
+
+// Task #1997 (S-1) — historikk for ETT segment.
+export interface SegmentHistoryEntry {
+  id: string;
+  segmentId: string;
+  rules: unknown;
+  name: string | null;
+  description: string | null;
+  computationMode: string | null;
+  refreshSchedule: string | null;
+  changedBy: string | null;
+  changedAt: string;
+  changeKind: string;
+}
+
+export function useSegmentHistory(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/history` : "";
+  return useQuery<SegmentHistoryEntry[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentHistoryEntry[]>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
 export function useSegmentPreview(segmentId: string | null | undefined) {
   const url = segmentId ? `/api/admin/segments/${segmentId}/preview` : "";
   return useQuery<SegmentPreviewResponse>({
     queryKey: [url],
     queryFn: () => fetchJson<SegmentPreviewResponse>(url),
     enabled: Boolean(segmentId),
+  });
+}
+
+// ===========================================================================
+// Task #1998 (S-2) — Builder-løft: nye hooks for estimat-mode, test-mot-kunde,
+// overlap, drift, "Brukt i", lookalike-promotering, bulk-sync, front-scope.
+// ===========================================================================
+
+export interface SegmentListItem {
+  id: string;
+  name: string;
+  description: string | null;
+  rules: SegmentRulesPayload;
+  estimatedSize: number;
+  memberCount: number;
+  segmentType: string;
+  computationMode: string;
+  refreshSchedule: string;
+  isActive: boolean;
+  platforms: string[] | null;
+  frontId: string | null;
+  lookalikePercentage: number | null;
+  lastSyncAt: string | null;
+  lastComputedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useSegments() {
+  return useQuery<SegmentListItem[]>({
+    queryKey: ["/api/admin/segments"],
+    queryFn: () => fetchJson<SegmentListItem[]>("/api/admin/segments"),
+  });
+}
+
+export interface SegmentEstimateResponse {
+  count: number;
+  sampled: boolean;
+  samplePercent?: number;
+}
+
+export function useEstimateSegment() {
+  return useMutation<SegmentEstimateResponse, Error, { rules: SegmentRulesPayload; mode: "exact" | "sample" }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/estimate", body);
+      return res.json();
+    },
+  });
+}
+
+// Task #2000 (S-4) — Multi-kanal segment-sync, kostnadsestimat og AI-knapper.
+export type AudienceChannel = "meta" | "google" | "klaviyo" | "tiktok" | "snapchat" | "pinterest";
+
+export interface SyncCostBreakdownItem {
+  channel: AudienceChannel;
+  cpmNok: number;
+  estimatedNok: number;
+}
+
+export interface SyncCostEstimate {
+  memberCount: number;
+  breakdown: SyncCostBreakdownItem[];
+  totalNok: number;
+}
+
+export function useSyncCostEstimate() {
+  return useMutation<SyncCostEstimate, Error, { id: string; platforms: AudienceChannel[] }>({
+    mutationFn: async ({ id, platforms }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/sync-cost-estimate`, { platforms });
+      return res.json();
+    },
+  });
+}
+
+export interface SegmentTestCustomerResponse {
+  customer: { id: string; phone: string | null; email: string | null; firstName: string | null; lastName: string | null } | null;
+  matches: boolean;
+  clusters: Array<{
+    index: number;
+    mode: "AND" | "OR";
+    negate: boolean;
+    matched: boolean;
+    conditions: Array<{ field: string; operator: string; value: string; matched: boolean }>;
+  }>;
+}
+
+export function useTestSegmentCustomer() {
+  return useMutation<SegmentTestCustomerResponse, Error, { customerId: string; rules: SegmentRulesPayload }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/test-customer", body);
+      return res.json();
+    },
+  });
+}
+
+export interface SegmentOverlapResponse {
+  segments: Array<{ id: string; name: string; memberCount: number }>;
+  pairs: Array<{ a: string; b: string; intersection: number; jaccard: number }>;
+}
+
+export function useSegmentOverlapMutation() {
+  return useMutation<SegmentOverlapResponse, Error, { segmentIds: string[] }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/overlap", body);
+      return res.json();
+    },
+  });
+}
+
+export interface SegmentSizeSnapshot {
+  id: string;
+  segmentId: string;
+  memberCount: number;
+  capturedAt: string;
+}
+
+export function useSegmentSizeHistory(segmentId: string | null | undefined, limit = 30) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/size-history?limit=${limit}` : "";
+  return useQuery<SegmentSizeSnapshot[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentSizeSnapshot[]>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+// Task #1999 (S-3) — sammenligning vs base.
+export interface SegmentComparisonResponse {
+  segmentId: string;
+  segmentSize: number;
+  baseSize: number;
+  segment: { aov: number; clv: number; orders: number; churnRate: number };
+  base: { aov: number; clv: number; orders: number; churnRate: number };
+  multiples: { aov: number | null; clv: number | null; orders: number | null; churnRate: number | null };
+}
+export function useSegmentComparison(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/comparison` : "";
+  return useQuery<SegmentComparisonResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentComparisonResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+// Task #1999 (S-3) — daglig medlems-tidsserie.
+export interface SegmentTimeseriesResponse {
+  days: number;
+  points: Array<{ day: string; memberCount: number }>;
+}
+export function useSegmentTimeseries(segmentId: string | null | undefined, days = 30) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/timeseries?days=${days}` : "";
+  return useQuery<SegmentTimeseriesResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentTimeseriesResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+// Task #1999 (S-3) — "brukt i": flows / kampanjer / sends som referer segmentet.
+export interface SegmentUsedInResponse {
+  crossChannelSends: Array<{ id: string; name: string; status: string }>;
+  marketingFlows: Array<{ id: string; name: string; status: string }>;
+  automationFlows: Array<{ id: string; name: string; isActive: boolean }>;
+  adCampaigns: Array<{ id: string; name: string; status: string }>;
+  triggers: SegmentTrigger[];
+}
+export function useSegmentUsedIn(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/used-in` : "";
+  return useQuery<SegmentUsedInResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentUsedInResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+// Task #1999 (S-3) — entry/exit-trigger-config.
+export interface SegmentTrigger {
+  id: string;
+  segmentId: string;
+  eventType: "entered" | "exited";
+  flowKind: "marketing" | "automation";
+  flowId: string;
+  isActive: boolean;
+  lastConsumedAt: string | null;
+  consumedCount: number;
+  createdAt: string;
+}
+export function useSegmentTriggers(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/triggers` : "";
+  return useQuery<SegmentTrigger[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentTrigger[]>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+export type SegmentDriftFlags = Record<string, { latest: number; previous: number; deltaPct: number }>;
+
+export function useSegmentDriftFlags() {
+  return useQuery<SegmentDriftFlags>({
+    queryKey: ["/api/admin/segments/drift-flags"],
+    queryFn: () => fetchJson<SegmentDriftFlags>("/api/admin/segments/drift-flags"),
+    staleTime: 60_000,
+  });
+}
+
+export interface SegmentUsageResponse {
+  campaigns: Array<{ id: string; name: string; status: string }>;
+  flows: Array<{ id: string; name: string; status: string }>;
+}
+
+export function useSegmentUsage(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/usage` : "";
+  return useQuery<SegmentUsageResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentUsageResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
+export function useBulkSyncSegments() {
+  const qc = useQueryClient();
+  return useMutation<
+    { results: Array<{ segmentId: string; ok: boolean; error?: string }> },
+    Error,
+    { segmentIds: string[]; platform: string }
+  >({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/bulk-sync", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sync-runs"] });
+    },
+  });
+}
+
+export function useCreateSegmentTrigger() {
+  const qc = useQueryClient();
+  return useMutation<
+    SegmentTrigger,
+    Error,
+    { segmentId: string; eventType: "entered" | "exited"; flowKind: "marketing" | "automation"; flowId: string }
+  >({
+    mutationFn: async ({ segmentId, ...rest }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${segmentId}/triggers`, rest);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/triggers`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/used-in`] });
+    },
+  });
+}
+
+export function useSyncSegment() {
+  const qc = useQueryClient();
+  return useMutation<{ runs: any[]; count: number }, Error, { id: string; platforms: AudienceChannel[] }>({
+    mutationFn: async ({ id, platforms }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/sync`, { platforms });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sync-runs"] });
+    },
+  });
+}
+
+export function usePromoteSegmentToLookalike() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string }, Error, { id: string; lookalikePercentage?: number }>({
+    mutationFn: async ({ id, lookalikePercentage }) => {
+      const res = await apiRequest("POST", `/api/admin/segments/${id}/promote-to-lookalike`, {
+        lookalikePercentage: lookalikePercentage ?? 1,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+export function useDeleteSegmentTrigger() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, { segmentId: string; triggerId: string }>({
+    mutationFn: async ({ segmentId, triggerId }) => {
+      const res = await apiRequest("DELETE", `/api/admin/segments/${segmentId}/triggers/${triggerId}`);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/triggers`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/segments/${vars.segmentId}/used-in`] });
+    },
+  });
+}
+
+// Task #1999 (S-3) — CSV-import: opprett frosset segment fra liste.
+export interface SegmentImportResponse {
+  segment: { id: string; name: string; memberCount: number };
+  report: {
+    totalInput: number;
+    emailsParsed: number;
+    phonesParsed: number;
+    matchedCount: number;
+    unmatchedCount: number;
+  };
+}
+export function useImportSegmentCsv() {
+  const qc = useQueryClient();
+  return useMutation<SegmentImportResponse, Error, { name: string; description?: string; file: File }>({
+    mutationFn: async ({ name, description, file }) => {
+      const fd = new FormData();
+      fd.append("name", name);
+      if (description) fd.append("description", description);
+      fd.append("file", file);
+      const res = await fetch("/api/admin/segments/import-csv", {
+        method: "POST",
+        credentials: "include",
+        body: fd,
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        throw new Error(txt || `Import feilet (HTTP ${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+export function useUpdateSegmentFront() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string }, Error, { id: string; frontId: string | null }>({
+    mutationFn: async ({ id, frontId }) => {
+      const res = await apiRequest("PATCH", `/api/admin/segments/${id}/front`, { frontId });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/segments"] });
+    },
+  });
+}
+
+// Mal-bibliotek — ferdige byggesteiner brukeren kan klikke seg inn i
+// builderen. Holdes klient-side for å unngå et eget endepunkt for det
+// som i praksis er en statisk ressurs.
+export interface SegmentTemplate {
+  id: string;
+  navn: string;
+  beskrivelse: string;
+  kategori: "RFM" | "Atferd" | "Geografi" | "Lojalitet" | "B2B";
+  rules: SegmentRulesPayload;
+}
+
+export const SEGMENT_TEMPLATES: SegmentTemplate[] = [
+  {
+    id: "rfm-champions",
+    navn: "Champions (RFM)",
+    beskrivelse: "Nylig + ofte + høyt beløp",
+    kategori: "RFM",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "rfm_segment", operator: "equals", value: "champions" }] }], outerMode: "OR" },
+  },
+  {
+    id: "vinnetilbake-90d",
+    navn: "Vinn-tilbake (90d inaktive)",
+    beskrivelse: "Ingen ordre siste 90 dager + tidligere kunde",
+    kategori: "Atferd",
+    rules: { clusters: [{ mode: "AND", conditions: [
+      { field: "total_orders", operator: "greater_than", value: "0" },
+      { field: "created_at", operator: "in_last_days", value: "90" },
+    ], negate: true }], outerMode: "AND" },
+  },
+  {
+    id: "promotor-nps",
+    navn: "Promotor (NPS ≥ 9)",
+    beskrivelse: "Tilfredse ambassadører",
+    kategori: "Lojalitet",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "nps_score", operator: "greater_than", value: "8" }] }], outerMode: "OR" },
+  },
+  {
+    id: "lojalitet-gull",
+    navn: "Gull-medlemmer",
+    beskrivelse: "lifetime_loyalty_tier = gold",
+    kategori: "Lojalitet",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "lifetime_loyalty_tier", operator: "equals", value: "gold" }] }], outerMode: "OR" },
+  },
+  {
+    id: "b2b-bedrifter",
+    navn: "B2B-kunder",
+    beskrivelse: "Har org-nummer registrert",
+    kategori: "B2B",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "org_number", operator: "is_not_null", value: "" }] }], outerMode: "OR" },
+  },
+  {
+    id: "kommer-snart",
+    navn: "Predikert kjøp (≤7d)",
+    beskrivelse: "ML-basert: sannsynlig kjøp neste uke",
+    kategori: "Atferd",
+    rules: { clusters: [{ mode: "AND", conditions: [{ field: "predicted_next_order_within_days", operator: "in_next_days", value: "7" }] }], outerMode: "OR" },
+  },
+];
+
+export function useAiSuggestSegmentName() {
+  return useMutation<{ name: string; description: string }, Error, { rules: SegmentRulesPayload; memberCount: number }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/segments/ai-name", body);
+      return res.json();
+    },
+  });
+}
+
+export interface MlSegmentRecommendation {
+  name: string;
+  description: string;
+  rules: SegmentRulesPayload;
+  rationale: string;
+}
+
+export function useAiRecommendSegmentsFromMl() {
+  return useMutation<{ recommendations: MlSegmentRecommendation[] }, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/segments/ai-recommend-from-ml", {});
+      return res.json();
+    },
+  });
+}
+
+export interface AudienceSyncCpm {
+  meta: number;
+  google: number;
+  klaviyo: number;
+  tiktok: number;
+  snapchat: number;
+  pinterest: number;
+  updatedAt?: string;
+  updatedBy?: string | null;
+}
+
+export function useAudienceSyncCpm() {
+  return useQuery<AudienceSyncCpm>({
+    queryKey: ["/api/admin/audience-sync-cpm"],
+    queryFn: () => fetchJson<AudienceSyncCpm>("/api/admin/audience-sync-cpm"),
+  });
+}
+
+export function useUpdateAudienceSyncCpm() {
+  const qc = useQueryClient();
+  return useMutation<AudienceSyncCpm, Error, Partial<AudienceSyncCpm>>({
+    mutationFn: async (patch) => {
+      const res = await apiRequest("PUT", "/api/admin/audience-sync-cpm", patch);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/audience-sync-cpm"] }),
   });
 }
 
@@ -5156,6 +5860,29 @@ export function useUpdateFraudConfig(frontId?: string | null) {
   });
 }
 
+export function useFraudDecision() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { orderId: string; action: FraudDecisionAction; reason?: string }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", `/api/admin/orders/${body.orderId}/fraud-decision`, {
+        action: body.action,
+        reason: body.reason,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = String(q.queryKey[0] ?? "");
+        return k.startsWith("/api/admin/pending-tracking")
+          || k.startsWith("/api/admin/discarded-tracking")
+          || k.startsWith("/api/admin/fraud/high-risk-orders")
+          || k.startsWith("/api/admin/fraud-firewall/kpis")
+          || k.startsWith("/api/admin/orders");
+      }});
+    },
+  });
+}
+
 export function useFraudDecisionsBulk() {
   const qc = useQueryClient();
   return useMutation<unknown, Error, { orderIds: string[]; action: FraudDecisionAction; reason?: string }>({
@@ -5597,7 +6324,8 @@ export interface DiscountCodeRow {
   id: string;
   code: string;
   description: string | null;
-  discountType: "percentage" | "fixed_amount" | "free_shipping";
+  // Task #1966 — Avanserte typer (R-4).
+  discountType: "percentage" | "fixed_amount" | "free_shipping" | "tiered" | "bxgy" | "bundle_fixed";
   discountValue: number;
   minOrderValue: number | null;
   maxUses: number | null;
@@ -5612,6 +6340,18 @@ export interface DiscountCodeRow {
   frontId: string | null;
   scope: "all" | "products" | "categories";
   scopeIds: string[] | null;
+  // Task #1966 — Avanserte typer (R-4) — felter.
+  tiers: Array<{
+    minOrderValueOre: number;
+    tierKind: "percent" | "fixed_ore";
+    discountValue: number;
+  }> | null;
+  buyQuantity: number | null;
+  getQuantity: number | null;
+  getProductIds: string[] | null;
+  bundleProductIds: string[] | null;
+  bundleTotalOre: number | null;
+  batchId: string | null;
   // Task #1965 — Promotion-paraply (R-3).
   triggerKind: "code" | "auto" | null;
   appliesTo: "all" | "subscription" | "one_time" | null;
@@ -5690,6 +6430,57 @@ export function useDiscountCodeAudit(id: string | null) {
     queryKey: [url],
     queryFn: () => fetchJson<{ rows: DiscountCodeAuditRow[] }>(url),
     enabled,
+  });
+}
+
+// Task #1966 — Batch-generering + LTV-rapport.
+export interface DiscountBatchResponse {
+  ok: boolean;
+  batchId: string;
+  created: DiscountCodeRow[];
+  collisions: string[];
+}
+export function useCreateDiscountCodeBatch() {
+  const qc = useQueryClient();
+  return useMutation<DiscountBatchResponse, Error, { template: Record<string, unknown>; quantity: number; prefix?: string; length?: number }>({
+    mutationFn: async (body) => {
+      const r = await fetch("/api/admin/discount-codes/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? "Kunne ikke generere batch");
+      return r.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] });
+    },
+  });
+}
+
+export interface DiscountLtvRow {
+  discountCodeId: string;
+  code: string;
+  frontId: string | null;
+  customers: number;
+  totalRevenueOre: number;
+  avgLtvOre: number;
+  baselineAvgLtvOre: number;
+  upliftPct: number;
+  // Task #1966 — 12-mnd retention pr. kode (andel redeemers med ≥2 ordre).
+  retentionRate: number;
+  baselineRetentionRate: number;
+}
+export interface DiscountLtvReport {
+  generatedAt: string | null;
+  windowMonths: number;
+  rows: DiscountLtvRow[];
+}
+export function useDiscountCodeLtvReport() {
+  return useQuery<DiscountLtvReport>({
+    queryKey: ["/api/admin/discount-codes/ltv-report"],
+    queryFn: () => fetchJson<DiscountLtvReport>("/api/admin/discount-codes/ltv-report"),
   });
 }
 
@@ -5825,6 +6616,19 @@ export interface OrderDetailLine {
   sku?: string | null;
   /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
   unitPrisFormatted?: string | null;
+  /**
+   * Task #1977 — Bundle B-4. Når linjen er en komponent i en bundle:
+   * `parentBundleId` peker til `bundles.id`, `bundleInstanceId` grupperer
+   * komponentene som hører sammen (én "Legg alle i kurv"-trykk),
+   * `bundleComponentId` peker til `bundle_components.id` (for variant-
+   * sjekk), og `variantSku` (når satt) er den valgte SKU-en fra
+   * `bundle_variants` (kan avvike fra komponentens default-SKU).
+   * Drawer-en grupperer linjer på (parentBundleId, bundleInstanceId).
+   */
+  parentBundleId?: string | null;
+  bundleInstanceId?: string | null;
+  bundleComponentId?: string | null;
+  variantSku?: string | null;
 }
 export interface OrderDetailTimeStep {
   tid: string;
@@ -5931,6 +6735,60 @@ export function useRefreshOrderTracking(orderId?: string | null) {
   });
 }
 
+// Task #1971 — Hent og sett warehouse-ruting for en ordre.
+export interface OrderWarehouseRouting {
+  currentWarehouseId: string | null;
+  currentWarehouse: { id: string; name: string; code: string } | null;
+  suggestion: {
+    warehouseId: string | null;
+    reason: string;
+    candidates: Array<{
+      warehouseId: string;
+      name: string;
+      priority: number;
+      isDefault: boolean;
+      servesCountry: boolean;
+      hasStock: boolean;
+      missingSkus: string[];
+    }>;
+  };
+  warehouses: Array<{
+    id: string; code: string; name: string;
+    isDefault: boolean | null; isThreepl: boolean | null;
+    servesCountries: string[] | null; priority: number | null;
+  }>;
+}
+
+export function useOrderWarehouseRouting(orderId?: string | null) {
+  const enabled = !!orderId && orderId.length > 0;
+  return useQuery<OrderWarehouseRouting, Error>({
+    queryKey: ["/api/admin/orders", orderId ?? "", "warehouse-routing"],
+    queryFn: async () => {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId!)}/warehouse-routing`, { credentials: "include" });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      return res.json() as Promise<OrderWarehouseRouting>;
+    },
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useUpdateOrderWarehouse(orderId?: string | null) {
+  const qc = useQueryClient();
+  return useMutation<{ success: true; warehouseId: string | null }, Error, { warehouseId: string | null }>({
+    mutationFn: async ({ warehouseId }) => {
+      if (!orderId) throw new Error("Mangler ordre-id");
+      const res = await apiRequest("PATCH", `/api/admin/orders/${orderId}/warehouse`, { warehouseId });
+      return res.json();
+    },
+    onSuccess: () => {
+      if (!orderId) return;
+      qc.invalidateQueries({ queryKey: ["/api/admin/orders", orderId, "warehouse-routing"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/orders", orderId, "detail"] });
+    },
+  });
+}
+
 export function useOrderDetail(id?: string | null) {
   const enabled = !!id && id.length > 0;
   return useQuery<OrderDetail, Error>({
@@ -5979,6 +6837,11 @@ export interface OrderEventRow {
   summary: string | null;
   actor: OrderEventActor;
   diff: Record<string, { from: unknown; to: unknown }> | null;
+  // Task #2009 — Auto-rerute-events (warehouse_auto_rerouted /
+  // warehouse_auto_reroute_failed) lagrer fra/til-lager-IDer + årsak i
+  // payload. Beholdes optional fordi eldre kinds (label_*, refund_issued
+  // m.fl.) ikke alltid serialiserer payload.
+  payload?: Record<string, unknown> | null;
 }
 
 async function fetchOrderEvents(id: string): Promise<OrderEventRow[]> {
@@ -7316,6 +8179,12 @@ export interface AdminOrderRow {
   countryCode: string | null;
   /** Task #1864 — tracking-firewall-status: pending/approved/rejected/null. */
   trackingGateStatus?: string | null;
+  /** Task #1987 — lager ordren rutes til (orders.warehouse_id). */
+  warehouseId?: string | null;
+  /** Task #1987 — kort kode (warehouses.code). */
+  warehouseCode?: string | null;
+  /** Task #1987 — visningsnavn (warehouses.name). */
+  warehouseName?: string | null;
 }
 
 export interface AdminOrdersResult {
@@ -7337,6 +8206,8 @@ export interface UseOrdersListParams {
   source?: string[];
   /** Task #451 — orders.kind filter (online/manual/draft/b2b). */
   kind?: string[];
+  /** Task #1987 — orders.warehouse_id filter. "__none__" = ikke rutet. */
+  warehouseId?: string[];
   /** Task #896 — filter på orders.display_currency (vist valuta i kassen). */
   displayCurrency?: string[];
   campaign?: string;
@@ -7365,6 +8236,9 @@ export function buildOrdersListQuery(p: UseOrdersListParams): string {
   }
   if (p.kind && p.kind.length > 0) {
     for (const k of p.kind) params.append("kind", k);
+  }
+  if (p.warehouseId && p.warehouseId.length > 0) {
+    for (const w of p.warehouseId) params.append("warehouseId", w);
   }
   if (p.displayCurrency && p.displayCurrency.length > 0) {
     for (const c of p.displayCurrency) params.append("displayCurrency", c);
@@ -8815,5 +9689,266 @@ export function useConvertSalesOffer() {
       return res.json();
     },
     onSuccess: () => invalidateSalesOffers(qc),
+  });
+}
+
+// =====================================================================
+// Task #1984 — Kunde360 K-2: Notater, oppgaver, helse, lojalitet,
+// abo-sammendrag, nylige saker, tags, inline SMS og merge.
+// =====================================================================
+
+export interface CustomerNote {
+  id: string;
+  body: string;
+  pinned: boolean;
+  createdAt: string;
+  adminId: string | null;
+  adminName: string | null;
+}
+
+export function useCustomerNotes(customerId: string | null | undefined) {
+  return useQuery<{ notes: CustomerNote[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/notes`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/notes`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCreateCustomerNote(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ note: CustomerNote }, Error, { body: string; pinned?: boolean }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/notes`, input);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+  });
+}
+
+export function useUpdateCustomerNote(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ note: CustomerNote }, Error, { noteId: string; pinned?: boolean; body?: string }>({
+    mutationFn: async ({ noteId, ...rest }) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId)}`, rest);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+  });
+}
+
+export function useDeleteCustomerNote(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (noteId) => {
+      const res = await apiRequest("DELETE", `/api/admin/customers/${encodeURIComponent(customerId)}/notes/${encodeURIComponent(noteId)}`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/notes`] }),
+  });
+}
+
+export interface CustomerTask {
+  id: string;
+  title: string;
+  body: string | null;
+  assignee: string | null;
+  assigneeName: string | null;
+  dueAt: string | null;
+  status: "open" | "done" | "cancelled";
+  relatedThreadId: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useCustomerTasks(customerId: string | null | undefined) {
+  return useQuery<{ tasks: CustomerTask[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/tasks`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/tasks`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCreateCustomerTask(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ task: CustomerTask }, Error, {
+    title: string; body?: string | null; assignee?: string | null; dueAt?: string | null; relatedThreadId?: string | null;
+  }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/tasks`, input);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/tasks`] }),
+  });
+}
+
+export function useUpdateCustomerTask(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ task: CustomerTask }, Error, {
+    taskId: string; title?: string; body?: string | null; assignee?: string | null; dueAt?: string | null; status?: "open" | "done" | "cancelled";
+  }>({
+    mutationFn: async ({ taskId, ...rest }) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/tasks/${encodeURIComponent(taskId)}`, rest);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/tasks`] }),
+  });
+}
+
+export interface CustomerHealthHistoryPoint {
+  snapshotDate: string;
+  healthScore: number;
+  components: Record<string, number> | null;
+}
+
+export interface CustomerHealthCurrent {
+  snapshot: {
+    healthScore: number;
+    components: Record<string, number>;
+  };
+  denormalized: {
+    healthScore: number | null;
+    healthScoreUpdatedAt: string | null;
+    predictedNextOrderAt: string | null;
+    predictedClv12mOre: number | null;
+    lastNpsScore: number | null;
+  };
+}
+
+export function useCustomerHealthHistory(customerId: string | null | undefined, days = 90) {
+  return useQuery<{ days: number; history: CustomerHealthHistoryPoint[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/health-history?days=${days}`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/health-history?days=${days}`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCustomerHealthCurrent(customerId: string | null | undefined) {
+  return useQuery<CustomerHealthCurrent>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/health-current`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/health-current`),
+    enabled: !!customerId,
+  });
+}
+
+export interface CustomerLoyaltySnapshot {
+  pointsBalance: number;
+  tier?: string | null;
+  tierName?: string | null;
+  pointsToNextTier?: number | null;
+  streakDaysActive?: number | null;
+  [k: string]: unknown;
+}
+
+export function useCustomerLoyaltySnapshot(customerId: string | null | undefined) {
+  return useQuery<CustomerLoyaltySnapshot>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/loyalty-snapshot`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/loyalty-snapshot`),
+    enabled: !!customerId,
+  });
+}
+
+export interface CustomerSubscriptionSummary {
+  subscriptions: Array<{
+    id: string; status: string; productSlug: string | null;
+    nextBillingAt: string | null; nextPaymentDate: string | null;
+    pausedUntil: string | null; frontId: string | null;
+  }>;
+  activeCount: number;
+  nextBillingAt: string | null;
+  daysUntilNext: number | null;
+}
+
+export function useCustomerSubscriptionSummary(customerId: string | null | undefined) {
+  return useQuery<CustomerSubscriptionSummary>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/subscription-summary`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/subscription-summary`),
+    enabled: !!customerId,
+  });
+}
+
+export interface CustomerCase {
+  id: string; subject: string | null; channel: string;
+  status: string; priority: string; slaCategory: string;
+  createdAt: string;
+  lastCustomerMessageAt: string | null;
+  lastAgentMessageAt: string | null;
+  resolvedAt: string | null;
+}
+
+export function useCustomerRecentCases(customerId: string | null | undefined, limit = 5) {
+  return useQuery<{ cases: CustomerCase[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/recent-cases?limit=${limit}`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/recent-cases?limit=${limit}`),
+    enabled: !!customerId,
+  });
+}
+
+export function useUpdateCustomerTags(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ tags: string[] }, Error, string[]>({
+    mutationFn: async (tags) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/tags`, { tags });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}`] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/customers") });
+    },
+  });
+}
+
+export function useSendCustomerSms(customerId: string) {
+  return useMutation<{ success: boolean; message: string; providerSid: string | null }, Error, { body: string }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/send-sms`, input);
+      return res.json();
+    },
+  });
+}
+
+export function useSendCustomerEmail(customerId: string) {
+  return useMutation<{ success: boolean }, Error, { subject: string; htmlContent: string }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/send-email`, input);
+      return res.json();
+    },
+  });
+}
+
+export interface CustomerRecommendationsResponse {
+  summary: string;
+  actions: Array<{
+    title: string;
+    description: string;
+    priority: "high" | "medium" | "low";
+    actionType: "send_email" | "adjust_rfm" | "block_customer" | "manual_followup" | "note";
+    params?: Record<string, string>;
+  }>;
+}
+
+export function useCustomerRecommendations(customerId: string) {
+  return useMutation<CustomerRecommendationsResponse, Error, void>({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/recommendations`);
+      return res.json();
+    },
+  });
+}
+
+export function useMergeCustomers() {
+  const qc = useQueryClient();
+  return useMutation<
+    { success: boolean; primaryId: string; mergedCount: number; ordersMoved: number; message: string },
+    Error,
+    { primaryId: string; duplicateIds: string[] }
+  >({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/merge`, input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/admin/customers") });
+    },
   });
 }

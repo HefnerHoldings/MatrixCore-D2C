@@ -89,6 +89,8 @@ import {
   computeBundleOverridePriceMinor,
   type ResolvedPriceList,
 } from "../services/storefront/price-resolver";
+// Task #1974 — discount-evaluator brukes som "base"-pris før prisliste-override.
+import { computeBundleEffectiveBasePriceOre } from "../services/bundle-pricing";
 import {
   bundleListResponse,
   exitIntentConfig,
@@ -131,6 +133,25 @@ import {
   ensureSearchAnalyticsEventsTable,
   normalizeSearchQuery,
 } from "../services/search-analytics-events-ensure";
+import {
+  searchStorefrontProducts,
+  suggestStorefrontSearch,
+  checkSearchTrackRateLimit,
+} from "../services/storefront-search-service";
+import {
+  searchResponse as searchResponseSchema,
+  searchSuggestResponse as searchSuggestResponseSchema,
+  returnStatusResponse as returnStatusResponseSchema,
+  type ReturnStatusResponse,
+  trendingSearchResponse as trendingSearchResponseSchema,
+} from "@shared/contracts/storefront-v1";
+// Task #2016 (SS-6) — bot-deteksjon, språk-deteksjon og trending-tjeneste.
+import {
+  recordSearchAndCheckBot,
+  isVisitorFlaggedAsBot,
+} from "../services/search-bot-detection";
+import { detectSearchLanguage } from "../services/search-language";
+import { getTrendingSearchQueries } from "../services/search-trending";
 import {
   storefrontProductEvents,
   STOREFRONT_PRODUCT_EVENT_NAMES,
@@ -1310,9 +1331,20 @@ export function registerStorefrontV1Routes(app: Express): void {
         // `private` når en kunde har en aktiv prisliste, så delte caches
         // ikke serverer én kundes pris til en annen.
         const bundlePriceList = await getPriceListForRequest(req);
+        // Task #1974 — Bygg unit-price-map for discount-evaluering.
+        const unitPriceOreBySku = new Map<string, number | null | undefined>();
+        for (const inv of inventoryRows) unitPriceOreBySku.set(inv.sku, inv.priceOre);
         let mapped = allBundles.map((b) => {
           const comps = componentsByBundle.get(b.id) ?? [];
-          const baseBundlePrice = b.priceOre ?? null;
+          // Task #1974 — Hvis bundlen har en discount-modell, regn ut effektiv
+          // base-pris fra komponentene. Faller tilbake til legacy `priceOre`
+          // når ingen modell er satt.
+          const discountBase = computeBundleEffectiveBasePriceOre(
+            { discountKind: b.discountKind, discountValue: b.discountValue },
+            comps,
+            unitPriceOreBySku,
+          );
+          const baseBundlePrice = discountBase ?? b.priceOre ?? null;
           const componentsForPricing = comps.map((c) => {
             const inv = invBySku.get(c.componentSku);
             const productId = inv?.productId ?? null;
@@ -1338,6 +1370,15 @@ export function registerStorefrontV1Routes(app: Express): void {
             description: b.description ?? null,
             bundlePriceMinor: effectiveBundlePrice,
             currency: "NOK",
+            // Task #1974 — Additive felter mot kontrakten. Klienter som
+            // ikke kjenner dem ignorerer dem trygt; B-4 dynamic-render
+            // bruker dem til å vise rik bundle-preview.
+            kind: b.kind ?? "static",
+            productId: b.productId ?? null,
+            imageUrl: b.imageUrl ?? null,
+            pickInstructions: b.pickInstructions ?? null,
+            validFrom: b.validFrom ? b.validFrom.toISOString() : null,
+            validTo: b.validTo ? b.validTo.toISOString() : null,
             components: comps.map((c) => {
               const inv = invBySku.get(c.componentSku);
               const productId = inv?.productId ?? null;
@@ -1348,6 +1389,10 @@ export function registerStorefrontV1Routes(app: Express): void {
                 productSlug: productId ? slugByProductId.get(productId) ?? null : null,
                 name: inv?.productName ?? null,
                 unitPriceMinor: inv?.priceOre ?? null,
+                // Task #1974 — dynamic-bundle-felter.
+                isOptional: c.isOptional ?? false,
+                minQuantity: c.minQuantity ?? 1,
+                maxQuantity: c.maxQuantity ?? 1,
               };
             }),
           };
@@ -1523,11 +1568,21 @@ export function registerStorefrontV1Routes(app: Express): void {
     let bundlePriceTotal = 0;
     if (bundleGroups.size > 0) {
       const uniqueBundleIds = Array.from(new Set(Array.from(bundleGroups.values()).map((g) => g.bundleId)));
-      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string }[] = [];
+      // Task #1974 — laster også discount-kolonner så vi kan evaluere
+      // bundle-prisen via `computeBundleEffectiveBasePriceOre` før prisliste-
+      // overrideren kjøres.
+      let bundleRows: { id: string; bundleSku: string; priceOre: number | null; status: string; discountKind: string | null; discountValue: number | null }[] = [];
       let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
       try {
         bundleRows = await db
-          .select({ id: bundlesTable.id, bundleSku: bundlesTable.bundleSku, priceOre: bundlesTable.priceOre, status: bundlesTable.status })
+          .select({
+            id: bundlesTable.id,
+            bundleSku: bundlesTable.bundleSku,
+            priceOre: bundlesTable.priceOre,
+            status: bundlesTable.status,
+            discountKind: bundlesTable.discountKind,
+            discountValue: bundlesTable.discountValue,
+          })
           .from(bundlesTable)
           .where(inArray(bundlesTable.id, uniqueBundleIds));
         componentRows = await db
@@ -1550,13 +1605,23 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `computeBundleOverridePriceMinor` kan slå opp komponent-spesifikke
       // prislinjer (foretrukket via slug). Hopper over når kunden ikke har
       // en aktiv prisliste — da gir komponent-sum-fallbacken aldri treff.
+      // Task #1974 — Vi må alltid laste komponent-priser (uavhengig av
+      // pricelist) når noen av bundles har en discount-modell, slik at
+      // discount-evaluatoren kan regne base-pris fra komponentene.
       const componentSlugBySku = new Map<string, string | null>();
-      if (draftPriceList) {
+      const componentPriceOreBySku = new Map<string, number | null | undefined>();
+      const anyDiscountBundle = bundleRows.some((b) => (b as { discountKind: string | null }).discountKind);
+      const needsInvLoad = !!draftPriceList || anyDiscountBundle;
+      if (needsInvLoad) {
         const allComponentSkus = Array.from(new Set(componentRows.map((c) => c.componentSku)));
         if (allComponentSkus.length > 0) {
           try {
             const invRows = await db
-              .select({ sku: productInventory.sku, productId: productInventory.productId })
+              .select({
+                sku: productInventory.sku,
+                productId: productInventory.productId,
+                priceOre: productInventory.priceOre,
+              })
               .from(productInventory)
               .where(inArray(productInventory.sku, allComponentSkus));
             const componentProductIds = Array.from(
@@ -1571,6 +1636,7 @@ export function registerStorefrontV1Routes(app: Express): void {
             const slugByPid = new Map(slugRows.map((r) => [r.id, r.slug]));
             for (const r of invRows) {
               componentSlugBySku.set(r.sku, r.productId ? slugByPid.get(r.productId) ?? null : null);
+              componentPriceOreBySku.set(r.sku, r.priceOre);
             }
           } catch (err) {
             logger.warn("StorefrontV1", "checkout/drafts: komponent-slug-oppslag feilet", { error: String(err) });
@@ -1617,14 +1683,23 @@ export function registerStorefrontV1Routes(app: Express): void {
           productSlug: componentSlugBySku.get(c.componentSku) ?? null,
           quantity: c.quantity,
         }));
+        // Task #1974 — Discount-modell evalueres FØR prisliste-overrideren
+        // så base-prisen som sendes inn reflekterer evt. fixed_total /
+        // percent_off_components / fixed_off_components / bxgy.
+        const discountBase = computeBundleEffectiveBasePriceOre(
+          { discountKind: (b as { discountKind: import("@shared/schema").BundleDiscountKind | null }).discountKind, discountValue: (b as { discountValue: number | null }).discountValue },
+          expected,
+          componentPriceOreBySku,
+        );
+        const effectiveBase = discountBase ?? b.priceOre;
         const bundleOverride = draftPriceList
           ? computeBundleOverridePriceMinor(
               draftPriceList,
               { bundleSku: b.bundleSku, components: componentsForPricing },
-              b.priceOre,
+              effectiveBase,
             )
           : null;
-        bundlePriceTotal += bundleOverride ?? b.priceOre;
+        bundlePriceTotal += bundleOverride ?? effectiveBase;
       }
     }
 
@@ -1932,11 +2007,20 @@ export function registerStorefrontV1Routes(app: Express): void {
     const bundleOrderItemRows: typeof orderItemsTable.$inferInsert[] = [];
     if (bundleGroups.size > 0) {
       const uniqueBundleIds = Array.from(new Set(Array.from(bundleGroups.values()).map((g) => g.bundleId)));
-      let bundleRows: { id: string; bundleSku: string; name: string | null; priceOre: number | null; status: string }[] = [];
+      // Task #1974 — bundle-rows inkluderer discount-kolonner.
+      let bundleRows: { id: string; bundleSku: string; name: string | null; priceOre: number | null; status: string; discountKind: string | null; discountValue: number | null }[] = [];
       let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
       try {
         bundleRows = await db
-          .select({ id: bundlesTable.id, bundleSku: bundlesTable.bundleSku, name: bundlesTable.name, priceOre: bundlesTable.priceOre, status: bundlesTable.status })
+          .select({
+            id: bundlesTable.id,
+            bundleSku: bundlesTable.bundleSku,
+            name: bundlesTable.name,
+            priceOre: bundlesTable.priceOre,
+            status: bundlesTable.status,
+            discountKind: bundlesTable.discountKind,
+            discountValue: bundlesTable.discountValue,
+          })
           .from(bundlesTable)
           .where(inArray(bundlesTable.id, uniqueBundleIds));
         componentRows = await db
@@ -1959,13 +2043,22 @@ export function registerStorefrontV1Routes(app: Express): void {
       // `computeBundleOverridePriceMinor` kan slå opp komponent-spesifikke
       // prislinjer (foretrukket via slug). Hopper over når kunden ikke har
       // en aktiv prisliste.
+      // Task #1974 — laster også priceOre for discount-evaluator når noen
+      // av de matchede bundlene har en aktiv discount-modell.
       const componentSlugBySku = new Map<string, string | null>();
-      if (expressPriceList) {
+      const componentPriceOreBySku = new Map<string, number | null | undefined>();
+      const anyDiscountBundleExpress = bundleRows.some((b) => b.discountKind);
+      const needsInvLoadExpress = !!expressPriceList || anyDiscountBundleExpress;
+      if (needsInvLoadExpress) {
         const allComponentSkus = Array.from(new Set(componentRows.map((c) => c.componentSku)));
         if (allComponentSkus.length > 0) {
           try {
             const invRows = await db
-              .select({ sku: productInventory.sku, productId: productInventory.productId })
+              .select({
+                sku: productInventory.sku,
+                productId: productInventory.productId,
+                priceOre: productInventory.priceOre,
+              })
               .from(productInventory)
               .where(inArray(productInventory.sku, allComponentSkus));
             const componentProductIds = Array.from(
@@ -1980,6 +2073,7 @@ export function registerStorefrontV1Routes(app: Express): void {
             const slugByPid = new Map(slugRows.map((r) => [r.id, r.slug]));
             for (const r of invRows) {
               componentSlugBySku.set(r.sku, r.productId ? slugByPid.get(r.productId) ?? null : null);
+              componentPriceOreBySku.set(r.sku, r.priceOre);
             }
           } catch (err) {
             logger.warn("StorefrontV1", "express-start: komponent-slug-oppslag feilet", { error: String(err) });
@@ -2021,14 +2115,22 @@ export function registerStorefrontV1Routes(app: Express): void {
           productSlug: componentSlugBySku.get(c.componentSku) ?? null,
           quantity: c.quantity,
         }));
+        // Task #1974 — Discount-modell før prisliste-override (samme
+        // mønster som i /checkout/drafts).
+        const discountBaseExpress = computeBundleEffectiveBasePriceOre(
+          { discountKind: (b as { discountKind: import("@shared/schema").BundleDiscountKind | null }).discountKind, discountValue: (b as { discountValue: number | null }).discountValue },
+          expected,
+          componentPriceOreBySku,
+        );
+        const effectiveBaseExpress = discountBaseExpress ?? b.priceOre;
         const bundleOverride = expressPriceList
           ? computeBundleOverridePriceMinor(
               expressPriceList,
               { bundleSku: b.bundleSku, components: componentsForPricing },
-              b.priceOre,
+              effectiveBaseExpress,
             )
           : null;
-        const effectiveBundlePrice = bundleOverride ?? b.priceOre;
+        const effectiveBundlePrice = bundleOverride ?? effectiveBaseExpress;
         bundlePriceTotal += effectiveBundlePrice;
         // Persistér én order_items-linje per bundle-komponent. unit_price
         // settes til 0 — bundle-prisen ligger på en egen "bundle-marker"
@@ -2665,6 +2767,605 @@ export function registerStorefrontV1Routes(app: Express): void {
   });
 
   // -----------------------------------------------------------------
+  // (h) Søk — Task #2011 (SS-1)
+  // -----------------------------------------------------------------
+  // Server-side full-text-søk: erstatter klient-substring-matching i
+  // gamle Sok.tsx. Bruker Postgres FTS (tsvector/GIN) med trigram
+  // fall-back ved 0 treff. Ingen feature-gate — søk er en grunnleggende
+  // del av enhver storefront og bør være tilgjengelig på alle fronter.
+  app.get(`${base}/search`, async (req, res) => {
+    try {
+      const q = typeof req.query.q === "string" ? req.query.q : "";
+      const limitRaw = Number(req.query.limit ?? 20);
+      const limit = Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 20;
+      const offsetRaw = Number(req.query.offset ?? 0);
+      const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
+      const categorySlug = typeof req.query.category === "string" && req.query.category.trim()
+        ? req.query.category.trim()
+        : null;
+      // Task #2016 (SS-6) — visitor-hash til personalisering + AB-tildeling.
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+        ?? crypto
+          .createHash("sha256")
+          .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+          .digest("hex")
+          .slice(0, 32);
+      const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+      const result = await searchStorefrontProducts({
+        query: q,
+        limit,
+        offset,
+        frontId: frontIdOf(req),
+        categorySlug,
+        visitorHash,
+        customerId,
+      });
+      // Generer en stabil ID for spørringen slik at klienten kan ekko
+      // den i `search_impression`/`search_click` — uten dette kan ikke
+      // SS-4 koble klikk tilbake til riktig spørring når en bruker
+      // re-søker samme tekst i flere sesjoner.
+      const queryId = crypto.randomUUID();
+      // Søkeresultater er per-bruker-spesifikke (ingen prisliste-
+      // override foreløpig, men autocomplete har lavt cache-utbytte).
+      // Cache-Control droppes til no-store for at hver respons skal
+      // få sin egen queryId — caching hadde ellers gitt samme ID til
+      // alle brukere som søkte samme tekst innenfor 10 s.
+      res.set("Cache-Control", "no-store");
+      ok(res, searchResponseSchema, { ...result, queryId });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /search feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #2016 (SS-6) — Trending nå-widget. Topp 5 søkespørringer siste
+  // 24 timer (cache 5 min via SharedCache). Bots filtreres bort.
+  app.get(`${base}/search/trending`, async (req, res) => {
+    try {
+      const limitRaw = Number(req.query.limit ?? 5);
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(20, Math.floor(limitRaw))) : 5;
+      const queries = await getTrendingSearchQueries({ frontId: frontIdOf(req), limit });
+      res.set("Cache-Control", "public, max-age=60");
+      ok(res, trendingSearchResponseSchema, {
+        queries: queries.map((q) => ({ query: q.queryText, searches: q.searches })),
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /search/trending feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get(`${base}/search/suggest`, async (req, res) => {
+    try {
+      const prefix = typeof req.query.q === "string" ? req.query.q : "";
+      const limitRaw = Number(req.query.limit ?? 5);
+      const limit = Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 5;
+      const result = await suggestStorefrontSearch({
+        prefix,
+        limit,
+        frontId: frontIdOf(req),
+      });
+      res.set("Cache-Control", "public, max-age=10");
+      ok(res, searchSuggestResponseSchema, result);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /search/suggest feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // -----------------------------------------------------------------
+  // Retur-status (Task #2006 — RR-4). Signert HMAC-token i URL.
+  // -----------------------------------------------------------------
+  app.get(`${base}/returns/status/:token`, async (req, res) => {
+    try {
+      const { verifyReturnStatusToken } = await import("../services/return-status-token");
+      const verified = verifyReturnStatusToken(req.params.token);
+      if (!verified.ok) {
+        return notFound(res, verified.error === "expired" ? "token_expired" : "token_invalid");
+      }
+      const { withdrawalRequests, orders, customers } = await import("@shared/schema");
+      const [w] = await db.select().from(withdrawalRequests)
+        .where(eq(withdrawalRequests.id, verified.payload.wid)).limit(1);
+      if (!w) return notFound(res, "withdrawal_not_found");
+      const [order] = await db.select().from(orders).where(eq(orders.id, w.orderId)).limit(1);
+      if (!order) return notFound(res, "order_not_found");
+      const customer = w.customerId
+        ? (await db.select().from(customers).where(eq(customers.id, w.customerId)).limit(1))[0]
+        : null;
+
+      const { getReturnPolicy } = await import("../services/return-policy");
+      const policy = await getReturnPolicy();
+      // Pålitelig approvedAt: auto-flow har autoDecisionAt; manuelle
+      // approves har en `withdrawal.approved`/`return.auto_approved` rad
+      // i audit_logs. Vi bruker den eldste matchende created_at slik at
+      // senere mark_refunded/mark_inspecting (som muterer updatedAt) ikke
+      // forskyver fristen.
+      let approvedAt: Date | null = w.autoDecisionAt ?? null;
+      if (!approvedAt && w.status !== "pending") {
+        try {
+          const [auditApproval] = await db.execute(sql`
+            SELECT created_at FROM audit_logs
+             WHERE entity_type = 'withdrawal_request'
+               AND entity_id = ${w.id}
+               AND action IN ('withdrawal.approved', 'return.auto_approved')
+             ORDER BY created_at ASC
+             LIMIT 1
+          `) as unknown as Array<{ created_at: Date }>;
+          if (auditApproval) approvedAt = new Date(auditApproval.created_at);
+        } catch { /* ignore */ }
+      }
+      const deadlineAt = approvedAt
+        ? new Date(approvedAt.getTime() + policy.approvedExpiryDays * 24 * 60 * 60 * 1000).toISOString()
+        : null;
+
+      let returnAddress: string | null = null;
+      if (w.returnMethod === "mail_to_address") {
+        const fromName = process.env.SHIPPING_FROM_NAME ?? "Returavdeling";
+        const fromStreet = process.env.SHIPPING_FROM_STREET ?? "";
+        const fromZip = process.env.SHIPPING_FROM_ZIP ?? "";
+        const fromCity = process.env.SHIPPING_FROM_CITY ?? "";
+        returnAddress = [fromName, "Returavdeling", fromStreet, `${fromZip} ${fromCity}`.trim()]
+          .filter((s) => s && s.length > 0).join("\n");
+      }
+
+      const refundAmountFormatted = w.refundAmount
+        ? `kr ${(Number(w.refundAmount) / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : null;
+
+      const customerName = customer
+        ? [customer.firstName, customer.lastName].filter(Boolean).join(" ").trim() || customer.email || null
+        : ([order.firstName, order.lastName].filter(Boolean).join(" ").trim() || order.email || null);
+
+      // Tidslinje fra audit_logs (kunde-vennlige norske labels).
+      type TimelineEvent = ReturnStatusResponse["events"][number];
+      const events: TimelineEvent[] = [];
+      events.push({
+        at: (w.requestedAt ?? w.createdAt ?? new Date()).toISOString(),
+        kind: "requested",
+        label: "Returforespørsel mottatt",
+      });
+      try {
+        const rows = await db.execute(sql`
+          SELECT action, created_at, details
+            FROM audit_logs
+           WHERE entity_type = 'withdrawal_request'
+             AND entity_id = ${w.id}
+           ORDER BY created_at ASC
+           LIMIT 50
+        `) as unknown as Array<{ action: string; created_at: Date; details: unknown }>;
+        for (const r of rows) {
+          const at = new Date(r.created_at).toISOString();
+          if (r.action === "return.auto_approved" || r.action === "withdrawal.approved") {
+            events.push({ at, kind: "approved", label: "Godkjent" });
+          } else if (r.action === "return_label.issued" || r.action === "return_label.resend") {
+            events.push({ at, kind: "label_issued", label: "Fraktlapp utstedt" });
+          } else if (r.action === "withdrawal.in_transit") {
+            events.push({ at, kind: "in_transit", label: "Pakka er underveis tilbake" });
+          } else if (r.action === "withdrawal.received") {
+            events.push({ at, kind: "received", label: "Pakka mottatt på lager" });
+          } else if (r.action === "withdrawal.inspecting") {
+            events.push({ at, kind: "inspecting", label: "Pakka inspiseres" });
+          } else if (r.action === "withdrawal.refunded") {
+            events.push({ at, kind: "refunded", label: "Refundert" });
+          } else if (r.action === "withdrawal.rejected") {
+            events.push({ at, kind: "rejected", label: "Avslått" });
+          } else if (r.action === "return.auto_expired") {
+            events.push({ at, kind: "expired", label: "Saken utløpt" });
+          }
+        }
+      } catch { /* ingen audit-logs er greit */ }
+      events.sort((a, b) => a.at.localeCompare(b.at));
+
+      const body: ReturnStatusResponse = {
+        status: w.status as ReturnStatusResponse["status"],
+        method: (w.returnMethod ?? null) as ReturnStatusResponse["method"],
+        orderRef: order.wooOrderId ?? order.id.slice(0, 8),
+        customerName,
+        carrierName: w.carrier ?? process.env.SHIPPING_DEFAULT_CARRIER ?? null,
+        trackingNumber: w.trackingNumber ?? null,
+        // withdrawal_requests har ingen tracking_url-kolonne — UI kan
+        // bygge lenken fra carrier+trackingNumber selv.
+        trackingUrl: null,
+        shippingLabelUrl: w.shippingLabelUrl ?? null,
+        deadlineAt,
+        approvedAt: approvedAt ? new Date(approvedAt).toISOString() : null,
+        receivedAt: w.receivedAt ? new Date(w.receivedAt).toISOString() : null,
+        refundedAt: w.refundedAt ? new Date(w.refundedAt).toISOString() : null,
+        refundAmountFormatted,
+        // adminNote brukes som rejection-årsak (rejectionReason ligger
+        // bare på refunds-tabellen, ikke withdrawal_requests).
+        rejectionReason: w.status === "rejected" ? (w.adminNote ?? null) : null,
+        returnAddress,
+        events,
+      };
+      res.set("Cache-Control", "private, no-store");
+      ok(res, returnStatusResponseSchema, body);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /returns/status/:token feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // -----------------------------------------------------------------
+  // Selvbetjent retur (Task #2003 RR-1 + Task #2060 bytte-variant)
+  // -----------------------------------------------------------------
+  // Public-flyt uten kunde-pålogging. Identitets-bekreftelse skjer ved
+  // at submit re-validerer mot ordren med samme kriterier som lookup.
+  // Idempotency: (orderId, idempotencyKey) UNIQUE — duplikat returnerer
+  // samme withdrawal-id i stedet for å lage ny rad.
+
+  // In-memory rate-limit-bucket: 10 lookup-forsøk per minutt per IP.
+  // Holder seg lokalt i prosessen — for prod-skalering er dette én av
+  // flere lag (Cloudflare/edge har egen WAF foran).
+  const RETURN_LOOKUP_BUCKET = new Map<string, { count: number; resetAt: number }>();
+  const RETURN_LOOKUP_LIMIT = 10;
+  const RETURN_LOOKUP_WINDOW_MS = 60_000;
+  function checkReturnLookupRate(ip: string): boolean {
+    const now = Date.now();
+    const cur = RETURN_LOOKUP_BUCKET.get(ip);
+    if (!cur || cur.resetAt < now) {
+      RETURN_LOOKUP_BUCKET.set(ip, { count: 1, resetAt: now + RETURN_LOOKUP_WINDOW_MS });
+      return true;
+    }
+    if (cur.count >= RETURN_LOOKUP_LIMIT) return false;
+    cur.count += 1;
+    return true;
+  }
+
+  function maskEmail(s: string | null): string | null {
+    if (!s) return null;
+    const [user, domain] = s.split("@");
+    if (!domain) return null;
+    return `${user.slice(0, 1)}***@${domain}`;
+  }
+  function maskPhone(s: string | null): string | null {
+    if (!s) return null;
+    const digits = s.replace(/\D/g, "");
+    if (digits.length < 4) return null;
+    return `***${digits.slice(-4)}`;
+  }
+  function maskZip(s: string | null): string | null {
+    if (!s || s.length < 2) return null;
+    return `${s.slice(0, 2)}**`;
+  }
+  function maskName(first: string | null, last: string | null): string | null {
+    const f = first?.trim();
+    const l = last?.trim();
+    if (!f && !l) return null;
+    return `${f ? f[0] + "." : ""} ${l ? l[0] + "." : ""}`.trim();
+  }
+  function normalizePhone(s: string | undefined | null): string | null {
+    if (!s) return null;
+    const d = s.replace(/\D/g, "");
+    return d.length >= 6 ? d.slice(-8) : null;
+  }
+
+  type LookupCriteria = {
+    orderRef?: string;
+    email?: string;
+    phone?: string;
+    zipCode?: string;
+    name?: string;
+    approxDate?: string;
+  };
+
+  async function findOrdersForLookup(criteria: LookupCriteria, frontId: string | null) {
+    const conditions: ReturnType<typeof sql>[] = [];
+    if (frontId) conditions.push(sql`${ordersTable.frontId} = ${frontId}`);
+
+    if (criteria.orderRef) {
+      const ref = criteria.orderRef.trim();
+      conditions.push(sql`(${ordersTable.wooOrderId} = ${ref} OR ${ordersTable.id} = ${ref} OR ${ordersTable.id}::text ILIKE ${ref + "%"})`);
+      const subOr: ReturnType<typeof sql>[] = [];
+      if (criteria.email) subOr.push(sql`LOWER(${ordersTable.email}) = LOWER(${criteria.email})`);
+      if (criteria.phone) {
+        const p = normalizePhone(criteria.phone);
+        if (p) subOr.push(sql`regexp_replace(${ordersTable.phone}, '\\D', '', 'g') ILIKE ${"%" + p}`);
+      }
+      if (criteria.zipCode) subOr.push(sql`${ordersTable.zipCode} = ${criteria.zipCode.trim()}`);
+      if (subOr.length === 0) return [];
+      conditions.push(sql`(${sql.join(subOr, sql` OR `)})`);
+    } else if (criteria.email && criteria.approxDate) {
+      conditions.push(sql`LOWER(${ordersTable.email}) = LOWER(${criteria.email})`);
+      const d = new Date(criteria.approxDate);
+      if (!isNaN(d.getTime())) {
+        const lo = new Date(d.getTime() - 7 * 86400_000).toISOString();
+        const hi = new Date(d.getTime() + 7 * 86400_000).toISOString();
+        conditions.push(sql`${ordersTable.createdAt} BETWEEN ${lo}::timestamp AND ${hi}::timestamp`);
+      }
+    } else if (criteria.phone && criteria.approxDate) {
+      const p = normalizePhone(criteria.phone);
+      if (!p) return [];
+      conditions.push(sql`regexp_replace(${ordersTable.phone}, '\\D', '', 'g') ILIKE ${"%" + p}`);
+      const d = new Date(criteria.approxDate);
+      if (!isNaN(d.getTime())) {
+        const lo = new Date(d.getTime() - 7 * 86400_000).toISOString();
+        const hi = new Date(d.getTime() + 7 * 86400_000).toISOString();
+        conditions.push(sql`${ordersTable.createdAt} BETWEEN ${lo}::timestamp AND ${hi}::timestamp`);
+      }
+    } else if (criteria.name && criteria.zipCode) {
+      const parts = criteria.name.trim().split(/\s+/).filter(Boolean);
+      const first = parts[0] ?? "";
+      const last = parts.slice(1).join(" ");
+      conditions.push(sql`${ordersTable.zipCode} = ${criteria.zipCode.trim()}`);
+      if (first) conditions.push(sql`LOWER(${ordersTable.firstName}) = LOWER(${first})`);
+      if (last) conditions.push(sql`LOWER(${ordersTable.lastName}) = LOWER(${last})`);
+    } else {
+      return [];
+    }
+
+    const rows = await db
+      .select()
+      .from(ordersTable)
+      .where(sql`${sql.join(conditions, sql` AND `)}`)
+      .orderBy(sql`${ordersTable.createdAt} DESC`)
+      .limit(20);
+    return rows;
+  }
+
+  app.post(`${base}/returns/lookup`, async (req, res) => {
+    try {
+      const { returnLookupRequest } = await import("@shared/contracts/storefront-v1");
+      const parsed = returnLookupRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig oppslag", parsed.error.issues);
+
+      const ip = (req.ip || req.socket.remoteAddress || "unknown").toString();
+      if (!checkReturnLookupRate(ip)) {
+        return res.status(429).json({ error: "rate_limited", message: "For mange forsøk. Vent ett minutt og prøv igjen." });
+      }
+
+      const frontId = frontIdOf(req);
+      const matches = await findOrdersForLookup(parsed.data, frontId);
+      if (matches.length === 0) return notFound(res, "not_found");
+
+      if (matches.length > 1) {
+        return res.json({
+          matchType: "multi" as const,
+          candidates: matches.map((o) => ({
+            orderId: o.id,
+            wooOrderId: o.wooOrderId ?? null,
+            orderDate: (o.createdAt ?? new Date()).toISOString(),
+            totalOre: Number(o.orderValue ?? 0),
+            currency: (o.currency ?? "NOK").toUpperCase().slice(0, 3),
+            nameMasked: maskName(o.firstName, o.lastName),
+            emailMasked: maskEmail(o.email),
+            phoneMasked: maskPhone(o.phone),
+            zipMasked: maskZip(o.zipCode),
+          })),
+        });
+      }
+
+      const order = matches[0];
+      const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
+
+      const { withdrawalRequests } = await import("@shared/schema");
+      const existing = await db.select({ id: withdrawalRequests.id }).from(withdrawalRequests)
+        .where(and(
+          eq(withdrawalRequests.orderId, order.id),
+          inArray(withdrawalRequests.status, ["pending", "approved", "in_transit", "received", "refunded"]),
+        )).limit(1);
+
+      const { getReturnPolicy } = await import("../services/return-policy");
+      const policy = await getReturnPolicy().catch(() => ({ withdrawalWindowDays: 14 } as { withdrawalWindowDays: number }));
+      const orderDate = order.createdAt ?? new Date();
+      const deadline = new Date(orderDate.getTime() + (policy.withdrawalWindowDays ?? 14) * 86400_000);
+      const withinWindow = Date.now() <= deadline.getTime();
+
+      return res.json({
+        matchType: "single" as const,
+        orderId: order.id,
+        wooOrderId: order.wooOrderId ?? null,
+        customerName: [order.firstName, order.lastName].filter(Boolean).join(" ").trim() || (order.email ?? "Kunde"),
+        orderDate: orderDate.toISOString(),
+        withdrawalDeadline: deadline.toISOString(),
+        withinWithdrawalWindow: withinWindow,
+        hasOpenWithdrawal: existing.length > 0,
+        lines: items.map((it) => ({
+          orderItemId: it.id,
+          productName: it.productName ?? "Vare",
+          sku: it.sku ?? null,
+          unitPriceOre: Number(it.unitPrice ?? 0),
+          quantity: Number(it.quantity ?? 0),
+        })),
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "POST /returns/lookup feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Misbruks-kontroller for public upload-flyten:
+  //  - 5 opplastings-URL-er per IP per minutt (in-memory bucket)
+  //  - MIME-allowlist: kun bilder (jpeg/png/webp/heic/gif)
+  // Dette er et public endepunkt uten auth, så uten begrensninger ville
+  // det være trivielt å hamre ut storage-URL-er og pumpe opp lager-kost.
+  const RETURN_UPLOAD_BUCKET = new Map<string, { count: number; resetAt: number }>();
+  const RETURN_UPLOAD_LIMIT = 5;
+  const RETURN_UPLOAD_WINDOW_MS = 60_000;
+  const RETURN_UPLOAD_MIME_ALLOWLIST = new Set([
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/heic",
+    "image/heif",
+    "image/gif",
+  ]);
+  function checkReturnUploadRate(ip: string): boolean {
+    const now = Date.now();
+    const cur = RETURN_UPLOAD_BUCKET.get(ip);
+    if (!cur || cur.resetAt < now) {
+      RETURN_UPLOAD_BUCKET.set(ip, { count: 1, resetAt: now + RETURN_UPLOAD_WINDOW_MS });
+      return true;
+    }
+    if (cur.count >= RETURN_UPLOAD_LIMIT) return false;
+    cur.count += 1;
+    return true;
+  }
+
+  app.post(`${base}/returns/upload-url`, async (req, res) => {
+    try {
+      const { returnUploadUrlRequest } = await import("@shared/contracts/storefront-v1");
+      const parsed = returnUploadUrlRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig forespørsel", parsed.error.issues);
+
+      const mime = parsed.data.contentType.toLowerCase().split(";")[0].trim();
+      if (!RETURN_UPLOAD_MIME_ALLOWLIST.has(mime)) {
+        return res.status(400).json({
+          error: "unsupported_media_type",
+          message: "Bare bilde-filer (JPG, PNG, WEBP, HEIC, GIF) er tillatt.",
+        });
+      }
+
+      const ip = (req.ip || req.socket.remoteAddress || "unknown").toString();
+      if (!checkReturnUploadRate(ip)) {
+        return res.status(429).json({
+          error: "rate_limited",
+          message: "For mange opplastinger. Vent ett minutt og prøv igjen.",
+        });
+      }
+
+      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const svc = new ObjectStorageService();
+      const uploadUrl = await svc.getObjectEntityUploadURL();
+      const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+      res.json({ uploadUrl, objectPath });
+    } catch (err) {
+      logger.error("StorefrontV1", "POST /returns/upload-url feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post(`${base}/returns/submit`, async (req, res) => {
+    try {
+      const { returnSubmitRequest } = await import("@shared/contracts/storefront-v1");
+      const parsed = returnSubmitRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig forespørsel", parsed.error.issues);
+      const body = parsed.data;
+      const frontId = frontIdOf(req);
+
+      // Identitets-bekreftelse: re-resolve via samme kriterier som lookup.
+      const idCriteria: Record<string, string> = {};
+      if (body.email) idCriteria.email = body.email;
+      if (body.phone) idCriteria.phone = body.phone;
+      if (body.zipCode) idCriteria.zipCode = body.zipCode;
+      if (body.name) idCriteria.name = body.name;
+      const matched = await findOrdersForLookup(
+        { orderRef: body.orderId, ...idCriteria } as LookupCriteria,
+        frontId,
+      );
+      const order = matched.find((o) => o.id === body.orderId);
+      if (!order) return res.status(403).json({ error: "identity_mismatch", message: "Vi kunne ikke bekrefte at du eier ordren." });
+
+      const { withdrawalRequests, termsVersions } = await import("@shared/schema");
+
+      // Idempotency: samme (orderId, idempotencyKey) returnerer tidligere rad.
+      const idem = await db.select().from(withdrawalRequests)
+        .where(and(eq(withdrawalRequests.orderId, order.id), eq(withdrawalRequests.idempotencyKey, body.idempotencyKey)))
+        .limit(1);
+      if (idem.length > 0) {
+        const w = idem[0];
+        return res.json({
+          withdrawalRequestId: w.id,
+          proposedRefundAmountOre: Number(w.proposedRefundAmount ?? 0),
+          flaggedForReview: w.status === "pending",
+        });
+      }
+
+      // Én aktiv retur per ordre.
+      const existing = await db.select({ id: withdrawalRequests.id }).from(withdrawalRequests)
+        .where(and(
+          eq(withdrawalRequests.orderId, order.id),
+          inArray(withdrawalRequests.status, ["pending", "approved", "in_transit", "received", "refunded"]),
+        )).limit(1);
+      if (existing.length > 0) {
+        return res.status(409).json({ error: "withdrawal_exists", message: "Det finnes allerede en aktiv returforespørsel for denne ordren.", id: existing[0].id });
+      }
+
+      // Foreslått refusjon basert på linje-valg.
+      const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
+      const itemMap = new Map(items.map((it) => [it.id, it]));
+      let proposedRefund = 0;
+      for (const sel of body.lines) {
+        const it = itemMap.get(sel.orderItemId);
+        if (!it) return badRequest(res, `Ukjent varelinje: ${sel.orderItemId}`);
+        if (sel.quantity > Number(it.quantity ?? 0)) {
+          return badRequest(res, `Du kan ikke returnere flere enn ${it.quantity} av ${it.productName}`);
+        }
+        proposedRefund += Number(it.unitPrice ?? 0) * sel.quantity;
+      }
+
+      // Reklamasjon krever bilde.
+      if (body.requestType === "reklamasjon" && !body.customerPhotoPath) {
+        return res.status(400).json({ error: "photo_required", message: "Reklamasjon krever bilde av varen." });
+      }
+
+      const [terms] = await db.select().from(termsVersions)
+        .where(eq(termsVersions.kind, "withdrawal"))
+        .orderBy(sql`${termsVersions.effectiveAt} DESC`).limit(1);
+
+      const [created] = await db.insert(withdrawalRequests).values({
+        orderId: order.id,
+        frontId: order.frontId ?? null,
+        customerId: order.customerId ?? null,
+        reason: body.reasonText ?? null,
+        status: "pending",
+        lineSelections: body.lines,
+        customerPhotoPath: body.customerPhotoPath ?? null,
+        proposedRefundAmount: proposedRefund,
+        requestType: body.requestType,
+        idempotencyKey: body.idempotencyKey,
+        customerReasonCode: body.reasonCode,
+        customerReasonText: body.reasonText ?? null,
+        exchangeRequestedVariantId: body.requestType === "bytt"
+          ? (body.exchangeRequestedVariantId ?? null)
+          : null,
+        termsVersionId: terms?.id ?? null,
+      }).returning();
+
+      // Task #2060 — opprett bytte-utkast (sales_offers draft_order) når
+      // kunden valgte ny variant. Best-effort: feil her stopper ikke
+      // returen, men admin må da trigge oppretting manuelt.
+      if (body.requestType === "bytt" && body.exchangeRequestedVariantId) {
+        try {
+          const { createExchangeOrder } = await import("../services/return-exchange-service");
+          await createExchangeOrder({
+            withdrawalId: created.id,
+            variantId: body.exchangeRequestedVariantId,
+          });
+        } catch (err) {
+          logger.warn("StorefrontV1", "RR-5 bytte-utkast feilet — admin må trigge manuelt", {
+            withdrawalRequestId: created.id, error: String(err),
+          });
+        }
+      }
+
+      // RR-2 auto-decision (best-effort).
+      let postStatus = created.status;
+      try {
+        const { evaluateAndPersist } = await import("../services/return-auto-decision");
+        await evaluateAndPersist(created.id, { triggeredBy: "submit" });
+        const [reread] = await db.select({ status: withdrawalRequests.status })
+          .from(withdrawalRequests).where(eq(withdrawalRequests.id, created.id)).limit(1);
+        if (reread) postStatus = reread.status;
+      } catch (err) {
+        logger.warn("StorefrontV1", "RR-2 auto-decision feilet — saken forblir pending", {
+          withdrawalRequestId: created.id, error: String(err),
+        });
+      }
+
+      return res.json({
+        withdrawalRequestId: created.id,
+        proposedRefundAmountOre: proposedRefund,
+        flaggedForReview: postStatus === "pending",
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "POST /returns/submit feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // -----------------------------------------------------------------
   // (f) Tracking — gated på tracking_pixels
   // -----------------------------------------------------------------
 
@@ -2674,6 +3375,29 @@ export function registerStorefrontV1Routes(app: Express): void {
     async (req, res) => {
       const parsed = trackingEventRequest.safeParse(req.body);
       if (!parsed.success) return badRequest(res, "Ugyldig event", parsed.error.issues);
+
+      // Task #2011 (SS-1) — Rate-limit `search_performed` slik at en
+      // bot ikke kan spamme `search_analytics_events` (forurenser
+      // suggest-rangeringen og admin-rapporten). 30 req/min per
+      // (visitorHash + IP) er rikelig for ekte brukere.
+      // Task #2012 (SS-2) — også `search_impression` rate-limites: en
+      // resultatside kan fyre 5-20 stk per query, og en bot som spammer
+      // søk ville ellers brent gjennom 30/min på én tastetrykk-burst.
+      if (
+        parsed.data.eventName === "search_performed" ||
+        parsed.data.eventName === "search_impression"
+      ) {
+        const ipForRl = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
+          ?? req.ip
+          ?? "unknown";
+        const visitorForRl = (req.session as { visitorId?: string } | undefined)?.visitorId ?? "anon";
+        const rlKey = `search:${visitorForRl}:${ipForRl}`;
+        const rl = checkSearchTrackRateLimit(rlKey);
+        if (!rl.allowed) {
+          res.setHeader("Retry-After", String(rl.retryAfterSec));
+          return res.status(429).json({ error: "rate_limited", message: "for mange søk" });
+        }
+      }
       // Task #806 — for verve-relaterte hendelser persisterer vi raden så
       // admin-rapporten kan splitte delinger og klikk per front og kanal.
       // Andre eventName-er fortsetter å bare ack-e (beacon-API-mønster):
@@ -2711,9 +3435,11 @@ export function registerStorefrontV1Routes(app: Express): void {
       // (= klikk fra et søkeresultat) til `search_analytics_events`
       // slik at admin-rapporten kan vise topp-spørringer + CTR.
       const isSearchPerformed = eventName === "search_performed";
+      const isSearchImpression = eventName === "search_impression";
       const isSearchClick =
-        eventName === "product_click" && payloadObj.source === "search_result";
-      if (isSearchPerformed || isSearchClick) {
+        (eventName === "product_click" && payloadObj.source === "search_result") ||
+        eventName === "search_click";
+      if (isSearchPerformed || isSearchImpression || isSearchClick) {
         try {
           const queryNorm = normalizeSearchQuery(payloadObj.query);
           if (queryNorm) {
@@ -2730,18 +3456,90 @@ export function registerStorefrontV1Routes(app: Express): void {
             const resultCount = typeof resultCountRaw === "number" && Number.isFinite(resultCountRaw)
               ? Math.max(0, Math.floor(resultCountRaw))
               : null;
+            // Task #2012 (SS-2) — `position` (0-basert) sendes med
+            // `search_impression` og `search_click` for CTR-per-posisjon
+            // i SS-4. NULL for `search_performed` (oversikt uten treff).
+            const positionRaw = payloadObj.position;
+            const position = typeof positionRaw === "number" && Number.isFinite(positionRaw)
+              ? Math.max(0, Math.floor(positionRaw))
+              : null;
+            const persistedEventName = isSearchPerformed
+              ? "search_performed"
+              : isSearchImpression
+                ? "search_impression"
+                : "search_click";
+            // Task #2068 — `source` markerer opphavet til søket
+            // (`trending`, `suggest`, `direct` …). Trending-widgeten
+            // (Task #2057) sender `payload.source = "trending"` på
+            // `search_performed`. For clicks/impressions arver vi
+            // kilden fra siste matchende `search_performed` for samme
+            // (visitor_hash, query_norm) innen 30 min, så CTR/konv.
+            // pr. kilde kan beregnes uten at klienten må huske state.
+            const rawSource = typeof payloadObj.source === "string" ? payloadObj.source.toLowerCase().trim() : null;
+            // `product_click` bruker `source: "search_result"` til andre
+            // formål — for klikk leser vi `searchSource` i stedet, og
+            // faller tilbake til DB-oppslag hvis klienten ikke sendte den.
+            const rawSearchSource = typeof payloadObj.searchSource === "string"
+              ? payloadObj.searchSource.toLowerCase().trim()
+              : null;
+            let source: string | null = null;
+            if (isSearchPerformed) {
+              source = rawSource && rawSource.length > 0 && rawSource.length <= 32 ? rawSource : null;
+            } else {
+              // For impression/click: bruk eksplisitt `searchSource` hvis
+              // satt, ellers slå opp siste search_performed.
+              if (rawSearchSource && rawSearchSource.length > 0 && rawSearchSource.length <= 32) {
+                source = rawSearchSource;
+              } else {
+                try {
+                  const r = await db.execute<{ source: string | null }>(sql`
+                    SELECT source FROM search_analytics_events
+                     WHERE event_name = 'search_performed'
+                       AND query_norm = ${queryNorm}
+                       AND visitor_hash = ${visitorHash}
+                       AND created_at >= NOW() - INTERVAL '30 minutes'
+                     ORDER BY created_at DESC
+                     LIMIT 1
+                  `);
+                  source = r.rows[0]?.source ?? null;
+                } catch { source = null; }
+              }
+            }
+            // Task #2016 (SS-6) — språk + AB-variant + bot-flagg.
+            const language = detectSearchLanguage(queryNorm);
+            const abVariantPayload = typeof payloadObj.abVariant === "string"
+              ? payloadObj.abVariant.slice(0, 200)
+              : null;
+            // Bot-deteksjon: kun for `search_performed` (impressions og
+            // clicks gjør oss ikke til bot — det er volum av distinkte
+            // queries vi sjekker mot terskel).
+            let botFlagged = false;
+            if (isSearchPerformed) {
+              try {
+                botFlagged = await recordSearchAndCheckBot(visitorHash, frontIdOf(req), queryNorm);
+              } catch { botFlagged = false; }
+            } else {
+              try {
+                botFlagged = await isVisitorFlaggedAsBot(visitorHash, frontIdOf(req));
+              } catch { botFlagged = false; }
+            }
             await ensureSearchAnalyticsEventsTable();
             await db.insert(searchAnalyticsEvents).values({
               frontId: frontIdOf(req),
-              eventName: isSearchPerformed ? "search_performed" : "search_click",
+              eventName: persistedEventName,
               queryText,
               queryNorm,
               productId,
               productSlug,
               resultCount,
+              position,
               visitorHash,
               customerId: parsed.data.customerId ?? null,
               url: parsed.data.url ?? null,
+              language,
+              abVariant: abVariantPayload,
+              botFlagged,
+              source,
             });
           }
         } catch (err) {

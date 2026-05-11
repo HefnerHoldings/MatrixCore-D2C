@@ -6,12 +6,13 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import crypto from "crypto";
 import { db } from "../db";
-import { eq, and, inArray, sql } from "drizzle-orm";
+import { eq, and, inArray, sql, isNull, gt } from "drizzle-orm";
 import {
   behavioralSignatures,
   signatureLookups,
   engineFeedback,
   tenantRegistry,
+  engineOneTimeKeys,
   bandFromScore,
   ENGINE_SCHEMA_VERSION,
   ENGINE_VERSION,
@@ -159,6 +160,22 @@ async function ensureBehavioralTables(): Promise<void> {
   await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS allowed_origins text[];`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS engine_feedback_label_idx ON engine_feedback(label);`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS engine_feedback_request_hint_idx ON engine_feedback(request_id_hint);`);
+
+  // Task #403 — engine_one_time_keys persisterer auto-genererte engang-
+  // nøkler på tvers av server-restart og horisontal skalering. Speilet
+  // i `server/services/behavior-engine/ensure-tables.ts`.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS engine_one_time_keys (
+      tenant_id varchar PRIMARY KEY,
+      api_key text,
+      expires_at timestamp NOT NULL,
+      consumed_at timestamp,
+      created_at timestamp NOT NULL DEFAULT NOW(),
+      updated_at timestamp NOT NULL DEFAULT NOW()
+    );
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS engine_one_time_keys_consumed_idx ON engine_one_time_keys(consumed_at);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS engine_one_time_keys_expires_idx ON engine_one_time_keys(expires_at);`);
 }
 
 // ---------------------------------------------------------------------
@@ -531,65 +548,149 @@ async function auditLookup(args: {
 // middleware + CORS-preflight. Mounted før eventuell catch-all.
 // ---------------------------------------------------------------------
 // ---------------------------------------------------------------------
-// One-time-key buffer. Når vi auto-genererer en API-nøkkel for en
-// tenant ved første oppstart, holder vi råverdien i minnet i 5 minutter
-// så superadmin kan plukke den opp via et autentisert endepunkt
-// (/api/admin/engine/onetime-key). Vi logger ALDRI råverdien.
+// One-time-key buffer (Task #403). Når vi auto-genererer en API-nøkkel
+// for en tenant ved første oppstart, persisteres råverdien i tabellen
+// `engine_one_time_keys` i 5 minutter så superadmin kan plukke den opp
+// via et autentisert endepunkt (/api/admin/engine/onetime-key) selv på
+// tvers av server-restarts og horisontal skalering. Tidligere lå dette
+// kun i prosess-minne, så en re-deploy mistet nøkkelen før admin-UI
+// rakk å vise den. Vi logger ALDRI råverdien.
+//
+// Modell:
+//   - apiKey != null + consumed_at IS NULL + expires_at > now()  ⇒ pending
+//   - consumed_at != null  ⇒ allerede vist eller annulert (410 Gone-vindu)
+//   - api_key NULLES ved konsum så råverdien aldri ligger igjen i DB
+//   - rader slettes 60 min etter konsum/utløp av rydde-intervallet under
 // ---------------------------------------------------------------------
 const ONE_TIME_KEY_TTL_MS = 5 * 60 * 1000;
 const CONSUMED_KEY_MEMORY_MS = 60 * 60 * 1000;
-const oneTimeKeys = new Map<string, { key: string; expiresAt: number }>();
-// Tenants vi har sluppet en engang-nøkkel for. Lar onetime-key-endepunktet
-// returnere 410 Gone når superadmin lukker modalen og prøver igjen,
-// i stedet for 404 (som ikke skiller "aldri eksistert" fra "allerede brukt").
-const consumedOneTimeKeys = new Map<string, number>();
 
-function rememberOneTimeKey(tenantId: string, key: string): void {
-  oneTimeKeys.set(tenantId, { key, expiresAt: Date.now() + ONE_TIME_KEY_TTL_MS });
-  consumedOneTimeKeys.delete(tenantId);
+async function rememberOneTimeKey(tenantId: string, key: string): Promise<void> {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + ONE_TIME_KEY_TTL_MS);
+  await db
+    .insert(engineOneTimeKeys)
+    .values({ tenantId, apiKey: key, expiresAt, consumedAt: null, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: engineOneTimeKeys.tenantId,
+      set: { apiKey: key, expiresAt, consumedAt: null, updatedAt: now },
+    });
 }
+
 // Brukes når admin-UI allerede har avslørt nøkkelen i en modal
 // (rotate-key / issue-onetime-key responder med rå-nøkkelen direkte).
 // Da skal pickup-bufferen være tom, og GET /onetime-key/:tenantId må
 // returnere 410 Gone umiddelbart — ikke 200 med samme nøkkel én gang til.
-function markOneTimeKeyDelivered(tenantId: string): void {
-  oneTimeKeys.delete(tenantId);
-  consumedOneTimeKeys.set(tenantId, Date.now());
+async function markOneTimeKeyDelivered(tenantId: string): Promise<void> {
+  const now = new Date();
+  await db
+    .insert(engineOneTimeKeys)
+    .values({ tenantId, apiKey: null, expiresAt: now, consumedAt: now, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: engineOneTimeKeys.tenantId,
+      set: { apiKey: null, consumedAt: now, updatedAt: now },
+    });
 }
+
 type OneTimeKeyResult =
   | { status: "ok"; key: string }
   | { status: "gone" }
   | { status: "missing" };
 
-function consumeOneTimeKey(tenantId: string): OneTimeKeyResult {
-  const entry = oneTimeKeys.get(tenantId);
-  if (!entry) {
-    const consumedAt = consumedOneTimeKeys.get(tenantId);
-    if (consumedAt && consumedAt + CONSUMED_KEY_MEMORY_MS > Date.now()) {
+async function consumeOneTimeKey(tenantId: string): Promise<OneTimeKeyResult> {
+  const now = new Date();
+  // Atomisk consume: kun ÉN samtidig kaller kan vinne dette UPDATE'et og
+  // få returnert nøkkelen. Race-fritt på tvers av prosesser/instanser
+  // fordi WHERE-betingelsen brennes inn i samme rad-lås som SET'en.
+  // CTE-mønsteret: pluck først api_key med FOR UPDATE SKIP LOCKED slik
+  // at to samtidige consumere ikke begge får samme rad, og deretter
+  // UPDATE samme rad med RETURNING av den ALLEREDE-PLUKKEDE verdien
+  // (RETURNING leser post-update, som ville vært NULL).
+  const consumed = await db.execute(sql`
+    WITH picked AS (
+      SELECT tenant_id, api_key
+        FROM engine_one_time_keys
+       WHERE tenant_id = ${tenantId}
+         AND consumed_at IS NULL
+         AND api_key IS NOT NULL
+         AND expires_at > ${now}
+       FOR UPDATE SKIP LOCKED
+    )
+    UPDATE engine_one_time_keys AS k
+       SET api_key = NULL,
+           consumed_at = ${now},
+           updated_at = ${now}
+      FROM picked
+     WHERE k.tenant_id = picked.tenant_id
+   RETURNING picked.api_key AS api_key
+  `);
+  const winningRow = (consumed.rows ?? consumed) as Array<{ api_key: string | null }>;
+  if (winningRow.length > 0 && winningRow[0]?.api_key) {
+    return { status: "ok", key: winningRow[0].api_key };
+  }
+
+  // UPDATE traff ikke → enten finnes ingen rad, eller raden er allerede
+  // konsumert/utløpt. Skill mellom "missing" og "gone" via en ren les —
+  // og hvis raden er pending-men-utløpt, marker den som konsumert nå.
+  const [row] = await db
+    .select()
+    .from(engineOneTimeKeys)
+    .where(eq(engineOneTimeKeys.tenantId, tenantId))
+    .limit(1);
+  if (!row) return { status: "missing" };
+
+  if (row.consumedAt) {
+    if (row.consumedAt.getTime() + CONSUMED_KEY_MEMORY_MS > now.getTime()) {
       return { status: "gone" };
     }
     return { status: "missing" };
   }
-  oneTimeKeys.delete(tenantId);
-  if (entry.expiresAt < Date.now()) {
-    consumedOneTimeKeys.set(tenantId, Date.now());
-    return { status: "gone" };
-  }
-  consumedOneTimeKeys.set(tenantId, Date.now());
-  return { status: "ok", key: entry.key };
+
+  // Pending men utløpt (eller api_key NULL av annen grunn). Brenn raden
+  // — men igjen idempotent via WHERE consumed_at IS NULL.
+  await db.execute(sql`
+    UPDATE engine_one_time_keys
+       SET api_key = NULL,
+           consumed_at = ${now},
+           updated_at = ${now}
+     WHERE tenant_id = ${tenantId}
+       AND consumed_at IS NULL
+  `);
+  return { status: "gone" };
 }
-setInterval(() => {
-  const now = Date.now();
-  for (const [id, entry] of oneTimeKeys.entries()) {
-    if (entry.expiresAt < now) {
-      oneTimeKeys.delete(id);
-      consumedOneTimeKeys.set(id, now);
-    }
+
+// Henter alle tenant-IDer med en pending engang-nøkkel (apiKey lagret +
+// expires_at > now() + ikke konsumert). Brukes av admin-tenant-listen
+// til å vise "hent ventende nøkkel"-knappen.
+async function listPendingOneTimeKeyTenants(): Promise<Set<string>> {
+  const rows = await db
+    .select({ tenantId: engineOneTimeKeys.tenantId })
+    .from(engineOneTimeKeys)
+    .where(and(
+      isNull(engineOneTimeKeys.consumedAt),
+      gt(engineOneTimeKeys.expiresAt, new Date()),
+    ));
+  return new Set(rows.map((r) => r.tenantId));
+}
+
+// Periodisk rydding — fjerner rader som er konsumert > 60 min siden,
+// eller pending-rader som har stått utløpt > 60 min uten å bli plukket
+// opp. Det holder tabellen liten (én rad per tenant per onboarding).
+async function purgeOneTimeKeys(): Promise<void> {
+  const now = new Date();
+  const consumedCutoff = new Date(now.getTime() - CONSUMED_KEY_MEMORY_MS);
+  const expiredCutoff = new Date(now.getTime() - CONSUMED_KEY_MEMORY_MS);
+  try {
+    await db.execute(sql`
+      DELETE FROM engine_one_time_keys
+      WHERE (consumed_at IS NOT NULL AND consumed_at < ${consumedCutoff})
+         OR (consumed_at IS NULL AND expires_at < ${expiredCutoff})
+    `);
+  } catch (err) {
+    logger.warn("EngineAPI", "purgeOneTimeKeys failed", { error: err instanceof Error ? err.message : String(err) });
   }
-  for (const [id, ts] of consumedOneTimeKeys.entries()) {
-    if (ts + CONSUMED_KEY_MEMORY_MS < now) consumedOneTimeKeys.delete(id);
-  }
-}, 60_000).unref?.();
+}
+setInterval(() => { void purgeOneTimeKeys(); }, 60_000).unref?.();
 
 export async function registerEngineApiRoutes(app: Express): Promise<void> {
   await ensureBehavioralTables();
@@ -806,7 +907,7 @@ export async function registerEngineApiRoutes(app: Express): Promise<void> {
   // glemt fra minne-bufferen — én og kun én lesing.
   app.get("/api/admin/engine/onetime-key/:tenantId", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
     const tenantId = String(req.params.tenantId || "").slice(0, 64);
-    const result = consumeOneTimeKey(tenantId);
+    const result = await consumeOneTimeKey(tenantId);
     if (result.status === "gone") {
       res.status(410).json({ error: { code: "gone", message: "Engang-nøkkelen er allerede vist eller utløpt. Roter for å generere en ny." } });
       return;
@@ -838,6 +939,7 @@ export async function registerEngineApiRoutes(app: Express): Promise<void> {
       const lastAt = row.last_at instanceof Date ? row.last_at.toISOString() : (row.last_at ? String(row.last_at) : null);
       lastSeen.set(row.tenant_id, { lastAt, total: Number(row.total ?? 0) });
     }
+    const pendingOneTime = await listPendingOneTimeKeyTenants();
     const out = tenants.map((t) => {
       const stats = lastSeen.get(t.id) ?? { lastAt: null, total: 0 };
       return {
@@ -859,7 +961,7 @@ export async function registerEngineApiRoutes(app: Express): Promise<void> {
         updatedAt: t.updatedAt ? t.updatedAt.toISOString() : null,
         lastRequestAt: stats.lastAt,
         totalRequests: stats.total,
-        hasPendingOneTimeKey: oneTimeKeys.has(t.id),
+        hasPendingOneTimeKey: pendingOneTime.has(t.id),
       };
     });
     res.json({ rows: out });
@@ -972,7 +1074,7 @@ export async function registerEngineApiRoutes(app: Express): Promise<void> {
       .set({ apiKeyHash: gen.hash, apiKeyHint: gen.hint, rotatedAt: new Date(), updatedAt: new Date() })
       .where(eq(tenantRegistry.id, tenantId));
     invalidateTenantCache(tenantId);
-    markOneTimeKeyDelivered(tenantId);
+    await markOneTimeKeyDelivered(tenantId);
     await logAudit(req, "engine_tenant.rotate_key", "engine_tenant", tenantId, {
       oldHashPrefix,
       newHashPrefix: gen.hash.slice(0, 8),
@@ -1011,7 +1113,7 @@ export async function registerEngineApiRoutes(app: Express): Promise<void> {
       .set({ apiKeyHash: gen.hash, apiKeyHint: gen.hint, rotatedAt: new Date(), updatedAt: new Date() })
       .where(eq(tenantRegistry.id, tenantId));
     invalidateTenantCache(tenantId);
-    markOneTimeKeyDelivered(tenantId);
+    await markOneTimeKeyDelivered(tenantId);
     await logAudit(req, "engine_tenant.issue_onetime_key", "engine_tenant", tenantId, { hint: gen.hint });
     res.json({ tenant_id: tenantId, api_key: gen.key, hint: gen.hint, note: "Lagre i Secrets umiddelbart — denne verdien vises kun én gang." });
   }));
@@ -1144,7 +1246,7 @@ async function ensureTenant(args: {
       `Genererte engang-nøkkel for tenant '${args.id}'. Sett ${args.envKeyName} i Secrets for å rotere.`,
       { tenantId: args.id, hint }
     );
-    rememberOneTimeKey(args.id, key);
+    await rememberOneTimeKey(args.id, key);
   }
 
   await db.insert(tenantRegistry).values({

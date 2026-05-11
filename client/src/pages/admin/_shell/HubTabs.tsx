@@ -54,6 +54,9 @@ export const ORDRE_HUB_TABS: HubTab[] = [
 
 export const RABATT_HUB_TABS: HubTab[] = [
   { id: "rabatt", label: "Rabatt-koder", href: "/admin/nettbutikk/rabatt" },
+  // Task #1966 — Batch-generering + LTV-rapport (R-4).
+  { id: "rabatt-batch", label: "Batch-generering", href: "/admin/nettbutikk/rabatt-batch" },
+  { id: "rabatt-ltv", label: "LTV-rapport", href: "/admin/nettbutikk/rabatt-ltv" },
   { id: "gavekort", label: "Gavekort-design", href: "/admin/nettbutikk/gavekort" },
   { id: "gavekort-saldo", label: "Gavekort-saldo", href: "/admin/nettbutikk/gavekort-saldo" },
   // Task #946 — Påminnelses-tekst og terskler for utløpende gavekort.

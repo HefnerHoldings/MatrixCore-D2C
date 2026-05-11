@@ -1595,6 +1595,9 @@ export type IncomeForecastSnapshot = typeof incomeForecastSnapshots.$inferSelect
 //   - "search_click"     — kunden klikket et spesifikt produkt fra
 //                          søkeresultatet (kommer fra `product_click`
 //                          med `source = "search_result"` i payload).
+//   - "search_impression" — Task #2012 (SS-2): én rad per synlig treff
+//                           på søke-/resultat-side med `position`-felt
+//                           slik at SS-4 kan beregne CTR per posisjon.
 //
 // `query_norm` er trimmet+lowercased så aggregering grupperer
 // "Tan", "tan " og "TAN" sammen. Original-tekst beholdes for visning.
@@ -1608,18 +1611,43 @@ export const searchAnalyticsEvents = pgTable("search_analytics_events", {
   productId: varchar("product_id"),
   productSlug: text("product_slug"),
   resultCount: integer("result_count"),
+  // Task #2012 (SS-2) — 0-basert posisjon i resultatlisten for
+  // `search_impression` og `search_click`. NULL for `search_performed`
+  // (oversiktsevent uten konkret treff).
+  position: integer("position"),
   visitorHash: text("visitor_hash"),
   customerId: varchar("customer_id"),
   url: text("url"),
+  // Task #2016 (SS-6) — språk-deteksjon (`nb`/`en`/`other`) via franc-min
+  // på `query_norm`, AB-variant (`<experimentId>::<variantKey>`) og
+  // bot-flagg-markør for å gjemme bot-genererte rader fra default-rapporten.
+  language: text("language"),
+  abVariant: text("ab_variant"),
+  botFlagged: boolean("bot_flagged").notNull().default(false),
+  // Task #2068 — Opphav for søke-eventet (f.eks. `trending`, `suggest`,
+  // `direct`). For `search_performed` settes verdien fra `payload.source`
+  // som klienten sender (Task #2057 fyrer `source: "trending"` fra
+  // trending-widgeten). For `search_click` arver vi den fra siste
+  // `search_performed` for samme (visitor, query_norm) innen 30 min, slik
+  // at admin-rapporten kan beregne CTR og konvertering pr. kilde.
+  source: text("source"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("search_analytics_events_query_idx").on(table.queryNorm),
   index("search_analytics_events_event_idx").on(table.eventName),
   index("search_analytics_events_created_idx").on(table.createdAt),
   index("search_analytics_events_front_idx").on(table.frontId),
+  index("search_analytics_events_language_idx").on(table.language),
+  index("search_analytics_events_ab_variant_idx").on(table.abVariant),
+  index("search_analytics_events_bot_flagged_idx").on(table.botFlagged),
+  index("search_analytics_events_source_idx").on(table.source),
 ]);
 
-export const SEARCH_ANALYTICS_EVENT_NAMES = ["search_performed", "search_click"] as const;
+export const SEARCH_ANALYTICS_EVENT_NAMES = [
+  "search_performed",
+  "search_click",
+  "search_impression",
+] as const;
 export type SearchAnalyticsEventName = typeof SEARCH_ANALYTICS_EVENT_NAMES[number];
 
 export const insertSearchAnalyticsEventSchema = createInsertSchema(searchAnalyticsEvents, {
@@ -1629,3 +1657,186 @@ export const insertSearchAnalyticsEventSchema = createInsertSchema(searchAnalyti
 }).omit({ id: true, createdAt: true });
 export type InsertSearchAnalyticsEvent = z.infer<typeof insertSearchAnalyticsEventSchema>;
 export type SearchAnalyticsEvent = typeof searchAnalyticsEvents.$inferSelect;
+
+// ---------------------------------------------------------------------
+// 18. Søke-synonymer + redirects — Task #2013 (SS-3).
+//
+// `search_synonyms`: Liste av synonym-grupper. Hver rad er ETT bånd av
+// likeverdige termer (`tabletter ↔ kapsler ↔ piller`). Søke-tjenesten
+// ekspanderer queryen via gruppen før FTS-bygging. `front_id = NULL`
+// betyr global gruppe (gjelder alle fronter); ellers per-front.
+//
+// `search_redirects`: Hvis en (norm) query matcher en redirect, sender
+// vi brukeren rett til en URL i stedet for resultatlisten.
+// `match_mode = "exact"` matcher hele queryen, `prefix` matcher hvis
+// queryen starter med `query_norm`.
+// ---------------------------------------------------------------------
+export const searchSynonyms = pgTable("search_synonyms", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  terms: text("terms").array().notNull().default(sql`'{}'::text[]`),
+  note: text("note"),
+  updatedBy: varchar("updated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_synonyms_front_idx").on(table.frontId),
+]);
+
+export const insertSearchSynonymSchema = createInsertSchema(searchSynonyms, {
+  terms: z.array(z.string().min(1).max(64)).min(2).max(32),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertSearchSynonym = z.infer<typeof insertSearchSynonymSchema>;
+export type SearchSynonym = typeof searchSynonyms.$inferSelect;
+
+export const SEARCH_REDIRECT_MATCH_MODES = ["exact", "prefix"] as const;
+export type SearchRedirectMatchMode = (typeof SEARCH_REDIRECT_MATCH_MODES)[number];
+
+export const searchRedirects = pgTable("search_redirects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  queryNorm: text("query_norm").notNull(),
+  targetUrl: text("target_url").notNull(),
+  matchMode: text("match_mode").notNull().default("exact"),
+  note: text("note"),
+  updatedBy: varchar("updated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_redirects_front_idx").on(table.frontId),
+  // NB: ekte uniqueness håndteres i ensure-SQL i
+  // server/services/search-synonyms-redirects.ts via et expression-
+  // index (`COALESCE(front_id,'')`) slik at globale rader (front_id IS
+  // NULL) faktisk dedupes. Drizzle kan ikke uttrykke COALESCE-index.
+  index("search_redirects_front_query_idx").on(table.frontId, table.queryNorm),
+]);
+
+export const insertSearchRedirectSchema = createInsertSchema(searchRedirects, {
+  queryNorm: z.string().min(1).max(256),
+  targetUrl: z.string().min(1).max(512),
+  matchMode: z.enum(SEARCH_REDIRECT_MATCH_MODES),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertSearchRedirect = z.infer<typeof insertSearchRedirectSchema>;
+export type SearchRedirect = typeof searchRedirects.$inferSelect;
+
+// ---------------------------------------------------------------------
+// 19. SS-6 (Task #2016) — AB-eksperimenter for søke-ranking + bot-flagg.
+//
+// `search_ab_experiments` styrer hvilke ranking-varianter som testes
+// mot hverandre. Hver rad er ETT eksperiment med 2..N varianter (JSON
+// array) og en `traffic_split`-prosent som styrer hvor stor andel av
+// trafikken som er med i eksperimentet (resten faller tilbake til
+// `control`-varianten). Variant-tildeling skjer deterministisk per
+// (visitor, eksperiment) i `search-ab-experiments.ts` slik at samme
+// bruker alltid får samme variant innenfor samme eksperiment.
+//
+// `search_bot_flags` lagrer visitor-hash-er som har overskredet
+// terskelen (>50 unike spørringer på 5 min). Brukes til å filtrere
+// admin-rapporten (default: skjul bot-rader; admin kan toggle frem
+// "vis bots" for å granske trafikk).
+// ---------------------------------------------------------------------
+export const SEARCH_AB_EXPERIMENT_STATUSES = ["draft", "active", "paused", "ended"] as const;
+export type SearchAbExperimentStatus = (typeof SEARCH_AB_EXPERIMENT_STATUSES)[number];
+
+export const searchAbExperiments = pgTable("search_ab_experiments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  // Variants: { key: string, label: string, weights?: { fts?: number, trigram?: number, personalized?: number } }[]
+  // `key` brukes som suffix i `search_analytics_events.ab_variant`
+  // (`<expId>::<key>`). Minst én variant må hete "control".
+  variants: jsonb("variants").$type<Array<{
+    key: string;
+    label: string;
+    weights?: { fts?: number; trigram?: number; personalized?: number };
+  }>>().notNull(),
+  // Andelen trafikk (0..100) som tildeles eksperimentet. Resten ser
+  // ren `control`-variant uten ab_variant-tag.
+  trafficSplit: integer("traffic_split").notNull().default(100),
+  status: text("status").notNull().default("draft"),
+  startsAt: timestamp("starts_at"),
+  endsAt: timestamp("ends_at"),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("search_ab_experiments_front_idx").on(table.frontId),
+  index("search_ab_experiments_status_idx").on(table.status),
+]);
+
+export const insertSearchAbExperimentSchema = createInsertSchema(searchAbExperiments, {
+  name: z.string().min(1).max(120),
+  variants: z.array(z.object({
+    key: z.string().min(1).max(64).regex(/^[a-z0-9_-]+$/i),
+    label: z.string().min(1).max(120),
+    weights: z.object({
+      fts: z.number().min(0).max(5).optional(),
+      trigram: z.number().min(0).max(5).optional(),
+      personalized: z.number().min(0).max(5).optional(),
+    }).optional(),
+  })).min(2).max(8).refine(
+    (v) => v.some((x) => x.key === "control"),
+    { message: "minst én variant må ha key='control'" },
+  ).refine(
+    (v) => new Set(v.map((x) => x.key)).size === v.length,
+    { message: "variant-keys må være unike" },
+  ),
+  trafficSplit: z.number().int().min(0).max(100),
+  status: z.enum(SEARCH_AB_EXPERIMENT_STATUSES),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertSearchAbExperiment = z.infer<typeof insertSearchAbExperimentSchema>;
+export type SearchAbExperiment = typeof searchAbExperiments.$inferSelect;
+
+export const searchBotFlags = pgTable("search_bot_flags", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  visitorHash: text("visitor_hash").notNull(),
+  uniqueQueryCount: integer("unique_query_count").notNull(),
+  windowStartedAt: timestamp("window_started_at").notNull(),
+  reason: text("reason").notNull().default("query_burst"),
+  firstFlaggedAt: timestamp("first_flagged_at").defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("search_bot_flags_visitor_unq").on(table.visitorHash, table.frontId),
+  index("search_bot_flags_front_idx").on(table.frontId),
+  index("search_bot_flags_last_seen_idx").on(table.lastSeenAt),
+]);
+
+export type SearchBotFlag = typeof searchBotFlags.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #2081 — Konfig for nattlig overvåkning av søke-kilders
+// konvertering. Lagres i system_settings under
+// `SEARCH_SOURCE_DROP_ALERT_CONFIG`. Jobben sammenligner siste
+// `windowDays` mot forrige like lange vindu pr. kilde
+// (`attribution_meta->>'search_source'` for ordre, `source` for events).
+// ---------------------------------------------------------------------
+export const searchSourceDropAlertConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  windowDays: z.number().int().min(1).max(60).default(7),
+  // Relativt fall i kjøps-rate (orders / searches) for å trigge alarm.
+  // 0.5 betyr "kjøps-raten har falt mer enn 50 % vs. forrige periode".
+  dropPct: z.number().min(0.05).max(1).default(0.5),
+  // Kilden må ha minst dette antall søk i ett av vinduene for å bli
+  // vurdert — beskytter mot støy fra lavtrafikk-kilder.
+  minSearches: z.number().int().min(1).default(200),
+  // Forrige periode må ha hatt en kjøps-rate på minst dette nivået,
+  // ellers er fallet meningsløst (0.005 = 0,5 %).
+  minBaselineRate: z.number().min(0).max(1).default(0.005),
+  maxAlertsPerRun: z.number().int().min(1).max(100).default(20),
+  // Valgfri e-post-mottaker. Hvis tom sender vi kun inbox-signal.
+  notifyEmail: z.string().email().nullable().optional(),
+  updatedAt: z.string().optional(),
+  updatedBy: z.string().optional(),
+});
+export type SearchSourceDropAlertConfig = z.infer<typeof searchSourceDropAlertConfigSchema>;
+export const DEFAULT_SEARCH_SOURCE_DROP_ALERT_CONFIG: SearchSourceDropAlertConfig = {
+  enabled: true,
+  windowDays: 7,
+  dropPct: 0.5,
+  minSearches: 200,
+  minBaselineRate: 0.005,
+  maxAlertsPerRun: 20,
+  notifyEmail: null,
+};

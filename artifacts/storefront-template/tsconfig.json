@@ -10,14 +10,21 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "noEmit": true,
+    "composite": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
     "allowImportingTsExtensions": true,
     "baseUrl": ".",
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/storefront-template.tsbuildinfo",
+    "outDir": "../../node_modules/.cache/tsc/storefront-template",
+    "rootDir": "../..",
     "paths": {
       "@/*": ["./src/*"],
       "@matrixcore/storefront-sdk": ["../../packages/storefront-sdk/src/index.ts"],
       "@shared/*": ["../../shared/*"]
     }
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "../../packages/storefront-sdk/src/**/*"],
+  "exclude": ["node_modules", "build", "dist", "**/*.test.ts", "**/*.test.tsx"],
+  "references": [{ "path": "../../tsconfig.shared.json" }]
 }

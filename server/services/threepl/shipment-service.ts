@@ -96,15 +96,30 @@ export interface PendingShipmentDto {
   orderRef: string | null;
   partnerId: string | null;
   customer: { name: string; email: string | null; phone: string | null; address: string | null; zipCode: string | null; city: string | null };
-  items: Array<{ sku: string | null; productName: string; quantity: number }>;
+  items: Array<{ sku: string | null; productName: string; quantity: number; pickInstructions?: string | null }>;
   invoiceNumber: string | null;
   invoicePdfUrl: string | null;
+  /** Task #1987 — lager ordren pakkes fra (orders.warehouse_id). */
+  warehouseId: string | null;
+  /** Task #1987 — kort kode (warehouses.code) for pakkeseddel-header. */
+  warehouseCode: string | null;
+  /** Task #1987 — visningsnavn (warehouses.name). */
+  warehouseName: string | null;
 }
 
 export interface PullArgs {
   partnerId: string;
   batchSize?: number;
   frontIds?: string[];
+  /**
+   * Task #1971 — Begrens ordre til de som er rutet til ett av partnerens
+   * warehouses. Verdiene resolves typisk fra (a) partner.warehouseIds i
+   * `system_settings.threepl_partners` eller (b) `warehouses` der
+   * `threepl_partner_id = <id>` for DB-baserte partnere. NULL/tom array
+   * = ingen warehouse-filter (bakoverkompatibel default for én-warehouse-
+   * installasjoner).
+   */
+  warehouseIds?: string[];
 }
 
 /**
@@ -115,6 +130,71 @@ export interface PullArgs {
 export async function pullPendingShipments(args: PullArgs): Promise<PendingShipmentDto[]> {
   const batch = Math.min(args.batchSize ?? 25, 100);
 
+  // Task #1971 — resolve partnerens warehouseIds. Eksplisitt arg vinner
+  // (kan komme fra cache/inn-route), ellers slå opp warehouses som er
+  // bundet til partneren via `threepl_partner_id`. Tom = ingen filter.
+  let warehouseIds = args.warehouseIds;
+  if (!warehouseIds || warehouseIds.length === 0) {
+    const owned = await db.execute<{ id: string }>(sql`
+      SELECT id FROM warehouses
+      WHERE threepl_partner_id = ${args.partnerId}
+        AND COALESCE(is_active, TRUE) = TRUE
+    `);
+    const rows = (owned.rows as unknown as Array<{ id: string }>) ?? [];
+    if (rows.length > 0) warehouseIds = rows.map((r) => r.id);
+  }
+  const warehouseFilter = warehouseIds && warehouseIds.length > 0 ? warehouseIds : null;
+
+  // Task #1971 — Auto-rute ordre uten warehouse_id FØR vi anvender
+  // partner-filteret. Uten dette ville en migrasjon med flere lager
+  // sluppet partneren tom selv om det finnes pending ordrer (legacy/
+  // null-routet). Vi router en liten pre-batch (2x batchSize for å gi
+  // room til at noen ruter til andre lager), persisterer warehouse_id,
+  // og lar deretter den vanlige FOR UPDATE-spørringen ta dem.
+  if (warehouseFilter) {
+    try {
+      const unrouted = await db.execute<{ id: string; country_code: string | null; zip_code: string | null }>(sql`
+        SELECT o.id, o.country_code, o.zip_code FROM orders o
+        LEFT JOIN shipments s ON s.order_id = o.id AND s.status NOT IN ('cancelled')
+        WHERE COALESCE(o.engine, 'woo') = 'internal'
+          AND o.status IN ('paid', 'processing')
+          AND s.id IS NULL
+          AND o.warehouse_id IS NULL
+          ${args.frontIds && args.frontIds.length > 0 ? sql`AND o.front_id = ANY(${args.frontIds})` : sql``}
+        ORDER BY o.created_at ASC
+        LIMIT ${batch * 2}
+      `);
+      const unroutedRows = (unrouted.rows as unknown as Array<{ id: string; country_code: string | null; zip_code: string | null }>) ?? [];
+      if (unroutedRows.length > 0) {
+        const { pickWarehouseForOrder } = await import("../warehouse-router");
+        for (const u of unroutedRows) {
+          try {
+            const items = await db.execute<{ sku: string | null; quantity: number }>(sql`
+              SELECT sku, quantity FROM order_items WHERE order_id = ${u.id}
+            `);
+            const decision = await pickWarehouseForOrder({
+              id: u.id,
+              countryCode: u.country_code ?? null,
+              postalCode: u.zip_code ?? null,
+              items: ((items.rows as unknown as Array<{ sku: string | null; quantity: number }>) ?? [])
+                .map((i) => ({ sku: i.sku, quantity: i.quantity })),
+            });
+            if (decision.warehouseId) {
+              await db.execute(sql`
+                UPDATE orders SET warehouse_id = ${decision.warehouseId}, updated_at = NOW()
+                WHERE id = ${u.id} AND warehouse_id IS NULL
+              `);
+            }
+          } catch (err) {
+            logger.error(TAG, "auto-route unrouted order failed", { orderId: u.id, error: String(err) });
+          }
+        }
+      }
+    } catch (err) {
+      logger.error(TAG, "auto-route pre-pass failed", { error: String(err) });
+    }
+  }
+
   // Velg ordre i 'paid' eller 'processing' med engine='internal' og som ikke har shipments enda.
   const pending = await db.execute<Order>(sql`
     SELECT o.* FROM orders o
@@ -123,6 +203,7 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
       AND o.status IN ('paid', 'processing')
       AND s.id IS NULL
       ${args.frontIds && args.frontIds.length > 0 ? sql`AND o.front_id = ANY(${args.frontIds})` : sql``}
+      ${warehouseFilter ? sql`AND o.warehouse_id = ANY(${warehouseFilter})` : sql``}
     ORDER BY o.created_at ASC
     LIMIT ${batch}
     FOR UPDATE OF o SKIP LOCKED
@@ -130,6 +211,19 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
 
   const rows = (pending.rows as unknown as Order[]) ?? [];
   if (rows.length === 0) return [];
+
+  // Task #1987 — slå opp warehouse-kode/navn for header på pakkeseddel
+  // hos 3PL-en. Én spørring for alle ordrer i batchen.
+  const whIds = Array.from(new Set(rows.map((r) => r.warehouseId).filter((id): id is string => !!id)));
+  const whInfo = new Map<string, { code: string; name: string }>();
+  if (whIds.length > 0) {
+    const whRows = await db.execute<{ id: string; code: string; name: string }>(sql`
+      SELECT id, code, name FROM warehouses WHERE id = ANY(${whIds})
+    `);
+    for (const w of (whRows.rows as unknown as Array<{ id: string; code: string; name: string }>) ?? []) {
+      whInfo.set(w.id, { code: w.code, name: w.name });
+    }
+  }
 
   const out: PendingShipmentDto[] = [];
   for (const order of rows) {
@@ -140,6 +234,7 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
           orderId: order.id,
           frontId: order.frontId,
           partnerId: args.partnerId,
+          warehouseId: order.warehouseId ?? null,
           status: "picking",
         }).returning();
 
@@ -166,11 +261,20 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
         }
       }
 
-      // Hent items
-      const items = await db.execute<{ sku: string | null; productName: string; quantity: number }>(sql`
-        SELECT sku, product_name AS "productName", quantity FROM order_items WHERE order_id = ${order.id}
+      // Hent items. Task #1976 — LEFT JOIN bundles på sku=bundle_sku så
+      // 3PL-payloaden får med pick_instructions for bundle-linjer
+      // (NULL for vanlige produkter).
+      const items = await db.execute<{ sku: string | null; productName: string; quantity: number; pickInstructions: string | null }>(sql`
+        SELECT oi.sku,
+               oi.product_name AS "productName",
+               oi.quantity,
+               b.pick_instructions AS "pickInstructions"
+        FROM order_items oi
+        LEFT JOIN bundles b ON b.bundle_sku = oi.sku
+        WHERE oi.order_id = ${order.id}
       `);
 
+      const wh = order.warehouseId ? whInfo.get(order.warehouseId) ?? null : null;
       out.push({
         shipmentId: result.id,
         orderId: order.id,
@@ -184,9 +288,12 @@ export async function pullPendingShipments(args: PullArgs): Promise<PendingShipm
           zipCode: order.zipCode ?? null,
           city: order.city ?? null,
         },
-        items: (items.rows as unknown as Array<{ sku: string | null; productName: string; quantity: number }>) ?? [],
+        items: (items.rows as unknown as Array<{ sku: string | null; productName: string; quantity: number; pickInstructions: string | null }>) ?? [],
         invoiceNumber,
         invoicePdfUrl,
+        warehouseId: order.warehouseId ?? null,
+        warehouseCode: wh?.code ?? null,
+        warehouseName: wh?.name ?? null,
       });
     } catch (err: unknown) {
       logger.error(TAG, "pullPendingShipments row failed", { orderId: order.id, error: String(err) });
@@ -559,6 +666,16 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
   if (delivered) {
     await db.update(orders).set({ status: "completed", updatedAt: new Date() })
       .where(eq(orders.id, ship.orderId));
+
+    // Task #2004 (RR-2) — marker abo-første-leveranse hvis ordren tilhører
+    // et abonnement og feltet ikke er satt enda. Idempotent. Best-effort:
+    // feiler vi her skal det ikke ta tracking-flyten med seg.
+    try {
+      const { markSubscriptionFirstDeliveryIfApplicable } = await import("../return-auto-decision");
+      await markSubscriptionFirstDeliveryIfApplicable(ship.orderId, updated.deliveredAt ?? new Date());
+    } catch (err: unknown) {
+      logger.warn(TAG, "RR-2 markSubscriptionFirstDeliveryIfApplicable failed", { orderId: ship.orderId, error: String(err) });
+    }
 
     // Task #805 — ved leveranse: konverter eventuell verve-kode
     // ordren ble lagt med. Best-effort + idempotent (credit-service

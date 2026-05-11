@@ -29,6 +29,11 @@ export const products = pgTable("products", {
   widthCm: integer("width_cm"),
   heightCm: integer("height_cm"),
   shippingServiceCode: text("shipping_service_code"),
+  // Task #2011 (SS-1) — Denormalisert tags/synonymer for FTS-vekt C.
+  // Vedlikeholdes externt (admin-CRUD eller SS-3-trigger). Den faktiske
+  // `search_vector` (tsvector GENERATED ALWAYS AS STORED) er DB-only og
+  // settes opp via `server/services/storefront-search-ensure.ts`.
+  searchTerms: text("search_terms"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

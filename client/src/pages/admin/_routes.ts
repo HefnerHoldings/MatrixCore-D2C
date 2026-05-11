@@ -138,6 +138,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ref: "Refusjoner",
       svindel: "SvindelSenter",
       rabatt: "Rabatter",
+      // Task #1966 — Batch-generering + LTV-rapport (R-4).
+      "rabatt-batch": "RabattBatch",
+      "rabatt-ltv": "RabattLtvRapport",
       gavekort: "Gavekort",
       // Task #841 — Multi-front gavekort-saldo (separat fra design-katalogen).
       "gavekort-saldo": "GavekortAdministrasjon",
@@ -151,6 +154,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "pris-import": "PrisImport",
       // Task #450 — bundle/kit-administrasjon.
       bundles: "Bundles",
+      // Task #1976 — Bundles B-3: kannibaliserings-rapport + funnel-attribusjon.
+      // Composite slug så URL-en blir /admin/nettbutikk/bundles/innsikt
+      // (samme mønster som betalinger/replay).
+      "bundles/innsikt": "BundlesInnsikt",
       anm: "Anmeldelser",
       // Task #937 — Søke-analyse: topp-spørringer, CTR og no-click-spørringer.
       sokeanalyse: "Sokeanalyse",
@@ -166,6 +173,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "abo-maler": "Abomaler",
       innboks: "KundeserviceInnboks",
       rma: "Returbehandling",
+      // Task #2005 (RR-3) — tilstandskontroll og kreditering-gate.
+      "rma/inspeksjon": "ReturInspeksjon",
+      // Task #2007 (RR-5) — Returrate-rapport per type/årsak/front.
+      "rma/innsikt": "Returrate",
       loyal: "Lojalitetsprogram",
       // Dedikert salgs-rapport-side for nettbutikker (erstatter generisk
       // rapport-bygger her). Bygger-en er fortsatt tilgjengelig via

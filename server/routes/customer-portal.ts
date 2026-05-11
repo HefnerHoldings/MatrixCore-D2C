@@ -2300,7 +2300,10 @@ export function registerCustomerPortalRoutes(app: Express) {
     // fraktselskapet er nede. Label/tracking fylles inn rett etter ved
     // suksess; ellers settes carrierState='label_failed' og admin kan
     // retrye fra Returbehandling.
-    const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+    const { shippingService, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+    // Task #1971 — bruk lager-spesifikk mottaks-adresse for retur så
+    // pakken havner hos riktig 3PL/lager når flere finnes.
+    const { getShipFromAddressForWarehouse } = await import("../services/warehouse-router");
     const { buildParcelForItems } = await import("../services/shipping/parcel");
     const { ShippingError } = await import("../services/shipping/types");
 
@@ -2354,7 +2357,7 @@ export function registerCustomerPortalRoutes(app: Express) {
         const label = await shippingService.createLabel({
           carrier,
           fromAddress: toAddress, // kunden er avsender ved retur
-          toAddress: getDefaultFromAddress(), // lager er mottaker
+          toAddress: await getShipFromAddressForWarehouse(owned.order.warehouseId ?? null), // lager er mottaker
           parcel: { ...aggregated.parcel, description: aggregated.parcel.description ?? "Retur" },
           reference: `ret-${created.id}`,
           serviceCode: aggregated.serviceCode ?? undefined,
@@ -2484,9 +2487,30 @@ export function registerCustomerPortalRoutes(app: Express) {
       }
     }
 
+    // Task #2004 (RR-2) — auto-decision-motor kjøres umiddelbart etter
+    // insert. Best-effort: hvis motoren feiler logger vi, men returnerer
+    // fortsatt 200 så kunden får bekreftelse — saken havner i 'pending'
+    // og en agent plukker den opp.
+    let postDecisionStatus = created.status;
+    try {
+      const { evaluateAndPersist } = await import("../services/return-auto-decision");
+      const r = await evaluateAndPersist(created.id, { triggeredBy: "submit" });
+      if (r) {
+        const [reread] = await db.select({ status: withdrawalRequests.status })
+          .from(withdrawalRequests)
+          .where(eq(withdrawalRequests.id, created.id))
+          .limit(1);
+        if (reread) postDecisionStatus = reread.status;
+      }
+    } catch (err) {
+      logger.warn("CustomerPortal", "RR-2 auto-decision feilet — sak forblir pending", {
+        withdrawalRequestId: created.id, error: String(err),
+      });
+    }
+
     return res.json({
       id: created.id,
-      status: created.status,
+      status: postDecisionStatus,
       requestedAt: created.requestedAt,
       trackingNumber,
       trackingUrl,

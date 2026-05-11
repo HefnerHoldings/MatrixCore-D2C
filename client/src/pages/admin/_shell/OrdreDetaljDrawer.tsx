@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -16,6 +16,8 @@ import {
   useOrderMargin,
   useCreateRefund,
   useRefreshOrderTracking,
+  useOrderWarehouseRouting,
+  useUpdateOrderWarehouse,
   type OrderEventRow,
   type RefundReason,
   type OrderDetailRateAtDate,
@@ -74,6 +76,11 @@ export type Linje = {
   sku?: string | null;
   /** Task #183 — pre-formatert enhetspris i kroner (f.eks. "kr 349,00"). */
   unitPrisFormatted?: string | null;
+  /** Task #1977 — Bundle B-4 expansion-felt (se OrderDetailLine i useAdminApi.ts). */
+  parentBundleId?: string | null;
+  bundleInstanceId?: string | null;
+  bundleComponentId?: string | null;
+  variantSku?: string | null;
 };
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean; kind?: "internal" | "carrier"; kilde?: string };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
@@ -122,16 +129,38 @@ function initialer(navn: string) {
     .toUpperCase();
 }
 
+// Task #2009 — leselige etiketter for auto-rerute-årsaker. Speiler verdiene
+// `reroute-stale-warehouse-assignments`-jobben skriver i payload.reason.
+function rerouteReasonLabel(
+  reason: unknown,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  switch (reason) {
+    case "inactive_warehouse":
+      return t("orders.events.warehouseAutoReroute.reasons.inactive_warehouse");
+    case "out_of_stock":
+      return t("orders.events.warehouseAutoReroute.reasons.out_of_stock");
+    default:
+      return typeof reason === "string" && reason
+        ? reason
+        : t("orders.events.warehouseAutoReroute.reasons.unknown");
+  }
+}
+
 // Task #1865 — Audit-event-rad. Memo-isert slik at en ny event-fetch ikke
 // re-rendrer alle eksisterende rader (bare den nye dukker opp).
 const HendelseRad = memo(function HendelseRad({
   ev,
   index,
   t,
+  resolveWarehouseName,
 }: {
   ev: OrderEventRow;
   index: number;
   t: (key: string, opts?: Record<string, unknown>) => string;
+  // Task #2009 — Slår opp lager-navn fra ID via useOrderWarehouseRouting.
+  // Returnerer null hvis ID-en ikke matcher noe kjent lager (vis ID i UI).
+  resolveWarehouseName: (id: unknown) => string | null;
 }) {
   const aktor = ev.actor;
   const aktorTekst = aktor
@@ -147,14 +176,70 @@ const HendelseRad = memo(function HendelseRad({
     }
   })();
   const diffCount = ev.diff ? Object.keys(ev.diff).length : 0;
+
+  // Task #2009 — Spesial-rendring for auto-rerute-events. Payload-felter:
+  //   warehouse_auto_rerouted        → { reason, from, to, decisionReason }
+  //   warehouse_auto_reroute_failed  → { reason, previousWarehouseId,
+  //                                       suggestion, suggestionInvalidReason,
+  //                                       decisionReason }
+  // Faller pent tilbake til ID når lager-navn ikke kan slås opp og til
+  // "—" når feltene mangler helt.
+  const erRerouted = ev.kind === "warehouse_auto_rerouted";
+  const erRerouteFailed = ev.kind === "warehouse_auto_reroute_failed";
+  const payload = (ev.payload ?? null) as Record<string, unknown> | null;
+  const fromId = payload ? (payload.from ?? payload.previousWarehouseId) : undefined;
+  const toId = payload ? (payload.to ?? payload.suggestion) : undefined;
+  const fromNavn =
+    resolveWarehouseName(fromId) ??
+    (typeof fromId === "string" && fromId ? fromId : t("orders.events.warehouseAutoReroute.unknownWarehouse"));
+  const toNavn =
+    resolveWarehouseName(toId) ??
+    (typeof toId === "string" && toId ? toId : t("orders.events.warehouseAutoReroute.unknownWarehouse"));
+  const aarsakTekst = rerouteReasonLabel(payload?.reason, t);
+
   return (
-    <li className="rounded-md border border-slate-200 p-3 text-sm space-y-1" data-testid={`event-row-${index}`}>
+    <li
+      className={
+        erRerouteFailed
+          ? "rounded-md border border-amber-300 bg-amber-50 p-3 text-sm space-y-1"
+          : "rounded-md border border-slate-200 p-3 text-sm space-y-1"
+      }
+      data-testid={`event-row-${index}`}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-mono text-slate-500" data-testid={`event-kind-${index}`}>{ev.kind}</span>
         <span className="text-[11px] text-slate-500 tabular-nums" data-testid={`event-ts-${index}`}>{tidFmt}</span>
       </div>
-      {ev.summary && (
-        <div className="text-slate-700" data-testid={`event-summary-${index}`}>{ev.summary}</div>
+      {erRerouted ? (
+        <div className="text-slate-800" data-testid={`event-summary-${index}`}>
+          <span data-testid={`event-warehouse-rerouted-${index}`}>
+            {t("orders.events.warehouseAutoReroute.reroutedSummary", {
+              from: fromNavn,
+              to: toNavn,
+              reason: aarsakTekst,
+            })}
+          </span>
+        </div>
+      ) : erRerouteFailed ? (
+        <div className="space-y-1" data-testid={`event-summary-${index}`}>
+          <div className="text-amber-800 font-medium" data-testid={`event-warehouse-reroute-failed-${index}`}>
+            {t("orders.events.warehouseAutoReroute.failedSummary", {
+              from: fromNavn,
+              reason: aarsakTekst,
+            })}
+          </div>
+          <Link
+            href="/admin/nettbutikk/lager"
+            className="inline-block text-[12px] text-amber-900 underline hover:text-amber-950"
+            data-testid={`link-warehouse-config-${index}`}
+          >
+            {t("orders.events.warehouseAutoReroute.openWarehouseConfig")}
+          </Link>
+        </div>
+      ) : (
+        ev.summary && (
+          <div className="text-slate-700" data-testid={`event-summary-${index}`}>{ev.summary}</div>
+        )
       )}
       <div className="text-[11px] text-slate-500 flex items-center gap-2">
         <span data-testid={`event-actor-${index}`}>{aktorTekst}</span>
@@ -205,6 +290,22 @@ const ProduktLinjeRad = memo(function ProduktLinjeRad({
                 {l.unitPrisFormatted} / stk
               </span>
             )}
+            {/* Task #1977 — Bundle B-4: marker komponent-rader visuelt slik
+                at admin ser at linjen er en del av en bundle. Variant-SKU
+                vises kun når den avviker fra default-snapshot-SKU (l.sku). */}
+            {l.parentBundleId && (
+              <span
+                className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 text-[10px] font-medium"
+                data-testid={`badge-linje-bundle-${i}`}
+              >
+                Bundle-komponent
+              </span>
+            )}
+            {l.variantSku && l.variantSku !== l.sku && (
+              <span className="font-mono text-amber-700" data-testid={`text-linje-variant-${i}`}>
+                Variant {l.variantSku}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -226,6 +327,21 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const [aktivFane, setAktivFane] = useState<"detaljer" | "hendelser">("detaljer");
   useEffect(() => { setAktivFane("detaljer"); }, [r.id]);
   const eventsQ = useOrderEvents(r.dbId ?? null);
+  // Task #2009 — Slå opp lager-navn fra ID for auto-rerute-events i
+  // tidslinjen. Bruker samme query som WarehouseRoutingPanel; TanStack
+  // dedupliserer kallet så ingen ekstra request fyres.
+  const warehouseRoutingQ = useOrderWarehouseRouting(r.dbId ?? null);
+  const warehouseNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of warehouseRoutingQ.data?.warehouses ?? []) {
+      map.set(w.id, w.name);
+    }
+    return map;
+  }, [warehouseRoutingQ.data]);
+  const resolveWarehouseName = useCallback(
+    (id: unknown): string | null => (typeof id === "string" ? warehouseNameById.get(id) ?? null : null),
+    [warehouseNameById],
+  );
 
   // Task #1865 — abonner på realtime events for denne ordren slik at en
   // statusoppdatering eller en ny audit-event speiles uten at brukeren må
@@ -696,7 +812,13 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             ) : (
               <ul className="space-y-2" data-testid="list-events">
                 {(eventsQ.data ?? []).map((ev, i) => (
-                  <HendelseRad key={ev.id ?? `${ev.kind}-${ev.ts}-${i}`} ev={ev} index={i} t={t} />
+                  <HendelseRad
+                    key={ev.id ?? `${ev.kind}-${ev.ts}-${i}`}
+                    ev={ev}
+                    index={i}
+                    t={t}
+                    resolveWarehouseName={resolveWarehouseName}
+                  />
                 ))}
               </ul>
             )}
@@ -909,6 +1031,9 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                     </ol>
                   </div>
                 )}
+
+                {/* Task #1971 — Warehouse-ruting + manuell override. */}
+                <WarehouseRoutingPanel orderId={r.dbId ?? null} />
 
                 {carrierSteg.length > 0 && (
                   <div data-testid="gruppe-carrier">
@@ -1472,6 +1597,73 @@ function RefusjonModal({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Task #1971 — Kompakt panel: viser hvilket lager ordren rutes til, hva
+// engine ville foreslått, og lar admin overstyre før plukk. Skjules når
+// ordren ikke har dbId (mock/standalone) for å unngå støy.
+function WarehouseRoutingPanel({ orderId }: { orderId: string | null }) {
+  const { t } = useTranslation();
+  const routingQ = useOrderWarehouseRouting(orderId);
+  const update = useUpdateOrderWarehouse(orderId);
+  if (!orderId) return null;
+  if (routingQ.isLoading) {
+    return (
+      <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-500" data-testid="panel-warehouse-routing-loading">
+        {t("orders.detail.warehouseRouting.loading", "Henter lager-ruting…")}
+      </div>
+    );
+  }
+  if (routingQ.isError || !routingQ.data) return null;
+  const data = routingQ.data;
+  const current = data.currentWarehouse;
+  const suggestion = data.suggestion;
+  const suggestedWh = data.warehouses.find((w) => w.id === suggestion.warehouseId);
+  const isOverridden = !!current && suggestion.warehouseId && current.id !== suggestion.warehouseId;
+  const onChange = (e: ChangeEvent<HTMLSelectElement>) => {
+    const v = e.target.value;
+    update.mutate({ warehouseId: v === "" ? null : v });
+  };
+  return (
+    <div className="rounded-md border border-slate-200 bg-white px-3 py-2.5" data-testid="panel-warehouse-routing">
+      <div className="text-[10px] tracking-wider text-slate-400 uppercase mb-1.5">
+        {t("orders.detail.warehouseRouting.title", "Pakkes fra")}
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        <select
+          className="text-[12px] border border-slate-200 rounded px-2 py-1 bg-white"
+          value={current?.id ?? ""}
+          onChange={onChange}
+          disabled={update.isPending}
+          data-testid="select-warehouse-override"
+        >
+          <option value="">
+            {suggestedWh
+              ? t("orders.detail.warehouseRouting.useSuggested", "Bruk forslag ({{name}})", { name: suggestedWh.name })
+              : t("orders.detail.warehouseRouting.notRouted", "Ikke rutet")}
+          </option>
+          {data.warehouses.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name} ({w.code}){w.isThreepl ? " · 3PL" : ""}
+            </option>
+          ))}
+        </select>
+        {isOverridden && (
+          <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded" data-testid="badge-warehouse-overridden">
+            {t("orders.detail.warehouseRouting.overridden", "Overstyrt")}
+          </span>
+        )}
+        <span className="text-[11px] text-slate-400" data-testid="text-warehouse-reason">
+          {suggestion.reason}
+        </span>
+      </div>
+      {update.isError && (
+        <div className="text-[11px] text-red-600 mt-1" data-testid="text-warehouse-error">
+          {update.error?.message ?? t("orders.detail.warehouseRouting.error", "Kunne ikke endre lager")}
+        </div>
+      )}
     </div>
   );
 }

@@ -44,6 +44,29 @@ interface PortalMe {
   customer: { id: string; email?: string | null };
 }
 
+// Task #1980 — Auto-promotions (R-3) som matcher den aktuelle kurven.
+// Kalles på cart-render slik at kunden ser "Aktive tilbud" + beløp pr.
+// promo, og avslag-årsaker for de som var nær treff.
+interface AutoPromotionMatch {
+  id: string;
+  code: string | null;
+  name: string | null;
+  discountType: string;
+  discountValue: number;
+  appliesTo: string;
+  priority: number;
+}
+
+interface AutoPromotionNearMiss extends AutoPromotionMatch {
+  reasons: { rule: string; ok: boolean; reason: string }[];
+}
+
+interface AutoPromotionResponse {
+  ok: boolean;
+  matches: AutoPromotionMatch[];
+  nearMisses: AutoPromotionNearMiss[];
+}
+
 interface LoyaltyPreview {
   available: boolean;
   balance: number;
@@ -161,6 +184,41 @@ export default function Bestill() {
   const totalMinor = Math.max(0, baseTotalMinor - discountMinor);
 
   const showLoyalty = !!me && !isSubscriptionRenewal && baseTotalMinor > 0;
+
+  // Task #1980 — Auto-promo-evaluering. Refetcher når kurven endres
+  // (produkt/antall) eller når kunden logger inn slik at kunde-snapshot
+  // (RFM/orders/segmenter) blir riktig. Anonyme kunder får også
+  // matches mot "alle"-audience-regler.
+  const [autoPromos, setAutoPromos] = useState<AutoPromotionResponse | null>(null);
+  useEffect(() => {
+    if (!selectedProduct || baseTotalMinor <= 0) {
+      setAutoPromos(null);
+      return;
+    }
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/discount-codes/auto-applicable", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            customerId: me?.id ?? null,
+            email: me?.email ?? null,
+            context: isSubscriptionRenewal ? "subscription" : "one_time",
+            orderAmount: baseTotalMinor,
+          }),
+          signal: ctrl.signal,
+        });
+        if (cancelled || !res.ok) return;
+        const body = (await res.json()) as AutoPromotionResponse;
+        if (!cancelled) setAutoPromos(body);
+      } catch {
+        /* stille feil — auto-promo-panelet er kun informasjonelt */
+      }
+    }, 200);
+    return () => { cancelled = true; ctrl.abort(); clearTimeout(timer); };
+  }, [selectedProduct, baseTotalMinor, me?.id, me?.email, isSubscriptionRenewal]);
 
   // Live-preview: hent ny preview når slider eller total endres.
   // Debouncer 200 ms for å unngå et kall per tastetrykk på slideren.
@@ -332,6 +390,14 @@ export default function Bestill() {
             </p>
           )}
         </div>
+
+        {autoPromos && (autoPromos.matches.length > 0 || autoPromos.nearMisses.length > 0) && selectedProduct && (
+          <AutoPromotionsCard
+            promos={autoPromos}
+            baseTotalMinor={baseTotalMinor}
+            currency={selectedProduct.currency}
+          />
+        )}
 
         {meChecked && showLoyalty && preview?.available && preview.balance > 0 && (
           <LoyaltySliderCard
@@ -1130,6 +1196,117 @@ export function Spin360({
       >
         Dra · 360°
       </span>
+    </div>
+  );
+}
+
+// Task #1980 — "Aktive tilbud"-panel under prisen. Viser navn + beløp
+// pr. matchende auto-promo, og en mindre liste over promotions som
+// var nær treff (avslag-årsaker fra audience-evalueringen). Ingen
+// kupongkode lekkes — `_AUTO_*`-koder er allerede sanitert til null
+// av server-route-en før responsen sendes.
+function AutoPromotionsCard({
+  promos,
+  baseTotalMinor,
+  currency,
+}: {
+  promos: AutoPromotionResponse;
+  baseTotalMinor: number;
+  currency: string;
+}) {
+  function discountAmountKr(p: AutoPromotionMatch): string | null {
+    if (p.discountType === "percentage") {
+      const ore = Math.round((baseTotalMinor * p.discountValue) / 100);
+      return `−${(ore / 100).toFixed(2)} ${currency}`;
+    }
+    if (p.discountType === "fixed_amount") {
+      const ore = Math.min(p.discountValue, baseTotalMinor);
+      return `−${(ore / 100).toFixed(2)} ${currency}`;
+    }
+    if (p.discountType === "free_shipping") {
+      return "Gratis frakt";
+    }
+    return null;
+  }
+  return (
+    <div className="rt-card" data-testid="card-auto-promotions">
+      <h2 style={{ marginTop: 0 }}>Aktive tilbud</h2>
+      {promos.matches.length === 0 ? (
+        <p className="rt-muted" data-testid="text-auto-promos-empty" style={{ margin: 0 }}>
+          Ingen automatiske rabatter aktive på denne kurven akkurat nå.
+        </p>
+      ) : (
+        <ul
+          data-testid="list-auto-promo-matches"
+          style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}
+        >
+          {promos.matches.map((p) => {
+            const amount = discountAmountKr(p);
+            return (
+              <li
+                key={p.id}
+                data-testid={`item-auto-promo-${p.id}`}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  background: "#3f2a16",
+                  color: "#f5e9d6",
+                }}
+              >
+                <span data-testid={`text-auto-promo-name-${p.id}`}>
+                  {p.name ?? "Automatisk rabatt"}
+                </span>
+                {amount && (
+                  <strong data-testid={`text-auto-promo-amount-${p.id}`}>{amount}</strong>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {promos.nearMisses.length > 0 && (
+        <details style={{ marginTop: 12 }} data-testid="details-auto-promo-near-misses">
+          <summary style={{ cursor: "pointer" }}>
+            Du var nær {promos.nearMisses.length} {promos.nearMisses.length === 1 ? "tilbud" : "tilbud"}
+          </summary>
+          <ul
+            data-testid="list-auto-promo-near-misses"
+            style={{ listStyle: "none", padding: 0, marginTop: 8, display: "grid", gap: 8 }}
+          >
+            {promos.nearMisses.map((p) => (
+              <li
+                key={p.id}
+                data-testid={`item-auto-promo-miss-${p.id}`}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  border: "1px dashed #8a7a64",
+                }}
+              >
+                <div data-testid={`text-auto-promo-miss-name-${p.id}`} style={{ fontWeight: 600 }}>
+                  {p.name ?? "Automatisk rabatt"}
+                </div>
+                {p.reasons.length > 0 && (
+                  <ul
+                    data-testid={`list-auto-promo-miss-reasons-${p.id}`}
+                    style={{ margin: "4px 0 0 16px", padding: 0, fontSize: "0.9em", color: "#8a7a64" }}
+                  >
+                    {p.reasons.map((r, idx) => (
+                      <li key={`${r.rule}-${idx}`} data-testid={`text-auto-promo-miss-reason-${p.id}-${idx}`}>
+                        {r.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   useAdminApiKeys,
   useAdminSites,
   useAdminUsers,
+  useAudienceSyncCpm,
   useAuditLogs,
   useAutopilotDashboard,
   useContentAutoFillSettings,
@@ -17,10 +18,12 @@ import {
   useOrgSettings,
   useSiteSettings,
   useSystemStats,
+  useUpdateAudienceSyncCpm,
   useUpdateSiteSettingsMutation,
   useUpdateSupportRecipientsMutation,
   type AdminApiKeyRow,
   type AdminUser,
+  type AudienceSyncCpm,
   type ContentAutoFillSettingsDto,
   type SupportRecipient,
 } from "@/hooks/useAdminApi";
@@ -338,6 +341,117 @@ function MinePreferanserCard() {
             <div className="text-[11px] text-slate-500 mt-1">{t("common.saving")}</div>
           )}
         </div>
+      </div>
+    </Card>
+  );
+}
+
+// Task #2034 — Drift kan justere CPM (NOK pr. 1000 medlemmer pushet) per
+// kanal direkte fra admin-panelet. Endring lagres til
+// `system_settings.audience_sync_cpm` via PUT /api/admin/audience-sync-cpm
+// og reflekteres umiddelbart i sync-bekreftelses-modalen i Malgrupper
+// fordi kostnadsestimatet (`/api/admin/segments/:id/sync-cost-estimate`)
+// leser CPM på nytt ved hvert kall.
+const AUDIENCE_SYNC_CHANNELS: Array<{ key: keyof Pick<AudienceSyncCpm, "meta" | "google" | "klaviyo" | "tiktok" | "snapchat" | "pinterest">; label: string; sub: string }> = [
+  { key: "meta", label: "Meta", sub: "Facebook + Instagram custom audiences" },
+  { key: "google", label: "Google", sub: "Google Ads customer match" },
+  { key: "klaviyo", label: "Klaviyo", sub: "Lister + segmenter" },
+  { key: "tiktok", label: "TikTok", sub: "Custom audiences" },
+  { key: "snapchat", label: "Snapchat", sub: "Audience match" },
+  { key: "pinterest", label: "Pinterest", sub: "Customer lists" },
+];
+
+function MalgruppeSyncCpmCard() {
+  const cpmQ = useAudienceSyncCpm();
+  const updateMut = useUpdateAudienceSyncCpm();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState<Partial<Record<typeof AUDIENCE_SYNC_CHANNELS[number]["key"], string>>>({});
+
+  useEffect(() => {
+    if (!cpmQ.data) return;
+    setDraft({
+      meta: String(cpmQ.data.meta),
+      google: String(cpmQ.data.google),
+      klaviyo: String(cpmQ.data.klaviyo),
+      tiktok: String(cpmQ.data.tiktok),
+      snapchat: String(cpmQ.data.snapchat),
+      pinterest: String(cpmQ.data.pinterest),
+    });
+  }, [cpmQ.data]);
+
+  const save = async (key: typeof AUDIENCE_SYNC_CHANNELS[number]["key"], raw: string) => {
+    if (!cpmQ.data) return;
+    const next = Number(raw);
+    if (!Number.isFinite(next) || next < 0 || next > 10_000) {
+      toast({ title: "Ugyldig CPM", description: "Verdi må være mellom 0 og 10 000 NOK.", variant: "destructive", duration: 2400 });
+      setDraft((d) => ({ ...d, [key]: String(cpmQ.data![key]) }));
+      return;
+    }
+    if (next === cpmQ.data[key]) return;
+    try {
+      await updateMut.mutateAsync({ [key]: next } as Partial<AudienceSyncCpm>);
+      toast({ title: "CPM oppdatert", description: `${key.toUpperCase()}: ${next.toLocaleString("nb-NO")} kr / 1000 medlemmer`, duration: 1800 });
+    } catch (err) {
+      toast({ title: "Kunne ikke lagre CPM", description: err instanceof Error ? err.message : String(err), variant: "destructive", duration: 2800 });
+      setDraft((d) => ({ ...d, [key]: String(cpmQ.data![key]) }));
+    }
+  };
+
+  return (
+    <Card
+      title="Målgruppe-sync · kostnadsestimat"
+      subtitle="NOK pr. 1000 medlemmer pushet til hver kanal — brukes i sync-bekreftelses-modalen på Målgrupper."
+      className="col-span-12"
+      action={
+        cpmQ.data?.updatedAt && (
+          <span className="text-[11px] text-slate-500" data-testid="text-cpm-updated">
+            Sist endret {formatRelative(cpmQ.data.updatedAt)}
+            {cpmQ.data.updatedBy ? ` · ${cpmQ.data.updatedBy}` : ""}
+          </span>
+        )
+      }
+    >
+      {cpmQ.isLoading && <LoadingPanel label="Henter CPM …" />}
+      {cpmQ.error && (
+        <ErrorBanner title="Kunne ikke hente CPM" detail={describeError(cpmQ.error)} onRetry={() => cpmQ.refetch()} />
+      )}
+      {cpmQ.data && (
+        <div className="grid grid-cols-3 gap-3" data-testid="grid-audience-cpm">
+          {AUDIENCE_SYNC_CHANNELS.map((ch) => {
+            const value = draft[ch.key] ?? String(cpmQ.data![ch.key]);
+            return (
+              <div key={ch.key} className="rounded-lg border border-slate-200 bg-white p-3" data-testid={`cell-cpm-${ch.key}`}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-800">{ch.label}</div>
+                    <div className="text-[11px] text-slate-500">{ch.sub}</div>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={10_000}
+                    step={1}
+                    value={value}
+                    disabled={updateMut.isPending}
+                    onChange={(e) => setDraft((d) => ({ ...d, [ch.key]: e.target.value }))}
+                    onBlur={(e) => save(ch.key, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                    }}
+                    className="w-24 text-sm border border-slate-200 rounded-md px-2 py-1.5 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-400"
+                    data-testid={`input-cpm-${ch.key}`}
+                  />
+                  <span className="text-[11px] text-slate-500">kr / 1000</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="text-[11px] text-slate-500 mt-3">
+        Endring lagres når feltet mister fokus eller du trykker Enter. Kostnadsestimatet i sync-bekreftelsen henter alltid den siste verdien fra serveren.
       </div>
     </Card>
   );
@@ -1062,6 +1176,10 @@ export default function Innstillinger() {
 
       <div className="grid grid-cols-12 gap-4">
         <SupportMottakereCard />
+      </div>
+
+      <div className="grid grid-cols-12 gap-4">
+        <MalgruppeSyncCpmCard />
       </div>
 
       <div className="grid grid-cols-12 gap-4">

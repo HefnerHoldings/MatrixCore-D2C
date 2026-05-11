@@ -14,7 +14,11 @@ import { reorderInvitations } from "./admin-modules";
 
 export const customers = pgTable("customers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  phone: text("phone").notNull().unique(),
+  // Task #1983 — phone løsnet fra NOT NULL slik at B2B-kontakter uten
+  // mobilnummer kan opprettes. UNIQUE-constraint beholdt på feltet —
+  // PostgreSQL behandler NULL som distinct, så flere rader uten phone er
+  // tillatt. Drizzle-push håndterer DROP NOT NULL automatisk.
+  phone: text("phone").unique(),
   email: text("email"),
   firstName: text("first_name"),
   lastName: text("last_name"),
@@ -80,6 +84,28 @@ export const customers = pgTable("customers", {
   // (ordrebekreftelse, faktura, refusjon, withdrawal-flow) påvirkes
   // ikke — kunden kan ikke skru av forretnings-kritiske varsler.
   trackingNotificationsEnabled: boolean("tracking_notifications_enabled").notNull().default(true),
+  // Task #1983 — Kunder K-1 fundament (denormaliserte score-/prediksjons-felt
+  // og tags). Disse feltene oppdateres av daglig scheduler-jobb
+  // (server/scheduler/customer-health-daily.ts). Health-vekter ligger i
+  // system_settings.customer_health_weights og kan justeres uten redeploy.
+  healthScore: integer("health_score"),
+  healthScoreUpdatedAt: timestamp("health_score_updated_at"),
+  predictedNextOrderAt: timestamp("predicted_next_order_at"),
+  predictedClv12mOre: integer("predicted_clv_12m_ore"),
+  // Denormalisert siste NPS-svar (0..10) hentet fra survey_responses via
+  // survey_invitations.customer_id. Brukes i Kunde360 og helse-vekt.
+  lastNpsScore: integer("last_nps_score"),
+  lastNpsAt: timestamp("last_nps_at"),
+  // Fri-form admin-tags (VIP, Risiko, B2B-test, …). Drives av admin-UI i K-2.
+  tags: text("tags").array().default(sql`'{}'::text[]`).notNull(),
+  // Per-kunde kreditt-tak i øre. Brukes av salgs-/faktura-flyten i K-3.
+  creditLimitOre: integer("credit_limit_ore"),
+  // Task #1998 (S-2 / K-1) — segment-builder-felter. `npsScore` (-100..100)
+  // settes/aggregeres for segment-regler (skiller seg fra `lastNpsScore` som
+  // er rå siste 0..10-svar fra survey). `lifetimeLoyaltyTier` er navngitt
+  // tier (bronze/silver/gold/...) brukt direkte som segment-betingelse.
+  npsScore: integer("nps_score"),
+  lifetimeLoyaltyTier: text("lifetime_loyalty_tier"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -90,6 +116,12 @@ export const customers = pgTable("customers", {
   index("customers_type_idx").on(table.customerType),
   index("customers_orgnr_idx").on(table.orgNumber),
   index("customers_country_idx").on(table.countryCode),
+  // Task #1983 — Kunde-segmentering og helse-rangering i admin-UI.
+  index("customers_health_score_idx").on(table.healthScore),
+  index("customers_predicted_next_order_idx").on(table.predictedNextOrderAt),
+  // Task #1998 (S-2) — segment-regler over npsScore + lifetimeLoyaltyTier.
+  index("customers_nps_idx").on(table.npsScore),
+  index("customers_loyalty_tier_idx").on(table.lifetimeLoyaltyTier),
 ]);
 
 export const insertCustomerSchema = createInsertSchema(customers).omit({
@@ -143,6 +175,12 @@ export const subscriptions = pgTable("subscriptions", {
   // live-planen. Lar oss endre planen for nye kunder uten å endre prisen
   // for grandfatherede abonnement.
   planVersionId: varchar("plan_version_id").references((): any => subscriptionPlanVersions.id, { onDelete: "set null" }),
+  // Task #1977 — Bundle B-4: når satt peker abonnementet på et bundle-
+  // produkt (bundles.product_id). Renewal-motoren leser dette og
+  // ekspanderer bundle-en til komponent-rader på fornyelses-ordren via
+  // `expandBundlesInAggregate`. Nullable for å bevare backward-compat
+  // for eksisterende single-produkt-abonnement (subscription_plans.product_id).
+  productId: varchar("product_id"),
   // Task #194: campaign that opened this subscription. Renewals inherit it
   // through the parent order so attribution flows the entire lifetime.
   subscriptionCampaignId: varchar("subscription_campaign_id"),
@@ -159,6 +197,20 @@ export const subscriptions = pgTable("subscriptions", {
   // discriminated union på `psp`-feltet før insert/update — se
   // `shared/schema/subscription-metadata.ts`.
   metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  // Task #2004 (RR-2) — denormaliserer hvilken ordre som er den FØRSTE
+  // leveringen i abonnementet (inklusive eventuelle gratis-fase-leveranser).
+  // RR-2 sin auto-decision-motor håndhever angrerett-regelen: kunden kan
+  // kun bruke selvbetjent angrerett på første leveranse — alt annet rutes
+  // til kundeservice (manual review). Settes automatisk når den første
+  // shipment-en for ordren går til status='delivered' (se
+  // `shipment-service.appendTrackingEvents`). Backfill-script
+  // `scripts/backfill-subscription-first-delivery.ts` fyller historikk.
+  firstDeliveryOrderId: varchar("first_delivery_order_id"),
+  firstDeliveryDeliveredAt: timestamp("first_delivery_delivered_at"),
+  // Task #2004 (RR-2) — settes til true når en angrerett-sak på første
+  // leveranse er auto-godkjent. RR-4 leser dette flagget for å trigge
+  // auto-cancel av abonnementet ved selve refusjonen.
+  pendingFirstDeliveryWithdrawal: boolean("pending_first_delivery_withdrawal").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -665,6 +717,11 @@ export const orders = pgTable("orders", {
   discountCode: text("discount_code"),
   discountAmount: integer("discount_amount").default(0),
   freeShipping: boolean("free_shipping").default(false),
+  // Task #1971 — Routing-engine: hvilket lager ordren er rutet til.
+  // Settes av `pickWarehouseForOrder` (3PL-pull eller manuell label),
+  // og kan overstyres av admin via PATCH før plukk. NULL = ennå ikke
+  // rutet (legacy / single-warehouse-installasjoner).
+  warehouseId: varchar("warehouse_id"),
   // Task #1106 — Direkte FK til den re-bestillings-invitasjonen som
   // ble brukt i `confirmReorder`. Settes i samme transaksjon som
   // `sourceKind='reorder'`. Erstatter den tidligere tids-/heuristikk-
@@ -701,6 +758,7 @@ export const orders = pgTable("orders", {
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
   index("orders_tenant_idx").on(table.tenantId),
   index("orders_reorder_invitation_idx").on(table.reorderInvitationId),
+  index("orders_warehouse_idx").on(table.warehouseId),
   // Task #1861 — composite indexes for admin Ordre-listen.
   // (status, createdAt desc) dekker default-listen som filtrerer på status
   // og sorterer på `created_at desc`. (frontId, status) dekker per-front
@@ -764,11 +822,25 @@ export const orderItems = pgTable("order_items", {
   sku: text("sku"),
   quantity: integer("quantity").notNull().default(1),
   unitPrice: integer("unit_price").notNull(),
+  // Task #1977 — Bundle B-4: når denne raden er en KOMPONENT av et bundle-
+  // kjøp, peker `parentBundleId` til bundles.id og `bundleInstanceId`
+  // grupperer alle komponent-rader som ble lagt i samme "Legg alle"-trykk
+  // (slik at to instanser av samme bundle vises som to grupper i admin).
+  // `bundleComponentId` peker valgfritt til bundle_components.id slik at
+  // refusjon/retur kan vite hvilken komponent-slot raden representerer.
+  // `variantSku` er den faktisk valgte SKU-en når komponenten har varianter
+  // (kan avvike fra `sku`-snapshot for visning). Alle nullable for legacy.
+  parentBundleId: varchar("parent_bundle_id"),
+  bundleInstanceId: text("bundle_instance_id"),
+  bundleComponentId: varchar("bundle_component_id"),
+  variantSku: text("variant_sku"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("order_items_order_idx").on(table.orderId),
   index("order_items_product_idx").on(table.productId),
   index("order_items_product_slug_idx").on(table.productSlug),
+  index("order_items_bundle_instance_idx").on(table.bundleInstanceId),
+  index("order_items_parent_bundle_idx").on(table.parentBundleId),
 ]);
 
 export const insertOrderItemSchema = createInsertSchema(orderItems).omit({

@@ -122,5 +122,15 @@ export const SEEDED_PROMPT_KEYS = [
   "survey_freetext_summarize",
   // Task #960 — GPT-4o vision foreslår alt-tekst for produktbilder.
   "product_image_alt_suggest",
+  // Task #2000 (S-4) — Orb foreslår navn + kort beskrivelse til et segment
+  // utfra reglene som er definert.
+  "segment_suggest_name",
+  // Task #2000 (S-4) — Orb foreslår nye segment-ideer fra ML-felter
+  // (visitor_cluster + conversion_probability) på kunde-graphen.
+  "segment_recommend_from_ml",
+  // Task #2013 (SS-3) — Foreslår synonym-grupper fra no-results-clustre.
+  "search_synonym_suggest",
+  // Task #2007 (RR-5) — AI-utkast til kundesvar på retur-saker.
+  "return_reply_draft",
 ] as const;
 export type SeededPromptKey = typeof SEEDED_PROMPT_KEYS[number];

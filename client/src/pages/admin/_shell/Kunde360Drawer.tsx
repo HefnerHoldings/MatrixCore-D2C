@@ -4,12 +4,69 @@ import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 import IdentitetsGraf from "./_IdentitetsGraf";
-import { formatCurrency, useCustomerJourney, type JourneySession, type JourneySignal } from "@/hooks/useAdminApi";
+import {
+  formatCurrency, useCustomerJourney,
+  useCustomerNotes, useCreateCustomerNote, useUpdateCustomerNote, useDeleteCustomerNote,
+  useCustomerTasks, useCreateCustomerTask, useUpdateCustomerTask,
+  useCustomerHealthHistory, useCustomerHealthCurrent,
+  useCustomerLoyaltySnapshot, useCustomerSubscriptionSummary, useCustomerRecentCases,
+  useUpdateCustomerTags, useSendCustomerSms, useSendCustomerEmail,
+  useCustomerRecommendations, useMergeCustomers, useAdminUsers,
+  type JourneySession, type JourneySignal,
+} from "@/hooks/useAdminApi";
 
 // Task #227 (T7) — utvidet Kunde-360: 5 nye faner + identitets-graf + saksmappe-eksport.
-// Reise-fanen ble lagt til etterpå (Task #1 sammendrag) for å vise ekte
-// adferdsdata + fraud-signaler inline ved siden av samtaler/aktivitet.
-type KundeFane = "detaljer" | "reise" | "aktivitet" | "dokumenter" | "vilkar" | "fingerprint" | "sporing" | "reskontro";
+// Task #1984 (K-2) — utvidet med faner Helse, Notater & oppgaver, Anbefalinger,
+// inline e-post/SMS, merge-dialog, tag-chip-editor og consent-tidslinje.
+// Task #1986 (K-4) — utvidet med faner Reise-kart, AI-Innsikt og A/B-rapport.
+type KundeFane =
+  | "detaljer"
+  | "reise"
+  | "aktivitet"
+  | "helse"
+  | "notater"
+  | "anbefalinger"
+  | "dokumenter"
+  | "vilkar"
+  | "fingerprint"
+  | "sporing"
+  | "reskontro"
+  | "reisekart"
+  | "innsikt"
+  | "abtest";
+
+// Task #1986 (K-4) — typer for nye faner: bedrifts-info, AR-aging, journey-map,
+// AI-insights og A/B-rapport. Felter speiler server-svar.
+interface B2bHierarki {
+  root: { id: string; company_name: string | null; org_number: string | null; customer_type: string | null; total_revenue: number | null; total_orders: number | null } | null;
+  related: Array<{ id: string; company_name: string | null; org_number: string | null; total_revenue: number | null; total_orders: number | null }>;
+  priceList: { id: string; name: string; currency: string | null; default_discount_pct: number | null; is_active: boolean } | null;
+}
+interface ArAging {
+  totalOutstandingOre: number;
+  buckets: { current: number; "0_30": number; "31_60": number; "61_90": number; over_90: number };
+  oldestDueAt: string | null;
+  creditLimitOre: number | null;
+  creditAvailableOre: number | null;
+}
+interface JourneyMapData {
+  events: Array<{ id: string; lane: string; occurredAt: string; title: string; body?: string | null }>;
+  laneCounts: Record<string, number>;
+}
+interface AiInsight {
+  customerId: string;
+  summary: string;
+  facets: { strengths?: string[]; risks?: string[]; opportunities?: string[]; recommendedTone?: string };
+  nextActions: Array<{ kind: string; label: string; rationale?: string }>;
+  model: string | null;
+  generatedAt: string;
+}
+interface AbReport {
+  tests: Array<{
+    testId: string; name: string; page: string | null; status: string; winnerVariant: string | null;
+    variants: Array<{ variant: string; impressions: number; conversions: number; conversionRate: number; lastSeen: string }>;
+  }>;
+}
 
 interface KundeDokument {
   id: string;
@@ -413,6 +470,735 @@ function ReisePanel({ customerId }: { customerId: string }) {
   );
 }
 
+// =================================================================
+// Task #1984 K-2 — Helse, Notater & oppgaver, Anbefalinger
+// =================================================================
+
+function fmtDateTime(d: string | null | undefined): string {
+  if (!d) return "—";
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return String(d);
+  return `${String(dt.getDate()).padStart(2, "0")}.${String(dt.getMonth() + 1).padStart(2, "0")}.${dt.getFullYear()} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+}
+
+function HelsePanel({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const current = useCustomerHealthCurrent(customerId);
+  const history = useCustomerHealthHistory(customerId, 90);
+
+  const score = current.data?.snapshot?.healthScore ?? current.data?.denormalized?.healthScore ?? null;
+  const components = current.data?.snapshot?.components ?? {};
+  const denorm = current.data?.denormalized;
+  const points = history.data?.history ?? [];
+  const max = 100;
+  const w = 560;
+  const h = 80;
+
+  return (
+    <div className="flex-1 overflow-auto px-6 py-5 space-y-5" data-testid="panel-helse">
+      <section>
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+          {t("customers.drawer.health.scoreLabel")}
+        </div>
+        {current.isLoading ? (
+          <div className="text-[12px] text-slate-500">{t("common.loading")}</div>
+        ) : (
+          <div className="rounded-md border border-slate-200 p-4 bg-white">
+            <div className="flex items-baseline gap-3">
+              <div className="text-3xl font-semibold text-slate-900 tabular-nums" data-testid="text-helse-score">
+                {score !== null ? Math.round(score) : "—"}
+              </div>
+              <div className="text-[11px] text-slate-500">/ 100</div>
+            </div>
+            {denorm?.healthScoreUpdatedAt && (
+              <div className="text-[11px] text-slate-500 mt-1">
+                {t("customers.drawer.health.lastUpdated")}: {fmtDateTime(denorm.healthScoreUpdatedAt)}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {Object.keys(components).length > 0 && (
+        <section>
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+            {t("customers.drawer.health.components")}
+          </div>
+          <ul className="border border-slate-200 rounded-md divide-y divide-slate-100 bg-white">
+            {Object.entries(components).map(([key, val]) => (
+              <li key={key} className="px-3 py-2 flex items-center justify-between" data-testid={`row-helse-komponent-${key}`}>
+                <span className="text-sm text-slate-700 capitalize">{key}</span>
+                <span className="text-sm font-semibold tabular-nums text-slate-900">{Math.round(Number(val) || 0)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+          {t("customers.drawer.health.trend90d")}
+        </div>
+        {history.isLoading ? (
+          <div className="text-[12px] text-slate-500">{t("common.loading")}</div>
+        ) : points.length === 0 ? (
+          <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-helse-trend-tom">
+            {t("customers.drawer.health.noHistory")}
+          </div>
+        ) : (
+          <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-20 border border-slate-200 rounded-md bg-white" data-testid="chart-helse-trend">
+            <polyline
+              fill="none"
+              stroke="#0891b2"
+              strokeWidth="1.5"
+              points={points
+                .map((p, i) => {
+                  const x = (i / Math.max(1, points.length - 1)) * (w - 8) + 4;
+                  const y = h - 4 - ((p.healthScore / max) * (h - 8));
+                  return `${x.toFixed(1)},${y.toFixed(1)}`;
+                })
+                .join(" ")}
+            />
+          </svg>
+        )}
+      </section>
+
+      {denorm && (
+        <section>
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+            {t("customers.drawer.health.predictions")}
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-md border border-slate-200 p-2.5 bg-white" data-testid="card-helse-nps">
+              <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.health.lastNps")}</div>
+              <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">{denorm.lastNpsScore ?? "—"}</div>
+            </div>
+            <div className="rounded-md border border-slate-200 p-2.5 bg-white" data-testid="card-helse-nextorder">
+              <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.health.predictedNextOrder")}</div>
+              <div className="text-sm font-semibold text-slate-900 mt-1">{fmtDateTime(denorm.predictedNextOrderAt)}</div>
+            </div>
+            <div className="rounded-md border border-slate-200 p-2.5 bg-white" data-testid="card-helse-clv">
+              <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.health.predictedClv")}</div>
+              <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">
+                {denorm.predictedClv12mOre !== null ? formatCurrency(denorm.predictedClv12mOre) : "—"}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function NotaterPanel({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const notes = useCustomerNotes(customerId);
+  const tasks = useCustomerTasks(customerId);
+  const createNote = useCreateCustomerNote(customerId);
+  const updateNote = useUpdateCustomerNote(customerId);
+  const deleteNote = useDeleteCustomerNote(customerId);
+  const createTask = useCreateCustomerTask(customerId);
+  const updateTask = useUpdateCustomerTask(customerId);
+  const adminUsers = useAdminUsers();
+
+  const [noteText, setNoteText] = useState("");
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskAssignee, setTaskAssignee] = useState<string>("");
+  const [taskDue, setTaskDue] = useState<string>("");
+
+  const submitNote = async () => {
+    const body = noteText.trim();
+    if (!body) return;
+    try {
+      await createNote.mutateAsync({ body });
+      setNoteText("");
+    } catch { /* hook reports error via state */ }
+  };
+
+  const submitTask = async () => {
+    const title = taskTitle.trim();
+    if (!title) return;
+    try {
+      await createTask.mutateAsync({
+        title,
+        assignee: taskAssignee || null,
+        dueAt: taskDue ? new Date(taskDue).toISOString() : null,
+      });
+      setTaskTitle("");
+      setTaskDue("");
+    } catch { /* */ }
+  };
+
+  return (
+    <div className="flex-1 overflow-auto px-6 py-5 space-y-5" data-testid="panel-notater">
+      <section>
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+          {t("customers.drawer.notes.heading")}
+        </div>
+
+        <div className="mb-3 rounded-md border border-slate-200 p-3 bg-slate-50/60">
+          <textarea
+            rows={2}
+            value={noteText}
+            onChange={(e) => setNoteText(e.target.value)}
+            placeholder={t("customers.drawer.notes.placeholder")}
+            className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+            data-testid="textarea-nytt-notat"
+          />
+          <div className="flex justify-end mt-2">
+            <button
+              type="button"
+              onClick={submitNote}
+              disabled={!noteText.trim() || createNote.isPending}
+              className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40"
+              data-testid="btn-lagre-notat"
+            >
+              {createNote.isPending ? t("common.saving") : t("customers.drawer.notes.save")}
+            </button>
+          </div>
+        </div>
+
+        {notes.isLoading ? (
+          <div className="text-[12px] text-slate-500">{t("common.loading")}</div>
+        ) : (notes.data?.notes ?? []).length === 0 ? (
+          <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-notater-tom">
+            {t("customers.drawer.notes.empty")}
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {(notes.data?.notes ?? []).map((n) => (
+              <li
+                key={n.id}
+                className={`border border-slate-200 rounded-md p-3 ${n.pinned ? "bg-amber-50/70 border-amber-200" : "bg-white"}`}
+                data-testid={`row-notat-${n.id.slice(0, 8)}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-sm text-slate-800 whitespace-pre-wrap flex-1 min-w-0">{n.body}</div>
+                  <div className="flex gap-1 shrink-0">
+                    <button
+                      onClick={() => updateNote.mutate({ noteId: n.id, pinned: !n.pinned })}
+                      className="text-[11px] text-slate-500 hover:text-amber-700"
+                      title={n.pinned ? t("customers.drawer.notes.unpin") : t("customers.drawer.notes.pin")}
+                      data-testid={`btn-notat-pin-${n.id.slice(0, 8)}`}
+                    >
+                      {n.pinned ? "★" : "☆"}
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (window.confirm(t("customers.drawer.notes.confirmDelete"))) deleteNote.mutate(n.id);
+                      }}
+                      className="text-[11px] text-slate-500 hover:text-rose-700"
+                      data-testid={`btn-notat-slett-${n.id.slice(0, 8)}`}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  {n.adminName ?? t("common.system")} · {fmtDateTime(n.createdAt)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+          {t("customers.drawer.tasks.heading")}
+        </div>
+
+        <div className="mb-3 rounded-md border border-slate-200 p-3 bg-slate-50/60">
+          <input
+            type="text"
+            value={taskTitle}
+            onChange={(e) => setTaskTitle(e.target.value)}
+            placeholder={t("customers.drawer.tasks.titlePlaceholder")}
+            className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-slate-400 mb-2"
+            data-testid="input-oppgave-tittel"
+          />
+          <div className="flex gap-2 flex-wrap">
+            <select
+              value={taskAssignee}
+              onChange={(e) => setTaskAssignee(e.target.value)}
+              className="text-sm border border-slate-200 rounded-md px-2 py-1.5 bg-white"
+              data-testid="select-oppgave-assignee"
+            >
+              <option value="">{t("customers.drawer.tasks.unassigned")}</option>
+              {(adminUsers.data?.users ?? []).map((u: { id: string; displayName?: string | null; username: string }) => (
+                <option key={u.id} value={u.id}>{u.displayName || u.username}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={taskDue}
+              onChange={(e) => setTaskDue(e.target.value)}
+              className="text-sm border border-slate-200 rounded-md px-2 py-1.5 bg-white"
+              data-testid="input-oppgave-due"
+            />
+            <button
+              type="button"
+              onClick={submitTask}
+              disabled={!taskTitle.trim() || createTask.isPending}
+              className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 ml-auto"
+              data-testid="btn-lagre-oppgave"
+            >
+              {createTask.isPending ? t("common.saving") : t("customers.drawer.tasks.create")}
+            </button>
+          </div>
+        </div>
+
+        {tasks.isLoading ? (
+          <div className="text-[12px] text-slate-500">{t("common.loading")}</div>
+        ) : (tasks.data?.tasks ?? []).length === 0 ? (
+          <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-oppgaver-tom">
+            {t("customers.drawer.tasks.empty")}
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {(tasks.data?.tasks ?? []).map((tk) => (
+              <li
+                key={tk.id}
+                className={`border border-slate-200 rounded-md p-3 ${tk.status === "done" ? "bg-emerald-50/40 opacity-75" : "bg-white"}`}
+                data-testid={`row-oppgave-${tk.id.slice(0, 8)}`}
+              >
+                <div className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={tk.status === "done"}
+                    onChange={(e) => updateTask.mutate({ taskId: tk.id, status: e.target.checked ? "done" : "open" })}
+                    className="mt-1"
+                    data-testid={`checkbox-oppgave-${tk.id.slice(0, 8)}`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className={`text-sm ${tk.status === "done" ? "line-through text-slate-500" : "text-slate-800"}`}>{tk.title}</div>
+                    {tk.body && <div className="text-[12px] text-slate-600 mt-0.5">{tk.body}</div>}
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      {tk.assigneeName ?? t("customers.drawer.tasks.unassigned")}
+                      {tk.dueAt ? ` · ${t("customers.drawer.tasks.due")} ${fmtTid(tk.dueAt)}` : ""}
+                    </div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function AnbefalingerPanel({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const recommend = useCustomerRecommendations(customerId);
+  const data = recommend.data;
+
+  return (
+    <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-anbefalinger">
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+          {t("customers.drawer.recommendations.heading")}
+        </div>
+        <button
+          onClick={() => recommend.mutate()}
+          disabled={recommend.isPending}
+          className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40"
+          data-testid="btn-generer-anbefalinger"
+        >
+          {recommend.isPending
+            ? t("customers.drawer.recommendations.generating")
+            : data
+              ? t("customers.drawer.recommendations.regenerate")
+              : t("customers.drawer.recommendations.generate")}
+        </button>
+      </div>
+
+      <p className="text-[12px] text-slate-500">{t("customers.drawer.recommendations.intro")}</p>
+
+      {recommend.isError && (
+        <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" data-testid="state-anbefalinger-feil">
+          {(recommend.error as Error).message}
+        </div>
+      )}
+
+      {data && (
+        <>
+          {data.summary && (
+            <div className="rounded-md border border-slate-200 p-3 bg-slate-50/60 text-sm text-slate-800" data-testid="text-anbefalinger-summary">
+              {data.summary}
+            </div>
+          )}
+          {(data.actions ?? []).length === 0 ? (
+            <div className="text-[12px] text-slate-500">{t("customers.drawer.recommendations.empty")}</div>
+          ) : (
+            <ul className="space-y-2">
+              {data.actions.map((a, i) => {
+                const tone = a.priority === "high" ? "border-rose-200 bg-rose-50/40"
+                  : a.priority === "medium" ? "border-amber-200 bg-amber-50/40"
+                  : "border-slate-200 bg-white";
+                return (
+                  <li key={i} className={`rounded-md border p-3 ${tone}`} data-testid={`row-anbefaling-${i}`}>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/60 text-slate-700 font-medium">
+                        {t(`customers.drawer.recommendations.priority.${a.priority}`)}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-500">{a.actionType}</span>
+                    </div>
+                    <div className="text-sm font-semibold text-slate-900">{a.title}</div>
+                    <div className="text-[12px] text-slate-700 mt-1 whitespace-pre-wrap">{a.description}</div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+
+      {!data && !recommend.isPending && (
+        <div className="rounded-md border border-dashed border-slate-200 p-4 text-[12px] text-slate-500" data-testid="text-anbefalinger-tom">
+          {t("customers.drawer.recommendations.placeholder")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =================================================================
+// Task #2007 (RR-5) — Retur-fraud-badge i header
+// Viser kun chip når serveren flagger kunden («≥3 returer på 90 dager»
+// eller tilsvarende). Best-effort: feiler stille ved manglende data.
+// =================================================================
+interface ReturnFraudSummary {
+  customerId: string;
+  windowDays: number;
+  totalReturns: number;
+  refundedReturns: number;
+  rejectedReturns: number;
+  flagged: boolean;
+  signals: Array<{ kind: string | null; severity: string | null; at: string | null; details: unknown }>;
+}
+function ReturFraudBadge({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const q = useQuery<ReturnFraudSummary>({
+    queryKey: [`/api/admin/customers/${customerId}/return-fraud-summary`],
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const d = q.data;
+  if (!d || !d.flagged) return null;
+  const signals = Array.isArray(d.signals) ? d.signals : [];
+  const tooltip = signals.length > 0
+    ? signals.map((s) => `${s.kind ?? "signal"}${s.severity ? ` (${s.severity})` : ""}`).join(" · ")
+    : t("customers.drawer.returnFraud.tooltipFallback", {
+        count: d.totalReturns,
+        defaultValue: "{{count}} returer siste {{days}} dager",
+        days: d.windowDays,
+      });
+  return (
+    <div
+      className="mt-2 inline-flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-900"
+      data-testid={`badge-return-fraud-${customerId}`}
+      title={tooltip}
+    >
+      <span aria-hidden="true">⚠</span>
+      <span className="font-medium">
+        {t("customers.drawer.returnFraud.badge", {
+          count: d.totalReturns,
+          defaultValue: "{{count}} retur(er) siste {{days}} dager",
+          days: d.windowDays,
+        })}
+      </span>
+    </div>
+  );
+}
+
+// =================================================================
+// Tag chip-editor i header
+// =================================================================
+function TagChipEditor({ customerId, initialTags }: { customerId: string; initialTags: string[] }) {
+  const { t } = useTranslation();
+  const update = useUpdateCustomerTags(customerId);
+  const [tags, setTags] = useState<string[]>(initialTags);
+  const [editing, setEditing] = useState(false);
+  const [input, setInput] = useState("");
+
+  useEffect(() => { setTags(initialTags); }, [initialTags, customerId]);
+
+  const commit = async (next: string[]) => {
+    const cleaned = Array.from(new Set(next.map((s) => s.trim()).filter(Boolean)));
+    setTags(cleaned);
+    try { await update.mutateAsync(cleaned); } catch { setTags(tags); }
+  };
+
+  const addTag = async () => {
+    const v = input.trim();
+    if (!v) return;
+    setInput("");
+    await commit([...tags, v]);
+  };
+
+  const removeTag = async (tag: string) => {
+    await commit(tags.filter((t) => t !== tag));
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 mt-3" data-testid="tag-chip-editor">
+      {tags.map((tag) => (
+        <span key={tag} className="text-[11px] px-2 py-0.5 rounded-full font-medium bg-slate-100 text-slate-700 inline-flex items-center gap-1" data-testid={`chip-tag-${tag.toLowerCase()}`}>
+          {tag}
+          {editing && (
+            <button
+              onClick={() => removeTag(tag)}
+              className="text-slate-500 hover:text-rose-700 ml-0.5"
+              data-testid={`btn-fjern-tag-${tag.toLowerCase()}`}
+              aria-label={t("customers.drawer.tags.remove")}
+            >×</button>
+          )}
+        </span>
+      ))}
+      {editing ? (
+        <>
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTag(); } }}
+            placeholder={t("customers.drawer.tags.addPlaceholder")}
+            className="text-[11px] border border-slate-200 rounded-full px-2 py-0.5 bg-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+            data-testid="input-ny-tag"
+          />
+          <button onClick={addTag} className="text-[11px] text-slate-700 hover:text-slate-900" data-testid="btn-legg-til-tag">+</button>
+          <button onClick={() => setEditing(false)} className="text-[11px] text-slate-500 hover:text-slate-700" data-testid="btn-tag-ferdig">{t("common.done")}</button>
+        </>
+      ) : (
+        <button
+          onClick={() => setEditing(true)}
+          className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-slate-300 text-slate-600 hover:bg-slate-50"
+          data-testid="btn-rediger-tags"
+        >
+          {tags.length === 0 ? t("customers.drawer.tags.add") : t("customers.drawer.tags.edit")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// =================================================================
+// Inline e-post / SMS-modal
+// =================================================================
+function InlineMessageModal({
+  customerId, channel, onClose,
+}: {
+  customerId: string; channel: "email" | "sms"; onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  const sms = useSendCustomerSms(customerId);
+  const email = useSendCustomerEmail(customerId);
+  const isPending = channel === "sms" ? sms.isPending : email.isPending;
+
+  const send = async () => {
+    setFeedback(null);
+    try {
+      if (channel === "sms") {
+        const r = await sms.mutateAsync({ body });
+        setFeedback({ kind: "ok", msg: r.message });
+      } else {
+        await email.mutateAsync({ subject, htmlContent: body.replace(/\n/g, "<br/>") });
+        setFeedback({ kind: "ok", msg: t("customers.drawer.send.emailSent") });
+      }
+      setTimeout(onClose, 900);
+    } catch (e) {
+      setFeedback({ kind: "error", msg: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center" data-testid={`modal-send-${channel}`}>
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative bg-white rounded-lg border border-slate-200 shadow-xl w-[480px] max-w-[90vw] p-5">
+        <div className="text-base font-semibold text-slate-900 mb-3">
+          {channel === "sms" ? t("customers.drawer.send.smsTitle") : t("customers.drawer.send.emailTitle")}
+        </div>
+        {channel === "email" && (
+          <input
+            type="text"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder={t("customers.drawer.send.subjectPlaceholder")}
+            className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 mb-2"
+            data-testid="input-send-subject"
+          />
+        )}
+        <textarea
+          rows={6}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder={t("customers.drawer.send.bodyPlaceholder")}
+          className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 resize-none"
+          data-testid="textarea-send-body"
+        />
+        {feedback && (
+          <div
+            className={`mt-2 text-[12px] ${feedback.kind === "ok" ? "text-emerald-700" : "text-rose-700"}`}
+            data-testid={`text-send-${feedback.kind}`}
+          >
+            {feedback.msg}
+          </div>
+        )}
+        <div className="flex justify-end gap-2 mt-4">
+          <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-avbryt">
+            {t("common.cancel")}
+          </button>
+          <button
+            onClick={send}
+            disabled={isPending || !body.trim() || (channel === "email" && !subject.trim())}
+            className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40"
+            data-testid="btn-send-bekreft"
+          >
+            {isPending ? t("common.saving") : t("customers.drawer.send.sendBtn")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =================================================================
+// Merge-dialog
+// =================================================================
+function MergeDialog({ primaryId, onClose }: { primaryId: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [duplicatesText, setDuplicatesText] = useState("");
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; msg: string } | null>(null);
+  const merge = useMergeCustomers();
+
+  const submit = async () => {
+    const ids = duplicatesText.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+    if (ids.length === 0) {
+      setFeedback({ kind: "error", msg: t("customers.drawer.merge.noIds") });
+      return;
+    }
+    try {
+      const r = await merge.mutateAsync({ primaryId, duplicateIds: ids });
+      setFeedback({ kind: "ok", msg: r.message });
+      setTimeout(onClose, 1200);
+    } catch (e) {
+      setFeedback({ kind: "error", msg: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center" data-testid="modal-merge">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative bg-white rounded-lg border border-slate-200 shadow-xl w-[480px] max-w-[90vw] p-5">
+        <div className="text-base font-semibold text-slate-900 mb-1">{t("customers.drawer.merge.title")}</div>
+        <div className="text-[12px] text-slate-500 mb-3">{t("customers.drawer.merge.intro")}</div>
+        <div className="text-[11px] text-slate-500">{t("customers.drawer.merge.primary")}: <span className="font-mono text-slate-800">{primaryId}</span></div>
+        <textarea
+          rows={4}
+          value={duplicatesText}
+          onChange={(e) => setDuplicatesText(e.target.value)}
+          placeholder={t("customers.drawer.merge.placeholder")}
+          className="mt-2 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono resize-none"
+          data-testid="textarea-merge-duplikat-ids"
+        />
+        {feedback && (
+          <div className={`mt-2 text-[12px] ${feedback.kind === "ok" ? "text-emerald-700" : "text-rose-700"}`} data-testid={`text-merge-${feedback.kind}`}>
+            {feedback.msg}
+          </div>
+        )}
+        <div className="flex justify-end gap-2 mt-4">
+          <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-merge-avbryt">
+            {t("common.cancel")}
+          </button>
+          <button
+            onClick={submit}
+            disabled={merge.isPending || !duplicatesText.trim()}
+            className="text-sm bg-rose-600 text-white rounded-md px-3 py-1.5 hover:bg-rose-700 disabled:opacity-40"
+            data-testid="btn-merge-bekreft"
+          >
+            {merge.isPending ? t("common.saving") : t("customers.drawer.merge.confirm")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =================================================================
+// Detaljer-utvidelser: lojalitet, abo-nedtelling, nylige saker
+// =================================================================
+function DetaljerUtvidelser({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const loyalty = useCustomerLoyaltySnapshot(customerId);
+  const subs = useCustomerSubscriptionSummary(customerId);
+  const cases = useCustomerRecentCases(customerId, 5);
+
+  return (
+    <section className="space-y-4" data-testid="section-detaljer-utvidelser">
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-md border border-slate-200 p-2.5 bg-white" data-testid="card-loyalty">
+          <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.detaljer.loyaltyPoints")}</div>
+          <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">
+            {loyalty.data?.pointsBalance ?? "—"}
+          </div>
+          {loyalty.data?.tierName && (
+            <div className="text-[10px] text-amber-700 mt-0.5">{loyalty.data.tierName}</div>
+          )}
+        </div>
+        <div className="rounded-md border border-slate-200 p-2.5 bg-white" data-testid="card-sub-countdown">
+          <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.detaljer.nextRenewal")}</div>
+          <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">
+            {subs.data?.daysUntilNext !== null && subs.data?.daysUntilNext !== undefined
+              ? t("customers.drawer.detaljer.daysCount", { count: subs.data.daysUntilNext })
+              : "—"}
+          </div>
+          {subs.data?.activeCount !== undefined && subs.data.activeCount > 0 && (
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              {t("customers.drawer.detaljer.activeSubs", { count: subs.data.activeCount })}
+            </div>
+          )}
+        </div>
+        <div className="rounded-md border border-slate-200 p-2.5 bg-white" data-testid="card-recent-cases">
+          <div className="text-[10px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.detaljer.openCases")}</div>
+          <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">
+            {(cases.data?.cases ?? []).filter((c) => c.status === "open" || c.status === "pending").length}
+          </div>
+          <div className="text-[10px] text-slate-500 mt-0.5">
+            {t("customers.drawer.detaljer.casesTotal", { count: cases.data?.cases?.length ?? 0 })}
+          </div>
+        </div>
+      </div>
+
+      {(cases.data?.cases ?? []).length > 0 && (
+        <div>
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+            {t("customers.drawer.detaljer.recentCases")}
+          </div>
+          <ul className="border border-slate-200 rounded-md divide-y divide-slate-100 bg-white">
+            {(cases.data?.cases ?? []).slice(0, 5).map((c) => (
+              <li key={c.id} className="px-3 py-2 flex items-center justify-between" data-testid={`row-recent-case-${c.id.slice(0, 8)}`}>
+                <div className="min-w-0">
+                  <div className="text-sm text-slate-800 truncate">{c.subject ?? c.channel}</div>
+                  <div className="text-[11px] text-slate-500">{c.channel} · {c.slaCategory} · {fmtTid(c.createdAt)}</div>
+                </div>
+                <span className={`text-[11px] px-2 py-0.5 rounded-full shrink-0 ${
+                  c.status === "open" ? "bg-amber-50 text-amber-700"
+                  : c.status === "resolved" ? "bg-emerald-50 text-emerald-700"
+                  : "bg-slate-100 text-slate-600"
+                }`}>{c.status}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void; record?: KundeRecord }) {
   useEscClose(onClose);
   const { t } = useTranslation();
@@ -477,6 +1263,16 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
   const [reskontro, setReskontro] = useState<KundeReskontroRad[] | null>(null);
   const [eksportLaster, setEksportLaster] = useState(false);
   const [eksportFeil, setEksportFeil] = useState<string | null>(null);
+  const [sendModal, setSendModal] = useState<"email" | "sms" | null>(null);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  // K-4 state
+  const [b2bHierarki, setB2bHierarki] = useState<B2bHierarki | null>(null);
+  const [arAging, setArAging] = useState<ArAging | null>(null);
+  const [journeyMap, setJourneyMap] = useState<JourneyMapData | null>(null);
+  const [aiInsight, setAiInsight] = useState<AiInsight | null | "missing">(null);
+  const [aiLaster, setAiLaster] = useState(false);
+  const [aiFeil, setAiFeil] = useState<string | null>(null);
+  const [abReport, setAbReport] = useState<AbReport | null>(null);
 
   useEffect(() => {
     setDokumenter(null);
@@ -485,7 +1281,66 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
     setShipments(null);
     setReskontro(null);
     setEksportFeil(null);
+    setB2bHierarki(null);
+    setArAging(null);
+    setJourneyMap(null);
+    setAiInsight(null);
+    setAbReport(null);
   }, [r.id]);
+
+  // B2B-banner data + AR-aging hentes alltid (lette spørringer, vises betinget).
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/admin/customers/${r.id}/hierarchy`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => alive && setB2bHierarki(j))
+      .catch(() => {});
+    fetch(`/api/admin/customers/${r.id}/ar-aging`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => alive && setArAging(j))
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [r.id]);
+
+  // Lazy-last journey-map, ai-insight, ab-rapport når relevant fane åpnes.
+  useEffect(() => {
+    let alive = true;
+    if (aktivFane === "reisekart" && journeyMap === null) {
+      fetch(`/api/admin/customers/${r.id}/journey-map?days=365`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { events: [], laneCounts: {} }))
+        .then((j) => alive && setJourneyMap(j));
+    }
+    if (aktivFane === "innsikt" && aiInsight === null) {
+      fetch(`/api/admin/customers/${r.id}/ai-insights`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { insight: null }))
+        .then((j) => alive && setAiInsight(j.insight ?? "missing"));
+    }
+    if (aktivFane === "abtest" && abReport === null) {
+      fetch(`/api/admin/customers/${r.id}/ab-report`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { tests: [] }))
+        .then((j) => alive && setAbReport(j));
+    }
+    return () => { alive = false; };
+  }, [aktivFane, r.id, journeyMap, aiInsight, abReport]);
+
+  const regenererInnsikt = async () => {
+    setAiLaster(true);
+    setAiFeil(null);
+    try {
+      const res = await fetch(`/api/admin/customers/${r.id}/ai-insights/regenerate`, {
+        method: "POST", credentials: "include",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = await res.json();
+      setAiInsight(j.insight ?? "missing");
+    } catch (e) {
+      setAiFeil(e instanceof Error ? e.message : "Ukjent feil");
+    } finally {
+      setAiLaster(false);
+    }
+  };
+
+  const erB2b = b2bHierarki?.root?.customer_type === "b2b";
 
   useEffect(() => {
     let alive = true;
@@ -697,6 +1552,9 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                   </span>
                 ))}
               </div>
+              <TagChipEditor customerId={r.id} initialTags={detalj.tagger.map((tg) => tg.navn)} />
+              {/* Task #2007 (RR-5) — fraud-flagg fra retur-historikken. */}
+              <ReturFraudBadge customerId={r.id} />
             </>
           ) : (
             <div className="grid grid-cols-4 gap-2 mt-4">
@@ -707,17 +1565,66 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           )}
         </div>
 
+        {erB2b && b2bHierarki?.root && (
+          <div className="mx-6 mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5" data-testid="banner-b2b">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] tracking-wider text-amber-800 uppercase font-semibold">{t("customers.drawer.b2b.label")}</div>
+                <div className="text-sm font-medium text-slate-900 truncate" data-testid="text-b2b-firma">
+                  {b2bHierarki.root.company_name ?? "—"}
+                  {b2bHierarki.root.org_number ? <span className="text-slate-500 font-normal ml-2">({b2bHierarki.root.org_number})</span> : null}
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  {arAging && (
+                    <>
+                      {t("customers.drawer.b2b.outstanding")}: <span className="font-semibold tabular-nums">{formatCurrency(arAging.totalOutstandingOre, "NOK")}</span>
+                      {arAging.creditLimitOre !== null && (
+                        <> · {t("customers.drawer.b2b.creditAvailable")}: <span className="font-semibold tabular-nums">{formatCurrency(arAging.creditAvailableOre ?? 0, "NOK")}</span> {t("customers.drawer.b2b.of")} {formatCurrency(arAging.creditLimitOre, "NOK")}</>
+                      )}
+                    </>
+                  )}
+                  {b2bHierarki.priceList && (
+                    <> · {t("customers.drawer.b2b.priceList")}: <span className="font-medium text-slate-800">{b2bHierarki.priceList.name}</span></>
+                  )}
+                </div>
+              </div>
+              {arAging && arAging.totalOutstandingOre > 0 && (
+                <div className="flex flex-wrap gap-1 shrink-0">
+                  {(["current", "0_30", "31_60", "61_90", "over_90"] as const).map((b) => (
+                    arAging.buckets[b] > 0 ? (
+                      <span key={b} className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${b === "over_90" ? "bg-rose-100 text-rose-800" : b === "61_90" ? "bg-orange-100 text-orange-800" : b === "31_60" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}`} data-testid={`bucket-${b}`}>
+                        {t(`customers.drawer.b2b.bucket.${b}`)}: {formatCurrency(arAging.buckets[b], "NOK")}
+                      </span>
+                    ) : null
+                  ))}
+                </div>
+              )}
+            </div>
+            {b2bHierarki.related.length > 0 && (
+              <div className="text-[11px] text-slate-600 mt-2">
+                {t("customers.drawer.b2b.related", { count: b2bHierarki.related.length })}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="px-6 pt-3 border-b border-slate-200 bg-white">
-          <div className="flex gap-1">
+          <div className="flex gap-1 flex-wrap">
             {([
               { id: "detaljer",    label: t("customers.drawer.tabs.detaljer") },
               { id: "reise",       label: t("customers.drawer.tabs.reise") },
               { id: "aktivitet",   label: `${t("customers.drawer.tabs.aktivitet")}${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
+              { id: "helse",        label: t("customers.drawer.tabs.helse") },
+              { id: "notater",      label: t("customers.drawer.tabs.notater") },
+              { id: "anbefalinger", label: t("customers.drawer.tabs.anbefalinger") },
               { id: "dokumenter",  label: t("customers.drawer.tabs.dokumenter") },
               { id: "vilkar",      label: t("customers.drawer.tabs.vilkar") },
               { id: "fingerprint", label: t("customers.drawer.tabs.fingerprint") },
               { id: "sporing",     label: t("customers.drawer.tabs.sporing") },
               { id: "reskontro",   label: t("customers.drawer.tabs.reskontro") },
+              { id: "reisekart",   label: t("customers.drawer.tabs.reisekart") },
+              { id: "innsikt",     label: t("customers.drawer.tabs.innsikt") },
+              { id: "abtest",      label: t("customers.drawer.tabs.abtest") },
             ] as const).map((f) => (
               <button
                 key={f.id}
@@ -757,6 +1664,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
 
           {detalj && (
             <>
+              <DetaljerUtvidelser customerId={r.id} />
               <section>
                 <div className="flex items-center justify-between mb-2">
                   <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.lastOrders", { count: visteOrdrer.length })}</div>
@@ -857,6 +1765,22 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
 
         {aktivFane === "aktivitet" && (
         <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-aktivitet">
+          <div className="flex items-center gap-2 mb-1">
+            <button
+              onClick={() => setSendModal("email")}
+              className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 inline-flex items-center gap-1"
+              data-testid="btn-aktivitet-send-epost"
+            >
+              <span>✉</span>{t("customers.drawer.footer.sendEmail")}
+            </button>
+            <button
+              onClick={() => setSendModal("sms")}
+              className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 inline-flex items-center gap-1"
+              data-testid="btn-aktivitet-send-sms"
+            >
+              <span>✆</span>{t("customers.drawer.footer.sendSms")}
+            </button>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] tracking-wider text-slate-500 uppercase mr-1">{t("common.filter")}</span>
             {([
@@ -915,6 +1839,10 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           )}
         </div>
         )}
+
+        {aktivFane === "helse" && <HelsePanel customerId={r.id} />}
+        {aktivFane === "notater" && <NotaterPanel customerId={r.id} />}
+        {aktivFane === "anbefalinger" && <AnbefalingerPanel customerId={r.id} />}
 
         {aktivFane === "dokumenter" && (
           <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-dokumenter">
@@ -1079,6 +2007,151 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           </div>
         )}
 
+        {aktivFane === "reisekart" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-reisekart">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.journeyMap.intro")}</div>
+            {journeyMap === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-reisekart-laster">{t("customers.drawer.journeyMap.loading")}</div>
+            ) : journeyMap.events.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-reisekart-tom">
+                {t("customers.drawer.journeyMap.empty")}
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {Object.entries(journeyMap.laneCounts).filter(([, n]) => n > 0).map(([lane, n]) => (
+                    <span key={lane} className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700" data-testid={`lane-count-${lane}`}>
+                      {t(`customers.drawer.journeyMap.lane.${lane}`)}: {n}
+                    </span>
+                  ))}
+                </div>
+                <ol className="relative border-l border-slate-200 pl-4 space-y-2">
+                  {journeyMap.events.slice(0, 200).map((ev) => {
+                    const laneColor: Record<string, string> = {
+                      order: "bg-emerald-500", communication: "bg-sky-500", survey: "bg-violet-500",
+                      health: "bg-amber-500", touchpoint: "bg-slate-400", support: "bg-rose-500", subscription: "bg-indigo-500",
+                    };
+                    return (
+                      <li key={ev.id} className="relative" data-testid={`journey-event-${ev.id}`}>
+                        <span className={`absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full ${laneColor[ev.lane] ?? "bg-slate-400"}`} />
+                        <div className="text-[11px] text-slate-500">{fmtTid(ev.occurredAt)} · {t(`customers.drawer.journeyMap.lane.${ev.lane}`)}</div>
+                        <div className="text-sm text-slate-800">{ev.title}</div>
+                        {ev.body && <div className="text-[12px] text-slate-600">{ev.body}</div>}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "innsikt" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-innsikt">
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.aiInsight.intro")}</div>
+              <button
+                onClick={regenererInnsikt}
+                disabled={aiLaster}
+                className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 disabled:opacity-50"
+                data-testid="btn-regenerer-innsikt"
+              >
+                {aiLaster ? t("customers.drawer.aiInsight.generating") : t("customers.drawer.aiInsight.regenerate")}
+              </button>
+            </div>
+            {aiFeil && <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-innsikt-feil">{aiFeil}</div>}
+            {aiInsight === null && <div className="text-[12px] text-slate-500" data-testid="state-innsikt-laster">{t("customers.drawer.aiInsight.loading")}</div>}
+            {aiInsight === "missing" && (
+              <div className="rounded-md border border-dashed border-slate-200 p-4 text-[13px] text-slate-500" data-testid="text-innsikt-tom">
+                {t("customers.drawer.aiInsight.empty")}
+              </div>
+            )}
+            {aiInsight && aiInsight !== "missing" && (
+              <>
+                <section className="rounded-md border border-slate-200 bg-white p-3">
+                  <div className="text-[11px] text-slate-500 mb-1">{t("customers.drawer.aiInsight.summary")}</div>
+                  <div className="text-sm text-slate-800 whitespace-pre-wrap" data-testid="text-innsikt-sammendrag">{aiInsight.summary}</div>
+                </section>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {(["strengths", "risks", "opportunities"] as const).map((k) => (
+                    <section key={k} className="rounded-md border border-slate-200 bg-white p-3">
+                      <div className="text-[11px] text-slate-500 mb-1">{t(`customers.drawer.aiInsight.facet.${k}`)}</div>
+                      <ul className="text-[12px] text-slate-700 space-y-1 list-disc pl-4">
+                        {(aiInsight.facets[k] ?? []).map((it, i) => <li key={i}>{it}</li>)}
+                        {(!aiInsight.facets[k] || aiInsight.facets[k]!.length === 0) && <li className="list-none text-slate-400">—</li>}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+                {aiInsight.facets.recommendedTone && (
+                  <div className="text-[12px] text-slate-600">
+                    <span className="text-slate-500">{t("customers.drawer.aiInsight.facet.tone")}:</span>{" "}
+                    <span className="font-medium text-slate-800">{aiInsight.facets.recommendedTone}</span>
+                  </div>
+                )}
+                {aiInsight.nextActions.length > 0 && (
+                  <section className="rounded-md border border-slate-200 bg-white p-3">
+                    <div className="text-[11px] text-slate-500 mb-1">{t("customers.drawer.aiInsight.nextActions")}</div>
+                    <ul className="text-[12px] text-slate-700 space-y-1.5">
+                      {aiInsight.nextActions.map((a, i) => (
+                        <li key={i} className="border-l-2 border-amber-300 pl-2" data-testid={`innsikt-action-${i}`}>
+                          <div className="font-medium text-slate-800">{a.label}</div>
+                          {a.rationale && <div className="text-slate-500">{a.rationale}</div>}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                <div className="text-[10px] text-slate-400">
+                  {t("customers.drawer.aiInsight.generatedAt", { time: fmtTid(aiInsight.generatedAt) })}
+                  {aiInsight.model ? ` · ${aiInsight.model}` : ""}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "abtest" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-abtest">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("customers.drawer.abReport.intro")}</div>
+            {abReport === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-abtest-laster">{t("customers.drawer.abReport.loading")}</div>
+            ) : abReport.tests.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-abtest-tom">
+                {t("customers.drawer.abReport.empty")}
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {abReport.tests.map((t2) => (
+                  <li key={t2.testId} className="rounded-md border border-slate-200 bg-white p-3" data-testid={`abtest-${t2.testId}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-slate-800 truncate">{t2.name}</div>
+                        <div className="text-[11px] text-slate-500">{t2.page ?? "—"} · {t2.status}</div>
+                      </div>
+                      {t2.winnerVariant && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium shrink-0">
+                          {t("customers.drawer.abReport.winner")}: {t2.winnerVariant}
+                        </span>
+                      )}
+                    </div>
+                    <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {t2.variants.map((v) => (
+                        <li key={v.variant} className={`flex items-center justify-between text-[12px] px-2 py-1 rounded ${t2.winnerVariant === v.variant ? "bg-emerald-50" : "bg-slate-50"}`}>
+                          <span className="font-mono text-slate-700">{v.variant}</span>
+                          <span className="tabular-nums text-slate-600">
+                            {v.impressions} → {v.conversions} ({(v.conversionRate * 100).toFixed(1)}%)
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 flex-wrap">
           {eksportFeil && (
             <div className="text-[11px] text-rose-700 mr-auto self-center" data-testid="text-eksport-feil">{eksportFeil}</div>
@@ -1091,10 +2164,13 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           >
             {eksportLaster ? t("customers.drawer.footer.exporting") : t("customers.drawer.footer.exportCase")}
           </button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-epost">{t("customers.drawer.footer.sendEmail")}</button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-merge-duplikater">{t("customers.drawer.footer.mergeDuplicates")}</button>
+          <button onClick={() => setSendModal("sms")} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-sms">{t("customers.drawer.footer.sendSms")}</button>
+          <button onClick={() => setSendModal("email")} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-epost">{t("customers.drawer.footer.sendEmail")}</button>
+          <button onClick={() => setMergeOpen(true)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-merge-duplikater">{t("customers.drawer.footer.mergeDuplicates")}</button>
           <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">{t("common.close")}</button>
         </div>
+        {sendModal && <InlineMessageModal customerId={r.id} channel={sendModal} onClose={() => setSendModal(null)} />}
+        {mergeOpen && <MergeDialog primaryId={r.id} onClose={() => setMergeOpen(false)} />}
       </div>
     </div>
   );
