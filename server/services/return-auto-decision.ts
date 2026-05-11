@@ -481,6 +481,19 @@ export async function evaluateAndPersist(
     supportThreadId,
   });
 
+  // Task #2006 (RR-4) — auto-approve trigger metode-valg + metode-spesifikk
+  // e-post i bakgrunnen. Idempotent (hjelperen no-op'er hvis returnMethod
+  // allerede er satt). Vi venter på resultatet så audit-loggen får med
+  // riktig timestamp.
+  if (result.decision === "auto_approve" && (updates.status === "approved" || w.status === "approved")) {
+    try {
+      const { applyReturnMethodAndNotify } = await import("./return-method-apply");
+      await applyReturnMethodAndNotify(w.id);
+    } catch (err) {
+      logger.warn(TAG, "applyReturnMethodAndNotify feilet", { withdrawalId: w.id, error: String(err) });
+    }
+  }
+
   return { ...result, supportThreadId };
 }
 

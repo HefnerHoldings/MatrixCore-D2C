@@ -402,6 +402,9 @@ async function runHourlyTasks(): Promise<void> {
     // auto_decision_next_attempt_at <= NOW(), så å kalle hver time uten
     // at policy-intervallet (default 6 t) er nådd er trygt — den er en no-op.
     const { processReturnAutoDecisionSnoozed } = await import("../services/return-auto-decision");
+    // Task #2006 (RR-4) — auto-utløp av returer (21d approved → expired,
+    // 30d in_transit → admin-alert).
+    const { processReturnAutoExpiry } = await import("./return-expiry");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -427,9 +430,10 @@ async function runHourlyTasks(): Promise<void> {
       processRerouteStaleWarehouseAssignments(),
       processSegmentRecomputeHourly(),
       processReturnAutoDecisionSnoozed(),
+      processReturnAutoExpiry(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

@@ -17,6 +17,9 @@ import { requireAdmin } from "../auth";
 import { sendOrderEmail } from "../services/email/dispatcher";
 import { buildSingleAmountVar } from "../email";
 import { logger } from "../logger";
+import { applyReturnMethodAndNotify } from "../services/return-method-apply";
+import { cancelSubscriptionIfPendingFirstDeliveryWithdrawal } from "../services/return-first-delivery-cancel";
+import { buildReturnStatusUrl } from "../services/return-status-token";
 
 const TAG = "WithdrawalsAdmin";
 
@@ -180,7 +183,7 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       if (!row) { res.status(404).json({ error: "not found" }); return; }
 
       const updates: Record<string, unknown> = { adminNote: parsed.data.adminNote ?? row.adminNote, updatedAt: new Date() };
-      let emailKind: "withdrawal_approved" | "withdrawal_rejected" | "refund_receipt" | null = null;
+      let emailKind: "withdrawal_rejected" | "refund_receipt" | "withdrawal_received_inspecting" | null = null;
       let extraVars: Record<string, string> = {};
       // Refusjons-beløp i øre (minor units). Brukes nedenfor til å bygge
       // både den gamle `refundAmount`-strengen og — Task #935 — den
@@ -189,7 +192,10 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
 
       if (parsed.data.action === "approve") {
         if (row.status === "pending") updates.status = "approved";
-        emailKind = "withdrawal_approved";
+        // Task #2006 (RR-4): IKKE send legacy `withdrawal_approved`-mal her —
+        // `applyReturnMethodAndNotify()` nedenfor sender en metode-spesifikk
+        // approval-epost (printable_label/dropoff_qr/...) som inneholder
+        // statusUrl + frist + carrier. To eposter ville vært forvirrende.
         refundAmountMinor = parsed.data.refundAmount ?? null;
         extraVars.refundAmount = refundAmountMinor !== null
           ? (refundAmountMinor / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -203,6 +209,9 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         if (["received", "approved", "in_transit"].includes(row.status)) {
           updates.status = "received_inspecting";
         }
+        // Task #2006 (RR-4) — egen status-overgangs-epost.
+        emailKind = "withdrawal_received_inspecting" as never;
+        extraVars.statusUrl = buildReturnStatusUrl(row.id);
       } else if (parsed.data.action === "mark_refunded") {
         updates.status = "refunded";
         updates.refundedAt = new Date();
@@ -224,7 +233,7 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         // approved/receipt-kindene (selv om refundAmount mangler — da
         // til tom streng) så defaultmalens {{refundAmountFormatted}}
         // aldri rendres uinterpolert.
-        if (emailKind === "withdrawal_approved" || emailKind === "refund_receipt") {
+        if (emailKind === "refund_receipt") {
           if (refundAmountMinor !== null) {
             try {
               const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId)).limit(1);
@@ -255,6 +264,21 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         } catch (err: unknown) {
           logger.error(TAG, `${emailKind} email failed`, { withdrawalId: row.id, error: String(err) });
         }
+      }
+
+      // Task #2006 (RR-4) — manuell approve trigger samme metode-velger
+      // som auto-flow. Idempotent (no-op hvis returnMethod allerede satt).
+      if (parsed.data.action === "approve" && updated.status === "approved") {
+        try { await applyReturnMethodAndNotify(updated.id); }
+        catch (err: unknown) { logger.warn(TAG, "applyReturnMethod failed", { withdrawalId: updated.id, error: String(err) }); }
+      }
+
+      // Task #2006 (RR-4) — refund på første-leverans-angrerett kansellerer
+      // det tilhørende abonnementet umiddelbart (RR-2 satte flagget i
+      // evaluateAndPersist). No-op hvis sub-en ikke har flagget.
+      if (parsed.data.action === "mark_refunded") {
+        try { await cancelSubscriptionIfPendingFirstDeliveryWithdrawal(updated.orderId); }
+        catch (err: unknown) { logger.warn(TAG, "first-delivery cancel failed", { withdrawalId: updated.id, error: String(err) }); }
       }
 
       res.json({ withdrawal: updated });

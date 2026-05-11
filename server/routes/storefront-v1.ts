@@ -141,6 +141,8 @@ import {
 import {
   searchResponse as searchResponseSchema,
   searchSuggestResponse as searchSuggestResponseSchema,
+  returnStatusResponse as returnStatusResponseSchema,
+  type ReturnStatusResponse,
 } from "@shared/contracts/storefront-v1";
 import {
   storefrontProductEvents,
@@ -2812,6 +2814,139 @@ export function registerStorefrontV1Routes(app: Express): void {
       ok(res, searchSuggestResponseSchema, result);
     } catch (err) {
       logger.error("StorefrontV1", "GET /search/suggest feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // -----------------------------------------------------------------
+  // Retur-status (Task #2006 — RR-4). Signert HMAC-token i URL.
+  // -----------------------------------------------------------------
+  app.get(`${base}/returns/status/:token`, async (req, res) => {
+    try {
+      const { verifyReturnStatusToken } = await import("../services/return-status-token");
+      const verified = verifyReturnStatusToken(req.params.token);
+      if (!verified.ok) {
+        return notFound(res, verified.error === "expired" ? "token_expired" : "token_invalid");
+      }
+      const { withdrawalRequests, orders, customers } = await import("@shared/schema");
+      const [w] = await db.select().from(withdrawalRequests)
+        .where(eq(withdrawalRequests.id, verified.payload.wid)).limit(1);
+      if (!w) return notFound(res, "withdrawal_not_found");
+      const [order] = await db.select().from(orders).where(eq(orders.id, w.orderId)).limit(1);
+      if (!order) return notFound(res, "order_not_found");
+      const customer = w.customerId
+        ? (await db.select().from(customers).where(eq(customers.id, w.customerId)).limit(1))[0]
+        : null;
+
+      const { getReturnPolicy } = await import("../services/return-policy");
+      const policy = await getReturnPolicy();
+      // Pålitelig approvedAt: auto-flow har autoDecisionAt; manuelle
+      // approves har en `withdrawal.approved`/`return.auto_approved` rad
+      // i audit_logs. Vi bruker den eldste matchende created_at slik at
+      // senere mark_refunded/mark_inspecting (som muterer updatedAt) ikke
+      // forskyver fristen.
+      let approvedAt: Date | null = w.autoDecisionAt ?? null;
+      if (!approvedAt && w.status !== "pending") {
+        try {
+          const [auditApproval] = await db.execute(sql`
+            SELECT created_at FROM audit_logs
+             WHERE entity_type = 'withdrawal_request'
+               AND entity_id = ${w.id}
+               AND action IN ('withdrawal.approved', 'return.auto_approved')
+             ORDER BY created_at ASC
+             LIMIT 1
+          `) as unknown as Array<{ created_at: Date }>;
+          if (auditApproval) approvedAt = new Date(auditApproval.created_at);
+        } catch { /* ignore */ }
+      }
+      const deadlineAt = approvedAt
+        ? new Date(approvedAt.getTime() + policy.approvedExpiryDays * 24 * 60 * 60 * 1000).toISOString()
+        : null;
+
+      let returnAddress: string | null = null;
+      if (w.returnMethod === "mail_to_address") {
+        const fromName = process.env.SHIPPING_FROM_NAME ?? "Returavdeling";
+        const fromStreet = process.env.SHIPPING_FROM_STREET ?? "";
+        const fromZip = process.env.SHIPPING_FROM_ZIP ?? "";
+        const fromCity = process.env.SHIPPING_FROM_CITY ?? "";
+        returnAddress = [fromName, "Returavdeling", fromStreet, `${fromZip} ${fromCity}`.trim()]
+          .filter((s) => s && s.length > 0).join("\n");
+      }
+
+      const refundAmountFormatted = w.refundAmount
+        ? `kr ${(Number(w.refundAmount) / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : null;
+
+      const customerName = customer
+        ? [customer.firstName, customer.lastName].filter(Boolean).join(" ").trim() || customer.email || null
+        : ([order.firstName, order.lastName].filter(Boolean).join(" ").trim() || order.email || null);
+
+      // Tidslinje fra audit_logs (kunde-vennlige norske labels).
+      type TimelineEvent = ReturnStatusResponse["events"][number];
+      const events: TimelineEvent[] = [];
+      events.push({
+        at: (w.requestedAt ?? w.createdAt ?? new Date()).toISOString(),
+        kind: "requested",
+        label: "Returforespørsel mottatt",
+      });
+      try {
+        const rows = await db.execute(sql`
+          SELECT action, created_at, details
+            FROM audit_logs
+           WHERE entity_type = 'withdrawal_request'
+             AND entity_id = ${w.id}
+           ORDER BY created_at ASC
+           LIMIT 50
+        `) as unknown as Array<{ action: string; created_at: Date; details: unknown }>;
+        for (const r of rows) {
+          const at = new Date(r.created_at).toISOString();
+          if (r.action === "return.auto_approved" || r.action === "withdrawal.approved") {
+            events.push({ at, kind: "approved", label: "Godkjent" });
+          } else if (r.action === "return_label.issued" || r.action === "return_label.resend") {
+            events.push({ at, kind: "label_issued", label: "Fraktlapp utstedt" });
+          } else if (r.action === "withdrawal.in_transit") {
+            events.push({ at, kind: "in_transit", label: "Pakka er underveis tilbake" });
+          } else if (r.action === "withdrawal.received") {
+            events.push({ at, kind: "received", label: "Pakka mottatt på lager" });
+          } else if (r.action === "withdrawal.inspecting") {
+            events.push({ at, kind: "inspecting", label: "Pakka inspiseres" });
+          } else if (r.action === "withdrawal.refunded") {
+            events.push({ at, kind: "refunded", label: "Refundert" });
+          } else if (r.action === "withdrawal.rejected") {
+            events.push({ at, kind: "rejected", label: "Avslått" });
+          } else if (r.action === "return.auto_expired") {
+            events.push({ at, kind: "expired", label: "Saken utløpt" });
+          }
+        }
+      } catch { /* ingen audit-logs er greit */ }
+      events.sort((a, b) => a.at.localeCompare(b.at));
+
+      const body: ReturnStatusResponse = {
+        status: w.status as ReturnStatusResponse["status"],
+        method: (w.returnMethod ?? null) as ReturnStatusResponse["method"],
+        orderRef: order.wooOrderId ?? order.id.slice(0, 8),
+        customerName,
+        carrierName: w.carrier ?? process.env.SHIPPING_DEFAULT_CARRIER ?? null,
+        trackingNumber: w.trackingNumber ?? null,
+        // withdrawal_requests har ingen tracking_url-kolonne — UI kan
+        // bygge lenken fra carrier+trackingNumber selv.
+        trackingUrl: null,
+        shippingLabelUrl: w.shippingLabelUrl ?? null,
+        deadlineAt,
+        approvedAt: approvedAt ? new Date(approvedAt).toISOString() : null,
+        receivedAt: w.receivedAt ? new Date(w.receivedAt).toISOString() : null,
+        refundedAt: w.refundedAt ? new Date(w.refundedAt).toISOString() : null,
+        refundAmountFormatted,
+        // adminNote brukes som rejection-årsak (rejectionReason ligger
+        // bare på refunds-tabellen, ikke withdrawal_requests).
+        rejectionReason: w.status === "rejected" ? (w.adminNote ?? null) : null,
+        returnAddress,
+        events,
+      };
+      res.set("Cache-Control", "private, no-store");
+      ok(res, returnStatusResponseSchema, body);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /returns/status/:token feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });

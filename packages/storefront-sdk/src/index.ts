@@ -68,6 +68,7 @@ import {
   type LiveShowEventRequest,
   searchResponse,
   searchSuggestResponse,
+  returnStatusResponse,
   landingPage,
   cookieBannerConfig,
   designSlotsResponse,
@@ -467,6 +468,13 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         searchSuggestResponse,
       );
     },
+
+    /** Task #2006 (RR-4) — Hent retur-status via signert HMAC-token. */
+    getReturnStatus: (token: string) =>
+      get(
+        STOREFRONT_ROUTES.returnStatus.path.replace(":token", encodeURIComponent(token)),
+        returnStatusResponse,
+      ),
 
     // ---- Quiz (Task #772 + #781) ----
     getQuiz: (quizSlug: string) =>

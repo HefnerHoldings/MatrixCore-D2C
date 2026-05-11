@@ -6,6 +6,7 @@ import { z } from "zod";
 import { storage } from "../storage";
 import { SYSTEM_SETTING_KEYS } from "@shared/schema";
 import { logger } from "../logger";
+import { DEFAULT_RETURN_METHOD_RULES, RETURN_METHODS } from "./return-method";
 
 const TAG = "ReturnPolicy";
 
@@ -41,6 +42,35 @@ export const returnPolicySchema = z.object({
   freeReturnThresholdOre: z.number().int().min(0).default(50000),
   // Idempotens-cache TTL for refund-endepunktet (timer).
   refundIdempotencyTtlHours: z.number().int().min(1).max(168).default(24),
+  // Task #2006 (RR-4) — auto-utløp av returer:
+  // - approvedExpiryDays: kunden har N dager fra approve på å sende
+  //   pakken (status='approved' eller 'in_transit' uten 'received')
+  //   før vi auto-flipper til 'expired' og varsler kunden.
+  // - inTransitStaleDays: pakken er sendt men har ikke nådd lager
+  //   etter N dager → opprett admin-alert for manuell sjekk.
+  approvedExpiryDays: z.number().int().min(7).max(180).default(21),
+  inTransitStaleDays: z.number().int().min(7).max(180).default(30),
+  // Task #2006 (RR-4) — regel-basert valg av retur-metode. Reglene
+  // evalueres i rekkefølge; første match vinner. Tom liste = bruk
+  // DEFAULT_RETURN_METHOD_RULES. `availableMethods` styrer hvilke
+  // metoder som faktisk er teknisk tilgjengelige akkurat nå (kan
+  // skrus av per front hvis transportør ikke støtter en metode).
+  methodRules: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        label: z.string().min(1).max(200),
+        method: z.enum(["printable_label", "dropoff_qr", "pickup_at_home", "mail_to_address"]),
+        maxWeightGrams: z.number().int().min(0).nullable().optional(),
+        maxOrderValueOre: z.number().int().min(0).nullable().optional(),
+        minOrderValueOre: z.number().int().min(0).nullable().optional(),
+        requireCustomerTag: z.string().min(1).max(64).nullable().optional(),
+      }),
+    )
+    .default([]),
+  availableMethods: z
+    .array(z.enum(["printable_label", "dropoff_qr", "pickup_at_home", "mail_to_address"]))
+    .default(["printable_label", "dropoff_qr", "pickup_at_home", "mail_to_address"]),
   updatedAt: z.string().optional(),
   updatedBy: z.string().nullable().optional(),
 });
@@ -66,6 +96,10 @@ export const DEFAULT_RETURN_POLICY: ReturnPolicy = {
   returnShippingFlatOre: 7900,
   freeReturnThresholdOre: 50000,
   refundIdempotencyTtlHours: 24,
+  approvedExpiryDays: 21,
+  inTransitStaleDays: 30,
+  methodRules: DEFAULT_RETURN_METHOD_RULES,
+  availableMethods: [...RETURN_METHODS],
 };
 
 export async function getReturnPolicy(): Promise<ReturnPolicy> {

@@ -12,6 +12,7 @@ const Takk = lazy(() => import("./pages/Takk"));
 const Vilkar = lazy(() => import("./pages/Vilkar"));
 const Integritetspolicy = lazy(() => import("./pages/Integritetspolicy"));
 const AngrerettRetur = lazy(() => import("./pages/AngrerettRetur"));
+const ReturStatus = lazy(() => import("./pages/ReturStatus"));
 const Blogg = lazy(() => import("./pages/Blogg"));
 const Article = lazy(() => import("./pages/Article"));
 const Category = lazy(() => import("./pages/Category"));
@@ -75,6 +76,7 @@ export default function App() {
             <Route path="/integritetspolicy" component={Integritetspolicy} />
             <Route path="/angrerett" component={AngrerettRetur} />
             <Route path="/angrerett-retur" component={AngrerettRetur} />
+            <Route path="/retur/status/:token" component={ReturStatus} />
             <Route path="/blogg" component={Blogg} />
             <Route path="/blogg/:slug" component={Article} />
             <Route path="/artikkel/:slug" component={Article} />

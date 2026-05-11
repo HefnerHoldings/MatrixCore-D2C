@@ -1116,6 +1116,9 @@ export const STOREFRONT_ROUTES = {
   // Søk (h) — Task #2011 (SS-1) / SS-2-klient mounter mot disse.
   search:             { method: "GET",  path: "/search" },
   searchSuggest:      { method: "GET",  path: "/search/suggest" },
+
+  // Retur-status (Task #2006 — RR-4). Signert HMAC-token (30d) i URL.
+  returnStatus:       { method: "GET",  path: "/returns/status/:token" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -1411,3 +1414,44 @@ export const searchSuggestResponse = z.object({
   suggestions: z.array(searchSuggestion),
 });
 export type SearchSuggestResponse = z.infer<typeof searchSuggestResponse>;
+
+// ---------------------------------------------------------------------
+// Retur-status (Task #2006 — RR-4). Lest av status-side på
+// storefront via signert HMAC-token (30 dagers levetid). Token
+// bygges i `server/services/return-status-token.ts` og sendes til
+// kunden i metode-spesifikk e-post.
+// ---------------------------------------------------------------------
+export const returnStatusResponse = z.object({
+  status: z.enum([
+    "pending", "approved", "in_transit", "received",
+    "received_inspecting", "refunded", "rejected", "expired",
+  ]),
+  method: z.enum([
+    "printable_label", "dropoff_qr", "pickup_at_home", "mail_to_address",
+  ]).nullable(),
+  orderRef: z.string(),
+  customerName: z.string().nullable(),
+  carrierName: z.string().nullable(),
+  trackingNumber: z.string().nullable(),
+  trackingUrl: z.string().nullable(),
+  shippingLabelUrl: z.string().nullable(),
+  deadlineAt: z.string().nullable(),
+  approvedAt: z.string().nullable(),
+  receivedAt: z.string().nullable(),
+  refundedAt: z.string().nullable(),
+  refundAmountFormatted: z.string().nullable(),
+  rejectionReason: z.string().nullable(),
+  // Adresse-blokk for `mail_to_address`-metoden (HTML-fri ren tekst).
+  returnAddress: z.string().nullable(),
+  // Tidslinje av hendelser i kronologisk rekkefølge (eldst → nyest).
+  // Fylles fra audit_logs + shipment_tracking_events.
+  events: z.array(z.object({
+    at: z.string(),
+    label: z.string(),
+    kind: z.enum([
+      "requested", "approved", "label_issued", "in_transit",
+      "received", "inspecting", "refunded", "rejected", "expired", "other",
+    ]),
+  })).default([]),
+});
+export type ReturnStatusResponse = z.infer<typeof returnStatusResponse>;

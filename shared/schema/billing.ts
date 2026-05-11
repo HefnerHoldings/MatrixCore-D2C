@@ -309,6 +309,13 @@ export const withdrawalRequests = pgTable("withdrawal_requests", {
   // som ble flagget for soft-gates oppretter automatisk en support-tråd
   // som kundeservice kan jobbe med (forberedt for RR-5 sin AI-drafts).
   supportThreadId: varchar("support_thread_id"),
+  // Task #2006 (RR-4) — regel-basert valgt retur-metode for godkjente
+  // saker. Settes av `pickReturnMethod()` rett etter auto/manuell
+  // approve. Verdier: 'printable_label' | 'dropoff_qr' |
+  // 'pickup_at_home' | 'mail_to_address'. Brukes av e-post-dispatcher
+  // til å velge riktig metode-spesifikk mal og av admin-UI for
+  // sortering/rapport.
+  returnMethod: text("return_method"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("withdrawal_requests_order_idx").on(table.orderId),

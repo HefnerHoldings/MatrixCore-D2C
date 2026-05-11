@@ -851,6 +851,17 @@ export function registerRefundsAdminRoutes(app: Express): void {
           return;
         }
         updates.status = "done";
+        // Task #2006 (RR-4) — refund-saken er ferdig. Hvis den
+        // tilhørende ordren er første-leverans i et abo OG flagget
+        // pendingFirstDeliveryWithdrawal er satt → kanseller sub-en
+        // umiddelbart. No-op ellers.
+        try {
+          const { cancelSubscriptionIfPendingFirstDeliveryWithdrawal } =
+            await import("../services/return-first-delivery-cancel");
+          await cancelSubscriptionIfPendingFirstDeliveryWithdrawal(row.orderId);
+        } catch (err: unknown) {
+          logger.warn(TAG, "first-delivery cancel failed", { refundId: row.id, error: String(err) });
+        }
       } else if (data.action === "set_psp_reference") {
         if (!data.pspRefundReference) {
           res.status(400).json({ error: "pspRefundReference mangler" });
