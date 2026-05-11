@@ -35,6 +35,7 @@ function renderModal() {
 describe("<SearchModal /> — autocomplete", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    window.localStorage.clear();
     searchSuggestMock.mockReset();
     fetchTrendingMock.mockReset();
     trackEventMock.mockReset();
@@ -170,5 +171,98 @@ describe("<SearchModal /> — autocomplete", () => {
     });
     expect(onClose).toHaveBeenCalled();
     expect(history[history.length - 1]).toBe("/sok?q=ansikt");
+  });
+
+  // Task #2070
+  it("husker brukerens søk i localStorage og viser dem som 'Nylige søk' over trending", async () => {
+    window.localStorage.setItem(
+      "royaltan:recent-searches",
+      JSON.stringify(["mousse", "krem"]),
+    );
+    renderModal();
+    await flush();
+
+    expect(screen.getByTestId("region-search-recent")).toBeTruthy();
+    expect(screen.getByTestId("button-recent-suggestion-0").textContent).toContain("mousse");
+    expect(screen.getByTestId("button-recent-suggestion-1").textContent).toContain("krem");
+
+    // Recent skal stå over trending i DOM-rekkefølge.
+    const recent = screen.getByTestId("region-search-recent");
+    const trending = screen.getByTestId("region-search-trending");
+    expect(recent.compareDocumentPosition(trending) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("legger til søkte spørringer i nylige søk (unik, maks 5, mest nylig først)", async () => {
+    const { onClose } = renderModal();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "tan" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(onClose).toHaveBeenCalled();
+
+    const stored = JSON.parse(window.localStorage.getItem("royaltan:recent-searches") || "[]");
+    expect(stored).toEqual(["tan"]);
+  });
+
+  it("dedupliserer (case-insensitive) og begrenser til 5", async () => {
+    window.localStorage.setItem(
+      "royaltan:recent-searches",
+      JSON.stringify(["a", "b", "c", "d", "e"]),
+    );
+    renderModal();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "B" } });
+    fireEvent.submit(input.closest("form")!);
+
+    const stored = JSON.parse(window.localStorage.getItem("royaltan:recent-searches") || "[]");
+    expect(stored).toEqual(["B", "a", "c", "d", "e"]);
+  });
+
+  it("klikk på nylig søk fyrer search_performed med source=recent_suggest og navigerer", async () => {
+    window.localStorage.setItem(
+      "royaltan:recent-searches",
+      JSON.stringify(["mousse"]),
+    );
+    const { history, onClose } = renderModal();
+    await flush();
+    fireEvent.click(screen.getByTestId("button-recent-suggestion-0"));
+
+    expect(trackEventMock).toHaveBeenCalledTimes(1);
+    expect(trackEventMock.mock.calls[0][0]).toMatchObject({
+      eventName: "search_performed",
+      payload: { query: "mousse", source: "recent_suggest" },
+    });
+    expect(onClose).toHaveBeenCalled();
+    expect(history[history.length - 1]).toBe("/sok?q=mousse");
+  });
+
+  it("'Tøm'-knappen rydder historikken", async () => {
+    window.localStorage.setItem(
+      "royaltan:recent-searches",
+      JSON.stringify(["mousse", "krem"]),
+    );
+    renderModal();
+    await flush();
+
+    fireEvent.click(screen.getByTestId("button-recent-clear"));
+
+    expect(screen.queryByTestId("region-search-recent")).toBeNull();
+    const stored = JSON.parse(window.localStorage.getItem("royaltan:recent-searches") || "[]");
+    expect(stored).toEqual([]);
+  });
+
+  it("nylige søk er skjult når prefiks er ≥ 2 tegn", async () => {
+    window.localStorage.setItem(
+      "royaltan:recent-searches",
+      JSON.stringify(["mousse"]),
+    );
+    renderModal();
+    await flush();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "ro" } });
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+    });
+    await flush();
+    expect(screen.queryByTestId("region-search-recent")).toBeNull();
   });
 });

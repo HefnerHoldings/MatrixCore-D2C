@@ -9,6 +9,12 @@
 // forslag fyrer `search_performed` med `source: "trending_suggest"`
 // (skiller seg fra Home-widgetens `source: "trending"` så SS-4 kan
 // måle modal-flaten separat).
+//
+// Task #2070 — Husk brukerens siste 5 unike søk i localStorage og vis
+// dem som "Nylige søk" øverst i dropdown (over trending) når input er
+// tomt. Klikk på et nylig søk fyrer `search_performed` med
+// `source: "recent_suggest"`. Brukeren kan tømme historikken via en
+// "Tøm"-knapp.
 
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -16,10 +22,34 @@ import { sdk } from "@/lib/sdk";
 import type { SearchSuggestion, TrendingSearchResponse } from "@matrixcore/storefront-sdk";
 
 const DEBOUNCE_MS = 200;
+const RECENT_STORAGE_KEY = "royaltan:recent-searches";
+const RECENT_MAX = 5;
 
 interface SearchModalProps {
   open: boolean;
   onClose: () => void;
+}
+
+function loadRecent(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((q): q is string => typeof q === "string" && q.length > 0).slice(0, RECENT_MAX);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(list: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(list.slice(0, RECENT_MAX)));
+  } catch {
+    /* quota / private mode — ignorer */
+  }
 }
 
 export default function SearchModal({ open, onClose }: SearchModalProps) {
@@ -28,6 +58,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
   const [debounced, setDebounced] = useState("");
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
   const [trending, setTrending] = useState<TrendingSearchResponse["queries"]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Reset og fokus når modalen åpnes.
@@ -36,6 +67,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
     setQuery("");
     setDebounced("");
     setSuggestions([]);
+    setRecent(loadRecent());
     const t = window.setTimeout(() => inputRef.current?.focus(), 30);
     return () => window.clearTimeout(t);
   }, [open]);
@@ -79,15 +111,27 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
     return () => { cancelled = true; };
   }, [debounced, open]);
 
+  function rememberQuery(q: string) {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    setRecent((prev) => {
+      const next = [trimmed, ...prev.filter((x) => x.toLowerCase() !== trimmed.toLowerCase())].slice(0, RECENT_MAX);
+      saveRecent(next);
+      return next;
+    });
+  }
+
   function go(q: string) {
     const trimmed = q.trim();
     if (!trimmed) return;
+    rememberQuery(trimmed);
     onClose();
     navigate(`/sok?q=${encodeURIComponent(trimmed)}`);
   }
 
   function pickSuggestion(s: SearchSuggestion) {
     if (s.kind === "product" && s.slug) {
+      rememberQuery(s.text);
       onClose();
       navigate(`/bestill?produkt=${s.slug}`);
       return;
@@ -104,9 +148,25 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
     go(q);
   }
 
+  function pickRecent(q: string) {
+    void sdk.trackEvent({
+      eventName: "search_performed",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      payload: { query: q, source: "recent_suggest" },
+    }).catch(() => undefined);
+    go(q);
+  }
+
+  function clearRecent() {
+    setRecent([]);
+    saveRecent([]);
+  }
+
   if (!open) return null;
 
-  const showTrending = debounced.length < 2 && trending.length > 0;
+  const showEmptyState = debounced.length < 2;
+  const showRecent = showEmptyState && recent.length > 0;
+  const showTrending = showEmptyState && trending.length > 0;
 
   return (
     <div
@@ -163,6 +223,78 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
             aria-label="Søkefelt"
           />
         </form>
+
+        {showRecent && (
+          <div data-testid="region-search-recent" style={{ marginTop: 12 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                margin: "0 0 6px",
+              }}
+            >
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 11,
+                  color: "#8a7a64",
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                Nylige søk
+              </p>
+              <button
+                type="button"
+                data-testid="button-recent-clear"
+                onClick={clearRecent}
+                style={{
+                  background: "transparent",
+                  color: "#b89c75",
+                  border: "none",
+                  padding: "2px 4px",
+                  cursor: "pointer",
+                  fontSize: 11,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                Tøm
+              </button>
+            </div>
+            <ul
+              data-testid="list-search-recent"
+              style={{ listStyle: "none", padding: 0, margin: 0 }}
+            >
+              {recent.map((rq, idx) => (
+                <li key={`recent-${rq}`}>
+                  <button
+                    type="button"
+                    data-testid={`button-recent-suggestion-${idx}`}
+                    onClick={() => pickRecent(rq)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      background: "transparent",
+                      color: "#f5e9d6",
+                      border: "none",
+                      borderBottom: "1px solid #3a2a1a",
+                      cursor: "pointer",
+                      fontSize: 14,
+                    }}
+                  >
+                    <span style={{ marginRight: 8, fontSize: 11, color: "#8a7a64" }}>
+                      Nylig
+                    </span>
+                    {rq}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {showTrending && (
           <div data-testid="region-search-trending" style={{ marginTop: 12 }}>
