@@ -135,7 +135,19 @@ function ColorInput({ label, value, onChange, testId }: { label: string; value: 
   );
 }
 
-export default function Tema() {
+/**
+ * Task #2098 — Per-front theme overrides panel (uten NerveShell).
+ * Brukes både av legacy default-export og av den unifiserte
+ * `Temaer`-hubben som tab-innhold. Lagre/import/eksport-knappene
+ * rendres inline øverst i panelet når `inlineToolbar` er true.
+ */
+export function TemaOverridesPanel({
+  inlineToolbar = true,
+  accentTone = ACCENTS.violet,
+}: {
+  inlineToolbar?: boolean;
+  accentTone?: typeof ACCENTS[keyof typeof ACCENTS];
+} = {}) {
   const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
   const { toast } = useToast();
   const themesQ = useThemes();
@@ -257,52 +269,49 @@ export default function Tema() {
     }
   }
 
+  const headerActions = (
+    <>
+      <input
+        ref={importFileRef}
+        type="file"
+        accept="application/json"
+        className="hidden"
+        onChange={handleImport}
+        data-testid="input-import-theme"
+      />
+      <button
+        className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+        onClick={() => importFileRef.current?.click()}
+        data-testid="btn-import-theme"
+      >
+        ↑ Importer
+      </button>
+      <button
+        className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+        onClick={handleExport}
+        disabled={!activeTheme}
+        data-testid="btn-export-theme"
+      >
+        ↓ Eksporter
+      </button>
+      <button
+        className={`text-sm ${accentTone.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-40`}
+        onClick={handleSave}
+        disabled={!selectedFrontId || !activeThemeId || upsertOverride.isPending}
+        data-testid="btn-save-theme"
+      >
+        {"→ Lagre"}
+      </button>
+    </>
+  );
+
   return (
-    <NerveShell
-      activeHub="innhold"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Innhold & SEO", "Front-stil"]}
-      pageTitle="Front-stil"
-      pageSubtitle={"Velg en mal, finjuster per front, og se endringen live"}
-      nav={innholdNav("tema")}
-      accent={accent}
-      headerActions={
-        <>
-          <input
-            ref={importFileRef}
-            type="file"
-            accept="application/json"
-            className="hidden"
-            onChange={handleImport}
-            data-testid="input-import-theme"
-          />
-          <button
-            className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
-            onClick={() => importFileRef.current?.click()}
-            data-testid="btn-import-theme"
-          >
-            ↑ Importer
-          </button>
-          <button
-            className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
-            onClick={handleExport}
-            disabled={!activeTheme}
-            data-testid="btn-export-theme"
-          >
-            ↓ Eksporter
-          </button>
-          <button
-            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-40`}
-            onClick={handleSave}
-            disabled={!selectedFrontId || !activeThemeId || upsertOverride.isPending}
-            data-testid="btn-save-theme"
-          >
-            {"→ Lagre"}
-          </button>
-        </>
-      }
-    >
+    <>
+      {inlineToolbar ? (
+        <div className="flex flex-wrap items-center gap-2" data-testid="tema-overrides-inline-toolbar">
+          {headerActions}
+        </div>
+      ) : null}
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-tema-heading">Tema</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-tema-sub">
@@ -580,7 +589,28 @@ export default function Tema() {
           )}
         </Card>
       </div>
-    {confirmDialog}
+      {confirmDialog}
+    </>
+  );
+}
+
+/**
+ * Legacy default export — beholdes for `/admin/p/Tema`-fallback. Den
+ * unifiserte hubben (Task #2098) bruker `TemaOverridesPanel` direkte.
+ */
+export default function Tema() {
+  return (
+    <NerveShell
+      activeHub="innhold"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Innhold & SEO", "Front-stil"]}
+      pageTitle="Front-stil"
+      pageSubtitle={"Velg en mal, finjuster per front, og se endringen live"}
+      nav={innholdNav("tema")}
+      accent={accent}
+    >
+      <TemaOverridesPanel />
     </NerveShell>
   );
 }

@@ -288,8 +288,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "art",      label: "nav.items.articles",           icon: <span>≡</span>, active: isActive("art") },
         { id: "sider",    label: "nav.items.pages",              icon: <span>▤</span>, active: isActive("sider") },
         { id: "lp",       label: "nav.items.landingPageBuilder", icon: <span>▦</span>, active: isActive("lp") },
-        // Task #482 — Tema- og blokk-system per front
-        { id: "tema",     label: "nav.items.theme",              icon: <span>◐</span>, active: isActive("tema") },
+        // Task #2098 — «Tema» (per-front overrides) er slått sammen med
+        // «Temaer» (Hello-Front-håndtering) under MatrixCore → Temaer.
+        // Sidebar-oppføringen her er fjernet, og `/admin/innhold/tema`
+        // redirecter til den unifiserte hubben med overrides-fanen aktiv.
         // Task #1662 — "Blokk-bibliotek" (data-drevne blokk-varianter) og
         // "Blokk-galleri" (mockup-preview-ruter) er slått sammen til én
         // "Blokker"-rad i sidebaren med faner Bibliotek / Galleri inne på

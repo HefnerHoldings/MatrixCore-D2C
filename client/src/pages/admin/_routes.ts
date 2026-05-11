@@ -230,8 +230,13 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // lenge `storefront_product_events`-rader tas vare på + se siste-
       // kjøring.
       "storefront-events-retensjon": "StorefrontEventsRetensjon",
-      // Task #482 — Tema- og blokk-system per front
-      tema: "Tema",
+      // Task #482 — Tema- og blokk-system per front.
+      // Task #2098 — Tema-overrides og Hello-Front-håndtering er slått
+      // sammen til én flate under MatrixCore → Temaer. Slugen bevares
+      // som backstop slik at deep-links ikke 404-er; AdminHubSubPage i
+      // `Page.tsx` redirect-er faktisk URL-en til den unifiserte hubben
+      // med overrides-fanen aktiv.
+      tema: "Temaer",
       blokker: "BlokkBibliotek",
       // Task #776 — Blokk-galleri: sentralt galleri over alle preview-
       // ruter (blokk-skall + side-varianter) fra mockup-sandkassen, med

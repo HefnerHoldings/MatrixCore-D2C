@@ -353,9 +353,25 @@ export function AdminHubPage() {
   );
 }
 
+/**
+ * Task #2098 — Legacy hub-page-URL-er som skal redirecte til en kanonisk
+ * URL i en annen hub. Brukes når sider er slått sammen (f.eks. «Tema»
+ * under Innhold + «Temaer» under MatrixCore → felles flate med faner).
+ */
+const LEGACY_HUB_PAGE_REDIRECTS: Record<string, string> = {
+  "innhold/tema": "/admin/matrixcore/temaer?tab=overrides",
+};
+
 /** `/admin/:hub/:page` → specific page within hub. */
 export function AdminHubSubPage() {
   const [, params] = useRoute<{ hub: string; page: string }>("/admin/:hub/:page");
+  const [, setLocation] = useLocation();
+  const key = params?.hub && params?.page ? `${params.hub}/${params.page}` : null;
+  const redirectTo = key ? LEGACY_HUB_PAGE_REDIRECTS[key] : undefined;
+  useEffect(() => {
+    if (redirectTo) setLocation(redirectTo, { replace: true });
+  }, [redirectTo, setLocation]);
+  if (redirectTo) return null;
   const componentName = resolveAdminRoute(params?.hub, params?.page);
   return (
     <AdminAuthGate>
