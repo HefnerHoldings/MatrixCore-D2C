@@ -3,6 +3,7 @@ import { storage } from "../storage";
 import { db } from "../db";
 import { requireAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
 import { insertKeywordSuggestionSchema, contentPlanItems, articles, categories, pageViews, conversions } from "@shared/schema";
+import type { NoveltyReport } from "@shared/schema";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages, processArticleImagesV2, shouldUseVisualEngineV2, getRecentImageLog } from "../image-pipeline";
 import { imageVariants } from "@shared/schema";
@@ -49,6 +50,116 @@ export function registerContentArticleRoutes(app: Express) {
     } catch (error) {
       console.error("Content stats error:", error);
       res.status(500).json({ error: "Kunne ikke hente innholdsstatistikk" });
+    }
+  });
+
+  // Task #2086 — Aggregert kvalitets-rapport for én artikkel.
+  // Brukes av ArtikkelEditorFullskjerm sitt høyre-panel slik at panelet
+  // viser samme svakhets-typer som novelty/widget-engine ellers eksponerer
+  // i stedet for hardkodede mock-fixturer pr. id 0..11.
+  app.get("/api/admin/articles/:id/quality", requireAdmin, requireSection("innhold"), async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      type Alvor = "advarsel" | "info" | "ok";
+      const weaknesses: { tittel: string; sub: string; alvor: Alvor }[] = [];
+
+      const html = article.content || "";
+      const internalLinks = (html.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+      const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      const wordCount = text ? text.split(/\s+/).filter(Boolean).length : 0;
+
+      if (article.featuredImageUrl && !(article.featuredImageAlt && article.featuredImageAlt.trim().length >= 10)) {
+        weaknesses.push({
+          tittel: "Hovedbildet mangler god alt-tekst",
+          sub: "Skriv en beskrivende alt-tekst på minst 10 tegn for SEO og tilgjengelighet",
+          alvor: "advarsel",
+        });
+      }
+
+      if (internalLinks === 0) {
+        weaknesses.push({
+          tittel: "Mangler interne lenker",
+          sub: "Lenk til relaterte artikler eller produkter for bedre SEO",
+          alvor: "advarsel",
+        });
+      }
+
+      if (!article.metaDescription || article.metaDescription.trim().length < 100) {
+        weaknesses.push({
+          tittel: "Meta-beskrivelse er kort eller mangler",
+          sub: "Skriv 140–160 tegn som lokker til klikk fra søk",
+          alvor: "info",
+        });
+      } else if (article.metaDescription.length > 170) {
+        weaknesses.push({
+          tittel: "Meta-beskrivelse for lang",
+          sub: `${article.metaDescription.length} tegn — anbefalt under 160`,
+          alvor: "advarsel",
+        });
+      }
+
+      if (wordCount > 0 && wordCount < 600) {
+        weaknesses.push({
+          tittel: "Lav lesetid",
+          sub: `Kun ~${wordCount} ord — minimum 600 anbefales for SEO-konkurransedyktighet`,
+          alvor: "advarsel",
+        });
+      } else if (wordCount === 0) {
+        weaknesses.push({
+          tittel: "Tom artikkel",
+          sub: "Skriv minst 100 ord før kvalitets-AI kan analysere",
+          alvor: "info",
+        });
+      }
+
+      const novelty = (article.noveltyReport as NoveltyReport | null) ?? null;
+      if (novelty?.status === "red") {
+        weaknesses.push({
+          tittel: "Høy likhet til eksisterende innhold",
+          sub: novelty.suggestion ?? "Vurder å skrive om intro og konklusjon for å øke unikhet",
+          alvor: "advarsel",
+        });
+      } else if (novelty?.status === "yellow") {
+        weaknesses.push({
+          tittel: "Noe likhet til eksisterende innhold",
+          sub: novelty.suggestion ?? "Vurder å variere språk og vinkling",
+          alvor: "info",
+        });
+      }
+
+      let score = 0;
+      if (typeof article.aiQualityScore === "number") score = article.aiQualityScore;
+      else if (typeof article.seoScore === "number") score = article.seoScore;
+      else if (novelty) score = Math.round((1 - Math.min(1, Math.max(0, novelty.score))) * 100);
+
+      const tone: "ok" | "warn" | "low" = score >= 80 ? "ok" : score >= 60 ? "warn" : score > 0 ? "low" : "low";
+      const toneText =
+        score === 0 ? "Ikke analysert ennå" :
+        score >= 80 ? "Utmerket kvalitet" :
+        score >= 60 ? "Trenger gjennomgang" :
+        "Trenger fullføring";
+
+      res.json({
+        qualityScore: score,
+        qualityTone: tone,
+        qualityText: toneText,
+        weaknesses,
+        wordCount,
+        internalLinks,
+        novelty: novelty
+          ? { status: novelty.status, score: novelty.score, suggestion: novelty.suggestion ?? null }
+          : null,
+        lastSavedAt: article.updatedAt instanceof Date
+          ? article.updatedAt.toISOString()
+          : (article.updatedAt ?? null),
+      });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Quality fetch error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kvalitets-data" });
     }
   });
 

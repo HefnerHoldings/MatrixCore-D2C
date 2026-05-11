@@ -1845,6 +1845,32 @@ export function useArticle(id: string | null | undefined) {
   });
 }
 
+// Task #2086 — Aggregert kvalitets-data for én artikkel (score + svakheter +
+// updatedAt). Brukes av ArtikkelEditorFullskjerm sitt høyre-panel slik at vi
+// ikke lenger leser hardkodede mock-fixturer.
+export interface ArticleQualityWeakness {
+  tittel: string;
+  sub: string;
+  alvor: "advarsel" | "info" | "ok";
+}
+export interface ArticleQuality {
+  qualityScore: number;
+  qualityTone: "ok" | "warn" | "low";
+  qualityText: string;
+  weaknesses: ArticleQualityWeakness[];
+  wordCount: number;
+  internalLinks: number;
+  novelty: { status: "green" | "yellow" | "red"; score: number; suggestion: string | null } | null;
+  lastSavedAt: string | null;
+}
+export function useArticleQuality(id: string | null | undefined) {
+  return useQuery<ArticleQuality>({
+    queryKey: [`/api/admin/articles/${id}/quality`],
+    queryFn: () => fetchJson<ArticleQuality>(`/api/admin/articles/${id}/quality`),
+    enabled: Boolean(id),
+  });
+}
+
 // --- Innhold: media library (Task #160) ---
 export interface MediaAsset {
   id: string;
