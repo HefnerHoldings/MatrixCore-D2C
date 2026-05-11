@@ -43,6 +43,14 @@ interface BySourceSegment {
 interface BySourceResponse {
   rangeFrom: string; rangeTo: string; segments: BySourceSegment[];
 }
+interface BySourceTimeseriesPoint {
+  day: string; searches: number; clicks: number; orders: number;
+  revenueOre: number; ctr: number; purchaseRate: number;
+}
+interface BySourceTimeseriesResponse {
+  rangeFrom: string; rangeTo: string; days: string[];
+  series: { source: string; points: BySourceTimeseriesPoint[] }[];
+}
 interface FunnelResponse {
   rangeFrom: string; rangeTo: string;
   steps: { searches: number; clicks: number; productViews: number; orders: number };
@@ -124,11 +132,13 @@ function Sparkline({ values, height = 36, width = 220, stroke = "#1e40af" }: {
 }
 
 // ---------- hovedkomponent ----------
-type TabId = "oversikt" | "topp" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer" | "ab-test" | "bots";
+type TabId = "oversikt" | "topp" | "pr-kilde" | "no-results" | "frustrasjon" | "konvertering" | "trender" | "synonymer" | "ab-test" | "bots";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "oversikt", label: "Oversikt" },
   { id: "topp", label: "Topp-spørringer" },
+  // Task #2071 — Pr. kilde: trending vs. organisk CTR + konvertering.
+  { id: "pr-kilde", label: "Pr. kilde" },
   { id: "no-results", label: "No-results" },
   { id: "frustrasjon", label: "Frustrasjon" },
   { id: "konvertering", label: "Konvertering" },
@@ -266,6 +276,7 @@ export default function Sokeanalyse() {
 
         {tab === "oversikt" && <OversiktTab baseQs={baseQs} compareBaseQs={compareBaseQs} tsQs={tsQs} t={t} />}
         {tab === "topp" && <ToppTab baseQs={baseQs} />}
+        {tab === "pr-kilde" && <PrKildeTab baseQs={baseQs} />}
         {tab === "no-results" && <NoResultsTab baseQs={baseQs} frontId={frontId} />}
         {tab === "frustrasjon" && <FrustrasjonTab baseQs={baseQs} />}
         {tab === "konvertering" && <KonverteringTab baseQs={baseQs} />}
@@ -345,8 +356,6 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
           testId="kpi-attributed-revenue" />
       </div>
 
-      <BySourceCard baseQs={baseQs} />
-
       <div className="grid grid-cols-12 gap-4 mt-4">
         <Card title="Søk pr. dag" subtitle={`Periode: ${series.length} dager`} className="col-span-7">
           {tsQ.isLoading && <StateNote testId="state-overview-ts-loading">Henter…</StateNote>}
@@ -375,6 +384,21 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
       </div>
     </>
   );
+}
+
+// Task #2071 — Visnings-label for `source`-feltet. Klienten sender
+// `trending` (Home-widget), `trending_suggest` (modal) og `recent_suggest`
+// (nylige søk i modal). Ukjente kilder vises uendret.
+function sourceLabel(source: string): string {
+  switch (source) {
+    case "trending": return "Trending (Home-widget)";
+    case "trending_suggest": return "Trending (modal)";
+    case "recent_suggest": return "Nylige søk";
+    case "suggest": return "Suggest (skriving)";
+    case "direct": return "Direkte søk";
+    case "prefix": return "Prefiks-søk";
+    default: return source;
+  }
 }
 
 // Task #2068 — Trending-widget effekt-måling. Splitter søk/klikk/CTR
@@ -407,6 +431,7 @@ function BySourceCard({ baseQs }: { baseQs: string }) {
               <th className="text-right py-1.5 px-2">Klikk</th>
               <th className="text-right py-1.5 px-2">CTR</th>
               <th className="text-right py-1.5 px-2">Ordre</th>
+              <th className="text-right py-1.5 px-2">Kjøps-rate (søk→ordre)</th>
               <th className="text-right py-1.5 px-2">Konv. (klikk→ordre)</th>
               <th className="text-right py-1.5 px-2">Inntekt</th>
               <th className="text-right py-1.5 px-2">Kr / søk</th>
@@ -416,7 +441,7 @@ function BySourceCard({ baseQs }: { baseQs: string }) {
             {segments.map((s) => (
               <tr key={s.source} className="border-b border-slate-50" data-testid={`row-by-source-${s.source}`}>
                 <td className="py-1.5 px-2 font-semibold text-slate-800">
-                  {s.source === "trending" ? "Trending-widget" : s.source === "direct" ? "Direkte søk" : s.source}
+                  {sourceLabel(s.source)}
                 </td>
                 <td className="py-1.5 px-2 text-right tabular-nums" data-testid={`cell-searches-${s.source}`}>{s.searches}</td>
                 <td className="py-1.5 px-2 text-right tabular-nums text-slate-500">
@@ -425,6 +450,9 @@ function BySourceCard({ baseQs }: { baseQs: string }) {
                 <td className="py-1.5 px-2 text-right tabular-nums">{s.clicks}</td>
                 <td className="py-1.5 px-2 text-right tabular-nums" data-testid={`cell-ctr-${s.source}`}>{formatPct(s.ctr)}</td>
                 <td className="py-1.5 px-2 text-right tabular-nums">{s.orders}</td>
+                <td className="py-1.5 px-2 text-right tabular-nums" data-testid={`cell-purchase-rate-${s.source}`}>
+                  {formatPct(s.searches > 0 ? s.orders / s.searches : 0)}
+                </td>
                 <td className="py-1.5 px-2 text-right tabular-nums" data-testid={`cell-conv-${s.source}`}>{formatPct(s.conversionRate)}</td>
                 <td className="py-1.5 px-2 text-right tabular-nums">{formatNok(s.revenueOre)}</td>
                 <td className="py-1.5 px-2 text-right tabular-nums text-slate-500">{formatNok(s.revenuePerSearchOre)}</td>
@@ -437,6 +465,124 @@ function BySourceCard({ baseQs }: { baseQs: string }) {
         Konvertering måles via daglig søke-attribusjons-jobb som lagrer kilden i <code>attribution_meta.search_source</code>.
         Trending-trafikk attribueres når brukeren klikker et trending-forslag og deretter et resultat.
       </p>
+    </Card>
+  );
+}
+
+// Task #2071 — Pr. kilde-fane. Viser tabellen pr. kilde + tidsserier
+// (siste 30 dager) for søk, CTR og kjøps-rate slik at admin kan se om
+// trending-widget-ene faktisk konverterer over tid.
+function PrKildeTab({ baseQs }: { baseQs: string }) {
+  const tsQ = useQuery<BySourceTimeseriesResponse>({
+    queryKey: ["/api/admin/reports/search-analytics/by-source-timeseries", baseQs],
+    queryFn: () =>
+      fetchJson<BySourceTimeseriesResponse>(
+        `/api/admin/reports/search-analytics/by-source-timeseries${baseQs}`,
+      ),
+  });
+  const series = tsQ.data?.series ?? [];
+  // Begrens til topp 6 kilder for plot — resten kan inspiseres i tabellen.
+  const topSeries = series.slice(0, 6);
+  const palette = ["#1e40af", "#0ea5e9", "#16a34a", "#d97706", "#9333ea", "#dc2626"];
+
+  return (
+    <div data-testid="tab-pr-kilde">
+      <BySourceCard baseQs={baseQs} />
+
+      <div className="grid grid-cols-12 gap-4 mt-4">
+        <SourceTrendCard
+          title="Søk pr. dag pr. kilde"
+          subtitle="Volum-trend siste periode"
+          metric={(p) => p.searches}
+          format={(v) => String(v)}
+          series={topSeries}
+          palette={palette}
+          state={tsQ}
+          testId="card-source-ts-searches"
+          className="col-span-4"
+        />
+        <SourceTrendCard
+          title="CTR pr. dag pr. kilde"
+          subtitle="Klikk / søk"
+          metric={(p) => p.ctr}
+          format={formatPct}
+          series={topSeries}
+          palette={palette}
+          state={tsQ}
+          testId="card-source-ts-ctr"
+          className="col-span-4"
+        />
+        <SourceTrendCard
+          title="Kjøps-rate pr. dag pr. kilde"
+          subtitle="Site-search-attribuerte ordre / søk"
+          metric={(p) => p.purchaseRate}
+          format={formatPct}
+          series={topSeries}
+          palette={palette}
+          state={tsQ}
+          testId="card-source-ts-purchase"
+          className="col-span-4"
+        />
+      </div>
+
+      <p className="text-[11px] text-slate-500 mt-2">
+        Tidsserien viser de {topSeries.length} kildene med flest søk i perioden.
+        Kjøps-raten oppdateres etter at den daglige søke-attribusjons-jobben har
+        kjørt og merket ordre med <code>attribution_meta.search_source</code>.
+      </p>
+    </div>
+  );
+}
+
+function SourceTrendCard({
+  title, subtitle, metric, format, series, palette, state, testId, className,
+}: {
+  title: string;
+  subtitle: string;
+  metric: (p: BySourceTimeseriesPoint) => number;
+  format: (v: number) => string;
+  series: { source: string; points: BySourceTimeseriesPoint[] }[];
+  palette: string[];
+  state: { isLoading: boolean };
+  testId: string;
+  className?: string;
+}) {
+  const hasData = series.some((s) => s.points.some((p) => metric(p) > 0));
+  return (
+    <Card title={title} subtitle={subtitle} className={className}>
+      {state.isLoading && <StateNote testId={`${testId}-loading`}>Henter…</StateNote>}
+      {!state.isLoading && !hasData && (
+        <StateNote testId={`${testId}-empty`}>Ingen data i valgt periode.</StateNote>
+      )}
+      {hasData && (
+        <div data-testid={testId} className="space-y-1.5">
+          {series.map((s, i) => {
+            const values = s.points.map(metric);
+            const last = values.length > 0 ? values[values.length - 1] : 0;
+            const stroke = palette[i % palette.length];
+            return (
+              <div
+                key={s.source}
+                className="flex items-center gap-2"
+                data-testid={`${testId}-row-${s.source}`}
+              >
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ backgroundColor: stroke }}
+                  aria-hidden
+                />
+                <span className="text-[11px] text-slate-700 truncate min-w-[100px]">
+                  {sourceLabel(s.source)}
+                </span>
+                <Sparkline values={values} stroke={stroke} width={140} height={22} />
+                <span className="text-[11px] text-slate-500 tabular-nums ml-auto">
+                  {format(last)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </Card>
   );
 }

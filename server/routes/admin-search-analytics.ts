@@ -680,6 +680,126 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
     }
   });
 
+  // 3d) By-source-timeseries — Task #2071. Daglig tidsserie pr. kilde
+  // (søk, klikk, ordre) slik at Pr. kilde-fanen kan plotte trending vs.
+  // direkte over siste 30 dager. Begrenser til top-N kilder for å unngå
+  // svært brede payloads.
+  app.get("/api/admin/reports/search-analytics/by-source-timeseries", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+
+      const evRes = await db.execute<{
+        day: string; source: string | null; searches: number; clicks: number;
+      }>(sql`
+        SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+               COALESCE(source, 'direct') AS source,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks
+          FROM search_analytics_events
+         WHERE created_at >= ${from} AND created_at < ${to}
+           AND bot_flagged = FALSE
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         GROUP BY 1, 2
+         ORDER BY 1
+      `);
+
+      let orderRows: Array<{ day: string; source: string | null; orders: number; revenue_ore: number }> = [];
+      try {
+        const oRes = await db.execute<{ day: string; source: string | null; orders: number; revenue_ore: number }>(sql`
+          SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+                 COALESCE(attribution_meta->>'search_source', 'direct') AS source,
+                 COUNT(*)::int AS orders,
+                 COALESCE(SUM(order_value), 0)::bigint AS revenue_ore
+            FROM orders
+           WHERE attribution_source = 'site_search'
+             AND created_at >= ${from} AND created_at < ${to}
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY 1, 2
+           ORDER BY 1
+        `);
+        orderRows = oRes.rows;
+      } catch (err) {
+        logger.warn("AdminSearchAnalytics", "by-source-timeseries orders unavailable — degrading", {
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      // Bygg samlet sett av dager + kilder.
+      const dayKey = (d: string) => d;
+      const days = new Set<string>();
+      const sourceTotals = new Map<string, number>();
+      for (const r of evRes.rows) {
+        const day = String(r.day);
+        const src = String(r.source ?? "direct");
+        days.add(day);
+        sourceTotals.set(src, (sourceTotals.get(src) ?? 0) + Number(r.searches ?? 0));
+      }
+      for (const r of orderRows) {
+        const day = String(r.day);
+        const src = String(r.source ?? "direct");
+        days.add(day);
+        if (!sourceTotals.has(src)) sourceTotals.set(src, 0);
+      }
+
+      const sources = Array.from(sourceTotals.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([s]) => s);
+
+      // Map (day, source) → metrics.
+      type Cell = { searches: number; clicks: number; orders: number; revenueOre: number };
+      const cells = new Map<string, Cell>();
+      const cellKey = (d: string, s: string) => `${d}::${s}`;
+      const ensureCell = (d: string, s: string): Cell => {
+        const k = cellKey(d, s);
+        let c = cells.get(k);
+        if (!c) { c = { searches: 0, clicks: 0, orders: 0, revenueOre: 0 }; cells.set(k, c); }
+        return c;
+      };
+      for (const r of evRes.rows) {
+        const c = ensureCell(String(r.day), String(r.source ?? "direct"));
+        c.searches += Number(r.searches ?? 0);
+        c.clicks += Number(r.clicks ?? 0);
+      }
+      for (const r of orderRows) {
+        const c = ensureCell(String(r.day), String(r.source ?? "direct"));
+        c.orders += Number(r.orders ?? 0);
+        c.revenueOre += Number(r.revenue_ore ?? 0);
+      }
+
+      const sortedDays = Array.from(days).sort();
+      const series = sources.map((source) => ({
+        source,
+        points: sortedDays.map((day) => {
+          const c = cells.get(cellKey(day, source)) ?? { searches: 0, clicks: 0, orders: 0, revenueOre: 0 };
+          return {
+            day: dayKey(day),
+            searches: c.searches,
+            clicks: c.clicks,
+            orders: c.orders,
+            revenueOre: c.revenueOre,
+            ctr: c.searches > 0 ? c.clicks / c.searches : 0,
+            purchaseRate: c.searches > 0 ? c.orders / c.searches : 0,
+          };
+        }),
+      }));
+
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        days: sortedDays,
+        series,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "by-source-timeseries failed", {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({ error: "search_analytics_by_source_timeseries_failed" });
+    }
+  });
+
   // 4) Position bias: klikk-fordeling pr. resultat-posisjon.
   app.get("/api/admin/reports/search-analytics/position-bias", requireAdmin, async (req, res) => {
     try {
