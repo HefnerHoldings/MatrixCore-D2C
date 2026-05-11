@@ -8,10 +8,14 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
 const searchSuggestMock = vi.fn();
+const fetchTrendingMock = vi.fn();
+const trackEventMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     searchSuggest: (...args: unknown[]) => searchSuggestMock(...args),
+    fetchTrending: (...args: unknown[]) => fetchTrendingMock(...args),
+    trackEvent: (...args: unknown[]) => trackEventMock(...args),
   },
 }));
 
@@ -32,12 +36,21 @@ describe("<SearchModal /> — autocomplete", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     searchSuggestMock.mockReset();
+    fetchTrendingMock.mockReset();
+    trackEventMock.mockReset();
     searchSuggestMock.mockResolvedValue({
       suggestions: [
         { kind: "product", text: "Royal Tan", slug: "royal-tan" },
         { kind: "query", text: "selvbruning", slug: null },
       ],
     });
+    fetchTrendingMock.mockResolvedValue({
+      queries: [
+        { query: "selvbruning", searches: 42 },
+        { query: "ansikt", searches: 17 },
+      ],
+    });
+    trackEventMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -122,5 +135,40 @@ describe("<SearchModal /> — autocomplete", () => {
     });
     await flush();
     expect(searchSuggestMock).not.toHaveBeenCalled();
+  });
+
+  it("viser trending-forslag når input er tomt", async () => {
+    renderModal();
+    await flush();
+    expect(fetchTrendingMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("region-search-trending")).toBeTruthy();
+    expect(screen.getByTestId("button-trending-suggestion-0")).toBeTruthy();
+    expect(screen.getByTestId("button-trending-suggestion-1")).toBeTruthy();
+  });
+
+  it("trending er skjult når prefiks er ≥ 2 tegn", async () => {
+    renderModal();
+    await flush();
+    const input = screen.getByTestId("input-search-modal");
+    fireEvent.change(input, { target: { value: "ro" } });
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+    });
+    await flush();
+    expect(screen.queryByTestId("region-search-trending")).toBeNull();
+  });
+
+  it("klikk på trending-forslag fyrer search_performed med source=trending_suggest og navigerer", async () => {
+    const { history, onClose } = renderModal();
+    await flush();
+    fireEvent.click(screen.getByTestId("button-trending-suggestion-1"));
+
+    expect(trackEventMock).toHaveBeenCalledTimes(1);
+    expect(trackEventMock.mock.calls[0][0]).toMatchObject({
+      eventName: "search_performed",
+      payload: { query: "ansikt", source: "trending_suggest" },
+    });
+    expect(onClose).toHaveBeenCalled();
+    expect(history[history.length - 1]).toBe("/sok?q=ansikt");
   });
 });

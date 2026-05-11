@@ -3,11 +3,17 @@
 // Åpnes fra header-knappen, debouncer input ~200 ms, henter top-5
 // forslag fra `sdk.searchSuggest` og lar brukeren navigere til
 // /sok?q=… ved Enter eller forslag-klikk.
+//
+// Task #2067 — Når input-prefiks er tomt eller < 2 tegn viser dropdown
+// trending-søk i stedet for prefiks-forslag. Klikk på et trending-
+// forslag fyrer `search_performed` med `source: "trending_suggest"`
+// (skiller seg fra Home-widgetens `source: "trending"` så SS-4 kan
+// måle modal-flaten separat).
 
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
-import type { SearchSuggestion } from "@matrixcore/storefront-sdk";
+import type { SearchSuggestion, TrendingSearchResponse } from "@matrixcore/storefront-sdk";
 
 const DEBOUNCE_MS = 200;
 
@@ -21,6 +27,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
+  const [trending, setTrending] = useState<TrendingSearchResponse["queries"]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Reset og fokus når modalen åpnes.
@@ -31,6 +38,17 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
     setSuggestions([]);
     const t = window.setTimeout(() => inputRef.current?.focus(), 30);
     return () => window.clearTimeout(t);
+  }, [open]);
+
+  // Hent trending når modalen åpnes — bakgrunns-fetch så det er klart
+  // når brukeren ser tomt input.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    sdk.fetchTrending({ limit: 5 })
+      .then((r) => { if (!cancelled) setTrending(r.queries); })
+      .catch(() => { /* nice-to-have */ });
+    return () => { cancelled = true; };
   }, [open]);
 
   // Lukk på Escape.
@@ -77,7 +95,18 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
     go(s.text);
   }
 
+  function pickTrending(q: string) {
+    void sdk.trackEvent({
+      eventName: "search_performed",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      payload: { query: q, source: "trending_suggest" },
+    }).catch(() => undefined);
+    go(q);
+  }
+
   if (!open) return null;
+
+  const showTrending = debounced.length < 2 && trending.length > 0;
 
   return (
     <div
@@ -134,6 +163,52 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
             aria-label="Søkefelt"
           />
         </form>
+
+        {showTrending && (
+          <div data-testid="region-search-trending" style={{ marginTop: 12 }}>
+            <p
+              style={{
+                margin: "0 0 6px",
+                fontSize: 11,
+                color: "#8a7a64",
+                textTransform: "uppercase",
+                letterSpacing: 0.5,
+              }}
+            >
+              Trending nå
+            </p>
+            <ul
+              data-testid="list-search-trending"
+              style={{ listStyle: "none", padding: 0, margin: 0 }}
+            >
+              {trending.map((tq, idx) => (
+                <li key={`trending-${tq.query}`}>
+                  <button
+                    type="button"
+                    data-testid={`button-trending-suggestion-${idx}`}
+                    onClick={() => pickTrending(tq.query)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      background: "transparent",
+                      color: "#f5e9d6",
+                      border: "none",
+                      borderBottom: "1px solid #3a2a1a",
+                      cursor: "pointer",
+                      fontSize: 14,
+                    }}
+                  >
+                    <span style={{ marginRight: 8, fontSize: 11, color: "#8a7a64" }}>
+                      Trending
+                    </span>
+                    {tq.query}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {debounced.length >= 2 && (
           <ul
