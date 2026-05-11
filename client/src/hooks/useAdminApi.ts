@@ -2176,6 +2176,34 @@ export function useExperiments() {
   });
 }
 
+// Task #2084 — opprett A/B-test fra modalen i AbTestOppsetter.
+export interface CreateExperimentInput {
+  name: string;
+  description?: string | null;
+  goalDescription?: string | null;
+  variantALabel: string;
+  variantBLabel: string;
+  trafficSplitA: number;
+  goalMetric: "conversion_rate" | "aov" | "revenue_per_visit" | "cpa" | "roas" | "revenue";
+  minSampleSize: number;
+  runtimeDays: number;
+  significancePct: number;
+  productSlug?: string | null;
+}
+
+export function useCreateExperiment() {
+  const qc = useQueryClient();
+  return useMutation<MarketingExperiment, Error, CreateExperimentInput>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/admin/experiments", input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
+    },
+  });
+}
+
 export interface ContentPlan {
   id: string;
   month: number;

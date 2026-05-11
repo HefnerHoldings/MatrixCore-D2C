@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { z } from "zod";
 import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { useExperiments, formatRelative, type MarketingExperiment } from "@/hooks/useAdminApi";
+import { useExperiments, useCreateExperiment, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.violet;
 
@@ -34,8 +36,95 @@ function daysRunning(exp: MarketingExperiment): number {
   return Math.max(0, Math.round((end - start) / 86400000));
 }
 
+const GOAL_METRIC_OPTIONS: { value: CreateExperimentInput["goalMetric"]; label: string }[] = [
+  { value: "conversion_rate", label: "Konverteringsrate" },
+  { value: "aov", label: "Snittordre (AOV)" },
+  { value: "revenue_per_visit", label: "Inntekt per besøk" },
+  { value: "cpa", label: "CPA" },
+  { value: "roas", label: "ROAS" },
+  { value: "revenue", label: "Inntekt" },
+];
+
+const formSchema = z.object({
+  name: z.string().trim().min(2, "Testnavn må ha minst 2 tegn"),
+  description: z.string().trim().max(500, "Maks 500 tegn").optional(),
+  goalDescription: z.string().trim().max(1000, "Maks 1000 tegn").optional(),
+  variantALabel: z.string().trim().min(1, "Variant A må ha en tittel"),
+  variantBLabel: z.string().trim().min(1, "Variant B må ha en tittel"),
+  trafficSplitA: z.number().int().min(1, "1–99 %").max(99, "1–99 %"),
+  goalMetric: z.enum(["conversion_rate", "aov", "revenue_per_visit", "cpa", "roas", "revenue"]),
+  minSampleSize: z.number().int().min(1, "Min 1 sesjon").max(10_000_000, "For stort tall"),
+  runtimeDays: z.number().int().min(1, "Min 1 dag").max(365, "Maks 365 dager"),
+  significancePct: z.number().int().min(50, "50–99 %").max(99, "50–99 %"),
+});
+
+interface FormState {
+  name: string;
+  description: string;
+  goalDescription: string;
+  variantALabel: string;
+  variantBLabel: string;
+  trafficSplitA: number;
+  goalMetric: CreateExperimentInput["goalMetric"];
+  minSampleSize: number;
+  runtimeDays: number;
+  significancePct: number;
+}
+
+const INITIAL_FORM: FormState = {
+  name: "VELKOMST20 vs FORSTE10",
+  description: "Sammenligne to velkomst-rabatter for nye kunder",
+  goalDescription: "En tydelig produkt-fremhevet CTA med -20 % vil øke konverteringsraten med minst 15 % sammenlignet med generisk «Kjøp nå».",
+  variantALabel: "Original — Kjøp nå",
+  variantBLabel: "Ny CTA — Få første flaske -20 %",
+  trafficSplitA: 50,
+  goalMetric: "conversion_rate",
+  minSampleSize: 1200,
+  runtimeDays: 14,
+  significancePct: 95,
+};
+
 export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
+  const { toast } = useToast();
+  const createExp = useCreateExperiment();
+  const [form, setForm] = useState<FormState>(INITIAL_FORM);
+  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setForm((s) => ({ ...s, [key]: value }));
+    setErrors((e) => ({ ...e, [key]: undefined }));
+    setSubmitError(null);
+  };
+
+  const onSubmit = async () => {
+    const parsed = formSchema.safeParse(form);
+    if (!parsed.success) {
+      const fieldErrors: Partial<Record<keyof FormState, string>> = {};
+      for (const issue of parsed.error.issues) {
+        const k = issue.path[0] as keyof FormState | undefined;
+        if (k) fieldErrors[k] = issue.message;
+      }
+      setErrors(fieldErrors);
+      return;
+    }
+    try {
+      const created = await createExp.mutateAsync({
+        ...parsed.data,
+        description: parsed.data.description || null,
+        goalDescription: parsed.data.goalDescription || null,
+      });
+      toast({ title: "Eksperiment opprettet", description: `«${created.name}» er klar til å starte.` });
+      onClose();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Ukjent feil";
+      setSubmitError(message);
+    }
+  };
+
+  const trafficB = 100 - form.trafficSplitA;
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-abtest-oppsetter">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-abtest-oppsetter" />
@@ -55,93 +144,160 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
                 <label className="text-[11px] tracking-wider text-slate-500 uppercase">Testnavn</label>
                 <input
                   type="text"
-                  defaultValue="VELKOMST20 vs FORSTE10"
+                  value={form.name}
+                  onChange={(e) => set("name", e.target.value)}
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
                   data-testid="input-testnavn"
                 />
+                {errors.name && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-testnavn">{errors.name}</div>}
               </div>
               <div>
                 <label className="text-[11px] tracking-wider text-slate-500 uppercase">Beskrivelse</label>
                 <input
                   type="text"
-                  defaultValue="Sammenligne to velkomst-rabatter for nye kunder"
+                  value={form.description}
+                  onChange={(e) => set("description", e.target.value)}
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
                   data-testid="input-beskrivelse"
                 />
+                {errors.description && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-beskrivelse">{errors.description}</div>}
               </div>
             </div>
             <div>
               <label className="text-[11px] tracking-wider text-slate-500 uppercase">Hypotese</label>
               <textarea
                 rows={2}
-                defaultValue="En tydelig produkt-fremhevet CTA med -20 % vil øke konverteringsraten med minst 15 % sammenlignet med generisk «Kjøp nå»."
+                value={form.goalDescription}
+                onChange={(e) => set("goalDescription", e.target.value)}
                 className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
                 data-testid="input-hypotese"
               />
+              {errors.goalDescription && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-hypotese">{errors.goalDescription}</div>}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="border border-slate-200 rounded-lg p-3" data-testid="card-variant-a">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] tracking-wider font-semibold text-slate-700 uppercase">Variant A — original</span>
-                  <span className="text-[11px] font-semibold text-slate-700 tabular-nums">50 %</span>
+                  <span className="text-[10px] tracking-wider font-semibold text-slate-700 uppercase">Variant A</span>
+                  <span className="text-[11px] font-semibold text-slate-700 tabular-nums">{form.trafficSplitA} %</span>
                 </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-center">
-                  <div className="h-10 bg-white border border-slate-200 rounded mb-2" />
-                  <div className="text-[10px] text-slate-400">Self-Tan Mousse Light</div>
-                  <div className="text-sm font-semibold text-slate-800 mt-0.5 tabular-nums">kr 690</div>
-                  <button className="mt-2 bg-slate-900 text-white text-[12px] rounded-md px-4 py-1.5 w-full" data-testid="btn-cta-variant-a">Kjøp nå</button>
-                </div>
+                <input
+                  type="text"
+                  value={form.variantALabel}
+                  onChange={(e) => set("variantALabel", e.target.value)}
+                  className="w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                  data-testid="input-variant-a"
+                />
+                {errors.variantALabel && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-variant-a">{errors.variantALabel}</div>}
               </div>
               <div className="border-2 border-emerald-300 rounded-lg p-3 bg-emerald-50/30" data-testid="card-variant-b">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] tracking-wider font-semibold text-emerald-700 uppercase">Variant B — ny CTA</span>
-                  <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">50 %</span>
+                  <span className="text-[10px] tracking-wider font-semibold text-emerald-700 uppercase">Variant B</span>
+                  <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">{trafficB} %</span>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-md p-3 text-center">
-                  <div className="h-10 bg-amber-100 border border-amber-200 rounded mb-2" />
-                  <div className="text-[10px] text-slate-400">Self-Tan Mousse Light</div>
-                  <div className="text-sm font-semibold text-slate-800 mt-0.5 tabular-nums">kr 552 <span className="text-[10px] text-slate-400 line-through">kr 690</span></div>
-                  <button className="mt-2 bg-emerald-600 text-white text-[12px] rounded-md px-4 py-1.5 w-full" data-testid="btn-cta-variant-b">Få første flaske → -20 %</button>
-                </div>
+                <input
+                  type="text"
+                  value={form.variantBLabel}
+                  onChange={(e) => set("variantBLabel", e.target.value)}
+                  className="w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                  data-testid="input-variant-b"
+                />
+                {errors.variantBLabel && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-variant-b">{errors.variantBLabel}</div>}
               </div>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-[11px] tracking-wider text-slate-500 uppercase">Trafikkfordeling</label>
-                <span className="text-[11px] text-slate-700 tabular-nums">A 50 % — B 50 %</span>
+                <span className="text-[11px] text-slate-700 tabular-nums">A {form.trafficSplitA} % — B {trafficB} %</span>
               </div>
-              <input type="range" min={0} max={100} defaultValue={50} className="w-full accent-slate-900" data-testid="slider-trafikk" />
+              <input
+                type="range"
+                min={1}
+                max={99}
+                value={form.trafficSplitA}
+                onChange={(e) => set("trafficSplitA", Number(e.target.value))}
+                className="w-full accent-slate-900"
+                data-testid="slider-trafikk"
+              />
+              {errors.trafficSplitA && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-trafikk">{errors.trafficSplitA}</div>}
             </div>
 
             <div className="grid grid-cols-4 gap-3">
               <div>
                 <label className="text-[11px] tracking-wider text-slate-500 uppercase">Måling</label>
-                <select className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-maling" defaultValue="Konverteringsrate">
-                  <option>Konverteringsrate</option>
-                  <option>Snittordre</option>
-                  <option>Inntekt per besøk</option>
+                <select
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                  data-testid="select-maling"
+                  value={form.goalMetric}
+                  onChange={(e) => set("goalMetric", e.target.value as CreateExperimentInput["goalMetric"])}
+                >
+                  {GOAL_METRIC_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
                 </select>
+                {errors.goalMetric && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-maling">{errors.goalMetric}</div>}
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Min utvalg</label>
-                <input type="text" defaultValue="1 200 sesjoner per variant" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-utvalg" />
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Min utvalg / variant</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.minSampleSize}
+                  onChange={(e) => set("minSampleSize", Number.parseInt(e.target.value, 10) || 0)}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                  data-testid="input-utvalg"
+                />
+                {errors.minSampleSize && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-utvalg">{errors.minSampleSize}</div>}
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Kjøretid</label>
-                <input type="text" defaultValue="14 dager" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-kjoretid" />
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Kjøretid (dager)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={form.runtimeDays}
+                  onChange={(e) => set("runtimeDays", Number.parseInt(e.target.value, 10) || 0)}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                  data-testid="input-kjoretid"
+                />
+                {errors.runtimeDays && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-kjoretid">{errors.runtimeDays}</div>}
               </div>
               <div>
-                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Signifikans</label>
-                <input type="text" defaultValue="95 %" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-signifikans" />
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Signifikans (%)</label>
+                <input
+                  type="number"
+                  min={50}
+                  max={99}
+                  value={form.significancePct}
+                  onChange={(e) => set("significancePct", Number.parseInt(e.target.value, 10) || 0)}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                  data-testid="input-signifikans"
+                />
+                {errors.significancePct && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-signifikans">{errors.significancePct}</div>}
               </div>
             </div>
+
+            {submitError && (
+              <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2" data-testid="err-submit">
+                Kunne ikke lagre eksperiment: {submitError}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
-            <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5" data-testid="btn-start-test">Start test ●</button>
+            <button
+              onClick={onClose}
+              disabled={createExp.isPending}
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+              data-testid="btn-avbryt"
+            >Avbryt</button>
+            <button
+              onClick={onSubmit}
+              disabled={createExp.isPending}
+              className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-60"
+              data-testid="btn-start-test"
+            >{createExp.isPending ? "Lagrer…" : "Start test ●"}</button>
           </div>
         </div>
       </div>

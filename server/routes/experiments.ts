@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
+import { adminRateLimit } from "../middleware/admin-rate-limit";
 import { db } from "../db";
 import { 
   marketingExperiments, insertMarketingExperimentSchema,
@@ -8,6 +9,25 @@ import {
 } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 import { z } from "zod";
+
+const mutationLimit = adminRateLimit("experiments-mutation");
+
+const ALLOWED_GOAL_METRICS = ["conversion_rate", "aov", "revenue_per_visit", "cpa", "roas", "revenue"] as const;
+
+const createExperimentSchema = z.object({
+  name: z.string().trim().min(2, "Testnavn må ha minst 2 tegn").max(160),
+  description: z.string().trim().max(500).optional().nullable(),
+  goalDescription: z.string().trim().max(1000).optional().nullable(),
+  variantALabel: z.string().trim().min(1, "Variant A må ha en tittel").max(120),
+  variantBLabel: z.string().trim().min(1, "Variant B må ha en tittel").max(120),
+  trafficSplitA: z.number().int().min(1, "Trafikkfordeling må være mellom 1 og 99").max(99, "Trafikkfordeling må være mellom 1 og 99"),
+  goalMetric: z.enum(ALLOWED_GOAL_METRICS, { errorMap: () => ({ message: "Velg en gyldig måling" }) }),
+  minSampleSize: z.number().int().min(1, "Min utvalg må være ≥ 1").max(10_000_000),
+  runtimeDays: z.number().int().min(1, "Kjøretid må være ≥ 1 dag").max(365),
+  significancePct: z.number().int().min(50, "Signifikans må være 50–99 %").max(99, "Signifikans må være 50–99 %"),
+  productSlug: z.string().trim().max(200).optional().nullable(),
+});
+export type CreateExperimentInput = z.infer<typeof createExperimentSchema>;
 
 function generateUtmCampaign(name: string): string {
   const slug = name
@@ -78,12 +98,47 @@ export function registerExperimentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/admin/experiments", requireAdmin, async (req, res) => {
+  app.post("/api/admin/experiments", requireAdmin, mutationLimit, async (req, res) => {
     try {
-      const body = insertMarketingExperimentSchema.parse(req.body);
-      const utmCampaign = body.utmCampaign || generateUtmCampaign(body.name);
+      // Task #2084 — to mulige innganger:
+      //   1) modal-formen sender variant + signifikans-felter (createExperimentSchema)
+      //   2) eldre AI-/proposal-flyt sender insertMarketingExperimentSchema-form
+      // Vi prøver modal-formen først, faller tilbake til legacy-skjemaet.
+      const looksLikeModalPayload =
+        req.body && typeof req.body === "object" &&
+        ("variantALabel" in req.body || "variantBLabel" in req.body || "trafficSplitA" in req.body || "significancePct" in req.body);
+      const modalParse = looksLikeModalPayload
+        ? createExperimentSchema.safeParse(req.body)
+        : { success: false } as const;
+      let values: Record<string, unknown>;
+      if (looksLikeModalPayload && !modalParse.success) {
+        return res.status(400).json({ error: "Validation failed", details: modalParse.error.errors });
+      }
+      if (modalParse.success) {
+        const m = modalParse.data;
+        values = {
+          name: m.name,
+          description: m.description ?? null,
+          goalDescription: m.goalDescription ?? null,
+          goalMetric: m.goalMetric,
+          variantALabel: m.variantALabel,
+          variantBLabel: m.variantBLabel,
+          trafficSplitA: m.trafficSplitA,
+          minSampleSize: m.minSampleSize,
+          runtimeDays: m.runtimeDays,
+          significancePct: m.significancePct,
+          productSlug: m.productSlug ?? null,
+          status: "planned",
+          createdBy: "human",
+        };
+      } else {
+        const body = insertMarketingExperimentSchema.parse(req.body);
+        values = { ...body };
+      }
+      const name = String(values.name);
+      const utmCampaign = (values.utmCampaign as string | undefined) || generateUtmCampaign(name);
       const [experiment] = await db.insert(marketingExperiments)
-        .values({ ...body, utmCampaign })
+        .values({ ...values, utmCampaign } as typeof marketingExperiments.$inferInsert)
         .returning();
       res.status(201).json(experiment);
     } catch (error: any) {
