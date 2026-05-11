@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
-import type { Theme, ArticleSummary, Product } from "@matrixcore/storefront-sdk";
+import type { Theme, ArticleSummary, Product, TrendingSearchResponse } from "@matrixcore/storefront-sdk";
 
 export default function Home() {
   const [theme, setTheme] = useState<Theme | null>(null);
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [trending, setTrending] = useState<TrendingSearchResponse["queries"]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [, navigate] = useLocation();
 
   useEffect(() => {
     let cancelled = false;
@@ -19,6 +21,11 @@ export default function Home() {
         setProducts(p.products);
       })
       .catch((e) => !cancelled && setError(String(e)));
+    // Task #2057 — Trending nå-widget over folden. Egen kjede så
+    // hovedlasten ikke blokkeres av en evt. trending-feil.
+    sdk.fetchTrending({ limit: 5 })
+      .then((r) => { if (!cancelled) setTrending(r.queries); })
+      .catch(() => { /* nice-to-have */ });
     return () => { cancelled = true; };
   }, []);
 
@@ -32,6 +39,47 @@ export default function Home() {
         <p>Norges naturlige selvbruning. Utviklet av kjemikere, sertifisert COSMOS, brukt av tusenvis.</p>
         <Link href="/bestill" className="rt-button" data-testid="link-bestill-hero">Bestill nå</Link>
       </section>
+
+      {/* Task #2057 — Trending nå-widget over folden. Klikk navigerer
+          til /sok?q=… og fyrer `search_performed` med
+          `source: "trending"` så vi kan måle effekten i SS-4-rapporten. */}
+      {trending.length > 0 && (
+        <section data-testid="region-home-trending" style={{ margin: "16px 0" }}>
+          <p className="rt-muted" style={{ margin: "0 0 6px", fontSize: 13 }}>Trending nå</p>
+          <ul
+            data-testid="list-home-trending"
+            style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexWrap: "wrap", gap: 8 }}
+          >
+            {trending.map((tq) => (
+              <li key={tq.query}>
+                <button
+                  type="button"
+                  data-testid={`button-home-trending-${tq.query}`}
+                  onClick={() => {
+                    void sdk.trackEvent({
+                      eventName: "search_performed",
+                      url: typeof window !== "undefined" ? window.location.pathname : null,
+                      payload: { query: tq.query, source: "trending" },
+                    }).catch(() => undefined);
+                    navigate(`/sok?q=${encodeURIComponent(tq.query)}`);
+                  }}
+                  style={{
+                    padding: "6px 14px",
+                    borderRadius: 999,
+                    border: "1px solid #d8c8a8",
+                    background: "#fdf8ef",
+                    color: "#3f2a16",
+                    fontSize: 13,
+                    cursor: "pointer",
+                  }}
+                >
+                  {tq.query}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h2>Våre produkter</h2>

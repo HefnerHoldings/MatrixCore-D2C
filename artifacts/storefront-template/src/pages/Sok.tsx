@@ -21,7 +21,7 @@ import { Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
 import { useTracking } from "@/hooks/useTracking";
-import type { SearchResponse, SearchProductHit } from "@matrixcore/storefront-sdk";
+import type { SearchResponse, SearchProductHit, TrendingSearchResponse } from "@matrixcore/storefront-sdk";
 
 function readQueryFromUrl(): string {
   if (typeof window === "undefined") return "";
@@ -37,7 +37,18 @@ export default function Sok() {
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [trending, setTrending] = useState<TrendingSearchResponse["queries"]>([]);
   const { track } = useTracking();
+
+  // Task #2057 — Hent trending-søk én gang ved mount; vises som chips
+  // når input er tomt for å hjelpe discoverability.
+  useEffect(() => {
+    let cancelled = false;
+    sdk.fetchTrending({ limit: 5 })
+      .then((r) => { if (!cancelled) setTrending(r.queries); })
+      .catch(() => { /* trending er nice-to-have — svelg feil */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Debounce input → server-fetch.
   useEffect(() => {
@@ -134,9 +145,54 @@ export default function Sok() {
       <DesignSlot id="search-results" label="Søkeresultater" hint="Server-rangerte treff fra produkt-katalogen.">
         {error && <p data-testid="text-search-error" style={{ color: "crimson", fontSize: 12 }}>{error}</p>}
         {!debounced && (
-          <p data-testid="text-search-empty-query" style={{ fontSize: 12, color: "#666" }}>
-            Skriv noe i søke-feltet for å se treff.
-          </p>
+          <>
+            <p data-testid="text-search-empty-query" style={{ fontSize: 12, color: "#666" }}>
+              Skriv noe i søke-feltet for å se treff.
+            </p>
+            {/* Task #2057 — Trending nå-widget. Klikk fyller søkefeltet
+                og fyrer `search_performed` med `source: "trending"`
+                slik at vi kan måle effekten av widgeten. */}
+            {trending.length > 0 && (
+              <div data-testid="region-search-trending" style={{ marginTop: 12 }}>
+                <p style={{ fontSize: 12, color: "#666", margin: "0 0 6px" }}>Trending nå</p>
+                <ul
+                  data-testid="list-search-trending"
+                  style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexWrap: "wrap", gap: 6 }}
+                >
+                  {trending.map((tq) => (
+                    <li key={tq.query}>
+                      <button
+                        type="button"
+                        data-testid={`button-search-trending-${tq.query}`}
+                        onClick={() => {
+                          setQuery(tq.query);
+                          void track({
+                            eventName: "search_performed",
+                            url: typeof window !== "undefined" ? window.location.pathname : null,
+                            payload: {
+                              query: tq.query,
+                              source: "trending",
+                            },
+                          });
+                        }}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          border: "1px solid #cbd5e1",
+                          background: "#f8fafc",
+                          color: "#1e293b",
+                          fontSize: 12,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {tq.query}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
         )}
         {debounced && loading && !result && (
           <p data-testid="text-search-loading" style={{ fontSize: 12, color: "#666" }}>Søker …</p>

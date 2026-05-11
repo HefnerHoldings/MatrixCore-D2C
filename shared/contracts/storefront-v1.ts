@@ -1116,6 +1116,8 @@ export const STOREFRONT_ROUTES = {
   // Søk (h) — Task #2011 (SS-1) / SS-2-klient mounter mot disse.
   search:             { method: "GET",  path: "/search" },
   searchSuggest:      { method: "GET",  path: "/search/suggest" },
+  // Task #2057 — Trending nå-widget (topp 5 søkeord siste 24t).
+  searchTrending:     { method: "GET",  path: "/search/trending" },
 
   // Retur-status (Task #2006 — RR-4). Signert HMAC-token (30d) i URL.
   returnStatus:       { method: "GET",  path: "/returns/status/:token" },

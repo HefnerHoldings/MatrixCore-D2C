@@ -68,6 +68,7 @@ import {
   type LiveShowEventRequest,
   searchResponse,
   searchSuggestResponse,
+  trendingSearchResponse,
   returnStatusResponse,
   landingPage,
   cookieBannerConfig,
@@ -457,6 +458,17 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       if (opts?.offset != null) params.set("offset", String(opts.offset));
       if (opts?.category) params.set("category", opts.category);
       return get(`${STOREFRONT_ROUTES.search.path}?${params.toString()}`, searchResponse);
+    },
+    /** Task #2057 — Trending nå-widget. Topp N søkespørringer siste 24t
+     *  (server-cachet 5 min, bot-events filtrert). */
+    fetchTrending: (opts?: { limit?: number }) => {
+      const params = new URLSearchParams();
+      if (opts?.limit != null) params.set("limit", String(opts.limit));
+      const qs = params.toString();
+      return get(
+        `${STOREFRONT_ROUTES.searchTrending.path}${qs ? `?${qs}` : ""}`,
+        trendingSearchResponse,
+      );
     },
     /** Autocomplete-forslag for et prefiks (≥ 2 tegn). Returnerer
      *  maks 5 (produkt + populære spørringer). */
