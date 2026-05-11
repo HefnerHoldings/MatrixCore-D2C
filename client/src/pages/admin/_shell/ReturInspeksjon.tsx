@@ -8,7 +8,7 @@
 // Policy-fanen lar admin justere restocking-fee per condition-code og
 // retur-frakt-policy. Ingen mock-data — alt går via REST.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, Card, ACCENTS, StatusPill } from "./_shell";
@@ -82,7 +82,28 @@ type PolicySettings = {
   refundIdempotencyTtlHours: number;
 };
 
+// Task #2007 (RR-5) — Registrer service worker + manifest for PWA-bruk på
+// håndholdt utstyr. Best-effort: feil her skal aldri påvirke admin-flyten.
+function useInspectorPwa(): void {
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (!document.querySelector('link[rel="manifest"][data-rma="1"]')) {
+      const link = document.createElement("link");
+      link.rel = "manifest";
+      link.href = "/manifest-inspector.webmanifest";
+      link.dataset.rma = "1";
+      document.head.appendChild(link);
+    }
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw-inspector.js", { scope: "/admin/nettbutikk/rma/" })
+        .catch(() => {});
+    }
+  }, []);
+}
+
 export default function ReturInspeksjon() {
+  useInspectorPwa();
   const { t } = useTranslation();
   const [tab, setTab] = useState<"queue" | "policies">("queue");
 

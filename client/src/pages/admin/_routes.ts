@@ -175,6 +175,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       rma: "Returbehandling",
       // Task #2005 (RR-3) — tilstandskontroll og kreditering-gate.
       "rma/inspeksjon": "ReturInspeksjon",
+      // Task #2007 (RR-5) — Returrate-rapport per type/årsak/front.
+      "rma/innsikt": "Returrate",
       loyal: "Lojalitetsprogram",
       // Dedikert salgs-rapport-side for nettbutikker (erstatter generisk
       // rapport-bygger her). Bygger-en er fortsatt tilgjengelig via

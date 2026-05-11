@@ -196,6 +196,71 @@ export default function Returbehandling() {
   const { toast } = useToast();
   const [actingId, setActingId] = useState<string | null>(null);
 
+  // Task #2007 (RR-5) — tabs, filtre og bulk-utvalg.
+  const [rmaTab, setRmaTab] = useState<"angrerett" | "reklamasjon" | "bytt" | "inspeksjon">("angrerett");
+  const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [filterFraudOnly, setFilterFraudOnly] = useState<boolean>(false);
+  const [filterMinAmount, setFilterMinAmount] = useState<string>("");
+  const [filterFromDate, setFilterFromDate] = useState<string>("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Task #2007 (RR-5) — bulk-bekreftelse: dry-run henter aggregat
+  // (antall + total foreslått refusjon i øre + skipped) før selve
+  // mutasjonen kjøres. Modal viser tallene så admin ikke utløser
+  // noe ved et uhell.
+  interface BulkDryRun {
+    targetCount: number;
+    skippedCount: number;
+    totalProposedOre: number;
+    targetIds: string[];
+    skipped?: Array<{ id: string; reason: string }>;
+  }
+  interface BulkConfirmState {
+    action: "approve" | "reject";
+    reason?: string;
+    ids: string[];
+    dry?: BulkDryRun;
+    loading: boolean;
+    error?: string;
+  }
+  const [bulkConfirm, setBulkConfirm] = useState<BulkConfirmState | null>(null);
+  const bulkMut = useMutation({
+    mutationFn: async (vars: { ids: string[]; action: "approve" | "reject"; reason?: string; dryRun?: boolean }) => {
+      return fetchJson<BulkDryRun & { dryRun: boolean; processed?: number; action: string }>(
+        `/api/admin/withdrawals/bulk`,
+        { method: "POST", body: JSON.stringify(vars) },
+      );
+    },
+    onSuccess: (res) => {
+      if (res.dryRun) return;
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey?.[0] ?? "").startsWith("/api/admin/withdrawals") });
+      setSelectedIds(new Set());
+      setBulkConfirm(null);
+      toast({
+        title: t("returns.bulk.done", { defaultValue: "Bulk-handling fullført" }),
+        description: `Behandlet: ${res.processed ?? 0}, hoppet over: ${res.skippedCount ?? 0}`,
+      });
+    },
+    onError: (e: Error) => {
+      setBulkConfirm((p) => (p ? { ...p, loading: false, error: e.message } : p));
+      toast({ title: t("returns.bulk.failed", { defaultValue: "Feil i bulk" }), description: e.message, variant: "destructive" });
+    },
+  });
+
+  async function openBulkConfirm(action: "approve" | "reject", reason?: string) {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    setBulkConfirm({ action, reason, ids, loading: true });
+    try {
+      const dry = await fetchJson<BulkDryRun>("/api/admin/withdrawals/bulk", {
+        method: "POST",
+        body: JSON.stringify({ ids, action, reason, dryRun: true }),
+      });
+      setBulkConfirm({ action, reason, ids, dry, loading: false });
+    } catch (e) {
+      setBulkConfirm({ action, reason, ids, loading: false, error: (e as Error).message });
+    }
+  }
+
   // Task #2004 (RR-2) — admin overstyrer eller re-kjører motoren.
   const overrideMut = useMutation({
     mutationFn: async (vars: { id: string; action: "rerun" | "force_approve" | "force_reject"; reason?: string }) => {
@@ -340,6 +405,55 @@ export default function Returbehandling() {
     .filter((w) => ["pending", "approved", "in_transit", "received"].includes(w.withdrawal.status))
     .reduce((s, w) => s + Number(w.withdrawal.proposedRefundAmount || 0), 0);
 
+  // Task #2007 (RR-5) — tab + filter-pipeline. requestType-feltet er ikke
+  // i WithdrawalRow-typen, så vi caster lokalt for å unngå any-spredning.
+  const filteredWithdrawals = useMemo(() => {
+    const minOre = filterMinAmount ? Math.round(parseFloat(filterMinAmount) * 100) : null;
+    const fromTs = filterFromDate ? new Date(filterFromDate).getTime() : null;
+    return withdrawals.filter(({ withdrawal: w }) => {
+      const rt = (w as { requestType?: string }).requestType ?? "angrerett";
+      if (rmaTab === "bytt" && rt !== "bytt") return false;
+      if (rmaTab === "reklamasjon" && rt !== "reklamasjon") return false;
+      if (rmaTab === "angrerett" && rt !== "angrerett") return false;
+      if (rmaTab === "inspeksjon" && !["received", "approved", "in_transit"].includes(w.status)) return false;
+      if (filterStatus !== "all" && w.status !== filterStatus) return false;
+      if (filterFraudOnly) {
+        const flagged = (w as { autoDecisionReason?: { fraudSignals?: Array<{ flagged?: boolean }> } })
+          .autoDecisionReason?.fraudSignals?.some?.((s) => s.flagged);
+        if (!flagged) return false;
+      }
+      if (minOre != null) {
+        const amount = Number(w.proposedRefundAmount || w.refundAmount || 0);
+        if (amount < minOre) return false;
+      }
+      if (fromTs != null && new Date(w.requestedAt).getTime() < fromTs) return false;
+      return true;
+    });
+  }, [withdrawals, rmaTab, filterStatus, filterFraudOnly, filterMinAmount, filterFromDate]);
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+  function toggleSelectAllVisible() {
+    setSelectedIds((prev) => {
+      const visible = filteredWithdrawals.slice(0, 30).map((w) => w.withdrawal.id);
+      const allSelected = visible.every((id) => prev.has(id));
+      const next = new Set(prev);
+      if (allSelected) { for (const id of visible) next.delete(id); }
+      else { for (const id of visible) next.add(id); }
+      return next;
+    });
+  }
+  function exportBulkCsv() {
+    if (selectedIds.size === 0) return;
+    const ids = Array.from(selectedIds).join(",");
+    window.open(`/api/admin/withdrawals/bulk-export?ids=${encodeURIComponent(ids)}`, "_blank");
+  }
+
   const cancelled = useMemo(
     () => all.filter((o) => ["cancelled", "refunded", "failed", "fraud_held"].includes(o.status)),
     [all],
@@ -399,14 +513,87 @@ export default function Returbehandling() {
         <KpiCard accent={accent} label={t("returns.kpi.rejected")} value={String(withdrawals.filter((w) => w.withdrawal.status === "rejected").length)} sub={t("returns.kpi.rejectedSub")} delta={t("returns.kpi.dash")} deltaTone="neutral" icon="×" />
       </div>
 
-      <Card title={t("returns.list.title")} subtitle={t("returns.list.subtitle", { count: withdrawals.length })}>
+      {/* Task #2007 (RR-5) — tabs + filter-rad + bulk-bar */}
+      <div className="flex items-center gap-1 border-b border-slate-200" data-testid="rma-tabs">
+        {([
+          ["angrerett", "Angrerett"],
+          ["reklamasjon", "Reklamasjon"],
+          ["bytt", "Bytt"],
+          ["inspeksjon", "Inspeksjons-kø"],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => { setRmaTab(id); setSelectedIds(new Set()); }}
+            className={`px-3 py-1.5 text-[12px] -mb-px border-b-2 ${rmaTab === id ? `${accent.text} border-current font-semibold` : "border-transparent text-slate-600 hover:text-slate-900"}`}
+            data-testid={`tab-rma-${id}`}
+          >{label}</button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-3 mt-2" data-testid="rma-filters">
+        <label className="text-[11px] text-slate-600">Status:
+          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="ml-1 border border-slate-200 rounded px-2 py-1 text-[11px]" data-testid="filter-status">
+            <option value="all">Alle</option>
+            <option value="pending">Avventer</option>
+            <option value="approved">Godkjent</option>
+            <option value="in_transit">Underveis</option>
+            <option value="received">Mottatt</option>
+            <option value="refunded">Refundert</option>
+            <option value="rejected">Avvist</option>
+          </select>
+        </label>
+        <label className="text-[11px] text-slate-600">Fra dato:
+          <input type="date" value={filterFromDate} onChange={(e) => setFilterFromDate(e.target.value)} className="ml-1 border border-slate-200 rounded px-2 py-1 text-[11px]" data-testid="filter-from-date" />
+        </label>
+        <label className="text-[11px] text-slate-600">Min. beløp (kr):
+          <input type="number" value={filterMinAmount} onChange={(e) => setFilterMinAmount(e.target.value)} className="ml-1 border border-slate-200 rounded px-2 py-1 text-[11px] w-20" placeholder="0" data-testid="filter-min-amount" />
+        </label>
+        <label className="text-[11px] text-slate-600 inline-flex items-center gap-1">
+          <input type="checkbox" checked={filterFraudOnly} onChange={(e) => setFilterFraudOnly(e.target.checked)} data-testid="filter-fraud-only" />
+          Kun fraud-flagget
+        </label>
+        {selectedIds.size > 0 && (
+          <div className="ml-auto flex items-center gap-2 bg-slate-50 border border-slate-200 rounded px-2 py-1" data-testid="bulk-bar">
+            <span className="text-[11px] text-slate-700">{selectedIds.size} valgt</span>
+            <button
+              disabled={bulkMut.isPending}
+              onClick={() => openBulkConfirm("approve")}
+              className="text-[11px] bg-emerald-600 text-white rounded px-2 py-1 hover:bg-emerald-700 disabled:opacity-50"
+              data-testid="btn-bulk-approve"
+            >Godkjenn alle</button>
+            <button
+              disabled={bulkMut.isPending}
+              onClick={() => {
+                const reason = window.prompt("Avvis-årsak (vises til kunden)?") ?? "";
+                if (reason) openBulkConfirm("reject", reason);
+              }}
+              className="text-[11px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700 disabled:opacity-50"
+              data-testid="btn-bulk-reject"
+            >Avvis alle</button>
+            <button
+              onClick={exportBulkCsv}
+              className="text-[11px] border border-slate-300 rounded px-2 py-1 hover:bg-white"
+              data-testid="btn-bulk-export"
+            >Eksporter CSV</button>
+            <button
+              onClick={() => setSelectedIds(new Set())}
+              className="text-[11px] text-slate-500 hover:text-slate-800 px-1"
+              data-testid="btn-bulk-clear"
+            >×</button>
+          </div>
+        )}
+      </div>
+
+      <Card title={t("returns.list.title")} subtitle={t("returns.list.subtitle", { count: filteredWithdrawals.length })}>
         {withdrawalsQ.isLoading && <StateNote testId="state-withdrawal-loading">{t("returns.list.loading")}</StateNote>}
         {withdrawalsQ.isError && <StateNote testId="state-withdrawal-error" tone="warn">{t("returns.list.error", { message: (withdrawalsQ.error as Error).message })}</StateNote>}
-        {withdrawalsQ.isSuccess && withdrawals.length === 0 && <StateNote testId="state-withdrawal-empty">{t("returns.list.empty")}</StateNote>}
+        {withdrawalsQ.isSuccess && filteredWithdrawals.length === 0 && <StateNote testId="state-withdrawal-empty">{t("returns.list.empty")}</StateNote>}
         {withdrawals.length > 0 && (
           <table className="w-full text-sm">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
               <tr>
+                <th className="text-left py-2 w-6">
+                  <input type="checkbox" onChange={toggleSelectAllVisible} aria-label="Velg alle" data-testid="checkbox-select-all" />
+                </th>
                 <th className="text-left py-2">{t("returns.list.col.received")}</th>
                 <th className="text-left">{t("returns.list.col.customer")}</th>
                 <th className="text-left">{t("returns.list.col.order")}</th>
@@ -418,7 +605,7 @@ export default function Returbehandling() {
               </tr>
             </thead>
             <tbody>
-              {withdrawals.slice(0, 30).map(({ withdrawal: w, order, customer, front, notification }) => {
+              {filteredWithdrawals.slice(0, 30).map(({ withdrawal: w, order, customer, front, notification }) => {
                 const navn = customer ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || (customer.email || "—") : (order ? `${order.firstName || ""} ${order.lastName || ""}`.trim() : "—");
                 const proposed = w.proposedRefundAmount != null ? Number(w.proposedRefundAmount) : (w.refundAmount != null ? Number(w.refundAmount) : Number(order?.orderValue || 0));
                 const isExpanded = actingId === w.id;
@@ -428,6 +615,15 @@ export default function Returbehandling() {
                 return (
                   <Fragment key={w.id}>
                     <tr className="border-b border-slate-50 last:border-0" data-testid={`row-withdrawal-${w.id}`}>
+                      <td className="py-2.5">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(w.id)}
+                          onChange={() => toggleSelected(w.id)}
+                          aria-label={`Velg ${w.id}`}
+                          data-testid={`checkbox-select-${w.id}`}
+                        />
+                      </td>
                       <td className="py-2.5 text-[11px] text-slate-500">{formatRelative(w.requestedAt)}</td>
                       <td className="text-slate-800 text-[13px]">
                         <div>{navn || "—"}</div>
@@ -487,7 +683,7 @@ export default function Returbehandling() {
                     </tr>
                     {isExpanded && (
                       <tr className="bg-slate-50/50" data-testid={`row-actions-${w.id}`}>
-                        <td colSpan={8} className="px-3 py-3">
+                        <td colSpan={9} className="px-3 py-3">
                           <div className="flex flex-col gap-2 text-[12px]">
                             <div className="flex flex-wrap gap-x-6 gap-y-1 text-slate-600">
                               <div><span className="text-slate-400">{t("returns.expand.proposedRefund")}</span> <span className="font-semibold tabular-nums">{formatCurrency(proposed)}</span></div>
@@ -873,6 +1069,70 @@ export default function Returbehandling() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Task #2007 (RR-5) — bulk-bekreftelse-modal med dry-run-aggregat */}
+      {bulkConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          data-testid="modal-bulk-confirm"
+        >
+          <div className="w-full max-w-md rounded-lg bg-white shadow-xl border border-slate-200">
+            <div className="px-4 py-3 border-b border-slate-100">
+              <h3 className="text-sm font-semibold text-slate-800">
+                {bulkConfirm.action === "approve" ? "Bekreft godkjenn alle" : "Bekreft avvis alle"}
+              </h3>
+            </div>
+            <div className="px-4 py-3 text-[13px] text-slate-700 space-y-2">
+              {bulkConfirm.loading && <div data-testid="bulk-confirm-loading">Henter sammendrag …</div>}
+              {bulkConfirm.error && (
+                <div className="text-rose-700" data-testid="bulk-confirm-error">{bulkConfirm.error}</div>
+              )}
+              {bulkConfirm.dry && (
+                <>
+                  <div>
+                    <span className="text-slate-500">Saker som påvirkes:</span>{" "}
+                    <span className="font-semibold tabular-nums" data-testid="bulk-confirm-targets">{bulkConfirm.dry.targetCount}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Hoppes over:</span>{" "}
+                    <span className="font-semibold tabular-nums" data-testid="bulk-confirm-skipped">{bulkConfirm.dry.skippedCount}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Total foreslått refusjon:</span>{" "}
+                    <span className="font-semibold tabular-nums" data-testid="bulk-confirm-total">{formatCurrency(bulkConfirm.dry.totalProposedOre)}</span>
+                  </div>
+                  {bulkConfirm.reason && (
+                    <div className="text-[12px] text-slate-500 italic">«{bulkConfirm.reason}»</div>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBulkConfirm(null)}
+                className="text-[12px] px-3 py-1.5 rounded border border-slate-300 hover:bg-slate-50"
+                data-testid="btn-bulk-confirm-cancel"
+              >Avbryt</button>
+              <button
+                type="button"
+                disabled={!bulkConfirm.dry || bulkMut.isPending || (bulkConfirm.dry?.targetCount ?? 0) === 0}
+                onClick={() => bulkMut.mutate({
+                  ids: bulkConfirm.ids,
+                  action: bulkConfirm.action,
+                  reason: bulkConfirm.reason,
+                })}
+                className={`text-[12px] px-3 py-1.5 rounded text-white disabled:opacity-50 ${
+                  bulkConfirm.action === "approve" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"
+                }`}
+                data-testid="btn-bulk-confirm-run"
+              >{bulkMut.isPending ? "Kjører …" : "Bekreft"}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </NerveShell>
   );
 }

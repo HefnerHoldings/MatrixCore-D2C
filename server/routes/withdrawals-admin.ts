@@ -281,6 +281,21 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         catch (err: unknown) { logger.warn(TAG, "first-delivery cancel failed", { withdrawalId: updated.id, error: String(err) }); }
       }
 
+      // Task #2007 (RR-5) — best-effort NPS-trigger når saken er lukket.
+      if (parsed.data.action === "mark_refunded" || parsed.data.action === "reject") {
+        try {
+          const { triggerReturnNpsSurvey } = await import("../services/return-nps-trigger");
+          await triggerReturnNpsSurvey({
+            withdrawalId: updated.id,
+            customerId: updated.customerId ?? null,
+            orderId: updated.orderId,
+            outcome: parsed.data.action === "mark_refunded" ? "refunded" : "rejected",
+          });
+        } catch (err: unknown) {
+          logger.warn(TAG, "NPS trigger failed", { withdrawalId: updated.id, error: String(err) });
+        }
+      }
+
       res.json({ withdrawal: updated });
     } catch (err: unknown) {
       logger.error(TAG, "patch failed", { error: String(err) });

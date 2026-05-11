@@ -130,5 +130,7 @@ export const SEEDED_PROMPT_KEYS = [
   "segment_recommend_from_ml",
   // Task #2013 (SS-3) — Foreslår synonym-grupper fra no-results-clustre.
   "search_synonym_suggest",
+  // Task #2007 (RR-5) — AI-utkast til kundesvar på retur-saker.
+  "return_reply_draft",
 ] as const;
 export type SeededPromptKey = typeof SEEDED_PROMPT_KEYS[number];

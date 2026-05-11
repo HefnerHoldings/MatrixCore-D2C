@@ -316,6 +316,11 @@ export const withdrawalRequests = pgTable("withdrawal_requests", {
   // til å velge riktig metode-spesifikk mal og av admin-UI for
   // sortering/rapport.
   returnMethod: text("return_method"),
+  // Task #2007 (RR-5) — Bytte-flyt: når kunden velger requestType='bytt'
+  // og ev. ny variant, oppretter admin et placeholder draft_order
+  // (sales_offers) som krediteres mot returen ved as_new-utfall.
+  exchangeRequestedVariantId: varchar("exchange_requested_variant_id"),
+  exchangeOrderId: varchar("exchange_order_id"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("withdrawal_requests_order_idx").on(table.orderId),

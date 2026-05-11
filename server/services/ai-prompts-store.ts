@@ -322,6 +322,33 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
     temperature: 0.2,
   },
   {
+    key: "return_reply_draft",
+    name: "Utkast til kundesvar på retur-sak",
+    description:
+      "Task #2007 (RR-5): Genererer et høflig norsk svar-utkast til kunden basert på retur-saken (type, årsak, status, foreslått refund).",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du skriver e-post-utkast på vegne av kundeservice for en norsk",
+      "luksus-nettbutikk. Tonen er varm, profesjonell og konkret. Aldri",
+      "lov mer enn det saken sier (ingen ekstra rabatt eller gavekort med",
+      "mindre det er nevnt). Skriv på norsk bokmål, 80–180 ord, med en",
+      "tydelig hilsen og signatur \"Royal Tan kundeservice\".",
+      "Returner KUN selve e-post-teksten (ingen overskrift, ingen JSON).",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Kunde: {{customerName}}",
+      "Sak-type: {{requestType}} (årsak: {{reasonCode}})",
+      "Kundens egen begrunnelse: {{reasonText}}",
+      "Foreslått refusjon: {{proposedRefundKr}} kr",
+      "Status: {{status}}",
+      "Ordre: {{orderId}}",
+      "",
+      "Skriv et utkast til svar som bekrefter mottatt sak, forklarer neste",
+      "steg, og setter realistiske forventninger til behandlingstid.",
+    ].join("\n"),
+    temperature: 0.4,
+  },
+  {
     key: "survey_evaluate_sentiment_supplement",
     name: "Sentiment-evaluator (kosttilskudd)",
     description:

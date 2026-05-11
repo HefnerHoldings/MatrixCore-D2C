@@ -28,6 +28,12 @@ import { registerSalesEngineRoutes } from "./routes/sales-engine";
 import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
 import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
+import { registerAdminReturnExchangeRoutes } from "./routes/admin-return-exchange";
+import { registerAdminReturnBulkRoutes } from "./routes/admin-return-bulk";
+import { registerAdminReturnTimelineRoutes } from "./routes/admin-return-timeline";
+import { registerAdminReturnRateReportRoutes } from "./routes/admin-return-rate-report";
+import { registerAdminCustomerFraudSummaryRoutes } from "./routes/admin-customer-fraud-summary";
+import { registerAdminReturnAiRoutes } from "./routes/admin-return-ai";
 import { registerRefundsAdminRoutes } from "./routes/admin-refunds";
 import { registerReturnInspectionRoutes } from "./routes/admin-return-inspection";
 import { registerAdminSavedViewsRoutes } from "./routes/admin-saved-views";
@@ -1167,6 +1173,14 @@ export async function registerRoutes(
   registerWithdrawalsAdminRoutes(app);
   registerRefundsAdminRoutes(app);
   registerReturnInspectionRoutes(app);
+  // Task #2007 (RR-5) — Bytte-ordre, bulk-handlinger, audit-tidslinje,
+  // Returrate-rapport, fraud-sammendrag pr. kunde, AI-utkast.
+  registerAdminReturnExchangeRoutes(app);
+  registerAdminReturnBulkRoutes(app);
+  registerAdminReturnTimelineRoutes(app);
+  registerAdminReturnRateReportRoutes(app);
+  registerAdminCustomerFraudSummaryRoutes(app);
+  registerAdminReturnAiRoutes(app);
   registerAdminSavedViewsRoutes(app);
   // Task #486 — SaaS-økonomi: tenant-fakturering + per-front rate-limit.
   registerTenantBillingRoutes(app);

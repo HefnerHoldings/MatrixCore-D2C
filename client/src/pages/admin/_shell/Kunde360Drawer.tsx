@@ -864,6 +864,55 @@ function AnbefalingerPanel({ customerId }: { customerId: string }) {
 }
 
 // =================================================================
+// Task #2007 (RR-5) — Retur-fraud-badge i header
+// Viser kun chip når serveren flagger kunden («≥3 returer på 90 dager»
+// eller tilsvarende). Best-effort: feiler stille ved manglende data.
+// =================================================================
+interface ReturnFraudSummary {
+  customerId: string;
+  windowDays: number;
+  totalReturns: number;
+  refundedReturns: number;
+  rejectedReturns: number;
+  flagged: boolean;
+  signals: Array<{ kind: string | null; severity: string | null; at: string | null; details: unknown }>;
+}
+function ReturFraudBadge({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const q = useQuery<ReturnFraudSummary>({
+    queryKey: [`/api/admin/customers/${customerId}/return-fraud-summary`],
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const d = q.data;
+  if (!d || !d.flagged) return null;
+  const signals = Array.isArray(d.signals) ? d.signals : [];
+  const tooltip = signals.length > 0
+    ? signals.map((s) => `${s.kind ?? "signal"}${s.severity ? ` (${s.severity})` : ""}`).join(" · ")
+    : t("customers.drawer.returnFraud.tooltipFallback", {
+        count: d.totalReturns,
+        defaultValue: "{{count}} returer siste {{days}} dager",
+        days: d.windowDays,
+      });
+  return (
+    <div
+      className="mt-2 inline-flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-900"
+      data-testid={`badge-return-fraud-${customerId}`}
+      title={tooltip}
+    >
+      <span aria-hidden="true">⚠</span>
+      <span className="font-medium">
+        {t("customers.drawer.returnFraud.badge", {
+          count: d.totalReturns,
+          defaultValue: "{{count}} retur(er) siste {{days}} dager",
+          days: d.windowDays,
+        })}
+      </span>
+    </div>
+  );
+}
+
+// =================================================================
 // Tag chip-editor i header
 // =================================================================
 function TagChipEditor({ customerId, initialTags }: { customerId: string; initialTags: string[] }) {
@@ -1504,6 +1553,8 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                 ))}
               </div>
               <TagChipEditor customerId={r.id} initialTags={detalj.tagger.map((tg) => tg.navn)} />
+              {/* Task #2007 (RR-5) — fraud-flagg fra retur-historikken. */}
+              <ReturFraudBadge customerId={r.id} />
             </>
           ) : (
             <div className="grid grid-cols-4 gap-2 mt-4">
