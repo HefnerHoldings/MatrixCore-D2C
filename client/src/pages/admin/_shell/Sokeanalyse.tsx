@@ -416,6 +416,13 @@ function BySourceCard({ baseQs }: { baseQs: string }) {
       title="Effekt pr. søke-kilde"
       subtitle="Trending-widget vs. organiske søk — CTR + konvertering"
       className="mt-4"
+      action={
+        <a
+          className="text-[12px] text-blue-700 hover:underline"
+          href={`/api/admin/reports/search-analytics/export.csv${baseQs}&tab=by-source`}
+          data-testid="link-export-by-source"
+        >CSV</a>
+      }
     >
       {q.isLoading && <StateNote testId="state-by-source-loading">Henter…</StateNote>}
       {!q.isLoading && segments.length === 0 && (
@@ -525,11 +532,18 @@ function PrKildeTab({ baseQs }: { baseQs: string }) {
         />
       </div>
 
-      <p className="text-[11px] text-slate-500 mt-2">
-        Tidsserien viser de {topSeries.length} kildene med flest søk i perioden.
-        Kjøps-raten oppdateres etter at den daglige søke-attribusjons-jobben har
-        kjørt og merket ordre med <code>attribution_meta.search_source</code>.
-      </p>
+      <div className="flex items-center justify-between gap-3 mt-2">
+        <p className="text-[11px] text-slate-500">
+          Tidsserien viser de {topSeries.length} kildene med flest søk i perioden.
+          Kjøps-raten oppdateres etter at den daglige søke-attribusjons-jobben har
+          kjørt og merket ordre med <code>attribution_meta.search_source</code>.
+        </p>
+        <a
+          className="text-[12px] text-blue-700 hover:underline shrink-0"
+          href={`/api/admin/reports/search-analytics/export.csv${baseQs}&tab=by-source-timeseries`}
+          data-testid="link-export-by-source-timeseries"
+        >CSV (daglig)</a>
+      </div>
     </div>
   );
 }

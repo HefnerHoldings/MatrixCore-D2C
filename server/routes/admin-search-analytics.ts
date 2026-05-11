@@ -1050,6 +1050,146 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           })),
           ["day", "searches", "clicks", "ctr"],
         );
+      } else if (tab === "by-source") {
+        // Task #2080 — CSV-eksport for Pr. kilde-fanen. Speiler
+        // /by-source-endepunktet (samme front-scoping, samme bot-filter)
+        // og inkluderer både event-aggregat (søk/klikk) og ordre-tall
+        // (site_search-attribuerte ordre joinet på search_source).
+        const evRes = await db.execute<{
+          source: string | null; searches: number; clicks: number;
+        }>(sql`
+          SELECT COALESCE(source, 'direct') AS source,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             AND bot_flagged = FALSE
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY 1
+        `);
+        let orderRows: Array<{ source: string | null; orders: number; revenue_ore: number }> = [];
+        try {
+          const oRes = await db.execute<{ source: string | null; orders: number; revenue_ore: number }>(sql`
+            SELECT COALESCE(attribution_meta->>'search_source', 'direct') AS source,
+                   COUNT(*)::int AS orders,
+                   COALESCE(SUM(order_value), 0)::bigint AS revenue_ore
+              FROM orders
+             WHERE attribution_source = 'site_search'
+               AND created_at >= ${from} AND created_at < ${to}
+               ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+             GROUP BY 1
+          `);
+          orderRows = oRes.rows;
+        } catch (err) {
+          logger.warn("AdminSearchAnalytics", "by-source CSV orders unavailable — degrading", {
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+        const orderBySource = new Map<string, { orders: number; revenueOre: number }>();
+        for (const r of orderRows) {
+          orderBySource.set(String(r.source ?? "direct"), {
+            orders: Number(r.orders ?? 0),
+            revenueOre: Number(r.revenue_ore ?? 0),
+          });
+        }
+        const sources = new Set<string>([
+          ...evRes.rows.map((r) => String(r.source ?? "direct")),
+          ...orderBySource.keys(),
+        ]);
+        const segments = Array.from(sources).map((source) => {
+          const ev = evRes.rows.find((r) => String(r.source ?? "direct") === source);
+          const searches = Number(ev?.searches ?? 0);
+          const clicks = Number(ev?.clicks ?? 0);
+          const ord = orderBySource.get(source) ?? { orders: 0, revenueOre: 0 };
+          return {
+            source,
+            searches,
+            clicks,
+            ctr: searches > 0 ? (clicks / searches).toFixed(4) : "0",
+            orders: ord.orders,
+            revenue_ore: ord.revenueOre,
+            purchase_rate: searches > 0 ? (ord.orders / searches).toFixed(4) : "0",
+            conversion_rate: clicks > 0 ? (ord.orders / clicks).toFixed(4) : "0",
+            revenue_per_search_ore: searches > 0 ? Math.round(ord.revenueOre / searches) : 0,
+          };
+        }).sort((a, b) => b.searches - a.searches);
+        csv = csvRows(segments, [
+          "source", "searches", "clicks", "ctr",
+          "orders", "purchase_rate", "conversion_rate",
+          "revenue_ore", "revenue_per_search_ore",
+        ]);
+      } else if (tab === "by-source-timeseries") {
+        // Task #2080 — Daglig tidsserie pr. kilde, long-format (en rad
+        // pr. dag × kilde) slik at den lett kan pivoteres i regneark.
+        const evRes = await db.execute<{
+          day: string; source: string | null; searches: number; clicks: number;
+        }>(sql`
+          SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+                 COALESCE(source, 'direct') AS source,
+                 COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks
+            FROM search_analytics_events
+           WHERE created_at >= ${from} AND created_at < ${to}
+             AND bot_flagged = FALSE
+             ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+           GROUP BY 1, 2
+           ORDER BY 1, 2
+        `);
+        let orderRows: Array<{ day: string; source: string | null; orders: number; revenue_ore: number }> = [];
+        try {
+          const oRes = await db.execute<{ day: string; source: string | null; orders: number; revenue_ore: number }>(sql`
+            SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+                   COALESCE(attribution_meta->>'search_source', 'direct') AS source,
+                   COUNT(*)::int AS orders,
+                   COALESCE(SUM(order_value), 0)::bigint AS revenue_ore
+              FROM orders
+             WHERE attribution_source = 'site_search'
+               AND created_at >= ${from} AND created_at < ${to}
+               ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+             GROUP BY 1, 2
+             ORDER BY 1, 2
+          `);
+          orderRows = oRes.rows;
+        } catch (err) {
+          logger.warn("AdminSearchAnalytics", "by-source-timeseries CSV orders unavailable — degrading", {
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+        type Cell = { searches: number; clicks: number; orders: number; revenueOre: number };
+        const cells = new Map<string, Cell>();
+        const cellKey = (d: string, s: string) => `${d}::${s}`;
+        const ensureCell = (d: string, s: string): Cell => {
+          const k = cellKey(d, s);
+          let c = cells.get(k);
+          if (!c) { c = { searches: 0, clicks: 0, orders: 0, revenueOre: 0 }; cells.set(k, c); }
+          return c;
+        };
+        for (const r of evRes.rows) {
+          const c = ensureCell(String(r.day), String(r.source ?? "direct"));
+          c.searches += Number(r.searches ?? 0);
+          c.clicks += Number(r.clicks ?? 0);
+        }
+        for (const r of orderRows) {
+          const c = ensureCell(String(r.day), String(r.source ?? "direct"));
+          c.orders += Number(r.orders ?? 0);
+          c.revenueOre += Number(r.revenue_ore ?? 0);
+        }
+        const flat = Array.from(cells.entries())
+          .map(([key, c]) => {
+            const [day, source] = key.split("::");
+            return {
+              day,
+              source,
+              searches: c.searches,
+              clicks: c.clicks,
+              ctr: c.searches > 0 ? (c.clicks / c.searches).toFixed(4) : "0",
+              orders: c.orders,
+              revenue_ore: c.revenueOre,
+              purchase_rate: c.searches > 0 ? (c.orders / c.searches).toFixed(4) : "0",
+            };
+          })
+          .sort((a, b) => (a.day === b.day ? a.source.localeCompare(b.source) : a.day.localeCompare(b.day)));
+        csv = csvRows(flat, ["day", "source", "searches", "clicks", "ctr", "orders", "purchase_rate", "revenue_ore"]);
       } else if (tab === "tasks") {
         const r = await db.execute<Record<string, unknown>>(sql`
           SELECT week_key, front_id, query_norm, query_text, search_count, status, ack_at, ack_by, created_at
