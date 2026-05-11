@@ -191,6 +191,15 @@ export const SYSTEM_SETTING_KEYS = {
   // `autopilotNoResultsSettingsSchema` i
   // `server/scheduler/autopilot-no-results.ts`.
   AUTOPILOT_NO_RESULTS_LOOP: "autopilot_no_results_loop",
+  // Task #2081 — Konfig for nattlig overvåkning av søke-kilders
+  // konvertering. Når kjøps-rate (orders/searches) for en kilde
+  // (`trending`, `suggest`, `direct`, …) faller mer enn `dropPct`
+  // mellom siste `windowDays` og forrige periode på samme lengde,
+  // og volumet i ett av vinduene er ≥ `minSearches`, opprettes en
+  // `inbox_signals`-rad (type=`search_source_conversion_drop`).
+  // Skjema: `searchSourceDropAlertConfigSchema` i
+  // `shared/schema/admin-modules.ts`.
+  SEARCH_SOURCE_DROP_ALERT_CONFIG: "search_source_drop_alert_config",
 } as const;
 
 // Task #1445 — Skjema for GIFT_CARD_REMINDER_ECONOMICS-nøkkelen.

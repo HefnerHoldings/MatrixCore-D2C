@@ -562,6 +562,11 @@ async function runDailyTasks(): Promise<void> {
     // (kind='customer_churn_drop'). Idempotent pr. UTC-dag og pr. ISO-uke
     // pr. kunde via context_key.
     const { processCustomerChurnAlert } = await import("./customer-churn-alert");
+    // Task #2081 — daglig overvåkning av kjøps-rate pr. søke-kilde.
+    // Sammenligner siste vindu mot forrige like lange vindu og
+    // oppretter `inbox_signals` (kind=`search_source_conversion_drop`)
+    // når en kilde mister konvertering. Idempotent pr. UTC-dag.
+    const { processSearchSourceDropAlert } = await import("./search-source-drop-alert");
     // Task #2000 (S-4) — daglig anomaly-detection på segment-størrelse.
     const { processAudienceAnomalyDaily } = await import("./segment-anomaly");
     const dayOfMonth = new Date().getDate();
@@ -613,6 +618,7 @@ async function runDailyTasks(): Promise<void> {
       processSearchAttribution(),
       processAutopilotNoResultsLoop(),
       processCustomerChurnAlert(),
+      processSearchSourceDropAlert(),
       processAudienceAnomalyDaily(),
     ]);
 
@@ -653,7 +659,9 @@ async function runDailyTasks(): Promise<void> {
       "SegmentRecomputeDaily",
       "CustomerHealthDaily",
       "SearchAttribution",
+      "AutopilotNoResultsLoop",
       "CustomerChurnAlert",
+      "SearchSourceDropAlert",
       "AudienceAnomalyDetection",
     ];
     const ran: string[] = [];

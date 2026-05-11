@@ -1804,3 +1804,39 @@ export const searchBotFlags = pgTable("search_bot_flags", {
 ]);
 
 export type SearchBotFlag = typeof searchBotFlags.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #2081 — Konfig for nattlig overvåkning av søke-kilders
+// konvertering. Lagres i system_settings under
+// `SEARCH_SOURCE_DROP_ALERT_CONFIG`. Jobben sammenligner siste
+// `windowDays` mot forrige like lange vindu pr. kilde
+// (`attribution_meta->>'search_source'` for ordre, `source` for events).
+// ---------------------------------------------------------------------
+export const searchSourceDropAlertConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  windowDays: z.number().int().min(1).max(60).default(7),
+  // Relativt fall i kjøps-rate (orders / searches) for å trigge alarm.
+  // 0.5 betyr "kjøps-raten har falt mer enn 50 % vs. forrige periode".
+  dropPct: z.number().min(0.05).max(1).default(0.5),
+  // Kilden må ha minst dette antall søk i ett av vinduene for å bli
+  // vurdert — beskytter mot støy fra lavtrafikk-kilder.
+  minSearches: z.number().int().min(1).default(200),
+  // Forrige periode må ha hatt en kjøps-rate på minst dette nivået,
+  // ellers er fallet meningsløst (0.005 = 0,5 %).
+  minBaselineRate: z.number().min(0).max(1).default(0.005),
+  maxAlertsPerRun: z.number().int().min(1).max(100).default(20),
+  // Valgfri e-post-mottaker. Hvis tom sender vi kun inbox-signal.
+  notifyEmail: z.string().email().nullable().optional(),
+  updatedAt: z.string().optional(),
+  updatedBy: z.string().optional(),
+});
+export type SearchSourceDropAlertConfig = z.infer<typeof searchSourceDropAlertConfigSchema>;
+export const DEFAULT_SEARCH_SOURCE_DROP_ALERT_CONFIG: SearchSourceDropAlertConfig = {
+  enabled: true,
+  windowDays: 7,
+  dropPct: 0.5,
+  minSearches: 200,
+  minBaselineRate: 0.005,
+  maxAlertsPerRun: 20,
+  notifyEmail: null,
+};
