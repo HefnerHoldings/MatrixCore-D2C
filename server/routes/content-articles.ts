@@ -20,30 +20,56 @@ import { autoTrackArticleKeywords } from "./seo-tools";
 export function registerContentArticleRoutes(app: Express) {
 
   // Content hub stats — totals, queue, review backlog, last publish
+  // Task #2087 — én DB-roundtrip: COUNT(*) FILTER (WHERE …) for alle
+  // tellere + scalar subquery (ORDER BY published_at DESC LIMIT 1) som
+  // returnerer siste publiserte artikkel som JSON-objekt i samme rad.
+  // Subquery er dekket av indeks på (status, published_at DESC) og koster
+  // én indeks-LIMIT 1; aggregeringen kjører i samme plan.
   app.get("/api/admin/content/stats", requireAdmin, async (_req, res) => {
     try {
-      const [totalRow] = await db.select({ value: count() }).from(articles);
-      const [publishedRow] = await db.select({ value: count() }).from(articles).where(eq(articles.status, "published"));
-      const [draftRow] = await db.select({ value: count() }).from(articles).where(eq(articles.status, "draft"));
-      const [queuedRow] = await db.select({ value: count() }).from(articles).where(eq(articles.status, "scheduled"));
-      const [reviewRow] = await db.select({ value: count() }).from(articles).where(eq(articles.reviewStatus, "pending"));
-      const [lastPublished] = await db.select({
-        title: articles.title,
-        slug: articles.slug,
-        publishedAt: articles.publishedAt,
-      }).from(articles).where(eq(articles.status, "published")).orderBy(desc(articles.publishedAt)).limit(1);
+      const result = await db.execute<{
+        total: number | string;
+        published: number | string;
+        drafts: number | string;
+        queued: number | string;
+        needs_review: number | string;
+        last_published: { title: string; slug: string; publishedAt: string | null } | null;
+      }>(sql`
+        SELECT
+          COUNT(*)::int                                                    AS total,
+          COUNT(*) FILTER (WHERE ${articles.status} = 'published')::int    AS published,
+          COUNT(*) FILTER (WHERE ${articles.status} = 'draft')::int        AS drafts,
+          COUNT(*) FILTER (WHERE ${articles.status} = 'scheduled')::int    AS queued,
+          COUNT(*) FILTER (WHERE ${articles.reviewStatus} = 'pending')::int AS needs_review,
+          (
+            SELECT json_build_object(
+              'title', lp.title,
+              'slug', lp.slug,
+              'publishedAt', lp.published_at
+            )
+            FROM ${articles} lp
+            WHERE lp.status = 'published'
+            ORDER BY lp.published_at DESC NULLS LAST
+            LIMIT 1
+          ) AS last_published
+        FROM ${articles}
+      `);
+      const row = result.rows[0];
+      const lp = row?.last_published ?? null;
 
       res.json({
-        totalArticles: Number(totalRow?.value ?? 0),
-        published: Number(publishedRow?.value ?? 0),
-        drafts: Number(draftRow?.value ?? 0),
-        queued: Number(queuedRow?.value ?? 0),
-        needsReview: Number(reviewRow?.value ?? 0),
-        lastPublished: lastPublished
+        totalArticles: Number(row?.total ?? 0),
+        published: Number(row?.published ?? 0),
+        drafts: Number(row?.drafts ?? 0),
+        queued: Number(row?.queued ?? 0),
+        needsReview: Number(row?.needs_review ?? 0),
+        lastPublished: lp
           ? {
-              title: lastPublished.title,
-              slug: lastPublished.slug,
-              publishedAt: lastPublished.publishedAt?.toISOString() ?? null,
+              title: lp.title,
+              slug: lp.slug,
+              publishedAt: lp.publishedAt
+                ? new Date(lp.publishedAt).toISOString()
+                : null,
             }
           : null,
       });
