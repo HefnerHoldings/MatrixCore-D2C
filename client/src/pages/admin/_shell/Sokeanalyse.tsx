@@ -6,6 +6,16 @@
 // CSV-eksport pr. fane og Autopilot-køen for hot no-results.
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RTooltip,
+  Legend,
+} from "recharts";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { fetchJson, useFronts } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
@@ -1432,7 +1442,128 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
           />
         )}
       </Card>
+      <AbTimeseriesCard baseQs={baseQs} />
     </>
+  );
+}
+
+// Task #2075 — daglig CTR-graf pr. variant. Henter
+// /api/admin/reports/search-ab/timeseries og pivoterer punktene til én linje
+// pr. variant-tag. Hjelper redaksjonen å se om vinneren holder seg over tid
+// eller om effekten er en novelty-effekt som forsvinner.
+interface AbTimeseriesPoint {
+  day: string; experimentId: string; variantKey: string; tag: string;
+  searches: number; clicks: number; ctr: number;
+}
+interface AbTimeseriesResponse {
+  rangeFrom: string; rangeTo: string;
+  points: AbTimeseriesPoint[];
+}
+const AB_LINE_COLORS = [
+  "#0f172a", "#2563eb", "#16a34a", "#db2777", "#f59e0b",
+  "#7c3aed", "#dc2626", "#0891b2", "#65a30d", "#9333ea",
+];
+
+function AbTimeseriesCard({ baseQs }: { baseQs: string }) {
+  const q = useQuery({
+    queryKey: ["search-ab-timeseries", baseQs],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/reports/search-ab/timeseries${baseQs}`, { credentials: "include" });
+      if (!r.ok) throw new Error("kunne ikke laste AB-tidsserie");
+      return r.json() as Promise<AbTimeseriesResponse>;
+    },
+  });
+  const [experimentId, setExperimentId] = useState<string | "">("");
+  const { experiments, chartData, lineKeys, activeExp } = useMemo(() => {
+    const points = q.data?.points ?? [];
+    const expSet = new Map<string, string>();
+    for (const p of points) {
+      if (p.experimentId && !expSet.has(p.experimentId)) expSet.set(p.experimentId, p.experimentId);
+    }
+    const experiments = Array.from(expSet.keys()).sort();
+    // Hvis det manuelt valgte eksperimentet ikke lenger finnes i datasettet
+    // (typisk etter periode/front-bytte), fall tilbake til første tilgjengelige
+    // i stedet for å vise tom graf.
+    const activeExp = experimentId && experiments.includes(experimentId)
+      ? experimentId
+      : experiments[0] ?? "";
+    const filtered = points.filter((p) => p.experimentId === activeExp);
+    const dayMap = new Map<string, Record<string, number | string>>();
+    const variantSet = new Set<string>();
+    for (const p of filtered) {
+      variantSet.add(p.variantKey);
+      const row = dayMap.get(p.day) ?? { day: p.day };
+      row[p.variantKey] = Number((p.ctr * 100).toFixed(2));
+      dayMap.set(p.day, row);
+    }
+    const chartData = Array.from(dayMap.values()).sort((a, b) => String(a.day).localeCompare(String(b.day)));
+    const lineKeys = Array.from(variantSet).sort((a, b) => {
+      if (a === "control") return -1;
+      if (b === "control") return 1;
+      return a.localeCompare(b);
+    });
+    return { experiments, chartData, lineKeys, activeExp };
+  }, [q.data, experimentId]);
+  return (
+    <Card
+      title="Daglig CTR pr. variant"
+      subtitle="Følg om vinneren holder seg eller om effekten falmer over tid"
+      className="mt-4"
+      action={
+        experiments.length > 1 ? (
+          <select
+            value={activeExp}
+            onChange={(e) => setExperimentId(e.target.value)}
+            className="text-[12px] border border-slate-300 rounded px-2 py-1"
+            data-testid="select-ab-timeseries-experiment"
+          >
+            {experiments.map((id) => (
+              <option key={id} value={id}>{id}</option>
+            ))}
+          </select>
+        ) : null
+      }
+    >
+      {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-ab-timeseries-loading">Henter…</div>}
+      {q.isError && <div className="text-[12px] text-red-600" data-testid="state-ab-timeseries-error">Kunne ikke laste tidsserie.</div>}
+      {q.data && chartData.length === 0 && (
+        <div className="text-[12px] text-slate-500" data-testid="empty-ab-timeseries">Ingen AB-events i perioden.</div>
+      )}
+      {q.data && chartData.length > 0 && (
+        <div data-testid="chart-ab-timeseries" style={{ width: "100%", height: 260 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="day" tick={{ fontSize: 11 }} />
+              <YAxis
+                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => `${Number(v).toFixed(1)} %`}
+                width={56}
+              />
+              <RTooltip
+                formatter={(value: number | string) => [`${Number(value).toFixed(2)} %`, "CTR"]}
+                labelFormatter={(label) => `Dag: ${label}`}
+                contentStyle={{ fontSize: 11 }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              {lineKeys.map((key, idx) => (
+                <Line
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={AB_LINE_COLORS[idx % AB_LINE_COLORS.length]}
+                  strokeWidth={key === "control" ? 2.5 : 2}
+                  strokeDasharray={key === "control" ? "4 2" : undefined}
+                  dot={false}
+                  connectNulls
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
   );
 }
 

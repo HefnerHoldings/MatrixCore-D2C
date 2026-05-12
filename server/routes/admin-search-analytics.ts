@@ -1460,6 +1460,60 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
     }
   });
 
+  // Task #2075 — daglig CTR pr. variant for å se om vinneren holder seg.
+  // Returnerer én rad pr. (dag × variant) i samme periode/front-filter
+  // som hovedrapporten, sortert på dag stigende.
+  app.get("/api/admin/reports/search-ab/timeseries", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      await ensureSearchAbExperimentsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const r = await db.execute<{
+        day: string;
+        ab_variant: string;
+        searches: number;
+        clicks: number;
+      }>(sql`
+        SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+               ab_variant,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+          FROM search_analytics_events
+         WHERE ab_variant IS NOT NULL
+           AND created_at >= ${from} AND created_at < ${to}
+           AND COALESCE(bot_flagged, FALSE) = FALSE
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         GROUP BY 1, ab_variant
+         ORDER BY 1 ASC
+      `);
+      const points = r.rows.map((row) => {
+        const tag = String(row.ab_variant);
+        const [experimentId, variantKey] = tag.split("::");
+        const searches = Number(row.searches ?? 0);
+        const clicks = Number(row.clicks ?? 0);
+        return {
+          day: String(row.day),
+          experimentId: experimentId ?? "",
+          variantKey: variantKey ?? "",
+          tag,
+          searches,
+          clicks,
+          ctr: searches > 0 ? clicks / searches : 0,
+        };
+      });
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        points,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "ab timeseries failed", { err: String(err) });
+      res.status(500).json({ error: "ab_timeseries_failed" });
+    }
+  });
+
   // Task #2063 — drill-down: hvilke produkter ble vist (impressions) og
   // klikket per AB-variant + samme topp for control som baseline.
   // Diff = variant-andel av klikk minus control-andel av klikk.
