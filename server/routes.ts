@@ -155,6 +155,7 @@ import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
+import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
@@ -1099,6 +1100,8 @@ export async function registerRoutes(
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);
   registerAdminLiveShoppingRoutes(app);
+  // Task #2117 — Public postback-mottaker for affiliate-konverteringer.
+  registerAffiliatePostbackRoutes(app);
   void ensureLiveShoppingTables().catch((err) => {
     // Best-effort — DDL kjøres også lazy ved første request.
     // eslint-disable-next-line no-console

@@ -454,6 +454,60 @@ export function registerAdminModulesRoutes(app: Express): void {
     } catch (err) { fail(res, "POST affiliates/payouts", err); }
   });
 
+  // Task #2117 — Manuell gjennomgang av flagged kommisjoner. Admin kan
+  // klarere (cleared) eller avvise (rejected) en flagget kommisjon. En
+  // klarering går til "approved" så den blir inkludert i neste payout;
+  // avvisning går til "void". Skriver audit-spor på begge.
+  app.patch("/api/admin/affiliates/commissions/:id", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        action: z.enum(["clear", "reject", "approve"]),
+        note: z.string().max(500).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [existing] = await db
+        .select()
+        .from(affiliateCommissions)
+        .where(eq(affiliateCommissions.id, req.params.id))
+        .limit(1);
+      if (!existing) return res.status(404).json({ error: "not_found" });
+      if (existing.status === "paid" || existing.status === "included") {
+        return res.status(409).json({ error: "locked", message: "Kommisjonen er allerede inkludert/utbetalt" });
+      }
+      const next = parsed.data.action === "reject"
+        ? { status: "void" as const, reviewState: "rejected" as const }
+        : parsed.data.action === "clear"
+          ? { status: "approved" as const, reviewState: "cleared" as const }
+          : { status: "approved" as const, reviewState: existing.reviewState };
+      const [row] = await db
+        .update(affiliateCommissions)
+        .set({
+          status: next.status,
+          reviewState: next.reviewState,
+          note: parsed.data.note ?? existing.note,
+          updatedAt: new Date(),
+        })
+        .where(eq(affiliateCommissions.id, existing.id))
+        .returning();
+      const userId = (req as Request).user?.id ?? "unknown";
+      await (await import("../audit")).logAuditSystem({
+        actor: `admin:${userId}`,
+        action: `affiliate.commission.${parsed.data.action}`,
+        entityType: "affiliate_commission",
+        entityId: existing.id,
+        details: {
+          previousStatus: existing.status,
+          previousReviewState: existing.reviewState,
+          nextStatus: row.status,
+          nextReviewState: row.reviewState,
+          note: parsed.data.note ?? null,
+        },
+      });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH affiliates/commissions", err); }
+  });
+
   app.patch("/api/admin/affiliates/payouts/:id", requireAdmin, async (req, res) => {
     try {
       const parsed = insertAffiliatePayoutSchema.partial().safeParse(req.body);

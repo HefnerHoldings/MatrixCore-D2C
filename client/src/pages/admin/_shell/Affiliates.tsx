@@ -79,14 +79,17 @@ export default function Affiliates() {
     [partners, selectedPartner],
   );
 
-  // Aggregater for KPI-kort på toppen.
+  // Aggregater for KPI-kort på toppen. Task #2117 — `pending` og
+  // `approved` (postback-statuser) regnes som "åpne" / utbetalbare,
+  // mens `flagged` venter på manuell gjennomgang og holdes utenfor.
   const totalsAll = useMemo(() => {
-    const totals = { open: 0, included: 0, paid: 0, count: 0 };
+    const totals = { open: 0, included: 0, paid: 0, flagged: 0, count: 0 };
     for (const c of commissionsQ.data?.rows ?? []) {
       totals.count += 1;
-      if (c.status === "open") totals.open += c.commissionAmountOre;
+      if (c.status === "open" || c.status === "pending" || c.status === "approved") totals.open += c.commissionAmountOre;
       else if (c.status === "included") totals.included += c.commissionAmountOre;
       else if (c.status === "paid") totals.paid += c.commissionAmountOre;
+      else if (c.status === "flagged") totals.flagged += c.commissionAmountOre;
     }
     return totals;
   }, [commissionsQ.data]);
@@ -379,7 +382,9 @@ function CommissionsCard({
     },
     onError: (e: Error) => toast({ title: "Kunne ikke opprette utbetaling", description: e.message, variant: "destructive" }),
   });
-  const openCount = rows.filter((r) => r.status === "open").length;
+  // Task #2117 — utbetalbare = `open` (legacy) + `pending`/`approved`
+  // (postback-pipeline). `flagged` holdes utenfor til admin har klarert.
+  const openCount = rows.filter((r) => r.status === "open" || r.status === "pending" || r.status === "approved").length;
 
   return (
     <Card title={`Kommisjoner — ${partnerName}`}>

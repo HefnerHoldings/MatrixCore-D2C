@@ -37,7 +37,12 @@ export type WsEventType =
   | "support:priority_changed"
   | "support:thread_closed"
   | "support:sla_breach"
-  | "support:presence";
+  | "support:presence"
+  // Task #2117 — Live-shopping: admin publiserer en cue (produkt-spotlight,
+  // rabattkode, status-bytte) som pushes til alle storefront-klienter på
+  // riktig show-slug i sanntid. Ankrer mot `/ws/live?slug=<slug>`.
+  | "live:cue"
+  | "live:status";
 
 export interface WsEvent {
   type: WsEventType;
@@ -213,4 +218,132 @@ export function broadcastCrossInstance(
 
 export function getConnectedClients(): number {
   return clients.size;
+}
+
+// =====================================================================
+// Task #2117 — Public live-shopping WebSocket på `/ws/live?slug=<slug>`.
+//
+// Egen WSS (uten admin-session-validering) som lar storefront-klienter
+// abonnere på cue-events for én konkret live-sending. Vi gjenbruker
+// SharedCache-kanalen så cues publisert på node A når clients koblet på
+// node B, men holder klient-settet adskilt fra det interne admin-WS-et
+// fordi tilgangs-modellen er ulik (offentlig pr slug vs admin-cookie).
+// =====================================================================
+
+let liveWss: WebSocketServer | null = null;
+const liveClientsBySlug = new Map<string, Set<WebSocket>>();
+const LIVE_BROADCAST_CHANNEL = "ws_live_broadcast";
+
+interface LiveWireMessage {
+  instanceId: string;
+  slug: string;
+  type: WsEventType;
+  data: Record<string, unknown>;
+}
+
+function ensureLiveTransport(): CacheTransport | null {
+  const t = ensureBroadcastTransport();
+  if (!t) return null;
+  // Idempotent — `subscribe` registrerer en ny callback hver gang den
+  // kalles, så vi gater på vår egen flag.
+  if (!liveTransportSubscribed) {
+    try {
+      t.subscribe(LIVE_BROADCAST_CHANNEL, (raw) => {
+        let msg: LiveWireMessage;
+        try { msg = JSON.parse(raw) as LiveWireMessage; } catch { return; }
+        if (!msg || typeof msg !== "object" || !msg.slug || !msg.type) return;
+        if (msg.instanceId === WS_INSTANCE_ID) return;
+        deliverLocalLive(msg.slug, msg.type, msg.data ?? {});
+      });
+      liveTransportSubscribed = true;
+    } catch (err) {
+      logger.error("Websocket", "live transport subscribe failed", {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return t;
+}
+
+let liveTransportSubscribed = false;
+
+function deliverLocalLive(slug: string, type: WsEventType, data: Record<string, unknown>): void {
+  const bucket = liveClientsBySlug.get(slug);
+  if (!bucket || bucket.size === 0) return;
+  const msg = JSON.stringify({ type, data, timestamp: Date.now() });
+  for (const c of bucket) {
+    if (c.readyState === WebSocket.OPEN) {
+      try { c.send(msg); } catch { /* drop */ }
+    }
+  }
+}
+
+export function setupLiveWebSocket(server: Server): WebSocketServer {
+  liveWss = new WebSocketServer({ server, path: "/ws/live" });
+  ensureLiveTransport();
+
+  liveWss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
+    // Parse slug fra query — påkrevd. Ingen session-validering: storefront
+    // er offentlig og live-shows har egne synlighets-regler i HTTP-laget.
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const slug = (url.searchParams.get("slug") ?? "").trim().toLowerCase();
+    if (!slug || slug.length > 160 || !/^[a-z0-9][a-z0-9-]{0,159}$/.test(slug)) {
+      ws.close(4400, "missing_or_invalid_slug");
+      return;
+    }
+    let bucket = liveClientsBySlug.get(slug);
+    if (!bucket) {
+      bucket = new Set();
+      liveClientsBySlug.set(slug, bucket);
+    }
+    bucket.add(ws);
+    ws.send(JSON.stringify({ type: "connected", data: { slug }, timestamp: Date.now() }));
+
+    ws.on("close", () => {
+      const b = liveClientsBySlug.get(slug);
+      if (b) {
+        b.delete(ws);
+        if (b.size === 0) liveClientsBySlug.delete(slug);
+      }
+    });
+    ws.on("error", () => { /* silent */ });
+    ws.on("message", (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg.type === "ping") ws.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
+      } catch {}
+    });
+  });
+
+  return liveWss;
+}
+
+/**
+ * Publiser et live-event (cue / status-bytte) til alle storefront-klienter
+ * koblet på `slug`, inkludert clients på andre Node-instanser.
+ */
+export function broadcastLive(
+  slug: string,
+  type: WsEventType,
+  data: Record<string, unknown> = {},
+): void {
+  const normalized = slug.trim().toLowerCase();
+  if (!normalized) return;
+  // Lokal levering først.
+  deliverLocalLive(normalized, type, data);
+  // Cross-instance fan-out.
+  const t = ensureLiveTransport();
+  if (!t) return;
+  try {
+    const wire: LiveWireMessage = { instanceId: WS_INSTANCE_ID, slug: normalized, type, data };
+    t.publish(LIVE_BROADCAST_CHANNEL, JSON.stringify(wire));
+  } catch (err) {
+    logger.error("Websocket", "live broadcast publish failed", {
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+export function getLiveSubscriberCount(slug: string): number {
+  return liveClientsBySlug.get(slug.trim().toLowerCase())?.size ?? 0;
 }

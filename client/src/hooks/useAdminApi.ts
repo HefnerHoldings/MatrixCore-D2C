@@ -7588,7 +7588,9 @@ export interface AffiliatePartnerWithConfig {
 export interface AffiliateCommissionRow {
   id: string; partnerId: string; orderId: string;
   baseAmountOre: number; commissionAmountOre: number; rateBps: number;
-  status: "open" | "included" | "paid" | "void";
+  // Task #2117 — utvidet med postback-statusene `pending`/`approved`/
+  // `flagged` som brukes av postback-pipelinen og manuell-review-gate.
+  status: "open" | "pending" | "approved" | "flagged" | "included" | "paid" | "void";
   payoutId: string | null; periodYearMonth: string;
   notes: string | null; createdAt: string;
   partnerName: string | null;
