@@ -179,7 +179,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               onClick={() => {
-                navigate(`/admin/sider`);
+                navigate(`/admin/innhold/lp?id=${encodeURIComponent(page.id)}`);
                 onClose();
               }}
               className="underline font-medium"
@@ -187,7 +187,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
             >
               {page.title || page.slug}
             </button>
-            . {i18n.t("adminI18n.generateContentModal.apneLandingsBygger", "Åpne LandingsBygger for å redigere og publisere.")}
+            . {i18n.t("adminI18n.generateContentModal.apnesDirekteILandingsBygger", "Åpnes direkte i LandingsBygger for redigering og publisering.")}
           </span>,
         );
         return;

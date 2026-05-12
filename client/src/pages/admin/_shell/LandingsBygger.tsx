@@ -620,7 +620,15 @@ export default function LandingsBygger() {
   // Task #1510 — Sidekanvas-state lever på bygger-nivå slik at både
   // selve kanvaset og innstillings-kortet jobber mot samme valgt side
   // og samme valgt seksjon.
-  const [pageId, setPageId] = useState<string>("");
+  // Task #2107 — Når GenerateContentModal lager ny landingsside, navigerer
+  // den hit med ?id=<nyId> slik at redaktøren lander rett på utkastet.
+  // Vi leser id-en deterministisk i useState-initializeren (før fallback-
+  // effekten under får en sjanse til å velge første side i lista), så
+  // valget overlever selv når React Query allerede har cachet `all`-lista.
+  const [pageId, setPageId] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("id") ?? "";
+  });
   const [selectedSectionId, setSelectedSectionId] = useState<string>("");
   const [previewSegment, setPreviewSegment] = useState<SegmentKey>("anonymous");
   const [showAddPicker, setShowAddPicker] = useState(false);
