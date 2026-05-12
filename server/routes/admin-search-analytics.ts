@@ -28,6 +28,7 @@ import {
   computeSearchAbVariantStats,
   SEARCH_AB_MIN_SAMPLE_PER_VARIANT,
   SEARCH_AB_SIGNIFICANCE_ALPHA,
+  twoPropZTest,
 } from "../services/search-ab-significance";
 import {
   searchAbExperiments,
@@ -1642,12 +1643,23 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           controlTotalClicks += clicks;
         }
       }
+      // Task #2072 — per-produkt signifikans: two-proportion z-test pa
+      // klikk-andel (clicks/impressions) variant vs control. Krever minimum
+      // antall visninger pr. side for a unnga falske positiver pa sma tall.
+      const PRODUCT_MIN_IMPRESSIONS = 50;
+      const PRODUCT_ALPHA = 0.05;
       const slugs = new Set<string>([...variantBySlug.keys(), ...controlBySlug.keys()]);
       const products = Array.from(slugs).map((slug) => {
         const v = variantBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
         const c = controlBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
         const variantClickShare = variantTotalClicks > 0 ? v.clicks / variantTotalClicks : 0;
         const controlClickShare = controlTotalClicks > 0 ? c.clicks / controlTotalClicks : 0;
+        const enoughData = v.impressions >= PRODUCT_MIN_IMPRESSIONS
+          && c.impressions >= PRODUCT_MIN_IMPRESSIONS;
+        const pValue: number | null = enoughData
+          ? twoPropZTest(v.clicks, v.impressions, c.clicks, c.impressions).pValue
+          : null;
+        const significant = pValue !== null && pValue < PRODUCT_ALPHA;
         return {
           productSlug: slug,
           variant: {
@@ -1663,6 +1675,10 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
             clickShare: controlClickShare,
           },
           diffClickShare: variantClickShare - controlClickShare,
+          pValue,
+          significant,
+          minImpressions: PRODUCT_MIN_IMPRESSIONS,
+          significanceAlpha: PRODUCT_ALPHA,
         };
       })
       .sort((a, b) => (b.variant.clicks + b.variant.impressions) - (a.variant.clicks + a.variant.impressions))
@@ -1676,6 +1692,10 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
         variantTotals: { clicks: variantTotalClicks },
         controlTotals: { clicks: controlTotalClicks },
         products,
+        config: {
+          minImpressionsPerProduct: PRODUCT_MIN_IMPRESSIONS,
+          significanceAlpha: PRODUCT_ALPHA,
+        },
       });
     } catch (err) {
       logger.error("AdminSearchAnalytics", "ab products drill-down failed", { err: String(err) });

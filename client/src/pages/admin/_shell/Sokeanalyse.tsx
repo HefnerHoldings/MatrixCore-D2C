@@ -1577,7 +1577,12 @@ interface AbVariantProductsResponse {
     variant: { impressions: number; clicks: number; ctr: number; clickShare: number };
     control: { impressions: number; clicks: number; ctr: number; clickShare: number };
     diffClickShare: number;
+    pValue: number | null;
+    significant: boolean;
+    minImpressions: number;
+    significanceAlpha: number;
   }>;
+  config?: { minImpressionsPerProduct: number; significanceAlpha: number };
 }
 
 function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
@@ -1603,6 +1608,9 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
           {q.data && (
             <span className="text-[11px] text-slate-500 ml-2">
               ({q.data.variantTotals.clicks} klikk · control {q.data.controlTotals.clicks} klikk)
+              {q.data.config && (
+                <> · signifikans testet på CTR (klikk/visninger), z-test α={q.data.config.significanceAlpha}, min {q.data.config.minImpressionsPerProduct} visn./produkt</>
+              )}
             </span>
           )}
         </div>
@@ -1638,12 +1646,26 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
             <th className="pb-1 text-right">Control<br/>klikk</th>
             <th className="pb-1 text-right">Control<br/>klikk-andel</th>
             <th className="pb-1 text-right">Δ klikk-andel</th>
+            <th className="pb-1 text-right">p-verdi</th>
+            <th className="pb-1">Signifikans</th>
           </tr></thead>
           <tbody>
             {q.data.products.map((p) => {
               const diffPct = p.diffClickShare * 100;
               const sign = diffPct >= 0 ? "+" : "";
               const tone = Math.abs(diffPct) < 0.05 ? "text-slate-500" : diffPct > 0 ? "text-emerald-700" : "text-red-700";
+              const ctrDiff = p.variant.ctr - p.control.ctr;
+              const sigBadge = (() => {
+                if (p.pValue === null) {
+                  return { label: "For lite data", cls: "bg-amber-100 text-amber-800" };
+                }
+                if (!p.significant) {
+                  return { label: "Ikke signifikant", cls: "bg-slate-100 text-slate-600" };
+                }
+                return ctrDiff >= 0
+                  ? { label: "Signifikant ↑", cls: "bg-emerald-100 text-emerald-800" }
+                  : { label: "Signifikant ↓", cls: "bg-rose-100 text-rose-800" };
+              })();
               return (
                 <tr key={p.productSlug} className="border-t border-slate-100 align-top" data-testid={`row-ab-product-${p.productSlug}`}>
                   <td className="py-1 font-mono text-slate-800">{p.productSlug}</td>
@@ -1655,6 +1677,17 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
                   <td className="py-1 text-right tabular-nums text-slate-500">{formatPct(p.control.clickShare)}</td>
                   <td className={`py-1 text-right tabular-nums font-semibold ${tone}`} data-testid={`text-ab-diff-${p.productSlug}`}>
                     {sign}{diffPct.toFixed(1)} %
+                  </td>
+                  <td className="py-1 text-right tabular-nums text-slate-700" data-testid={`text-ab-product-pvalue-${p.productSlug}`}>
+                    {formatPValue(p.pValue)}
+                  </td>
+                  <td className="py-1">
+                    <span
+                      className={`inline-block px-1.5 py-0.5 rounded text-[10px] ${sigBadge.cls}`}
+                      data-testid={`badge-ab-product-significance-${p.productSlug}`}
+                    >
+                      {sigBadge.label}
+                    </span>
                   </td>
                 </tr>
               );
