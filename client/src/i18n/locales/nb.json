@@ -107,7 +107,8 @@
     "tomorrow": "I morgen",
     "never": "aldri",
     "live": "live",
-    "undo": "Angre"
+    "undo": "Angre",
+    "notificationsCount": "Varsler"
   },
   "errors": {
     "generic": "Noe gikk galt",
@@ -285,7 +286,6 @@
       "features": "Funksjoner",
       "designerOverview": "Designer-Oversikt",
       "storefrontDeploy": "Storefront-deploy",
-      "storefrontEventsRetention": "Storefront-event-retention",
       "designSlotContent": "Design-slot-innhold",
       "settings": "Innstillinger"
     },
@@ -8038,7 +8038,8 @@
     "henterKatalog": "Henter katalog…",
     "transfersLengthOverfoeringer": "{{count}} overføringer",
     "henter": "Henter…",
-    "skuFordeltLokasjon": "{{matrixrowslength}} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)"
+    "skuFordeltLokasjon": "{{matrixrowslength}} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)",
+    "btnVisRslug": "btn-view-{{rslug}}"
   },
   "articleStudioPanels": {
     "beskrivelseForSoekemotorer": "Beskrivelse for søkemotorer...",
@@ -9167,7 +9168,8 @@
     "alle": "Alle ({{countstotal}})",
     "kritiskeFeilKreverOppmerksomhet": "{{countskritisk}} kritiske feil krever oppmerksomhet.",
     "syncFeilSisteTimer": "{{statsQdatasyncErrors}} sync-feil siste 24 timer (fra integrasjons-stats).",
-    "feilTotaltIngenKritiske": "{{countstotal}} feil totalt — ingen kritiske."
+    "feilTotaltIngenKritiske": "{{countstotal}} feil totalt — ingen kritiske.",
+    "btnVisLoggEid": "btn-view-log-{{eid}}"
   },
   "fraudProfiles": {
     "compositeScorePerBesoekendeBekreft": "Composite-score per besøkende — bekreft svindel/trygg for å trene signaturmotoren.",
@@ -9720,7 +9722,8 @@
     "sendtDelvisMottatt": "sendt / delvis mottatt",
     "ordersLengthOrdrer": "{{count}} ordrer",
     "ingenOrdrerEnnaa": "Ingen ordrer ennå",
-    "alleInnkjopsordrer": "Alle innkjøpsordrer"
+    "alleInnkjopsordrer": "Alle innkjøpsordrer",
+    "btnAvbrytOponumber": "btn-cancel-{{opoNumber}}"
   },
   "innlogging": {
     "loggInnPaaMatrixcoreAdmin": "Logg inn på MatrixCORE Admin",
@@ -10761,7 +10764,9 @@
     "fyllInnMinstNRegel": "Fyll inn minst én regel for å se hvor mange kunder som matcher.",
     "forhaandsvisning": "Forhåndsvisning",
     "ingenKunderMatcherRegleneJuster": "Ingen kunder matcher reglene. Juster terskler eller bytt operator.",
-    "avbryt": "Avbryt"
+    "avbryt": "Avbryt",
+    "btnSlettKlyngeKi": "btn-delete-cluster-{{ki}}",
+    "btnSlettRegelKiRi": "btn-delete-rule-{{ki}}-{{ri}}"
   },
   "seoRadar": {
     "sporedeSoekeordOgAiSynlighet": "Sporede søkeord og AI-synlighet — koblet til Search Console og AI-visibility-motoren.",
@@ -11412,7 +11417,8 @@
     "filtrerPaaUtmKildeI": "Filtrer på utm-kilde i Attribusjon →",
     "ingenLlmTrafikkRegistrertI": "Ingen LLM-trafikk registrert i perioden. Når ChatGPT, Perplexity, Claude eller Gemini sender en bruker hit, dukker den opp her.",
     "klarteIkkeAaHente": "Klarte ikke å hente data",
-    "spoersmaalsMoenster": "Spørsmål-mønstre fra"
+    "spoersmaalsMoenster": "Spørsmål-mønstre fra",
+    "replitSecretsEr": "Replit Secrets er et workspace-verktøy for å lagre sensitive nøkler trygt."
   },
   "tvister": {
     "aapneTvister": "Åpne tvister",
@@ -11582,7 +11588,8 @@
   },
   "_BulkOpplasterOverlay": {
     "slippFilerHerEllerKlikk": "Slipp filer her eller klikk for å bla",
-    "avbryt": "Avbryt"
+    "avbryt": "Avbryt",
+    "btnAvbrytFilI": "btn-cancel-file-{{i}}"
   },
   "_IdentitetsGraf": {
     "klikkEnNodeForAa": "Klikk en node for å se delte kunder",
@@ -13272,7 +13279,11 @@
     "targetingForslagVisesHerNaar": "Targeting-forslag vises her når annonsedata fra Meta, Google eller TikTok er tilgjengelig",
     "forslageneOverErBasertPaa": "Forslagene over er basert på historiske data og vises som informasjon. Endringer i targeting og budsjett styres via MatrixCORE.",
     "svaertLavCtrSctrKreativene": "Svært lav CTR ({{sctr}}%) — kreativene engasjerer ikke",
-    "hoeyCpaOptimaliseres": "Høy CPA ({{formatKrscpa}}) — bør optimaliseres"
+    "hoeyCpaOptimaliseres": "Høy CPA ({{formatKrscpa}}) — bør optimaliseres",
+    "intropris": "Intropris",
+    "maanedspris": "Månedspris",
+    "fraktIntro": "Frakt (intro)",
+    "fraktLoepende": "Frakt (løpende)"
   },
   "articlesSection": {
     "ingenPubliserteArtiklerEnnaa": "Ingen publiserte artikler ennå",
@@ -13451,7 +13462,8 @@
     "generRNoeklerSaaAndre": "Generér nøkler så andre systemer kan hente data fra matrixCORE.",
     "kjoerer": "kjører",
     "kobleEnEksisterendeWoocommerceButikk": "Koble en eksisterende WooCommerce-butikk via REST-API. Synkroniser ordre, produkter og kunder.",
-    "sendSmsVarslerTilKunder": "Send SMS-varsler til kunder og admin (svindel-flagg, kritiske hendelser)."
+    "sendSmsVarslerTilKunder": "Send SMS-varsler til kunder og admin (svindel-flagg, kritiske hendelser).",
+    "btnVelgKoblingItemid": "btn-select-link-{{itemid}}"
   },
   "kunde360Drawer": {
     "akkuratNaa": "akkurat nå",
@@ -13497,18 +13509,32 @@
     "hentSisteSporingsEventsFra": "Hent siste sporings-events fra transportør nå",
     "oppdaterSporingNaa": "Oppdater sporing nå",
     "feil": "feil",
-    "kunneNaaTransportoer": "Kunne ikke nå transportør ({{resperror}})"
+    "kunneNaaTransportoer": "Kunne ikke nå transportør ({{resperror}})",
+    "btnAvbrytRedigerNotatI": "btn-cancel-edit-note-{{i}}",
+    "btnLagreRedigerNotatI": "btn-save-edit-note-{{i}}",
+    "btnSlettNotatI": "btn-delete-note-{{i}}",
+    "bekreftSlettNotatI": "confirm-delete-note-{{i}}",
+    "btnAvbrytSlettNotatI": "btn-cancel-delete-note-{{i}}",
+    "btnBekreftSlettNotatI": "btn-confirm-delete-note-{{i}}",
+    "btnAlleLid": "btn-all-{{lid}}"
   },
   "prislister": {
     "produktnavnOgPrisErPaakrevd": "Produktnavn og pris er påkrevd"
   },
   "refusjoner": {
     "klarnaNaa": "Klarna nå",
-    "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-ref-0\" },"
+    "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-ref-0\" },",
+    "btnVisRid": "btn-view-{{rid}}"
   },
   "refusjonsWizard": {
     "velgAarsak": "Velg årsak",
-    "feilStoerrelse": "Feil størrelse"
+    "feilStoerrelse": "Feil størrelse",
+    "btnAvbrytRedigerKommentarI": "btn-cancel-edit-comment-{{i}}",
+    "btnLagreRedigerKommentarI": "btn-save-edit-comment-{{i}}",
+    "btnSlettKommentarI": "btn-delete-comment-{{i}}",
+    "bekreftSlettKommentarI": "confirm-delete-comment-{{i}}",
+    "btnAvbrytSlettKommentarI": "btn-cancel-delete-comment-{{i}}",
+    "btnBekreftSlettKommentarI": "btn-confirm-delete-comment-{{i}}"
   },
   "regnskapsKonnektor": {
     "uendretLaStaaTomt": "(uendret — la stå tomt)",
@@ -14173,9 +14199,15 @@
     "brukPathAlleElementer": "Bruk {{path}}[*] (alle elementer)",
     "velg": "Velg {{childPath}}"
   },
-  "fakturaAbo": {},
-  "markedsPlassen": {},
-  "ordre": {},
+  "fakturaAbo": {
+    "rowFakturaI": "row-invoice-{{i}}"
+  },
+  "markedsPlassen": {
+    "rowKampanjeI": "row-campaign-{{i}}"
+  },
+  "ordre": {
+    "btnVisOidslice08": "btn-show-{{oidslice08}}"
+  },
   "prisImport": {
     "alleImporter": "alle importer",
     "avPreviewRowsTotalRader": "av {{total}} rader",

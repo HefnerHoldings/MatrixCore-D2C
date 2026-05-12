@@ -237,7 +237,7 @@
       "languageStrings": "Language strings",
       "significanceThresholds": "Significance thresholds",
       "lpDailyRetention": "LP daily retention",
-      "storefrontEventsRetention": "Storefront event retention",
+      "storefrontEventsRetention": "Storefront events retention",
       "marketplace": "The marketplace",
       "attribution": "Attribution",
       "seoLlmConversion": "SEO & LLM conversion",
@@ -286,7 +286,6 @@
       "features": "Features",
       "designerOverview": "Designer overview",
       "storefrontDeploy": "Storefront deploy",
-      "storefrontEventsRetention": "Storefront events retention",
       "designSlotContent": "Design slot content",
       "settings": "Settings"
     },
@@ -758,7 +757,8 @@
       },
       "cancel": "Cancel",
       "submitting": "Creating…",
-      "submit": "Create refund"
+      "submit": "Create refund",
+      "actorLine": "Performed by {{actor}}"
     },
     "list": {
       "errorLoad": "Could not load data",
@@ -1020,6 +1020,35 @@
       "revenueLine": "Revenue (kr)",
       "ordersPrevLine": "Orders (previous)",
       "revenuePrevLine": "Revenue (previous)"
+    },
+    "tabs": {
+      "label": "View",
+      "details": "Details",
+      "events": "Events"
+    },
+    "events": {
+      "title": "Event log",
+      "subtitle": "Audit trail for sensitive actions on this order.",
+      "loading": "Loading events…",
+      "error": "Could not load events.",
+      "errorRetry": "Retry",
+      "none": "No events recorded yet.",
+      "empty": "No events recorded yet.",
+      "missingId": "Events are not available for this order.",
+      "actorSystem": "System",
+      "actorUnknown": "Unknown actor",
+      "diffLabel": "{{count}} change(s)",
+      "warehouseAutoReroute": {
+        "reroutedSummary": "Warehouse auto-switched: {{from}} → {{to}} (reason: {{reason}})",
+        "failedSummary": "Auto-switch failed for warehouse {{from}} (reason: {{reason}}) — no valid replacement found",
+        "openWarehouseConfig": "Open warehouse config",
+        "unknownWarehouse": "unknown warehouse",
+        "reasons": {
+          "inactive_warehouse": "warehouse marked inactive",
+          "out_of_stock": "out of required SKUs",
+          "unknown": "unknown reason"
+        }
+      }
     }
   },
   "customers": {
@@ -1225,7 +1254,13 @@
         "directionOutbound": "From agent",
         "autoAckBadge": "Auto-ack",
         "autoAckHelp": "Sent automatically when the inquiry was received."
-      }
+      },
+      "disclaimerDismiss": "Dismiss",
+      "statusOpen": "Open",
+      "statusPending": "Pending",
+      "statusResolved": "Resolved",
+      "searchLabel": "Search",
+      "searchPlaceholder": "Search subject…"
     },
     "drawer": {
       "close": "Close",
@@ -1354,7 +1389,13 @@
         "vilkar": "Terms",
         "fingerprint": "Fingerprint",
         "sporing": "Tracking",
-        "reskontro": "Ledger"
+        "reskontro": "Ledger",
+        "helse": "Health",
+        "notater": "Notes & tasks",
+        "anbefalinger": "Recommendations",
+        "reisekart": "Journey map",
+        "innsikt": "AI insight",
+        "abtest": "A/B report"
       },
       "activity": {
         "types": {
@@ -1413,7 +1454,135 @@
         "exporting": "Exporting…",
         "exportCase": "Export case file ⇩",
         "sendEmail": "Send email ✉",
-        "mergeDuplicates": "Merge duplicates"
+        "mergeDuplicates": "Merge duplicates",
+        "sendSms": "Send SMS ✆"
+      },
+      "b2b": {
+        "label": "B2B account",
+        "outstanding": "Outstanding",
+        "creditAvailable": "Available credit",
+        "creditLimit": "Credit limit",
+        "of": "of",
+        "priceList": "Price list",
+        "related": "{{count}} related units (same org prefix)",
+        "bucket": {
+          "current": "Not due",
+          "0_30": "0–30 days",
+          "31_60": "31–60 days",
+          "61_90": "61–90 days",
+          "over_90": "Over 90 days"
+        }
+      },
+      "journeyMap": {
+        "intro": "Timeline across purchases, communication, health and support.",
+        "loading": "Loading journey map…",
+        "empty": "No events recorded in selected time window.",
+        "lane": {
+          "order": "Order",
+          "communication": "Communication",
+          "survey": "Survey",
+          "health": "Health",
+          "touchpoint": "Activity",
+          "support": "Support",
+          "subscription": "Subscription"
+        }
+      },
+      "aiInsight": {
+        "intro": "AI-generated qualitative summary of the customer.",
+        "loading": "Loading insight…",
+        "generating": "Generating…",
+        "regenerate": "Regenerate",
+        "empty": "No AI insight generated yet. Click \"Regenerate\" to create one.",
+        "summary": "Summary",
+        "facet": {
+          "strengths": "Strengths",
+          "risks": "Risks",
+          "opportunities": "Opportunities",
+          "tone": "Recommended tone"
+        },
+        "nextActions": "Recommended next steps",
+        "generatedAt": "Generated {{time}}"
+      },
+      "abReport": {
+        "intro": "A/B tests this customer has been exposed to (via visitor id on orders).",
+        "loading": "Loading A/B report…",
+        "empty": "No A/B exposure recorded for this customer.",
+        "winner": "Winner"
+      },
+      "health": {
+        "scoreLabel": "Health score",
+        "lastUpdated": "Last updated",
+        "components": "Score components",
+        "trend90d": "Trend last 90 days",
+        "noHistory": "No history recorded yet.",
+        "predictions": "Predictions",
+        "lastNps": "Last NPS",
+        "predictedNextOrder": "Next order (estimated)",
+        "predictedClv": "Predicted CLV (12 months)"
+      },
+      "notes": {
+        "heading": "Notes",
+        "placeholder": "Write an internal note…",
+        "save": "Save note",
+        "empty": "No notes recorded yet.",
+        "pin": "Pin to top",
+        "unpin": "Unpin",
+        "confirmDelete": "Delete the note?"
+      },
+      "tasks": {
+        "heading": "Tasks",
+        "titlePlaceholder": "Task title…",
+        "create": "Create task",
+        "empty": "No tasks recorded yet.",
+        "unassigned": "Unassigned",
+        "due": "Due"
+      },
+      "recommendations": {
+        "heading": "AI recommendations",
+        "intro": "Get concrete action suggestions based on the customer's history and behavior.",
+        "generate": "Generate recommendations",
+        "regenerate": "Regenerate",
+        "generating": "Generating…",
+        "placeholder": "Click \"Generate recommendations\" to fetch AI suggestions.",
+        "empty": "The AI had no concrete suggestions this time.",
+        "priority": {
+          "high": "High",
+          "medium": "Medium",
+          "low": "Low"
+        }
+      },
+      "tags": {
+        "add": "Add tag",
+        "edit": "Edit tags",
+        "remove": "Remove tag",
+        "addPlaceholder": "New tag…"
+      },
+      "send": {
+        "emailTitle": "Send email to customer",
+        "smsTitle": "Send SMS to customer",
+        "subjectPlaceholder": "Subject…",
+        "bodyPlaceholder": "Message…",
+        "sendBtn": "Send",
+        "emailSent": "Email sent."
+      },
+      "merge": {
+        "title": "Merge customers",
+        "intro": "Paste the customer IDs to be merged into this customer. Orders are transferred and the duplicates are deleted.",
+        "primary": "Primary",
+        "placeholder": "E.g. cust_abc123, cust_def456",
+        "confirm": "Merge",
+        "noIds": "Enter at least one duplicate ID."
+      },
+      "detaljer": {
+        "loyaltyPoints": "Loyalty points",
+        "nextRenewal": "Next renewal",
+        "daysCount": "{{count}} days",
+        "daysCount_one": "{{count}} day",
+        "activeSubs": "{{count}} active subscriptions",
+        "activeSubs_one": "{{count}} active subscription",
+        "openCases": "Open cases",
+        "casesTotal": "of {{count}} total",
+        "recentCases": "Recent cases"
       }
     },
     "hub": {
@@ -1593,7 +1762,13 @@
         "cancel": "Cancel",
         "send": "Send",
         "toastSent": "Email sent",
-        "toastSentDesc": "Sent to {{email}}"
+        "toastSentDesc": "Sent to {{email}}",
+        "editorTab": "Edit",
+        "previewTab": "Preview",
+        "previewSubject": "Subject (rendered)",
+        "previewBody": "Body (rendered)",
+        "previewHint": "Tokens like {{firstName}} are replaced on the server before sending with real customer data.",
+        "htmlSourceHint": "You are editing raw HTML from the template. Switch to Preview to see how the email will look."
       },
       "merge": {
         "title": "Merge duplicates",
@@ -6834,7 +7009,8 @@
       "in_transit": "In transit",
       "received": "Received at warehouse",
       "rejected": "Rejected",
-      "refunded": "Refunded"
+      "refunded": "Refunded",
+      "received_inspecting": "Inspecting"
     },
     "list": {
       "title": "Right-of-withdrawal cases — customer-initiated",
@@ -6991,6 +7167,20 @@
       "cancel": "Cancel",
       "sending": "Sending…",
       "send": "Re-send"
+    },
+    "autoDecision": {
+      "auto_approve": "Auto-approved",
+      "manual_review": "Manual review",
+      "auto_reject": "Auto-rejected",
+      "snoozed": "Awaiting tracking",
+      "panelTitle": "Auto-decision",
+      "softFlags": "Soft flags",
+      "overridden": "Overridden",
+      "rerun": "Rerun",
+      "forceApprove": "Force approve",
+      "overridePrompt": "Override reason (optional):",
+      "toastUpdated": "Auto-decision updated",
+      "toastFailed": "Could not update auto-decision"
     }
   },
   "shared": {
@@ -11214,7 +11404,8 @@
     "sisteItRecentTestsLengthTestkjoeringer": "Last {{count}} test runs",
     "ingenFeilIDeSiste": "No errors in the last {{count}} runs",
     "noekler": "{{missinglength}} keys",
-    "sisteTestkjoeringerEldstNyest": "Last {{trendLength}} test runs (oldest → newest)."
+    "sisteTestkjoeringerEldstNyest": "Last {{trendLength}} test runs (oldest → newest).",
+    "replitSecretsEr": "Replit Secrets is a workspace tool for storing sensitive keys securely."
   },
   "trafikkKonvertering": {
     "filtrerRapportenPaaFront": "Filter the report on the front",
@@ -13112,7 +13303,11 @@
     "anbefalerAaRedusereBudsjettet": "Recommends decreasing the budget",
     "beholdNaavaerendeBudsjett": "Keep current budget",
     "ingenInnsikterEnnaa": "No insights yet",
-    "ingenInnsikterMatcherSoeket": "No insights match the search"
+    "ingenInnsikterMatcherSoeket": "No insights match the search",
+    "intropris": "Intro price",
+    "maanedspris": "Monthly price",
+    "fraktIntro": "Shipping (intro)",
+    "fraktLoepende": "Shipping (recurring)"
   },
   "experimentsSection": {
     "besoek": "Visits",
