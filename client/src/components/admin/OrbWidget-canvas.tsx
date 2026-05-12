@@ -167,6 +167,39 @@ export function OrbCanvas({
     // Task #2183 — Smooth fade for initials-overlay ved hover.
     let initialsAlpha = 0;
 
+    // Cursor-magnetisme — orben «snur seg mot deg» når musepekeren er nær.
+    // Vi tracker rå offset fra orb-senter og smoother i draw-loopen så
+    // bevegelsen blir myk istedet for sprety. Maks lean = ~8 px slik at
+    // svermen tydelig hint mot cursor uten å bryte sfærisk silhuett.
+    let cursorTargetX = 0;
+    let cursorTargetY = 0;
+    let cursorLeanX = 0;
+    let cursorLeanY = 0;
+    const MAGNET_RADIUS = 200; // px — innenfor denne avstanden begynner orben å reagere
+    const MAGNET_MAX_LEAN = 8; // px — maks horisontal/vertikal partikkel-shift
+    const onPointerMove = (e: PointerEvent) => {
+      if (disposed) return;
+      const rect = canvas.getBoundingClientRect();
+      const cxScreen = rect.left + rect.width / 2;
+      const cyScreen = rect.top + rect.height / 2;
+      const dx = e.clientX - cxScreen;
+      const dy = e.clientY - cyScreen;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > MAGNET_RADIUS) {
+        cursorTargetX = 0;
+        cursorTargetY = 0;
+        return;
+      }
+      // Falloff: full styrke på avstand 0, null på MAGNET_RADIUS.
+      // Kvadratisk falloff føles mer naturlig enn lineær.
+      const strength = (1 - dist / MAGNET_RADIUS) ** 2;
+      // Normaliser retning og skaler med styrke + max lean.
+      const nx = dist > 0.001 ? dx / dist : 0;
+      const ny = dist > 0.001 ? dy / dist : 0;
+      cursorTargetX = nx * strength * MAGNET_MAX_LEAN;
+      cursorTargetY = ny * strength * MAGNET_MAX_LEAN;
+    };
+
     let t = 0;
     let yaw = 0;
 
@@ -236,6 +269,13 @@ export function OrbCanvas({
         }, { threshold: 0 })
       : null;
     io?.observe(canvas);
+
+    // Cursor-magnetisme: registrer global pointermove. Vi bruker passive
+    // listener for null perf-impact, og guarder mot disposed for trygg
+    // unmount. Bevegelsen styres helt fra refs så vi unngår re-renders.
+    if (!reduceMotion && typeof window !== "undefined") {
+      window.addEventListener("pointermove", onPointerMove, { passive: true });
+    }
 
     const draw = () => {
       if (disposed) return;
@@ -316,6 +356,28 @@ export function OrbCanvas({
       const rawDY = dragDeltaRef?.current.y ?? 0;
       smoothDragX += (rawDX - smoothDragX) * 0.12;
       smoothDragY += (rawDY - smoothDragY) * 0.12;
+
+      // Smooth cursor-lean toward target — myk fjær gir naturlig «snur seg»-følelse.
+      cursorLeanX += (cursorTargetX - cursorLeanX) * 0.08;
+      cursorLeanY += (cursorTargetY - cursorLeanY) * 0.08;
+
+      // Offset-budsjett: drag + lean*1.6 (worst-case leanScale) må aldri
+      // dytte ytterste partikkel forbi canvas-kanten. Vi beregner ledig
+      // rom basert på faktisk ringR + ring-envelope (1.10) + dot-buffer,
+      // og skalerer drag + lean proporsjonalt ned hvis summen er for stor.
+      // Resultat: ingen hard clipping, men drag-følelsen bevares opp til
+      // budsjettet er tomt.
+      const offsetBudget = Math.max(0, W * 0.5 - ringR * 1.10 - 4);
+      const totalOffsetX = Math.abs(smoothDragX) + Math.abs(cursorLeanX) * 1.6;
+      const totalOffsetY = Math.abs(smoothDragY) + Math.abs(cursorLeanY) * 1.6;
+      const offScaleX = totalOffsetX > offsetBudget && totalOffsetX > 0.001
+        ? offsetBudget / totalOffsetX : 1;
+      const offScaleY = totalOffsetY > offsetBudget && totalOffsetY > 0.001
+        ? offsetBudget / totalOffsetY : 1;
+      const effDragX = smoothDragX * offScaleX;
+      const effDragY = smoothDragY * offScaleY;
+      const effLeanX = cursorLeanX * offScaleX;
+      const effLeanY = cursorLeanY * offScaleY;
 
       yaw += 0.0022 * speedM * currentSwirlDir;
       const tiltX = Math.sin(t * 0.0020) * 0.16;
@@ -418,8 +480,13 @@ export function OrbCanvas({
         const ry = sy * cosTilt - sz * sinTilt;
         const rz = sy * sinTilt + sz * cosTilt;
         const r = ringR * liveR;
-        const px = cx + sx * r * morphX + smoothDragX * 1.0;
-        const py = cy + ry * r * morphY + smoothDragY * 1.0;
+        // Cursor-lean: front-vendte partikler bidrar mest så svermen
+        // tydelig «snur seg» mot pekeren istedet for å gli i blokk.
+        // depth01 = (rz+1)/2; bak ≈ 0.4x, front ≈ 1.6x av lean-vektor.
+        const depth01Now = (rz + 1) * 0.5;
+        const leanScale = 0.4 + depth01Now * 1.2;
+        const px = cx + sx * r * morphX + effDragX + effLeanX * leanScale;
+        const py = cy + ry * r * morphY + effDragY + effLeanY * leanScale;
 
         // Bølgefront-bidrag: dot product mellom partikkelens overflate-
         // normal og bølgens retning gir et glidende «highlight-belte»
@@ -653,6 +720,9 @@ export function OrbCanvas({
       disposed = true;
       cancelAnimationFrame(animRef.current);
       io?.disconnect();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pointermove", onPointerMove);
+      }
     };
   }, [size]);
 
