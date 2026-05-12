@@ -2134,6 +2134,9 @@ export interface AdminPageRow {
   views7d: number;
   conversions7d: number;
   conversionRate7d: number | null;
+  // Task #2091 — Dag-for-dag-array (lengde 7, eldste først) for sparkline
+  // i Sider-tabellen. Sider uten daglig aktivitet får [0,0,0,0,0,0,0].
+  viewsTrend7d: number[];
   abVariantOf: string | null;
   abVariantLabel: string | null;
   updatedAt: string | null;

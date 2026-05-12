@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { Sparkline } from "@/components/admin/dashboard-charts";
 import {
   useAdminPages,
   useExperiments,
@@ -258,7 +259,12 @@ export default function Sider() {
                       <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${typeClass}`} data-testid={`text-page-type-${s.id}`}>{typeLabel}</span></td>
                       <td><StatusPill tone={statusTone(s.status)}>{STATUS_LABELS[s.status] ?? s.status}</StatusPill></td>
                       <td className="text-right tabular-nums font-semibold text-slate-800 text-[12px]" data-testid={`text-page-views-${s.id}`}>
-                        {s.views7d > 0 ? fmtNumber(s.views7d) : "—"}
+                        <div className="flex items-center justify-end gap-2">
+                          <span data-testid={`sparkline-page-views-${s.id}`}>
+                            <Sparkline data={s.viewsTrend7d ?? [0, 0, 0, 0, 0, 0, 0]} width={56} height={20} />
+                          </span>
+                          <span>{s.views7d > 0 ? fmtNumber(s.views7d) : "0"}</span>
+                        </div>
                       </td>
                       <td className="text-right tabular-nums text-slate-600 text-[12px]" data-testid={`text-page-cvr-${s.id}`}>
                         {fmtPct(s.conversionRate7d)}
