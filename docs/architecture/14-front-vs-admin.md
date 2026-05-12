@@ -230,8 +230,34 @@ stedet for fra en `VITE_MATRIXCORE_BASE_URL` på build-tid. Konsekvenser:
   konfig — ingen "stille" `fetch("undefined/...")`-kall.
 
 `/healthz` returnerer `{ ok, service, distDir, adminBaseUrl, frontSlug,
-time }`, og `/config.json` speiler runtime-config (`{ baseUrl,
-frontSlug }`) så drift kan verifisere injeksjonen uten å parse HTML.
+slugSource, time }`, og `/config.json` speiler runtime-config (`{
+baseUrl, frontSlug, slugSource }`) så drift kan verifisere injeksjonen
+uten å parse HTML.
+
+**`STOREFRONT_FRONT_SLUG` er nå runtime også (Task #2176).** Tidligere
+ble slug-en bundlet inn på build-tid via `VITE_FRONT_SLUG`; nå
+injiseres den ved hver request inn i `window.__MATRIXCORE__.frontSlug`
+fra env-variabelen, akkurat som `baseUrl`. Konsekvenser:
+
+- Én bundle kan serveres som hvilken som helst front bare ved å bytte
+  `STOREFRONT_FRONT_SLUG` og restarte storefront-prosessen — ingen
+  rebuild av Vite-bundlen er nødvendig per kunde.
+- `slugSource` rapporterer hvor slug-en kom fra:
+  - `runtime` — eksplisitt env (eller hentet via
+    `STOREFRONT_BOOTSTRAP_ADMIN_URL` fra admin)
+  - `default` — fall-back til `"royal-tan"` (env+bootstrap begge tomme)
+  - `build` — reservert for SDK-init i klient-bundlen når
+    `VITE_FRONT_SLUG` brukes (kun i `npm run dev` uten runtime-injektor)
+- SDK-en (`packages/storefront-sdk` + storefront-template/royal-tan
+  sdk.ts) leser i prioritert rekkefølge:
+  `window.__MATRIXCORE__.frontSlug` > `import.meta.env.VITE_FRONT_SLUG`
+  > kast tydelig feil. Samme rekkefølge gjelder for `baseUrl`.
+- Storefront-template henter i tillegg `/api/storefront/v1/theme` ved
+  app-mount (`bootstrapTheme()` i `lib/theme-bootstrap.ts`) og applikerer
+  primær-farge, logo, favicon og portal-farger som CSS custom properties
+  på `:root` (`--mc-primary`, `--mc-logo-url`, `--mc-portal-*`, …). Det
+  gjør at samme bundle kan se forskjellig ut per slug uten kode-tilpasning.
+  Feiler API-kallet faller vi stille tilbake til en nøytral default.
 
 #### 8.2.1 Hvordan injeksjonen fungerer
 

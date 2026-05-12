@@ -60,7 +60,17 @@ const ADMIN_BASE_URL = process.env.STOREFRONT_ADMIN_BASE_URL || "";
 
 // Hvilken front denne instansen serverer. Sendes med i runtime-config
 // så SDK-en bruker riktig `X-Front-Slug` uten å være fast-bundlet inn.
-const FRONT_SLUG = process.env.STOREFRONT_FRONT_SLUG || "royal-tan";
+//
+// Task #2176 — vi tracker også *hvor* slug-en kom fra slik at /healthz
+// og /config.json kan rapportere `slugSource`. Det gjør at drift kan
+// se om en front kjører på explicit env (`runtime`), default fallback
+// (`default`), eller — for SDK-siden — bygg-tids `VITE_FRONT_SLUG`
+// (`build`). På server-siden kan kun runtime/default oppstå; `build`
+// er reservert for SDK-init i klient-bundlen.
+const ENV_FRONT_SLUG = process.env.STOREFRONT_FRONT_SLUG || "";
+const FRONT_SLUG = ENV_FRONT_SLUG || "royal-tan";
+export type SlugSource = "runtime" | "build" | "default";
+const FRONT_SLUG_SOURCE: SlugSource = ENV_FRONT_SLUG ? "runtime" : "default";
 
 function timestamp(): string {
   return new Date().toISOString();
@@ -129,11 +139,17 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction): void
 }
 
 export function createStorefrontApp(
-  opts: { distDir?: string; adminBaseUrl?: string; frontSlug?: string } = {},
+  opts: { distDir?: string; adminBaseUrl?: string; frontSlug?: string; slugSource?: SlugSource } = {},
 ) {
   const distDir = opts.distDir ? path.resolve(opts.distDir) : DIST_DIR;
   const adminBaseUrl = opts.adminBaseUrl ?? ADMIN_BASE_URL;
   const frontSlug = opts.frontSlug ?? FRONT_SLUG;
+  // Hvis kalleren ikke har sagt noe annet utleder vi kilden fra hvorvidt
+  // de overstyrte slug-en eksplisitt. Når `frontSlug` ble sendt inn er
+  // den per definisjon "runtime" (kalleren bestemte aktivt); ellers
+  // arver vi modulnivå-kilden (env eller default).
+  const slugSource: SlugSource =
+    opts.slugSource ?? (opts.frontSlug !== undefined ? "runtime" : FRONT_SLUG_SOURCE);
 
   const app = express();
 
@@ -203,6 +219,9 @@ export function createStorefrontApp(
       service: "storefront-royal-tan",
       adminBaseUrl: adminBaseUrl || null,
       frontSlug,
+      // Task #2176 — drift-introspeksjon: hvor kom slug-en fra?
+      // `runtime` = explicit env (eller bootstrap), `default` = fallback.
+      slugSource,
       distDir,
       time: timestamp(),
     });
@@ -218,6 +237,9 @@ export function createStorefrontApp(
     res.json({
       baseUrl: adminBaseUrl || null,
       frontSlug,
+      // Task #2176 — speiler /healthz så drift kan verifisere kilden
+      // uten å parse HTML. `runtime` | `build` | `default`.
+      slugSource,
       // Speiler det som faktisk injiseres i HTML-en for samme request,
       // slik at admin kan dobbeltsjekke at iframen vil havne i preview-
       // modus før den lages. Felt utelates i live-svar (preview=false).
@@ -273,6 +295,7 @@ export function createStorefrontApp(
 export async function bootstrapDeployConfig(): Promise<{
   adminBaseUrl: string;
   frontSlug: string;
+  slugSource: SlugSource;
   distDir?: string;
 }> {
   const explicitAdmin = process.env.STOREFRONT_ADMIN_BASE_URL || "";
@@ -283,6 +306,7 @@ export async function bootstrapDeployConfig(): Promise<{
     return {
       adminBaseUrl: explicitAdmin,
       frontSlug: explicitSlug || "royal-tan",
+      slugSource: explicitSlug ? "runtime" : "default",
       distDir: explicitDistDir || undefined,
     };
   }
@@ -297,6 +321,7 @@ export async function bootstrapDeployConfig(): Promise<{
       return {
         adminBaseUrl: explicitAdmin,
         frontSlug: explicitSlug || "royal-tan",
+        slugSource: explicitSlug ? "runtime" : "default",
         distDir: explicitDistDir || undefined,
       };
     }
@@ -308,9 +333,16 @@ export async function bootstrapDeployConfig(): Promise<{
     const fromBootstrap = (body.baseUrl ?? "").trim();
     const slugFromBootstrap = (body.frontSlug ?? "").trim();
     const distDirFromBootstrap = (body.distDir ?? "").trim();
+    const effectiveSlug = explicitSlug || slugFromBootstrap || "royal-tan";
+    // Både env- og bootstrap-slug regnes som "runtime" — drift kan
+    // bytte fronten ved å endre env eller admin-konfigurasjon og
+    // restarte storefront-prosessen, uten ny bundle.
+    const slugSource: SlugSource =
+      explicitSlug || slugFromBootstrap ? "runtime" : "default";
     return {
       adminBaseUrl: explicitAdmin || fromBootstrap || "",
-      frontSlug: explicitSlug || slugFromBootstrap || "royal-tan",
+      frontSlug: effectiveSlug,
+      slugSource,
       distDir: explicitDistDir || distDirFromBootstrap || undefined,
     };
   } catch (err) {
@@ -320,6 +352,7 @@ export async function bootstrapDeployConfig(): Promise<{
     return {
       adminBaseUrl: explicitAdmin,
       frontSlug: explicitSlug || "royal-tan",
+      slugSource: explicitSlug ? "runtime" : "default",
       distDir: explicitDistDir || undefined,
     };
   }
@@ -345,12 +378,13 @@ export function startStorefrontServer(): void {
 function startStorefrontServerWithConfig(opts: {
   adminBaseUrl: string;
   frontSlug: string;
+  slugSource?: SlugSource;
   distDir?: string;
 }): void {
   const { app, distDir, adminBaseUrl, frontSlug } = createStorefrontApp(opts);
   const server = app.listen(PORT, "0.0.0.0", () => {
     log(`serving ${distDir} on port ${PORT}`);
-    log(`front slug (runtime-injected): ${frontSlug}`);
+    log(`front slug (runtime-injected): ${frontSlug} [source=${opts.slugSource ?? "runtime"}]`);
     if (adminBaseUrl) {
       log(`admin API base (runtime-injected): ${adminBaseUrl}`);
     } else {

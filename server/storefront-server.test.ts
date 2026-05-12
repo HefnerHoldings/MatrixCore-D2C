@@ -226,6 +226,68 @@ test("/healthz inkluderer frontSlug for drift-introspeksjon", async () => {
   }
 });
 
+// ---- Task #2176: slugSource ---------------------------------------------
+
+test("/healthz rapporterer slugSource=runtime når slug er eksplisitt overstyrt", async () => {
+  const dist = makeFixtureDist();
+  try {
+    await withApp(
+      dist,
+      async (origin) => {
+        const res = await fetch(`${origin}/healthz`);
+        const body = (await res.json()) as Record<string, unknown>;
+        assert.equal(body.frontSlug, "vita-pura");
+        assert.equal(body.slugSource, "runtime");
+      },
+      { adminBaseUrl: "https://admin.example", frontSlug: "vita-pura" },
+    );
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
+
+test("/config.json inkluderer slugSource", async () => {
+  const dist = makeFixtureDist();
+  try {
+    await withApp(
+      dist,
+      async (origin) => {
+        const res = await fetch(`${origin}/config.json`);
+        const body = (await res.json()) as Record<string, unknown>;
+        assert.equal(body.frontSlug, "royal-tan");
+        assert.equal(body.slugSource, "runtime");
+      },
+      { adminBaseUrl: "https://admin.example", frontSlug: "royal-tan" },
+    );
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
+
+test("createStorefrontApp respekterer eksplisitt slugSource (default)", async () => {
+  const dist = makeFixtureDist();
+  // Kalleren kan eksplisitt si "denne kjører på default-fallback"
+  // (f.eks. fra bootstrapDeployConfig når env og bootstrap begge mangler).
+  const { createStorefrontApp } = await import("./storefront-server");
+  const { app } = createStorefrontApp({
+    distDir: dist,
+    adminBaseUrl: "https://admin.example",
+    frontSlug: "royal-tan",
+    slugSource: "default",
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((r) => server.once("listening", () => r()));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.slugSource, "default");
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
+
 test("uten adminBaseUrl utelater baseUrl fra snippet (SDK skal feile tydelig)", async () => {
   const dist = makeFixtureDist();
   try {
@@ -477,6 +539,7 @@ test("bootstrapDeployConfig — eksplisitt env vinner over bootstrap-svaret", as
     assert.equal(result.adminBaseUrl, "https://env-admin.example");
     assert.equal(result.frontSlug, "env-front");
     assert.equal(result.distDir, "/tmp/env-dist");
+    assert.equal(result.slugSource, "runtime");
   } finally {
     restoreEnv(snap);
   }
@@ -504,6 +567,9 @@ test("bootstrapDeployConfig — bruker bootstrap-svaret når env er tom", async 
     assert.equal(result.adminBaseUrl, "https://bootstrap-admin.example");
     assert.equal(result.frontSlug, "bootstrap-front");
     assert.equal(result.distDir, "/tmp/bootstrap-dist");
+    // Bootstrap-slug regnes også som "runtime" — drift kan bytte den
+    // fra admin og restarte storefronten uten ny bundle.
+    assert.equal(result.slugSource, "runtime");
   } finally {
     restoreEnv(snap);
   }
@@ -524,6 +590,7 @@ test("bootstrapDeployConfig — faller tilbake til defaults ved nettverksfeil", 
     assert.equal(result.adminBaseUrl, "");
     assert.equal(result.frontSlug, "royal-tan");
     assert.equal(result.distDir, undefined);
+    assert.equal(result.slugSource, "default");
   } finally {
     restoreEnv(snap);
   }
