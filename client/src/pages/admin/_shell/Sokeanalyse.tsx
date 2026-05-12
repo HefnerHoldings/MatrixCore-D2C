@@ -1209,6 +1209,10 @@ type AbExperiment = {
   status: "draft" | "active" | "paused" | "ended";
   trafficSplit: number;
   variants: AbVariant[];
+  // Task #2074 — opt-in auto-stopp ved klar signifikant vinner.
+  autoStopOnWinner?: boolean;
+  autoStopWinnerKey?: string | null;
+  autoStopDecidedAt?: string | null;
 };
 const AB_STATUSES: AbExperiment["status"][] = ["draft", "active", "paused", "ended"];
 
@@ -1324,7 +1328,31 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
                       data-testid={`input-ab-traffic-${e.id}`}
                     />
                   </td>
-                  <td className="py-1.5">{e.variants.map((v) => v.key).join(", ")}</td>
+                  <td className="py-1.5">
+                    {e.variants.map((v) => v.key).join(", ")}
+                    {e.autoStopOnWinner && !e.autoStopWinnerKey && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px]"
+                        title="Settes til ended automatisk når én variant vinner klart"
+                        data-testid={`badge-ab-auto-stop-${e.id}`}
+                      >
+                        auto-stopp
+                      </span>
+                    )}
+                    {e.autoStopWinnerKey && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px]"
+                        title={
+                          e.autoStopDecidedAt
+                            ? `Auto-stoppet ${new Date(e.autoStopDecidedAt).toLocaleString("nb-NO")}`
+                            : "Auto-stoppet"
+                        }
+                        data-testid={`badge-ab-winner-${e.id}`}
+                      >
+                        vinner: {e.autoStopWinnerKey}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-1.5 text-right">
                     <div className="inline-flex items-center gap-2">
                       {e.status === "active" ? (
@@ -1615,6 +1643,8 @@ function AbExperimentEditor({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [status, setStatus] = useState<AbExperiment["status"]>(initial?.status ?? "draft");
   const [trafficSplit, setTrafficSplit] = useState<number>(initial?.trafficSplit ?? 100);
+  // Task #2074 — opt-in auto-stopp ved klar signifikant vinner.
+  const [autoStopOnWinner, setAutoStopOnWinner] = useState<boolean>(initial?.autoStopOnWinner ?? false);
   const [variants, setVariants] = useState<AbVariant[]>(
     initial?.variants && initial.variants.length > 0
       ? initial.variants
@@ -1685,6 +1715,7 @@ function AbExperimentEditor({
         description: description?.trim() || null,
         status,
         trafficSplit,
+        autoStopOnWinner,
         variants: variants.map((vv) => ({
           key: vv.key.trim(),
           label: vv.label.trim(),
@@ -1778,6 +1809,35 @@ function AbExperimentEditor({
               />
             </label>
           </div>
+          <label className="flex items-start gap-2 text-[12px] border border-slate-200 rounded p-2.5 bg-slate-50">
+            <input
+              type="checkbox"
+              checked={autoStopOnWinner}
+              onChange={(e) => setAutoStopOnWinner(e.target.checked)}
+              className="mt-0.5"
+              data-testid="checkbox-ab-auto-stop"
+            />
+            <span>
+              <span className="text-slate-800 font-medium">Auto-stopp ved signifikant vinner</span>
+              <span className="block text-[11px] text-slate-500 mt-0.5">
+                Setter status til <code className="font-mono">ended</code> automatisk når én variant
+                har p&lt;0,05, positiv lift og minst 100 søk pr. variant. Vinner-key lagres,
+                hendelsen logges og admin får e-post.
+              </span>
+            </span>
+          </label>
+          {initial?.autoStopWinnerKey && (
+            <div
+              className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-2"
+              data-testid="text-ab-auto-stop-winner"
+            >
+              Auto-stoppet
+              {initial.autoStopDecidedAt
+                ? ` ${new Date(initial.autoStopDecidedAt).toLocaleString("nb-NO")}`
+                : ""}
+              {" "}— vinner: <code className="font-mono">{initial.autoStopWinnerKey}</code>
+            </div>
+          )}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[12px] text-slate-600">Varianter (2–8)</span>

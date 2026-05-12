@@ -47,6 +47,11 @@ export async function ensureSearchAbExperimentsTable(): Promise<void> {
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_ab_experiments_front_idx ON search_ab_experiments (front_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS search_ab_experiments_status_idx ON search_ab_experiments (status)`);
+      // Task #2074 — auto-stopp ved klar vinner. Idempotente ALTER-er
+      // for eksisterende deployments.
+      await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_stop_on_winner BOOLEAN NOT NULL DEFAULT FALSE`);
+      await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_stop_winner_key TEXT`);
+      await db.execute(sql`ALTER TABLE search_ab_experiments ADD COLUMN IF NOT EXISTS auto_stop_decided_at TIMESTAMP`);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS search_bot_flags (
           id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),

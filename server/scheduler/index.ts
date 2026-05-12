@@ -411,6 +411,10 @@ async function runHourlyTasks(): Promise<void> {
     // Task #2006 (RR-4) — auto-utløp av returer (21d approved → expired,
     // 30d in_transit → admin-alert).
     const { processReturnAutoExpiry } = await import("./return-expiry");
+    // Task #2074 — auto-stopp av AB-eksperimenter ved klar signifikant
+    // vinner. Idempotent: når status flippes til 'ended' plukkes
+    // eksperimentet ikke opp i neste tikk.
+    const { processSearchAbAutoStop } = await import("./search-ab-autostop");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -437,9 +441,10 @@ async function runHourlyTasks(): Promise<void> {
       processSegmentRecomputeHourly(),
       processReturnAutoDecisionSnoozed(),
       processReturnAutoExpiry(),
+      processSearchAbAutoStop(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

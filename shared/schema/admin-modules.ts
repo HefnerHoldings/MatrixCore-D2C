@@ -1785,6 +1785,14 @@ export const searchAbExperiments = pgTable("search_ab_experiments", {
   status: text("status").notNull().default("draft"),
   startsAt: timestamp("starts_at"),
   endsAt: timestamp("ends_at"),
+  // Task #2074 — opt-in auto-stopp ved klar signifikant vinner. Når true,
+  // setter den nattlige `processSearchAbAutoStop`-jobben status='ended'
+  // så snart en variant har p<0.05, lift>0 og minst MIN_SAMPLE søk pr.
+  // variant. Vinner-key og tidspunkt lagres så admin kan se hva som ble
+  // valgt (audit_logs har full kontekst inkl. p-verdi/lift).
+  autoStopOnWinner: boolean("auto_stop_on_winner").notNull().default(false),
+  autoStopWinnerKey: text("auto_stop_winner_key"),
+  autoStopDecidedAt: timestamp("auto_stop_decided_at"),
   createdBy: varchar("created_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

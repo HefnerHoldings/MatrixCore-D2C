@@ -25,6 +25,11 @@ import {
   invalidateAbCache,
 } from "../services/search-ab-experiments";
 import {
+  computeSearchAbVariantStats,
+  SEARCH_AB_MIN_SAMPLE_PER_VARIANT,
+  SEARCH_AB_SIGNIFICANCE_ALPHA,
+} from "../services/search-ab-significance";
+import {
   searchAbExperiments,
   searchBotFlags,
   insertSearchAbExperimentSchema,
@@ -1327,7 +1332,12 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
       const body = { ...(req.body ?? {}) };
       // Front-bundet admin kan ikke opprette eksperimenter for andre fronter.
       if (currentSessionFrontId(req)) body.frontId = currentSessionFrontId(req);
-      const parsed = insertSearchAbExperimentSchema.safeParse(body);
+      // Task #2074 — system-only felter kan aldri settes via API.
+      const createSchema = insertSearchAbExperimentSchema.omit({
+        autoStopWinnerKey: true,
+        autoStopDecidedAt: true,
+      });
+      const parsed = createSchema.safeParse(body);
       if (!parsed.success) return res.status(400).json({ error: "invalid_payload", issues: parsed.error.issues });
       const [row] = await db.insert(searchAbExperiments).values({
         ...parsed.data,
@@ -1352,7 +1362,14 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
       if (existing.frontId && !userCanAccessFront(req, existing.frontId)) {
         return res.status(403).json({ error: "front_access_denied" });
       }
-      const patchSchema = insertSearchAbExperimentSchema.partial().extend({
+      // Task #2074 — `autoStopWinnerKey`/`autoStopDecidedAt` settes
+      // KUN av auto-stopp-jobben (system). Klienter får lov å sette
+      // `autoStopOnWinner` (toggle), men vi stripper system-feltene
+      // fra payloaden så ingen kan forfalske en "vinner".
+      const patchSchema = insertSearchAbExperimentSchema.partial().omit({
+        autoStopWinnerKey: true,
+        autoStopDecidedAt: true,
+      }).extend({
         frontId: z.string().optional().nullable(),
       });
       const parsed = patchSchema.safeParse(req.body ?? {});
@@ -1413,122 +1430,28 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           GROUP BY ab_variant
           ORDER BY searches DESC
       `);
-      // Task #2064 — beregn statistisk signifikans pr. variant vs kontroll.
-      // Bruker two-proportion z-test på CTR (klikk/søk). Anbefaling avgjøres
-      // av p-verdi + lift + minimum sample-størrelse.
-      const MIN_SAMPLE_PER_VARIANT = 100;
-      const SIGNIFICANCE_ALPHA = 0.05;
-      // Φ(z): standard normal CDF via erf-approksimasjon (Abramowitz 7.1.26).
-      const erf = (x: number): number => {
-        const sign = x < 0 ? -1 : 1;
-        const ax = Math.abs(x);
-        const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741;
-        const a4 = -1.453152027, a5 = 1.061405429, p = 0.3275911;
-        const t = 1 / (1 + p * ax);
-        const y = 1 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-ax * ax);
-        return sign * y;
-      };
-      const normalCdf = (z: number): number => 0.5 * (1 + erf(z / Math.SQRT2));
-      const twoPropZTest = (
-        clicksA: number, nA: number, clicksB: number, nB: number,
-      ): { z: number; pValue: number } => {
-        if (nA <= 0 || nB <= 0) return { z: 0, pValue: 1 };
-        const pA = clicksA / nA;
-        const pB = clicksB / nB;
-        const pooled = (clicksA + clicksB) / (nA + nB);
-        const se = Math.sqrt(pooled * (1 - pooled) * (1 / nA + 1 / nB));
-        if (!Number.isFinite(se) || se === 0) return { z: 0, pValue: 1 };
-        const z = (pA - pB) / se;
-        const pValue = 2 * (1 - normalCdf(Math.abs(z)));
-        return { z, pValue: Math.max(0, Math.min(1, pValue)) };
-      };
-
-      type RawVariant = {
-        experimentId: string; variantKey: string; tag: string;
-        searches: number; clicks: number; impressions: number; ctr: number;
-      };
-      const raw: RawVariant[] = r.rows.map((row) => {
+      // Task #2064/#2074 — signifikans-mat ligger nå i
+      // `services/search-ab-significance.ts` så auto-stopp-jobben kan
+      // gjenbruke nøyaktig samme regler.
+      const raw = r.rows.map((row) => {
         const [experimentId, variantKey] = String(row.ab_variant).split("::");
-        const searches = Number(row.searches ?? 0);
-        const clicks = Number(row.clicks ?? 0);
         return {
           experimentId,
           variantKey,
-          tag: String(row.ab_variant),
-          searches, clicks,
+          searches: Number(row.searches ?? 0),
+          clicks: Number(row.clicks ?? 0),
           impressions: Number(row.impressions ?? 0),
-          ctr: searches > 0 ? clicks / searches : 0,
         };
       });
-
-      // Grupper pr. eksperiment og finn kontroll-variant.
-      const byExp = new Map<string, RawVariant[]>();
-      for (const v of raw) {
-        const arr = byExp.get(v.experimentId) ?? [];
-        arr.push(v);
-        byExp.set(v.experimentId, arr);
-      }
-
-      type Recommendation = "winner" | "loser" | "needs_more_data" | "control" | "inconclusive";
-      const variants = raw.map((v) => {
-        const group = byExp.get(v.experimentId) ?? [];
-        const control = group.find((g) => g.variantKey === "control") ?? null;
-        if (!control || v.variantKey === "control") {
-          const recommendation: Recommendation = "control";
-          return {
-            ...v,
-            isControl: v.variantKey === "control",
-            controlCtr: control ? control.ctr : null,
-            lift: null as number | null,
-            pValue: null as number | null,
-            confidenceLow: null as number | null,
-            confidenceHigh: null as number | null,
-            recommendation,
-            minSamplePerVariant: MIN_SAMPLE_PER_VARIANT,
-            significanceAlpha: SIGNIFICANCE_ALPHA,
-          };
-        }
-        const lift = v.ctr - control.ctr;
-        const { pValue } = twoPropZTest(v.clicks, v.searches, control.clicks, control.searches);
-        // 95 % konfidensintervall for forskjellen i andeler.
-        const seDiff = Math.sqrt(
-          (v.ctr * (1 - v.ctr)) / Math.max(1, v.searches)
-          + (control.ctr * (1 - control.ctr)) / Math.max(1, control.searches),
-        );
-        const z975 = 1.959963984540054;
-        const ciLow = lift - z975 * seDiff;
-        const ciHigh = lift + z975 * seDiff;
-        let recommendation: Recommendation;
-        if (v.searches < MIN_SAMPLE_PER_VARIANT || control.searches < MIN_SAMPLE_PER_VARIANT) {
-          recommendation = "needs_more_data";
-        } else if (pValue < SIGNIFICANCE_ALPHA && lift > 0) {
-          recommendation = "winner";
-        } else if (pValue < SIGNIFICANCE_ALPHA && lift < 0) {
-          recommendation = "loser";
-        } else {
-          recommendation = "inconclusive";
-        }
-        return {
-          ...v,
-          isControl: false,
-          controlCtr: control.ctr,
-          lift,
-          pValue,
-          confidenceLow: ciLow,
-          confidenceHigh: ciHigh,
-          recommendation,
-          minSamplePerVariant: MIN_SAMPLE_PER_VARIANT,
-          significanceAlpha: SIGNIFICANCE_ALPHA,
-        };
-      });
+      const variants = computeSearchAbVariantStats(raw);
 
       res.json({
         rangeFrom: from.toISOString(),
         rangeTo: to.toISOString(),
         variants,
         config: {
-          minSamplePerVariant: MIN_SAMPLE_PER_VARIANT,
-          significanceAlpha: SIGNIFICANCE_ALPHA,
+          minSamplePerVariant: SEARCH_AB_MIN_SAMPLE_PER_VARIANT,
+          significanceAlpha: SEARCH_AB_SIGNIFICANCE_ALPHA,
         },
       });
     } catch (err) {
