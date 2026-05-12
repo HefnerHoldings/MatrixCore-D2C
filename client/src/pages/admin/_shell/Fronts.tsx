@@ -464,6 +464,34 @@ export default function Fronts() {
                       {!f.isActive && <StatusPill tone="neutral">Inaktiv</StatusPill>}
                     </td>
                     <td className="text-right space-x-2">
+                      {/* Task #2177 — "Fortsett oppsett" vises kun når
+                          fronten har faktiske uferdige steg i
+                          `provisioningProgress` (minst ett steg er
+                          påbegynt, og minst ett steg er hverken `done`
+                          eller `skipped`). Det skiller "halvferdig
+                          wizard" fra fronter som er bevisst inaktive
+                          (f.eks. midlertidig pauset). */}
+                      {(() => {
+                        const progress = f.provisioningProgress ?? {};
+                        const entries = Object.values(progress);
+                        if (entries.length === 0) return false;
+                        const hasIncomplete = entries.some((e) => !e.done && !e.skipped);
+                        const hasAnyTouch = entries.some((e) => e.done || e.skipped);
+                        return hasIncomplete && hasAnyTouch;
+                      })() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof window !== "undefined") {
+                              window.dispatchEvent(new CustomEvent("matrixcore:open-front-wizard", { detail: { frontId: f.id } }));
+                            }
+                          }}
+                          className="text-[11px] bg-cyan-600 text-white rounded px-2 py-1 hover:bg-cyan-700"
+                          data-testid={`btn-resume-wizard-${f.id}`}
+                        >
+                          Fortsett oppsett
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

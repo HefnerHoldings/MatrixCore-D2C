@@ -20,7 +20,7 @@ import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
 import { useTranslation } from "react-i18next";
-type StepId = "company" | "domain" | "design" | "payments" | "mail" | "import" | "accounting";
+type StepId = "company" | "domain" | "design" | "payments" | "mail" | "import" | "accounting" | "deploy" | "smoke";
 
 const STEPS: Array<{ id: StepId; label: string; required: boolean }> = [
   { id: "company",    label: "Firma",                required: true },
@@ -30,6 +30,14 @@ const STEPS: Array<{ id: StepId; label: string; required: boolean }> = [
   { id: "mail",       label: "Mail / SMS",           required: false },
   { id: "import",     label: "Importer butikk",      required: false },
   { id: "accounting", label: "Kobling til regnskap", required: false },
+  // Task #2177 — Deploy-instruks + røyk-test mot capabilities-API.
+  // Deploy genererer en ferdig kopierbar bash-snippet basert på
+  // storefront_deploy_config og front-slug. Smoke kaller serverens
+  // /smoke-test som internt speiler GET /api/storefront/v1/capabilities
+  // med X-Front-Slug-headeren. Etter et OK smoke-resultat aktiveres
+  // fronten (finalizeMut) og wizarden lukker seg.
+  { id: "deploy",     label: "Deploy",               required: false },
+  { id: "smoke",      label: "Røyk-test",            required: false },
 ];
 
 interface FrontRow {
@@ -103,6 +111,8 @@ const FOCUS_STEP_MAP: Record<string, StepId> = {
   mail: "mail",
   import: "import",
   accounting: "accounting",
+  deploy: "deploy",
+  smoke: "smoke",
 };
 
 function stepProgress(front: FrontRow | null, stepId: StepId): { done: boolean; skipped: boolean } {
@@ -137,6 +147,12 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
   const [stepIndex, setStepIndex] = useState(initialStepIndex);
   const [frontId, setFrontId] = useState<string | null>(initialFrontId ?? null);
   const [error, setError] = useState<string | null>(null);
+  // Task #2177 — Auto-resume: når wizarden åpnes for en eksisterende front
+  // uten eksplisitt focusStep ("Fortsett oppsett"-knappen sender ingen),
+  // hopper vi til første ikke-ferdige (og ikke-skipped) steg så fort
+  // provisioningProgress er lastet. Skjer kun én gang per åpning slik at
+  // admin fritt kan navigere bakover/fremover etterpå.
+  const [autoJumped, setAutoJumped] = useState<boolean>(Boolean(focusStep) || !initialFrontId);
 
   // Last fronten (kun når frontId finnes).
   const frontQ = useQuery<FrontRow>({
@@ -145,6 +161,18 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
     enabled: !!frontId,
   });
   const front = frontQ.data ?? null;
+
+  useEffect(() => {
+    if (autoJumped) return;
+    if (!front) return;
+    const map = front.provisioningProgress ?? {};
+    const firstIncomplete = STEPS.findIndex((s) => {
+      const e = map[s.id] ?? {};
+      return !e.done && !e.skipped;
+    });
+    if (firstIncomplete > 0) setStepIndex(firstIncomplete);
+    setAutoJumped(true);
+  }, [front, autoJumped]);
 
   const companies = useQuery<CompanyProfileRow[]>({
     queryKey: ["/api/admin/company-profiles"],
@@ -214,6 +242,10 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
   const prev = () => setStepIndex((i) => Math.max(i - 1, 0));
 
   // Aktiver fronten når alle steg er ferdig + lukk wizarden.
+  // Task #2177 — Kalles fra SmokeStep etter et OK røyk-test-resultat
+  // (i stedet for fra AccountingStep). Det gir admin sjansen til å se at
+  // fronten faktisk svarer på capabilities-kallet før den aktiveres og
+  // wizarden lukkes.
   const finalizeMut = useMutation({
     mutationFn: async () => {
       if (!frontId) return;
@@ -412,14 +444,14 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
           {currentStep.id === "accounting" && front && (
             <AccountingStep
               front={front}
-              saving={patchMut.isPending || finalizeMut.isPending}
+              saving={patchMut.isPending}
               onFinish={async (data, skipped) => {
                 setError(null);
                 // Task #727 — Hvis admin har huket av "opprett standardlager",
-                // lager vi det FØR vi finalize-r og aktiverer fronten. Slik
+                // lager vi det FØR vi går videre til Deploy-steget. Slik
                 // har den nye fronten et lager fra dag én. Vi avbryter
-                // finalize hvis warehouse-opprettelsen feiler så admin kan
-                // korrigere koden (typisk UNIQUE-conflict på `code`).
+                // hvis warehouse-opprettelsen feiler så admin kan korrigere
+                // koden (typisk UNIQUE-conflict på `code`).
                 const inv = data.inventory as
                   | { create: boolean; code: string; name: string }
                   | undefined;
@@ -437,11 +469,39 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
                     }),
                   });
                   if (!r.ok) {
-                    setError( t("frontProvisioningWizard.kunneOpprette", { awaitrtext: await r.text() }));
+                    setError(t("frontProvisioningWizard.kunneOpprette", { awaitrtext: await r.text() }));
                     return;
                   }
                 }
                 await patchMut.mutateAsync({ stepId: "accounting", data, skipped });
+                // Task #2177 — Gå til Deploy-steget i stedet for å aktivere
+                // fronten her. Aktivering skjer fra SmokeStep etter at admin
+                // har sett at fronten faktisk svarer.
+                next();
+              }}
+            />
+          )}
+
+          {currentStep.id === "deploy" && front && (
+            <DeployStep
+              frontId={front.id}
+              saving={patchMut.isPending}
+              onSave={async (data, skipped) => {
+                setError(null);
+                await patchMut.mutateAsync({ stepId: "deploy", data, skipped });
+                next();
+              }}
+            />
+          )}
+
+          {currentStep.id === "smoke" && front && (
+            <SmokeStep
+              frontId={front.id}
+              frontSlug={front.slug}
+              saving={patchMut.isPending || finalizeMut.isPending}
+              onFinish={async (data, skipped) => {
+                setError(null);
+                await patchMut.mutateAsync({ stepId: "smoke", data, skipped });
                 finalizeMut.mutate();
               }}
             />
@@ -1286,6 +1346,280 @@ function AccountingStep(props: {
           disabled={saving || inventoryInvalid}
           className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
           data-testid="btn-step-accounting-finish"
+        >
+          {saving ? "Lagrer …" : "Lagre & gå til deploy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #2177 — DeployStep: viser kopierbar bash-snippet for å starte
+// storefront-prosessen. Vi henter snippet fra serveren slik at vi alltid
+// reflekterer den lagrede `storefront_deploy_config` (admin-base, dist-dir).
+// ---------------------------------------------------------------------------
+
+interface DeploySnippetResponse {
+  frontId: string;
+  frontSlug: string;
+  env: Record<string, string>;
+  bash: string;
+  envFile: string;
+  adminBaseUrlConfigured: boolean;
+}
+
+function DeployStep(props: {
+  frontId: string;
+  saving: boolean;
+  onSave: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
+}) {
+  const { frontId, saving, onSave } = props;
+  const [copiedBash, setCopiedBash] = useState(false);
+  const [copiedEnv, setCopiedEnv] = useState(false);
+  const snippetQ = useQuery<DeploySnippetResponse>({
+    queryKey: ["/api/admin/fronts", frontId, "deploy-snippet"],
+    queryFn: () => fetchJson<DeploySnippetResponse>(`/api/admin/fronts/${frontId}/deploy-snippet`),
+  });
+  const data = snippetQ.data;
+
+  async function copy(text: string, kind: "bash" | "env") {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (kind === "bash") { setCopiedBash(true); setTimeout(() => setCopiedBash(false), 1500); }
+      else { setCopiedEnv(true); setTimeout(() => setCopiedEnv(false), 1500); }
+    } catch { /* clipboard kan være blokkert i iframe — admin kopierer manuelt */ }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        {"Kopier denne snippet-en til drift / deployment-targetet. Variablene plukkes fra "}
+        <code className="bg-slate-100 px-1 rounded">storefront_deploy_config</code>
+        {" og overstyres med slugen til den nye fronten."}
+      </p>
+
+      {snippetQ.isLoading && (
+        <div className="text-[12px] text-slate-500" data-testid="status-deploy-loading">{"Laster snippet …"}</div>
+      )}
+      {snippetQ.isError && (
+        <div className="text-[12px] text-rose-600" data-testid="status-deploy-error">
+          {"Kunne ikke laste deploy-snippet. Prøv igjen eller hopp over."}
+        </div>
+      )}
+
+      {data && (
+        <>
+          {!data.adminBaseUrlConfigured && (
+            <div className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2" data-testid="warn-deploy-admin-base">
+              {"Admin-base-URL er ikke satt i Storefront deploy-konfigurasjonen. Sett den under Storefront → Deploy før du kjører snippet-en."}
+            </div>
+          )}
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] font-medium text-slate-600 uppercase tracking-wide">{"Bash-snippet"}</label>
+              <button
+                type="button"
+                onClick={() => copy(data.bash, "bash")}
+                className="text-[11px] border border-slate-200 rounded px-2 py-0.5 hover:bg-slate-50"
+                data-testid="btn-copy-deploy-bash"
+              >
+                {copiedBash ? "Kopiert" : "Kopier"}
+              </button>
+            </div>
+            <pre
+              className="text-[11px] font-mono bg-slate-900 text-slate-100 rounded p-3 overflow-x-auto whitespace-pre"
+              data-testid="text-deploy-bash"
+            >{data.bash}</pre>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] font-medium text-slate-600 uppercase tracking-wide">{".env-format"}</label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Last ned som .env-fil slik at admin kan dra rett inn i
+                    // deploy-targetet uten å copy/paste fra DOM-en.
+                    const blob = new Blob([data.envFile], { type: "text/plain;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `${data.frontSlug}.env`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="text-[11px] border border-slate-200 rounded px-2 py-0.5 hover:bg-slate-50"
+                  data-testid="btn-download-deploy-env"
+                >
+                  {"Last ned .env"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copy(data.envFile, "env")}
+                  className="text-[11px] border border-slate-200 rounded px-2 py-0.5 hover:bg-slate-50"
+                  data-testid="btn-copy-deploy-env"
+                >
+                  {copiedEnv ? "Kopiert" : "Kopier"}
+                </button>
+              </div>
+            </div>
+            <pre
+              className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded p-3 overflow-x-auto whitespace-pre"
+              data-testid="text-deploy-env"
+            >{data.envFile}</pre>
+          </div>
+        </>
+      )}
+
+      <div className="pt-2 flex items-center gap-2 justify-end">
+        <button
+          type="button"
+          onClick={() => onSave({ skipped: true }, true)}
+          disabled={saving}
+          className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-2"
+          data-testid="btn-step-deploy-skip"
+        >
+          {"Hopp over"}
+        </button>
+        <button
+          type="button"
+          onClick={() => onSave({ confirmed: true, copiedBash, copiedEnv }, false)}
+          disabled={saving || !data}
+          className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
+          data-testid="btn-step-deploy-next"
+        >
+          {saving ? "Lagrer …" : "Jeg har deployet — fortsett"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #2177 — SmokeStep: kaller serverens /smoke-test som internt speiler
+// GET /api/storefront/v1/capabilities med X-Front-Slug-headeren. Viser
+// resultatet (features-katalogen). Admin må trykke "Kjør test" minst én
+// gang før "Fullfør & aktiver" er tilgjengelig.
+// ---------------------------------------------------------------------------
+
+interface SmokeTestResponse {
+  ok: boolean;
+  frontId: string;
+  frontSlug: string;
+  features?: Record<string, boolean>;
+  enabledCount?: number;
+  totalCount?: number;
+  checkedAt?: string;
+  error?: string;
+}
+
+function SmokeStep(props: {
+  frontId: string;
+  frontSlug: string;
+  saving: boolean;
+  onFinish: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
+}) {
+  const { frontId, frontSlug, saving, onFinish } = props;
+  const [result, setResult] = useState<SmokeTestResponse | null>(null);
+  const [running, setRunning] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  async function runSmoke() {
+    setRunning(true);
+    setErrMsg(null);
+    try {
+      const r = await fetch(`/api/admin/fronts/${frontId}/smoke-test`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      const body = (await r.json().catch(() => null)) as SmokeTestResponse | null;
+      if (!body) {
+        setErrMsg("Tomt svar fra serveren");
+        setResult(null);
+      } else {
+        setResult(body);
+        if (!body.ok) setErrMsg(body.error ?? "Røyk-test feilet");
+      }
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : String(e));
+      setResult(null);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        {"Vi kaller "}
+        <code className="bg-slate-100 px-1 rounded">GET /api/storefront/v1/capabilities</code>
+        {" med "}
+        <code className="bg-slate-100 px-1 rounded">X-Front-Slug: {frontSlug}</code>
+        {" for å bekrefte at fronten svarer og at features er på plass før vi aktiverer den."}
+      </p>
+
+      <div>
+        <button
+          type="button"
+          onClick={() => { void runSmoke(); }}
+          disabled={running}
+          className="text-sm bg-slate-800 text-white rounded px-3 py-2 hover:bg-slate-900 disabled:opacity-40"
+          data-testid="btn-run-smoke-test"
+        >
+          {running ? "Kjører …" : (result ? "Kjør på nytt" : "Kjør røyk-test")}
+        </button>
+      </div>
+
+      {errMsg && (
+        <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2" data-testid="status-smoke-error">
+          {errMsg}
+        </div>
+      )}
+
+      {result?.ok && result.features && (
+        <div className="border border-emerald-200 bg-emerald-50/40 rounded p-3" data-testid="status-smoke-ok">
+          <div className="text-[12px] text-emerald-800 font-medium mb-2">
+            {"Fronten svarer "}
+            <span className="font-mono">{`(${result.enabledCount}/${result.totalCount} features aktive)`}</span>
+          </div>
+          <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+            {Object.entries(result.features).slice(0, 20).map(([k, v]) => (
+              <li key={k} className="flex items-center gap-1.5" data-testid={`smoke-feature-${k}`}>
+                <span className={`inline-block w-2 h-2 rounded-full ${v ? "bg-emerald-500" : "bg-slate-300"}`} aria-hidden="true" />
+                <code className="text-slate-700">{k}</code>
+              </li>
+            ))}
+          </ul>
+          {Object.keys(result.features).length > 20 && (
+            <div className="text-[11px] text-slate-500 mt-2">
+              {`+ ${Object.keys(result.features).length - 20} flere …`}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="pt-2 flex items-center gap-2 justify-end">
+        {/* Task #2177 — "Fullfør & aktiver" er låst til et OK smoke-resultat
+            er på plass; aktivering uten verifisering er ikke mulig herfra.
+            Admin kan fortsatt lukke wizarden uten å aktivere fronten;
+            fronten forblir inaktiv og dukker opp under "Fortsett oppsett". */}
+        <p className="text-[11px] text-slate-500 mr-auto" data-testid="text-smoke-gate-note">
+          {result?.ok
+            ? "Fronten svarte — du kan nå aktivere."
+            : "Kjør røyk-testen og få et OK-svar før du kan aktivere."}
+        </p>
+        <button
+          type="button"
+          onClick={() => onFinish({ smokeResult: result }, false)}
+          disabled={saving || !result?.ok}
+          className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
+          data-testid="btn-step-smoke-finish"
         >
           {saving ? "Aktiverer …" : "Fullfør & aktiver front"}
         </button>

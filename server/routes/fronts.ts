@@ -412,6 +412,138 @@ export function registerFrontsRoutes(app: Express): void {
   }));
 
   // ============================================================
+  // Task #2177 — Selvbetjent veiviser: deploy-snippet + smoke-test
+  // ============================================================
+  //
+  // GET /api/admin/fronts/:id/deploy-snippet
+  //   Genererer en bash-blokk som drift kan lime inn i deployment-targetet
+  //   for å starte storefront-prosessen mot riktig admin-base + slug.
+  //   Verdiene plukkes fra `system_settings.storefront_deploy_config`
+  //   (`adminBaseUrl`, `distDir`) — de samme som "Storefront deploy"-fanen
+  //   redigerer — slik at wizarden alltid speiler det drift faktisk har
+  //   konfigurert. `frontSlug` overstyres med den nye fronten sin slug.
+  app.get("/api/admin/fronts/:id/deploy-snippet", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const { SYSTEM_SETTING_KEYS, EMPTY_STOREFRONT_DEPLOY_CONFIG, storefrontDeployConfigSchema } = await import("@shared/schema");
+    const raw = await store.getSystemSetting<unknown>(SYSTEM_SETTING_KEYS.STOREFRONT_DEPLOY_CONFIG);
+    const parsed = raw ? storefrontDeployConfigSchema.safeParse(raw) : null;
+    const cfg = parsed?.success ? parsed.data : { ...EMPTY_STOREFRONT_DEPLOY_CONFIG };
+    const adminBaseUrl = (cfg.adminBaseUrl || process.env.STOREFRONT_ADMIN_BASE_URL || "").trim();
+    const distDir = (cfg.distDir || "artifacts/storefront-template/dist").trim();
+    const slug = front.slug;
+    const env: Record<string, string> = {
+      STOREFRONT_FRONT_SLUG: slug,
+      STOREFRONT_ADMIN_BASE_URL: adminBaseUrl || "<sett admin-URL>",
+      STOREFRONT_DIST_DIR: distDir,
+    };
+    if (process.env.STOREFRONT_PUBLIC_URL) {
+      env.STOREFRONT_PUBLIC_URL = process.env.STOREFRONT_PUBLIC_URL;
+    }
+    const exportLines = Object.entries(env).map(([k, v]) => `export ${k}=${JSON.stringify(v)}`);
+    const bash = [
+      "#!/usr/bin/env bash",
+      `# Storefront-deploy for "${front.name}" (slug: ${slug})`,
+      "set -euo pipefail",
+      "",
+      ...exportLines,
+      "",
+      "node ./dist/storefront-server.cjs",
+    ].join("\n");
+    const envFile = Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n") + "\n";
+    res.json({
+      frontId: front.id,
+      frontSlug: slug,
+      env,
+      bash,
+      envFile,
+      adminBaseUrlConfigured: Boolean(adminBaseUrl),
+    });
+  }));
+
+  // POST /api/admin/fronts/:id/smoke-test
+  //   Røyk-test som faktisk kaller `GET /api/storefront/v1/capabilities`
+  //   over HTTP-loopback med `X-Front-Slug: <slug>`-headeren. Vi gjør et
+  //   reelt HTTP-kall (ikke en intern funksjons-call) slik at vi tester
+  //   hele pipelinen — slug-resolver, requireFront-middleware,
+  //   listFrontFeatures, schema-validering — og avslører reelle
+  //   integrasjons-feil før admin aktiverer fronten.
+  app.post("/api/admin/fronts/:id/smoke-test", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    // Vi kjører faktisk HTTP-kall mot capabilities-routen — slik at hele
+    // pipelinen (CORS-allowlist, requireFront-middleware, X-Front-Slug-
+    // resolver, listFrontFeatures, frontCapabilities-validering) går
+    // gjennom. Det avslører reelle feil (slug ikke registrert, middleware
+    // som blokkerer, schema-mismatch) som en intern funksjon-call ikke
+    // ville fanget.
+    const port = parseInt(process.env.PORT || "5000", 10);
+    const baseHost = `http://127.0.0.1:${port}`;
+    const url = `${baseHost}/api/storefront/v1/capabilities`;
+    const startedAt = Date.now();
+    try {
+      const r = await fetch(url, {
+        method: "GET",
+        headers: {
+          "X-Front-Slug": front.slug,
+          "Accept": "application/json",
+          // Origin slik at CORS-allowlisten i storefront-v1 godtar kallet
+          // (loopback fra admin-prosessen mot egen port).
+          "Origin": baseHost,
+        },
+      });
+      const text = await r.text();
+      let body: unknown = null;
+      try { body = text ? JSON.parse(text) : null; } catch { /* keep raw */ }
+      const ms = Date.now() - startedAt;
+      if (!r.ok) {
+        res.status(502).json({
+          ok: false,
+          frontId: front.id,
+          frontSlug: front.slug,
+          status: r.status,
+          durationMs: ms,
+          error: `Capabilities-svar var ${r.status}`,
+          response: body ?? text.slice(0, 500),
+          checkedAt: new Date().toISOString(),
+        });
+        return;
+      }
+      const data = (body ?? {}) as { features?: Record<string, boolean>; frontSlug?: string };
+      const features = data.features ?? {};
+      const enabledCount = Object.values(features).filter(Boolean).length;
+      res.json({
+        ok: true,
+        frontId: front.id,
+        frontSlug: front.slug,
+        respondedSlug: data.frontSlug ?? null,
+        status: r.status,
+        durationMs: ms,
+        features,
+        enabledCount,
+        totalCount: Object.keys(features).length,
+        checkedAt: new Date().toISOString(),
+      });
+    } catch (err: unknown) {
+      const ms = Date.now() - startedAt;
+      logger.warn("Fronts", "Smoke-test feilet", {
+        frontId: front.id,
+        slug: front.slug,
+        durationMs: ms,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(502).json({
+        ok: false,
+        frontId: front.id,
+        frontSlug: front.slug,
+        durationMs: ms,
+        error: err instanceof Error ? err.message : String(err),
+        checkedAt: new Date().toISOString(),
+      });
+    }
+  }));
+
+  // ============================================================
   // Task #483 — Front-provisjonering
   // ============================================================
 
