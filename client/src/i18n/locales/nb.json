@@ -4762,6 +4762,23 @@
     "velgEttKonseptForForsidebildet": "Velg ett konsept for forsidebildet"
   },
   "content": {
+    "suggestions": {
+      "panelTitle": "Innholds-forslag",
+      "panelSubtitle": "Kvalitets-baserte forslag fra detector-pipelinen — siste analyse {{generatedAt}}",
+      "loading": "Henter innholds-forslag…",
+      "error": "Kunne ikke hente forslag: {{message}}",
+      "empty": "Ingen forslag akkurat nå — alt ser bra ut.",
+      "examplesHeading": "Berørte artikler ({{shown}} av {{total}})",
+      "examplesViewMore": "+ {{count}} til",
+      "openArticle": "Åpne artikkel",
+      "countLabel": "Antall",
+      "type": {
+        "low_quality_articles": "Lav kvalitet",
+        "missing_alt_text": "Mangler alt-tekst",
+        "dead_internal_links": "Døde lenker",
+        "low_scroll_articles": "Bouncer-artikler"
+      }
+    },
     "title": "Publisert innhold",
     "subtitle": "Artikler, sider og kalender for publisert og planlagt innhold",
     "tabs": {

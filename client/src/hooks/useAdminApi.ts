@@ -1188,6 +1188,45 @@ export function useContentJobStatus() {
   });
 }
 
+// Task #2087/#2092 — kvalitets-baserte forslag for Innholds-studio
+// (low_quality_articles, missing_alt_text, dead_internal_links,
+// low_scroll_articles). Backend: server/routes/content-copilot.ts.
+export type ContentSuggestionType =
+  | "low_quality_articles"
+  | "missing_alt_text"
+  | "dead_internal_links"
+  | "low_scroll_articles";
+
+export interface ContentSuggestionExample {
+  id: string;
+  title: string;
+  slug: string;
+}
+
+export interface ContentSuggestion {
+  type: ContentSuggestionType;
+  title: string;
+  description: string;
+  count: number;
+  articleIds: string[];
+  examples: ContentSuggestionExample[];
+  metric?: Record<string, number>;
+}
+
+export interface ContentSuggestionsResponse {
+  suggestions: ContentSuggestion[];
+  availableTypes: ContentSuggestionType[];
+  generatedAt: string;
+}
+
+export function useContentSuggestions() {
+  return useQuery<ContentSuggestionsResponse>({
+    queryKey: ["/api/admin/content/suggestions"],
+    queryFn: () => fetchJson<ContentSuggestionsResponse>("/api/admin/content/suggestions"),
+    staleTime: 5 * 60_000,
+  });
+}
+
 // Task #1139 — «Neste 24t»-tidslinje på Innholds-flyt.
 export type ContentUpcomingRisk = "missing_hero" | "missing_sources" | "missing_factcheck";
 
