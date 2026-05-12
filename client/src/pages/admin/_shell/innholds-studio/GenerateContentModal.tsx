@@ -150,11 +150,28 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
       }
 
       if (kind === "landing") {
+        // Task #2151 — Når redaktøren har valgt et produkt med en lagret
+        // profil, arver vi `allowedClaims`/`forbiddenClaims` til
+        // `brandRules` slik at AI-generatoren slipper å finne på
+        // forbudte helsepåstander. Når aktiv front brukes (ingen
+        // produkt valgt) eller profilen mangler compliance-felter,
+        // sender vi ingen brandRules — samme oppførsel som før.
+        const profile = profileQuery.data ?? null;
+        const approved = selectedProduct ? profile?.allowedClaims ?? null : null;
+        const forbidden = selectedProduct ? profile?.forbiddenClaims ?? null : null;
+        const brandRules =
+          (approved && approved.length) || (forbidden && forbidden.length)
+            ? {
+                ...(approved && approved.length ? { approvedClaims: approved } : {}),
+                ...(forbidden && forbidden.length ? { forbiddenClaims: forbidden } : {}),
+              }
+            : undefined;
         const page = await generateLanding.mutateAsync({
           pageType,
           angle: topic.trim(),
           tone: tone.trim() || "Overbevisende",
           productProfile,
+          ...(brandRules ? { brandRules } : {}),
         });
         setSuccess(
           <span>

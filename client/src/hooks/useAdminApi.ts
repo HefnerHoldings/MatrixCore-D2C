@@ -373,6 +373,11 @@ export interface ProductProfileSummary {
   usps: string[] | null;
   ingredients: Array<{ name: string; amount: string }> | null;
   audiences: string[] | null;
+  // Task #2151 — Compliance-listene fra produkt-profilen så
+  // "Generer innhold"-modalen kan arve godkjente og forbudte
+  // påstander når den ber backend lage landingssider.
+  allowedClaims: string[] | null;
+  forbiddenClaims: string[] | null;
 }
 export function useProductProfile(productId: string | null | undefined) {
   return useQuery<ProductProfileSummary | null>({
@@ -4217,6 +4222,13 @@ export interface GenerateLandingPageInput {
   };
   campaignId?: string | null;
   slug?: string;
+  // Task #2151 — Compliance-listene som arves fra valgt produkt-profil.
+  // Server-schemaet (`generateSchema.brandRules` i campaign-pages.ts)
+  // aksepterer allerede begge listene som valgfrie strenger.
+  brandRules?: {
+    approvedClaims?: string[];
+    forbiddenClaims?: string[];
+  };
 }
 export function useGenerateCampaignPage() {
   const qc = useQueryClient();
