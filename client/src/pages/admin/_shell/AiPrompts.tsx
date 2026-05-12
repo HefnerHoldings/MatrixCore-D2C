@@ -32,6 +32,26 @@ interface PromptRow {
   temperature: number;
   isActive: boolean;
   createdAt: string;
+  createdBy: string | null;
+  createdByName: string | null;
+}
+
+function formatEditor(
+  row: { createdBy: string | null; createdByName: string | null; key?: string; version?: number },
+  seededKeys: readonly string[] = [],
+): string {
+  if (row.createdByName) return row.createdByName;
+  if (row.createdBy) return "ukjent";
+  if (row.key && row.version === 1 && seededKeys.includes(row.key)) return "seed";
+  return "system";
+}
+
+function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
 }
 
 interface ListResponse { templates: PromptRow[]; seededKeys: readonly string[] }
@@ -89,6 +109,12 @@ export default function AiPrompts(): JSX.Element {
               <div className="text-[12px] font-medium" data-testid={`text-prompt-name-${tpl.key}`}>{tpl.name}</div>
               <div className="text-[10px] text-stone-500 font-mono">{tpl.key}</div>
               <div className="text-[10px] text-stone-500 mt-0.5">v{tpl.version} · {tpl.model} · t={tpl.temperature.toFixed(2)}</div>
+              <div
+                className="text-[10px] text-stone-500 mt-0.5"
+                data-testid={`text-prompt-last-edited-${tpl.key}`}
+              >
+                Sist endret av {formatEditor(tpl, list.data.seededKeys)}, {formatShortDate(tpl.createdAt)}
+              </div>
             </button>
           ))}
         </div>
@@ -301,6 +327,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
               <th>Temp</th>
               <th>Aktiv</th>
               <th>Opprettet</th>
+              <th>Av</th>
               <th></th>
             </tr>
           </thead>
@@ -312,6 +339,7 @@ function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
                 <td>{v.temperature.toFixed(2)}</td>
                 <td>{v.isActive ? <span className="text-green-700" data-testid={`text-active-${v.version}`}>aktiv</span> : "—"}</td>
                 <td>{new Date(v.createdAt).toLocaleString("no-NO")}</td>
+                <td data-testid={`text-version-author-${v.version}`}>{formatEditor({ ...v, key: promptKey })}</td>
                 <td>
                   {!v.isActive ? (
                     <button type="button" onClick={() => rollback.mutate(v.version)} disabled={rollback.isPending} className="text-[11px] underline text-violet-700" data-testid={`btn-activate-${v.version}`}>

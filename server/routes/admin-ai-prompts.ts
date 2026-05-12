@@ -13,8 +13,10 @@
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
+import { inArray } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+import { db } from "../db";
 import {
   ensureAiPromptTables,
   listTemplates,
@@ -27,9 +29,38 @@ import {
   getPromptStats,
   runTemplate,
 } from "../services/ai-prompts-store";
-import { AI_PROMPT_MODELS, SEEDED_PROMPT_KEYS } from "@shared/schema";
+import {
+  AI_PROMPT_MODELS,
+  SEEDED_PROMPT_KEYS,
+  users,
+  type AiPromptTemplate,
+} from "@shared/schema";
 
 const TAG = "AdminAiPrompts";
+
+async function resolveUserNames(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const unique = Array.from(new Set(ids.filter((v): v is string => typeof v === "string" && v.length > 0)));
+  if (unique.length === 0) return new Map();
+  try {
+    const rows = await db
+      .select({ id: users.id, displayName: users.displayName, username: users.username, email: users.email })
+      .from(users)
+      .where(inArray(users.id, unique));
+    const map = new Map<string, string>();
+    for (const r of rows) {
+      map.set(r.id, r.displayName || r.username || r.email || r.id);
+    }
+    return map;
+  } catch (e) {
+    logger.warn(TAG, "resolveUserNames failed", { e: String(e) });
+    return new Map();
+  }
+}
+
+function withCreatedByName<T extends AiPromptTemplate>(row: T, names: Map<string, string>): T & { createdByName: string | null } {
+  const name = row.createdBy ? names.get(row.createdBy) ?? null : null;
+  return { ...row, createdByName: name };
+}
 
 interface SessionShape { isAdmin?: boolean; role?: string; userId?: string }
 
@@ -91,8 +122,10 @@ export function registerAdminAiPromptsRoutes(app: Express): void {
         const cur = byKey.get(r.key);
         if (!cur || r.version > cur.version) byKey.set(r.key, r);
       }
+      const templates = Array.from(byKey.values()).sort((a, b) => a.key.localeCompare(b.key));
+      const names = await resolveUserNames(templates.map((t) => t.createdBy));
       res.json({
-        templates: Array.from(byKey.values()).sort((a, b) => a.key.localeCompare(b.key)),
+        templates: templates.map((t) => withCreatedByName(t, names)),
         seededKeys: SEEDED_PROMPT_KEYS,
       });
     } catch (e) {
@@ -105,8 +138,10 @@ export function registerAdminAiPromptsRoutes(app: Express): void {
     try {
       await ensure();
       const versions = await listVersionsForKey(req.params.key);
-      const active = versions.find((v) => v.isActive) ?? null;
-      res.json({ key: req.params.key, active, versions });
+      const names = await resolveUserNames(versions.map((v) => v.createdBy));
+      const enriched = versions.map((v) => withCreatedByName(v, names));
+      const active = enriched.find((v) => v.isActive) ?? null;
+      res.json({ key: req.params.key, active, versions: enriched });
     } catch (e) {
       logger.error(TAG, "versions failed", { e: String(e) });
       res.status(500).json({ error: "internal_error" });

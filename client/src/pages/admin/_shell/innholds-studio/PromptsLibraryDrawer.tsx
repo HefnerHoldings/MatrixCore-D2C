@@ -17,6 +17,21 @@ interface PromptRow {
   temperature: number;
   isActive: boolean;
   createdAt: string;
+  createdBy: string | null;
+  createdByName: string | null;
+}
+
+function formatLastEditedBy(row: PromptRow, seededKeys: readonly string[]): string {
+  let who: string;
+  if (row.createdByName) who = row.createdByName;
+  else if (row.createdBy) who = "ukjent";
+  else who = seededKeys.includes(row.key) && row.version === 1 ? "seed" : "system";
+  const when = new Date(row.createdAt).toLocaleDateString("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  return `Sist endret av ${who}, ${when}`;
 }
 
 interface PromptsListResponse {
@@ -255,6 +270,12 @@ export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
                             <span className="font-mono">{r.key}</span> · v{r.version} · {r.model}
+                          </div>
+                          <div
+                            className="text-[10px] text-slate-500 mt-0.5"
+                            data-testid={`text-last-edited-${r.key}`}
+                          >
+                            {formatLastEditedBy(r, promptsQ.data?.seededKeys ?? [])}
                           </div>
                           {r.description && (
                             <div className="text-[11px] text-slate-600 mt-1">{r.description}</div>
