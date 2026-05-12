@@ -107,7 +107,8 @@
     "tomorrow": "I morgen",
     "never": "aldri",
     "live": "live",
-    "undo": "Angre"
+    "undo": "Angre",
+    "notificationsCount": "Varsler"
   },
   "errors": {
     "generic": "Noe gikk galt",
@@ -249,6 +250,7 @@
       "emailFlows": "E-post-flows",
       "smsFlows": "SMS-flows",
       "pushFlows": "Push-flows",
+      "messageFlows": "Meldings-flyter",
       "crossChannel": "Kryss-kanal",
       "outbox": "Utboks",
       "templateLibrary": "Mal-bibliotek",
@@ -4760,6 +4762,23 @@
     "velgEttKonseptForForsidebildet": "Velg ett konsept for forsidebildet"
   },
   "content": {
+    "suggestions": {
+      "panelTitle": "Innholds-forslag",
+      "panelSubtitle": "Kvalitets-baserte forslag fra detector-pipelinen — siste analyse {{generatedAt}}",
+      "loading": "Henter innholds-forslag…",
+      "error": "Kunne ikke hente forslag: {{message}}",
+      "empty": "Ingen forslag akkurat nå — alt ser bra ut.",
+      "examplesHeading": "Berørte artikler ({{shown}} av {{total}})",
+      "examplesViewMore": "+ {{count}} til",
+      "openArticle": "Åpne artikkel",
+      "countLabel": "Antall",
+      "type": {
+        "low_quality_articles": "Lav kvalitet",
+        "missing_alt_text": "Mangler alt-tekst",
+        "dead_internal_links": "Døde lenker",
+        "low_scroll_articles": "Bouncer-artikler"
+      }
+    },
     "title": "Publisert innhold",
     "subtitle": "Artikler, sider og kalender for publisert og planlagt innhold",
     "tabs": {
@@ -8037,7 +8056,8 @@
     "henterKatalog": "Henter katalog…",
     "transfersLengthOverfoeringer": "{{count}} overføringer",
     "henter": "Henter…",
-    "skuFordeltLokasjon": "{{matrixrowslength}} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)"
+    "skuFordeltLokasjon": "{{matrixrowslength}} SKU-er fordelt på {{matrixwarehousesleng}} lokasjon(er)",
+    "btnVisRslug": "btn-view-{{rslug}}"
   },
   "articleStudioPanels": {
     "beskrivelseForSoekemotorer": "Beskrivelse for søkemotorer...",
@@ -8481,7 +8501,7 @@
     "tilbakeTilArtikler": "Tilbake til Artikler",
     "ingenSvakheterFunnetPaaDenne": "Ingen svakheter funnet på denne artikkelen.",
     "lagreUtkast": "Lagre utkast",
-    "funnetGjennomgaaFoerPublisering": "{{detaljsvakheterlengt}} {{detaljsvakheterlengt}} funnet — gjennomgå før publisering."
+    "funnetGjennomgaaFoerPublisering": "{{detaljsvakheterlengt}} {{detaljsvakheterlengtSuffix}} funnet — gjennomgå før publisering."
   },
   "artikler": {
     "aIUtkastIProduksjonVenter": "AI-utkast i produksjon — venter på syntese, fakta-sjekk eller review.",
@@ -9166,7 +9186,8 @@
     "alle": "Alle ({{countstotal}})",
     "kritiskeFeilKreverOppmerksomhet": "{{countskritisk}} kritiske feil krever oppmerksomhet.",
     "syncFeilSisteTimer": "{{statsQdatasyncErrors}} sync-feil siste 24 timer (fra integrasjons-stats).",
-    "feilTotaltIngenKritiske": "{{countstotal}} feil totalt — ingen kritiske."
+    "feilTotaltIngenKritiske": "{{countstotal}} feil totalt — ingen kritiske.",
+    "btnVisLoggEid": "btn-view-log-{{eid}}"
   },
   "fraudProfiles": {
     "compositeScorePerBesoekendeBekreft": "Composite-score per besøkende — bekreft svindel/trygg for å trene signaturmotoren.",
@@ -9719,7 +9740,8 @@
     "sendtDelvisMottatt": "sendt / delvis mottatt",
     "ordersLengthOrdrer": "{{count}} ordrer",
     "ingenOrdrerEnnaa": "Ingen ordrer ennå",
-    "alleInnkjopsordrer": "Alle innkjøpsordrer"
+    "alleInnkjopsordrer": "Alle innkjøpsordrer",
+    "btnAvbrytOponumber": "btn-cancel-{{opoNumber}}"
   },
   "innlogging": {
     "loggInnPaaMatrixcoreAdmin": "Logg inn på MatrixCORE Admin",
@@ -10760,7 +10782,9 @@
     "fyllInnMinstNRegel": "Fyll inn minst én regel for å se hvor mange kunder som matcher.",
     "forhaandsvisning": "Forhåndsvisning",
     "ingenKunderMatcherRegleneJuster": "Ingen kunder matcher reglene. Juster terskler eller bytt operator.",
-    "avbryt": "Avbryt"
+    "avbryt": "Avbryt",
+    "btnSlettKlyngeKi": "btn-delete-cluster-{{ki}}",
+    "btnSlettRegelKiRi": "btn-delete-rule-{{ki}}-{{ri}}"
   },
   "seoRadar": {
     "sporedeSoekeordOgAiSynlighet": "Sporede søkeord og AI-synlighet — koblet til Search Console og AI-visibility-motoren.",
@@ -11232,7 +11256,7 @@
     "totaltMedlemmerAktiveMedlemmer": "{{count}} aktive medlemmer · {{roles}} roller · {{pending}} åpne invitasjoner venter på aksept",
     "redigerPil": "Rediger →",
     "redigerRolerPil": "Rediger roller →",
-    "brukere": "{{totaltMedlemmer}} av {{totaltMedlemmer}} brukere"
+    "brukere": "{{totaltMedlemmer}} av {{totaltMedlemmerTotal}} brukere"
   },
   "tema": {
     "endringeneGjelderNaaForValgt": "Endringene gjelder nå for valgt front.",
@@ -11411,7 +11435,8 @@
     "filtrerPaaUtmKildeI": "Filtrer på utm-kilde i Attribusjon →",
     "ingenLlmTrafikkRegistrertI": "Ingen LLM-trafikk registrert i perioden. Når ChatGPT, Perplexity, Claude eller Gemini sender en bruker hit, dukker den opp her.",
     "klarteIkkeAaHente": "Klarte ikke å hente data",
-    "spoersmaalsMoenster": "Spørsmål-mønstre fra"
+    "spoersmaalsMoenster": "Spørsmål-mønstre fra",
+    "replitSecretsEr": "Replit Secrets er et workspace-verktøy for å lagre sensitive nøkler trygt."
   },
   "tvister": {
     "aapneTvister": "Åpne tvister",
@@ -11526,7 +11551,7 @@
     "avbryt": "AVBRYT",
     "ingenKontoerKonfigurertEnnaa": "Ingen kontoer konfigurert ennå.",
     "providersLengthKontoer": "{{count}} konto(er)",
-    "autoriserteVippsBetalingVenter": "{{totalstrengerHandlin}} autoriserte Vipps-betaling{{totalstrengerHandlin}} venter på manuell capture.",
+    "autoriserteVippsBetalingVenter": "{{totalstrengerHandlin}} autoriserte Vipps-betaling{{totalstrengerHandlinSuffix}} venter på manuell capture.",
     "betalingSortertNyestFoerst": "{{filteredPaymentsleng}} av {{paymentslength}} betaling{{paymentslength1__er}} — sortert nyest først",
     "captureVippsNaa": "Capture {{formatNokNumberpamou}} fra Vipps nå?"
   },
@@ -11581,7 +11606,8 @@
   },
   "_BulkOpplasterOverlay": {
     "slippFilerHerEllerKlikk": "Slipp filer her eller klikk for å bla",
-    "avbryt": "Avbryt"
+    "avbryt": "Avbryt",
+    "btnAvbrytFilI": "btn-cancel-file-{{i}}"
   },
   "_IdentitetsGraf": {
     "klikkEnNodeForAa": "Klikk en node for å se delte kunder",
@@ -13271,7 +13297,11 @@
     "targetingForslagVisesHerNaar": "Targeting-forslag vises her når annonsedata fra Meta, Google eller TikTok er tilgjengelig",
     "forslageneOverErBasertPaa": "Forslagene over er basert på historiske data og vises som informasjon. Endringer i targeting og budsjett styres via MatrixCORE.",
     "svaertLavCtrSctrKreativene": "Svært lav CTR ({{sctr}}%) — kreativene engasjerer ikke",
-    "hoeyCpaOptimaliseres": "Høy CPA ({{formatKrscpa}}) — bør optimaliseres"
+    "hoeyCpaOptimaliseres": "Høy CPA ({{formatKrscpa}}) — bør optimaliseres",
+    "intropris": "Intropris",
+    "maanedspris": "Månedspris",
+    "fraktIntro": "Frakt (intro)",
+    "fraktLoepende": "Frakt (løpende)"
   },
   "articlesSection": {
     "ingenPubliserteArtiklerEnnaa": "Ingen publiserte artikler ennå",
@@ -13450,7 +13480,8 @@
     "generRNoeklerSaaAndre": "Generér nøkler så andre systemer kan hente data fra matrixCORE.",
     "kjoerer": "kjører",
     "kobleEnEksisterendeWoocommerceButikk": "Koble en eksisterende WooCommerce-butikk via REST-API. Synkroniser ordre, produkter og kunder.",
-    "sendSmsVarslerTilKunder": "Send SMS-varsler til kunder og admin (svindel-flagg, kritiske hendelser)."
+    "sendSmsVarslerTilKunder": "Send SMS-varsler til kunder og admin (svindel-flagg, kritiske hendelser).",
+    "btnVelgKoblingItemid": "btn-select-link-{{itemid}}"
   },
   "kunde360Drawer": {
     "akkuratNaa": "akkurat nå",
@@ -13496,18 +13527,32 @@
     "hentSisteSporingsEventsFra": "Hent siste sporings-events fra transportør nå",
     "oppdaterSporingNaa": "Oppdater sporing nå",
     "feil": "feil",
-    "kunneNaaTransportoer": "Kunne ikke nå transportør ({{resperror}})"
+    "kunneNaaTransportoer": "Kunne ikke nå transportør ({{resperror}})",
+    "btnAvbrytRedigerNotatI": "btn-cancel-edit-note-{{i}}",
+    "btnLagreRedigerNotatI": "btn-save-edit-note-{{i}}",
+    "btnSlettNotatI": "btn-delete-note-{{i}}",
+    "bekreftSlettNotatI": "confirm-delete-note-{{i}}",
+    "btnAvbrytSlettNotatI": "btn-cancel-delete-note-{{i}}",
+    "btnBekreftSlettNotatI": "btn-confirm-delete-note-{{i}}",
+    "btnAlleLid": "btn-all-{{lid}}"
   },
   "prislister": {
     "produktnavnOgPrisErPaakrevd": "Produktnavn og pris er påkrevd"
   },
   "refusjoner": {
     "klarnaNaa": "Klarna nå",
-    "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-ref-0\" },"
+    "onClickGotoRapportTestidAi": "onClick: goto(\"rapport\"), testId: \"ai-ref-0\" },",
+    "btnVisRid": "btn-view-{{rid}}"
   },
   "refusjonsWizard": {
     "velgAarsak": "Velg årsak",
-    "feilStoerrelse": "Feil størrelse"
+    "feilStoerrelse": "Feil størrelse",
+    "btnAvbrytRedigerKommentarI": "btn-cancel-edit-comment-{{i}}",
+    "btnLagreRedigerKommentarI": "btn-save-edit-comment-{{i}}",
+    "btnSlettKommentarI": "btn-delete-comment-{{i}}",
+    "bekreftSlettKommentarI": "confirm-delete-comment-{{i}}",
+    "btnAvbrytSlettKommentarI": "btn-cancel-delete-comment-{{i}}",
+    "btnBekreftSlettKommentarI": "btn-confirm-delete-comment-{{i}}"
   },
   "regnskapsKonnektor": {
     "uendretLaStaaTomt": "(uendret — la stå tomt)",
@@ -14172,9 +14217,15 @@
     "brukPathAlleElementer": "Bruk {{path}}[*] (alle elementer)",
     "velg": "Velg {{childPath}}"
   },
-  "fakturaAbo": {},
-  "markedsPlassen": {},
-  "ordre": {},
+  "fakturaAbo": {
+    "rowFakturaI": "row-invoice-{{i}}"
+  },
+  "markedsPlassen": {
+    "rowKampanjeI": "row-campaign-{{i}}"
+  },
+  "ordre": {
+    "btnVisOidslice08": "btn-show-{{oidslice08}}"
+  },
   "prisImport": {
     "alleImporter": "alle importer",
     "avPreviewRowsTotalRader": "av {{total}} rader",
@@ -14233,5 +14284,252 @@
   },
   "mediebibliotekFeil": {
     "retryAgain": "Prøv på nytt ↻"
+  },
+  "adminI18n": {
+    "hubTabs": {
+      "ingenForhaandsvisning": "Ingen forhåndsvisning"
+    },
+    "bundlesInnsikt": {
+      "kjopSesjoner": "Kjøp sesjoner",
+      "kjopHeader": "→ Kjøp"
+    },
+    "innstillinger": {
+      "ugyldigCpm": "Ugyldig CPM",
+      "verdiMellom0Og10000Nok": "Verdi må være mellom 0 og 10 000 NOK.",
+      "malgruppeSyncTitle": "Målgruppe-sync · kostnadsestimat",
+      "malgruppeSyncSubtitle": "NOK pr. 1000 medlemmer pushet til hver kanal — brukes i sync-bekreftelses-modalen på Målgrupper.",
+      "endringLagresNote": "Endring lagres når feltet mister fokus eller du trykker Enter. Kostnadsestimatet i sync-bekreftelsen henter alltid den siste verdien fra serveren."
+    },
+    "kundeVerkstedet": {
+      "labelTotalOmsetningOre": "Total omsetning (øre)",
+      "labelForsteOrdre": "Første ordre",
+      "phSokKunde": "Søk navn, e-post, telefon …",
+      "folgOppKunde": "Følg opp kunde",
+      "btnTomValg": "Tøm valg",
+      "cohortRetensjonTitle": "Cohort-retensjon",
+      "cohortRetensjonSubtitle": "Andel som har handlet igjen pr. måned (siste 12 måneder)",
+      "ingenCohortData": "Ingen cohort-data ennå.",
+      "storrelse": "Størrelse",
+      "filtrerKunderLand": "Filtrer kunder på dette landet",
+      "ingenSegmenterMedMedlemmer": "Ingen segmenter med medlemmer ennå.",
+      "pageSubtitle": "Filtrer, segmenter og kjør bulk-aksjoner — alt i ett verktøy.",
+      "kpiRisikoLabel": "Risiko",
+      "kpiRisikoSub": "Trenger oppfølging",
+      "kpiAapneOrdreLabel": "Åpne ordre",
+      "fullfortWord": "fullført",
+      "henterEllipsis": "Henter …"
+    },
+    "balancingSuggestionsCard": {
+      "title": "Balansering på tvers av lagre",
+      "kjorer": "Kjører…",
+      "kjorForslagNa": "Kjør forslag nå"
+    },
+    "bulkPriceImport": {
+      "subtitle": "Last opp Excel/CSV → forhåndsvis diff → bekreft. 7 dagers rollback-vindu.",
+      "for": "Før",
+      "rader": "rader",
+      "endringerUtloper": "endringer · utløper",
+      "scrollTilBunnen": "Scroll til bunnen for å bekrefte"
+    },
+    "capacityWarningBanner": {
+      "kapasitetOverskredet": "Kapasitet overskredet på",
+      "vurderOverforing": "Vurder overføring til annet lager."
+    },
+    "forecastAccuracyCard": {
+      "tarSnapshot": "Tar snapshot…",
+      "snapshotIGar": "Snapshot i går"
+    },
+    "frontAlertSettings": {
+      "wdSon": "Søn",
+      "wdMan": "Man",
+      "wdTir": "Tir",
+      "wdOns": "Ons",
+      "wdTor": "Tor",
+      "wdFre": "Fre",
+      "wdLor": "Lør",
+      "phSokSku": "Søk SKU eller produkt…",
+      "tom": "Tøm"
+    },
+    "katalogStatusCard": {
+      "utgatt": "Utgått",
+      "ingenProdukterDb": "Ingen produkter i databasen ennå.",
+      "utgattLabel": "Utgått",
+      "ingenProdukterEnna": "Ingen produkter ennå."
+    },
+    "lagerHistorikk": {
+      "hendelseWord": "hendelse",
+      "forEtterSnapshotsSuffix": "før/etter-snapshots fra inventory_event",
+      "forEtterSnapshots": "Før/etter-snapshots fra inventory_event",
+      "phFiltrerSku": "Filtrer på SKU",
+      "aktor": "Aktør",
+      "arsak": "Årsak",
+      "for": "Før",
+      "versjonTitle": "Optimistic locking version (før → etter)"
+    },
+    "lokasjonerCard": {
+      "filtrerPaFront": "Filtrer på front:"
+    },
+    "matrixCard": {
+      "skuPaTversAv": "SKU på tvers av",
+      "lokasjonEr": "lokasjon(er)",
+      "nyOverforing": "+ Ny overføring",
+      "lagerMatriseOppdatertPrefix": "Lager-matrise oppdatert:",
+      "produkterPaTversAv": "produkter på tvers av",
+      "lokasjonerEnding": "lokasjoner.",
+      "tooltipReservert": "Sum reservert på tvers av lagre",
+      "tooltipLedig": "Ledig nå = sum − reservert",
+      "tooltipITransit": "Sum åpne PO-linjer som ennå ikke er mottatt (ETA ≤ 30d)"
+    },
+    "nyTransferOverlay": {
+      "fraOgTilUlike": "Fra og til må være ulike",
+      "nyLagerOverforing": "Ny lager-overføring",
+      "opprettOverforing": "Opprett overføring"
+    },
+    "stockOutRiskCard": {
+      "hoy": "Høy",
+      "title": "Tomt-på-lager-risiko",
+      "ledigNa": "Ledig nå"
+    },
+    "thresholdEditor": {
+      "maaVareHeltall": "Må være et heltall ≥ 0",
+      "trykkEnterLagre": "Trykk Enter eller klikk utenfor for å lagre",
+      "lagerterskelVarsling": "Lagerterskel — varslingsgrense"
+    },
+    "transfersCard": {
+      "title": "Lager-overføringer"
+    },
+    "offerDetaljDrawer": {
+      "expired": "Utløpt"
+    },
+    "rabattBatch": {
+      "utloper": "Utløper",
+      "lastNedCsv": "Last ned som CSV i stedet for å vise i tabell",
+      "lagerPreview": "Lager preview …",
+      "forhandsvis10Koder": "Forhåndsvis 10 koder",
+      "forhandsvisningPrefix": "Forhåndsvisning —",
+      "avWord": "av",
+      "planlagteSuffix": "planlagte:"
+    },
+    "rabattLtvRapport": {
+      "cardTitle": "Hvilke koder gir høyest livstidsverdi?",
+      "aggregatIkkeKjort": "Aggregat ikke kjørt enda — ny rapport kommer ved neste time-tick.",
+      "ingenInnlosninger": "Ingen innløsninger med kjent kunde-ID enda."
+    },
+    "returrate": {
+      "pageSubtitle": "Returrate per type, årsak og front siste tids-vindu.",
+      "grupperPa": "Grupper på:",
+      "arsakskode": "Årsakskode",
+      "perGruppe": "Per gruppe",
+      "gruppertPa": "Gruppert på",
+      "refundertBelop": "Refundert beløp"
+    },
+    "sokeanalyseSynonymsRedirects": {
+      "synonymerSubtitle": "Grupper som ekspanderes inn i søke-spørringen. F.eks. «brun», «bronze», «tan» → ett treff.",
+      "phFiltrerTerm": "Filtrer på term eller notat…",
+      "ingenSynonymGrupper": "Ingen synonym-grupper ennå.",
+      "ingenTreff": "Ingen treff for filteret.",
+      "redirectsSubtitle": "Send kunden direkte til en URL når søket matcher. Front-spesifikk vinner over global; exact vinner over prefix.",
+      "labelSok": "Søk (lowercased)",
+      "labelMaalUrl": "Mål-URL",
+      "phFiltrerSok": "Filtrer på søk, URL eller notat…",
+      "ingenRedirects": "Ingen redirects ennå.",
+      "ingenTreff2": "Ingen treff for filteret.",
+      "aiForslagSubtitle": "Spør GPT-4o-mini om å gruppere søk uten klikk siste 7 dager til synonym-kandidater.",
+      "analyserer": "Analyserer…",
+      "foreslaSynonymer": "Foreslå synonymer",
+      "basertPa": "Basert på",
+      "noResultsSokSiste": "no-results-søk siste",
+      "dager": "dager."
+    },
+    "aiTodayStripe": {
+      "title": "AI har gjort i dag",
+      "subtitle": "Siste 24 timer — utførte co-pilot-handlinger",
+      "ingenHandlinger": "Ingen AI-handlinger utført siste 24 timer. Co-piloten venter på godkjente forslag."
+    },
+    "analyticsCharts": {
+      "ingenHistorikk": "Ingen historikk ennå — anslår ~5 artikler/mnd basert på publiseringskadens. Start en pipeline for å fylle på data.",
+      "ctaInnholdsAutomatikk": "Åpne Innholds-automatikk",
+      "ingenKategoriData": "Ingen kategorisert data ennå — første kategori får 100 % andel. Opprett kategorier eller publiser en artikkel for å fylle fordelingen.",
+      "ctaArtikler": "Åpne Artikler"
+    },
+    "autoPublishPill": {
+      "ikkeKjortEnna": "Auto-publish-jobben har ikke kjørt ennå i denne prosessen.",
+      "venterPaForsteKjoring": "Auto-publish: venter på første kjøring",
+      "kjoresAvScheduler": "Auto-publish-jobben kjøres av scheduleren."
+    },
+    "bottomRow": {
+      "ingenPubliseringerForvent": "Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca.",
+      "artiklerSuffix": "artikler.",
+      "ctaKalender": "Åpne kalender",
+      "forTidligARangere": "For tidlig å rangere — første publiserte artikkel vil dukke opp her etter ~24 timer trafikk."
+    },
+    "generateContentModal": {
+      "subHeroBilde": "AI-generert hero-bilde basert på et emne — lagres i media-biblioteket.",
+      "premiumDescription": "Premium beta-karoten-tilskudd som gir hud en naturlig varm glød. Norsk produsert, vegansk, og levert som månedlig abonnement.",
+      "uspText": "Naturlig glød uten sol — månedlig abonnement med fri frakt",
+      "skrivInnEmne": "Skriv inn et emne før du starter genereringen.",
+      "apneLandingsBygger": "Åpne LandingsBygger for å redigere og publisere.",
+      "apneBildet": "Åpne bildet",
+      "velgType": "Velg type og start en pipeline-kjøring.",
+      "phEksGlod": "F.eks. «Naturlig glød til sommeren»",
+      "phEksKvinne": "F.eks. «Kvinne på strand i gyllent kveldslys»"
+    },
+    "kpiStrip": {
+      "liveSider": "live på sider",
+      "autoTildeling": "auto-tildeling kjører hver time",
+      "iAiKo": "I AI-KØ",
+      "genereresNa": "genereres nå"
+    },
+    "next24Timeline": {
+      "stilleNeste24t": "Stille de neste 24t — vil du fylle køen?",
+      "ingenPlanlagte": "Ingen planlagte publiseringer eller AI-leveranser. Kjør auto-fyll for å plukke nye temaer",
+      "starter": "Starter…",
+      "kjorAutoFyll": "⚡ Kjør auto-fyll nå",
+      "draForAOmplanlegge": "Dra for å omplanlegge",
+      "tipsDra": "Tips: Dra en blå/rosa prikk for å omplanlegge publiseringen, eller en grå auto-fyll-prikk for å justere når innholdet skal genereres.",
+      "genererBildeNa": "Generer bilde nå"
+    },
+    "pipelineStages": {
+      "subtitle": "Status nå — fra databasen",
+      "stageIAiKo": "I AI-kø"
+    },
+    "promptsLibraryDrawer": {
+      "undersokelse": "Undersøkelse",
+      "sok": "Søk",
+      "phFiltrer": "Filtrer på navn, nøkkel eller beskrivelse…"
+    },
+    "reviewTable": {
+      "koenTom": "Køen er tom — auto-tildelingen har sannsynligvis fordelt alt. Generer nytt innhold for å fylle på.",
+      "autoForeslatt": "Auto-foreslått fra SEO-radar / cluster-gap"
+    },
+    "topicGapsCard": {
+      "subtitle": "AI peker på områder med få artikler eller lav trafikk",
+      "ingenHull": "Alle kategorier har god dekning og trafikk — ingen åpenbare hull akkurat nå."
+    },
+    "innholdsStudioHelpers": {
+      "sat": "Lør",
+      "sun": "Søn"
+    },
+    "returnAuditTimeline": {
+      "feilHenteTidslinje": "Klarte ikke å hente tidslinje:",
+      "ingenHendelser": "Ingen hendelser registrert ennå.",
+      "lasterStotteTraad": "Laster støtte-tråd …",
+      "feilHenteStotteTraad": "Klarte ikke å hente støtte-tråd:",
+      "ingenKundeserviceTraad": "Ingen kundeservice-tråd er knyttet til denne saken.",
+      "apneInnboks": "Åpne i Innboks →",
+      "ingenMeldinger": "Ingen meldinger i tråden ennå."
+    },
+    "annonseDna": {
+      "dnaAggregert": "DNA-oppføringer aggregert per hook + tone. Viser hvor mange varianter hver kombinasjon har generert.",
+      "ingenDnaAGruppere": "Ingen DNA-oppføringer å gruppere ennå.",
+      "ingenPlaybookData": "Ingen playbook-data ennå. Playbooks fylles automatisk fra annonseytelse.",
+      "ukentligSnittRoas": "Ukentlig snitt-ROAS for varianter koblet til DNA-oppføringer (siste 8 uker).",
+      "ikkeNokRoasData": "Ikke nok ROAS-data ennå. Trenden bygges når DNA-koblede varianter får målbar ytelse."
+    },
+    "meldingsFlyter": {
+      "velgKanalOgSoek": "Velg kanal og søk i flyt-navn",
+      "soek": "Søk",
+      "navnPaaFlyt": "Navn på flyt"
+    }
   }
 }

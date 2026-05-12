@@ -117,7 +117,7 @@ export default function AktivitetsPeek() {
           <div className="flex items-center justify-between">
             <div>
               <div className="text-base font-semibold text-slate-900">Siste aktivitet</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">{t("adminMisc.sanntidsstromFraAlleHubs")}</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">{t("adminMisc.sanntidsstromFra")}</div>
             </div>
             <button
               className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100"

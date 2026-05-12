@@ -9,6 +9,14 @@ const EXCLUDED_ORDER_STATUSES = [
   "cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent",
 ];
 
+// Drizzle's sql-template binder serialiserer JS-arrays som én skalær-param,
+// så `= ANY(${arr})` gir `malformed array literal` fra pg-driveren. Vi
+// bygger derfor en eksplisitt IN-liste via `sql.join` (samme mønster som
+// `server/services/search-personalization.ts`).
+function sqlInList(values: readonly string[]) {
+  return sql.join(values.map((v) => sql`${v}`), sql`, `);
+}
+
 export interface ReportFilters {
   partnerId?: string;
   campaignIds?: string[];
@@ -25,10 +33,11 @@ function buildSessionConditions(filters: ReportFilters) {
     sql`${sessions.firstSeen} <= ${filters.endDate}`,
   ];
   if (filters.campaignIds?.length) {
+    const campaignIdList = sqlInList(filters.campaignIds);
     conditions.push(sql`(${sessions.utmCampaign} IN (
-      SELECT name FROM ad_campaigns WHERE id = ANY(${filters.campaignIds})
+      SELECT name FROM ad_campaigns WHERE id IN (${campaignIdList})
     ) OR ${sessions.utmContent} IN (
-      SELECT utm_content FROM ad_creative_variants WHERE campaign_id = ANY(${filters.campaignIds})
+      SELECT utm_content FROM ad_creative_variants WHERE campaign_id IN (${campaignIdList})
     ))`);
   }
   if (filters.adSetId) {
@@ -68,10 +77,11 @@ export async function getOverviewKPIs(filters: ReportFilters) {
     sql`${orders.status} NOT IN (${sql.join(EXCLUDED_ORDER_STATUSES.map(s => sql`${s}`), sql`, `)})`,
   ];
   if (filters.campaignIds?.length) {
+    const campaignIdList = sqlInList(filters.campaignIds);
     orderConds.push(sql`(${orders.utmContent} IN (
-      SELECT utm_content FROM ad_creative_variants WHERE campaign_id = ANY(${filters.campaignIds})
+      SELECT utm_content FROM ad_creative_variants WHERE campaign_id IN (${campaignIdList})
     ) OR ${orders.utmCampaign} IN (
-      SELECT name FROM ad_campaigns WHERE id = ANY(${filters.campaignIds})
+      SELECT name FROM ad_campaigns WHERE id IN (${campaignIdList})
     ))`);
   }
   if (filters.variantId) {
@@ -85,8 +95,9 @@ export async function getOverviewKPIs(filters: ReportFilters) {
     sql`${conversions.createdAt} <= ${filters.endDate}`,
   ];
   if (filters.campaignIds?.length) {
+    const campaignIdList = sqlInList(filters.campaignIds);
     convConds.push(sql`(${conversions.utmCampaign} IN (
-      SELECT name FROM ad_campaigns WHERE id = ANY(${filters.campaignIds})
+      SELECT name FROM ad_campaigns WHERE id IN (${campaignIdList})
     ) OR ${conversions.sessionId} IN (
       SELECT id FROM sessions WHERE ${and(...sessConds)}
     ))`);
@@ -346,7 +357,7 @@ export async function getAdSetBreakdown(filters: ReportFilters) {
       gte(conversions.createdAt, filters.startDate),
       sql`${conversions.createdAt} <= ${filters.endDate}`,
       sql`${conversions.sessionId} IN (
-        SELECT id FROM sessions WHERE utm_content = ANY(${utmContents})
+        SELECT id FROM sessions WHERE utm_content IN (${sqlInList(utmContents)})
         AND first_seen >= ${filters.startDate} AND first_seen <= ${filters.endDate}
       )`,
     ));
@@ -457,7 +468,7 @@ export async function getBannerSizeBreakdown(filters: ReportFilters) {
         gte(conversions.createdAt, filters.startDate),
         sql`${conversions.createdAt} <= ${filters.endDate}`,
         sql`${conversions.sessionId} IN (
-          SELECT id FROM sessions WHERE utm_content = ANY(${group.utmContents})
+          SELECT id FROM sessions WHERE utm_content IN (${sqlInList(group.utmContents)})
           AND first_seen >= ${filters.startDate} AND first_seen <= ${filters.endDate}
         )`,
       ));
@@ -549,7 +560,7 @@ export async function getPlacementBreakdown(filters: ReportFilters) {
         gte(conversions.createdAt, filters.startDate),
         sql`${conversions.createdAt} <= ${filters.endDate}`,
         sql`${conversions.sessionId} IN (
-          SELECT id FROM sessions WHERE utm_content = ANY(${group.utmContents})
+          SELECT id FROM sessions WHERE utm_content IN (${sqlInList(group.utmContents)})
           AND first_seen >= ${filters.startDate} AND first_seen <= ${filters.endDate}
         )`,
       ));

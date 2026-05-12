@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { AdVariantDetaljDrawerOverlay, AdVariantRecord } from "./AdVariantDetaljDrawer";
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { useOverlayParam } from "./useOverlayParam";
 import { apiRequest } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
 import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, useCreativeProjects, type AdVariant, type AdCampaign, type AdCreative } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -44,10 +45,32 @@ const STATUS_PILL: Record<string, { tone: "ok" | "warn" | "neutral" | "crit"; la
 
 export default function AdCreativeStudio() {
   const { t } = useTranslation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
   const variants = useAdVariants();
   const creatives = useAdCreatives();
   const campaigns = useAdCampaigns();
   const projects = useCreativeProjects();
+
+  // Task #2112 — Wire Godkjenn/Forkast på variant-kort til ekte status-mutasjon.
+  // PUT /api/admin/ads/variants/:id setter status (approved/archived). Etter
+  // suksess invaliderer vi variant-listen så kortet får ny status-pille.
+  const variantStatusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: "approved" | "archived" }) =>
+      apiRequest(`/api/admin/ads/variants/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"] });
+      toast({
+        title: vars.status === "approved" ? "Variant godkjent" : "Variant forkastet",
+      });
+    },
+    onError: (e: Error) =>
+      toast({ title: "Kunne ikke oppdatere variant", description: e.message, variant: "destructive" }),
+  });
 
   const campaignById = useMemo(() => {
     const m = new Map<string, AdCampaign>();
@@ -223,8 +246,8 @@ export default function AdCreativeStudio() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.snittRoas >= 3 ? "mulighet" : "advarsel", label: "ROAS", text: t("adCreativeStudio.snittRoasOverAlleVarianter", { totalssnittRoastoFix: totals.snittRoas.toFixed(1) }), sub: visning[0] && (visning[0].roas ?? 0) > 0 ? t("adCreativeStudio.besteVariant", { name: visning[0].headline ?? creativeById.get(visning[0].creativeId)?.name ?? "—", roas: (visning[0].roas ?? 0).toFixed(1) }) : t("adCreativeStudio.ikkeNokRoasData") },
-            { tone: totals.ai > 0 ? "mulighet" : "kritisk", label: "AI-ANDEL", text: t("adCreativeStudio.totalsAiAvTotaltsVarianterErAI", { ai: totals.ai, totalt: totals.totalt }), sub: totals.ai > 0 ? "Sammenlign AI-CTR mot manuelt produserte varianter for å validere." : "Ingen AI-genererte varianter — vurder ny batch." },
+            { tone: totals.snittRoas >= 3 ? "mulighet" : "advarsel", label: "ROAS", text: t("adCreativeStudio.snittRoas", { totalssnittRoastoFix: totals.snittRoas.toFixed(1) }), sub: visning[0] && (visning[0].roas ?? 0) > 0 ? t("adCreativeStudio.besteVariant", { name: visning[0].headline ?? creativeById.get(visning[0].creativeId)?.name ?? "—", roas: (visning[0].roas ?? 0).toFixed(1) }) : t("adCreativeStudio.ikkeNokRoasData") },
+            { tone: totals.ai > 0 ? "mulighet" : "kritisk", label: "AI-ANDEL", text: t("adCreativeStudio.totalsAi", { ai: totals.ai, totalt: totals.totalt }), sub: totals.ai > 0 ? "Sammenlign AI-CTR mot manuelt produserte varianter for å validere." : "Ingen AI-genererte varianter — vurder ny batch." },
           ]}
         />
       ) : (
@@ -332,9 +355,19 @@ export default function AdCreativeStudio() {
                           </div>
                         </div>
                         <div className="flex gap-1 mt-3">
-                          <button className="flex-1 text-[10px] bg-emerald-50 text-emerald-700 rounded px-2 py-1 hover:bg-emerald-100" data-testid={`btn-approve-${i}`}>✓ Godkjenn</button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); variantStatusMutation.mutate({ id: v.id, status: "approved" }); }}
+                            disabled={variantStatusMutation.isPending}
+                            className="flex-1 text-[10px] bg-emerald-50 text-emerald-700 rounded px-2 py-1 hover:bg-emerald-100 disabled:opacity-50"
+                            data-testid={`btn-approve-${i}`}
+                          >✓ Godkjenn</button>
                           <button onClick={(e) => { e.stopPropagation(); setVisAbTest(true); }} className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-abtest-${i}`}>◐ A/B</button>
-                          <button onClick={(e) => e.stopPropagation()} className="flex-1 text-[10px] border border-slate-200 text-slate-500 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-discard-${i}`}>Forkast</button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); variantStatusMutation.mutate({ id: v.id, status: "archived" }); }}
+                            disabled={variantStatusMutation.isPending}
+                            className="flex-1 text-[10px] border border-slate-200 text-slate-500 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-50"
+                            data-testid={`btn-discard-${i}`}
+                          >Forkast</button>
                         </div>
                       </div>
                     </div>

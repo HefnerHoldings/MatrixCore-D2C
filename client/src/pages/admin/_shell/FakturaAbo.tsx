@@ -561,7 +561,7 @@ export default function FakturaAbo() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label={t("invoices.subscription.kpi.activePlan")}    value={planValue}        sub={billing?.configured ? t("invoices.subscription.kpi.activePlanSubConfigured") : t("invoices.subscription.kpi.activePlanSubMissing")} delta=""               deltaTone="neutral" icon="◈" />
+        <KpiCard accent={accent} label={t("invoices.subscription.kpi.activePlan")}    value={planValue}        sub={billing?.configured ? t("invoices.subscription.kpi.activePlanSub") : t("invoices.subscription.kpi.activePlanSubMissing")} delta=""               deltaTone="neutral" icon="◈" />
         <KpiCard accent={accent} label={t("invoices.subscription.kpi.monthlyPrice")}  value={priceValue}       sub={t("invoices.subscription.kpi.priceSub")}                                                                  delta=""               deltaTone="neutral" icon="$" />
         <KpiCard accent={accent} label={t("invoices.subscription.kpi.nextInvoice")}   value={nextInvoiceValue} sub={nextInvoiceSub}                                                                          delta=""               deltaTone="neutral" icon="≡" />
         <KpiCard accent={accent} label={t("invoices.subscription.kpi.cardExpiry")}    value={cardValue}        sub={cardSub}                                                                                 delta=""               deltaTone="neutral" icon="◎" />

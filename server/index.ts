@@ -6,7 +6,7 @@ import { createServer } from "http";
 import compression from "compression";
 import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compression";
 import { pool } from "./db";
-import { setupWebSocket } from "./websocket";
+import { setupWebSocket, setupLiveWebSocket } from "./websocket";
 import { setupOrbRealtimeWebSocket } from "./orb-realtime";
 import { logger } from "./logger";
 import { apiRequestCounterMiddleware, flushApiRequestCounts, stopApiRequestCounter } from "./api-request-counter";
@@ -33,6 +33,8 @@ function customSecurityHeaders(req: Request, res: Response, next: NextFunction) 
 const app = express();
 const httpServer = createServer(app);
 setupWebSocket(httpServer);
+// Task #2117 — Public live-shopping WS for storefront-overlays.
+setupLiveWebSocket(httpServer);
 setupOrbRealtimeWebSocket(httpServer);
 
 // Bak Replit/edge-proxy: én hop. `req.ip` leser da X-Forwarded-For

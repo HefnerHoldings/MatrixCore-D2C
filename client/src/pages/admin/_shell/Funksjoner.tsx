@@ -661,7 +661,7 @@ function ProfilerTab() {
                 onClick={() => {
                   if (
                     window.confirm(
-  t("funksjoner.anvendeProfilenPlabelDetteSkriver", { plabel: p.label, ptoggleslength: p.toggles.length }),
+  t("funksjoner.anvendeProfilen", { plabel: p.label, ptoggleslength: p.toggles.length }),
                     )
                   ) {
                     applyMutation.mutate(p.id);

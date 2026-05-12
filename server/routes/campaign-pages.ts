@@ -206,27 +206,56 @@ export function registerCampaignPageRoutes(app: Express) {
         .orderBy(desc(campaignPages.updatedAt))
         .limit(500);
 
+      // Task #2091 — Hent dag-for-dag-array (lengde 7) pr side slik at
+      // Sider-tabellen kan rendre en mini-sparkline ved siden av totalen.
+      // Vi summerer over alle segmenter pr (pageId, day) i samme spørring
+      // som totalene, og bygger så en dense 7-dagers serie pr side i
+      // applikasjonen (sider uten aktivitet får [0,0,0,0,0,0,0]).
       const daily = await db
         .select({
           pageId: campaignPageSegmentViewsDaily.pageId,
+          day: campaignPageSegmentViewsDaily.day,
           views: sql<number>`COALESCE(SUM(${campaignPageSegmentViewsDaily.views}), 0)`,
           conversions: sql<number>`COALESCE(SUM(${campaignPageSegmentViewsDaily.conversions}), 0)`,
         })
         .from(campaignPageSegmentViewsDaily)
         .where(gte(campaignPageSegmentViewsDaily.day, startIso))
-        .groupBy(campaignPageSegmentViewsDaily.pageId);
+        .groupBy(campaignPageSegmentViewsDaily.pageId, campaignPageSegmentViewsDaily.day);
 
-      const byId = new Map<string, { views7d: number; conversions7d: number }>();
+      const days: string[] = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(start);
+        d.setUTCDate(start.getUTCDate() + i);
+        days.push(d.toISOString().slice(0, 10));
+      }
+
+      const byId = new Map<
+        string,
+        { views7d: number; conversions7d: number; viewsByDay: Map<string, number> }
+      >();
       for (const row of daily) {
-        byId.set(row.pageId, {
-          views7d: Number(row.views ?? 0),
-          conversions7d: Number(row.conversions ?? 0),
-        });
+        const dayStr = typeof row.day === "string"
+          ? row.day
+          : new Date(row.day as unknown as string).toISOString().slice(0, 10);
+        const v = Number(row.views ?? 0);
+        const c = Number(row.conversions ?? 0);
+        const entry = byId.get(row.pageId) ?? {
+          views7d: 0,
+          conversions7d: 0,
+          viewsByDay: new Map<string, number>(),
+        };
+        entry.views7d += v;
+        entry.conversions7d += c;
+        entry.viewsByDay.set(dayStr, (entry.viewsByDay.get(dayStr) ?? 0) + v);
+        byId.set(row.pageId, entry);
       }
 
       const rows = pages.map((p) => {
-        const seven = byId.get(p.id) ?? { views7d: 0, conversions7d: 0 };
-        const cvr = seven.views7d > 0 ? seven.conversions7d / seven.views7d : null;
+        const seven = byId.get(p.id);
+        const views7d = seven?.views7d ?? 0;
+        const conversions7d = seven?.conversions7d ?? 0;
+        const cvr = views7d > 0 ? conversions7d / views7d : null;
+        const viewsTrend7d = days.map((d) => seven?.viewsByDay.get(d) ?? 0);
         return {
           id: p.id,
           campaignId: p.campaignId,
@@ -236,9 +265,10 @@ export function registerCampaignPageRoutes(app: Express) {
           status: p.status,
           lifetimeViews: Number(p.views ?? 0),
           lifetimeConversions: Number(p.conversions ?? 0),
-          views7d: seven.views7d,
-          conversions7d: seven.conversions7d,
+          views7d,
+          conversions7d,
           conversionRate7d: cvr,
+          viewsTrend7d,
           abVariantOf: p.abVariantOf,
           abVariantLabel: p.abVariantLabel,
           updatedAt: p.updatedAt?.toISOString() ?? null,

@@ -942,7 +942,7 @@ function StringsEditor({
                         !(sourceDefaults[key] ?? defaults[key])
                       }
                       onClick={() => suggestOne(key)}
-                      title={t("sprak.foreslaaAiOversettelseFra", { sourceLocale: sourceLocale })}
+                      title={t("sprak.foreslaaAi", { sourceLocale: sourceLocale })}
                       className="mr-2 px-2 py-1 text-xs text-violet-300 hover:text-violet-100 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {suggestingKey === key ? "Foreslår …" : "Foreslå"}

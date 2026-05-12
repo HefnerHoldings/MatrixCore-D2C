@@ -7,7 +7,7 @@ import {
   experimentResults, insertExperimentResultSchema,
   experimentInsights, insertExperimentInsightSchema,
 } from "@shared/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
 import { z } from "zod";
 
 const mutationLimit = adminRateLimit("experiments-mutation");
@@ -26,6 +26,13 @@ const createExperimentSchema = z.object({
   runtimeDays: z.number().int().min(1, "Kjøretid må være ≥ 1 dag").max(365),
   significancePct: z.number().int().min(50, "Signifikans må være 50–99 %").max(99, "Signifikans må være 50–99 %"),
   productSlug: z.string().trim().max(200).optional().nullable(),
+  // Task #2094 — landingssider per variant (A og B). Lagres som string[] i
+  // `marketing_experiments.landing_pages` slik at UTM-link-generatoren
+  // (`/api/admin/experiments/:id/utm-links`) gir én URL per variant.
+  landingPages: z.array(z.string().trim().url("Landingsside må være en gyldig URL").max(500)).max(10).optional().nullable(),
+  // Task #2118 — bind eksperiment til en ad-kampanje slik at KampanjeDetalj
+  // kan vise eksperiment-listen og åpne modal-en med kampanjen prefilt.
+  adCampaignId: z.string().trim().max(64).optional().nullable(),
 });
 export type CreateExperimentInput = z.infer<typeof createExperimentSchema>;
 
@@ -62,11 +69,33 @@ export function registerExperimentRoutes(app: Express) {
     }
   });
 
-  app.get("/api/admin/experiments", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/experiments", requireAdmin, async (req, res) => {
     try {
-      const experiments = await db.select()
+      // Task #2118 — valgfri filter for å hente eksperimenter koblet til en
+      // konkret ad-kampanje (brukes av KampanjeDetalj-eksperiment-panelet).
+      const adCampaignId = typeof req.query.adCampaignId === "string"
+        ? req.query.adCampaignId.trim()
+        : null;
+      // Task #2118 — returner aggregert sample-data slik at klienten kan
+      // vise reell signifikans-status (samler data / klar for analyse /
+      // avsluttet) i stedet for bare det konfigurerte mål-prosenttallet.
+      const base = db.select({
+        experiment: marketingExperiments,
+        totalVisits: sql<number>`COALESCE(SUM(${experimentResults.visits}), 0)`,
+        totalConversions: sql<number>`COALESCE(SUM(${experimentResults.conversions}), 0)`,
+      })
         .from(marketingExperiments)
-        .orderBy(desc(marketingExperiments.createdAt));
+        .leftJoin(experimentResults, eq(experimentResults.experimentId, marketingExperiments.id))
+        .groupBy(marketingExperiments.id);
+      const filtered = adCampaignId
+        ? base.where(eq(marketingExperiments.adCampaignId, adCampaignId))
+        : base;
+      const rows = await filtered.orderBy(desc(marketingExperiments.createdAt));
+      const experiments = rows.map((r) => ({
+        ...r.experiment,
+        totalVisits: Number(r.totalVisits ?? 0),
+        totalConversions: Number(r.totalConversions ?? 0),
+      }));
       res.json(experiments);
     } catch (error) {
       console.error("Get experiments error:", error);
@@ -112,7 +141,8 @@ export function registerExperimentRoutes(app: Express) {
         : { success: false } as const;
       let values: Record<string, unknown>;
       if (looksLikeModalPayload && !modalParse.success) {
-        return res.status(400).json({ error: "Validation failed", details: modalParse.error.errors });
+        const errors = "error" in modalParse ? modalParse.error.errors : [];
+        return res.status(400).json({ error: "Validation failed", details: errors });
       }
       if (modalParse.success) {
         const m = modalParse.data;
@@ -128,6 +158,8 @@ export function registerExperimentRoutes(app: Express) {
           runtimeDays: m.runtimeDays,
           significancePct: m.significancePct,
           productSlug: m.productSlug ?? null,
+          landingPages: m.landingPages && m.landingPages.length > 0 ? m.landingPages : null,
+          adCampaignId: m.adCampaignId ?? null,
           status: "planned",
           createdBy: "human",
         };
@@ -195,16 +227,27 @@ export function registerExperimentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/admin/experiments/:id/complete", requireAdmin, async (req, res) => {
+  app.post("/api/admin/experiments/:id/complete", requireAdmin, mutationLimit, async (req, res) => {
     try {
       const { id } = req.params;
+      // Task #2128 — admin kan kåre vinner ("A"/"B") når eksperimentet
+      // avsluttes fra KampanjeDetalj. Valgfritt: hvis ikke oppgitt, kun
+      // avsluttes uten vinner-tildeling.
+      const winnerSchema = z.object({
+        winnerVariant: z.enum(["A", "B"]).optional().nullable(),
+      });
+      const winnerParse = winnerSchema.safeParse(req.body ?? {});
+      if (!winnerParse.success) {
+        return res.status(400).json({ error: "Validation failed", details: winnerParse.error.errors });
+      }
+      const winnerVariant = winnerParse.data.winnerVariant ?? null;
       const [experiment] = await db.select()
         .from(marketingExperiments)
         .where(eq(marketingExperiments.id, id));
       if (!experiment) {
         return res.status(404).json({ error: "Experiment not found" });
       }
-      if (experiment.status !== "active") {
+      if (experiment.status !== "active" && experiment.status !== "running") {
         return res.status(400).json({ error: `Cannot complete experiment with status '${experiment.status}'` });
       }
 
@@ -278,11 +321,28 @@ export function registerExperimentRoutes(app: Express) {
         });
       }
 
+      // Task #2128 — hvis admin har kåret vinner, lag eksplisitt
+      // winner-insight slik at det vises i Insights-loggen.
+      if (winnerVariant) {
+        const winnerLabel = winnerVariant === "A"
+          ? (experiment.variantALabel ?? "Variant A")
+          : (experiment.variantBLabel ?? "Variant B");
+        await db.insert(experimentInsights).values({
+          experimentId: id,
+          insightType: "winner",
+          title: `Vinner kåret: ${winnerLabel}`,
+          description: `Admin valgte Variant ${winnerVariant} (${winnerLabel}) som vinner ved avslutning. Totalt ${totalVisits} besøk og ${totalConversions} konverteringer på eksperimentet.`,
+          confidence: 1,
+          dataPoints: { winnerVariant, totalVisits, totalConversions, totalSpend, totalRevenue },
+        });
+      }
+
       const [updated] = await db.update(marketingExperiments)
         .set({
           status: "completed",
           endDate: new Date(),
           updatedAt: new Date(),
+          ...(winnerVariant ? { winnerVariant } : {}),
         })
         .where(eq(marketingExperiments.id, id))
         .returning();
@@ -323,11 +383,18 @@ export function registerExperimentRoutes(app: Express) {
               utm_campaign: experiment.utmCampaign || "",
               utm_content: adType,
             });
+            // Task #2094 — landingssider lagres nå som hele URLer fra modalen
+            // (`https://…`), men eldre rader kan ha relative paths (`/foo`).
+            // Vi støtter begge: absolutte URLer brukes direkte, mens
+            // relative paths prefikses med `baseUrl` som før.
+            const isAbsolute = /^https?:\/\//i.test(lp);
+            const fullUrl = isAbsolute ? lp : `${baseUrl}${lp}`;
+            const sep = fullUrl.includes("?") ? "&" : "?";
             links.push({
               landingPage: lp,
               platform,
               adType,
-              url: `${baseUrl}${lp}?${params.toString()}`,
+              url: `${fullUrl}${sep}${params.toString()}`,
             });
           }
         }

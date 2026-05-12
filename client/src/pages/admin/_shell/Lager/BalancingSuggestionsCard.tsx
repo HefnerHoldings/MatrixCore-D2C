@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, StatusPill } from "../_shell";
 import { AdminEmptyState } from "../_states";
+import i18n from "@/i18n";
 
 interface Suggestion {
   id: string;
@@ -64,7 +65,7 @@ export function BalancingSuggestionsCard() {
   const items = q.data?.items ?? [];
   return (
     <Card
-      title="Balansering på tvers av lagre"
+      title={i18n.t("adminI18n.balancingSuggestionsCard.title", "Balansering på tvers av lagre")}
       subtitle={q.data ? `${items.length} forslag (${status})` : "Henter…"}
       className="col-span-12"
       action={
@@ -86,7 +87,7 @@ export function BalancingSuggestionsCard() {
             disabled={runMut.isPending}
             data-testid="btn-balancing-run"
           >
-            {runMut.isPending ? "Kjører…" : "Kjør forslag nå"}
+            {runMut.isPending ? i18n.t("adminI18n.balancingSuggestionsCard.kjorer", "Kjører…") : i18n.t("adminI18n.balancingSuggestionsCard.kjorForslagNa", "Kjør forslag nå")}
           </button>
         </div>
       }

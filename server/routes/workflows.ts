@@ -378,6 +378,11 @@ export function registerWorkflowRoutes(app: Express): void {
       { type: "trigger", subtype: "order_paid",          label: "Ordre betalt",         description: "Stripe / Vipps / Klarna webhook." },
       { type: "trigger", subtype: "customer_created",    label: "Kunde opprettet",      description: "Ny kunde registrert i butikken." },
       { type: "trigger", subtype: "subscription_renewed", label: "Abonnement fornyet",  description: "Renewal lyktes." },
+      // Task #2114 — Segment-medlemskap endret. Daglig snapshot/diff i
+      // `audience_segment_events` driver workflow-en pr. (workflow, dag).
+      // Konfig på node.data: targetSegmentId (req.), sourceSegmentId (valg.),
+      // direction = "in" | "out" | "both".
+      { type: "trigger", subtype: "segment_membership_changed", label: "Segment-medlemskap endret", description: "Kjør når kunder enters/exits et segment (daglig snapshot)." },
       { type: "condition",          label: "Hvis-så",         description: "Forgren basert på et felt." },
       { type: "split",              label: "A/B-splitt",      description: "Fordel trafikk i prosent." },
       { type: "filter",             label: "Filter",          description: "Slipp kun matchende rader videre." },

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, StatusPill } from "../_shell";
 import { AdminEmptyState } from "../_states";
 import type { FrontLite, MatrixResponse } from "./types";
+import i18n from "@/i18n";
 
 // Task #727 + #1973 — Lokasjoner & fronter (3PL-flagg + kapasitet).
 // Hentet ut fra Lager.tsx for å holde fane-filen lesbar.
@@ -76,7 +77,7 @@ export function LokasjonerCard({ matrix, fronts }: { matrix: MatrixResponse; fro
         <>
           <div className="flex items-center gap-3 mb-3 text-sm flex-wrap">
             <label className="flex items-center gap-2">
-              <span className="text-slate-500">Filtrer på front:</span>
+              <span className="text-slate-500">{i18n.t("adminI18n.lokasjonerCard.filtrerPaFront", "Filtrer på front:")}</span>
               <select
                 className="border border-slate-200 px-2 py-1"
                 value={frontFilter}

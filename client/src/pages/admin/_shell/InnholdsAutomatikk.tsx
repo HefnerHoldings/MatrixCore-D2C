@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, innholdNav, useNerveNavSelect, runStatusPill } from "./_shell";
 import {
@@ -8,6 +9,7 @@ import {
   useAutopilotConfig, useUpdateAutopilotConfig, useTriggerAutopilot, useAutopilotRuns,
   useScheduleRunsRecent,
   useArticleScrollEngagement,
+  useContentSuggestions, type ContentSuggestion,
   formatDateTimeNb,
 } from "@/hooks/useAdminApi";
 
@@ -142,8 +144,8 @@ function AutopilotControlCard() {
 
   const handleTrigger = async () => {
     const ok = await askConfirm({
-      title: t("innholdsAutomatikk.autopilotConfirmManualTrigger"),
-      description: t("innholdsAutomatikk.autopilotConfirmManualTriggerDescription"),
+      title: t("innholdsAutomatikk.autopilotConfirm"),
+      description: t("innholdsAutomatikk.autopilotConfirmManual"),
       confirmLabel: t("innholdsAutomatikk.autopilotTriggerNow"),
       tone: "default",
     });
@@ -246,7 +248,7 @@ function AutopilotControlCard() {
         <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">{t("innholdsAutomatikk.autopilotScheduleRuns")}</div>
         {scheduleRunsQ.isLoading && <StateNote testId="state-schedule-runs-loading">{t("innholdsAutomatikk.henter")}</StateNote>}
         {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) === 0 && (
-          <StateNote testId="state-schedule-runs-empty">{t("innholdsAutomatikk.autopilotNoScheduleRuns")}</StateNote>
+          <StateNote testId="state-schedule-runs-empty">{t("innholdsAutomatikk.autopilotNo")}</StateNote>
         )}
         {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) > 0 && (
           <ul className="divide-y divide-slate-100">
@@ -298,8 +300,8 @@ export default function InnholdsAutomatikk() {
 
   const onDelete = async (p: ContentPipelineRow) => {
     const ok = await askConfirm({
-      title: t("innholdsAutomatikk.deletePipelineConfirmTitle", { name: p.name }),
-      description: t("innholdsAutomatikk.deletePipelineConfirmDescription"),
+      title: t("innholdsAutomatikk.deletePipeline", { name: p.name }),
+      description: t("innholdsAutomatikk.deletePipelineConfirm"),
       confirmLabel: t("innholdsAutomatikk.slett"),
       tone: "danger",
     });
@@ -425,7 +427,7 @@ export default function InnholdsAutomatikk() {
         )}
       </Card>
 
-      <Card title={"AI-forslag i køen"} subtitle={sugQ.isSuccess ? t("innholdsAutomatikk.queueLengthForslagFraSisteAnalyse", { count: queue.length }) : "Henter…"}
+      <Card title={"AI-forslag i køen"} subtitle={sugQ.isSuccess ? t("innholdsAutomatikk.queueLength", { count: queue.length }) : "Henter…"}
         action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-queue">{"Se hele køen →"}</button>}>
         {sugQ.isLoading && <StateNote testId="state-queue-loading">Henter AI-forslag…</StateNote>}
         {sugQ.isError && <StateNote testId="state-queue-error">Kunne ikke hente forslag: {String((sugQ.error as Error).message)}</StateNote>}
@@ -448,11 +450,127 @@ export default function InnholdsAutomatikk() {
         )}
       </Card>
 
+      <ContentSuggestionsCard />
+
       <ArticleScrollEngagementCard />
 
       <PipelineDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} />
       {confirmDialog}
     </NerveShell>
+  );
+}
+
+// Task #2092 — Kvalitets-baserte forslag fra `/api/admin/content/suggestions`.
+// Backend (Task #2087) returnerer fire detector-typer:
+// low_quality_articles, missing_alt_text, dead_internal_links, low_scroll_articles.
+function ContentSuggestionsCard() {
+  const { t } = useTranslation();
+  const [, navigate] = useLocation();
+  const sugQ = useContentSuggestions();
+  const generatedAt = sugQ.data?.generatedAt ? formatDateTimeNb(sugQ.data.generatedAt) : "—";
+  const suggestions = sugQ.data?.suggestions ?? [];
+
+  return (
+    <Card
+      title={t("content.suggestions.panelTitle")}
+      subtitle={t("content.suggestions.panelSubtitle", { generatedAt })}
+    >
+      {sugQ.isLoading && (
+        <StateNote testId="state-content-suggestions-loading">
+          {t("content.suggestions.loading")}
+        </StateNote>
+      )}
+      {sugQ.isError && (
+        <StateNote testId="state-content-suggestions-error" tone="warn">
+          {t("content.suggestions.error", { message: (sugQ.error as Error).message })}
+        </StateNote>
+      )}
+      {sugQ.isSuccess && suggestions.length === 0 && (
+        <StateNote testId="state-content-suggestions-empty">
+          {t("content.suggestions.empty")}
+        </StateNote>
+      )}
+      {suggestions.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="grid-content-suggestions">
+          {suggestions.map((s, i) => (
+            <SuggestionCard
+              key={`${s.type}-${i}`}
+              suggestion={s}
+              onOpenArticle={(id) => navigate(`/admin/artikkel/${id}`)}
+              testId={`card-content-suggestion-${s.type}`}
+            />
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function SuggestionCard({
+  suggestion,
+  onOpenArticle,
+  testId,
+}: {
+  suggestion: ContentSuggestion;
+  onOpenArticle: (articleId: string) => void;
+  testId: string;
+}) {
+  const { t } = useTranslation();
+  const typeLabel = t(`content.suggestions.type.${suggestion.type}`);
+  const total = suggestion.articleIds.length;
+  const shown = suggestion.examples.length;
+  const remaining = Math.max(0, total - shown);
+
+  return (
+    <div className="border border-slate-200 rounded-lg p-4 bg-white flex flex-col gap-3" data-testid={testId}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${accent.soft} ${accent.text}`} data-testid={`badge-suggestion-type-${suggestion.type}`}>
+            {typeLabel}
+          </span>
+          <div className="mt-2 text-sm font-semibold text-slate-800" data-testid={`text-suggestion-title-${suggestion.type}`}>
+            {suggestion.title}
+          </div>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-[10px] tracking-wider uppercase text-slate-500">{t("content.suggestions.countLabel")}</div>
+          <div className="text-lg font-semibold tabular-nums text-slate-800" data-testid={`text-suggestion-count-${suggestion.type}`}>
+            {suggestion.count}
+          </div>
+        </div>
+      </div>
+
+      <p className="text-[12px] text-slate-600 leading-relaxed" data-testid={`text-suggestion-description-${suggestion.type}`}>
+        {suggestion.description}
+      </p>
+
+      {shown > 0 && (
+        <div className="pt-2 border-t border-slate-100">
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 mb-1.5" data-testid={`text-suggestion-examples-heading-${suggestion.type}`}>
+            {t("content.suggestions.examplesHeading", { shown, total })}
+          </div>
+          <ul className="space-y-1">
+            {suggestion.examples.map((e, idx) => (
+              <li key={e.id} className="flex items-center justify-between gap-2 text-[12px]" data-testid={`row-suggestion-example-${suggestion.type}-${idx}`}>
+                <span className="text-slate-700 truncate" title={e.title}>{e.title}</span>
+                <button
+                  onClick={() => onOpenArticle(e.id)}
+                  className={`text-[11px] ${accent.text} font-medium hover:underline shrink-0`}
+                  data-testid={`btn-open-suggestion-article-${suggestion.type}-${idx}`}
+                >
+                  {t("content.suggestions.openArticle")} →
+                </button>
+              </li>
+            ))}
+          </ul>
+          {remaining > 0 && (
+            <div className="text-[11px] text-slate-500 mt-1.5" data-testid={`text-suggestion-more-${suggestion.type}`}>
+              {t("content.suggestions.examplesViewMore", { count: remaining })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

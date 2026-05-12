@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, Card } from "./_shell";
 import { InboxSignalInfoButton } from "./InboxSignalInfo";
+import { PacingSignalCard } from "./PacingSignalCard";
 import { useDefaultFront } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -310,6 +311,9 @@ export function InboxAltContent() {
                       >
                         Utsatt til {new Date(s.snoozedUntil).toLocaleString("nb-NO")}
                       </div>
+                    ) : null}
+                    {s.type === "budget_pacing_burnout" ? (
+                      <PacingSignalCard signalId={s.id} context={s.context} onAction={invalidate} />
                     ) : null}
                   </div>
                   <InboxSignalInfoButton signal={s} />

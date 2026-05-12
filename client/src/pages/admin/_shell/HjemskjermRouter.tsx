@@ -187,7 +187,7 @@ function KpiKonverteringWidget() {
   });
   const rate = q.data?.conversionRate ?? q.data?.rate ?? q.data?.conversion ?? null;
   return (
-    <Card title={t("_shell.home.kpiKonverteringTitle")} subtitle={t("_shell.home.kpiKonverteringSubtitle")}>
+    <Card title={t("_shell.home.kpiKonverteringTitle")} subtitle={t("_shell.home.kpiKonvertering")}>
       <div className="text-2xl font-semibold tabular-nums" data-testid="text-kpi-konvertering">
         {rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}
       </div>
@@ -574,7 +574,7 @@ function TilfredshetWidget() {
               className="text-amber-700 hover:underline"
               data-testid="link-tilfredshet-pending"
             >
-              {t("hjemskjermRouter.qDataPendingApprovalsVenterPaaGodkjenning", { count: q.data?.pendingApprovals ?? 0 })}
+              {t("hjemskjermRouter.qData", { count: q.data?.pendingApprovals ?? 0 })}
             </Link>
           </div>
         </div>

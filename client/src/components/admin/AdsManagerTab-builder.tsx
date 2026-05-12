@@ -195,7 +195,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.campaignNameRequired", "Kampanjenavn *")}</label>
-              <input value={formState.campaign.name} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, name: e.target.value } })} placeholder={t("adsManager.builder.campaignNamePlaceholder", "F.eks. Sommerkampanje Q2 2026")} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.name")}`} data-testid="input-campaign-name" />
+              <input value={formState.campaign.name} onChange={e => setFormState({ ...formState, campaign: { ...formState.campaign, name: e.target.value } })} placeholder={t("adsManager.builder.campaignNameHint", "F.eks. Sommerkampanje Q2 2026")} className={`w-full px-3 py-2 border border-stone-300 rounded-none text-sm ${fieldHighlight("campaign.name")}`} data-testid="input-campaign-name" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -276,7 +276,7 @@ export function AdBuilder({ formState, setFormState, editingCampaignId, onSaved,
             </div>
             <div>
               <label className="block text-xs font-medium text-stone-600 mb-1">{t("adsManager.builder.customAudience", "Egendefinert målgruppe / Lookalike")}</label>
-              <input value={formState.targeting.customAudience} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, customAudience: e.target.value } })} placeholder={t("adsManager.builder.customAudiencePlaceholder", "F.eks. Lookalike 1% basert på kjøpere")} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
+              <input value={formState.targeting.customAudience} onChange={e => setFormState({ ...formState, targeting: { ...formState.targeting, customAudience: e.target.value } })} placeholder={t("adsManager.builder.customAudienceHint", "F.eks. Lookalike 1% basert på kjøpere")} className="w-full px-3 py-2 border border-stone-300 rounded-none text-sm" />
             </div>
           </div>
         </SectionPanel>

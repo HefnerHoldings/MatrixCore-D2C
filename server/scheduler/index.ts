@@ -3,7 +3,7 @@ import { logger } from "../logger";
 import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItems } from "./content-pipeline";
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync, processGscPageMetricsSync, processGa4ChannelMetricsSync, processResendBackupPull } from "./analytics-jobs";
-import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
+import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders, processBudgetPacingAlerts } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts, processTryOnCleanup } from "./ecommerce-jobs";
 import { processScheduledRuns } from "./scheduled-runs";
 
@@ -230,6 +230,11 @@ async function runQuickTasks(): Promise<void> {
     // refetcher i sanntid uten manuell reload. Egen intern guard mot
     // intervalMs så å kalle hvert quick-tikk er trygt.
     const { processTrackingAutoPoll } = await import("./tracking-auto-poll");
+    // Task #2124 — periodisk poll av Meta/Google for å se om publiserte
+    // annonser har blitt avvist, godkjent, pauset eller fjernet etter
+    // review. Egen 20-min intern guard gir reell kadens 15–30 min selv
+    // om quick-tikken kjører hvert 5. min.
+    const { processAdPublishStatusSync } = await import("./ad-publish-status-sync");
     // Task #1867 — dunning state-machine retry-tikk (1d/3d/7d eskalering).
     const { runDunningTick } = await import("../services/subscription-dunning");
     const results = await Promise.allSettled([
@@ -264,6 +269,7 @@ async function runQuickTasks(): Promise<void> {
       processSurveySentimentBucketing(),
       processStorefrontHealthCheck(),
       processTrackingAutoPoll(),
+      processAdPublishStatusSync(),
       runDunningTick(),
       // Task #1965 — Schedulert auto-aktivering / auto-pause av
       // rabatt-koder basert på startsAt/expiresAt.
@@ -273,7 +279,7 @@ async function runQuickTasks(): Promise<void> {
       (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -405,6 +411,10 @@ async function runHourlyTasks(): Promise<void> {
     // Task #2006 (RR-4) — auto-utløp av returer (21d approved → expired,
     // 30d in_transit → admin-alert).
     const { processReturnAutoExpiry } = await import("./return-expiry");
+    // Task #2074 — auto-stopp av AB-eksperimenter ved klar signifikant
+    // vinner. Idempotent: når status flippes til 'ended' plukkes
+    // eksperimentet ikke opp i neste tikk.
+    const { processSearchAbAutoStop } = await import("./search-ab-autostop");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -431,9 +441,10 @@ async function runHourlyTasks(): Promise<void> {
       processSegmentRecomputeHourly(),
       processReturnAutoDecisionSnoozed(),
       processReturnAutoExpiry(),
+      processSearchAbAutoStop(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -569,6 +580,8 @@ async function runDailyTasks(): Promise<void> {
     const { processSearchSourceDropAlert } = await import("./search-source-drop-alert");
     // Task #2000 (S-4) — daglig anomaly-detection på segment-størrelse.
     const { processAudienceAnomalyDaily } = await import("./segment-anomaly");
+    // Task #2114 — daglig snapshot/diff-trigger for "Segment-medlemskap endret"-workflows.
+    const { processSegmentMembershipWorkflows } = await import("./segment-membership-workflows");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -620,6 +633,7 @@ async function runDailyTasks(): Promise<void> {
       processCustomerChurnAlert(),
       processSearchSourceDropAlert(),
       processAudienceAnomalyDaily(),
+      processSegmentMembershipWorkflows(),
     ]);
 
     const tasks = [
@@ -663,6 +677,7 @@ async function runDailyTasks(): Promise<void> {
       "CustomerChurnAlert",
       "SearchSourceDropAlert",
       "AudienceAnomalyDetection",
+      "SegmentMembershipWorkflows",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -787,6 +802,7 @@ export async function runScheduler(): Promise<void> {
     await processAdmarketSync();
     await processMarketingAiScheduledJobs();
     await processPortalAlerts();
+    await processBudgetPacingAlerts();
     await processAiCitationCheck();
     await processCannibalizationAnalysis();
 

@@ -47,6 +47,8 @@ import {
 } from "lucide-react";
 
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateContentKeys } from "@/hooks/useAdminApi";
 interface NavItem {
   id: string;
   label: string;
@@ -177,6 +179,7 @@ function addRecentSearch(query: string) {
 }
 
 export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<{
@@ -194,6 +197,9 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
     message: string;
     navigateTo?: string;
     filter?: Record<string, string>;
+    // Task #2093 — query-keys serveren ba om å invalidere etter at intent
+    // er kjørt (f.eks. dashboard-stats etter «publiser»).
+    invalidate?: string[];
   } | null>(null);
   const nlAbortRef = useRef<AbortController | null>(null);
 
@@ -283,6 +289,9 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
           message: data.message,
           navigateTo: data.navigateTo,
           filter: data.filter,
+          invalidate: Array.isArray(data.invalidate)
+            ? (data.invalidate as unknown[]).filter((k): k is string => typeof k === "string")
+            : [],
         });
       } catch {
         // Aborted eller nettverksfeil — stille fallback.
@@ -296,9 +305,14 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
 
   const handleNlIntent = useCallback(() => {
     if (!nlIntent || !nlIntent.navigateTo) return;
+    // Task #2093 — invalider query-keys serveren ba om før vi navigerer,
+    // slik at mål-siden henter friske data uten manuell refresh.
+    if (nlIntent.invalidate?.length) {
+      invalidateContentKeys(qc, nlIntent.invalidate);
+    }
     setOpen(false);
     onNavigate(nlIntent.navigateTo, nlIntent.filter);
-  }, [nlIntent, onNavigate]);
+  }, [nlIntent, onNavigate, qc]);
 
   const handleNavSelect = useCallback(
     (item: NavItem) => {

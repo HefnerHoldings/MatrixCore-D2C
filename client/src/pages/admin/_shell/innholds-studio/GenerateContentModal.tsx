@@ -1,11 +1,17 @@
-import { useState } from "react";
+import i18n from "@/i18n";
+import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useEscClose } from "../_shell";
 import {
   useTriggerAutopilot,
   useGenerateCampaignPage,
   useGenerateStandaloneImage,
+  useProducts,
+  useProductProfile,
+  useDefaultFront,
+  formatCurrency,
 } from "@/hooks/useAdminApi";
+import type { GenerateLandingPageInput } from "@/hooks/useAdminApi";
 
 type GenerateKind = "article" | "landing" | "image";
 
@@ -29,9 +35,14 @@ const KIND_OPTIONS: KindOption[] = [
   {
     value: "image",
     label: "Bilde / hero",
-    sub: "AI-generert hero-bilde basert på et emne — lagres i media-biblioteket.",
+    sub: "@@subHeroBilde@@",
   },
 ];
+
+function resolveKindOptionSub(sub: string): string {
+  if (sub === "@@subHeroBilde@@") return i18n.t("adminI18n.generateContentModal.subHeroBilde", "AI-generert hero-bilde basert p\u00e5 et emne \u2014 lagres i media-biblioteket.");
+  return sub;
+}
 
 const PAGE_TYPES: { value: "conversion_lp" | "native_advertorial" | "editorial_review"; label: string }[] = [
   { value: "conversion_lp", label: "Konverterings-LP" },
@@ -39,13 +50,30 @@ const PAGE_TYPES: { value: "conversion_lp" | "native_advertorial" | "editorial_r
   { value: "editorial_review", label: "Redaksjonell test" },
 ];
 
-const DEFAULT_PRODUCT_PROFILE = {
+// Task #2106 — Brukes som fall-back når aktiv front er Royal Tan og det
+// ikke finnes et eksplisitt produkt-valg. Andre fronter får et minimal
+// profil-skjelett bygget av front-navnet (se `buildFrontFallbackProfile`).
+// Funksjon (ikke konstant) så `i18n.t` evalueres etter at oversettelses-
+// ressursene er lastet inn.
+const getRoyalTanDefaultProfile = (): GenerateLandingPageInput["productProfile"] => ({
   name: "Royal Tan",
-  description:
-    "Premium beta-karoten-tilskudd som gir hud en naturlig varm glød. Norsk produsert, vegansk, og levert som månedlig abonnement.",
+  description: i18n.t("adminI18n.generateContentModal.premiumDescription", "Premium beta-karoten-tilskudd som gir hud en naturlig varm gl\u00f8d. Norsk produsert, vegansk, og levert som m\u00e5nedlig abonnement."),
   ingredients: "Beta-karoten 15 mg, naturlige antioksidanter, kaldpresset olje",
-  usp: "Naturlig glød uten sol — månedlig abonnement med fri frakt",
-};
+  usp: i18n.t("adminI18n.generateContentModal.uspText", "Naturlig gl\u00f8d uten sol \u2014 m\u00e5nedlig abonnement med fri frakt"),
+});
+
+function buildFrontFallbackProfile(
+  frontName: string | null | undefined,
+): GenerateLandingPageInput["productProfile"] {
+  const name = (frontName ?? "").trim();
+  if (!name || /royal\s*tan/i.test(name)) return getRoyalTanDefaultProfile();
+  return {
+    name,
+    description: `Premium-tilskudd fra ${name}.`,
+    usp: "",
+    ingredients: "",
+  };
+}
 
 export function GenerateContentModal({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
@@ -55,12 +83,51 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
   const [tone, setTone] = useState("Overbevisende, varm og tillitvekkende");
   const [pageType, setPageType] =
     useState<"conversion_lp" | "native_advertorial" | "editorial_review">("conversion_lp");
+  // Task #2106 — Tom streng = "Bruk aktiv front (default)". Ellers er det
+  // produkt-id-en redaktøren har valgt fra katalogen.
+  const [productId, setProductId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<React.ReactNode | null>(null);
 
   const triggerAutopilot = useTriggerAutopilot();
   const generateLanding = useGenerateCampaignPage();
   const generateImage = useGenerateStandaloneImage();
+
+  // Task #2106 — Henter aktiv front så default-valget kan vise navnet
+  // («Aktiv front: Royal Tan») og bygge fall-back-profilen ut fra fronten.
+  const { front: defaultFront } = useDefaultFront();
+  const productsQuery = useProducts({ status: "active", limit: 200 });
+  const products = productsQuery.data ?? [];
+  const selectedProduct = useMemo(
+    () => (productId ? products.find((p) => p.id === productId) ?? null : null),
+    [productId, products],
+  );
+  const profileQuery = useProductProfile(productId || null);
+
+  const productProfile = useMemo<GenerateLandingPageInput["productProfile"]>(() => {
+    if (!selectedProduct) return buildFrontFallbackProfile(defaultFront?.name);
+    const profile = profileQuery.data ?? null;
+    const ingredientsList = profile?.ingredients ?? [];
+    const ingredientsStr = ingredientsList.length
+      ? ingredientsList
+          .map((i) => (i.amount ? `${i.name} ${i.amount}` : i.name))
+          .join(", ")
+      : "";
+    const uspStr = (profile?.usps ?? []).filter((u) => u && u.trim()).join(" • ");
+    const priceStr = selectedProduct.basePriceOre
+      ? formatCurrency(selectedProduct.basePriceOre, selectedProduct.currency ?? "NOK")
+      : "";
+    return {
+      name: selectedProduct.name,
+      description:
+        profile?.summary?.trim() ||
+        selectedProduct.description?.trim() ||
+        `Premium-tilskudd: ${selectedProduct.name}.`,
+      ingredients: ingredientsStr,
+      usp: uspStr,
+      price: priceStr,
+    };
+  }, [selectedProduct, profileQuery.data, defaultFront?.name]);
 
   const isPending =
     triggerAutopilot.isPending || generateLanding.isPending || generateImage.isPending;
@@ -78,16 +145,33 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
       }
 
       if (!topic.trim()) {
-        setError("Skriv inn et emne før du starter genereringen.");
+        setError(i18n.t("adminI18n.generateContentModal.skrivInnEmne", "Skriv inn et emne før du starter genereringen."));
         return;
       }
 
       if (kind === "landing") {
+        // Task #2151 — Når redaktøren har valgt et produkt med en lagret
+        // profil, arver vi `allowedClaims`/`forbiddenClaims` til
+        // `brandRules` slik at AI-generatoren slipper å finne på
+        // forbudte helsepåstander. Når aktiv front brukes (ingen
+        // produkt valgt) eller profilen mangler compliance-felter,
+        // sender vi ingen brandRules — samme oppførsel som før.
+        const profile = profileQuery.data ?? null;
+        const approved = selectedProduct ? profile?.allowedClaims ?? null : null;
+        const forbidden = selectedProduct ? profile?.forbiddenClaims ?? null : null;
+        const brandRules =
+          (approved && approved.length) || (forbidden && forbidden.length)
+            ? {
+                ...(approved && approved.length ? { approvedClaims: approved } : {}),
+                ...(forbidden && forbidden.length ? { forbiddenClaims: forbidden } : {}),
+              }
+            : undefined;
         const page = await generateLanding.mutateAsync({
           pageType,
           angle: topic.trim(),
           tone: tone.trim() || "Overbevisende",
-          productProfile: DEFAULT_PRODUCT_PROFILE,
+          productProfile,
+          ...(brandRules ? { brandRules } : {}),
         });
         setSuccess(
           <span>
@@ -95,7 +179,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               onClick={() => {
-                navigate(`/admin/sider`);
+                navigate(`/admin/innhold/lp?id=${encodeURIComponent(page.id)}`);
                 onClose();
               }}
               className="underline font-medium"
@@ -103,7 +187,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
             >
               {page.title || page.slug}
             </button>
-            . Åpne LandingsBygger for å redigere og publisere.
+            . {i18n.t("adminI18n.generateContentModal.apnesDirekteILandingsBygger", "Åpnes direkte i LandingsBygger for redigering og publisering.")}
           </span>,
         );
         return;
@@ -121,7 +205,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
               className="underline font-medium"
               data-testid="link-generate-image-result"
             >
-              Åpne bildet
+              {i18n.t("adminI18n.generateContentModal.apneBildet", "Åpne bildet")}
             </a>{" "}
             (alt: «{result.alt}»).
           </span>,
@@ -149,7 +233,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
             <div>
               <div className="text-base font-semibold text-slate-900">Generer innhold</div>
               <div className="text-[12px] text-slate-500 mt-0.5">
-                Velg type og start en pipeline-kjøring.
+                {i18n.t("adminI18n.generateContentModal.velgType", "Velg type og start en pipeline-kjøring.")}
               </div>
             </div>
             <button
@@ -185,7 +269,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
                       aria-pressed={active}
                     >
                       <div className="text-sm font-medium text-slate-800">{opt.label}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{opt.sub}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{resolveKindOptionSub(opt.sub)}</div>
                     </button>
                   );
                 })}
@@ -207,8 +291,8 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
                   onChange={(e) => setTopic(e.target.value)}
                   placeholder={
                     kind === "landing"
-                      ? "F.eks. «Naturlig glød til sommeren»"
-                      : "F.eks. «Kvinne på strand i gyllent kveldslys»"
+                      ? i18n.t("adminI18n.generateContentModal.phEksGlod", "F.eks. «Naturlig glød til sommeren»")
+                      : i18n.t("adminI18n.generateContentModal.phEksKvinne", "F.eks. «Kvinne på strand i gyllent kveldslys»")
                   }
                   className="mt-1 w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
                   data-testid="input-generate-topic"
@@ -218,6 +302,44 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
 
             {kind === "landing" && (
               <>
+                <div>
+                  <label
+                    className="text-[11px] tracking-wider text-slate-500 uppercase"
+                    htmlFor="generate-product"
+                  >
+                    Produkt-profil
+                  </label>
+                  <select
+                    id="generate-product"
+                    value={productId}
+                    onChange={(e) => setProductId(e.target.value)}
+                    className="mt-1 w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+                    data-testid="select-generate-product-profile"
+                  >
+                    <option value="">
+                      {defaultFront?.name
+                        ? `Aktiv front: ${defaultFront.name}`
+                        : "Aktiv front (default)"}
+                    </option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id} data-testid={`option-generate-product-${p.id}`}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div
+                    className="mt-1 text-[11px] text-slate-500"
+                    data-testid="text-generate-product-profile-hint"
+                  >
+                    {selectedProduct
+                      ? profileQuery.isLoading
+                        ? "Henter produkt-profil…"
+                        : profileQuery.data
+                          ? `Bruker profil for ${productProfile.name}.`
+                          : `Ingen lagret profil — bruker grunndata fra ${productProfile.name}.`
+                      : "Genererer med default-profil for valgt front."}
+                  </div>
+                </div>
                 <div>
                   <label
                     className="text-[11px] tracking-wider text-slate-500 uppercase"

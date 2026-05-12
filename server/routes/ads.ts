@@ -23,8 +23,8 @@ import {
   generateCampaignPack, getPack, generatePackZip,
 } from "../services/campaign-pack-service";
 import { db } from "../db";
-import { fronts } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { fronts, auditLogs } from "@shared/schema";
+import { eq, and, desc, like } from "drizzle-orm";
 import { logAudit } from "../audit";
 
 // Task #726 — slå opp en frontId i `fronts` for å unngå at klienter
@@ -245,6 +245,440 @@ export function registerAdsRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to delete ad creative:", error);
       res.status(500).json({ error: "Kunne ikke slette kreativ" });
+    }
+  });
+
+  // Task #2113 — Utgående publisering av en intern kreativ til Meta /
+  // Google Ads. Endepunktet validerer plattform-koblingen, kaller riktig
+  // adapter, lagrer ekstern-id på kreativen og audit-logger handlingen.
+  // Idempotens: dobbel-publisering av samme kreativ til samme plattform
+  // + ekstern kampanje innen 60 sekunder blokkeres med 409 så et
+  // dobbeltklikk ikke skaper to like annonser i Ads Manager.
+  app.post("/api/admin/ads/creatives/:id/publish", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const schema = z.object({
+        platform: z.enum(["meta", "google", "facebook", "instagram"]),
+        externalCampaignId: z.string().min(1, "Ekstern kampanje-ID er påkrevd"),
+        externalAdsetId: z.string().optional().nullable(),
+        variantId: z.string().optional().nullable(),
+      });
+      const params = schema.parse(req.body);
+
+      const creative = await storage.getAdCreative(id);
+      if (!creative) return res.status(404).json({ error: "Kreativ ikke funnet" });
+      const campaign = await storage.getAdCampaign(creative.campaignId);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      // Idempotens-sjekk: hvis vi allerede har publisert denne kreativen
+      // til samme plattform + eksterne kampanje innen 60 s, blokker. Vi
+      // tillater re-publisering etter vinduet (redaktør kan bytte ut en
+      // pauset annonse med en oppdatert variant uten å vente).
+      const platformKey = params.platform === "facebook" || params.platform === "instagram"
+        ? "meta"
+        : params.platform;
+      if (
+        creative.externalAdId &&
+        creative.externalPlatform === platformKey &&
+        creative.externalCampaignId === params.externalCampaignId &&
+        creative.publishedAt &&
+        Date.now() - new Date(creative.publishedAt).getTime() < 60_000
+      ) {
+        await logAudit(req, "ad_creative.publish_blocked_duplicate", "ad_creative", id, {
+          platform: platformKey,
+          externalCampaignId: params.externalCampaignId,
+          existingExternalAdId: creative.externalAdId,
+        });
+        return res.status(409).json({
+          error: "Kreativen ble nettopp publisert til samme kampanje. Vent 60 sekunder før du publiserer på nytt.",
+          externalAdId: creative.externalAdId,
+        });
+      }
+
+      let variant = null;
+      if (params.variantId) {
+        variant = await storage.getAdVariant(params.variantId);
+        if (variant && variant.creativeId !== id) {
+          return res.status(400).json({ error: "Variant tilhører ikke denne kreativen" });
+        }
+      }
+      if (!variant) {
+        const variants = await storage.getAdVariantsByCreative(id);
+        variant = variants.find(v => v.status === "active") || variants[0] || null;
+      }
+
+      const { getAdPublisher, AdPublishError } = await import("../services/ad-platforms");
+      const publisher = getAdPublisher(params.platform);
+
+      try {
+        const result = await publisher.publish({
+          creative,
+          campaign,
+          variant: variant ?? undefined,
+          externalCampaignId: params.externalCampaignId,
+          externalAdsetId: params.externalAdsetId ?? undefined,
+        });
+
+        const updated = await storage.updateAdCreative(id, {
+          externalPlatform: platformKey,
+          externalAdId: result.externalAdId,
+          externalCampaignId: result.externalCampaignId,
+          publishedAt: new Date(),
+          publishedBy: req.session?.userId || "unknown",
+          publishStatus: "published",
+          publishError: null,
+        });
+
+        await logAudit(req, "ad_creative.published", "ad_creative", id, {
+          platform: platformKey,
+          externalCampaignId: result.externalCampaignId,
+          externalAdId: result.externalAdId,
+          variantId: variant?.id ?? null,
+          status: result.status,
+        });
+
+        return res.status(201).json({
+          success: true,
+          externalAdId: result.externalAdId,
+          externalCampaignId: result.externalCampaignId,
+          externalUrl: result.externalUrl ?? null,
+          status: result.status,
+          creative: updated,
+        });
+      } catch (publishErr: unknown) {
+        const isAdErr = publishErr instanceof AdPublishError;
+        const userMessage = isAdErr
+          ? publishErr.userMessage
+          : (publishErr instanceof Error ? publishErr.message : "Publisering feilet");
+
+        await storage.updateAdCreative(id, {
+          publishStatus: "failed",
+          publishError: userMessage.slice(0, 500),
+        });
+
+        await logAudit(req, "ad_creative.publish_failed", "ad_creative", id, {
+          platform: platformKey,
+          externalCampaignId: params.externalCampaignId,
+          variantId: variant?.id ?? null,
+          errorCode: isAdErr ? publishErr.code : "unknown",
+          errorMessage: userMessage,
+        });
+
+        console.error("[ads.publish] Publishing failed", {
+          creativeId: id,
+          platform: platformKey,
+          code: isAdErr ? publishErr.code : "unknown",
+          error: isAdErr ? publishErr.platformError : (publishErr instanceof Error ? publishErr.message : String(publishErr)),
+        });
+
+        const status = isAdErr && publishErr.code === "missing_connection" ? 412
+                     : isAdErr && publishErr.code === "missing_config" ? 412
+                     : isAdErr && publishErr.code === "invalid_input" ? 400
+                     : isAdErr && publishErr.code === "platform_unsupported" ? 400
+                     : 502;
+        return res.status(status).json({
+          error: userMessage,
+          code: isAdErr ? publishErr.code : "unknown",
+        });
+      }
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to publish ad creative:", error);
+      res.status(500).json({ error: "Kunne ikke publisere kreativ" });
+    }
+  });
+
+  // Task #2125 — Pause / resume en allerede publisert annonse direkte fra
+  // admin uten å gå om Ads Manager. Krever at kreativen har `externalAdId`
+  // + `externalPlatform` (settes av publish-routen). Audit-logger handlingen
+  // og oppdaterer `publishStatus` til "paused"/"published" så UI-pillen
+  // reflekterer ny tilstand umiddelbart. Plattform-feilmeldinger fra
+  // adapteren er allerede norske.
+  const changePublishedAdStatus = async (
+    req: import("express").Request,
+    res: import("express").Response,
+    action: "pause" | "resume",
+  ): Promise<void> => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) {
+        res.status(400).json({ error: "Ugyldig ID" });
+        return;
+      }
+      const creative = await storage.getAdCreative(id);
+      if (!creative) {
+        res.status(404).json({ error: "Kreativ ikke funnet" });
+        return;
+      }
+      if (!creative.externalAdId || !creative.externalPlatform) {
+        res.status(400).json({
+          error: "Kreativen er ikke publisert til en ekstern plattform ennå.",
+          code: "not_published",
+        });
+        return;
+      }
+
+      const { getAdPublisher, AdPublishError } = await import("../services/ad-platforms");
+      let publisher;
+      try {
+        publisher = getAdPublisher(creative.externalPlatform);
+      } catch (err) {
+        const isAdErr = err instanceof AdPublishError;
+        res.status(400).json({
+          error: isAdErr ? err.userMessage : "Plattformen støttes ikke.",
+          code: isAdErr ? err.code : "platform_unsupported",
+        });
+        return;
+      }
+
+      try {
+        const result = action === "pause"
+          ? await publisher.pauseAd({ externalAdId: creative.externalAdId })
+          : await publisher.resumeAd({ externalAdId: creative.externalAdId });
+
+        const updated = await storage.updateAdCreative(id, {
+          publishStatus: action === "pause" ? "paused" : "published",
+          publishError: null,
+        });
+
+        await logAudit(
+          req,
+          action === "pause" ? "ad_creative.paused" : "ad_creative.resumed",
+          "ad_creative",
+          id,
+          {
+            platform: creative.externalPlatform,
+            externalAdId: creative.externalAdId,
+            externalCampaignId: creative.externalCampaignId,
+            status: result.status,
+          },
+        );
+
+        res.json({
+          success: true,
+          externalAdId: result.externalAdId,
+          status: result.status,
+          creative: updated,
+        });
+      } catch (changeErr: unknown) {
+        const isAdErr = changeErr instanceof AdPublishError;
+        const userMessage = isAdErr
+          ? changeErr.userMessage
+          : (changeErr instanceof Error ? changeErr.message : `${action === "pause" ? "Pause" : "Aktivering"} feilet`);
+
+        await storage.updateAdCreative(id, {
+          publishError: userMessage.slice(0, 500),
+        });
+
+        await logAudit(
+          req,
+          action === "pause" ? "ad_creative.pause_failed" : "ad_creative.resume_failed",
+          "ad_creative",
+          id,
+          {
+            platform: creative.externalPlatform,
+            externalAdId: creative.externalAdId,
+            errorCode: isAdErr ? changeErr.code : "unknown",
+            errorMessage: userMessage,
+          },
+        );
+
+        console.error(`[ads.${action}] Status change failed`, {
+          creativeId: id,
+          platform: creative.externalPlatform,
+          code: isAdErr ? changeErr.code : "unknown",
+          error: isAdErr ? changeErr.platformError : (changeErr instanceof Error ? changeErr.message : String(changeErr)),
+        });
+
+        const status = isAdErr && (changeErr.code === "missing_connection" || changeErr.code === "missing_config") ? 412
+                     : isAdErr && changeErr.code === "invalid_input" ? 400
+                     : isAdErr && changeErr.code === "platform_unsupported" ? 400
+                     : 502;
+        res.status(status).json({
+          error: userMessage,
+          code: isAdErr ? changeErr.code : "unknown",
+        });
+      }
+    } catch (error) {
+      console.error(`Failed to ${action} ad creative:`, error);
+      res.status(500).json({ error: action === "pause" ? "Kunne ikke pause kreativ" : "Kunne ikke aktivere kreativ" });
+    }
+  };
+
+  app.post("/api/admin/ads/creatives/:id/pause", requireAdmin, (req, res) => changePublishedAdStatus(req, res, "pause"));
+  app.post("/api/admin/ads/creatives/:id/resume", requireAdmin, (req, res) => changePublishedAdStatus(req, res, "resume"));
+
+  // Task #2131 — Manuell "Sjekk status nå" for én publisert kreativ.
+  // Den periodiske sync'en (Task #2124) kjører hver 20. min; etter at en
+  // redaktør sender inn en korrigert annonse vil de ofte se ny review-
+  // status umiddelbart. Denne ad-hoc-pollen kaller `publisher.fetchAdStatus`
+  // synkront, oppdaterer `publishStatus`/`publishError` med samme regler
+  // som scheduler-jobben, og returnerer normalisert status til UI.
+  //
+  // Rate-limit: maks én manuell refresh per kreativ per 60s i prosess-
+  // minne. Holder vi det i Map er det godt nok mot menneske-spam fra ett
+  // admin-vindu — vi vil ikke skille per bruker, og vi vil ikke ramme
+  // den periodiske jobben (den setter ikke `lastManualRefreshAt`).
+  const MANUAL_REFRESH_COOLDOWN_MS = 60 * 1000;
+  const lastManualRefreshAt = new Map<string, number>();
+
+  app.post("/api/admin/ads/creatives/:id/refresh-status", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const creative = await storage.getAdCreative(id);
+      if (!creative) return res.status(404).json({ error: "Kreativ ikke funnet" });
+      if (!creative.externalAdId || !creative.externalPlatform) {
+        return res.status(400).json({
+          error: "Kreativen er ikke publisert til en ekstern plattform ennå.",
+          code: "not_published",
+        });
+      }
+
+      const now = Date.now();
+      const last = lastManualRefreshAt.get(id) ?? 0;
+      const sinceLast = now - last;
+      if (sinceLast < MANUAL_REFRESH_COOLDOWN_MS) {
+        const retryAfter = Math.ceil((MANUAL_REFRESH_COOLDOWN_MS - sinceLast) / 1000);
+        res.setHeader("Retry-After", String(retryAfter));
+        return res.status(429).json({
+          error: `Vent ${retryAfter} sek før du sjekker status på nytt.`,
+          code: "rate_limited",
+          retryAfter,
+        });
+      }
+      // Reserver slot'en før det eksterne kallet — slik at parallelle
+      // requester ikke begge slipper gjennom mens Meta/Google er trege.
+      lastManualRefreshAt.set(id, now);
+
+      const { getAdPublisher, AdPublishError } = await import("../services/ad-platforms");
+      let publisher;
+      try {
+        publisher = getAdPublisher(creative.externalPlatform);
+      } catch (err) {
+        const isAdErr = err instanceof AdPublishError;
+        return res.status(400).json({
+          error: isAdErr ? err.userMessage : "Plattformen støttes ikke.",
+          code: isAdErr ? err.code : "platform_unsupported",
+        });
+      }
+
+      try {
+        const status = await publisher.fetchAdStatus(creative.externalAdId);
+        const prev = creative.publishStatus;
+        const changed = prev !== status.status;
+
+        if (changed) {
+          const isRejected = status.status === "rejected";
+          // Samme regel som scheduler-jobben: lagre review-feedback ved
+          // overgang til rejected, nullstill stale rejection-melding når
+          // vi går ut av rejected.
+          const nextError = isRejected
+            ? (status.reviewMessage ?? "Avvist av plattformens review uten ytterligere forklaring.").slice(0, 500)
+            : (prev === "rejected" ? null : creative.publishError);
+
+          await storage.updateAdCreative(id, {
+            publishStatus: status.status,
+            publishError: nextError,
+          });
+
+          await logAudit(req, "ad_creative.refresh_status", "ad_creative", id, {
+            platform: creative.externalPlatform,
+            externalAdId: creative.externalAdId,
+            previousStatus: prev,
+            nextStatus: status.status,
+            rawStatus: status.rawStatus ?? null,
+            reviewMessage: status.reviewMessage ?? null,
+            trigger: "manual",
+          });
+        }
+
+        return res.json({
+          success: true,
+          changed,
+          status: status.status,
+          previousStatus: prev,
+          rawStatus: status.rawStatus ?? null,
+          reviewMessage: status.reviewMessage ?? null,
+        });
+      } catch (err) {
+        const isAdErr = err instanceof AdPublishError;
+        const userMessage = isAdErr
+          ? err.userMessage
+          : (err instanceof Error ? err.message : "Kunne ikke hente status");
+        console.error("[ads.refresh-status] failed", {
+          creativeId: id,
+          platform: creative.externalPlatform,
+          code: isAdErr ? err.code : "unknown",
+          error: isAdErr ? err.platformError : (err instanceof Error ? err.message : String(err)),
+        });
+        const status = isAdErr && (err.code === "missing_connection" || err.code === "missing_config") ? 412
+                     : isAdErr && err.code === "invalid_input" ? 400
+                     : isAdErr && err.code === "platform_unsupported" ? 400
+                     : 502;
+        return res.status(status).json({
+          error: userMessage,
+          code: isAdErr ? err.code : "unknown",
+        });
+      }
+    } catch (error) {
+      console.error("Failed to refresh ad creative status:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere status" });
+    }
+  });
+
+  // Task #2130 — Review-historikk for én kreativ. Henter alle status-
+  // overganger som `ad-publish-status-sync`-jobben har audit-logget
+  // (`action LIKE 'ad_creative.review_%'`) slik at admin kan se hele
+  // tidslinjen i en popover på status-pillen i Annonser-grid'et uten
+  // å åpne den fullstendige audit-loggen.
+  app.get("/api/admin/ads/creatives/:id/review-history", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const rows = await db
+        .select({
+          id: auditLogs.id,
+          action: auditLogs.action,
+          details: auditLogs.details,
+          adminUser: auditLogs.adminUser,
+          createdAt: auditLogs.createdAt,
+        })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.entityType, "ad_creative"),
+            eq(auditLogs.entityId, id),
+            like(auditLogs.action, "ad_creative.review_%"),
+          ),
+        )
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(100);
+
+      const items = rows.map((r) => {
+        const d = (r.details ?? {}) as Record<string, unknown>;
+        return {
+          id: r.id,
+          at: (r.createdAt ?? new Date()).toISOString(),
+          action: r.action,
+          previousStatus: typeof d.previousStatus === "string" ? d.previousStatus : null,
+          nextStatus: typeof d.nextStatus === "string" ? d.nextStatus : null,
+          rawStatus: typeof d.rawStatus === "string" ? d.rawStatus : null,
+          reviewMessage: typeof d.reviewMessage === "string" ? d.reviewMessage : null,
+          platform: typeof d.platform === "string" ? d.platform : null,
+          adminUser: r.adminUser ?? null,
+        };
+      });
+
+      res.json({ creativeId: id, items });
+    } catch (error) {
+      console.error("Failed to get ad review history:", error);
+      res.status(500).json({ error: "Kunne ikke hente review-historikk" });
     }
   });
 

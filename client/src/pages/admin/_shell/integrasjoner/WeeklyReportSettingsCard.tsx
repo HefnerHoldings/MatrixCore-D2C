@@ -105,10 +105,10 @@ export function WeeklyReportSettingsCard() {
         const result = r.result;
         const reasonLabel = result.reason ? (REASON_LABEL[result.reason] ?? result.reason) : null;
         const message = result.status === "completed"
-          ? t("weeklyReportSettingsCard.rapportSendtMappingAlarmer", { resultitemsCount: result.itemsCount, resulttotalAlerts: result.totalAlerts, resultsent: result.sent, resultsentresultfail: result.sent + result.failed })
+          ? t("weeklyReportSettingsCard.rapportSendt", { resultitemsCount: result.itemsCount, resulttotalAlerts: result.totalAlerts, resultsent: result.sent, resultsentresultfail: result.sent + result.failed })
           : result.status === "skipped"
             ? `Hoppet over: ${reasonLabel ?? "ukjent grunn"}`
-            : t("weeklyReportSettingsCard.feiletReasonlabelUkjentf", { reasonLabel__ukjentf: reasonLabel ?? "ukjent feil" });
+            : t("weeklyReportSettingsCard.feiletReasonlabel", { reasonLabel__ukjentf: reasonLabel ?? "ukjent feil" });
         setRunFeedback({ ok: result.status === "completed", message });
       } else {
         setRunFeedback({ ok: false, message: r.error ?? "ukjent feil" });

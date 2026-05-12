@@ -134,7 +134,7 @@ export default function GdprSaker() {
         <KpiCard accent={accent} label="SLETTINGER" value={String(deletes.length)} sub="anonymisering" delta={`${deletes.filter((r) => r.dsar.status === "completed").length} ferdig`} deltaTone="neutral" icon="✕" />
       </div>
 
-      <Card title="Aktive saker" subtitle={t("gdprSaker.venterSortertEldsteFoerst", { pendinglength: pending.length })}>
+      <Card title="Aktive saker" subtitle={t("gdprSaker.venterSortert", { pendinglength: pending.length })}>
         {listQ.isLoading && <StateNote testId="state-dsar-loading">Henter saker…</StateNote>}
         {listQ.isError && <StateNote testId="state-dsar-error" tone="warn">Feil: {(listQ.error as Error).message}</StateNote>}
         {listQ.isSuccess && requests.length === 0 && <AdminEmptyState />}

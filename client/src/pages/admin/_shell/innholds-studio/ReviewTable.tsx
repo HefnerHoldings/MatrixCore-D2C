@@ -2,6 +2,7 @@ import { Card, StatusPill, type NerveAccent } from "../_shell";
 import type { ArticleSummary, ContentAutoFillRecentDto } from "@/hooks/useAdminApi";
 import { formatRelative } from "@/hooks/useAdminApi";
 import { StateNote, ErrorNote, reviewStatus } from "./helpers";
+import i18n from "@/i18n";
 
 export function ReviewTable({
   accent,
@@ -41,7 +42,7 @@ export function ReviewTable({
       )}
       {isSuccess && articles.length === 0 && (
         <StateNote testId="state-review-empty">
-          {"Køen er tom — auto-tildelingen har sannsynligvis fordelt alt. Generer nytt innhold for å fylle på."}
+          {i18n.t("adminI18n.reviewTable.koenTom", "Køen er tom — auto-tildelingen har sannsynligvis fordelt alt. Generer nytt innhold for å fylle på.")}
         </StateNote>
       )}
       {isSuccess && articles.length > 0 && (
@@ -82,7 +83,7 @@ export function ReviewTable({
                       <span
                         className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
                         data-testid={`badge-autosuggested-review-${r.id}`}
-                        title={autoEntry?.reason || "Auto-foreslått fra SEO-radar / cluster-gap"}
+                        title={autoEntry?.reason || i18n.t("adminI18n.reviewTable.autoForeslatt", "Auto-foreslått fra SEO-radar / cluster-gap")}
                       >
                         {autoLabel}
                       </span>

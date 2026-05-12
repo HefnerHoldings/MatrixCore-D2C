@@ -596,10 +596,14 @@ export function registerAdminSettingsRoutes(app: Express) {
 
   app.get("/api/admin/audit-logs", requireAdmin, async (req, res) => {
     try {
-      const { action, entityType, adminUser, startDate, endDate, aiSuggested, limit: limitParam, offset: offsetParam } = req.query;
+      const { action, entityType, entityId, adminUser, startDate, endDate, aiSuggested, limit: limitParam, offset: offsetParam } = req.query;
       const conditions = [];
       if (action && typeof action === "string") conditions.push(eq(auditLogs.action, action));
       if (entityType && typeof entityType === "string") conditions.push(eq(auditLogs.entityType, entityType));
+      // Task #2121 — filter på spesifikk entitet (f.eks. enkelt
+      // affiliate-kommisjon) så per-rad-historikk i admin-UI bare viser
+      // logger for den raden, ikke alle av samme entityType.
+      if (entityId && typeof entityId === "string") conditions.push(eq(auditLogs.entityId, entityId));
       if (adminUser && typeof adminUser === "string") conditions.push(eq(auditLogs.adminUser, adminUser));
       if (startDate && typeof startDate === "string") conditions.push(gte(auditLogs.createdAt, new Date(startDate)));
       if (endDate && typeof endDate === "string") conditions.push(lte(auditLogs.createdAt, new Date(endDate)));

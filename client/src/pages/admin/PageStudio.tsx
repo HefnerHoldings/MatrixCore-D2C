@@ -223,10 +223,10 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
           prompt = `Skriv et avsnitt om: ${aiPrompt}`;
           break;
         case "improve":
-          prompt = t("pageStudio.forbedreDenneTekstenGjoerDen", { contentsubstring0500: content.substring(0, 500) });
+          prompt = t("pageStudio.forbedreDenne", { contentsubstring0500: content.substring(0, 500) });
           break;
         case "shorter":
-          prompt = t("pageStudio.gjoerDenneTekstenKortereOg", { contentsubstring0500: content.substring(0, 500) });
+          prompt = t("pageStudio.gjoerDenne", { contentsubstring0500: content.substring(0, 500) });
           break;
         case "longer":
           prompt = `Utvid denne teksten med mer detaljer: ${content.substring(0, 500)}`;
@@ -675,7 +675,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             <Textarea
                               value={metaDescription}
                               onChange={(e) => { setMetaDescription(e.target.value); markUnsaved(); }}
-                              placeholder={t("pageStudio.meta.metaDescriptionPlaceholder", "Kort beskrivelse av siden")}
+                              placeholder={t("pageStudio.meta.metaDescHint", "Kort beskrivelse av siden")}
                               rows={3}
                               className="text-xs"
                               data-testid="input-meta-description"
@@ -730,7 +730,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             <Textarea
                               value={ogDescription}
                               onChange={(e) => { setOgDescription(e.target.value); markUnsaved(); }}
-                              placeholder={t("pageStudio.og.ogDescriptionPlaceholder", "Beskrivelse for deling")}
+                              placeholder={t("pageStudio.og.ogDescHint", "Beskrivelse for deling")}
                               rows={2}
                               className="text-xs"
                               data-testid="input-og-description"

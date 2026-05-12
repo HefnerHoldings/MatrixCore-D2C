@@ -29,6 +29,9 @@ interface FrontRow {
   defaultCheckoutType: string | null;
   isDefault: boolean;
   isActive: boolean;
+  // Task #2175 — eksplisitt «catch-all»-flagg for default-fronten.
+  isCatchAll?: boolean;
+  sslStatus?: string | null;
   createdAt: string;
   // Task #1496 — DNS-status hentes fra `provisioningProgress.dns_subdomain.data.status`
   // slik at admin ser auto-DNS-tilstanden direkte i front-listen uten å åpne wizarden.
@@ -91,6 +94,8 @@ interface FrontFormState {
   allowedPaymentMethods: string[]; // tom = arv default
   defaultCheckoutType: string;
   isActive: boolean;
+  // Task #2175 — eksplisitt «catch-all»-flagg for default-fronten.
+  isCatchAll: boolean;
 }
 
 // Task #710 + #1032 — Preset-paletter for portal-shell. Admin kan velge
@@ -122,6 +127,7 @@ const EMPTY_FORM: FrontFormState = {
   allowedPaymentMethods: [],
   defaultCheckoutType: "standard",
   isActive: true,
+  isCatchAll: false,
 };
 
 function readHexFromExtra(extra: Record<string, unknown> | null, key: string): string {
@@ -152,6 +158,7 @@ function frontToForm(f: FrontRow): FrontFormState {
     allowedPaymentMethods: f.allowedPaymentMethods ?? [],
     defaultCheckoutType: f.defaultCheckoutType ?? "standard",
     isActive: f.isActive,
+    isCatchAll: f.isCatchAll === true,
   };
 }
 
@@ -196,6 +203,7 @@ function formToBody(form: FrontFormState) {
     allowedPaymentMethods: form.allowedPaymentMethods,
     defaultCheckoutType: form.defaultCheckoutType,
     isActive: form.isActive,
+    isCatchAll: form.isCatchAll,
   };
 }
 
@@ -225,6 +233,23 @@ export default function Fronts() {
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [usageFrontId, setUsageFrontId] = useState<string | null>(null);
   const [form, setForm] = useState<FrontFormState>(EMPTY_FORM);
+  // Task #2175 — Slett-flow viser FK-preview før admin må bekrefte med ?force=true.
+  const [deletingFront, setDeletingFront] = useState<FrontRow | null>(null);
+
+  // Task #2175 — Helse-sammendrag.
+  const health = useQuery<FrontHealthSummary>({
+    queryKey: ["/api/admin/fronts/health-summary"],
+    queryFn: () => fetchJson<FrontHealthSummary>("/api/admin/fronts/health-summary"),
+  });
+  const cleanupOverridesMut = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/fronts/cleanup-feature-overrides", {});
+      return res.json() as Promise<{ removed: number; perKey: Array<{ key: string; removed: number }> }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts/health-summary"] });
+    },
+  });
   const editing = useMemo(() => {
     if (editingId && editingId !== "new") return fronts.data?.find((f) => f.id === editingId) ?? null;
     return null;
@@ -266,13 +291,15 @@ export default function Fronts() {
   });
 
   const deleteMut = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await apiRequest("DELETE", `/api/admin/fronts/${id}`);
+    mutationFn: async (args: { id: string }) => {
+      const res = await apiRequest("DELETE", `/api/admin/fronts/${args.id}`);
       return res.json();
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts/health-summary"] });
+      setDeletingFront(null);
     },
   });
 
@@ -313,6 +340,28 @@ export default function Fronts() {
     >
       {fronts.isLoading && <LoadingPanel label={"Laster fronter …"} />}
       {fronts.error && <ErrorBanner title="Kunne ikke hente fronter" detail={describeError(fronts.error)} onRetry={() => fronts.refetch()} />}
+
+      {/* Task #2175 — Helse-widget for fronter (mangler domene, ssl=failed,
+           override-tellinger). Vises øverst så admin ser oppryddingsbehov med en gang. */}
+      {health.data && (
+        <FrontHealthCard
+          summary={health.data}
+          onCleanupOverrides={() => cleanupOverridesMut.mutate()}
+          cleanupPending={cleanupOverridesMut.isPending}
+          cleanupResult={cleanupOverridesMut.data ?? null}
+        />
+      )}
+
+      {/* Task #2175 — FK-aware slett-bekreftelse. */}
+      {deletingFront && (
+        <FrontDeleteModal
+          front={deletingFront}
+          onCancel={() => setDeletingFront(null)}
+          onConfirm={() => deleteMut.mutate({ id: deletingFront.id })}
+          pending={deleteMut.isPending}
+          error={deleteMut.error ? describeError(deleteMut.error as Error) : null}
+        />
+      )}
 
       {usageFrontId && (
         <FrontUsageModal
@@ -415,6 +464,34 @@ export default function Fronts() {
                       {!f.isActive && <StatusPill tone="neutral">Inaktiv</StatusPill>}
                     </td>
                     <td className="text-right space-x-2">
+                      {/* Task #2177 — "Fortsett oppsett" vises kun når
+                          fronten har faktiske uferdige steg i
+                          `provisioningProgress` (minst ett steg er
+                          påbegynt, og minst ett steg er hverken `done`
+                          eller `skipped`). Det skiller "halvferdig
+                          wizard" fra fronter som er bevisst inaktive
+                          (f.eks. midlertidig pauset). */}
+                      {(() => {
+                        const progress = f.provisioningProgress ?? {};
+                        const entries = Object.values(progress);
+                        if (entries.length === 0) return false;
+                        const hasIncomplete = entries.some((e) => !e.done && !e.skipped);
+                        const hasAnyTouch = entries.some((e) => e.done || e.skipped);
+                        return hasIncomplete && hasAnyTouch;
+                      })() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof window !== "undefined") {
+                              window.dispatchEvent(new CustomEvent("matrixcore:open-front-wizard", { detail: { frontId: f.id } }));
+                            }
+                          }}
+                          className="text-[11px] bg-cyan-600 text-white rounded px-2 py-1 hover:bg-cyan-700"
+                          data-testid={`btn-resume-wizard-${f.id}`}
+                        >
+                          Fortsett oppsett
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -464,7 +541,7 @@ export default function Fronts() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => { if (confirm(`Slette front "${f.name}"?`)) deleteMut.mutate(f.id); }}
+                            onClick={() => setDeletingFront(f)}
                             disabled={deleteMut.isPending}
                             className="text-[11px] border border-red-200 text-red-700 rounded px-2 py-1 hover:bg-red-50"
                             data-testid={`btn-delete-${f.id}`}
@@ -744,12 +821,24 @@ function FrontEditorModal(props: EditorProps) {
             </label>
           </section>
 
-          {/* ----- Aktiv/inaktiv ----- */}
+          {/* ----- Aktiv/inaktiv + catch-all ----- */}
           <section className="space-y-2">
             <label className="text-[12px] text-slate-600 flex items-center gap-2">
               <input type="checkbox" checked={form.isActive} onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
                 data-testid="checkbox-front-active" />
               Aktiv (deaktiverte fronter er fortsatt resolvable, men flagges i admin)
+            </label>
+            {/* Task #2175 — Catch-all-merking for default-fronten. */}
+            <label className="text-[12px] text-slate-600 flex items-start gap-2">
+              <input type="checkbox" checked={form.isCatchAll} onChange={(e) => setForm((f) => ({ ...f, isCatchAll: e.target.checked }))}
+                className="mt-0.5"
+                data-testid="checkbox-front-catch-all" />
+              <span>
+                Catch-all (fanger alle ikke-matchede host-headere)
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Påkrevd for default-fronter uten eget domene/host-alias. Sett bevisst — gjelder alle ukjente domener som treffer serveren.
+                </div>
+              </span>
             </label>
           </section>
 
@@ -1019,6 +1108,216 @@ function FrontUsageModal(props: { frontId: string; frontName?: string; frontSlug
             {"Kvote-linjen er nåværende plan-grense; røde stolper er måneder hvor forbruket gikk over kvoten."}
             {"Historiske perioder kan ha vært på andre planer — markeringen er en nåtids-referanse for vurdering av planen."}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
+// Task #2175 — Helse-widget for Multi-front-siden.
+// =====================================================================
+interface FrontHealthSummaryRow {
+  id: string;
+  slug: string;
+  name: string;
+  domain: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+  isCatchAll: boolean;
+  sslStatus: string | null;
+  hostAliasCount: number;
+  featureOverrideCount: number;
+}
+interface FrontHealthSummary {
+  fronts: FrontHealthSummaryRow[];
+  missingDomain: string[];
+  sslFailed: string[];
+  totalOverrides: number;
+}
+
+function FrontHealthCard(props: {
+  summary: FrontHealthSummary;
+  onCleanupOverrides: () => void;
+  cleanupPending: boolean;
+  cleanupResult: { removed: number; perKey: Array<{ key: string; removed: number }> } | null;
+}) {
+  const { summary, onCleanupOverrides, cleanupPending, cleanupResult } = props;
+  const missing = summary.fronts.filter((r) => summary.missingDomain.includes(r.id));
+  const failed = summary.fronts.filter((r) => summary.sslFailed.includes(r.id));
+  return (
+    <Card title="Front-helse" subtitle="Oversikt over tilstand og oppryddingsbehov">
+      <div className="grid grid-cols-3 gap-3 mb-4">
+        <div className="rounded border border-slate-200 p-3" data-testid="health-missing-domain">
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">Uten domene/alias</div>
+          <div className="text-2xl font-semibold text-slate-800 mt-1">{missing.length}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Aktive fronter uten domene, host-alias eller catch-all</div>
+        </div>
+        <div className="rounded border border-slate-200 p-3" data-testid="health-ssl-failed">
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">SSL feilet</div>
+          <div className="text-2xl font-semibold text-slate-800 mt-1">{failed.length}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Fronter med ssl_status = failed</div>
+        </div>
+        <div className="rounded border border-slate-200 p-3" data-testid="health-total-overrides">
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">Funksjons-overstyringer</div>
+          <div className="text-2xl font-semibold text-slate-800 mt-1">{summary.totalOverrides}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Totalt antall rader i front_feature_flags</div>
+        </div>
+      </div>
+
+      {(missing.length > 0 || failed.length > 0) && (
+        <div className="space-y-2 mb-3">
+          {missing.length > 0 && (
+            <div className="text-[12px]">
+              <div className="font-medium text-slate-700 mb-1">Mangler domene/catch-all</div>
+              <ul className="text-slate-600 list-disc pl-5 space-y-0.5">
+                {missing.map((r) => (
+                  <li key={r.id} data-testid={`health-missing-${r.id}`}>
+                    <span className="font-mono text-[11px]">{r.slug}</span> — {r.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {failed.length > 0 && (
+            <div className="text-[12px]">
+              <div className="font-medium text-slate-700 mb-1">SSL feilet</div>
+              <ul className="text-slate-600 list-disc pl-5 space-y-0.5">
+                {failed.map((r) => (
+                  <li key={r.id} data-testid={`health-ssl-${r.id}`}>
+                    <span className="font-mono text-[11px]">{r.slug}</span> — {r.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="border-t border-slate-100 pt-3">
+        <div className="text-[12px] font-medium text-slate-700 mb-1">Overstyringer per front</div>
+        <table className="w-full text-[12px]">
+          <thead className="text-[10px] uppercase text-slate-500 border-b border-slate-100">
+            <tr>
+              <th className="text-left py-1">Front</th>
+              <th className="text-left">Domene</th>
+              <th className="text-right">Overstyringer</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.fronts.map((r) => (
+              <tr key={r.id} className="border-b border-slate-50 last:border-0" data-testid={`health-row-${r.id}`}>
+                <td className="py-1.5 text-slate-700">
+                  {r.name}
+                  {r.isDefault && <span className="ml-1 text-[10px] text-amber-700">[default]</span>}
+                  {r.isCatchAll && <span className="ml-1 text-[10px] text-slate-500">[catch-all]</span>}
+                  {!r.isActive && <span className="ml-1 text-[10px] text-slate-400">[inaktiv]</span>}
+                </td>
+                <td className="text-slate-500 font-mono text-[11px]">{r.domain ?? (r.hostAliasCount > 0 ? `${r.hostAliasCount} alias` : "—")}</td>
+                <td className="text-right text-slate-700" data-testid={`health-overrides-${r.id}`}>{r.featureOverrideCount}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="flex items-center justify-between mt-3">
+          <div className="text-[11px] text-slate-500">
+            Rydd vekk overstyringer som dupliserer katalog-defaulten (samme verdi, ingen butikk-spesifikk tekst).
+            {cleanupResult && (
+              <span className="ml-2 text-emerald-700" data-testid="text-cleanup-result">
+                Fjernet {cleanupResult.removed} rad(er).
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onCleanupOverrides}
+            disabled={cleanupPending}
+            className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-cleanup-overrides"
+          >
+            {cleanupPending ? "Rydder …" : "Rydd opp i overstyringer"}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// =====================================================================
+// Task #2175 — Slett-bekreftelse med FK-preview.
+// =====================================================================
+interface DeletePreview {
+  frontId: string;
+  blockers: Array<{ table: string; label: string; count: number }>;
+  totalBlocking: number;
+  isDefault: boolean;
+}
+
+function FrontDeleteModal(props: {
+  front: FrontRow;
+  onCancel: () => void;
+  onConfirm: () => void;
+  pending: boolean;
+  error: string | null;
+}) {
+  const { front, onCancel, onConfirm, pending, error } = props;
+  const preview = useQuery<DeletePreview>({
+    queryKey: ["/api/admin/fronts", front.id, "delete-preview"],
+    queryFn: () => fetchJson<DeletePreview>(`/api/admin/fronts/${front.id}/delete-preview`),
+  });
+  // Task #2175 — Hard-blokker når referanser finnes. Ingen "force"-utvei
+  // i UI-en — admin må reassigne data eller deaktivere fronten i stedet.
+  const blocked = (preview.data?.totalBlocking ?? 0) > 0;
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-6" onClick={onCancel}>
+      <div className="bg-white rounded-lg max-w-lg w-full shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-4 border-b border-slate-100">
+          <h2 className="text-base font-semibold text-slate-900" data-testid="text-delete-title">Slett front: {front.name}</h2>
+          <button type="button" onClick={onCancel} className="text-slate-400 hover:text-slate-700" data-testid="btn-close-delete">✕</button>
+        </div>
+        <div className="p-4 space-y-3">
+          {preview.isLoading && <div className="text-[12px] text-slate-500">Sjekker referanser …</div>}
+          {preview.error && (
+            <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-2">
+              Kunne ikke hente referanser: {describeError(preview.error)}
+            </div>
+          )}
+          {preview.data && !blocked && (
+            <div className="text-[12px] text-slate-600" data-testid="text-delete-clean">
+              Ingen ordre, abonnement eller fakturaer peker på denne fronten. Trygt å slette.
+            </div>
+          )}
+          {preview.data && blocked && (
+            <>
+              <div className="text-[12px] text-red-800 bg-red-50 border border-red-200 rounded p-2" data-testid="text-delete-blocked">
+                Kan ikke slette: fronten har {preview.data.totalBlocking} referanse(r) i andre tabeller. Reassigner eller arkiver dataen først, eller deaktiver fronten i stedet (Rediger → Aktiv av).
+              </div>
+              <ul className="text-[12px] text-slate-700 border border-slate-200 rounded p-2 space-y-1" data-testid="list-delete-blockers">
+                {preview.data.blockers.map((b) => (
+                  <li key={b.table} className="flex justify-between" data-testid={`blocker-${b.table}`}>
+                    <span>{b.label}</span>
+                    <span className="font-mono">{b.count}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {error && <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-2" data-testid="text-delete-error">{error}</div>}
+        </div>
+        <div className="flex justify-end gap-2 p-3 border-t border-slate-100">
+          <button type="button" onClick={onCancel} className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="btn-cancel-delete">
+            Avbryt
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={pending || preview.isLoading || blocked}
+            className="text-sm bg-red-600 hover:bg-red-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+            data-testid="btn-confirm-delete"
+          >
+            {pending ? "Sletter …" : "Slett"}
+          </button>
         </div>
       </div>
     </div>

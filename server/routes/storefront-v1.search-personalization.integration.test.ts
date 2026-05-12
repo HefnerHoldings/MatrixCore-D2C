@@ -213,6 +213,27 @@ describe("SS-6 søke-personalisering end-to-end (Task #2059)", () => {
     assert.ok(seen.has("personalized_high"), "Forventet at minst én visitor traff personalized_high-varianten");
   });
 
+  it("Champions-kunde med personalized_high-variant får personalized=true (Task #2069)", async () => {
+    // Reproduserer fix-en for Task #2069: før fixen blokkerte
+    // `malformed array literal: "<uuid>"` re-rank-spørringen, så
+    // `personalized` ble aldri satt til true selv for kunder med
+    // RFM-segment "Champions" som traff `personalized_high`-varianten.
+    // Vi finner en visitor som AB-tildelingen sender til
+    // `personalized_high`, attacher Champions-kunden og verifiserer at
+    // personalization.personalized === true i søke-responsen.
+    let hit: { visitor: string; body: any } | null = null;
+    for (let i = 0; i < 80; i++) {
+      const visitor = `${TEST_TAG}-champ-visitor-${i}-padded-xyzab`;
+      const probeApp = makeApp({ visitorId: visitor, customerId: state.customerId });
+      const body = JSON.parse((await request(probeApp, `${STOREFRONT_API_BASE}/search?q=solbriller`)).body);
+      const variantKey = (body?.personalization?.abVariant as string | undefined)?.split("::")[1];
+      if (variantKey === "personalized_high") { hit = { visitor, body }; break; }
+    }
+    assert.ok(hit, "Forventet å finne minst én visitor som AB-tildeles personalized_high");
+    assert.equal(hit!.body.personalization.personalized, true,
+      "Champions-kunde med personalized_high-variant skal få re-rangerte resultater (personalized=true)");
+  });
+
   it("bot-flagget visitor får verken abVariant eller re-rank", async () => {
     // Persistér bot-flagg direkte i DB så routen plukker det opp via
     // DB-fallback i `isVisitorFlaggedAsBot`.

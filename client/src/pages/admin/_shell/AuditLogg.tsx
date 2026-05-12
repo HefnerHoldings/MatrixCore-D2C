@@ -198,7 +198,7 @@ export default function AuditLogg() {
     aiInsights.push({
       tone: "advarsel",
       label: "ADVARSEL",
-      text: t("auditLogg.endringsSlettingHendelserGjennomgaas", { countswarn: counts.warn }),
+      text: t("auditLogg.endringsSletting", { countswarn: counts.warn }),
       sub: "Filtrér «Advarsel» og bekreft at handlingene var planlagte.",
     });
   }

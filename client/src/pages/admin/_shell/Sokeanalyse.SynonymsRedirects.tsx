@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, ACCENTS } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.blue;
 
@@ -197,7 +198,7 @@ export default function SynonymsRedirectsTab() {
     <div className="space-y-4" data-testid="tab-search-content">
       <Card
         title="Synonymer"
-        subtitle="Grupper som ekspanderes inn i søke-spørringen. F.eks. «brun», «bronze», «tan» → ett treff."
+        subtitle={i18n.t("adminI18n.sokeanalyseSynonymsRedirects.synonymerSubtitle", "Grupper som ekspanderes inn i søke-spørringen. F.eks. «brun», «bronze», «tan» → ett treff.")}
       >
         <form
           className="flex flex-wrap items-end gap-2 mb-3"
@@ -247,7 +248,7 @@ export default function SynonymsRedirectsTab() {
         <div className="flex items-center gap-2 mb-2">
           <input
             type="search"
-            placeholder="Filtrer på term eller notat…"
+            placeholder={i18n.t("adminI18n.sokeanalyseSynonymsRedirects.phFiltrerTerm", "Filtrer på term eller notat…")}
             value={synFilter}
             onChange={(e) => { setSynFilter(e.target.value); setSynPage(0); }}
             className="flex-1 border border-slate-200 rounded px-2 py-1 text-[12px]"
@@ -261,7 +262,7 @@ export default function SynonymsRedirectsTab() {
         {synQ.isLoading && <div className="text-[12px] text-slate-500">Henter…</div>}
         {synonymRows.length === 0 && !synQ.isLoading && (
           <div className="text-[12px] text-slate-500" data-testid="state-synonyms-empty">
-            {allSynonymRows.length === 0 ? "Ingen synonym-grupper ennå." : "Ingen treff for filteret."}
+            {allSynonymRows.length === 0 ? i18n.t("adminI18n.sokeanalyseSynonymsRedirects.ingenSynonymGrupper", "Ingen synonym-grupper ennå.") : i18n.t("adminI18n.sokeanalyseSynonymsRedirects.ingenTreff", "Ingen treff for filteret.")}
           </div>
         )}
         {synonymRows.length > 0 && (
@@ -379,7 +380,7 @@ export default function SynonymsRedirectsTab() {
 
       <Card
         title="Redirects"
-        subtitle="Send kunden direkte til en URL når søket matcher. Front-spesifikk vinner over global; exact vinner over prefix."
+        subtitle={i18n.t("adminI18n.sokeanalyseSynonymsRedirects.redirectsSubtitle", "Send kunden direkte til en URL når søket matcher. Front-spesifikk vinner over global; exact vinner over prefix.")}
       >
         <form
           className="flex flex-wrap items-end gap-2 mb-3"
@@ -395,7 +396,7 @@ export default function SynonymsRedirectsTab() {
           }}
         >
           <div className="flex-1 min-w-[160px]">
-            <label className="block text-[11px] text-slate-500 mb-1">Søk (lowercased)</label>
+            <label className="block text-[11px] text-slate-500 mb-1">{i18n.t("adminI18n.sokeanalyseSynonymsRedirects.labelSok", "Søk (lowercased)")}</label>
             <input
               type="text"
               className="w-full border border-slate-200 rounded px-2 py-1 text-[13px]"
@@ -406,7 +407,7 @@ export default function SynonymsRedirectsTab() {
             />
           </div>
           <div className="flex-1 min-w-[200px]">
-            <label className="block text-[11px] text-slate-500 mb-1">Mål-URL</label>
+            <label className="block text-[11px] text-slate-500 mb-1">{i18n.t("adminI18n.sokeanalyseSynonymsRedirects.labelMaalUrl", "Mål-URL")}</label>
             <input
               type="text"
               className="w-full border border-slate-200 rounded px-2 py-1 text-[13px]"
@@ -456,7 +457,7 @@ export default function SynonymsRedirectsTab() {
         <div className="flex items-center gap-2 mb-2">
           <input
             type="search"
-            placeholder="Filtrer på søk, URL eller notat…"
+            placeholder={i18n.t("adminI18n.sokeanalyseSynonymsRedirects.phFiltrerSok", "Filtrer på søk, URL eller notat…")}
             value={redFilter}
             onChange={(e) => { setRedFilter(e.target.value); setRedPage(0); }}
             className="flex-1 border border-slate-200 rounded px-2 py-1 text-[12px]"
@@ -470,7 +471,7 @@ export default function SynonymsRedirectsTab() {
         {redQ.isLoading && <div className="text-[12px] text-slate-500">Henter…</div>}
         {redirectRows.length === 0 && !redQ.isLoading && (
           <div className="text-[12px] text-slate-500" data-testid="state-redirects-empty">
-            {allRedirectRows.length === 0 ? "Ingen redirects ennå." : "Ingen treff for filteret."}
+            {allRedirectRows.length === 0 ? i18n.t("adminI18n.sokeanalyseSynonymsRedirects.ingenRedirects", "Ingen redirects ennå.") : i18n.t("adminI18n.sokeanalyseSynonymsRedirects.ingenTreff2", "Ingen treff for filteret.")}
           </div>
         )}
         {redirectRows.length > 0 && (
@@ -609,7 +610,7 @@ export default function SynonymsRedirectsTab() {
 
       <Card
         title="AI-forslag"
-        subtitle="Spør GPT-4o-mini om å gruppere søk uten klikk siste 7 dager til synonym-kandidater."
+        subtitle={i18n.t("adminI18n.sokeanalyseSynonymsRedirects.aiForslagSubtitle", "Spør GPT-4o-mini om å gruppere søk uten klikk siste 7 dager til synonym-kandidater.")}
       >
         <button
           type="button"
@@ -618,7 +619,7 @@ export default function SynonymsRedirectsTab() {
           className="px-3 py-1.5 text-[13px] font-medium rounded bg-indigo-600 text-white disabled:opacity-50"
           data-testid="button-suggest-synonyms"
         >
-          {suggestM.isPending ? "Analyserer…" : "Foreslå synonymer"}
+          {suggestM.isPending ? i18n.t("adminI18n.sokeanalyseSynonymsRedirects.analyserer", "Analyserer…") : i18n.t("adminI18n.sokeanalyseSynonymsRedirects.foreslaSynonymer", "Foreslå synonymer")}
         </button>
         {suggestM.isError && (
           <div className="text-[12px] text-rose-600 mt-2" data-testid="text-suggest-error">
@@ -628,7 +629,7 @@ export default function SynonymsRedirectsTab() {
         {suggestions && (
           <div className="mt-3" data-testid="suggest-results">
             <div className="text-[12px] text-slate-500 mb-2">
-              Basert på {suggestions.noResultsCount} no-results-søk siste {suggestions.days} dager.
+              {i18n.t("adminI18n.sokeanalyseSynonymsRedirects.basertPa", "Basert på")} {suggestions.noResultsCount} {i18n.t("adminI18n.sokeanalyseSynonymsRedirects.noResultsSokSiste", "no-results-søk siste")} {suggestions.days} {i18n.t("adminI18n.sokeanalyseSynonymsRedirects.dager", "dager.")}
             </div>
             {suggestions.groups.length === 0 ? (
               <div className="text-[12px] text-slate-500" data-testid="state-suggest-empty">

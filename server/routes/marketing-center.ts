@@ -14,8 +14,14 @@ import {
   adSpend,
   articles,
   adPlatformConnections,
+  adCampaigns,
+  crossChannelSends,
+  liveShows,
+  subscriptionCampaigns,
+  contentPlans,
+  contentPlanItems,
 } from "@shared/schema";
-import { eq, gte, and, sql, desc, count, inArray } from "drizzle-orm";
+import { eq, gte, and, lt, lte, or, isNotNull, sql, desc, count, inArray } from "drizzle-orm";
 
 function getStartDate(days: number): Date {
   const d = new Date();
@@ -918,6 +924,255 @@ export function registerMarketingCenterRoutes(app: Express) {
     } catch (error) {
       console.error("Marketing center hypotheses error:", error);
       res.status(500).json({ error: "Kunne ikke hente hypoteser" });
+    }
+  });
+
+  // Task #2115 — Markedsføringskalender med faktisk markedsføring.
+  // Aggregerer events på tvers av kanaler for et gitt vindu (default måned).
+  // Forsinket-flagget settes per type basert på status og start-tid.
+  app.get("/api/admin/marketing-center/calendar-events", requireAdmin, async (req, res) => {
+    try {
+      const now = new Date();
+      const yearRaw = Number(req.query.year);
+      const monthRaw = Number(req.query.month);
+      const year = Number.isFinite(yearRaw) && yearRaw >= 2000 && yearRaw <= 2100 ? yearRaw : now.getUTCFullYear();
+      const month = Number.isFinite(monthRaw) && monthRaw >= 1 && monthRaw <= 12 ? monthRaw : now.getUTCMonth() + 1;
+      const from = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
+      const to = new Date(Date.UTC(year, month, 1, 0, 0, 0));
+
+      type EventType = "content" | "ad_flight" | "message" | "live" | "experiment" | "campaign";
+      interface CalendarEvent {
+        id: string;
+        type: EventType;
+        title: string;
+        start: string;
+        end: string | null;
+        status: string;
+        overdue: boolean;
+        link: string | null;
+        sub?: string | null;
+      }
+
+      const events: CalendarEvent[] = [];
+      const nowMs = now.getTime();
+      const overlapsWindow = (start: Date | null, end: Date | null) => {
+        const s = start ?? end;
+        const e = end ?? start;
+        if (!s || !e) return false;
+        return s.getTime() < to.getTime() && e.getTime() >= from.getTime();
+      };
+
+      // Innhold — content_plan_items innenfor måneden.
+      try {
+        const plan = await db
+          .select({ id: contentPlans.id })
+          .from(contentPlans)
+          .where(and(eq(contentPlans.year, year), eq(contentPlans.month, month)))
+          .limit(1);
+        if (plan.length > 0) {
+          const items = await db
+            .select()
+            .from(contentPlanItems)
+            .where(and(
+              eq(contentPlanItems.planId, plan[0].id),
+              gte(contentPlanItems.publishDate, from),
+              lt(contentPlanItems.publishDate, to),
+            ));
+          for (const it of items) {
+            const startMs = new Date(it.publishDate).getTime();
+            const overdue = startMs < nowMs && it.status !== "published";
+            events.push({
+              id: `content:${it.id}`,
+              type: "content",
+              title: it.searchPhrase,
+              start: new Date(it.publishDate).toISOString(),
+              end: null,
+              status: it.status,
+              overdue,
+              link: it.articleId ? `/admin/innhold/article-hub/${it.articleId}` : `/admin/blueprint/${it.id}`,
+              sub: it.track ?? null,
+            });
+          }
+        }
+      } catch (err) {
+        console.error("calendar-events content error:", err);
+      }
+
+      // Annonse-flighter — ad_campaigns med start_date eller end_date i vinduet.
+      try {
+        const flights = await db
+          .select()
+          .from(adCampaigns)
+          .where(and(
+            or(isNotNull(adCampaigns.startDate), isNotNull(adCampaigns.endDate)),
+            or(
+              and(isNotNull(adCampaigns.startDate), gte(adCampaigns.startDate, from), lt(adCampaigns.startDate, to)),
+              and(isNotNull(adCampaigns.endDate), gte(adCampaigns.endDate, from), lt(adCampaigns.endDate, to)),
+              and(
+                isNotNull(adCampaigns.startDate),
+                isNotNull(adCampaigns.endDate),
+                lte(adCampaigns.startDate, from),
+                gte(adCampaigns.endDate, to),
+              ),
+            ),
+          ));
+        for (const c of flights) {
+          if (!overlapsWindow(c.startDate, c.endDate)) continue;
+          const startMs = c.startDate ? new Date(c.startDate).getTime() : null;
+          // Forsinket: skulle startet før nå men status er ikke aktiv (paused/draft/scheduled).
+          const overdue = startMs !== null && startMs < nowMs && c.status !== "active" && c.status !== "completed" && c.status !== "ended";
+          events.push({
+            id: `ad_flight:${c.id}`,
+            type: "ad_flight",
+            title: c.name,
+            start: (c.startDate ?? c.endDate ?? from).toISOString(),
+            end: c.endDate ? new Date(c.endDate).toISOString() : null,
+            status: c.status,
+            overdue,
+            link: `/admin/marked/kampanje-hub/${c.id}`,
+            sub: c.platform ?? null,
+          });
+        }
+      } catch (err) {
+        console.error("calendar-events ad_flight error:", err);
+      }
+
+      // Planlagte meldings-sendinger — cross_channel_sends med scheduled_at.
+      try {
+        const sends = await db
+          .select()
+          .from(crossChannelSends)
+          .where(and(
+            isNotNull(crossChannelSends.scheduledAt),
+            gte(crossChannelSends.scheduledAt, from),
+            lt(crossChannelSends.scheduledAt, to),
+          ));
+        for (const s of sends) {
+          const startMs = s.scheduledAt ? new Date(s.scheduledAt).getTime() : 0;
+          const overdue = startMs < nowMs && s.status !== "sent" && s.status !== "sending";
+          events.push({
+            id: `message:${s.id}`,
+            type: "message",
+            title: s.name,
+            start: new Date(s.scheduledAt as Date).toISOString(),
+            end: null,
+            status: s.status,
+            overdue,
+            link: `/admin/marked/kryss`,
+            sub: Array.isArray(s.priority) ? (s.priority as string[]).join("/") : null,
+          });
+        }
+      } catch (err) {
+        console.error("calendar-events message error:", err);
+      }
+
+      // Live-events — live_shows med start_at i vinduet.
+      try {
+        const shows = await db
+          .select()
+          .from(liveShows)
+          .where(and(gte(liveShows.startAt, from), lt(liveShows.startAt, to)));
+        for (const sh of shows) {
+          const startMs = new Date(sh.startAt).getTime();
+          const overdue = startMs < nowMs && sh.status === "scheduled";
+          events.push({
+            id: `live:${sh.id}`,
+            type: "live",
+            title: sh.title,
+            start: new Date(sh.startAt).toISOString(),
+            end: sh.endAt ? new Date(sh.endAt).toISOString() : null,
+            status: sh.status,
+            overdue,
+            link: `/admin/marked/live`,
+            sub: sh.discountCode ?? null,
+          });
+        }
+      } catch (err) {
+        console.error("calendar-events live error:", err);
+      }
+
+      // Eksperiment-vinduer — marketing_experiments.
+      try {
+        const exps = await db
+          .select()
+          .from(marketingExperiments)
+          .where(or(
+            and(isNotNull(marketingExperiments.startDate), gte(marketingExperiments.startDate, from), lt(marketingExperiments.startDate, to)),
+            and(isNotNull(marketingExperiments.endDate), gte(marketingExperiments.endDate, from), lt(marketingExperiments.endDate, to)),
+            and(
+              isNotNull(marketingExperiments.startDate),
+              isNotNull(marketingExperiments.endDate),
+              lte(marketingExperiments.startDate, from),
+              gte(marketingExperiments.endDate, to),
+            ),
+          ));
+        for (const e of exps) {
+          if (!overlapsWindow(e.startDate, e.endDate)) continue;
+          const startMs = e.startDate ? new Date(e.startDate).getTime() : null;
+          const overdue = startMs !== null && startMs < nowMs && e.status === "planned";
+          events.push({
+            id: `experiment:${e.id}`,
+            type: "experiment",
+            title: e.name,
+            start: (e.startDate ?? e.endDate ?? from).toISOString(),
+            end: e.endDate ? new Date(e.endDate).toISOString() : null,
+            status: e.status,
+            overdue,
+            link: `/admin/marked/abtest`,
+            sub: e.utmCampaign ?? null,
+          });
+        }
+      } catch (err) {
+        console.error("calendar-events experiment error:", err);
+      }
+
+      // Store kampanje-perioder — subscription_campaigns med valid_from/valid_until.
+      try {
+        const camps = await db
+          .select()
+          .from(subscriptionCampaigns)
+          .where(or(
+            and(isNotNull(subscriptionCampaigns.validFrom), gte(subscriptionCampaigns.validFrom, from), lt(subscriptionCampaigns.validFrom, to)),
+            and(isNotNull(subscriptionCampaigns.validUntil), gte(subscriptionCampaigns.validUntil, from), lt(subscriptionCampaigns.validUntil, to)),
+            and(
+              isNotNull(subscriptionCampaigns.validFrom),
+              isNotNull(subscriptionCampaigns.validUntil),
+              lte(subscriptionCampaigns.validFrom, from),
+              gte(subscriptionCampaigns.validUntil, to),
+            ),
+          ));
+        for (const c of camps) {
+          if (!overlapsWindow(c.validFrom, c.validUntil)) continue;
+          const startMs = c.validFrom ? new Date(c.validFrom).getTime() : null;
+          const overdue = startMs !== null && startMs < nowMs && c.status !== "active";
+          events.push({
+            id: `campaign:${c.id}`,
+            type: "campaign",
+            title: c.name,
+            start: (c.validFrom ?? c.validUntil ?? from).toISOString(),
+            end: c.validUntil ? new Date(c.validUntil).toISOString() : null,
+            status: c.status,
+            overdue,
+            link: `/admin/marked/kamp`,
+            sub: c.slug,
+          });
+        }
+      } catch (err) {
+        console.error("calendar-events campaign error:", err);
+      }
+
+      events.sort((a, b) => a.start.localeCompare(b.start));
+
+      res.json({
+        year,
+        month,
+        from: from.toISOString(),
+        to: to.toISOString(),
+        events,
+      });
+    } catch (error) {
+      console.error("Marketing center calendar-events error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kalender-events" });
     }
   });
 }

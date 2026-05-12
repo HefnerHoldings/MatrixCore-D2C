@@ -426,7 +426,7 @@ export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { d
                     anomalies.push({ platform: s.platform, issue: t("adTestSection.hoeyCpaOptimaliseres", { formatKrscpa: formatKr(s.cpa) }), severity: "warning" });
                   }
                   if (s.ctr < 0.5 && s.impressions > 1000) {
-                    anomalies.push({ platform: s.platform, issue: t("adTestSection.svaertLavCtrSctrKreativene", { sctr: s.ctr }), severity: "critical" });
+                    anomalies.push({ platform: s.platform, issue: t("adTestSection.svaertLav", { sctr: s.ctr }), severity: "critical" });
                   }
                   if (s.spend > 0 && s.conversions === 0) {
                     anomalies.push({ platform: s.platform, issue: `${formatKr(s.spend)} brukt uten konverteringer`, severity: "critical" });

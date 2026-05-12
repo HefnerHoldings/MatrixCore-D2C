@@ -6,6 +6,16 @@
 // CSV-eksport pr. fane og Autopilot-køen for hot no-results.
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RTooltip,
+  Legend,
+} from "recharts";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { fetchJson, useFronts } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
@@ -19,6 +29,8 @@ const nav = nettbutikkNav("sokeanalyse");
 interface TopQueryRow {
   queryNorm: string; queryText: string; searches: number; clicks: number;
   uniqueClickedProducts: number; ctr: number; lastSeen: string | null;
+  // Task #2076 — antall søk fra trending-widgetene (Home + modal-suggest).
+  trendingSearches: number;
 }
 interface SearchAnalyticsResponse {
   rangeFrom: string; rangeTo: string;
@@ -294,6 +306,9 @@ export default function Sokeanalyse() {
 // =====================================================================
 
 function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compareBaseQs: string | null; tsQs: string; t: (k: string, opts?: any) => string }) {
+  // Task #2076 — la editor splitte tidsserien pr. kilde (trending vs.
+  // direkte) uten å bytte fane. Når av: én linje (totalt søk pr. dag).
+  const [splitBySource, setSplitBySource] = useState(false);
   const reportQ = useQuery<SearchAnalyticsResponse>({
     queryKey: ["/api/admin/reports/search-analytics", baseQs],
     queryFn: () => fetchJson<SearchAnalyticsResponse>(`/api/admin/reports/search-analytics${baseQs}`),
@@ -306,6 +321,13 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
   const tsQ = useQuery<TimeseriesResponse>({
     queryKey: ["/api/admin/reports/search-analytics/timeseries", tsQs],
     queryFn: () => fetchJson<TimeseriesResponse>(`/api/admin/reports/search-analytics/timeseries${tsQs}`),
+  });
+  const sourceTsQ = useQuery<BySourceTimeseriesResponse>({
+    queryKey: ["/api/admin/reports/search-analytics/by-source-timeseries", baseQs],
+    queryFn: () => fetchJson<BySourceTimeseriesResponse>(
+      `/api/admin/reports/search-analytics/by-source-timeseries${baseQs}`,
+    ),
+    enabled: splitBySource,
   });
   const funnelQ = useQuery<FunnelResponse>({
     queryKey: ["/api/admin/reports/search-analytics/funnel", baseQs],
@@ -357,18 +379,36 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
       </div>
 
       <div className="grid grid-cols-12 gap-4 mt-4">
-        <Card title="Søk pr. dag" subtitle={`Periode: ${series.length} dager`} className="col-span-7">
-          {tsQ.isLoading && <StateNote testId="state-overview-ts-loading">Henter…</StateNote>}
-          {!tsQ.isLoading && series.length === 0 && (
+        <Card
+          title="Søk pr. dag"
+          subtitle={`Periode: ${series.length} dager`}
+          className="col-span-7"
+          action={
+            <label className="text-[11px] text-slate-600 inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={splitBySource}
+                onChange={(e) => setSplitBySource(e.target.checked)}
+                data-testid="checkbox-split-by-source"
+              />
+              Splitt per kilde
+            </label>
+          }
+        >
+          {!splitBySource && tsQ.isLoading && <StateNote testId="state-overview-ts-loading">Henter…</StateNote>}
+          {!splitBySource && !tsQ.isLoading && series.length === 0 && (
             <StateNote testId="state-overview-ts-empty">Ingen data i valgt periode.</StateNote>
           )}
-          {series.length > 0 && (
+          {!splitBySource && series.length > 0 && (
             <div data-testid="overview-sparkline">
               <Sparkline values={series.map((p) => p.searches)} width={420} height={48} />
               <div className="text-[11px] text-slate-500 mt-1">
                 Min: {Math.min(...series.map((p) => p.searches))} · Max: {Math.max(...series.map((p) => p.searches))}
               </div>
             </div>
+          )}
+          {splitBySource && (
+            <OverviewSourceSplit state={sourceTsQ} />
           )}
         </Card>
 
@@ -383,6 +423,63 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
         </Card>
       </div>
     </>
+  );
+}
+
+// Task #2076 — Splitt-per-kilde-visning for Oversikt-grafen. Bruker
+// samme by-source-timeseries-endepunkt som Pr. kilde-fanen, men her
+// limited til søk-volum (en linje pr. kilde) for ikke å overlappe
+// CTR-/kjøps-rate-grafene som allerede finnes på Pr. kilde-fanen.
+function OverviewSourceSplit({ state }: { state: { isLoading: boolean; data?: BySourceTimeseriesResponse } }) {
+  if (state.isLoading) return <StateNote testId="state-overview-ts-source-loading">Henter…</StateNote>;
+  const series = state.data?.series ?? [];
+  // Garanterer at trending-kildene + direct alltid er med (selv om de
+  // faller utenfor topp-6 etter volum), siden hele poenget med splitten
+  // er å sammenligne trending vs. direkte. Resten fylles på med de
+  // mest aktive kildene opp til 6 totalt, og trending sorteres først.
+  const PINNED = new Set(["trending", "trending_suggest", "direct"]);
+  const pinned = series.filter((s) => PINNED.has(s.source));
+  const rest = series.filter((s) => !PINNED.has(s.source));
+  const topSeries = [...pinned, ...rest]
+    .slice(0, 6)
+    .sort((a, b) => {
+      const ta = a.source.startsWith("trending") ? 0 : a.source === "direct" ? 1 : 2;
+      const tb = b.source.startsWith("trending") ? 0 : b.source === "direct" ? 1 : 2;
+      return ta - tb;
+    });
+  const palette = ["#1e40af", "#0ea5e9", "#16a34a", "#d97706", "#9333ea", "#dc2626"];
+  const hasData = topSeries.some((s) => s.points.some((p) => p.searches > 0));
+  if (!hasData) {
+    return <StateNote testId="state-overview-ts-source-empty">Ingen data i valgt periode.</StateNote>;
+  }
+  return (
+    <div data-testid="overview-sparkline-by-source" className="space-y-1.5">
+      {topSeries.map((s, i) => {
+        const values = s.points.map((p) => p.searches);
+        const last = values.length > 0 ? values[values.length - 1] : 0;
+        const total = values.reduce((acc, v) => acc + v, 0);
+        const stroke = palette[i % palette.length];
+        return (
+          <div
+            key={s.source}
+            className="flex items-center gap-2"
+            data-testid={`overview-sparkline-row-${s.source}`}
+          >
+            <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: stroke }} aria-hidden />
+            <span className="text-[11px] text-slate-700 truncate min-w-[140px]">
+              {sourceLabel(s.source)}
+            </span>
+            <Sparkline values={values} stroke={stroke} width={220} height={28} />
+            <span className="text-[11px] text-slate-500 tabular-nums ml-auto">
+              {total} søk · siste dag {last}
+            </span>
+          </div>
+        );
+      })}
+      <p className="text-[11px] text-slate-500 mt-1">
+        Viser opptil 6 kilder sortert med trending-trafikken først.
+      </p>
+    </div>
   );
 }
 
@@ -633,14 +730,26 @@ function FunnelBar({ data }: { data: FunnelResponse }) {
 
 function ToppTab({ baseQs }: { baseQs: string }) {
   const [selected, setSelected] = useState<string | null>(null);
+  // Task #2076 — kilde-filter. Trigger ny spørring mot top-endepunktet
+  // med `?source=`-param slik at editorer kan se kun trending-trafikk
+  // (eller kun direkte) for å vurdere hvilke spørringer trending-
+  // widget-ene faktisk leverer.
+  const [sourceFilter, setSourceFilter] = useState<string>("");
+  const filteredQs = useMemo(() => {
+    if (!sourceFilter) return baseQs;
+    return baseQs ? `${baseQs}&source=${encodeURIComponent(sourceFilter)}` : `?source=${encodeURIComponent(sourceFilter)}`;
+  }, [baseQs, sourceFilter]);
   const reportQ = useQuery<SearchAnalyticsResponse>({
-    queryKey: ["/api/admin/reports/search-analytics", baseQs],
-    queryFn: () => fetchJson<SearchAnalyticsResponse>(`/api/admin/reports/search-analytics${baseQs}`),
+    queryKey: ["/api/admin/reports/search-analytics", filteredQs],
+    queryFn: () => fetchJson<SearchAnalyticsResponse>(`/api/admin/reports/search-analytics${filteredQs}`),
   });
+  // Drilldown speiler kilde-filteret slik at klikk-tallene matcher det
+  // editor ser i listen (ellers blir trending-filtrerte rader joinet
+  // med drilldown-data fra alle kilder, som forvirrer).
   const drillQ = useQuery<QueryDrillDownResponse>({
-    queryKey: ["/api/admin/reports/search-analytics/queries", selected, baseQs],
+    queryKey: ["/api/admin/reports/search-analytics/queries", selected, filteredQs],
     queryFn: () => fetchJson<QueryDrillDownResponse>(
-      `/api/admin/reports/search-analytics/queries/${encodeURIComponent(selected!)}${baseQs}`,
+      `/api/admin/reports/search-analytics/queries/${encodeURIComponent(selected!)}${filteredQs}`,
     ),
     enabled: !!selected,
   });
@@ -650,9 +759,30 @@ function ToppTab({ baseQs }: { baseQs: string }) {
     <div className="grid grid-cols-12 gap-4">
       <Card title="Topp-spørringer" subtitle={data ? `${data.topQueries.length} spørringer` : "—"}
         className="col-span-7"
-        action={<a className="text-[12px] text-blue-700 hover:underline"
-          href={`/api/admin/reports/search-analytics/export.csv${baseQs}&tab=top`}
-          data-testid="link-export-top">CSV</a>}>
+        action={
+          <div className="flex items-center gap-3">
+            <label className="text-[11px] text-slate-600 inline-flex items-center gap-1.5">
+              Kilde
+              <select
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
+                className="text-[12px] border border-slate-200 rounded px-2 py-1"
+                data-testid="select-top-source"
+              >
+                <option value="">Alle</option>
+                <option value="trending">Trending (Home + modal)</option>
+                <option value="trending_suggest">Trending (modal)</option>
+                <option value="recent_suggest">Nylige søk</option>
+                <option value="suggest">Suggest (skriving)</option>
+                <option value="prefix">Prefiks-søk</option>
+                <option value="direct">Direkte søk</option>
+              </select>
+            </label>
+            <a className="text-[12px] text-blue-700 hover:underline"
+              href={`/api/admin/reports/search-analytics/export.csv${filteredQs}&tab=top`}
+              data-testid="link-export-top">CSV</a>
+          </div>
+        }>
         {reportQ.isLoading && <StateNote testId="state-search-loading">Henter…</StateNote>}
         {data && data.topQueries.length === 0 && (
           <StateNote testId="state-search-empty">Ingen søk i perioden.</StateNote>
@@ -727,6 +857,15 @@ function QueryRow({ row, selected, onSelect, showCtr }: {
           <div className="flex items-center gap-4 text-[12px] tabular-nums shrink-0">
             <span data-testid={`text-searches-${row.queryNorm}`}>
               <span className="text-slate-500">Søk:</span> <span className="font-semibold text-slate-800">{row.searches}</span>
+            </span>
+            {/* Task #2076 — Trending-kolonne. Vises alltid (verdi 0 er
+                også informativt: «trending-widgeten driver ingen trafikk
+                hit»). */}
+            <span data-testid={`text-trending-${row.queryNorm}`} title="Søk fra trending-widgetene (Home + modal-suggest)">
+              <span className="text-slate-500">Trending:</span>{" "}
+              <span className={`font-semibold ${row.trendingSearches > 0 ? "text-amber-700" : "text-slate-400"}`}>
+                {row.trendingSearches}
+              </span>
             </span>
             <span data-testid={`text-clicks-${row.queryNorm}`}>
               <span className="text-slate-500">Klikk:</span> <span className="font-semibold text-slate-800">{row.clicks}</span>
@@ -1080,6 +1219,10 @@ type AbExperiment = {
   status: "draft" | "active" | "paused" | "ended";
   trafficSplit: number;
   variants: AbVariant[];
+  // Task #2074 — opt-in auto-stopp ved klar signifikant vinner.
+  autoStopOnWinner?: boolean;
+  autoStopWinnerKey?: string | null;
+  autoStopDecidedAt?: string | null;
 };
 const AB_STATUSES: AbExperiment["status"][] = ["draft", "active", "paused", "ended"];
 
@@ -1195,7 +1338,31 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
                       data-testid={`input-ab-traffic-${e.id}`}
                     />
                   </td>
-                  <td className="py-1.5">{e.variants.map((v) => v.key).join(", ")}</td>
+                  <td className="py-1.5">
+                    {e.variants.map((v) => v.key).join(", ")}
+                    {e.autoStopOnWinner && !e.autoStopWinnerKey && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px]"
+                        title="Settes til ended automatisk når én variant vinner klart"
+                        data-testid={`badge-ab-auto-stop-${e.id}`}
+                      >
+                        auto-stopp
+                      </span>
+                    )}
+                    {e.autoStopWinnerKey && (
+                      <span
+                        className="ml-2 inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px]"
+                        title={
+                          e.autoStopDecidedAt
+                            ? `Auto-stoppet ${new Date(e.autoStopDecidedAt).toLocaleString("nb-NO")}`
+                            : "Auto-stoppet"
+                        }
+                        data-testid={`badge-ab-winner-${e.id}`}
+                      >
+                        vinner: {e.autoStopWinnerKey}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-1.5 text-right">
                     <div className="inline-flex items-center gap-2">
                       {e.status === "active" ? (
@@ -1275,7 +1442,128 @@ function AbTestTab({ baseQs }: { baseQs: string }) {
           />
         )}
       </Card>
+      <AbTimeseriesCard baseQs={baseQs} />
     </>
+  );
+}
+
+// Task #2075 — daglig CTR-graf pr. variant. Henter
+// /api/admin/reports/search-ab/timeseries og pivoterer punktene til én linje
+// pr. variant-tag. Hjelper redaksjonen å se om vinneren holder seg over tid
+// eller om effekten er en novelty-effekt som forsvinner.
+interface AbTimeseriesPoint {
+  day: string; experimentId: string; variantKey: string; tag: string;
+  searches: number; clicks: number; ctr: number;
+}
+interface AbTimeseriesResponse {
+  rangeFrom: string; rangeTo: string;
+  points: AbTimeseriesPoint[];
+}
+const AB_LINE_COLORS = [
+  "#0f172a", "#2563eb", "#16a34a", "#db2777", "#f59e0b",
+  "#7c3aed", "#dc2626", "#0891b2", "#65a30d", "#9333ea",
+];
+
+function AbTimeseriesCard({ baseQs }: { baseQs: string }) {
+  const q = useQuery({
+    queryKey: ["search-ab-timeseries", baseQs],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/reports/search-ab/timeseries${baseQs}`, { credentials: "include" });
+      if (!r.ok) throw new Error("kunne ikke laste AB-tidsserie");
+      return r.json() as Promise<AbTimeseriesResponse>;
+    },
+  });
+  const [experimentId, setExperimentId] = useState<string | "">("");
+  const { experiments, chartData, lineKeys, activeExp } = useMemo(() => {
+    const points = q.data?.points ?? [];
+    const expSet = new Map<string, string>();
+    for (const p of points) {
+      if (p.experimentId && !expSet.has(p.experimentId)) expSet.set(p.experimentId, p.experimentId);
+    }
+    const experiments = Array.from(expSet.keys()).sort();
+    // Hvis det manuelt valgte eksperimentet ikke lenger finnes i datasettet
+    // (typisk etter periode/front-bytte), fall tilbake til første tilgjengelige
+    // i stedet for å vise tom graf.
+    const activeExp = experimentId && experiments.includes(experimentId)
+      ? experimentId
+      : experiments[0] ?? "";
+    const filtered = points.filter((p) => p.experimentId === activeExp);
+    const dayMap = new Map<string, Record<string, number | string>>();
+    const variantSet = new Set<string>();
+    for (const p of filtered) {
+      variantSet.add(p.variantKey);
+      const row = dayMap.get(p.day) ?? { day: p.day };
+      row[p.variantKey] = Number((p.ctr * 100).toFixed(2));
+      dayMap.set(p.day, row);
+    }
+    const chartData = Array.from(dayMap.values()).sort((a, b) => String(a.day).localeCompare(String(b.day)));
+    const lineKeys = Array.from(variantSet).sort((a, b) => {
+      if (a === "control") return -1;
+      if (b === "control") return 1;
+      return a.localeCompare(b);
+    });
+    return { experiments, chartData, lineKeys, activeExp };
+  }, [q.data, experimentId]);
+  return (
+    <Card
+      title="Daglig CTR pr. variant"
+      subtitle="Følg om vinneren holder seg eller om effekten falmer over tid"
+      className="mt-4"
+      action={
+        experiments.length > 1 ? (
+          <select
+            value={activeExp}
+            onChange={(e) => setExperimentId(e.target.value)}
+            className="text-[12px] border border-slate-300 rounded px-2 py-1"
+            data-testid="select-ab-timeseries-experiment"
+          >
+            {experiments.map((id) => (
+              <option key={id} value={id}>{id}</option>
+            ))}
+          </select>
+        ) : null
+      }
+    >
+      {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-ab-timeseries-loading">Henter…</div>}
+      {q.isError && <div className="text-[12px] text-red-600" data-testid="state-ab-timeseries-error">Kunne ikke laste tidsserie.</div>}
+      {q.data && chartData.length === 0 && (
+        <div className="text-[12px] text-slate-500" data-testid="empty-ab-timeseries">Ingen AB-events i perioden.</div>
+      )}
+      {q.data && chartData.length > 0 && (
+        <div data-testid="chart-ab-timeseries" style={{ width: "100%", height: 260 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <XAxis dataKey="day" tick={{ fontSize: 11 }} />
+              <YAxis
+                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => `${Number(v).toFixed(1)} %`}
+                width={56}
+              />
+              <RTooltip
+                formatter={(value: number | string) => [`${Number(value).toFixed(2)} %`, "CTR"]}
+                labelFormatter={(label) => `Dag: ${label}`}
+                contentStyle={{ fontSize: 11 }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              {lineKeys.map((key, idx) => (
+                <Line
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={AB_LINE_COLORS[idx % AB_LINE_COLORS.length]}
+                  strokeWidth={key === "control" ? 2.5 : 2}
+                  strokeDasharray={key === "control" ? "4 2" : undefined}
+                  dot={false}
+                  connectNulls
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -1289,7 +1577,12 @@ interface AbVariantProductsResponse {
     variant: { impressions: number; clicks: number; ctr: number; clickShare: number };
     control: { impressions: number; clicks: number; ctr: number; clickShare: number };
     diffClickShare: number;
+    pValue: number | null;
+    significant: boolean;
+    minImpressions: number;
+    significanceAlpha: number;
   }>;
+  config?: { minImpressionsPerProduct: number; significanceAlpha: number };
 }
 
 function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
@@ -1315,17 +1608,27 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
           {q.data && (
             <span className="text-[11px] text-slate-500 ml-2">
               ({q.data.variantTotals.clicks} klikk · control {q.data.controlTotals.clicks} klikk)
+              {q.data.config && (
+                <> · signifikans testet på CTR (klikk/visninger), z-test α={q.data.config.significanceAlpha}, min {q.data.config.minImpressionsPerProduct} visn./produkt</>
+              )}
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-[11px] text-slate-500 hover:text-slate-800"
-          data-testid="button-ab-products-close"
-        >
-          Lukk
-        </button>
+        <div className="flex items-center gap-3">
+          <a
+            className="text-[11px] text-blue-700 hover:underline"
+            href={`/api/admin/reports/search-analytics/export.csv${baseQs ? `${baseQs}&` : "?"}tab=ab-products&experimentId=${encodeURIComponent(experimentId)}&variantKey=${encodeURIComponent(variantKey)}`}
+            data-testid={`link-export-ab-products-${experimentId}-${variantKey}`}
+          >CSV</a>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] text-slate-500 hover:text-slate-800"
+            data-testid="button-ab-products-close"
+          >
+            Lukk
+          </button>
+        </div>
       </div>
       {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-ab-products-loading">Henter…</div>}
       {q.isError && <div className="text-[12px] text-red-600" data-testid="state-ab-products-error">Kunne ikke laste produkter.</div>}
@@ -1343,12 +1646,26 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
             <th className="pb-1 text-right">Control<br/>klikk</th>
             <th className="pb-1 text-right">Control<br/>klikk-andel</th>
             <th className="pb-1 text-right">Δ klikk-andel</th>
+            <th className="pb-1 text-right">p-verdi</th>
+            <th className="pb-1">Signifikans</th>
           </tr></thead>
           <tbody>
             {q.data.products.map((p) => {
               const diffPct = p.diffClickShare * 100;
               const sign = diffPct >= 0 ? "+" : "";
               const tone = Math.abs(diffPct) < 0.05 ? "text-slate-500" : diffPct > 0 ? "text-emerald-700" : "text-red-700";
+              const ctrDiff = p.variant.ctr - p.control.ctr;
+              const sigBadge = (() => {
+                if (p.pValue === null) {
+                  return { label: "For lite data", cls: "bg-amber-100 text-amber-800" };
+                }
+                if (!p.significant) {
+                  return { label: "Ikke signifikant", cls: "bg-slate-100 text-slate-600" };
+                }
+                return ctrDiff >= 0
+                  ? { label: "Signifikant ↑", cls: "bg-emerald-100 text-emerald-800" }
+                  : { label: "Signifikant ↓", cls: "bg-rose-100 text-rose-800" };
+              })();
               return (
                 <tr key={p.productSlug} className="border-t border-slate-100 align-top" data-testid={`row-ab-product-${p.productSlug}`}>
                   <td className="py-1 font-mono text-slate-800">{p.productSlug}</td>
@@ -1360,6 +1677,17 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
                   <td className="py-1 text-right tabular-nums text-slate-500">{formatPct(p.control.clickShare)}</td>
                   <td className={`py-1 text-right tabular-nums font-semibold ${tone}`} data-testid={`text-ab-diff-${p.productSlug}`}>
                     {sign}{diffPct.toFixed(1)} %
+                  </td>
+                  <td className="py-1 text-right tabular-nums text-slate-700" data-testid={`text-ab-product-pvalue-${p.productSlug}`}>
+                    {formatPValue(p.pValue)}
+                  </td>
+                  <td className="py-1">
+                    <span
+                      className={`inline-block px-1.5 py-0.5 rounded text-[10px] ${sigBadge.cls}`}
+                      data-testid={`badge-ab-product-significance-${p.productSlug}`}
+                    >
+                      {sigBadge.label}
+                    </span>
                   </td>
                 </tr>
               );
@@ -1486,6 +1814,8 @@ function AbExperimentEditor({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [status, setStatus] = useState<AbExperiment["status"]>(initial?.status ?? "draft");
   const [trafficSplit, setTrafficSplit] = useState<number>(initial?.trafficSplit ?? 100);
+  // Task #2074 — opt-in auto-stopp ved klar signifikant vinner.
+  const [autoStopOnWinner, setAutoStopOnWinner] = useState<boolean>(initial?.autoStopOnWinner ?? false);
   const [variants, setVariants] = useState<AbVariant[]>(
     initial?.variants && initial.variants.length > 0
       ? initial.variants
@@ -1556,6 +1886,7 @@ function AbExperimentEditor({
         description: description?.trim() || null,
         status,
         trafficSplit,
+        autoStopOnWinner,
         variants: variants.map((vv) => ({
           key: vv.key.trim(),
           label: vv.label.trim(),
@@ -1649,6 +1980,35 @@ function AbExperimentEditor({
               />
             </label>
           </div>
+          <label className="flex items-start gap-2 text-[12px] border border-slate-200 rounded p-2.5 bg-slate-50">
+            <input
+              type="checkbox"
+              checked={autoStopOnWinner}
+              onChange={(e) => setAutoStopOnWinner(e.target.checked)}
+              className="mt-0.5"
+              data-testid="checkbox-ab-auto-stop"
+            />
+            <span>
+              <span className="text-slate-800 font-medium">Auto-stopp ved signifikant vinner</span>
+              <span className="block text-[11px] text-slate-500 mt-0.5">
+                Setter status til <code className="font-mono">ended</code> automatisk når én variant
+                har p&lt;0,05, positiv lift og minst 100 søk pr. variant. Vinner-key lagres,
+                hendelsen logges og admin får e-post.
+              </span>
+            </span>
+          </label>
+          {initial?.autoStopWinnerKey && (
+            <div
+              className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-2"
+              data-testid="text-ab-auto-stop-winner"
+            >
+              Auto-stoppet
+              {initial.autoStopDecidedAt
+                ? ` ${new Date(initial.autoStopDecidedAt).toLocaleString("nb-NO")}`
+                : ""}
+              {" "}— vinner: <code className="font-mono">{initial.autoStopWinnerKey}</code>
+            </div>
+          )}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[12px] text-slate-600">Varianter (2–8)</span>

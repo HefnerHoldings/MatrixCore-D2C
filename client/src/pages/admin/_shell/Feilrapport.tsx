@@ -124,7 +124,7 @@ export default function Feilrapport() {
         kildeColor: platform.color,
         kategori: cls.kategori,
         melding: t("feilrapport.feilet", { rsyncType: r.syncType }),
-        detalj: r.errors ?? t("feilrapport.syncStatusIngenFeilmelding", { rstatus: r.status }),
+        detalj: r.errors ?? t("feilrapport.syncStatus", { rstatus: r.status }),
         severity: cls.severity,
       });
     }
@@ -141,7 +141,7 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: cls.kategori,
-        melding: r.errorMessage ? r.errorMessage.slice(0, 80) : t("feilrapport.webhookFraRplatformUkjentFeilet", { rplatform__ukjent: r.platform ?? "ukjent" }),
+        melding: r.errorMessage ? r.errorMessage.slice(0, 80) : t("feilrapport.webhookFra", { rplatform__ukjent: r.platform ?? "ukjent" }),
         detalj: r.errorMessage ?? `Status: ${r.status}`,
         severity: cls.severity,
       });
@@ -159,8 +159,8 @@ export default function Feilrapport() {
         kildeMark: platform.mark,
         kildeColor: platform.color,
         kategori: "kobling",
-        melding: c.errorMessage ? c.errorMessage.slice(0, 80) : t("feilrapport.errsFeiledeForsoekPaaRad", { errs: errs }),
-        detalj: c.errorMessage ?? t("feilrapport.statusCstatusUkjentErrsFeilede", { cstatus__ukjent: c.status ?? "ukjent", errs: errs }),
+        melding: c.errorMessage ? c.errorMessage.slice(0, 80) : t("feilrapport.errsFeilede", { errs: errs }),
+        detalj: c.errorMessage ?? t("feilrapport.statusCstatus", { cstatus__ukjent: c.status ?? "ukjent", errs: errs }),
         severity: sev,
       });
     }
@@ -212,7 +212,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "kritisk",
         label: "KRITISK",
-        text: t("feilrapport.kritiskeFeilKreverOppmerksomhet", { countskritisk: counts.kritisk }),
+        text: t("feilrapport.kritiskeFeil", { countskritisk: counts.kritisk }),
         sub: "Auth-, webhook- og koblings-feil vises øverst.",
       });
     }
@@ -228,7 +228,7 @@ export default function Feilrapport() {
       aiItems.push({
         tone: "advarsel",
         label: "OPPSUMMERING",
-        text: t("feilrapport.feilTotaltIngenKritiske", { countstotal: counts.total }),
+        text: t("feilrapport.feilTotalt", { countstotal: counts.total }),
         sub: "Behandle varsler i prioritert rekkefølge for å unngå at de eskalerer.",
       });
     }

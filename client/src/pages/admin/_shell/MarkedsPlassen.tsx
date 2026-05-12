@@ -9,6 +9,7 @@ import { useOverlayParam } from "./useOverlayParam";
 import {
   formatCurrency,
   useAdCampaigns,
+  useBudgetPacing,
   useChannelSplit,
   useMarketingStats,
   type AdCampaign,
@@ -43,6 +44,9 @@ export default function MarkedsPlassen() {
   const stats = useMarketingStats();
   const campaigns = useAdCampaigns();
   const channelSplit = useChannelSplit(30);
+  // Task #2118 — Budsjett-pacing: viser antall dager til oppbruk og alarmerer
+  // når en aktiv kampanje sannsynligvis tømmer budsjettet innen 7 dager.
+  const pacing = useBudgetPacing();
 
   const dager = useMemo(() => [
     t("marketing.days.mon"),
@@ -168,6 +172,76 @@ export default function MarkedsPlassen() {
           sub={stats.isSuccess ? t("marketing.kpi.activeSub", { count: stats.data.openAds }) : t("marketing.kpi.fetching")}
           delta={stats.isError ? t("marketing.kpi.errorShort") : t("marketing.kpi.live")} deltaTone="neutral" icon="!"
           onClick={goto("ann")} testId="kpi-kampanjer" />
+      </div>
+
+      {/* Task #2118 — Budget pacing banner. Shows KPI for days until depleted
+          and a red alarm stripe when one or more campaigns are burning through
+          the budget within 7 days (same signal as portal alarm channel). */}
+      <div className="grid grid-cols-3 gap-4">
+        <KpiCard
+          accent={accent}
+          label="DAGER TIL BUDSJETT TOMT"
+          value={pacing.isSuccess
+            ? (pacing.data.aggregate.daysRemaining !== null
+                ? `${pacing.data.aggregate.daysRemaining.toFixed(1)} d`
+                : "—")
+            : pacing.isError ? "—" : "…"}
+          sub={pacing.isSuccess
+            ? `kr ${Math.round(pacing.data.aggregate.dailyRate).toLocaleString("nb-NO")}/dag · ${pacing.data.aggregate.activeCampaigns} aktive`
+            : "henter pacing…"}
+          delta={pacing.isSuccess && pacing.data.aggregate.alarmCount > 0
+            ? `${pacing.data.aggregate.alarmCount} alarm`
+            : pacing.isError ? "feil" : "live"}
+          deltaTone={pacing.isSuccess && pacing.data.aggregate.alarmCount > 0 ? "down" : "up"}
+          icon="◷"
+          testId="kpi-budget-pacing"
+        />
+        <Card title="Budsjett-pacing per kampanje" subtitle={pacing.isSuccess
+            ? `${pacing.data.campaigns.length} aktive med satt budsjett`
+            : "henter pacing…"}
+          className="col-span-2"
+        >
+          {pacing.isLoading && <div className="text-[12px] text-slate-500 py-4 text-center">Henter pacing…</div>}
+          {pacing.isError && <div className="text-[12px] text-rose-600 py-4 text-center" data-testid="text-pacing-error">Kunne ikke hente budsjett-pacing.</div>}
+          {pacing.isSuccess && pacing.data.campaigns.length === 0 && (
+            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="text-pacing-empty">Ingen aktive kampanjer med satt budsjett.</div>
+          )}
+          {pacing.isSuccess && pacing.data.aggregate.alarmCount > 0 && (
+            <div
+              className="mb-3 text-[12px] px-3 py-2 rounded border border-rose-200 bg-rose-50 text-rose-800"
+              data-testid="banner-pacing-alarm"
+            >
+              <span className="font-semibold">Portal-alarm:</span> {pacing.data.aggregate.alarmCount} kampanje{pacing.data.aggregate.alarmCount === 1 ? "" : "r"} brenner gjennom budsjettet innen 7 dager. Sjekk inboksen for varsler.
+            </div>
+          )}
+          {pacing.isSuccess && pacing.data.campaigns.length > 0 && (
+            <ul className="divide-y divide-slate-100">
+              {pacing.data.campaigns.slice(0, 5).map((p) => (
+                <li
+                  key={p.campaignId}
+                  className="py-2 grid grid-cols-12 items-center gap-2 text-[12px]"
+                  data-testid={`row-pacing-${p.campaignId}`}
+                >
+                  <div className="col-span-5 truncate font-medium text-slate-800" title={p.name}>{p.name}</div>
+                  <div className="col-span-2 text-slate-500 truncate">{p.platform ?? "—"}</div>
+                  <div className="col-span-3 tabular-nums text-slate-600">
+                    kr {Math.round(p.remainingBudget).toLocaleString("nb-NO")} igjen
+                  </div>
+                  <div className="col-span-2 text-right tabular-nums">
+                    {p.daysRemaining !== null ? (
+                      <span
+                        className={`font-semibold ${p.alarm ? "text-rose-600" : "text-slate-700"}`}
+                        data-testid={`text-pacing-days-${p.campaignId}`}
+                      >{p.daysRemaining.toFixed(1)} d</span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
 
       {stats.isSuccess && campaigns.isSuccess ? (

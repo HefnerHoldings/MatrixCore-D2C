@@ -100,6 +100,22 @@ const webhookPayloadSchema = z.union([
 
 export function registerMarketingAdminRoutes(app: Express) {
 
+  // Task #2118 — Budsjett-pacing for Markedsplassen.
+  // Returnerer aggregert burnout-projeksjon + per-kampanje breakdown,
+  // basert på spend siste 7 dager. KPI-kortet viser dager til oppbruk og
+  // alarmerer når en aktiv kampanje sannsynligvis tømmer budsjettet
+  // innen 7 dager.
+  app.get("/api/admin/marketing/budget-pacing", requireAdmin, async (_req, res) => {
+    try {
+      const { calculateBudgetPacing } = await import("../services/budget-pacing");
+      const summary = await calculateBudgetPacing();
+      res.json(summary);
+    } catch (error) {
+      logger.error("MarketingAdmin", "Budget pacing error", { error: error instanceof Error ? error.message : String(error) });
+      res.status(500).json({ error: "Kunne ikke regne ut budsjett-pacing" });
+    }
+  });
+
   // Marketing hub stats — active campaigns, open ads, 30-day spend, ROAS, active e-mail flows
   app.get("/api/admin/marketing/stats", requireAdmin, async (_req, res) => {
     try {

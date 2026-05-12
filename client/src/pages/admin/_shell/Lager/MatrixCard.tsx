@@ -6,6 +6,7 @@ import { ProductThumb } from "../_thumb";
 import { ThresholdEditor } from "./ThresholdEditor";
 import type { MatrixResponse } from "./types";
 import { buildProduktRecord, type ProduktRecord } from "../ProduktDetaljDrawer";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.blue;
 
@@ -74,7 +75,7 @@ export function MatrixCard({
   return (
     <Card
       title="Lager pr. lokasjon"
-      subtitle={`${matrix.rows.length} SKU på tvers av ${matrix.warehouses.length} lokasjon(er)`}
+      subtitle={`${matrix.rows.length} ${i18n.t("adminI18n.matrixCard.skuPaTversAv", "SKU på tvers av")} ${matrix.warehouses.length} ${i18n.t("adminI18n.matrixCard.lokasjonEr", "lokasjon(er)")}`}
       className="col-span-12"
       action={
         <button
@@ -82,12 +83,12 @@ export function MatrixCard({
           onClick={onNewTransfer}
           disabled={matrix.warehouses.length < 2}
           data-testid="btn-ny-transfer"
-        >+ Ny overføring</button>
+        >{i18n.t("adminI18n.matrixCard.nyOverforing", "+ Ny overføring")}</button>
       }
     >
       {matrix.rows.length === 0 && <AdminEmptyState />}
       <div className="sr-only" aria-live="polite" aria-atomic="true" data-testid="matrix-aria-live">
-        Lager-matrise oppdatert: {matrix.rows.length} produkter på tvers av {matrix.warehouses.length} lokasjoner.
+        {i18n.t("adminI18n.matrixCard.lagerMatriseOppdatertPrefix", "Lager-matrise oppdatert:")} {matrix.rows.length} {i18n.t("adminI18n.matrixCard.produkterPaTversAv", "produkter på tvers av")} {matrix.warehouses.length} {i18n.t("adminI18n.matrixCard.lokasjonerEnding", "lokasjoner.")}
       </div>
       {matrix.rows.length > 0 && (
         <div className="overflow-x-auto">
@@ -104,9 +105,9 @@ export function MatrixCard({
                 <th role="columnheader" className="text-left">Produkt</th>
                 {matrix.warehouses.map((w) => <th role="columnheader" key={w.id} className="text-right">{w.code}</th>)}
                 <th role="columnheader" className="text-right">Sum</th>
-                <th role="columnheader" className="text-right" title="Sum reservert på tvers av lagre">Reservert</th>
-                <th role="columnheader" className="text-right" title="Ledig nå = sum − reservert">Ledig</th>
-                <th role="columnheader" className="text-right" title="Sum åpne PO-linjer som ennå ikke er mottatt (ETA ≤ 30d)">I transit</th>
+                <th role="columnheader" className="text-right" title={i18n.t("adminI18n.matrixCard.tooltipReservert", "Sum reservert på tvers av lagre")}>Reservert</th>
+                <th role="columnheader" className="text-right" title={i18n.t("adminI18n.matrixCard.tooltipLedig", "Ledig nå = sum − reservert")}>Ledig</th>
+                <th role="columnheader" className="text-right" title={i18n.t("adminI18n.matrixCard.tooltipITransit", "Sum åpne PO-linjer som ennå ikke er mottatt (ETA ≤ 30d)")}>I transit</th>
                 <th role="columnheader" className="text-right" title="Tilgjengelig om 30 dager: lager + innkommende (ETA ≤ 30d) − forecast P50 30d">Tilg. 30d</th>
                 <th role="columnheader" className="text-right" title="Lagerterskel — varslingsgrense per SKU">Terskel</th>
               </tr>

@@ -166,7 +166,7 @@ export function BildeloggTab({ articles, onArticleClick }: BildeloggTabProps) {
               className="text-xs text-stone-600 bg-stone-50 border border-stone-200 px-3 py-2"
               data-testid="bildelogg-error"
             >
-              {t("adminMisc.kunneIkkeHenteBildeloggen")}
+              {t("adminMisc.kunneIkke")}
             </div>
           )}
 

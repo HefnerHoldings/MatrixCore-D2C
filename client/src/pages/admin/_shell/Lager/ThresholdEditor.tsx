@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import i18n from "@/i18n";
 
 // Task #167 — Inline-editor for `low_stock_threshold` per SKU. Holder lokal
 // `draft`-state slik at admin kan justere uten å trigge PATCH per tastetrykk;
@@ -22,7 +23,7 @@ export function ThresholdEditor({ sku, value, onSave }: { sku: string; value: nu
     setError(null);
     const n = Number(draft);
     if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
-      setError("Må være et heltall ≥ 0");
+      setError(i18n.t("adminI18n.thresholdEditor.maaVareHeltall", "Må være et heltall ≥ 0"));
       setDraft(String(value));
       return;
     }
@@ -55,7 +56,7 @@ export function ThresholdEditor({ sku, value, onSave }: { sku: string; value: nu
           if (e.key === "Escape") { e.preventDefault(); setDraft(String(value)); (e.target as HTMLInputElement).blur(); }
         }}
         aria-label={`Lagerterskel for ${sku}`}
-        title={error ?? (dirty ? "Trykk Enter eller klikk utenfor for å lagre" : "Lagerterskel — varslingsgrense")}
+        title={error ?? (dirty ? i18n.t("adminI18n.thresholdEditor.trykkEnterLagre", "Trykk Enter eller klikk utenfor for å lagre") : i18n.t("adminI18n.thresholdEditor.lagerterskelVarsling", "Lagerterskel — varslingsgrense"))}
         data-testid={`input-threshold-${sku}`}
       />
       {saving && <span className="text-[10px] text-slate-400" data-testid={`state-threshold-saving-${sku}`}>…</span>}

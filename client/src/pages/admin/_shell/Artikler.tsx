@@ -221,7 +221,7 @@ export default function Artikler() {
       <div className="grid grid-cols-12 gap-4">
       <Card
         title={meta.pageTitle}
-        subtitle={t("artikler.showingRowsSortedByModified", { visible: visibleRows.length, total: allArticles.length })}
+        subtitle={t("artikler.showingRows", { visible: visibleRows.length, total: allArticles.length })}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">

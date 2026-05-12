@@ -288,7 +288,7 @@ export function ToolsSidepanel({
             >
               <span className="flex items-center gap-2">
                 <RefreshCw size={12} />
-                {t("articleHub.tools.regenerateBasedOnWeaknesses", "Forny artikkel (basert på svakheter)")}
+                {t("articleHub.tools.regenerateBased", "Forny artikkel (basert på svakheter)")}
               </span>
               {isRegenerating && <Loader2 size={12} className="animate-spin" />}
             </button>

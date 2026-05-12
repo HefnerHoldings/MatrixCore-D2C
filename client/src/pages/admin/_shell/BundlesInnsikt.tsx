@@ -9,6 +9,7 @@ import { Fragment, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.violet;
 const nav = nettbutikkNav("bundles");
@@ -84,7 +85,7 @@ function FunnelPanel({ bundleId, days }: { bundleId: string; days: number }) {
         <div className="text-xs"><div className="text-slate-500">Klikk</div><div className="text-base tabular-nums" data-testid={`text-funnel-clicks-${data.bundleSku}`}>{data.totalClicks}</div></div>
         <div className="text-xs"><div className="text-slate-500">Unike sesjoner</div><div className="text-base tabular-nums">{data.totalUniqueSessions}</div></div>
         <div className="text-xs"><div className="text-slate-500">Add-to-cart sesjoner</div><div className="text-base tabular-nums">{data.totalCartSessions}</div></div>
-        <div className="text-xs"><div className="text-slate-500">Kjøp sesjoner</div><div className="text-base tabular-nums" data-testid={`text-funnel-purchases-${data.bundleSku}`}>{data.totalPurchaseSessions}</div></div>
+        <div className="text-xs"><div className="text-slate-500">{i18n.t("adminI18n.bundlesInnsikt.kjopSesjoner", "Kjøp sesjoner")}</div><div className="text-base tabular-nums" data-testid={`text-funnel-purchases-${data.bundleSku}`}>{data.totalPurchaseSessions}</div></div>
       </div>
       {data.components.length === 0 ? (
         <div className="text-xs text-slate-500">Ingen klikk i perioden.</div>
@@ -97,7 +98,7 @@ function FunnelPanel({ bundleId, days }: { bundleId: string; days: number }) {
               <th className="text-right">Sesjoner</th>
               <th className="text-right">→ Cart</th>
               <th className="text-right">CTR</th>
-              <th className="text-right">→ Kjøp</th>
+              <th className="text-right">{i18n.t("adminI18n.bundlesInnsikt.kjopHeader", "→ Kjøp")}</th>
               <th className="text-right">CR</th>
               <th className="text-right">Total</th>
             </tr>

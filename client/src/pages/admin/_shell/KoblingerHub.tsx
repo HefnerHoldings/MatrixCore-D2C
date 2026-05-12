@@ -716,7 +716,7 @@ function OversiktPane() {
               ? "Laster …"
               : sources.length === 0
                 ? "Ingen kilder registrert ennå"
-                : t("koblingerHub.kilderSortertAlfabetisk", { sourceslength: sources.length })
+                : t("koblingerHub.kilderSortert", { sourceslength: sources.length })
           }
           className="col-span-2"
           action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-se-logg">SE LOGG →</button>}

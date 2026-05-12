@@ -270,7 +270,7 @@ export function CategoriesSection({ categories, categoryDistribution, updateCate
           </div>
           {categoryTotal !== 100 && categoryTotal > 0 && (
             <p className="text-xs text-stone-500" data-testid="text-category-warning">
-              {t("contentSettingsTabForms.summenBoerVaere100NaavaaerendeSumEr", { total: categoryTotal })}
+              {t("contentSettingsTabForms.summenBoer", { total: categoryTotal })}
             </p>
           )}
         </div>
@@ -511,7 +511,7 @@ export function ResearchSection({
                   ? `Siste research: ${new Date(settings.lastResearchRunAt).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`
                   : "Ingen research kjørt ennå"}
                 {autopilotStatus?.discoveredKeywordsCount != null && (
-                  <> · {t("contentSettingsTabForms.discoveredKeywordsCountOppdagedeNoekkelord", { count: autopilotStatus.discoveredKeywordsCount })}</>
+                  <> · {t("contentSettingsTabForms.discoveredKeywords", { count: autopilotStatus.discoveredKeywordsCount })}</>
                 )}
               </p>
             </div>
@@ -558,7 +558,7 @@ export function AutotuningSection({ currentPhase, tuningLog }: AutotuningSection
             <p className="text-xs text-stone-500 mt-0.5">
               {currentPhase === "data_driven" || currentPhase === "optimizing"
                 ? "Aktiv — systemet justerer automatisk basert på data"
-                : t("contentSettingsTabForms.tilgjengeligIFase3Naavaerende", { phaseInfoname: phaseInfo.name })}
+                : t("contentSettingsTabForms.tilgjengeligI", { phaseInfoname: phaseInfo.name })}
             </p>
           </div>
           <div className={`px-3 py-1 text-xs font-medium ${

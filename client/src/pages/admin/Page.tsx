@@ -202,7 +202,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           </p>
           <p className="mt-3 text-sm">
             «{featureKey}» {t("page.erIkkeSkruddPaa")}
-            {t("page.kontaktSuperadminAktivere")}
+            {t("page.kontaktSuperadmin")}
           </p>
           <Link
             href="/admin"

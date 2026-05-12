@@ -388,7 +388,7 @@ export default function GodkjenningsKo(): JSX.Element {
       const channelLabel = channel === "sms" ? "SMS" : "E-post";
       setReplyMessage(
         res.sentOk
-          ? t("godkjenningsKo.channelLabelSendtTilRecipientKunden", { channelLabel: channelLabel, recipient__kunden: recipient ?? "kunden" })
+          ? t("godkjenningsKo.channelLabel", { channelLabel: channelLabel, recipient__kunden: recipient ?? "kunden" })
           : `Logget i utboks — ${channelLabel.toLowerCase()}-utsending feilet${res.error ? ` (${res.error})` : ""} for ${recipient ?? "kunden"}.`,
       );
       setReplySubject("");

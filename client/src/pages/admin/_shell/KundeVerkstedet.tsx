@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
@@ -31,7 +32,7 @@ const SUB_STATUS_OPTIONS = ["", "active", "on-hold", "cancelled", "expired"];
 const COUNTRY_OPTIONS = ["", "NO", "SE", "DK", "FI", "DE", "NL"];
 
 // CSV-kolonner — snake_case for å matche backend ALLOWED_COLS-allowlist.
-const CSV_COLUMNS: { key: string; label: string }[] = [
+const getCsvColumns = (): { key: string; label: string }[] => [
   { key: "id", label: "ID" },
   { key: "phone", label: "Telefon" },
   { key: "email", label: "E-post" },
@@ -41,7 +42,7 @@ const CSV_COLUMNS: { key: string; label: string }[] = [
   { key: "country_code", label: "Land" },
   { key: "postal_code", label: "Postnr." },
   { key: "total_orders", label: "Antall ordre" },
-  { key: "total_revenue", label: "Total omsetning (øre)" },
+  { key: "total_revenue", label: i18n.t("adminI18n.kundeVerkstedet.labelTotalOmsetningOre", "Total omsetning (\u00f8re)") },
   { key: "rfm_segment", label: "RFM-segment" },
   { key: "fraud_score", label: "Fraud-score" },
   { key: "is_blocked", label: "Blokkert" },
@@ -52,9 +53,10 @@ const CSV_COLUMNS: { key: string; label: string }[] = [
   { key: "clv", label: "CLV" },
   { key: "predicted_next_order_at", label: "Forventet neste ordre" },
   { key: "created_at", label: "Opprettet" },
-  { key: "first_order_at", label: "Første ordre" },
+  { key: "first_order_at", label: i18n.t("adminI18n.kundeVerkstedet.labelForsteOrdre", "F\u00f8rste ordre") },
   { key: "last_order_at", label: "Sist ordre" },
 ];
+const CSV_COLUMN_KEYS = ["id","phone","email","first_name","last_name","city","country_code","postal_code","total_orders","total_revenue","rfm_segment","fraud_score","is_blocked","tags","health_score","last_nps_score","subscription_status","clv","predicted_next_order_at","created_at","first_order_at","last_order_at"];
 
 function segmentTone(seg: string | null): "ok" | "warn" | "crit" | "info" | "neutral" {
   const s = (seg || "").toLowerCase();
@@ -124,7 +126,7 @@ function KundeFilterBar({
     <div className="bg-white border border-slate-200 rounded-md p-3 grid grid-cols-12 gap-2 text-[12px]" data-testid="filter-bar">
       <input
         type="search"
-        placeholder="Søk navn, e-post, telefon …"
+        placeholder={i18n.t("adminI18n.kundeVerkstedet.phSokKunde", "Søk navn, e-post, telefon …")}
         value={filters.search ?? ""}
         onChange={(e) => upd({ search: e.target.value })}
         className="col-span-3 border border-slate-200 rounded px-2 py-1.5"
@@ -175,7 +177,7 @@ function BulkActionBar({
     bulk.mutate({ ids: selectedIds, action }, { onSuccess: () => onCleared() });
   };
   const runTask = () => {
-    const title = taskTitle.trim() || "Følg opp kunde";
+    const title = taskTitle.trim() || i18n.t("adminI18n.kundeVerkstedet.folgOppKunde", "Følg opp kunde");
     bulk.mutate({ ids: selectedIds, action: "create_task", taskTitle: title }, {
       onSuccess: () => { onCleared(); setTaskTitle(""); },
     });
@@ -191,7 +193,7 @@ function BulkActionBar({
       <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="oppgave-tittel" className="text-slate-900 px-2 py-1 rounded text-[12px] w-40" data-testid="bulk-task-input" />
       <button onClick={runTask} disabled={bulk.isPending} className="text-[12px] bg-blue-600 hover:bg-blue-500 px-2 py-1 rounded disabled:opacity-50" data-testid="btn-bulk-create-task">Opprett oppgave</button>
       <button onClick={onExport} className="text-[12px] bg-slate-700 hover:bg-slate-600 px-2 py-1 rounded" data-testid="btn-bulk-export">Eksporter CSV …</button>
-      <button onClick={onCleared} className="text-[12px] text-slate-300 hover:text-white ml-auto" data-testid="btn-bulk-clear">Tøm valg</button>
+      <button onClick={onCleared} className="text-[12px] text-slate-300 hover:text-white ml-auto" data-testid="btn-bulk-clear">{i18n.t("adminI18n.kundeVerkstedet.btnTomValg", "Tøm valg")}</button>
     </div>
   );
 }
@@ -203,9 +205,10 @@ function ExportCsvModal({
   selectedIds,
 }: { open: boolean; onClose: () => void; filters: CustomerFilters; selectedIds: string[] }) {
   const exportMut = useExportCustomersCsv();
-  const [cols, setCols] = useState<Record<string, boolean>>(() => Object.fromEntries(CSV_COLUMNS.map((c) => [c.key, ["id", "phone", "email", "first_name", "last_name", "total_orders", "total_revenue", "rfm_segment"].includes(c.key)])));
+  const csvColumns = getCsvColumns();
+  const [cols, setCols] = useState<Record<string, boolean>>(() => Object.fromEntries(CSV_COLUMN_KEYS.map((k) => [k, ["id", "phone", "email", "first_name", "last_name", "total_orders", "total_revenue", "rfm_segment"].includes(k)])));
   if (!open) return null;
-  const selectedCols = CSV_COLUMNS.map((c) => c.key).filter((k) => cols[k]);
+  const selectedCols = CSV_COLUMN_KEYS.filter((k) => cols[k]);
   const submit = () => {
     if (selectedCols.length === 0) return;
     exportMut.mutate({ columns: selectedCols, filters: selectedIds.length === 0 ? filters : undefined, ids: selectedIds.length > 0 ? selectedIds : undefined }, { onSuccess: onClose });
@@ -219,7 +222,7 @@ function ExportCsvModal({
           <div className="text-[12px] text-slate-500 mt-0.5">{selectedIds.length > 0 ? `Eksporterer ${selectedIds.length} valgte kunder` : "Eksporterer alle kunder som matcher gjeldende filtre (maks 5 000)"}</div>
         </div>
         <div className="flex-1 overflow-auto px-5 py-3 grid grid-cols-2 gap-1.5">
-          {CSV_COLUMNS.map((c) => (
+          {csvColumns.map((c) => (
             <label key={c.key} className="flex items-center gap-2 text-[12px] text-slate-700">
               <input type="checkbox" checked={!!cols[c.key]} onChange={(e) => setCols({ ...cols, [c.key]: e.target.checked })} data-testid={`csv-col-${c.key}`} />
               <span>{c.label}</span>
@@ -238,17 +241,17 @@ function ExportCsvModal({
 function CohortCard() {
   const q = useCustomerCohort(12);
   return (
-    <Card title="Cohort-retensjon" subtitle="Andel som har handlet igjen pr. måned (siste 12 måneder)">
+    <Card title={i18n.t("adminI18n.kundeVerkstedet.cohortRetensjonTitle", "Cohort-retensjon")} subtitle={i18n.t("adminI18n.kundeVerkstedet.cohortRetensjonSubtitle", "Andel som har handlet igjen pr. måned (siste 12 måneder)")}>
       {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="cohort-loading">Laster cohort …</div>}
       {q.error && <div className="text-[12px] text-rose-600">Kunne ikke hente cohort: {(q.error as Error).message}</div>}
-      {q.data && q.data.cohorts.length === 0 && <div className="text-[12px] text-slate-500">Ingen cohort-data ennå.</div>}
+      {q.data && q.data.cohorts.length === 0 && <div className="text-[12px] text-slate-500">{i18n.t("adminI18n.kundeVerkstedet.ingenCohortData", "Ingen cohort-data ennå.")}</div>}
       {q.data && q.data.cohorts.length > 0 && (
         <div className="overflow-auto">
           <table className="text-[11px] min-w-full" data-testid="cohort-table">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
               <tr>
                 <th className="text-left py-1 pr-3">Cohort</th>
-                <th className="text-right pr-3">Størrelse</th>
+                <th className="text-right pr-3">{i18n.t("adminI18n.kundeVerkstedet.storrelse", "Størrelse")}</th>
                 {Array.from({ length: q.data.months }).map((_, i) => <th key={i} className="text-right pr-2">M{i}</th>)}
               </tr>
             </thead>
@@ -298,7 +301,7 @@ function GeoCard({ onSelectCountry }: { onSelectCountry?: (code: string) => void
                     data-testid={`geo-country-${c.country_code ?? "unknown"}`}
                     onClick={clickable ? () => onSelectCountry!(code) : undefined}
                     className={clickable ? "cursor-pointer hover:bg-slate-50 -mx-1 px-1 rounded" : ""}
-                    title={clickable ? "Filtrer kunder på dette landet" : undefined}
+                    title={clickable ? i18n.t("adminI18n.kundeVerkstedet.filtrerKunderLand", "Filtrer kunder på dette landet") : undefined}
                   >
                     <div className="flex justify-between"><span>{c.country_code || "Ukjent"}</span><span className="text-slate-500 tabular-nums">{c.customers}</span></div>
                     <div className="h-1.5 bg-slate-100 rounded mt-0.5"><div className={`h-1.5 ${accent.bg} rounded`} style={{ width: `${w}%` }} /></div>
@@ -330,7 +333,7 @@ function OverlapCard() {
     <Card title="Segment-overlapp (Jaccard)" subtitle="Topp 12 aktive segmenter — felles medlemmer i %">
       {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="overlap-loading">Laster …</div>}
       {q.error && <div className="text-[12px] text-rose-600">Kunne ikke hente overlapp: {(q.error as Error).message}</div>}
-      {q.data && q.data.segments.length === 0 && <div className="text-[12px] text-slate-500">Ingen segmenter med medlemmer ennå.</div>}
+      {q.data && q.data.segments.length === 0 && <div className="text-[12px] text-slate-500">{i18n.t("adminI18n.kundeVerkstedet.ingenSegmenterMedMedlemmer", "Ingen segmenter med medlemmer ennå.")}</div>}
       {q.data && q.data.segments.length > 0 && (
         <div className="overflow-auto">
           <table className="text-[10px] min-w-full" data-testid="overlap-matrix">
@@ -417,7 +420,7 @@ export default function KundeVerkstedet() {
         productName="MATRIX"
         pageCrumbs={["Kunde-verksted", "Oversikt"]}
         pageTitle="Kunder"
-        pageSubtitle="Filtrer, segmenter og kjør bulk-aksjoner — alt i ett verktøy."
+        pageSubtitle={i18n.t("adminI18n.kundeVerkstedet.pageSubtitle", "Filtrer, segmenter og kjør bulk-aksjoner — alt i ett verktøy.")}
         nav={nav}
         accent={accent}
         headerActions={
@@ -432,9 +435,9 @@ export default function KundeVerkstedet() {
 
         <div className="grid grid-cols-4 gap-4">
           <KpiCard accent={accent} label="Aktive kunder" value={stats ? stats.total.toLocaleString("nb-NO") : "—"} sub="Totalt i kundebasen" delta={stats ? `VIP+lojale: ${stats.champions + stats.loyal}` : ""} deltaTone="up" icon="◉" onClick={goto("loyal")} testId="kpi-aktive-kunder" />
-          <KpiCard accent={accent} label="Risiko" value={stats ? String(stats.atRisk) : "—"} sub="Trenger oppfølging" delta={stats && stats.total ? `${Math.round((stats.atRisk / stats.total) * 100)}%` : ""} deltaTone={stats && stats.atRisk > 0 ? "down" : "neutral"} icon="!" onClick={goto("loyal")} testId="kpi-risiko" />
+          <KpiCard accent={accent} label={i18n.t("adminI18n.kundeVerkstedet.kpiRisikoLabel", "Risiko")} value={stats ? String(stats.atRisk) : "—"} sub={i18n.t("adminI18n.kundeVerkstedet.kpiRisikoSub", "Trenger oppfølging")} delta={stats && stats.total ? `${Math.round((stats.atRisk / stats.total) * 100)}%` : ""} deltaTone={stats && stats.atRisk > 0 ? "down" : "neutral"} icon="!" onClick={goto("loyal")} testId="kpi-risiko" />
           <KpiCard accent={accent} label="VIP" value={stats ? String(stats.champions) : "—"} sub="Champions-segment" delta={stats && stats.total ? `${Math.round((stats.champions / stats.total) * 100)}%` : ""} deltaTone="up" icon="★" onClick={goto("loyal")} testId="kpi-vip" />
-          <KpiCard accent={accent} label="Åpne ordre" value={oStats ? String(oStats.pendingOrders) : "—"} sub={oStats ? `${oStats.completedOrders} fullført` : "Henter …"} delta={oStats ? formatCurrency(oStats.pendingRevenue) : ""} deltaTone="neutral" icon="▤" onClick={goto("ordre")} testId="kpi-aapne-ordre" />
+          <KpiCard accent={accent} label={i18n.t("adminI18n.kundeVerkstedet.kpiAapneOrdreLabel", "Åpne ordre")} value={oStats ? String(oStats.pendingOrders) : "—"} sub={oStats ? `${oStats.completedOrders} ${i18n.t("adminI18n.kundeVerkstedet.fullfortWord", "fullført")}` : i18n.t("adminI18n.kundeVerkstedet.henterEllipsis", "Henter …")} delta={oStats ? formatCurrency(oStats.pendingRevenue) : ""} deltaTone="neutral" icon="▤" onClick={goto("ordre")} testId="kpi-aapne-ordre" />
         </div>
 
         <KundeFilterBar filters={filters} onChange={setFilters} fronts={fronts.data ?? []} tags={(tagsQ.data ?? []).map((t) => t.tag)} />

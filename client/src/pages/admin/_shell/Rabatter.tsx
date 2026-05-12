@@ -224,7 +224,7 @@ export default function Rabatter() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Rabatt-koder</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-rabatt-summary">
-          {codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter.koderAktiveTotaleInnloesninger", { codeslength: codes.length, aktiveAntall: aktiveAntall, totalBruk: totalBruk })}
+          {codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter.koderAktive", { codeslength: codes.length, aktiveAntall: aktiveAntall, totalBruk: totalBruk })}
         </div>
       </div>
 
@@ -238,7 +238,7 @@ export default function Rabatter() {
       <AiInsightRow
         items={[
           { tone: "advarsel", label: "STATUS",
-            text: codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter.aktiveKoderKlareKampanje", { aktiveAntall: aktiveAntall }),
+            text: codesQuery.isLoading ? "Henter rabatt-koder …" : t("rabatter.aktiveKoder", { aktiveAntall: aktiveAntall }),
             sub: "Bruk «+ Ny kode» for å sette opp en ny kupong.",
             onClick: () => setVisSkaper(true), testId: "ai-rabatt-0" },
           { tone: "mulighet", label: "POTENSIAL",

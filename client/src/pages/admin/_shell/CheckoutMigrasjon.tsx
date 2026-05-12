@@ -211,7 +211,7 @@ export default function CheckoutMigrasjon() {
                                 if (
                                   target === "vipps_checkout" &&
                                   !window.confirm(
-  t("checkoutMigrasjon.rullFnameTilbakeTilVipps", { fname: f.name }),
+  t("checkoutMigrasjon.rullFname", { fname: f.name }),
                                   )
                                 ) return;
                                 setProvider.mutate({ frontId: f.id, provider: target });

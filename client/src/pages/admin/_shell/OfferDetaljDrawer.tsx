@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 // Task #1941 — Detalj-drawer for et salgs-tilbud. Brukes fra Tilbud-siden
 // når admin klikker en rad. Speiler stilen fra MedlemDetaljDrawer (samme
 // "fixed inset-0 z-50 + 560px right-drawer"-mønster, ESC-lukk) slik at
@@ -29,7 +30,7 @@ function statusLabel(s: SalesOfferStatus): string {
     sent: "Sendt",
     viewed: "Sett",
     accepted: "Akseptert",
-    expired: "Utløpt",
+    expired: i18n.t("adminI18n.offerDetaljDrawer.expired", "Utløpt"),
     cancelled: "Kansellert",
     declined: "Avvist",
   } as const)[s] ?? s;

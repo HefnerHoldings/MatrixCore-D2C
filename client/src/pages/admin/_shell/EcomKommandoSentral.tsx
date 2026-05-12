@@ -20,6 +20,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { InboxSignalInfoButton } from "./InboxSignalInfo";
+import { PacingSignalCard } from "./PacingSignalCard";
 import {
   useOrderStats,
   useDailySnapshot,
@@ -278,7 +279,7 @@ export default function EcomKommandoSentral() {
         z: a.z,
         expected: a.expected,
         actual: a.actual,
-        sub: t("ecomKommandoSentral.baselineSammeUkedagsProever", { asampleSize: a.sampleSize }),
+        sub: t("ecomKommandoSentral.baselineSamme", { asampleSize: a.sampleSize }),
       };
     }
     return m;
@@ -707,7 +708,7 @@ function AiActionsTodayStripe() {
   return (
     <Card
       title="AI har gjort i dag"
-      subtitle={t("ecomKommandoSentral.handlingUtfoertSisteReverserbart", { actionslength: actions.length, actionslength1er: actions.length === 1 ? "" : "er" })}
+      subtitle={t("ecomKommandoSentral.handlingUtfoert", { actionslength: actions.length, actionslength1er: actions.length === 1 ? "" : "er" })}
     >
       <ul className="divide-y divide-slate-100" data-testid="list-ai-actions-today">
         {actions.map((a) => {
@@ -812,10 +813,10 @@ function IssuesInboxWidget({
   const rows: IssueRow[] = [
     {
       id: "failed-payments",
-      label: t("_shell.home.issuesRowFailedPaymentsLabel"),
+      label: t("_shell.home.issuesRow"),
       count: failedPayments,
       tone: failedPayments > 0 ? "crit" : "info",
-      hint: t("_shell.home.issuesRowFailedPaymentsHint"),
+      hint: t("_shell.home.issuesRowFailed"),
       navId: "abo",
     },
     {
@@ -859,7 +860,7 @@ function IssuesInboxWidget({
   return (
     <Card
       title={t("_shell.home.issuesInboxTitle")}
-      subtitle={total === 0 ? t("_shell.home.issuesInboxNoneOpen") : (total === 1 ? t("_shell.home.issuesInboxOpenSubtitleOne") : t("_shell.home.issuesInboxOpenSubtitle", { count: total }))}
+      subtitle={total === 0 ? t("_shell.home.issuesInboxNoneOpen") : (total === 1 ? t("_shell.home.issuesInboxOpen") : t("_shell.home.issuesInbox", { count: total }))}
       action={
         <span className={`text-[10px] font-mono tracking-wider ${total === 0 ? "text-emerald-600" : "text-amber-600"}`} data-testid="text-issues-total">
           {total === 0 ? t("_shell.home.issuesInboxAllClear") : t("_shell.home.issuesInboxInQueue", { count: total })}
@@ -1053,6 +1054,9 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
                 </div>
                 <div className="text-[13px] font-semibold text-slate-800" data-testid={`text-signal-title-${s.id}`}>{s.title}</div>
                 <div className="text-[12px] text-slate-600 mt-0.5">{s.body}</div>
+                {s.type === "budget_pacing_burnout" ? (
+                  <PacingSignalCard signalId={s.id} context={s.context} onAction={invalidate} />
+                ) : null}
               </div>
               <InboxSignalInfoButton signal={s} />
             </div>
@@ -1281,7 +1285,7 @@ function SalgPerProduktWidget() {
                       className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
                       onClick={activate}
                       {...rowKeyboardProps(activate)}
-                      aria-label={t("ecomKommandoSentral.aapneProduktDetaljsideFor", { rname: r.name })}
+                      aria-label={t("ecomKommandoSentral.aapneProdukt", { rname: r.name })}
                       data-testid={`row-salg-prod-${r.slug || r.id}`}
                     >
                       <td className="py-2.5 font-medium text-slate-800">{r.name}</td>

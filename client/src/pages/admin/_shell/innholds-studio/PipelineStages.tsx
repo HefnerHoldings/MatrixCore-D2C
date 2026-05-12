@@ -2,6 +2,7 @@ import { Card, type NerveAccent } from "../_shell";
 import type { ContentStats, JobStatus } from "@/hooks/useAdminApi";
 import { StateNote, ErrorNote } from "./helpers";
 import { AutoPublishPill } from "./AutoPublishPill";
+import i18n from "@/i18n";
 
 export function PipelineStages({
   accent,
@@ -23,7 +24,7 @@ export function PipelineStages({
   return (
     <Card
       title="Innholds-pipeline"
-      subtitle={"Status nå — fra databasen"}
+      subtitle={i18n.t("adminI18n.pipelineStages.subtitle", "Status nå — fra databasen")}
       action={<AutoPublishPill jobs={jobs} />}
     >
       {isLoading && <StateNote testId="state-pipeline-loading">Henter pipeline-tall…</StateNote>}
@@ -36,7 +37,7 @@ export function PipelineStages({
       {isSuccess && stats && (
         <div className="grid grid-cols-5 gap-2">
           {[
-            { stage: "I AI-kø", n: stats.queued, c: "bg-slate-200", txt: "text-slate-700" },
+            { stage: i18n.t("adminI18n.pipelineStages.stageIAiKo", "I AI-kø"), n: stats.queued, c: "bg-slate-200", txt: "text-slate-700" },
             { stage: "Utkast", n: stats.drafts, c: accent.soft, txt: accent.text },
             { stage: "Til review", n: stats.needsReview, c: "bg-amber-50", txt: "text-amber-700" },
             {

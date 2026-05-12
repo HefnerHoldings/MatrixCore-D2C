@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, Card, ACCENTS, KpiCard } from "./_shell";
 import { fetchJson, formatCurrency } from "@/hooks/useAdminApi";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rma");
@@ -44,7 +45,7 @@ export default function Returrate() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Returer", "Innsikt"]}
       pageTitle="Returrate"
-      pageSubtitle="Returrate per type, årsak og front siste tids-vindu."
+      pageSubtitle={i18n.t("adminI18n.returrate.pageSubtitle", "Returrate per type, årsak og front siste tids-vindu.")}
       nav={nav}
       accent={accent}
     >
@@ -65,7 +66,7 @@ export default function Returrate() {
           </select>
         </label>
         <label className="text-[12px] text-slate-600">
-          Grupper på:
+          {i18n.t("adminI18n.returrate.grupperPa", "Grupper på:")}
           <select
             className="ml-2 border border-slate-200 rounded px-2 py-1 text-[12px]"
             value={groupBy}
@@ -73,7 +74,7 @@ export default function Returrate() {
             data-testid="select-group-by"
           >
             <option value="request_type">Sak-type</option>
-            <option value="reason">Årsakskode</option>
+            <option value="reason">{i18n.t("adminI18n.returrate.arsakskode", "Årsakskode")}</option>
             <option value="front">Front</option>
           </select>
         </label>
@@ -109,7 +110,7 @@ export default function Returrate() {
         />
       </div>
 
-      <Card title="Per gruppe" subtitle={`Gruppert på ${groupBy}`}>
+      <Card title={i18n.t("adminI18n.returrate.perGruppe", "Per gruppe")} subtitle={`${i18n.t("adminI18n.returrate.gruppertPa", "Gruppert på")} ${groupBy}`}>
         {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-loading">Laster…</div>}
         {q.isError && <div className="text-[12px] text-rose-600" data-testid="state-error">Feil ved henting.</div>}
         {data && data.buckets.length === 0 && (
@@ -123,7 +124,7 @@ export default function Returrate() {
                 <th className="text-right">Totalt</th>
                 <th className="text-right">Refundert</th>
                 <th className="text-right">Avvist</th>
-                <th className="text-right">Refundert beløp</th>
+                <th className="text-right">{i18n.t("adminI18n.returrate.refundertBelop", "Refundert beløp")}</th>
               </tr>
             </thead>
             <tbody>

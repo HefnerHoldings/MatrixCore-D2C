@@ -348,10 +348,29 @@ export const adCreatives = pgTable("ad_creatives", {
   generationPrompt: text("generation_prompt"),
   generationContext: jsonb("generation_context"),
   studioProjectId: varchar("studio_project_id"),
+  // Task #2113 — Utgående publisering til Meta/Google. Når en redaktør
+  // publiserer en kreativ til en ekstern annonse-plattform lagrer vi
+  // ekstern-id, plattform og kampanje-id her slik at neste read-side-sync
+  // (`processAdSync` → `matchExternalAds`) kan matche spend tilbake til
+  // den interne kreativen. `publishedBy` er admin-bruker (audit-spor).
+  // `publishStatus` ved publisering = "published" | "failed" | "pending"
+  // | "paused" ("paused" settes av Task #2125 pause-route).
+  // Task #2124 — periodisk status-sync overskriver senere med plattformens
+  // review-status: "active" | "paused" | "pending_review" | "rejected" |
+  // "removed". `publishError` viser siste publisering-feil eller (ved
+  // "rejected") plattformens review-feedback.
+  externalPlatform: text("external_platform"),
+  externalAdId: text("external_ad_id"),
+  externalCampaignId: text("external_campaign_id"),
+  publishedAt: timestamp("published_at"),
+  publishedBy: text("published_by"),
+  publishStatus: text("publish_status"),
+  publishError: text("publish_error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("ad_creatives_campaign_idx").on(table.campaignId),
+  index("ad_creatives_external_idx").on(table.externalPlatform, table.externalAdId),
 ]);
 
 export const insertAdCreativeSchema = createInsertSchema(adCreatives).omit({
@@ -658,11 +677,19 @@ export const marketingExperiments = pgTable("marketing_experiments", {
   aiProposalId: varchar("ai_proposal_id"),
   approvedBy: text("approved_by"),
   approvedAt: timestamp("approved_at"),
+  // Task #2118 — kobler eksperiment til en konkret ad-kampanje slik at
+  // KampanjeDetalj kan vise eksperiment-panel og snarvei. Nullable for
+  // bakoverkomp. med eksperimenter som ikke er kampanje-spesifikke.
+  adCampaignId: varchar("ad_campaign_id"),
+  // Task #2128 — vinner-variant ("A" eller "B"), settes når admin
+  // avslutter eksperimentet og kårer en vinner fra KampanjeDetalj.
+  winnerVariant: text("winner_variant"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("mkt_experiments_status_idx").on(table.status),
   index("mkt_experiments_product_idx").on(table.productSlug),
+  index("mkt_experiments_ad_campaign_idx").on(table.adCampaignId),
 ]);
 
 export const insertMarketingExperimentSchema = createInsertSchema(marketingExperiments).omit({
@@ -670,6 +697,7 @@ export const insertMarketingExperimentSchema = createInsertSchema(marketingExper
   createdAt: true,
   updatedAt: true,
   approvedAt: true,
+  winnerVariant: true,
 });
 export type InsertMarketingExperiment = z.infer<typeof insertMarketingExperimentSchema>;
 export type MarketingExperiment = typeof marketingExperiments.$inferSelect;
@@ -1355,17 +1383,28 @@ export const marketingFlows = pgTable("marketing_flows", {
   status: text("status").notNull().default("draft"),
   isActive: boolean("is_active").notNull().default(false),
   lastRunAt: timestamp("last_run_at"),
+  // Task #2116 — Cross-front-publisering: peker tilbake til kilden når
+  // raden er en kopi opprettet via "Publiser til andre fronts".
+  sourceFlowId: varchar("source_flow_id"),
+  autoRepush: boolean("auto_repush").notNull().default(false),
+  autoRepushPaused: boolean("auto_repush_paused").notNull().default(false),
+  lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("marketing_flows_front_idx").on(table.frontId),
   index("marketing_flows_status_idx").on(table.status),
+  index("marketing_flows_source_idx").on(table.sourceFlowId),
 ]);
 
 export const insertMarketingFlowSchema = createInsertSchema(marketingFlows).omit({
   id: true,
   version: true,
   lastRunAt: true,
+  sourceFlowId: true,
+  autoRepush: true,
+  autoRepushPaused: true,
+  lastAutoRepushedAt: true,
   createdAt: true,
   updatedAt: true,
 });

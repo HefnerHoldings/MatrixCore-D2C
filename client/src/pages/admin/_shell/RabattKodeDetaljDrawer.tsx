@@ -161,7 +161,7 @@ function TestMotKundePanel({ codeId }: { codeId: string }) {
   return (
     <section data-testid="section-test-customer" className="border border-slate-200 rounded-md p-3 bg-slate-50/40">
       <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">{t("rabatt.testMotKundeTittel")}</div>
-      <div className="text-[11px] text-slate-500 mb-2">{t("rabatt.testMotKundeBeskrivelse")}</div>
+      <div className="text-[11px] text-slate-500 mb-2">{t("rabatt.testMot")}</div>
       <div className="mb-2 flex gap-2">
         <input
           type="text"
@@ -422,7 +422,7 @@ export function RabattKodeDetaljDrawerOverlay({ onClose, record }: DrawerProps) 
                 </select>
               </div>
               {tsQ.isLoading && <div className="text-[12px] text-slate-500 py-3" data-testid="text-ts-loading">{t("rabatt.henter")}</div>}
-              {tsQ.isError && <div className="text-[12px] text-rose-600 py-3" data-testid="text-ts-error">{t("rabatt.kunneIkkeHenteTidsserie")}</div>}
+              {tsQ.isError && <div className="text-[12px] text-rose-600 py-3" data-testid="text-ts-error">{t("rabatt.kunneIkke")}</div>}
               {!tsQ.isLoading && !tsQ.isError && tsQ.data && (
                 <TimeseriesChart series={tsQ.data.series} />
               )}

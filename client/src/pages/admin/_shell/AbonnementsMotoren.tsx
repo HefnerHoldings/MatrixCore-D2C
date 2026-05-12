@@ -103,7 +103,7 @@ function subToChurn(s: AtRiskSubscriptionRow, t: TFunction): ChurnRisikoRecord {
     : s.cancelAtPeriodEnd ? t("abonnement.engine.churnReasonCancel", "Sagt opp — løper ut etter neste periode")
     : s.status === "paused" ? t("abonnement.engine.churnReasonPaused", "Pauset av kunden")
     : s.status === "pending-cancel" ? t("abonnement.engine.churnReasonPending", "Avventer kansellering")
-    : daysSinceCancel != null ? t("abonnement.engine.churnReasonCancelledDays", "Kansellert for {{days}} dager siden", { days: daysSinceCancel })
+    : daysSinceCancel != null ? t("abonnement.engine.churnReason", "Kansellert for {{days}} dager siden", { days: daysSinceCancel })
     : t("abonnement.engine.churnReasonUnknown", "Avvik i abonnement");
   const periode = s.billingPeriod === "month" ? t("abonnement.engine.periodMonth", "Mnd") : s.billingPeriod === "year" ? t("abonnement.engine.periodYear", "År") : s.billingPeriod === "week" ? t("abonnement.engine.periodWeek", "Uke") : "—";
   const nokVal = s.recurringAmount != null ? Math.round(s.recurringAmount / 100) : 0;
@@ -1186,7 +1186,7 @@ function triggerSourceLabel(source: string, t: TFunction): string {
     case "manual-dry": return t("abonnement.engine.triggerManualDry", "Dry-run");
     case "manual-single": return t("abonnement.engine.triggerManualSingle", "Manuell · enkelt");
     case "manual-dry-single": return t("abonnement.engine.triggerManualDrySingle", "Dry-run · enkelt");
-    case "manual-force-single": return t("abonnement.engine.triggerManualForceSingle", "Tvunget · enkelt");
+    case "manual-force-single": return t("abonnement.engine.triggerManual", "Tvunget · enkelt");
     default: return source;
   }
 }
@@ -1541,7 +1541,7 @@ function FornyelsesKontrollSeksjon() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("abonnement.engine.confirmForceTitle", "Kjøre fornyelses-jobben nå?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("abonnement.engine.confirmForceDescription", "Dette starter den ekte fornyelses-jobben mot alle abonnementer som forfaller. Det opprettes nye fornyings-ordre, sendes til betalings-adapteret og resultatet logges. Bruk dry-run først hvis du er usikker.")}
+              {t("abonnement.engine.confirmForce", "Dette starter den ekte fornyelses-jobben mot alle abonnementer som forfaller. Det opprettes nye fornyings-ordre, sendes til betalings-adapteret og resultatet logges. Bruk dry-run først hvis du er usikker.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1870,7 +1870,7 @@ export default function AbonnementsMotoren() {
               <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
                 {subs.active === 0
                   ? t("abonnement.engine.pipelineNoActive", "Ingen aktive abonnementer ennå. Tall fylles inn etter første abo-ordre.")
-                  : t("abonnement.engine.championsLoyalKunderKlare", "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling.", { champions, loyal })}
+                  : t("abonnement.engine.championsLoyal", "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling.", { champions, loyal })}
               </div>
             </>
           )}

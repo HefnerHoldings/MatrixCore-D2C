@@ -34,6 +34,8 @@ avsender og betalingsmetoder, men de deler samme:
 | `09-platform-modes.md`                   | woo_only / hybrid / standalone |
 | `10-migration-strategy.md`               | Backward compat + default-front backfill |
 | `11-testing-and-rollout.md`              | Hvordan rulle ut nye fronter trygt |
+| `14-front-vs-admin.md`                   | Kontrakt + decoupled storefront-deploy |
+| `16-new-front-runbook.md`                | **Drift-runbook**: ende-til-ende sjekkliste for ny front |
 
 ## Sentrale prinsipper
 

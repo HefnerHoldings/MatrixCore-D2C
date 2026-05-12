@@ -25,6 +25,12 @@ import {
   invalidateAbCache,
 } from "../services/search-ab-experiments";
 import {
+  computeSearchAbVariantStats,
+  SEARCH_AB_MIN_SAMPLE_PER_VARIANT,
+  SEARCH_AB_SIGNIFICANCE_ALPHA,
+  twoPropZTest,
+} from "../services/search-ab-significance";
+import {
   searchAbExperiments,
   searchBotFlags,
   insertSearchAbExperimentSchema,
@@ -47,7 +53,17 @@ interface TopQueryRow {
   uniqueClickedProducts: number;
   ctr: number;
   lastSeen: string | null;
+  // Task #2076 — antall søk fra trending-widgetene (`trending` +
+  // `trending_suggest`). Vises som egen kolonne i Topp-spørringer-fanen
+  // slik at editorer ser hvilke spørringer trending-trafikken faktisk
+  // konverterer på, uten å pivotere CSV.
+  trendingSearches: number;
 }
+
+// Task #2076 — kilder som teller som "trending-trafikk" når vi
+// aggregerer trendingSearches. Holdt sentralt så frontend og CSV deler
+// definisjon.
+const TRENDING_SOURCES = ["trending", "trending_suggest"] as const;
 
 interface SearchAnalyticsResponse {
   rangeFrom: string;
@@ -196,16 +212,36 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
         frontFilter = requestedFrontId;
       }
 
+      // Task #2076 — valgfritt `?source=`-filter. `trending` matcher både
+      // Home-widgeten og modal-suggest-trendingene; alle andre verdier
+      // brukes som eksakt match. `direct` mappes til NULL/`direct`-rader
+      // siden eldre events ikke alltid satte `source`.
+      const rawSource = typeof req.query.source === "string" ? req.query.source.trim() : "";
+      const sourceFilterValues: string[] | null = rawSource
+        ? (rawSource === "trending" ? [...TRENDING_SOURCES]
+          : rawSource === "direct" ? ["direct"]
+          : [rawSource])
+        : null;
+      const sourceFilterIncludesNull = sourceFilterValues?.includes("direct") ?? false;
+      const sourceFilterSql = sourceFilterValues
+        ? sql`AND (source = ANY(${sourceFilterValues}) ${sourceFilterIncludesNull ? sql`OR source IS NULL` : sql``})`
+        : sql``;
+
       const rowsResult = await db.execute(sql`
         SELECT query_norm,
                (ARRAY_AGG(query_text ORDER BY created_at DESC))[1] AS query_text,
                COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
                COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks,
                COUNT(DISTINCT product_slug) FILTER (WHERE event_name = 'search_click' AND product_slug IS NOT NULL)::int AS unique_clicked_products,
+               COUNT(*) FILTER (
+                 WHERE event_name = 'search_performed'
+                   AND source = ANY(${[...TRENDING_SOURCES]})
+               )::int AS trending_searches,
                MAX(created_at) AS last_seen
           FROM search_analytics_events
          WHERE created_at >= ${from} AND created_at < ${to}
            ${frontFilter ? sql`AND front_id = ${frontFilter}` : sql``}
+           ${sourceFilterSql}
          GROUP BY query_norm
       `);
       const rows = ((rowsResult as { rows?: Array<Record<string, unknown>> }).rows
@@ -227,6 +263,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           uniqueClickedProducts: Number(r.unique_clicked_products ?? r.uniqueClickedProducts ?? 0),
           ctr,
           lastSeen: r.last_seen ? new Date(String(r.last_seen)).toISOString() : null,
+          trendingSearches: Number(r.trending_searches ?? r.trendingSearches ?? 0),
         };
       });
 
@@ -292,6 +329,19 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           frontFilter = requestedFrontId;
         }
 
+        // Task #2076 — speil topp-listens kilde-filter slik at drill-
+        // down-tallene matcher det editor ser i listen.
+        const rawSource = typeof req.query.source === "string" ? req.query.source.trim() : "";
+        const sourceFilterValues: string[] | null = rawSource
+          ? (rawSource === "trending" ? [...TRENDING_SOURCES]
+            : rawSource === "direct" ? ["direct"]
+            : [rawSource])
+          : null;
+        const sourceFilterIncludesNull = sourceFilterValues?.includes("direct") ?? false;
+        const sourceFilterSql = sourceFilterValues
+          ? sql`AND (source = ANY(${sourceFilterValues}) ${sourceFilterIncludesNull ? sql`OR source IS NULL` : sql``})`
+          : sql``;
+
         const totalsResult = await db.execute(sql`
           SELECT COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
                  COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks,
@@ -300,6 +350,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
            WHERE query_norm = ${queryNormRaw}
              AND created_at >= ${from} AND created_at < ${to}
              ${frontFilter ? sql`AND front_id = ${frontFilter}` : sql``}
+             ${sourceFilterSql}
         `);
         const totalsRows = ((totalsResult as { rows?: Array<Record<string, unknown>> }).rows
           ?? (totalsResult as Array<Record<string, unknown>>)) as Array<Record<string, unknown>>;
@@ -318,6 +369,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
              AND event_name = 'search_click'
              AND created_at >= ${from} AND created_at < ${to}
              ${frontFilter ? sql`AND front_id = ${frontFilter}` : sql``}
+             ${sourceFilterSql}
            GROUP BY product_slug
            ORDER BY clicks DESC
            LIMIT ${limit}
@@ -1190,6 +1242,80 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           })
           .sort((a, b) => (a.day === b.day ? a.source.localeCompare(b.source) : a.day.localeCompare(b.day)));
         csv = csvRows(flat, ["day", "source", "searches", "clicks", "ctr", "orders", "purchase_rate", "revenue_ore"]);
+      } else if (tab === "ab-products") {
+        // Task #2073 — CSV-eksport for AB-variant produkt-drill-down.
+        // Speiler /api/admin/reports/search-ab/:experimentId/products
+        // (samme variant vs control sammenligning, samme front-scoping
+        // og bot-filter). Krever ?experimentId=...&variantKey=....
+        const experimentId = typeof req.query.experimentId === "string" ? req.query.experimentId.trim() : "";
+        const variantKey = typeof req.query.variantKey === "string" ? req.query.variantKey.trim() : "";
+        if (!experimentId || !variantKey) {
+          return res.status(400).json({ error: "missing_params" });
+        }
+        const variantTag = `${experimentId}::${variantKey}`;
+        const controlTag = `${experimentId}::control`;
+        const r = await db.execute<{
+          ab_variant: string;
+          product_slug: string | null;
+          impressions: number;
+          clicks: number;
+        }>(sql`
+          SELECT ab_variant,
+                 product_slug,
+                 COUNT(*) FILTER (WHERE event_name = 'search_impression')::int AS impressions,
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+            FROM search_analytics_events
+            WHERE ab_variant IN (${variantTag}, ${controlTag})
+              AND product_slug IS NOT NULL
+              AND created_at >= ${from} AND created_at < ${to}
+              AND COALESCE(bot_flagged, FALSE) = FALSE
+              ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+            GROUP BY ab_variant, product_slug
+        `);
+        type Row = { impressions: number; clicks: number };
+        const variantBySlug = new Map<string, Row>();
+        const controlBySlug = new Map<string, Row>();
+        let variantTotalClicks = 0;
+        let controlTotalClicks = 0;
+        for (const row of r.rows) {
+          const slug = String(row.product_slug);
+          const impressions = Number(row.impressions ?? 0);
+          const clicks = Number(row.clicks ?? 0);
+          if (row.ab_variant === variantTag) {
+            variantBySlug.set(slug, { impressions, clicks });
+            variantTotalClicks += clicks;
+          } else if (row.ab_variant === controlTag) {
+            controlBySlug.set(slug, { impressions, clicks });
+            controlTotalClicks += clicks;
+          }
+        }
+        const slugs = new Set<string>([...variantBySlug.keys(), ...controlBySlug.keys()]);
+        const products = Array.from(slugs).map((slug) => {
+          const v = variantBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
+          const c = controlBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
+          const variantClickShare = variantTotalClicks > 0 ? v.clicks / variantTotalClicks : 0;
+          const controlClickShare = controlTotalClicks > 0 ? c.clicks / controlTotalClicks : 0;
+          return {
+            product_slug: slug,
+            variant_impressions: v.impressions,
+            variant_clicks: v.clicks,
+            variant_ctr: v.impressions > 0 ? (v.clicks / v.impressions).toFixed(4) : "0",
+            variant_click_share: variantClickShare.toFixed(4),
+            control_impressions: c.impressions,
+            control_clicks: c.clicks,
+            control_ctr: c.impressions > 0 ? (c.clicks / c.impressions).toFixed(4) : "0",
+            control_click_share: controlClickShare.toFixed(4),
+            diff_click_share: (variantClickShare - controlClickShare).toFixed(4),
+          };
+        }).sort((a, b) =>
+          (b.variant_clicks + b.variant_impressions) - (a.variant_clicks + a.variant_impressions),
+        );
+        csv = csvRows(products, [
+          "product_slug",
+          "variant_impressions", "variant_clicks", "variant_ctr", "variant_click_share",
+          "control_impressions", "control_clicks", "control_ctr", "control_click_share",
+          "diff_click_share",
+        ]);
       } else if (tab === "tasks") {
         const r = await db.execute<Record<string, unknown>>(sql`
           SELECT week_key, front_id, query_norm, query_text, search_count, status, ack_at, ack_by, created_at
@@ -1200,14 +1326,32 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
         csv = csvRows(r.rows, ["week_key", "front_id", "query_norm", "query_text", "search_count", "status", "ack_at", "ack_by", "created_at"]);
       } else {
         // 'top' eller 'no-results'
+        // Task #2076 — speil `?source=`-filteret og `trending_searches`-
+        // kolonnen fra JSON-endepunktet slik at CSV-eksporten matcher
+        // det editor ser i tabellen.
+        const rawSource = typeof req.query.source === "string" ? req.query.source.trim() : "";
+        const sourceFilterValues: string[] | null = rawSource
+          ? (rawSource === "trending" ? [...TRENDING_SOURCES]
+            : rawSource === "direct" ? ["direct"]
+            : [rawSource])
+          : null;
+        const sourceFilterIncludesNull = sourceFilterValues?.includes("direct") ?? false;
+        const sourceFilterSql = sourceFilterValues
+          ? sql`AND (source = ANY(${sourceFilterValues}) ${sourceFilterIncludesNull ? sql`OR source IS NULL` : sql``})`
+          : sql``;
         const r = await db.execute<Record<string, unknown>>(sql`
           SELECT query_norm,
                  (ARRAY_AGG(query_text ORDER BY created_at DESC))[1] AS query_text,
                  COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
-                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks,
+                 COUNT(*) FILTER (
+                   WHERE event_name = 'search_performed'
+                     AND source = ANY(${[...TRENDING_SOURCES]})
+                 )::int AS trending_searches
             FROM search_analytics_events
            WHERE created_at >= ${from} AND created_at < ${to}
              ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+             ${sourceFilterSql}
            GROUP BY query_norm
            ${tab === "no-results" ? sql`HAVING COUNT(*) FILTER (WHERE event_name='search_click') = 0` : sql``}
            ORDER BY searches DESC
@@ -1220,8 +1364,9 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
             searches: Number(row.searches),
             clicks: Number(row.clicks),
             ctr: Number(row.searches) > 0 ? (Number(row.clicks) / Number(row.searches)).toFixed(4) : "0",
+            trending_searches: Number(row.trending_searches ?? 0),
           })),
-          ["query_norm", "query_text", "searches", "clicks", "ctr"],
+          ["query_norm", "query_text", "searches", "clicks", "ctr", "trending_searches"],
         );
       }
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -1262,7 +1407,12 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
       const body = { ...(req.body ?? {}) };
       // Front-bundet admin kan ikke opprette eksperimenter for andre fronter.
       if (currentSessionFrontId(req)) body.frontId = currentSessionFrontId(req);
-      const parsed = insertSearchAbExperimentSchema.safeParse(body);
+      // Task #2074 — system-only felter kan aldri settes via API.
+      const createSchema = insertSearchAbExperimentSchema.omit({
+        autoStopWinnerKey: true,
+        autoStopDecidedAt: true,
+      });
+      const parsed = createSchema.safeParse(body);
       if (!parsed.success) return res.status(400).json({ error: "invalid_payload", issues: parsed.error.issues });
       const [row] = await db.insert(searchAbExperiments).values({
         ...parsed.data,
@@ -1287,7 +1437,14 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
       if (existing.frontId && !userCanAccessFront(req, existing.frontId)) {
         return res.status(403).json({ error: "front_access_denied" });
       }
-      const patchSchema = insertSearchAbExperimentSchema.partial().extend({
+      // Task #2074 — `autoStopWinnerKey`/`autoStopDecidedAt` settes
+      // KUN av auto-stopp-jobben (system). Klienter får lov å sette
+      // `autoStopOnWinner` (toggle), men vi stripper system-feltene
+      // fra payloaden så ingen kan forfalske en "vinner".
+      const patchSchema = insertSearchAbExperimentSchema.partial().omit({
+        autoStopWinnerKey: true,
+        autoStopDecidedAt: true,
+      }).extend({
         frontId: z.string().optional().nullable(),
       });
       const parsed = patchSchema.safeParse(req.body ?? {});
@@ -1348,127 +1505,87 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           GROUP BY ab_variant
           ORDER BY searches DESC
       `);
-      // Task #2064 — beregn statistisk signifikans pr. variant vs kontroll.
-      // Bruker two-proportion z-test på CTR (klikk/søk). Anbefaling avgjøres
-      // av p-verdi + lift + minimum sample-størrelse.
-      const MIN_SAMPLE_PER_VARIANT = 100;
-      const SIGNIFICANCE_ALPHA = 0.05;
-      // Φ(z): standard normal CDF via erf-approksimasjon (Abramowitz 7.1.26).
-      const erf = (x: number): number => {
-        const sign = x < 0 ? -1 : 1;
-        const ax = Math.abs(x);
-        const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741;
-        const a4 = -1.453152027, a5 = 1.061405429, p = 0.3275911;
-        const t = 1 / (1 + p * ax);
-        const y = 1 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-ax * ax);
-        return sign * y;
-      };
-      const normalCdf = (z: number): number => 0.5 * (1 + erf(z / Math.SQRT2));
-      const twoPropZTest = (
-        clicksA: number, nA: number, clicksB: number, nB: number,
-      ): { z: number; pValue: number } => {
-        if (nA <= 0 || nB <= 0) return { z: 0, pValue: 1 };
-        const pA = clicksA / nA;
-        const pB = clicksB / nB;
-        const pooled = (clicksA + clicksB) / (nA + nB);
-        const se = Math.sqrt(pooled * (1 - pooled) * (1 / nA + 1 / nB));
-        if (!Number.isFinite(se) || se === 0) return { z: 0, pValue: 1 };
-        const z = (pA - pB) / se;
-        const pValue = 2 * (1 - normalCdf(Math.abs(z)));
-        return { z, pValue: Math.max(0, Math.min(1, pValue)) };
-      };
-
-      type RawVariant = {
-        experimentId: string; variantKey: string; tag: string;
-        searches: number; clicks: number; impressions: number; ctr: number;
-      };
-      const raw: RawVariant[] = r.rows.map((row) => {
+      // Task #2064/#2074 — signifikans-mat ligger nå i
+      // `services/search-ab-significance.ts` så auto-stopp-jobben kan
+      // gjenbruke nøyaktig samme regler.
+      const raw = r.rows.map((row) => {
         const [experimentId, variantKey] = String(row.ab_variant).split("::");
-        const searches = Number(row.searches ?? 0);
-        const clicks = Number(row.clicks ?? 0);
         return {
           experimentId,
           variantKey,
-          tag: String(row.ab_variant),
-          searches, clicks,
+          searches: Number(row.searches ?? 0),
+          clicks: Number(row.clicks ?? 0),
           impressions: Number(row.impressions ?? 0),
-          ctr: searches > 0 ? clicks / searches : 0,
         };
       });
-
-      // Grupper pr. eksperiment og finn kontroll-variant.
-      const byExp = new Map<string, RawVariant[]>();
-      for (const v of raw) {
-        const arr = byExp.get(v.experimentId) ?? [];
-        arr.push(v);
-        byExp.set(v.experimentId, arr);
-      }
-
-      type Recommendation = "winner" | "loser" | "needs_more_data" | "control" | "inconclusive";
-      const variants = raw.map((v) => {
-        const group = byExp.get(v.experimentId) ?? [];
-        const control = group.find((g) => g.variantKey === "control") ?? null;
-        if (!control || v.variantKey === "control") {
-          const recommendation: Recommendation = "control";
-          return {
-            ...v,
-            isControl: v.variantKey === "control",
-            controlCtr: control ? control.ctr : null,
-            lift: null as number | null,
-            pValue: null as number | null,
-            confidenceLow: null as number | null,
-            confidenceHigh: null as number | null,
-            recommendation,
-            minSamplePerVariant: MIN_SAMPLE_PER_VARIANT,
-            significanceAlpha: SIGNIFICANCE_ALPHA,
-          };
-        }
-        const lift = v.ctr - control.ctr;
-        const { pValue } = twoPropZTest(v.clicks, v.searches, control.clicks, control.searches);
-        // 95 % konfidensintervall for forskjellen i andeler.
-        const seDiff = Math.sqrt(
-          (v.ctr * (1 - v.ctr)) / Math.max(1, v.searches)
-          + (control.ctr * (1 - control.ctr)) / Math.max(1, control.searches),
-        );
-        const z975 = 1.959963984540054;
-        const ciLow = lift - z975 * seDiff;
-        const ciHigh = lift + z975 * seDiff;
-        let recommendation: Recommendation;
-        if (v.searches < MIN_SAMPLE_PER_VARIANT || control.searches < MIN_SAMPLE_PER_VARIANT) {
-          recommendation = "needs_more_data";
-        } else if (pValue < SIGNIFICANCE_ALPHA && lift > 0) {
-          recommendation = "winner";
-        } else if (pValue < SIGNIFICANCE_ALPHA && lift < 0) {
-          recommendation = "loser";
-        } else {
-          recommendation = "inconclusive";
-        }
-        return {
-          ...v,
-          isControl: false,
-          controlCtr: control.ctr,
-          lift,
-          pValue,
-          confidenceLow: ciLow,
-          confidenceHigh: ciHigh,
-          recommendation,
-          minSamplePerVariant: MIN_SAMPLE_PER_VARIANT,
-          significanceAlpha: SIGNIFICANCE_ALPHA,
-        };
-      });
+      const variants = computeSearchAbVariantStats(raw);
 
       res.json({
         rangeFrom: from.toISOString(),
         rangeTo: to.toISOString(),
         variants,
         config: {
-          minSamplePerVariant: MIN_SAMPLE_PER_VARIANT,
-          significanceAlpha: SIGNIFICANCE_ALPHA,
+          minSamplePerVariant: SEARCH_AB_MIN_SAMPLE_PER_VARIANT,
+          significanceAlpha: SEARCH_AB_SIGNIFICANCE_ALPHA,
         },
       });
     } catch (err) {
       logger.error("AdminSearchAnalytics", "ab report failed", { err: String(err) });
       res.status(500).json({ error: "ab_report_failed" });
+    }
+  });
+
+  // Task #2075 — daglig CTR pr. variant for å se om vinneren holder seg.
+  // Returnerer én rad pr. (dag × variant) i samme periode/front-filter
+  // som hovedrapporten, sortert på dag stigende.
+  app.get("/api/admin/reports/search-ab/timeseries", requireAdmin, async (req, res) => {
+    try {
+      await ensureSearchAnalyticsEventsTable();
+      await ensureSearchAbExperimentsTable();
+      const { from, to } = parseRangeFromQuery(req);
+      const front = resolveFrontFilter(req);
+      if (front.denied) return res.status(403).json({ error: "front_access_denied" });
+      const r = await db.execute<{
+        day: string;
+        ab_variant: string;
+        searches: number;
+        clicks: number;
+      }>(sql`
+        SELECT to_char(date_trunc('day', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+               ab_variant,
+               COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
+               COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+          FROM search_analytics_events
+         WHERE ab_variant IS NOT NULL
+           AND created_at >= ${from} AND created_at < ${to}
+           AND COALESCE(bot_flagged, FALSE) = FALSE
+           ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+         GROUP BY 1, ab_variant
+         ORDER BY 1 ASC
+      `);
+      const points = r.rows.map((row) => {
+        const tag = String(row.ab_variant);
+        const [experimentId, variantKey] = tag.split("::");
+        const searches = Number(row.searches ?? 0);
+        const clicks = Number(row.clicks ?? 0);
+        return {
+          day: String(row.day),
+          experimentId: experimentId ?? "",
+          variantKey: variantKey ?? "",
+          tag,
+          searches,
+          clicks,
+          ctr: searches > 0 ? clicks / searches : 0,
+        };
+      });
+      res.json({
+        rangeFrom: from.toISOString(),
+        rangeTo: to.toISOString(),
+        points,
+      });
+    } catch (err) {
+      logger.error("AdminSearchAnalytics", "ab timeseries failed", { err: String(err) });
+      res.status(500).json({ error: "ab_timeseries_failed" });
     }
   });
 
@@ -1526,12 +1643,23 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           controlTotalClicks += clicks;
         }
       }
+      // Task #2072 — per-produkt signifikans: two-proportion z-test pa
+      // klikk-andel (clicks/impressions) variant vs control. Krever minimum
+      // antall visninger pr. side for a unnga falske positiver pa sma tall.
+      const PRODUCT_MIN_IMPRESSIONS = 50;
+      const PRODUCT_ALPHA = 0.05;
       const slugs = new Set<string>([...variantBySlug.keys(), ...controlBySlug.keys()]);
       const products = Array.from(slugs).map((slug) => {
         const v = variantBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
         const c = controlBySlug.get(slug) ?? { impressions: 0, clicks: 0 };
         const variantClickShare = variantTotalClicks > 0 ? v.clicks / variantTotalClicks : 0;
         const controlClickShare = controlTotalClicks > 0 ? c.clicks / controlTotalClicks : 0;
+        const enoughData = v.impressions >= PRODUCT_MIN_IMPRESSIONS
+          && c.impressions >= PRODUCT_MIN_IMPRESSIONS;
+        const pValue: number | null = enoughData
+          ? twoPropZTest(v.clicks, v.impressions, c.clicks, c.impressions).pValue
+          : null;
+        const significant = pValue !== null && pValue < PRODUCT_ALPHA;
         return {
           productSlug: slug,
           variant: {
@@ -1547,6 +1675,10 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
             clickShare: controlClickShare,
           },
           diffClickShare: variantClickShare - controlClickShare,
+          pValue,
+          significant,
+          minImpressions: PRODUCT_MIN_IMPRESSIONS,
+          significanceAlpha: PRODUCT_ALPHA,
         };
       })
       .sort((a, b) => (b.variant.clicks + b.variant.impressions) - (a.variant.clicks + a.variant.impressions))
@@ -1560,6 +1692,10 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
         variantTotals: { clicks: variantTotalClicks },
         controlTotals: { clicks: controlTotalClicks },
         products,
+        config: {
+          minImpressionsPerProduct: PRODUCT_MIN_IMPRESSIONS,
+          significanceAlpha: PRODUCT_ALPHA,
+        },
       });
     } catch (err) {
       logger.error("AdminSearchAnalytics", "ab products drill-down failed", { err: String(err) });

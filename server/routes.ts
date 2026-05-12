@@ -155,6 +155,7 @@ import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
+import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
@@ -546,6 +547,27 @@ export async function registerRoutes(
     logger.info("Fronts", `Default front ready: ${result.frontId}${result.created ? " (created)" : ""}`);
   } catch (err: unknown) {
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2175 — Rydd vekk SSL-/domene-test-fronter (deaktiver, ikke slett —
+  // FK-er fra historiske ordre må bevares) og fjern front_feature_flags-rader
+  // som dupliserer katalog-defaulten. Begge er idempotente.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    const cleanup = await frontsStore.cleanupSslTestFronts();
+    if (cleanup.deactivated > 0) {
+      logger.info("Fronts", `Deaktiverte ${cleanup.deactivated} SSL-test-front(er)`, {
+        slugs: cleanup.matchedSlugs,
+      });
+    }
+    const pruned = await frontsStore.pruneRedundantFrontFeatureFlags();
+    if (pruned.removed > 0) {
+      logger.info("FrontFeatures", `Pruned ${pruned.removed} redundante feature-flag-rader`, {
+        perKey: pruned.perKey,
+      });
+    }
+  } catch (err: unknown) {
+    logger.error("Fronts", "Task #2175 cleanup failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #1050 — Backfill `product_reviews.product_slug` for gamle rader
@@ -1099,6 +1121,8 @@ export async function registerRoutes(
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);
   registerAdminLiveShoppingRoutes(app);
+  // Task #2117 — Public postback-mottaker for affiliate-konverteringer.
+  registerAffiliatePostbackRoutes(app);
   void ensureLiveShoppingTables().catch((err) => {
     // Best-effort — DDL kjøres også lazy ved første request.
     // eslint-disable-next-line no-console

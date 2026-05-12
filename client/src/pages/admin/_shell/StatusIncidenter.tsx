@@ -250,7 +250,7 @@ function IncidentModal({ components, onClose }: { components: ComponentRow[]; on
         status,
         componentKeys: Array.from(selectedComps),
         affectedFronts: [],
-        firstMessage: firstMessage ||  t("statusIncidenter.hendelsenErAapnetStatus", { status: status }),
+        firstMessage: firstMessage ||  t("statusIncidenter.hendelsenEr", { status: status }),
         componentStatus: severity === "critical" ? "major" : "degraded",
       };
       const res = await apiRequest("POST", "/api/admin/status/incidents", body0);

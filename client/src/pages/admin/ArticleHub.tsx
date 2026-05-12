@@ -117,10 +117,7 @@ function RescheduleHistoryPanel({ articleId }: { articleId: string | undefined }
         </div>
       ) : entries.length === 0 ? (
         <div className="text-[11px] text-stone-400" data-testid="text-reschedule-empty">
-          {t(
-            "articleHub.rescheduleHistory.empty",
-            "Artikkelen har aldri vært omplanlagt.",
-          )}
+          {t("articleHub.rescheduleHistory.empty", "Artikkelen har aldri vært omplanlagt.")}
         </div>
       ) : (
         <ul className="space-y-2">
@@ -441,8 +438,7 @@ export default function ArticleHub() {
         </nav>
       </header>
 
-      {/* Task #1291 — Banner som varsler om at AI auto-omskrev intro/
-          konklusjon, viser score før/etter, før/etter-diff og rollback. */}
+      {/* Task #1291 — banner for AI auto-rewrite intro/conclusion with before/after score, diff, and rollback. */}
       <NoveltyAutoRegenBanner articleId={articleId} auditLogs={hub.auditLogs || []} />
 
       <div className="flex">

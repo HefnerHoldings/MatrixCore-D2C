@@ -612,7 +612,7 @@ function PendingRow({ signature, isSelected, isExpanded, onToggleSelect, onToggl
             type="checkbox"
             checked={isSelected}
             onChange={onToggleSelect}
-            aria-label={ t("fraudSignatures.velgSignaturSsignatureHashslice", { ssignature_hashslice: s.signature_hash.slice(0, 8) })}
+            aria-label={ t("fraudSignatures.velgSignatur", { ssignature_hashslice: s.signature_hash.slice(0, 8) })}
             data-testid={`checkbox-pending-${s.id}`}
           />
         </td>

@@ -351,7 +351,7 @@ export default function InntektsPrognose() {
             </div>
           </div>
 
-          <Card title={t("inntektsPrognose.dagligPrognoseSiste90Dager", { horizon: horizon })} className="mb-4">
+          <Card title={t("inntektsPrognose.dagligPrognose", { horizon: horizon })} className="mb-4">
             <div data-testid="chart-forecast">
               <BandChart
                 actual={last90Actual}
@@ -450,12 +450,12 @@ export default function InntektsPrognose() {
                   </span>
                   {accuracyQ.data.summary.breachStreak >= 3 && (
                     <StatusPill tone="crit">
-                      <span data-testid="badge-breach-streak">{t("inntektsPrognose.bommerBreachStreakDagerPaaRad", { count: accuracyQ.data.summary.breachStreak })}</span>
+                      <span data-testid="badge-breach-streak">{t("inntektsPrognose.bommerBreach", { count: accuracyQ.data.summary.breachStreak })}</span>
                     </StatusPill>
                   )}
                   {accuracyQ.data.summary.breachStreak > 0 && accuracyQ.data.summary.breachStreak < 3 && (
                     <StatusPill tone="warn">
-                      <span data-testid="badge-breach-warn">{t("inntektsPrognose.bommerBreachStreakDagerPaaRadWarn", { count: accuracyQ.data.summary.breachStreak })}</span>
+                      <span data-testid="badge-breach-warn">{t("inntektsPrognose.bommerBreachStreak", { count: accuracyQ.data.summary.breachStreak })}</span>
                     </StatusPill>
                   )}
                 </div>

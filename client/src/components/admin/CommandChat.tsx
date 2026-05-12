@@ -193,7 +193,7 @@ export function CommandChat({
     onError: (error) => {
       setMessages((prev) => [...prev, {
         role: "assistant",
-        content: t("commandChat.beklagerDetOppstoEnFeil", { errormessage: error.message }),
+        content: t("commandChat.beklagerDet", { errormessage: error.message }),
       }]);
     },
   });

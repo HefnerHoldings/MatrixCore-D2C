@@ -245,12 +245,12 @@ export default function BlokkBibliotek() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-blokker-heading">Blokk-bibliotek</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-blokker-sub">
           {blocksQ.isSuccess
-            ? t("blokkBibliotek.blokkTyperEgendefinerteVarianter", { blockslength: blocks.length, variantslength: variants.length, blocksfilterbbisActi: blocks.filter((b) => b.isActive).length })
+            ? t("blokkBibliotek.blokkTyper", { blockslength: blocks.length, variantslength: variants.length, blocksfilterbbisActi: blocks.filter((b) => b.isActive).length })
             : "Henter blokk-typer…"}
         </div>
       </div>
 
-      <Card title="Alle blokk-typer" subtitle={t("blokkBibliotek.subtitleKlikkLagVariant")}>
+      <Card title="Alle blokk-typer" subtitle={t("blokkBibliotek.subtitleKlikk")}>
         {blocksQ.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-blocks-loading">Henter…</div>}
         {blocksQ.isError && <div className="text-[12px] text-rose-600">Klarte ikke hente blokk-typer.</div>}
         {blocksQ.isSuccess && blocks.length === 0 && (

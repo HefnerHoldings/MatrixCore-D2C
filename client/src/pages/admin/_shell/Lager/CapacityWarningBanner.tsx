@@ -1,4 +1,5 @@
 import type { CapacityWarning } from "./types";
+import i18n from "@/i18n";
 
 // Task #1973 — Inline-banner som vises når PO-receipt eller transfer-receive
 // dyttet et lager over registrert vekt-kapasitet.
@@ -20,11 +21,11 @@ export function CapacityWarningBanner({
       <span aria-hidden className="text-base leading-none mt-0.5">⚠</span>
       <div className="flex-1">
         <div className="font-medium">
-          Kapasitet overskredet på {warning.warehouseName}
+          {i18n.t("adminI18n.capacityWarningBanner.kapasitetOverskredet", "Kapasitet overskredet på")} {warning.warehouseName}
         </div>
         <div className="text-xs mt-0.5">
           {totalKg} kg av {capKg} kg ({warning.percentUsedWeight ?? "—"} %) — over med {overKg} kg.
-          Vurder overføring til annet lager.
+          {i18n.t("adminI18n.capacityWarningBanner.vurderOverforing", "Vurder overføring til annet lager.")}
         </div>
       </div>
       <button

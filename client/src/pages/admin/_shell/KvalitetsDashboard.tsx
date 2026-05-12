@@ -592,7 +592,7 @@ export default function KvalitetsDashboard() {
           <div className="py-8 text-center" data-testid="empty-timeseries">
             <div className="text-sm text-slate-700 font-medium">{"Ingen rapporter i valgt periode."}</div>
             <div className="text-[12px] text-slate-500 mt-1">
-              {t("kvalitetsDashboard.ingenRapporterBeskrivelse", { days })}
+              {t("kvalitetsDashboard.ingenRapporter", { days })}
             </div>
           </div>
         )}

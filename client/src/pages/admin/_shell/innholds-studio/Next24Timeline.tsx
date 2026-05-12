@@ -3,6 +3,7 @@ import { Card } from "../_shell";
 import type { ContentUpcomingItem } from "@/hooks/useAdminApi";
 import { formatRelative } from "@/hooks/useAdminApi";
 import { riskLabel } from "./helpers";
+import i18n from "@/i18n";
 
 const accentBg = "bg-violet-600";
 
@@ -116,10 +117,10 @@ export function Next24Timeline({
         >
           <div>
             <div className="text-sm font-semibold text-violet-800">
-              {"Stille de neste 24t — vil du fylle køen?"}
+              {i18n.t("adminI18n.next24Timeline.stilleNeste24t", "Stille de neste 24t — vil du fylle køen?")}
             </div>
             <div className="text-[12px] text-slate-600 mt-0.5">
-              {"Ingen planlagte publiseringer eller AI-leveranser. Kjør auto-fyll for å plukke nye temaer"}
+              {i18n.t("adminI18n.next24Timeline.ingenPlanlagte", "Ingen planlagte publiseringer eller AI-leveranser. Kjør auto-fyll for å plukke nye temaer")}
               fra SEO-radar og cluster-gap.
             </div>
           </div>
@@ -130,7 +131,7 @@ export function Next24Timeline({
             className={`text-[12px] ${accentBg} text-white px-3 py-1.5 rounded disabled:opacity-50 shrink-0`}
             data-testid="btn-upcoming-autofill"
           >
-            {pendingAutoFill ? "Starter…" : "⚡ Kjør auto-fyll nå"}
+            {pendingAutoFill ? i18n.t("adminI18n.next24Timeline.starter", "Starter…") : i18n.t("adminI18n.next24Timeline.kjorAutoFyll", "⚡ Kjør auto-fyll nå")}
           </button>
         </div>
       </Card>
@@ -205,7 +206,7 @@ export function Next24Timeline({
               : it.eta;
           const tooltip = `${typeLabel}: ${it.title}\n${formatRelative(liveEta)}${
             hasRisk ? `\nMangler: ${it.risks.map(riskLabel).join(", ")}` : ""
-          }${isDraggable ? `\n(${"Dra for å omplanlegge"})` : ""}`;
+          }${isDraggable ? `\n(${i18n.t("adminI18n.next24Timeline.draForAOmplanlegge", "Dra for å omplanlegge")})` : ""}`;
 
           return (
             <button
@@ -257,7 +258,7 @@ export function Next24Timeline({
         </div>
       )}
       <div className="text-[10px] text-slate-400 mt-1" data-testid="hint-timeline-drag">
-        Tips: Dra en blå/rosa prikk for å omplanlegge publiseringen, eller en grå auto-fyll-prikk for å justere når innholdet skal genereres.
+        {i18n.t("adminI18n.next24Timeline.tipsDra", "Tips: Dra en blå/rosa prikk for å omplanlegge publiseringen, eller en grå auto-fyll-prikk for å justere når innholdet skal genereres.")}
       </div>
 
       {items.some((it) => it.risks.length > 0) && (
@@ -297,7 +298,7 @@ export function Next24Timeline({
                           className="text-[10px] px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
                           data-testid={`btn-upcoming-image-${it.id}`}
                         >
-                          {pendingAction === `${aid}:image` ? "…" : "Generer bilde nå"}
+                          {pendingAction === `${aid}:image` ? "…" : i18n.t("adminI18n.next24Timeline.genererBildeNa", "Generer bilde nå")}
                         </button>
                       )}
                       {it.risks.includes("missing_sources") && (

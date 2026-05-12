@@ -773,6 +773,14 @@ export const affiliatePartnerConfigs = pgTable("affiliate_partner_configs", {
   bankAccount: text("bank_account"),
   payoutDayOfMonth: integer("payout_day_of_month").notNull().default(15),
   notes: text("notes"),
+  // Task #2117 — Postback (server-til-server) konfigurasjon for affiliates.
+  // `postbackSecret` brukes som HMAC-SHA256-nøkkel for å validere
+  // signatur-headeren på innkommende konverterings-postbacks. `selfIp`
+  // er en kjent klient-IP som signaliserer mistenksom egen-konvertering
+  // (bestilt fra egen lenke/maskin).
+  postbackEnabled: boolean("postback_enabled").notNull().default(false),
+  postbackSecret: text("postback_secret"),
+  selfIp: text("self_ip"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -787,7 +795,16 @@ export type InsertAffiliatePartnerConfig = z.infer<typeof insertAffiliatePartner
 export type AffiliatePartnerConfig = typeof affiliatePartnerConfigs.$inferSelect;
 
 // 5. Affiliate-kommisjoner — én rad per ordre-attribusjon til en partner.
-export const AFFILIATE_COMMISSION_STATUSES = ["pending", "approved", "included", "paid", "void"] as const;
+// Task #2117 — Lagt til `flagged` så fraud-flagging kan stoppe en kommisjon
+// fra å bli inkludert i utbetaling før manuell godkjenning.
+export const AFFILIATE_COMMISSION_STATUSES = ["pending", "approved", "flagged", "included", "paid", "void"] as const;
+// Task #2117 — Hvor kom kommisjonen fra (intern attribusjon vs ekstern
+// postback). Brukes til revisjons-spor og UI-filtrering.
+export const AFFILIATE_COMMISSION_SOURCES = ["order", "postback"] as const;
+// Task #2117 — Manuell-gjennomgang-status. `auto_approved` er default
+// (ingen fraud-signaler); `pending_review` settes når fraud-score er over
+// terskelen; `cleared`/`rejected` settes manuelt fra admin.
+export const AFFILIATE_COMMISSION_REVIEW_STATES = ["auto_approved", "pending_review", "cleared", "rejected"] as const;
 export const affiliateCommissions = pgTable("affiliate_commissions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   partnerId: varchar("partner_id").notNull(),
@@ -800,6 +817,13 @@ export const affiliateCommissions = pgTable("affiliate_commissions", {
   payoutId: varchar("payout_id"),
   utmSource: text("utm_source"),
   note: text("note"),
+  // Task #2117 — postback / fraud-felter.
+  source: text("source").notNull().default("order"),
+  externalConversionId: text("external_conversion_id"),
+  clickIp: text("click_ip"),
+  fraudScore: integer("fraud_score").notNull().default(0),
+  fraudFlags: jsonb("fraud_flags").$type<string[]>().notNull().default([]),
+  reviewState: text("review_state").notNull().default("auto_approved"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -807,6 +831,10 @@ export const affiliateCommissions = pgTable("affiliate_commissions", {
   index("affiliate_commissions_order_idx").on(table.orderId),
   index("affiliate_commissions_payout_idx").on(table.payoutId),
   index("affiliate_commissions_status_idx").on(table.status),
+  // Idempotens-nøkkel for postback: én ekstern-id per partner.
+  uniqueIndex("affiliate_commissions_partner_external_idx")
+    .on(table.partnerId, table.externalConversionId)
+    .where(sql`${table.externalConversionId} IS NOT NULL`),
 ]);
 
 export const insertAffiliateCommissionSchema = createInsertSchema(affiliateCommissions, {
@@ -1757,6 +1785,14 @@ export const searchAbExperiments = pgTable("search_ab_experiments", {
   status: text("status").notNull().default("draft"),
   startsAt: timestamp("starts_at"),
   endsAt: timestamp("ends_at"),
+  // Task #2074 — opt-in auto-stopp ved klar signifikant vinner. Når true,
+  // setter den nattlige `processSearchAbAutoStop`-jobben status='ended'
+  // så snart en variant har p<0.05, lift>0 og minst MIN_SAMPLE søk pr.
+  // variant. Vinner-key og tidspunkt lagres så admin kan se hva som ble
+  // valgt (audit_logs har full kontekst inkl. p-verdi/lift).
+  autoStopOnWinner: boolean("auto_stop_on_winner").notNull().default(false),
+  autoStopWinnerKey: text("auto_stop_winner_key"),
+  autoStopDecidedAt: timestamp("auto_stop_decided_at"),
   createdBy: varchar("created_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

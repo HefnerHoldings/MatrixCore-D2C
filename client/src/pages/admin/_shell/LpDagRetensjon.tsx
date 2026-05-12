@@ -179,11 +179,11 @@ function RetentionCard() {
           <span className="font-mono uppercase tracking-wider text-[10px] px-1.5 py-0.5 rounded bg-rose-200 text-rose-900 mt-0.5">Varsel</span>
           <div>
             <div className="font-semibold">
-              {t("lpDagRetensjon.pruneJobbenHarIkkeFullfoertPaaOver", { hours: staleThresholdHours })}
+              {t("lpDagRetensjon.pruneJobben", { hours: staleThresholdHours })}
             </div>
             <div className="text-[11px] text-rose-700 mt-0.5" data-testid="text-stale-detail">
               {lastSuccessAt
-                ? t("lpDagRetensjon.sisteVellykkedeKjoering", { fmtDateTimelastSucce: fmtDateTime(lastSuccessAt) })
+                ? t("lpDagRetensjon.sisteVellykkede", { fmtDateTimelastSucce: fmtDateTime(lastSuccessAt) })
                 : "Ingen vellykkede kjøringer er registrert ennå."}
               {" "}{"Sjekk scheduler-helsen, eller bruk «Kjør prune nå» under for å verifisere at jobben fungerer."}
             </div>
@@ -299,7 +299,7 @@ function RetentionEditor({
       </div>
       {!validNumber && (
         <span className="text-[11px] text-rose-600" data-testid="text-invalid-retention">
-          {t("lpDagRetensjon.maaVaereEtHeltallMellom", { min: RETENTION_MIN, max: RETENTION_MAX.toLocaleString("nb-NO") })}
+          {t("lpDagRetensjon.maaVaere", { min: RETENTION_MIN, max: RETENTION_MAX.toLocaleString("nb-NO") })}
         </span>
       )}
     </div>

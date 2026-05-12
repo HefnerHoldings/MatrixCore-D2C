@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, StatusPill } from "../_shell";
 import { AdminEmptyState } from "../_states";
+import i18n from "@/i18n";
 
 interface RiskItem {
   sku: string;
@@ -29,7 +30,7 @@ function tone(r: RiskItem["risk"]): "ok" | "warn" | "crit" | "neutral" {
 }
 function label(r: RiskItem["risk"]): string {
   if (r === "kritisk") return "Kritisk";
-  if (r === "hoy") return "Høy";
+  if (r === "hoy") return i18n.t("adminI18n.stockOutRiskCard.hoy", "Høy");
   if (r === "moderat") return "Moderat";
   return "OK";
 }
@@ -52,7 +53,7 @@ export function StockOutRiskCard() {
   const items = q.data?.items ?? [];
   return (
     <Card
-      title="Tomt-på-lager-risiko"
+      title={i18n.t("adminI18n.stockOutRiskCard.title", "Tomt-på-lager-risiko")}
       subtitle={q.data ? `${items.length} (sku × lager) med P(tomt) ≥ ${Math.round(q.data.threshold * 100)} % innen ${q.data.horizonDays} dager` : "Henter…"}
       className="col-span-12"
       action={
@@ -94,7 +95,7 @@ export function StockOutRiskCard() {
               <tr>
                 <th className="text-left py-2">SKU</th>
                 <th className="text-left">Lager</th>
-                <th className="text-right">Ledig nå</th>
+                <th className="text-right">{i18n.t("adminI18n.stockOutRiskCard.ledigNa", "Ledig nå")}</th>
                 <th className="text-right">I transit</th>
                 <th className="text-right">Forecast P50</th>
                 <th className="text-right" title="P(demand > supply) i horisonten — normal-approks av Poisson(λ=forecast)">P(tomt)</th>

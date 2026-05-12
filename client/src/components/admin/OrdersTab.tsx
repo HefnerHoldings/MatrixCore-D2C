@@ -85,6 +85,9 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
   }, []);
 
   const bulkActionMutation = useMutation({
+    // Task #2181 — Tag for orb-telemetri-bussen så bulk-ordre-handlinger
+    // emittes som order-events (uten å påvirke retur-verdi).
+    mutationKey: ["order", "bulk-action"],
     mutationFn: async ({ orderIds, action }: { orderIds: string[]; action: "approve" | "reject" | "retry" }) => {
       return apiRequest<BulkActionResult>("/api/admin/orders/bulk-action", {
         method: "POST",

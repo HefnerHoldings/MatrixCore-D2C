@@ -123,6 +123,30 @@ export function registerFrontsRoutes(app: Express): void {
     res.json(result);
   }));
 
+  // Task #2175 — Helse-sammendrag, cleanup, og delete-preview MÅ registreres
+  // FØR `/:id`-rutene under, ellers fanger Express dem som "id = health-summary".
+  app.get("/api/admin/fronts/health-summary", requireAdmin, asyncHandler(async (_req, res) => {
+    const summary = await store.getFrontHealthSummary();
+    res.json(summary);
+  }));
+
+  app.post("/api/admin/fronts/cleanup-feature-overrides", requireAdmin, asyncHandler(async (_req, res) => {
+    const result = await store.pruneRedundantFrontFeatureFlags();
+    try {
+      const { invalidateFrontFeatureCache } = await import("../services/front-features");
+      invalidateFrontFeatureCache();
+    } catch {
+      // ignore
+    }
+    res.json(result);
+  }));
+
+  app.get("/api/admin/fronts/:id/delete-preview", requireAdmin, asyncHandler(async (req, res) => {
+    const preview = await store.previewFrontDeletion(req.params.id);
+    if (!preview) return res.status(404).json({ error: "Front ikke funnet" });
+    res.json(preview);
+  }));
+
   app.get("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
     const front = await store.getFrontById(req.params.id);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
@@ -131,6 +155,19 @@ export function registerFrontsRoutes(app: Express): void {
 
   app.post("/api/admin/fronts", requireAdmin, asyncHandler(async (req, res) => {
     const parsed = insertFrontSchema.parse(req.body);
+    // Task #2175 — Default-fronten må ha enten et eget domene/host-alias
+    // ELLER eksplisitt isCatchAll-flagg. Catch-all-fronter fanger alle
+    // ikke-matchede host-headere — det skal være et bevisst valg.
+    if (parsed.isDefault === true) {
+      const hasDomain = !!(parsed.domain && parsed.domain.trim());
+      const hasAliases = Array.isArray(parsed.hostAliases) && parsed.hostAliases.length > 0;
+      if (!hasDomain && !hasAliases && parsed.isCatchAll !== true) {
+        return res.status(400).json({
+          error: "default_front_requires_domain_or_catch_all",
+          message: "Default-fronten må ha enten domene/host-alias eller eksplisitt «catch-all»-flagg.",
+        });
+      }
+    }
     const front = await store.createFront(parsed);
     invalidateFrontCache();
 
@@ -263,6 +300,29 @@ export function registerFrontsRoutes(app: Express): void {
 
   app.patch("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
     const parsed = insertFrontSchema.partial().parse(req.body);
+    // Task #2175 — Hvis endringen lar fronten ende opp som default uten
+    // domene/aliaser/catch-all, blokker. Vi må merge mot eksisterende rad
+    // siden PATCH er delvis.
+    const existing = await store.getFrontById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Front ikke funnet" });
+    const next = {
+      isDefault: parsed.isDefault ?? existing.isDefault === true,
+      domain: parsed.domain !== undefined ? parsed.domain : existing.domain,
+      hostAliases: parsed.hostAliases !== undefined
+        ? parsed.hostAliases
+        : (existing.hostAliases ?? []),
+      isCatchAll: parsed.isCatchAll !== undefined ? parsed.isCatchAll : existing.isCatchAll === true,
+    };
+    if (next.isDefault === true) {
+      const hasDomain = !!(next.domain && String(next.domain).trim());
+      const hasAliases = Array.isArray(next.hostAliases) && next.hostAliases.length > 0;
+      if (!hasDomain && !hasAliases && next.isCatchAll !== true) {
+        return res.status(400).json({
+          error: "default_front_requires_domain_or_catch_all",
+          message: "Default-fronten må ha enten domene/host-alias eller eksplisitt «catch-all»-flagg.",
+        });
+      }
+    }
     const front = await store.updateFront(req.params.id, parsed);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
     invalidateFrontCache(req.params.id);
@@ -270,6 +330,21 @@ export function registerFrontsRoutes(app: Express): void {
   }));
 
   app.post("/api/admin/fronts/:id/set-default", requireAdmin, asyncHandler(async (req, res) => {
+    // Task #2175 — Samme invariant som POST/PATCH: en front kan ikke
+    // promoteres til default uten enten domene/host-alias eller eksplisitt
+    // catch-all-flagg. Hindrer at admin "skygge-promoterer" en bar slug
+    // utenom redigeringsskjemaet.
+    const target = await store.getFrontById(req.params.id);
+    if (!target) return res.status(404).json({ error: "Front ikke funnet" });
+    const hasDomain = !!(target.domain && String(target.domain).trim());
+    const hasAliases = Array.isArray(target.hostAliases) && target.hostAliases.length > 0;
+    const isCatchAll = target.isCatchAll === true;
+    if (!hasDomain && !hasAliases && !isCatchAll) {
+      return res.status(400).json({
+        error: "default_front_requires_domain_or_catch_all",
+        message: "Default-fronten må ha enten domene/host-alias eller eksplisitt «catch-all»-flagg. Rediger fronten først.",
+      });
+    }
     const front = await store.setDefaultFront(req.params.id);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
     invalidateFrontCache();
@@ -277,6 +352,21 @@ export function registerFrontsRoutes(app: Express): void {
   }));
 
   app.delete("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
+    // Task #2175 — Hard-blokker DELETE hvis det finnes ordre/abonnement/
+    // fakturaer/etc. som peker på fronten. Vi tillater IKKE force-bypass
+    // — orphan front_id-rader i historiske/business-tabeller er aldri OK.
+    // Admin må reassigne dataen først (f.eks. flytte ordrene til en annen
+    // front) eller deaktivere fronten via PATCH isActive=false.
+    const preview = await store.previewFrontDeletion(req.params.id);
+    if (preview && preview.totalBlocking > 0) {
+      return res.status(409).json({
+        error: "front_has_references",
+        message: "Fronten har data som peker på den. Reassigner eller arkiver dataen først, eller deaktiver fronten i stedet for å slette.",
+        blockers: preview.blockers,
+        totalBlocking: preview.totalBlocking,
+      });
+    }
+
     // Task #1035 — Rydd opp DNS-record hos leverandøren når en front
     // slettes, slik at vi ikke samler opp foreldreløse CNAME-records og
     // slug-en kan gjenbrukes umiddelbart.
@@ -319,6 +409,138 @@ export function registerFrontsRoutes(app: Express): void {
     }
 
     res.json({ ok: true });
+  }));
+
+  // ============================================================
+  // Task #2177 — Selvbetjent veiviser: deploy-snippet + smoke-test
+  // ============================================================
+  //
+  // GET /api/admin/fronts/:id/deploy-snippet
+  //   Genererer en bash-blokk som drift kan lime inn i deployment-targetet
+  //   for å starte storefront-prosessen mot riktig admin-base + slug.
+  //   Verdiene plukkes fra `system_settings.storefront_deploy_config`
+  //   (`adminBaseUrl`, `distDir`) — de samme som "Storefront deploy"-fanen
+  //   redigerer — slik at wizarden alltid speiler det drift faktisk har
+  //   konfigurert. `frontSlug` overstyres med den nye fronten sin slug.
+  app.get("/api/admin/fronts/:id/deploy-snippet", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const { SYSTEM_SETTING_KEYS, EMPTY_STOREFRONT_DEPLOY_CONFIG, storefrontDeployConfigSchema } = await import("@shared/schema");
+    const raw = await store.getSystemSetting<unknown>(SYSTEM_SETTING_KEYS.STOREFRONT_DEPLOY_CONFIG);
+    const parsed = raw ? storefrontDeployConfigSchema.safeParse(raw) : null;
+    const cfg = parsed?.success ? parsed.data : { ...EMPTY_STOREFRONT_DEPLOY_CONFIG };
+    const adminBaseUrl = (cfg.adminBaseUrl || process.env.STOREFRONT_ADMIN_BASE_URL || "").trim();
+    const distDir = (cfg.distDir || "artifacts/storefront-template/dist").trim();
+    const slug = front.slug;
+    const env: Record<string, string> = {
+      STOREFRONT_FRONT_SLUG: slug,
+      STOREFRONT_ADMIN_BASE_URL: adminBaseUrl || "<sett admin-URL>",
+      STOREFRONT_DIST_DIR: distDir,
+    };
+    if (process.env.STOREFRONT_PUBLIC_URL) {
+      env.STOREFRONT_PUBLIC_URL = process.env.STOREFRONT_PUBLIC_URL;
+    }
+    const exportLines = Object.entries(env).map(([k, v]) => `export ${k}=${JSON.stringify(v)}`);
+    const bash = [
+      "#!/usr/bin/env bash",
+      `# Storefront-deploy for "${front.name}" (slug: ${slug})`,
+      "set -euo pipefail",
+      "",
+      ...exportLines,
+      "",
+      "node ./dist/storefront-server.cjs",
+    ].join("\n");
+    const envFile = Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n") + "\n";
+    res.json({
+      frontId: front.id,
+      frontSlug: slug,
+      env,
+      bash,
+      envFile,
+      adminBaseUrlConfigured: Boolean(adminBaseUrl),
+    });
+  }));
+
+  // POST /api/admin/fronts/:id/smoke-test
+  //   Røyk-test som faktisk kaller `GET /api/storefront/v1/capabilities`
+  //   over HTTP-loopback med `X-Front-Slug: <slug>`-headeren. Vi gjør et
+  //   reelt HTTP-kall (ikke en intern funksjons-call) slik at vi tester
+  //   hele pipelinen — slug-resolver, requireFront-middleware,
+  //   listFrontFeatures, schema-validering — og avslører reelle
+  //   integrasjons-feil før admin aktiverer fronten.
+  app.post("/api/admin/fronts/:id/smoke-test", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    // Vi kjører faktisk HTTP-kall mot capabilities-routen — slik at hele
+    // pipelinen (CORS-allowlist, requireFront-middleware, X-Front-Slug-
+    // resolver, listFrontFeatures, frontCapabilities-validering) går
+    // gjennom. Det avslører reelle feil (slug ikke registrert, middleware
+    // som blokkerer, schema-mismatch) som en intern funksjon-call ikke
+    // ville fanget.
+    const port = parseInt(process.env.PORT || "5000", 10);
+    const baseHost = `http://127.0.0.1:${port}`;
+    const url = `${baseHost}/api/storefront/v1/capabilities`;
+    const startedAt = Date.now();
+    try {
+      const r = await fetch(url, {
+        method: "GET",
+        headers: {
+          "X-Front-Slug": front.slug,
+          "Accept": "application/json",
+          // Origin slik at CORS-allowlisten i storefront-v1 godtar kallet
+          // (loopback fra admin-prosessen mot egen port).
+          "Origin": baseHost,
+        },
+      });
+      const text = await r.text();
+      let body: unknown = null;
+      try { body = text ? JSON.parse(text) : null; } catch { /* keep raw */ }
+      const ms = Date.now() - startedAt;
+      if (!r.ok) {
+        res.status(502).json({
+          ok: false,
+          frontId: front.id,
+          frontSlug: front.slug,
+          status: r.status,
+          durationMs: ms,
+          error: `Capabilities-svar var ${r.status}`,
+          response: body ?? text.slice(0, 500),
+          checkedAt: new Date().toISOString(),
+        });
+        return;
+      }
+      const data = (body ?? {}) as { features?: Record<string, boolean>; frontSlug?: string };
+      const features = data.features ?? {};
+      const enabledCount = Object.values(features).filter(Boolean).length;
+      res.json({
+        ok: true,
+        frontId: front.id,
+        frontSlug: front.slug,
+        respondedSlug: data.frontSlug ?? null,
+        status: r.status,
+        durationMs: ms,
+        features,
+        enabledCount,
+        totalCount: Object.keys(features).length,
+        checkedAt: new Date().toISOString(),
+      });
+    } catch (err: unknown) {
+      const ms = Date.now() - startedAt;
+      logger.warn("Fronts", "Smoke-test feilet", {
+        frontId: front.id,
+        slug: front.slug,
+        durationMs: ms,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(502).json({
+        ok: false,
+        frontId: front.id,
+        frontSlug: front.slug,
+        durationMs: ms,
+        error: err instanceof Error ? err.message : String(err),
+        checkedAt: new Date().toISOString(),
+      });
+    }
   }));
 
   // ============================================================

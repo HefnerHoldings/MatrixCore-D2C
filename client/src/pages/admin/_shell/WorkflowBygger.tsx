@@ -627,22 +627,28 @@ function NodeInspector({
       </div>
 
       {type === "trigger" && (
-        <div>
-          <Label>Type</Label>
-          <select
-            value={data.subtype ?? "manual"}
-            onChange={(e) => onChange({ subtype: e.target.value })}
-            className="w-full border border-stone-300 px-2 py-1"
-            data-testid="select-trigger-subtype"
-          >
-            <option value="manual">Manuell</option>
-            <option value="webhook">Webhook</option>
-            <option value="schedule">Schedule</option>
-            <option value="order_paid">Ordre betalt</option>
-            <option value="customer_created">Kunde opprettet</option>
-            <option value="subscription_renewed">Abonnement fornyet</option>
-          </select>
-        </div>
+        <>
+          <div>
+            <Label>Type</Label>
+            <select
+              value={data.subtype ?? "manual"}
+              onChange={(e) => onChange({ subtype: e.target.value })}
+              className="w-full border border-stone-300 px-2 py-1"
+              data-testid="select-trigger-subtype"
+            >
+              <option value="manual">Manuell</option>
+              <option value="webhook">Webhook</option>
+              <option value="schedule">Schedule</option>
+              <option value="order_paid">Ordre betalt</option>
+              <option value="customer_created">Kunde opprettet</option>
+              <option value="subscription_renewed">Abonnement fornyet</option>
+              <option value="segment_membership_changed">Segment-medlemskap endret</option>
+            </select>
+          </div>
+          {data.subtype === "segment_membership_changed" && (
+            <SegmentMembershipTriggerConfig data={data} onChange={onChange} />
+          )}
+        </>
       )}
 
       {(type === "condition" || type === "filter") && (
@@ -807,6 +813,78 @@ function TestRunPanel({
             ))}
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+// Task #2114 — config-panel for "Segment-medlemskap endret"-trigger.
+// Henter segment-listen fra /api/admin/segments og lar admin velge
+// målsegment (req.), kildesegment (valg.) og retning (in/out/both).
+interface SegmentLite { id: string; name: string }
+
+function SegmentMembershipTriggerConfig({
+  data, onChange,
+}: { data: WfNodeData; onChange: (patch: Partial<WfNodeData>) => void }) {
+  const segments = useQuery<SegmentLite[]>({
+    queryKey: ["/api/admin/segments"],
+  });
+  const targetId = (data.targetSegmentId as string | undefined) ?? "";
+  const sourceId = (data.sourceSegmentId as string | undefined) ?? "";
+  const direction = (data.direction as string | undefined) ?? "in";
+  const opts = segments.data ?? [];
+
+  return (
+    <div className="space-y-3 border-t border-stone-200 pt-3" data-testid="panel-trigger-segment-membership">
+      <div>
+        <Label>Mål-segment</Label>
+        <select
+          value={targetId}
+          onChange={(e) => onChange({ targetSegmentId: e.target.value || undefined })}
+          className="w-full border border-stone-300 px-2 py-1"
+          data-testid="select-target-segment"
+        >
+          <option value="">— velg segment —</option>
+          {opts.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label>Kilde-segment (valgfritt)</Label>
+        <select
+          value={sourceId}
+          onChange={(e) => onChange({ sourceSegmentId: e.target.value || undefined })}
+          className="w-full border border-stone-300 px-2 py-1"
+          data-testid="select-source-segment"
+        >
+          <option value="">— ingen —</option>
+          {opts.filter((s) => s.id !== targetId).map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+        <div className="text-[11px] text-stone-500 mt-1">
+          {"Hvis satt: kjør kun når kunden også er medlem av kilde-segmentet."}
+        </div>
+      </div>
+      <div>
+        <Label>Retning</Label>
+        <select
+          value={direction}
+          onChange={(e) => onChange({ direction: e.target.value })}
+          className="w-full border border-stone-300 px-2 py-1"
+          data-testid="select-direction"
+        >
+          <option value="in">{"Inn (entered)"}</option>
+          <option value="out">{"Ut (exited)"}</option>
+          <option value="both">{"Begge"}</option>
+        </select>
+      </div>
+      {segments.isLoading && (
+        <div className="text-[11px] text-stone-500" data-testid="text-segments-loading">{"Laster segmenter…"}</div>
+      )}
+      {segments.isError && (
+        <div className="text-[11px] text-rose-600" data-testid="text-segments-error">{"Kunne ikke hente segmenter."}</div>
       )}
     </div>
   );

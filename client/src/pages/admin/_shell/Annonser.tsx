@@ -2,7 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, usePauseAdCreative, useResumeAdCreative, useRefreshAdCreativeStatus, useAdReviewHistory, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AdminEmptyState } from "./_states";
 
 import { useTranslation } from "react-i18next";
@@ -165,7 +166,7 @@ export default function Annonser() {
           {isError && "Kunne ikke hente annonse-data."}
           {isReady && (
             <>
-              {t("annonser.enrichedLengthKreativeEnheterPaaTversAv", { count: enriched.length, platforms: tilgjPlatformer.length })}
+              {t("annonser.enrichedLength", { count: enriched.length, platforms: tilgjPlatformer.length })}
               {t("annonser.snittCtr", { ctr: totals.ctr.toFixed(2) })}
             </>
           )}
@@ -194,8 +195,8 @@ export default function Annonser() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? t("annonser.sliterAntallAnnonserHarCtrUnder", { count: totals.sliterAntall }) : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
-            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? t("annonser.toppRoasCreativeNameHarRoas", { name: toppRoas[0].creative.name, roas: toppRoas[0].roas.toFixed(1) }) : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? t("annonser.toppRoasTotalsRevenueKrInntekt", { revenue: formatNok(toppRoas[0].totals.revenue), spend: formatNok(toppRoas[0].totals.spend) }) : "Sørg for at konverterings-pixel er aktiv." },
+            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? t("annonser.sliterAntall", { count: totals.sliterAntall }) : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
+            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? t("annonser.toppRoas", { name: toppRoas[0].creative.name, roas: toppRoas[0].roas.toFixed(1) }) : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? t("annonser.toppRoasTotals", { revenue: formatNok(toppRoas[0].totals.revenue), spend: formatNok(toppRoas[0].totals.spend) }) : "Sørg for at konverterings-pixel er aktiv." },
           ]}
         />
       ) : (
@@ -294,8 +295,9 @@ export default function Annonser() {
                         <span><span className="text-slate-500">ROAS </span><span className={`font-semibold tabular-nums ${e.roas <= 1 ? "text-rose-600" : e.roas < 3 ? "text-amber-600" : "text-emerald-600"}`}>{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></span>
                         <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></span>
                       </div>
-                      <div className="flex gap-1.5 mt-3">
-                        <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-pause-${i}`}>▢ Pause</button>
+                      <PublishBlock creative={c} index={i} />
+                      <PauseResumeRow creative={c} index={i} />
+                      <div className="flex gap-1.5 mt-2">
                         <button className={`flex-1 text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-scale-${i}`}>↗ Skalér</button>
                       </div>
                     </div>
@@ -369,5 +371,431 @@ export default function Annonser() {
     </NerveShell>
     {valgtKampanje && <KampanjeDetaljDrawerOverlay record={valgtKampanje} onClose={() => setValgtKampanje(null)} />}
     </>
+  );
+}
+
+// Task #2130 — Klikkbar review-status-pill med popover-tidslinje.
+// Pillen viser nåværende `publishStatus` med samme tone som før, men er
+// nå pakket i en knapp som åpner en popover med audit-loggens
+// `ad_creative.review_*`-overganger. Tidslinjen lastes lazy (først ved
+// første åpning) for å unngå ekstra HTTP-kall for hver eneste
+// annonse i grid'et.
+const REVIEW_STATUS_LABELS: Record<string, { label: string; tone: string; icon: string }> = {
+  active:         { label: "Aktiv",        tone: "text-emerald-700",                              icon: "●" },
+  rejected:       { label: "Avvist",       tone: "text-rose-700",                                 icon: "⚠" },
+  pending_review: { label: "Til review",   tone: "text-amber-700",                                icon: "⏳" },
+  paused:         { label: "Pauset",       tone: "text-slate-600",                                icon: "⏸" },
+  removed:        { label: "Fjernet",      tone: "text-slate-500",                                icon: "✕" },
+  published:      { label: "Publisert",    tone: "text-emerald-700",                              icon: "◉" },
+};
+
+function formatHistoryAt(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return iso;
+  }
+}
+
+function ReviewStatusPill({ creative, index }: { creative: AdCreative; index: number }) {
+  const [open, setOpen] = useState(false);
+  const history = useAdReviewHistory(creative.id, open);
+  const status = creative.publishStatus ?? "";
+  const meta = REVIEW_STATUS_LABELS[status] ?? { label: status, tone: "text-slate-700", icon: "●" };
+  const platformLabel = creative.externalPlatform?.toUpperCase() ?? "";
+  const summary = (() => {
+    switch (status) {
+      case "active":         return `Aktiv på ${platformLabel} · ID ${creative.externalAdId}`;
+      case "rejected":       return `Avvist på ${platformLabel}${creative.publishError ? ` · ${creative.publishError}` : ""}`;
+      case "pending_review": return `Til review på ${platformLabel} · ID ${creative.externalAdId}`;
+      case "paused":         return `Pauset på ${platformLabel} · ID ${creative.externalAdId}`;
+      case "removed":        return `Fjernet på ${platformLabel}`;
+      case "published":      return `Publisert ${platformLabel} · ID ${creative.externalAdId}`;
+      default:               return `${meta.label} på ${platformLabel}`;
+    }
+  })();
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={`text-[10px] mb-1.5 ${meta.tone} truncate text-left w-full hover:underline`}
+          title={status === "rejected" ? (creative.publishError ?? "Klikk for review-historikk") : "Klikk for review-historikk"}
+          data-testid={`btn-review-history-${index}`}
+        >
+          {meta.icon} {summary}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="p-0 w-[340px]" align="start" data-testid={`popover-review-history-${index}`}>
+        <div className="px-3 py-2 border-b border-slate-100">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="text-[11px] font-semibold text-slate-700">Review-historikk</div>
+            <div className="text-[9px] uppercase tracking-wide text-slate-400">Nyeste først</div>
+          </div>
+          <div className="text-[10px] text-slate-500 truncate">{creative.name}</div>
+        </div>
+        <div className="max-h-[320px] overflow-y-auto">
+          {history.isLoading ? (
+            <div className="px-3 py-3 text-[11px] text-slate-500" data-testid={`text-review-history-loading-${index}`}>
+              Laster …
+            </div>
+          ) : history.isError ? (
+            <div className="px-3 py-3 text-[11px] text-rose-600" data-testid={`text-review-history-error-${index}`}>
+              Klarte ikke å hente historikken.
+            </div>
+          ) : (history.data?.items ?? []).length === 0 ? (
+            <div className="px-3 py-3 text-[11px] text-slate-500" data-testid={`text-review-history-empty-${index}`}>
+              Ingen status-overganger logget ennå. Status-sync'en kjører hver 20. minutt.
+            </div>
+          ) : (
+            <ol className="divide-y divide-slate-100">
+              {(history.data?.items ?? []).map((it) => {
+                const next = it.nextStatus ?? "";
+                const m = REVIEW_STATUS_LABELS[next] ?? { label: next || "ukjent", tone: "text-slate-700", icon: "●" };
+                return (
+                  <li key={it.id} className="px-3 py-2" data-testid={`item-review-history-${index}-${it.id}`}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className={`text-[11px] font-medium ${m.tone}`}>
+                        {m.icon} {m.label}
+                        {it.previousStatus && (
+                          <span className="ml-1 text-slate-400 font-normal">← {REVIEW_STATUS_LABELS[it.previousStatus]?.label ?? it.previousStatus}</span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 whitespace-nowrap">{formatHistoryAt(it.at)}</div>
+                    </div>
+                    {it.reviewMessage && (
+                      <div className="mt-0.5 text-[10px] text-slate-600 break-words" data-testid={`text-review-message-${index}-${it.id}`}>
+                        {it.reviewMessage}
+                      </div>
+                    )}
+                    {!it.reviewMessage && it.rawStatus && (
+                      <div className="mt-0.5 text-[10px] text-slate-400">Råstatus: {it.rawStatus}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// Task #2113 — Inline-publisering av en intern kreativ til Meta/Google.
+// Skjult bak en "Publiser"-knapp så standard-kortet ikke blir støyete.
+// Når åpen viser den platform-velger + felt for ekstern kampanje-id og
+// ad-set/ad-group-id, og rapporterer status (siste publisering / siste
+// feil) inline. Alle feilmeldinger fra adapteren er allerede norske.
+// Task #2131 — Manuell "Sjekk status nå"-knapp ved siden av status-pillen.
+// Trigger en ad-hoc poll mot Meta/Google så redaktør slipper å vente på
+// neste 20-min tikk etter å ha sendt inn en korrigert annonse.
+function RefreshStatusButton({ creative, index }: { creative: AdCreative; index: number }) {
+  const refresh = useRefreshAdCreativeStatus();
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const onClick = async () => {
+    setFeedback(null);
+    try {
+      const result = await refresh.mutateAsync({ creativeId: creative.id });
+      if (result.changed) {
+        setFeedback({ ok: true, message: `Oppdatert: ${result.status}` });
+      } else {
+        setFeedback({ ok: true, message: "Ingen endring" });
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message.replace(/^\d+:\s*/, "") : "Kunne ikke hente status";
+      setFeedback({ ok: false, message });
+    }
+  };
+
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={refresh.isPending}
+        title="Sjekk publiserings-status mot Meta/Google nå"
+        className="text-[10px] border border-slate-200 rounded px-1.5 py-0.5 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+        data-testid={`btn-refresh-status-${index}`}
+      >
+        {refresh.isPending ? "Sjekker …" : "↻ Sjekk nå"}
+      </button>
+      {feedback && (
+        <span
+          className={`text-[10px] truncate max-w-[160px] ${feedback.ok ? "text-slate-600" : "text-rose-600"}`}
+          title={feedback.message}
+          data-testid={`text-refresh-status-result-${index}`}
+        >
+          {feedback.message}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function PublishBlock({ creative, index }: { creative: AdCreative; index: number }) {
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState<"meta" | "google">(
+    (creative.externalPlatform === "google" ? "google" : "meta") as "meta" | "google",
+  );
+  const [externalCampaignId, setExternalCampaignId] = useState(creative.externalCampaignId ?? "");
+  const [externalAdsetId, setExternalAdsetId] = useState("");
+  const [lastResult, setLastResult] = useState<{ ok: boolean; message: string; url?: string | null } | null>(null);
+  const publish = usePublishAdCreative();
+
+  const onPublish = async () => {
+    setLastResult(null);
+    try {
+      const result = await publish.mutateAsync({
+        creativeId: creative.id,
+        platform,
+        externalCampaignId: externalCampaignId.trim(),
+        externalAdsetId: externalAdsetId.trim() || undefined,
+      });
+      setLastResult({
+        ok: true,
+        message: `Publisert (${result.status}) — ID ${result.externalAdId}`,
+        url: result.externalUrl,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Publisering feilet";
+      setLastResult({ ok: false, message });
+    }
+  };
+
+  return (
+    <div className="mt-3 border-t border-slate-100 pt-2">
+      {creative.externalAdId && creative.publishStatus ? (
+        // Task #2124 — Review-status fra periodisk Meta/Google-poll.
+        // "active"/"paused"/"pending_review"/"rejected"/"removed" kommer
+        // fra `ad-publish-status-sync`-jobben; "published" er initial-
+        // status fra publisering før første poll har rukket å kjøre.
+        // Task #2130 — pillen er klikkbar og åpner en popover med hele
+        // tidslinjen av status-overganger fra `audit_logs`.
+        // Task #2131 — "Sjekk nå"-knapp ved siden av pillen for ad-hoc
+        // re-poll når redaktør har sendt inn en korrigert annonse.
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="flex-1 min-w-0">
+            <ReviewStatusPill creative={creative} index={index} />
+          </div>
+          {creative.publishStatus !== "removed" && <RefreshStatusButton creative={creative} index={index} />}
+        </div>
+      ) : creative.publishStatus === "failed" && creative.publishError ? (
+        <div className="text-[10px] text-rose-600 mb-1.5 truncate" title={creative.publishError} data-testid={`text-publish-error-${index}`}>
+          ✕ {creative.publishError}
+        </div>
+      ) : null}
+
+      {!open ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="w-full text-[10px] border border-pink-200 text-pink-700 rounded px-2 py-1 hover:bg-pink-50"
+          data-testid={`btn-publish-open-${index}`}
+        >
+          ↗ Publiser til Meta/Google
+        </button>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="flex gap-1.5">
+            <select
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value as "meta" | "google")}
+              className="text-[11px] border border-slate-200 rounded px-1.5 py-1 flex-1"
+              data-testid={`select-publish-platform-${index}`}
+            >
+              <option value="meta">Meta</option>
+              <option value="google">Google Ads</option>
+            </select>
+          </div>
+          <input
+            type="text"
+            placeholder="Ekstern kampanje-ID"
+            value={externalCampaignId}
+            onChange={(e) => setExternalCampaignId(e.target.value)}
+            className="w-full text-[11px] border border-slate-200 rounded px-1.5 py-1"
+            data-testid={`input-publish-campaign-${index}`}
+          />
+          <input
+            type="text"
+            placeholder={platform === "meta" ? "Ad-set-ID" : "Ad-group-ID"}
+            value={externalAdsetId}
+            onChange={(e) => setExternalAdsetId(e.target.value)}
+            className="w-full text-[11px] border border-slate-200 rounded px-1.5 py-1"
+            data-testid={`input-publish-adset-${index}`}
+          />
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+              data-testid={`btn-publish-cancel-${index}`}
+            >
+              Avbryt
+            </button>
+            <button
+              type="button"
+              onClick={onPublish}
+              disabled={publish.isPending || !externalCampaignId.trim()}
+              className="flex-1 text-[10px] bg-pink-600 text-white rounded px-2 py-1 disabled:opacity-50"
+              data-testid={`btn-publish-confirm-${index}`}
+            >
+              {publish.isPending ? "Publiserer …" : "Publiser"}
+            </button>
+          </div>
+          {lastResult && (
+            <div
+              className={`text-[10px] ${lastResult.ok ? "text-emerald-700" : "text-rose-600"}`}
+              data-testid={`text-publish-result-${index}`}
+            >
+              {lastResult.message}
+              {lastResult.ok && lastResult.url && (
+                <>
+                  {" · "}
+                  <a href={lastResult.url} target="_blank" rel="noreferrer" className="underline" data-testid={`link-published-ad-${index}`}>
+                    Åpne i Ads Manager
+                  </a>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Task #2125 — Pause / aktivér en publisert annonse direkte fra kortet.
+// Knappen er disabled hvis kreativen ikke er publisert ennå (mangler
+// ekstern annonse-id), og bytter merkelapp basert på `publishStatus`.
+// Feilmeldinger fra plattform-API'en vises inline; suksess gir grønn
+// status-tekst som forsvinner ved neste invalidering av lista.
+function PauseResumeRow({ creative, index }: { creative: AdCreative; index: number }) {
+  const pause = usePauseAdCreative();
+  const resume = useResumeAdCreative();
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const isPublished = Boolean(creative.externalAdId && creative.externalPlatform);
+  const isPaused = creative.publishStatus === "paused";
+  const isPending = pause.isPending || resume.isPending;
+
+  const runMutation = async () => {
+    setFeedback(null);
+    try {
+      if (isPaused) {
+        const result = await resume.mutateAsync({ creativeId: creative.id });
+        setFeedback({ ok: true, message: `Aktivert (${result.status})` });
+      } else {
+        const result = await pause.mutateAsync({ creativeId: creative.id });
+        setFeedback({ ok: true, message: `Pauset (${result.status})` });
+      }
+      setConfirmOpen(false);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : (isPaused ? "Aktivering feilet" : "Pause feilet");
+      setFeedback({ ok: false, message });
+      setConfirmOpen(false);
+    }
+  };
+
+  const label = isPending
+    ? (isPaused ? "Aktiverer …" : "Pauser …")
+    : (isPaused ? "▶ Aktivér" : "▢ Pause");
+  const title = !isPublished
+    ? "Krever at kreativen er publisert til Meta eller Google"
+    : (isPaused ? "Aktivér annonsen i Ads Manager" : "Pause annonsen i Ads Manager");
+
+  const platformLabel = (creative.externalPlatform || "ukjent").toString();
+  const externalIdLabel = creative.externalAdId || "—";
+
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={() => { setFeedback(null); setConfirmOpen(true); }}
+        disabled={!isPublished || isPending}
+        title={title}
+        className="w-full text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+        data-testid={`btn-pause-${index}`}
+      >
+        {label}
+      </button>
+      {feedback && (
+        <div
+          className={`text-[10px] mt-1 ${feedback.ok ? "text-emerald-700" : "text-rose-600"}`}
+          data-testid={`text-pause-result-${index}`}
+        >
+          {feedback.message}
+        </div>
+      )}
+      {confirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          data-testid={`dialog-pause-confirm-${index}`}
+          onClick={() => { if (!isPending) setConfirmOpen(false); }}
+        >
+          <div
+            className="bg-white rounded-lg shadow-xl max-w-sm w-full p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-slate-900">
+              {isPaused ? "Aktivér annonse?" : "Pause annonse?"}
+            </h3>
+            <dl className="mt-3 text-[11px] text-slate-700 space-y-1">
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Kreativ</dt>
+                <dd className="font-medium text-slate-900 text-right" data-testid={`text-pause-confirm-name-${index}`}>
+                  {creative.name}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Plattform</dt>
+                <dd className="font-medium text-slate-900 text-right capitalize" data-testid={`text-pause-confirm-platform-${index}`}>
+                  {platformLabel}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Annonse-ID</dt>
+                <dd className="font-mono text-slate-900 text-right break-all" data-testid={`text-pause-confirm-id-${index}`}>
+                  {externalIdLabel}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-[11px] text-slate-600">
+              {isPaused
+                ? "Annonsen begynner å levere igjen umiddelbart."
+                : "Annonsen slutter å levere umiddelbart i Ads Manager."}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                disabled={isPending}
+                className="text-[11px] px-3 py-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                data-testid={`btn-pause-cancel-${index}`}
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={runMutation}
+                disabled={isPending}
+                className={`text-[11px] px-3 py-1.5 rounded text-white disabled:opacity-50 ${isPaused ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}
+                data-testid={`btn-pause-confirm-${index}`}
+              >
+                {isPending
+                  ? (isPaused ? "Aktiverer …" : "Pauser …")
+                  : (isPaused ? "Ja, aktivér" : "Ja, pause")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

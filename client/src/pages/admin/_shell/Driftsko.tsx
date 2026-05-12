@@ -558,7 +558,7 @@ export default function Driftsko() {
           onSuccess: (result) => {
             const skippedCount = result.skipped.length;
             toast({
-              title: t("driftsko.kjoeringerAvbruttAntall", { resultcancelled: result.cancelled }),
+              title: t("driftsko.kjoeringerAvbrutt", { resultcancelled: result.cancelled }),
               description:
                 skippedCount > 0
                   ? `${skippedCount} ble hoppet over (status endret seg eller var allerede ferdig).`
@@ -1069,7 +1069,7 @@ export default function Driftsko() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {cancelConfirm?.kind === "bulk"
-                ? t("driftsko.avbrytKjoeringerBekreft", { cancelConfirmidsleng: cancelConfirm.ids.length })
+                ? t("driftsko.avbrytKjoeringer", { cancelConfirmidsleng: cancelConfirm.ids.length })
                 : "Avbryt kjøring?"}
             </AlertDialogTitle>
             <AlertDialogDescription>

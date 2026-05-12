@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
 import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage, type BlockDefinitionRow } from "@/hooks/useAdminApi";
@@ -450,6 +451,64 @@ export default function LandingsBygger() {
   }, [bibliotek]);
   const all = useMemo(() => pagesQ.data ?? [], [pagesQ.data]);
 
+  // Task #2090 — Deep-link fra Sider-listen: `?pageId=` forhåndsvelger
+  // siden i editoren og scroller kanvas-kortet inn i view, mens
+  // `?mode=new` / `?mode=import` åpner et faktisk opprett-/import-flow.
+  const [routeLocation, setRouteLocation] = useLocation();
+  const initialSearch = useMemo(() => {
+    if (typeof window === "undefined") return new URLSearchParams();
+    return new URLSearchParams(window.location.search);
+  }, [routeLocation]);
+  const requestedPageId = initialSearch.get("pageId");
+  const requestedMode = initialSearch.get("mode");
+  const [createMode, setCreateMode] = useState<"new" | "import" | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const handledRequestedPageRef = useRef<string | null>(null);
+
+  function clearLpQuery(keepPageId?: string) {
+    const next = new URLSearchParams();
+    if (keepPageId) next.set("pageId", keepPageId);
+    const qs = next.toString();
+    setRouteLocation(`/admin/innhold/lp${qs ? `?${qs}` : ""}`, { replace: true });
+  }
+
+  // Åpne modal når URL-en sier mode=new/import. Oppryddingen av query-
+  // paramen gjøres ved lukking, slik at refresh holder modalen åpen.
+  useEffect(() => {
+    if (requestedMode === "new") setCreateMode("new");
+    else if (requestedMode === "import") setCreateMode("import");
+  }, [requestedMode]);
+
+  const createPageMutation = useMutation<CampaignPage, Error, Partial<CampaignPage> & { title: string; slug: string }>({
+    mutationFn: (body) =>
+      apiRequest<CampaignPage>("/api/campaign-pages", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (page) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/campaign-pages"] });
+      toast({ title: createMode === "import" ? "Side importert" : "Side opprettet", description: page.title });
+      setPageId(page.id);
+      setCreateMode(null);
+      clearLpQuery(page.id);
+      requestAnimationFrame(() => {
+        canvasRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: createMode === "import" ? "Kunne ikke importere siden" : "Kunne ikke opprette siden",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  function handleCloseCreateModal() {
+    setCreateMode(null);
+    clearLpQuery(pageId || undefined);
+  }
+
   // Task #1542 — CVR pr segment direkte i landings-side-listen.
   // Vi henter segment-rapport for de 30 sist endrede sidene (kapper for å
   // unngå N+1 mot mange arkiverte sider) og lar admin sortere på "best
@@ -561,15 +620,36 @@ export default function LandingsBygger() {
   // Task #1510 — Sidekanvas-state lever på bygger-nivå slik at både
   // selve kanvaset og innstillings-kortet jobber mot samme valgt side
   // og samme valgt seksjon.
-  const [pageId, setPageId] = useState<string>("");
+  // Task #2107 — Når GenerateContentModal lager ny landingsside, navigerer
+  // den hit med ?id=<nyId> slik at redaktøren lander rett på utkastet.
+  // Vi leser id-en deterministisk i useState-initializeren (før fallback-
+  // effekten under får en sjanse til å velge første side i lista), så
+  // valget overlever selv når React Query allerede har cachet `all`-lista.
+  const [pageId, setPageId] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("id") ?? "";
+  });
   const [selectedSectionId, setSelectedSectionId] = useState<string>("");
   const [previewSegment, setPreviewSegment] = useState<SegmentKey>("anonymous");
   const [showAddPicker, setShowAddPicker] = useState(false);
 
   useEffect(() => {
-    if (pageId || all.length === 0) return;
+    if (all.length === 0) return;
+    // Task #2090 — Honorer ?pageId fra Sider-listen og scroll kanvas
+    // inn i view første gang vi treffer en match.
+    if (requestedPageId && all.some((p) => p.id === requestedPageId)) {
+      if (handledRequestedPageRef.current !== requestedPageId) {
+        setPageId(requestedPageId);
+        handledRequestedPageRef.current = requestedPageId;
+        requestAnimationFrame(() => {
+          canvasRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+      return;
+    }
+    if (pageId) return;
     setPageId(all[0].id);
-  }, [pageId, all]);
+  }, [pageId, all, requestedPageId]);
 
   const pageQueryKey = useMemo(() => ["admin", "campaign-page", pageId] as const, [pageId]);
   const pageQ = useQuery<CampaignPageDetail>({
@@ -937,7 +1017,7 @@ export default function LandingsBygger() {
       <ArchivedSegmentTrendCard pages={all} />
 
 
-      <div className="grid grid-cols-12 gap-4">
+      <div ref={canvasRef} className="grid grid-cols-12 gap-4" data-testid="grid-lp-canvas">
         <Card title="Blokk-bibliotek" subtitle={"Klikk for å legge til på siden"} className="col-span-3">
           {blocksQ.isLoading && <StateNote testId="state-blocks-loading">Henter blokk-typer…</StateNote>}
           {blocksQ.isError && <StateNote testId="state-blocks-error">Kunne ikke hente blokk-typer.</StateNote>}
@@ -1145,7 +1225,176 @@ export default function LandingsBygger() {
           </div>
         </Card>
       </div>
+
+      {createMode !== null && (
+        <CreatePageModal
+          mode={createMode}
+          onClose={handleCloseCreateModal}
+          onSubmit={(payload) => createPageMutation.mutate(payload)}
+          isSubmitting={createPageMutation.isPending}
+        />
+      )}
     </NerveShell>
+  );
+}
+
+// Task #2090 — Modal for "+ Ny side" og "⊕ Importer side" som åpnes
+// fra Sider-listen via `?mode=new` / `?mode=import`. New-modus oppretter
+// en tom side med valgt type. Import-modus tar i tillegg seksjons-JSON
+// (kopiert fra en annen side) slik at brukeren kan dra inn et eksisterende
+// oppsett uten å bygge fra bunnen.
+function CreatePageModal({
+  mode,
+  onClose,
+  onSubmit,
+  isSubmitting,
+}: {
+  mode: "new" | "import";
+  onClose: () => void;
+  onSubmit: (payload: { title: string; slug: string; pageType: string; sections?: CampaignPageSection[] }) => void;
+  isSubmitting: boolean;
+}) {
+  const [title, setTitle] = useState("");
+  const [slug, setSlug] = useState("");
+  const [pageType, setPageType] = useState<"conversion_lp" | "native_advertorial" | "editorial_review">("conversion_lp");
+  const [sectionsJson, setSectionsJson] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function slugify(s: string): string {
+    return s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[æ]/g, "ae").replace(/[ø]/g, "o").replace(/[å]/g, "a")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function handleTitleChange(v: string) {
+    setTitle(v);
+    if (!slug || slug === slugify(title)) {
+      setSlug(slugify(v));
+    }
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const t = title.trim();
+    const s = slug.trim();
+    if (!t) return setError("Tittel er påkrevd.");
+    if (!s) return setError("Slug er påkrevd.");
+    if (!/^[a-z0-9-]+$/.test(s)) return setError("Slug kan kun inneholde små bokstaver, tall og bindestrek.");
+    let parsedSections: CampaignPageSection[] | undefined;
+    if (mode === "import" && sectionsJson.trim()) {
+      try {
+        const parsed = JSON.parse(sectionsJson);
+        if (!Array.isArray(parsed)) throw new Error("Forventet en JSON-array av seksjoner.");
+        parsedSections = parsed as CampaignPageSection[];
+      } catch (err) {
+        return setError(`Kunne ikke lese seksjons-JSON: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    onSubmit({ title: t, slug: s, pageType, sections: parsedSections });
+  }
+
+  const isImport = mode === "import";
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      data-testid={`modal-${isImport ? "import" : "new"}-page`}
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-md rounded-lg bg-white shadow-xl"
+        data-testid={`form-${isImport ? "import" : "new"}-page`}
+      >
+        <div className="border-b border-slate-100 px-5 py-3 flex items-center justify-between">
+          <div>
+            <div className="text-[15px] font-semibold text-slate-900">{isImport ? "Importer side" : "Ny landingsside"}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{isImport ? "Lim inn seksjons-JSON fra en annen side, eller la den stå tom for å starte med samme metadata." : "Opprett en ny tom side — du kan legge til blokker etterpå."}</div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-700 text-lg leading-none px-1"
+            aria-label="Lukk"
+            data-testid="btn-close-create-modal"
+          >×</button>
+        </div>
+        <div className="p-5 space-y-3">
+          <label className="block">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Tittel</span>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              className="mt-1 w-full text-sm border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              placeholder="F.eks. Sommerkampanje 2026"
+              data-testid="input-new-page-title"
+              autoFocus
+            />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">URL-slug</span>
+            <input
+              type="text"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              className="mt-1 w-full text-sm font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              placeholder="sommerkampanje-2026"
+              data-testid="input-new-page-slug"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Type</span>
+            <select
+              value={pageType}
+              onChange={(e) => setPageType(e.target.value as typeof pageType)}
+              className="mt-1 w-full text-sm border border-slate-200 rounded px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-500"
+              data-testid="select-new-page-type"
+            >
+              <option value="conversion_lp">Konverterings-LP</option>
+              <option value="native_advertorial">Native</option>
+              <option value="editorial_review">Redaksjonell</option>
+            </select>
+          </label>
+          {isImport && (
+            <label className="block">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">Seksjons-JSON (valgfritt)</span>
+              <textarea
+                value={sectionsJson}
+                onChange={(e) => setSectionsJson(e.target.value)}
+                rows={6}
+                className="mt-1 w-full text-[12px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                placeholder='[{"id":"sec-1","type":"hero","order":0,"content":{"title":"…"}}]'
+                data-testid="input-import-sections-json"
+              />
+              <span className="text-[10px] text-slate-400 mt-1 block">Lim inn `sections`-arrayet fra en annen side. La feltet stå tomt for å starte uten blokker.</span>
+            </label>
+          )}
+          {error && (
+            <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5" data-testid="text-create-modal-error">{error}</div>
+          )}
+        </div>
+        <div className="border-t border-slate-100 px-5 py-3 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="btn-cancel-create-page"
+          >Avbryt</button>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-60`}
+            data-testid="btn-submit-create-page"
+          >{isSubmitting ? "Lagrer…" : (isImport ? "Importer" : "Opprett side")}</button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -1915,7 +2164,7 @@ function SegmentReportCard({
               </div>
               <div className="text-[11px] text-slate-500">
                 {conversionAttribution.total > 0
-                  ? t("landingsBygger.utmLandingsSideCheckout", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
+                  ? t("landingsBygger.utmLandings", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
                   : "utm/landings-side på checkout"}
               </div>
             </div>
@@ -2363,7 +2612,7 @@ function SignificanceThresholdField({
   const scopeLabel = sessionFrontId ? "denne fronten" : "globalt";
   const titleText = `${t("landingsBygger.minVisningerPrSegment", { scopeLabel })}. ${
     hasFrontOverride
-      ? t("landingsBygger.overstyringSattForDenneFronten", { cfg_globalMinViews__: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })
+      ? t("landingsBygger.overstyringSatt", { cfg_globalMinViews__: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })
       : "Bruker plattform-globalt om ingen front-overstyring er satt."
   }`;
   return (

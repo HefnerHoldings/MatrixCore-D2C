@@ -21,6 +21,8 @@ import {
 import { logger } from "../logger";
 import { ensureLiveShoppingTables, frontHasLiveShoppingPsp } from "../services/live-shopping-ensure";
 import { callAI } from "../ai-provider";
+import { broadcastLive, getLiveSubscriberCount } from "../websocket";
+import { logAuditSystem } from "../audit";
 
 const slugRe = /^[a-z0-9][a-z0-9-]{0,159}$/;
 
@@ -406,7 +408,11 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         `);
         const partList = ((partRows as { rows?: unknown[] }).rows ?? partRows as unknown as unknown[]) as Array<{ n: number | string }>;
         const participants = Number(partList[0]?.n ?? 0) || 0;
-        res.json({ events, participants });
+        // Task #2122 — eksponer antall WS-abonnenter på /ws/live for showet,
+        // slik at admin-cue-panelet kan vise sanntids «mottakere» uten å
+        // måtte publisere en cue først.
+        const subscribers = getLiveSubscriberCount(show.slug);
+        res.json({ events, participants, subscribers });
       } catch (err) {
         logger.error("AdminLiveShopping", "list events failed", { err: String(err) });
         res.status(500).json({ error: "internal_error" });
@@ -500,6 +506,65 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         res.json({ summary });
       } catch (err) {
         logger.error("AdminLiveShopping", "summary failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #2117 — Publiser cue til live-storefront i sanntid via /ws/live.
+  // Admin POSTer en cue (produkt-spotlight, rabattkode, status-bytte) som
+  // bredkastes på show.slug. Cue-en logges også som event så historikken
+  // bevares for post-show-rapport.
+  app.post(
+    "/api/admin/live-shopping/:id/cues",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const schema = z.object({
+          kind: z.enum(["product_spotlight", "discount_code", "status_change", "message"]),
+          payload: z.record(z.unknown()).default({}),
+        });
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        const cueId = `cue_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const data = {
+          cueId,
+          showId: show.id,
+          slug: show.slug,
+          kind: parsed.data.kind,
+          payload: parsed.data.payload,
+          publishedAt: new Date().toISOString(),
+        };
+        broadcastLive(show.slug, "live:cue", data);
+        // Persistér som event for historikk + summary.
+        try {
+          await db.insert(liveShowEvents).values({
+            showId: show.id,
+            frontId: show.frontId,
+            kind: "cue_published",
+            productSlug: typeof parsed.data.payload.productSlug === "string"
+              ? parsed.data.payload.productSlug : null,
+            metadata: data,
+          });
+        } catch (evtErr) {
+          logger.warn("AdminLiveShopping", "cue event-log feilet", { err: String(evtErr) });
+        }
+        const userId = (req.user as { id?: string } | undefined)?.id ?? null;
+        await logAuditSystem({
+          actor: userId ? `admin:${userId}` : "admin:unknown",
+          action: "live_shopping.cue.published",
+          entityType: "live_show",
+          entityId: show.id,
+          details: { cueId, kind: parsed.data.kind, slug: show.slug, payload: parsed.data.payload },
+        });
+        res.status(201).json({ ok: true, cue: data, subscribers: getLiveSubscriberCount(show.slug) });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "publish cue failed", { err: String(err) });
         res.status(500).json({ error: "internal_error" });
       }
     },

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "../_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
+import i18n from "@/i18n";
 
 interface PromptRow {
   id: string;
@@ -16,6 +17,21 @@ interface PromptRow {
   temperature: number;
   isActive: boolean;
   createdAt: string;
+  createdBy: string | null;
+  createdByName: string | null;
+}
+
+function formatLastEditedBy(row: PromptRow, seededKeys: readonly string[]): string {
+  let who: string;
+  if (row.createdByName) who = row.createdByName;
+  else if (row.createdBy) who = "ukjent";
+  else who = seededKeys.includes(row.key) && row.version === 1 ? "seed" : "system";
+  const when = new Date(row.createdAt).toLocaleDateString("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  return `Sist endret av ${who}, ${when}`;
 }
 
 interface PromptsListResponse {
@@ -27,13 +43,13 @@ function categoryFor(key: string): string {
   const prefix = key.split("_")[0] ?? "annet";
   switch (prefix) {
     case "survey":
-      return "Undersøkelse";
+      return i18n.t("adminI18n.promptsLibraryDrawer.undersokelse", "Undersøkelse");
     case "product":
       return "Produkt";
     case "segment":
       return "Segment";
     case "search":
-      return "Søk";
+      return i18n.t("adminI18n.promptsLibraryDrawer.sok", "Søk");
     case "return":
       return "Retur";
     default:
@@ -196,7 +212,7 @@ export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
             type="search"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filtrer på navn, nøkkel eller beskrivelse…"
+            placeholder={i18n.t("adminI18n.promptsLibraryDrawer.phFiltrer", "Filtrer på navn, nøkkel eller beskrivelse…")}
             className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
             data-testid="input-prompts-filter"
           />
@@ -254,6 +270,12 @@ export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
                             <span className="font-mono">{r.key}</span> · v{r.version} · {r.model}
+                          </div>
+                          <div
+                            className="text-[10px] text-slate-500 mt-0.5"
+                            data-testid={`text-last-edited-${r.key}`}
+                          >
+                            {formatLastEditedBy(r, promptsQ.data?.seededKeys ?? [])}
                           </div>
                           {r.description && (
                             <div className="text-[11px] text-slate-600 mt-1">{r.description}</div>

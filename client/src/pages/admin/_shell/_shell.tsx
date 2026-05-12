@@ -18,6 +18,7 @@ import {
   type GlobalSearchProduct,
   type GlobalSearchSubscription,
   type GlobalSearchSignal,
+  useMarketingStats,
 } from "@/hooks/useAdminApi";
 import {
   DndContext,
@@ -393,11 +394,13 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       ],
     },
     {
+      // Task #2114 — konsoliderer e-post/SMS/push-flyter til ett menyvalg
+      // som leser `marketing_flows` med channel-filter. Eldre slugs
+      // (epost/sms/push) lever videre som dyp-lenker mot samme side.
       label: "nav.sections.messages",
       items: [
-        { id: "epost",    label: "nav.items.emailFlows",        icon: <span>✉</span>, active: isActive("epost") },
-        { id: "sms",      label: "nav.items.smsFlows",          icon: <span>◇</span>, active: isActive("sms") },
-        { id: "push",     label: "nav.items.pushFlows",         icon: <span>✦</span>, active: isActive("push") },
+        { id: "meldinger", label: "nav.items.messageFlows", icon: <span>✉</span>,
+          active: isActive("meldinger") || isActive("epost") || isActive("sms") || isActive("push") },
         { id: "kryss",    label: "nav.items.crossChannel",      icon: <span>⇄</span>, active: isActive("kryss") },
         { id: "utboks",   label: "nav.items.outbox",            icon: <span>⇆</span>, active: isActive("utboks") },
         { id: "mal",      label: "nav.items.templateLibrary",   icon: <span>▤</span>, active: isActive("mal") },
@@ -1540,6 +1543,22 @@ export function NerveShell({
     persistFavoriteOrder(arrayMove(userFavorites, oldIdx, newIdx));
   };
 
+  // Task #2112 — Live KPI i ⌘K-paletten: Markedsføring-raden viste tidligere
+  // "Aktive kampanjer · 14" som hardkodet tekst. Henter nå antallet fra
+  // `useMarketingStats` og faller tilbake til "—" mens query-en laster /
+  // feiler, slik at vi aldri viser feil tall.
+  const marketingStats = useMarketingStats();
+  const paletteGroups = useMemo(() => {
+    const liveCount = marketingStats.data?.activeCampaigns;
+    const subText = typeof liveCount === "number"
+      ? `Aktive kampanjer · ${liveCount}`
+      : "Aktive kampanjer · —";
+    return STATIC_PALETTE_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.map((it) => (it.id === "h-ma" ? { ...it, sub: subText } : it)),
+    }));
+  }, [marketingStats.data?.activeCampaigns]);
+
   // Flat palette list — dynamiske live-treff når brukeren søker, ellers
   // de statiske side-/handlings-gruppene som "tomt søk"-visning.
   const flatPalette = useMemo<{ groupLabel: string; item: PaletteItem }[]>(() => {
@@ -1573,7 +1592,7 @@ export function NerveShell({
       // Behold matchende statiske handlinger/sider som sekundære treff slik
       // at brukeren fortsatt kan hoppe til Hubs eller utløse handlinger
       // mens de skriver et søk (f.eks. "kampanje" → "Lansér kampanje").
-      STATIC_PALETTE_GROUPS.forEach((g) => {
+      paletteGroups.forEach((g) => {
         g.items.forEach((it) => {
           if ((it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
             out.push({ groupLabel: g.group, item: it });
@@ -1618,7 +1637,7 @@ export function NerveShell({
           },
         });
       });
-    STATIC_PALETTE_GROUPS.forEach((g) => {
+    paletteGroups.forEach((g) => {
       g.items.forEach((it) => {
         if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
           out.push({ groupLabel: g.group, item: it });
@@ -1626,7 +1645,7 @@ export function NerveShell({
       });
     });
     return out;
-  }, [paletteDebounced, paletteQuery, paletteSearchHits, userFavorites, userRecentRoutes]);
+  }, [paletteDebounced, paletteQuery, paletteSearchHits, userFavorites, userRecentRoutes, paletteGroups]);
 
   // Keyboard: ⌘K toggles palette globally, Esc closes any open overlay,
   // ↑↓ navigates palette items, Enter selects, Tab is trapped inside palette.
@@ -2507,7 +2526,7 @@ export function NerveShell({
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title={t("_shell.talletVaereUtdatertSjekk", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
+                              title={t("_shell.talletVaere", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
                               role="img"
                               aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"

@@ -52,6 +52,8 @@ export default function Live() {
   const [chatBusy, setChatBusy] = useState(false);
   const seenReactionsRef = useRef<Set<string>>(new Set());
   const [floatingReactions, setFloatingReactions] = useState<Array<{ id: string; emoji: string }>>([]);
+  // Task #2117 — admin-publiserte cues mottatt over WS i sanntid.
+  const [liveCues, setLiveCues] = useState<Array<{ cueId: string; kind: string; payload: Record<string, unknown>; publishedAt: string }>>([]);
 
   // Hent fronten sine capabilities for å lese admin-overstyrt tekst i
   // feature-off-banneret (samme mønster som Portal/Product/Checkout).
@@ -171,6 +173,48 @@ export default function Live() {
       if (timer !== null) window.clearInterval(timer);
     };
   }, [show, slug, visitorId]);
+
+  // Task #2117 — Abonner på admin-publiserte cues via /ws/live?slug=…
+  // Faller stille tilbake hvis WS ikke er tilgjengelig — produktoverlay
+  // basert på cue-tabell fortsetter å fungere uavhengig.
+  useEffect(() => {
+    if (!show || typeof window === "undefined") return;
+    const baseUrl = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_MATRIXCORE_BASE_URL;
+    if (!baseUrl) return;
+    const wsUrl = baseUrl.replace(/^http/i, "ws").replace(/\/$/, "") + `/ws/live?slug=${encodeURIComponent(slug)}`;
+    let ws: WebSocket | null = null;
+    let stopped = false;
+    let retry: number | null = null;
+    const open = () => {
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(typeof ev.data === "string" ? ev.data : "");
+            if (msg?.type === "live:cue" && msg.data?.cueId) {
+              setLiveCues((prev) => [...prev.slice(-9), {
+                cueId: String(msg.data.cueId),
+                kind: String(msg.data.kind ?? "message"),
+                payload: (msg.data.payload ?? {}) as Record<string, unknown>,
+                publishedAt: String(msg.data.publishedAt ?? new Date().toISOString()),
+              }]);
+            }
+          } catch { /* ignore */ }
+        };
+        ws.onclose = () => {
+          if (stopped) return;
+          retry = window.setTimeout(open, 4000);
+        };
+        ws.onerror = () => { try { ws?.close(); } catch {} };
+      } catch { /* WS ikke tilgjengelig */ }
+    };
+    open();
+    return () => {
+      stopped = true;
+      if (retry !== null) window.clearTimeout(retry);
+      try { ws?.close(); } catch {}
+    };
+  }, [show, slug]);
 
   async function sendReaction(emoji: string) {
     try {
@@ -425,6 +469,26 @@ export default function Live() {
           >Send</button>
         </form>
       </div>
+
+      {/* Task #2117 — Live cues fra admin (sanntid via WS). */}
+      {liveCues.length > 0 && (
+        <div style={{ marginTop: 16, border: "1px solid #d6b35a", borderRadius: 6, background: "#fff8e6" }} data-testid="panel-live-cues">
+          <div style={{ padding: "8px 12px", borderBottom: "1px solid #f1e2b3", fontWeight: 600, fontSize: 14 }}>
+            Live oppdateringer
+          </div>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {liveCues.slice().reverse().map((c) => (
+              <li key={c.cueId} style={{ padding: "6px 12px", borderBottom: "1px solid #faecc1", fontSize: 13 }} data-testid={`cue-${c.cueId}`}>
+                <strong style={{ marginRight: 6 }}>{c.kind}:</strong>
+                <span>{typeof c.payload.message === "string" ? c.payload.message : JSON.stringify(c.payload)}</span>
+                <span style={{ marginLeft: 8, color: "#888", fontSize: 11 }}>
+                  {new Date(c.publishedAt).toLocaleTimeString("no-NO")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Liste over alle produkter (også de som ikke er aktive akkurat nå). */}
       <div style={{ marginTop: 16 }} data-testid="list-all-products">

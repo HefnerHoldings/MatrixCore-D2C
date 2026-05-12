@@ -361,6 +361,41 @@ export function useProductsCursor(opts?: { limit?: number; missingImage?: boolea
   });
 }
 
+// Task #2106 — Hent produktprofilen (summary, USP-er, ingredienser …) for et
+// gitt produkt. Brukes av "Generer innhold"-modalen så redaktøren kan velge
+// hvilken produktprofil landingssiden skal genereres ut fra. 404 (ingen
+// profil ennå) returneres som `null` slik at UI kan falle tilbake til ren
+// produkt-info uten å vise feilmelding.
+export interface ProductProfileSummary {
+  id: string;
+  productId: string;
+  summary: string | null;
+  usps: string[] | null;
+  ingredients: Array<{ name: string; amount: string }> | null;
+  audiences: string[] | null;
+  // Task #2151 — Compliance-listene fra produkt-profilen så
+  // "Generer innhold"-modalen kan arve godkjente og forbudte
+  // påstander når den ber backend lage landingssider.
+  allowedClaims: string[] | null;
+  forbiddenClaims: string[] | null;
+}
+export function useProductProfile(productId: string | null | undefined) {
+  return useQuery<ProductProfileSummary | null>({
+    queryKey: ["/api/creative-intelligence/profiles", productId ?? ""],
+    enabled: !!productId,
+    queryFn: async () => {
+      try {
+        return await fetchJson<ProductProfileSummary>(
+          `/api/creative-intelligence/profiles/${encodeURIComponent(productId!)}`,
+        );
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+  });
+}
+
 export interface SalesLeaderboardEntry { productId: string | null; productName: string; productSlug: string | null; unitsSold: number; revenueOre: number }
 export interface SalesLeaderboardResponse { days: number; hot: SalesLeaderboardEntry[]; slow: SalesLeaderboardEntry[] }
 export function useProductSalesLeaderboard(days = 30, limit = 5) {
@@ -1188,6 +1223,45 @@ export function useContentJobStatus() {
   });
 }
 
+// Task #2087/#2092 — kvalitets-baserte forslag for Innholds-studio
+// (low_quality_articles, missing_alt_text, dead_internal_links,
+// low_scroll_articles). Backend: server/routes/content-copilot.ts.
+export type ContentSuggestionType =
+  | "low_quality_articles"
+  | "missing_alt_text"
+  | "dead_internal_links"
+  | "low_scroll_articles";
+
+export interface ContentSuggestionExample {
+  id: string;
+  title: string;
+  slug: string;
+}
+
+export interface ContentSuggestion {
+  type: ContentSuggestionType;
+  title: string;
+  description: string;
+  count: number;
+  articleIds: string[];
+  examples: ContentSuggestionExample[];
+  metric?: Record<string, number>;
+}
+
+export interface ContentSuggestionsResponse {
+  suggestions: ContentSuggestion[];
+  availableTypes: ContentSuggestionType[];
+  generatedAt: string;
+}
+
+export function useContentSuggestions() {
+  return useQuery<ContentSuggestionsResponse>({
+    queryKey: ["/api/admin/content/suggestions"],
+    queryFn: () => fetchJson<ContentSuggestionsResponse>("/api/admin/content/suggestions"),
+    staleTime: 5 * 60_000,
+  });
+}
+
 // Task #1139 — «Neste 24t»-tidslinje på Innholds-flyt.
 export type ContentUpcomingRisk = "missing_hero" | "missing_sources" | "missing_factcheck";
 
@@ -1416,6 +1490,11 @@ export interface AdCampaign {
   createdAt: string;
   updatedAt: string;
   sourceCampaignId?: string | null;
+  // Task #2116 — Brukes i KampanjeDetalj for å vite hvilken front
+  // kampanjen ligger på når «Publiser til andre fronts»-dialogen åpnes.
+  frontId?: string | null;
+  goalType?: string | null;
+  goalValue?: number | null;
 }
 
 export function useAdCampaigns() {
@@ -1447,8 +1526,140 @@ export interface AdCreative {
   aiGenerated: boolean;
   copyFramework: string | null;
   status: string;
+  // Task #2113 — Utgående publisering. Settes når kreativen har blitt
+  // pushet til Meta/Google. Disse vises i UI som status-pill +
+  // ekstern-lenke i Annonser-grid'et.
+  externalPlatform: string | null;
+  externalAdId: string | null;
+  externalCampaignId: string | null;
+  publishedAt: string | null;
+  publishedBy: string | null;
+  publishStatus: string | null;
+  publishError: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// Task #2113 — Utgående publisering av en intern kreativ til Meta /
+// Google Ads. Returnerer ekstern annonse-ID + status-streng som
+// admin-UI viser inline. Feilmeldinger fra adapteren kommer som norsk
+// streng i `Error.message` (server lokaliserer dem allerede).
+export interface PublishAdCreativeInput {
+  creativeId: string;
+  platform: "meta" | "google";
+  externalCampaignId: string;
+  externalAdsetId?: string;
+  variantId?: string;
+}
+export interface PublishAdCreativeResult {
+  success: boolean;
+  externalAdId: string;
+  externalCampaignId: string;
+  externalUrl: string | null;
+  status: string;
+}
+export function usePublishAdCreative() {
+  const qc = useQueryClient();
+  return useMutation<PublishAdCreativeResult, Error, PublishAdCreativeInput>({
+    mutationFn: async ({ creativeId, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/publish`, body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/variants"], exact: false });
+    },
+  });
+}
+
+// Task #2125 — Pause / aktivér en allerede publisert kreativ via
+// plattform-API'en (Meta/Google). Brukes fra Annonse-kortet i admin slik
+// at redaktør kan stoppe en brennende annonse uten å logge inn i Ads
+// Manager. Server-route oppdaterer `publishStatus` og audit-logger
+// handlingen, så vi invaliderer creative-listen for friske status-piller.
+export interface ChangePublishedAdStatusResult {
+  success: boolean;
+  externalAdId: string;
+  status: string;
+  creative: AdCreative;
+}
+export function usePauseAdCreative() {
+  const qc = useQueryClient();
+  return useMutation<ChangePublishedAdStatusResult, Error, { creativeId: string }>({
+    mutationFn: async ({ creativeId }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/pause`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+    },
+  });
+}
+export function useResumeAdCreative() {
+  const qc = useQueryClient();
+  return useMutation<ChangePublishedAdStatusResult, Error, { creativeId: string }>({
+    mutationFn: async ({ creativeId }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/resume`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+    },
+  });
+}
+
+// Task #2131 — Manuell "Sjekk status nå"-poll for én publisert kreativ.
+// Backend rate-limiter til én per kreativ per 60s og returnerer 429 med
+// `retryAfter` (sek) hvis vi spammer. Ved suksess invaliderer vi
+// creative-listen så pillen reflekterer ny review-status umiddelbart.
+export interface RefreshAdCreativeStatusResult {
+  success: boolean;
+  changed: boolean;
+  status: string;
+  previousStatus: string | null;
+  rawStatus: string | null;
+  reviewMessage: string | null;
+}
+export function useRefreshAdCreativeStatus() {
+  const qc = useQueryClient();
+  return useMutation<RefreshAdCreativeStatusResult, Error, { creativeId: string }>({
+    mutationFn: async ({ creativeId }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/refresh-status`, {});
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.changed) {
+        qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+      }
+    },
+  });
+}
+
+// Task #2130 — Review-historikk for én kreativ. Brukes av popover på
+// status-pillen i Annonser-grid'et for å vise tidslinje av status-
+// overganger fra `ad-publish-status-sync`-jobben.
+export interface AdReviewHistoryItem {
+  id: string;
+  at: string;
+  action: string;
+  previousStatus: string | null;
+  nextStatus: string | null;
+  rawStatus: string | null;
+  reviewMessage: string | null;
+  platform: string | null;
+  adminUser: string | null;
+}
+export interface AdReviewHistoryResponse {
+  creativeId: string;
+  items: AdReviewHistoryItem[];
+}
+export function useAdReviewHistory(creativeId: string | null, enabled: boolean) {
+  const url = creativeId ? `/api/admin/ads/creatives/${creativeId}/review-history` : "";
+  return useQuery<AdReviewHistoryResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdReviewHistoryResponse>(url),
+    enabled: enabled && Boolean(creativeId),
+  });
 }
 
 export function useAdCreatives(opts?: { campaignId?: string }) {
@@ -1958,6 +2169,9 @@ export interface AdminPageRow {
   views7d: number;
   conversions7d: number;
   conversionRate7d: number | null;
+  // Task #2091 — Dag-for-dag-array (lengde 7, eldste først) for sparkline
+  // i Sider-tabellen. Sider uten daglig aktivitet får [0,0,0,0,0,0,0].
+  viewsTrend7d: number[];
   abVariantOf: string | null;
   abVariantLabel: string | null;
   updatedAt: string | null;
@@ -2165,14 +2379,39 @@ export interface MarketingExperiment {
   goalMetric: string | null;
   goalTarget: number | null;
   createdBy: string | null;
+  // Task #2118 — kobling til ad-kampanje (nullable). Brukes av Kampanje-
+  // Detalj-eksperiment-panelet for å vise kun eksperimenter som hører til
+  // kampanjen, og for prefill av create-modalen.
+  adCampaignId: string | null;
+  variantALabel?: string | null;
+  variantBLabel?: string | null;
+  trafficSplitA?: number | null;
+  significancePct?: number | null;
+  minSampleSize?: number | null;
+  // Task #2118 — aggregerte tall fra experiment_results, brukes til å
+  // vise reell progresjon mot minSampleSize i KampanjeDetalj-panelet.
+  totalVisits?: number | null;
+  totalConversions?: number | null;
+  // Task #2128 — vinner-variant satt av admin ved avslutning ("A"/"B").
+  winnerVariant?: "A" | "B" | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export function useExperiments() {
+export function useExperiments(opts?: { adCampaignId?: string | null }) {
+  const adCampaignId = opts?.adCampaignId ?? null;
+  // Stabil query-key med felles prefiks, slik at
+  // `invalidateQueries(["/api/admin/experiments"])` rammer både den
+  // ufiltrerte listen og alle filter-varianter (Task #2118).
+  const queryKey = adCampaignId
+    ? ["/api/admin/experiments", { adCampaignId }]
+    : ["/api/admin/experiments"];
+  const url = adCampaignId
+    ? `/api/admin/experiments?adCampaignId=${encodeURIComponent(adCampaignId)}`
+    : "/api/admin/experiments";
   return useQuery<MarketingExperiment[]>({
-    queryKey: ["/api/admin/experiments"],
-    queryFn: () => fetchJson<MarketingExperiment[]>("/api/admin/experiments"),
+    queryKey,
+    queryFn: () => fetchJson<MarketingExperiment[]>(url),
   });
 }
 
@@ -2189,6 +2428,12 @@ export interface CreateExperimentInput {
   runtimeDays: number;
   significancePct: number;
   productSlug?: string | null;
+  // Task #2094 — landingssider per variant (A først, B andre). Lagres i
+  // `marketing_experiments.landing_pages` og brukes til å generere
+  // UTM-lenker via `/api/admin/experiments/:id/utm-links`.
+  landingPages?: string[] | null;
+  // Task #2118 — bind eksperiment til en konkret ad-kampanje.
+  adCampaignId?: string | null;
 }
 
 export function useCreateExperiment() {
@@ -2201,6 +2446,77 @@ export function useCreateExperiment() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
     },
+  });
+}
+
+// Task #2095 — aktiver et planlagt eksperiment direkte fra opprettelses-modalen
+// så brukeren slipper å gå via en separat "Start"-handling.
+export function useActivateExperiment() {
+  const qc = useQueryClient();
+  return useMutation<MarketingExperiment, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/experiments/${id}/activate`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
+    },
+  });
+}
+
+// Task #2128 — admin avslutter et eksperiment (med valgfri vinner) fra
+// KampanjeDetalj. Server-endepunkt /complete fullfører eksperimentet,
+// genererer auto-insights og setter winnerVariant hvis oppgitt.
+export function useCompleteExperiment() {
+  const qc = useQueryClient();
+  return useMutation<MarketingExperiment, Error, { id: string; winnerVariant?: "A" | "B" | null }>({
+    mutationFn: async ({ id, winnerVariant }) => {
+      const res = await apiRequest("POST", `/api/admin/experiments/${id}/complete`, {
+        winnerVariant: winnerVariant ?? null,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
+    },
+  });
+}
+
+// Task #2118 — Budsjett-pacing for Markedsplassen.
+// Aggregert + per-kampanje burnout-projeksjon basert på spend siste 7 dager.
+export interface BudgetPacingCampaign {
+  campaignId: string;
+  name: string;
+  platform: string | null;
+  budget: number;
+  totalSpend: number;
+  remainingBudget: number;
+  dailyRate: number;
+  daysRemaining: number | null;
+  projectedExhaustion: string | null;
+  alarm: boolean;
+}
+
+export interface BudgetPacingResponse {
+  generatedAt: string;
+  windowDays: number;
+  aggregate: {
+    activeCampaigns: number;
+    totalBudget: number;
+    totalSpend: number;
+    remainingBudget: number;
+    dailyRate: number;
+    daysRemaining: number | null;
+    projectedExhaustion: string | null;
+    alarmCount: number;
+  };
+  campaigns: BudgetPacingCampaign[];
+}
+
+export function useBudgetPacing() {
+  return useQuery<BudgetPacingResponse>({
+    queryKey: ["/api/admin/marketing/budget-pacing"],
+    queryFn: () => fetchJson<BudgetPacingResponse>("/api/admin/marketing/budget-pacing"),
   });
 }
 
@@ -2254,6 +2570,43 @@ export function useContentPlanDetail(id: string | null | undefined) {
     queryKey: [`/api/admin/content-plans/${id}`],
     queryFn: () => fetchJson<ContentPlanWithItems>(`/api/admin/content-plans/${id}`),
     enabled: Boolean(id),
+  });
+}
+
+// Task #2115 — Markedsføringskalender: aggregerte events på tvers av kanaler.
+export type MarketingCalendarEventType =
+  | "content"
+  | "ad_flight"
+  | "message"
+  | "live"
+  | "experiment"
+  | "campaign";
+
+export interface MarketingCalendarEvent {
+  id: string;
+  type: MarketingCalendarEventType;
+  title: string;
+  start: string;
+  end: string | null;
+  status: string;
+  overdue: boolean;
+  link: string | null;
+  sub?: string | null;
+}
+
+export interface MarketingCalendarEventsResponse {
+  year: number;
+  month: number;
+  from: string;
+  to: string;
+  events: MarketingCalendarEvent[];
+}
+
+export function useMarketingCalendarEvents(year: number, month: number) {
+  const url = `/api/admin/marketing-center/calendar-events?year=${year}&month=${month}`;
+  return useQuery<MarketingCalendarEventsResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<MarketingCalendarEventsResponse>(url),
   });
 }
 
@@ -2844,6 +3197,10 @@ export interface ContentNlActionDto {
   intent: string;
   message: string;
   href: string | null;
+  // Task #2093 — query-keys serveren ber klienten invalidere etter at intent
+  // er kjørt. Klienten matcher mot startsWith() slik at parametriserte
+  // varianter (`/api/admin/content/ai-activity?limit=20`) også fanges.
+  invalidate: string[];
 }
 
 const CONTENT_NL_NAV_TO_HREF: Record<string, string> = {
@@ -2875,7 +3232,30 @@ export async function classifyContentNl(query: string): Promise<ContentNlActionD
     href = `${baseHref}${baseHref.includes("?") ? "&" : "?"}${params.toString()}`;
   }
   const message = typeof body?.message === "string" ? body.message : "";
-  return { intent, message, href };
+  const invalidate = Array.isArray(body?.invalidate)
+    ? (body.invalidate as unknown[]).filter((k): k is string => typeof k === "string")
+    : [];
+  return { intent, message, href, invalidate };
+}
+
+// Task #2093 — invalider TanStack-queries hvis første query-key-segment
+// (en string-URL) starter med en av nøklene serveren returnerte. Bruker
+// predicate-matching siden vi ofte har varianter som
+// `["/api/admin/content/ai-activity", { limit: 20 }]`. `staleTime: Infinity`-
+// gotcha (autopilot-runs) gjør at uten eksplisitt invalidering vil listene
+// henge etter til neste manuelle refresh.
+export function invalidateContentKeys(
+  qc: { invalidateQueries: (opts: { predicate: (q: { queryKey: readonly unknown[] }) => boolean }) => unknown },
+  keys: readonly string[],
+): void {
+  if (!keys.length) return;
+  qc.invalidateQueries({
+    predicate: (q) => {
+      const first = q.queryKey[0];
+      if (typeof first !== "string") return false;
+      return keys.some((k) => first === k || first.startsWith(`${k}?`) || first.startsWith(`${k}/`));
+    },
+  });
 }
 
 /**
@@ -3842,6 +4222,13 @@ export interface GenerateLandingPageInput {
   };
   campaignId?: string | null;
   slug?: string;
+  // Task #2151 — Compliance-listene som arves fra valgt produkt-profil.
+  // Server-schemaet (`generateSchema.brandRules` i campaign-pages.ts)
+  // aksepterer allerede begge listene som valgfrie strenger.
+  brandRules?: {
+    approvedClaims?: string[];
+    forbiddenClaims?: string[];
+  };
 }
 export function useGenerateCampaignPage() {
   const qc = useQueryClient();
@@ -6062,6 +6449,10 @@ export function useUpdateFraudConfig(frontId?: string | null) {
 export function useFraudDecision() {
   const qc = useQueryClient();
   return useMutation<unknown, Error, { orderId: string; action: FraudDecisionAction; reason?: string }>({
+    // Task #2181 — mutationKey gir orb-telemetri-bussen et hint så
+    // fraud-decisions emittes som `fraud.flagged` i stedet for generisk
+    // `job.completed`.
+    mutationKey: ["fraud", "decision"],
     mutationFn: async (body) => {
       const res = await apiRequest("POST", `/api/admin/orders/${body.orderId}/fraud-decision`, {
         action: body.action,
@@ -6085,6 +6476,8 @@ export function useFraudDecision() {
 export function useFraudDecisionsBulk() {
   const qc = useQueryClient();
   return useMutation<unknown, Error, { orderIds: string[]; action: FraudDecisionAction; reason?: string }>({
+    // Task #2181 — Bulk-fraud-decisions tagges også for orb-telemetri.
+    mutationKey: ["fraud", "decision", "bulk"],
     mutationFn: async (body) => {
       const res = await apiRequest("POST", "/api/admin/fraud-decisions/bulk", body);
       return res.json();
@@ -7228,14 +7621,20 @@ export const adminModulesApi = {
   affiliatePartners: () => fetchJson<{ rows: AffiliatePartnerWithConfig[] }>("/api/admin/affiliates/partners"),
   updateAffiliateConfig: (partnerId: string, body: Record<string, unknown>) =>
     putJson<AffiliatePartnerConfigRow>(`/api/admin/affiliates/configs/${partnerId}`, body),
-  affiliateCommissions: (q: { partnerId?: string; period?: string; status?: string; limit?: number } = {}) => {
+  affiliateCommissions: (q: { partnerId?: string; period?: string; status?: string; reviewState?: string; limit?: number } = {}) => {
     const sp = new URLSearchParams();
     if (q.partnerId) sp.set("partnerId", q.partnerId);
     if (q.period) sp.set("period", q.period);
     if (q.status) sp.set("status", q.status);
+    if (q.reviewState) sp.set("reviewState", q.reviewState);
     if (q.limit) sp.set("limit", String(q.limit));
     return fetchJson<{ rows: AffiliateCommissionRow[] }>(`/api/admin/affiliates/commissions${sp.toString() ? `?${sp}` : ""}`);
   },
+  // Task #2121 — manuell gjennomgang av flagged kommisjoner.
+  reviewAffiliateCommission: (id: string, body: { action: "clear" | "reject" | "approve"; note?: string }) =>
+    patchJson<AffiliateCommissionRow>(`/api/admin/affiliates/commissions/${id}`, body),
+  affiliateCommissionAuditLogs: (id: string) =>
+    fetchJson<{ logs: AdminAuditLogRow[]; total: number }>(`/api/admin/audit-logs?entityType=affiliate_commission&entityId=${encodeURIComponent(id)}&limit=50`),
   affiliatePayouts: (q: { partnerId?: string; status?: string } = {}) => {
     const sp = new URLSearchParams();
     if (q.partnerId) sp.set("partnerId", q.partnerId);
@@ -7551,12 +7950,36 @@ export interface AffiliatePartnerWithConfig {
 export interface AffiliateCommissionRow {
   id: string; partnerId: string; orderId: string;
   baseAmountOre: number; commissionAmountOre: number; rateBps: number;
-  status: "open" | "included" | "paid" | "void";
+  // Task #2117 — utvidet med postback-statusene `pending`/`approved`/
+  // `flagged` som brukes av postback-pipelinen og manuell-review-gate.
+  status: "open" | "pending" | "approved" | "flagged" | "included" | "paid" | "void";
   payoutId: string | null; periodYearMonth: string;
   notes: string | null; createdAt: string;
   partnerName: string | null;
   orderTotalAmount: number | null;
   orderCreatedAt: string | null;
+  // Task #2117 / #2121 — postback- og fraud-felter for manuell gjennomgang.
+  source?: "order" | "postback";
+  externalConversionId?: string | null;
+  clickIp?: string | null;
+  fraudScore?: number;
+  fraudFlags?: string[];
+  reviewState?: "auto_approved" | "pending_review" | "cleared" | "rejected";
+  utmSource?: string | null;
+  note?: string | null;
+}
+// Task #2121 — Audit-logg-rad fra `/api/admin/audit-logs`.
+export interface AdminAuditLogRow {
+  id: string;
+  adminUser: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: string;
+  adminUsername?: string;
+  adminDisplayName?: string;
 }
 export interface AffiliatePayoutRow {
   id: string; partnerId: string; periodYearMonth: string;
