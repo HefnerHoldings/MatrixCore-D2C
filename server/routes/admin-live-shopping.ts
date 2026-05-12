@@ -408,7 +408,11 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         `);
         const partList = ((partRows as { rows?: unknown[] }).rows ?? partRows as unknown as unknown[]) as Array<{ n: number | string }>;
         const participants = Number(partList[0]?.n ?? 0) || 0;
-        res.json({ events, participants });
+        // Task #2122 — eksponer antall WS-abonnenter på /ws/live for showet,
+        // slik at admin-cue-panelet kan vise sanntids «mottakere» uten å
+        // måtte publisere en cue først.
+        const subscribers = getLiveSubscriberCount(show.slug);
+        res.json({ events, participants, subscribers });
       } catch (err) {
         logger.error("AdminLiveShopping", "list events failed", { err: String(err) });
         res.status(500).json({ error: "internal_error" });

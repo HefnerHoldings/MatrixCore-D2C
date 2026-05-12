@@ -116,30 +116,65 @@ export default function LiveShopping() {
   }>({ kind: "product_spotlight", productSlug: "", discountCode: "", message: "" });
   const [cueBusy, setCueBusy] = useState(false);
   const [cueLastPublished, setCueLastPublished] = useState<string | null>(null);
+  // Task #2122 — antall storefront-klienter koblet på /ws/live for valgt show.
+  // Oppdateres sammen med events-pollingen i tick() lengre ned.
+  const [subscribers, setSubscribers] = useState<number>(0);
 
-  async function publishCue() {
-    if (!selectedId) return;
+  // Task #2122 — Send en cue uten å åpne hovedskjemaet. Brukes av
+  // hurtigknappene «Spotlight», «Vis rabattkode», «Avslutt sending» osv.
+  // Returnerer true hvis publiseringen lyktes så kallere kan kjede neste
+  // steg (f.eks. PATCH-e status til ended kun når cue-en faktisk gikk ut).
+  async function sendCue(
+    kind: "product_spotlight" | "discount_code" | "status_change" | "message",
+    payload: Record<string, unknown>,
+    label?: string,
+  ): Promise<boolean> {
+    if (!selectedId) return false;
     setCueBusy(true);
     setError(null);
     try {
-      let payload: Record<string, unknown> = {};
-      if (cueForm.kind === "product_spotlight") payload = { productSlug: cueForm.productSlug.trim() };
-      else if (cueForm.kind === "discount_code") payload = { code: cueForm.discountCode.trim() };
-      else if (cueForm.kind === "message") payload = { text: cueForm.message.trim() };
       const res = await fetch(`/api/admin/live-shopping/${selectedId}/cues`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: cueForm.kind, payload }),
+        body: JSON.stringify({ kind, payload }),
       });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
-      setCueLastPublished(`${data.cue?.cueId ?? "cue"} → ${data.subscribers ?? 0} mottakere`);
+      if (typeof data.subscribers === "number") setSubscribers(data.subscribers);
+      const tag = label ?? kind;
+      setCueLastPublished(`${tag} → ${data.subscribers ?? 0} mottakere (${new Date().toLocaleTimeString("no-NO")})`);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setCueBusy(false);
     }
+  }
+
+  async function publishCue() {
+    let payload: Record<string, unknown> = {};
+    let label = "";
+    if (cueForm.kind === "product_spotlight") {
+      const slug = cueForm.productSlug.trim();
+      if (!slug) { setError("Velg et produkt fra sendingen først"); return; }
+      payload = { productSlug: slug };
+      label = `spotlight: ${slug}`;
+    } else if (cueForm.kind === "discount_code") {
+      const code = cueForm.discountCode.trim();
+      if (!code) { setError("Skriv inn en rabattkode"); return; }
+      payload = { code };
+      label = `rabatt: ${code}`;
+    } else if (cueForm.kind === "message") {
+      const text = cueForm.message.trim();
+      if (!text) { setError("Skriv inn en melding"); return; }
+      payload = { text };
+      label = `melding`;
+    } else if (cueForm.kind === "status_change") {
+      label = "status";
+    }
+    await sendCue(cueForm.kind, payload, label);
   }
 
   // Last fronter (bruker eksisterende admin-API).
@@ -197,6 +232,9 @@ export default function LiveShopping() {
     setOverlays([]);
     setLiveEvents([]);
     setParticipants(0);
+    setSubscribers(0);
+    setCueLastPublished(null);
+    setCueForm({ kind: "product_spotlight", productSlug: "", discountCode: "", message: "" });
     loadOverlays(id);
   }
 
@@ -218,6 +256,7 @@ export default function LiveShopping() {
         if (cancelled) return;
         setLiveEvents(Array.isArray(data.events) ? data.events : []);
         if (typeof data.participants === "number") setParticipants(data.participants);
+        if (typeof data.subscribers === "number") setSubscribers(data.subscribers);
       } catch { /* best-effort */ }
     }
     tick();
@@ -549,14 +588,87 @@ export default function LiveShopping() {
               </div>
             </div>
 
-            {/* Task #2117 — Manuell cue-publisering. Sender et signal til
-                alle storefront-klienter koblet på /ws/live?slug=<show.slug>
-                slik at overlays/banner kan oppdateres uten reload. */}
-            <div className="border border-slate-100 p-3 space-y-2" data-testid="panel-publish-cue">
-              <div className="text-xs font-semibold text-slate-700">Publiser cue til storefront</div>
-              <div className="text-xs text-slate-500">
-                Sender en sanntids-melding til seerne av denne sendingen (produkt-spotlight, rabattkode eller fri tekst).
+            {/* Task #2117 / #2122 — Manuell cue-publisering. Sender et
+                signal til alle storefront-klienter koblet på
+                /ws/live?slug=<show.slug> slik at overlays/banner kan
+                oppdateres uten reload. Hurtigknappene gjør at verten kan
+                trigge typiske cues med ett klikk mens sending pågår. */}
+            <div
+              className={`border ${selectedShow.status === "live" ? "border-rose-200 bg-rose-50/40" : "border-slate-100"} p-3 space-y-3`}
+              data-testid="panel-publish-cue"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-xs font-semibold text-slate-700">Cue-panel</div>
+                  <div className="text-[11px] text-slate-500">
+                    {selectedShow.status === "live"
+                      ? "Send signaler i sanntid til seerne — produkt-spotlight, rabattkode eller status."
+                      : "Sendingen er ikke live ennå. Cues kan publiseres, men når kun klienter som lytter på /ws/live."}
+                  </div>
+                </div>
+                <span
+                  className="text-[11px] bg-slate-900 text-white px-2 py-1 rounded"
+                  title="Antall storefront-klienter koblet på /ws/live for dette showet"
+                  data-testid="text-cue-subscribers"
+                >
+                  📡 {subscribers} mottakere
+                </span>
               </div>
+
+              {/* Hurtigknapper */}
+              <div className="flex flex-wrap gap-2" data-testid="row-cue-quick">
+                {selectedShow.discountCode && (
+                  <button
+                    type="button"
+                    onClick={() => sendCue(
+                      "discount_code",
+                      { code: selectedShow.discountCode },
+                      `rabatt: ${selectedShow.discountCode}`,
+                    )}
+                    disabled={cueBusy}
+                    className="text-xs border border-emerald-200 bg-emerald-50 text-emerald-800 px-2 py-1 rounded disabled:opacity-50"
+                    data-testid="button-quick-discount"
+                  >
+                    🎟 Vis rabattkode «{selectedShow.discountCode}»
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (selectedShow.status === "live"
+                      && !confirm("Avslutter sendingen for ALLE seere. Fortsette?")) {
+                      return;
+                    }
+                    const ok = await sendCue("status_change", { status: "ended" }, "status: ended");
+                    if (ok && selectedShow.status === "live") {
+                      await setStatus(selectedShow.id, "ended");
+                    }
+                  }}
+                  disabled={cueBusy}
+                  className="text-xs border border-slate-300 bg-white text-slate-800 px-2 py-1 rounded disabled:opacity-50"
+                  data-testid="button-quick-end"
+                >
+                  ⏹ Status: ended
+                </button>
+                {overlays.slice(0, 3).map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => sendCue(
+                      "product_spotlight",
+                      { productSlug: o.productSlug },
+                      `spotlight: ${o.productSlug}`,
+                    )}
+                    disabled={cueBusy}
+                    className="text-xs border border-pink-200 bg-pink-50 text-pink-800 px-2 py-1 rounded disabled:opacity-50"
+                    data-testid={`button-quick-spotlight-${o.id}`}
+                  >
+                    ✨ Spotlight: {o.productName}
+                  </button>
+                ))}
+              </div>
+
+              {/* Hovedskjema */}
               <div className="grid grid-cols-4 gap-2 items-center">
                 <select
                   className="border border-slate-200 px-2 py-1 text-sm"
@@ -570,18 +682,28 @@ export default function LiveShopping() {
                   <option value="message">Melding</option>
                 </select>
                 {cueForm.kind === "product_spotlight" && (
-                  <input
-                    className="border border-slate-200 px-2 py-1 text-sm col-span-2"
-                    placeholder="Produkt-slug"
-                    value={cueForm.productSlug}
-                    onChange={(e) => setCueForm((f) => ({ ...f, productSlug: e.target.value }))}
-                    data-testid="input-cue-product-slug"
-                  />
+                  overlays.length > 0 ? (
+                    <select
+                      className="border border-slate-200 px-2 py-1 text-sm col-span-2"
+                      value={cueForm.productSlug}
+                      onChange={(e) => setCueForm((f) => ({ ...f, productSlug: e.target.value }))}
+                      data-testid="select-cue-product"
+                    >
+                      <option value="">— velg produkt fra sendingen —</option>
+                      {overlays.map((o) => (
+                        <option key={o.id} value={o.productSlug}>{o.productName} ({o.productSlug})</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="col-span-2 text-xs text-slate-500" data-testid="text-cue-no-products">
+                      Ingen produkter i sendingen ennå — legg til under «Produkt-overlay».
+                    </div>
+                  )
                 )}
                 {cueForm.kind === "discount_code" && (
                   <input
                     className="border border-slate-200 px-2 py-1 text-sm col-span-2"
-                    placeholder="Rabattkode"
+                    placeholder={selectedShow.discountCode ?? "Rabattkode"}
                     value={cueForm.discountCode}
                     onChange={(e) => setCueForm((f) => ({ ...f, discountCode: e.target.value }))}
                     data-testid="input-cue-discount-code"
@@ -590,7 +712,7 @@ export default function LiveShopping() {
                 {cueForm.kind === "message" && (
                   <input
                     className="border border-slate-200 px-2 py-1 text-sm col-span-2"
-                    placeholder="Tekst"
+                    placeholder="Fri-tekst som vises som banner"
                     value={cueForm.message}
                     onChange={(e) => setCueForm((f) => ({ ...f, message: e.target.value }))}
                     data-testid="input-cue-message"
