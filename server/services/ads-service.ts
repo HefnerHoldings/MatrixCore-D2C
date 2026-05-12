@@ -403,7 +403,8 @@ export async function saveBuilderCampaign(params: {
 export async function matchExternalAds() {
   const variants = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.status, "active"));
   if (variants.length === 0) {
-    return { matched: 0, variants: [], total: 0 };
+    const publishStatus = await runPublishStatusSyncSafe();
+    return { matched: 0, variants: [], total: 0, publishStatus };
   }
 
   const thirtyDaysAgo = new Date();
@@ -435,7 +436,35 @@ export async function matchExternalAds() {
     }
   }
 
-  return { matched, total: variants.length };
+  // Task #2133 — Søsterrutine i samme read-side-sync: pull tilbake
+  // `effective_status` (Meta) / `ad_group_ad.status` (Google) per
+  // `externalAdId` og overskriv `adCreatives.publishStatus`
+  // deterministisk så pause-pillen i Annonser-kortet reflekterer
+  // eksterne endringer. `force=true` her fordi denne funksjonen typisk
+  // trigges manuelt fra admin (POST /ab-test/match-external) og
+  // redaktør forventer fersk status med en gang.
+  const publishStatus = await runPublishStatusSyncSafe(true);
+
+  return { matched, total: variants.length, publishStatus };
+}
+
+async function runPublishStatusSyncSafe(force: boolean = true): Promise<{ checked: number; updated: number; rejected: number; errors: number }> {
+  try {
+    const { processAdPublishStatusSync } = await import("../scheduler/ad-publish-status-sync");
+    return await processAdPublishStatusSync(force);
+  } catch (err) {
+    // Logg med kontekst slik at drift ser hvilken feil som forårsaket at
+    // status-syncen feilet — viktig for observability.
+    try {
+      const { logger } = await import("../logger");
+      logger.warn("AdsService", "publishStatusSync feilet under matchExternalAds", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } catch {
+      console.warn("[AdsService] publishStatusSync feilet", err);
+    }
+    return { checked: 0, updated: 0, rejected: 0, errors: 1 };
+  }
 }
 
 export async function checkSignificance(creativeId: string) {

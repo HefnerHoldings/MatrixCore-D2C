@@ -102,6 +102,30 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
 
     if (!force) lastAdSyncHour = norwayHour;
     logger.info("AdSync", `Done. Synced: ${synced.join(", ") || "none"}. Errors: ${errors.join(", ") || "none"}`);
+
+    // Task #2133 — Etter at den per-plattform read-side syncen er ferdig,
+    // pull tilbake `effective_status` (Meta) / `ad_group_ad.status` (Google)
+    // for hver publisert kreativ og overskriv `adCreatives.publishStatus`
+    // deterministisk. Dette sikrer at admin-pillen ("Pause"/"Aktiv"/…)
+    // reflekterer eksterne endringer som ble gjort direkte i Ads Manager.
+    // Vi respekterer 20-min-guarden i status-jobben (force=false) så vi
+    // ikke dobler opp pollingen mot Meta/Google når quick-tikken nettopp
+    // har polled — read-side syncen er en sikkerhets-trigger, ikke en
+    // erstatning.
+    try {
+      const { processAdPublishStatusSync } = await import("./ad-publish-status-sync");
+      const statusResult = await processAdPublishStatusSync(false);
+      if (statusResult.checked > 0) {
+        logger.info(
+          "AdSync",
+          `Publish-status-sync: sjekket ${statusResult.checked}, oppdaterte ${statusResult.updated} (${statusResult.rejected} avvist), ${statusResult.errors} feil.`,
+        );
+      }
+    } catch (err) {
+      logger.warn("AdSync", "Publish-status-sync feilet etter read-side sync", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   } catch (error) {
     logger.error("AdSync", "Fatal error", { error: error instanceof Error ? error.message : String(error) });
   }
