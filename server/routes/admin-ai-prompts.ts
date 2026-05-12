@@ -21,6 +21,8 @@ import {
   listVersionsForKey,
   createNewVersion,
   activateVersion,
+  activateLatestVersion,
+  deactivateKey,
   getActiveTemplate,
   getPromptStats,
   runTemplate,
@@ -52,6 +54,16 @@ const versionBody = z.object({
 
 const activateBody = z.object({
   version: z.number().int().min(1),
+});
+
+const patchBody = z.object({
+  name: z.string().min(1).max(200).optional(),
+  description: z.string().max(2000).nullable().optional(),
+  model: z.enum(AI_PROMPT_MODELS).optional(),
+  systemPrompt: z.string().min(1).max(20000).optional(),
+  userPromptTemplate: z.string().min(1).max(20000).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  isActive: z.boolean().optional(),
 });
 
 const testBody = z.object({
@@ -125,6 +137,67 @@ export function registerAdminAiPromptsRoutes(app: Express): void {
         return;
       }
       logger.error(TAG, "create version failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.patch("/api/admin/ai-prompts/:key", requireAdmin, async (req: Request, res: Response) => {
+    if (!requireSuperadmin(req, res)) return;
+    try {
+      await ensure();
+      const body = patchBody.parse(req.body);
+      const active = await getActiveTemplate(req.params.key);
+      const allVersions = await listVersionsForKey(req.params.key);
+      if (allVersions.length === 0) {
+        res.status(404).json({ error: "prompt_not_found" });
+        return;
+      }
+      const base = active ?? allVersions[0];
+
+      const contentChanged =
+        (body.name !== undefined && body.name !== base.name) ||
+        (body.description !== undefined && (body.description ?? null) !== (base.description ?? null)) ||
+        (body.model !== undefined && body.model !== base.model) ||
+        (body.systemPrompt !== undefined && body.systemPrompt !== base.systemPrompt) ||
+        (body.userPromptTemplate !== undefined && body.userPromptTemplate !== base.userPromptTemplate) ||
+        (body.temperature !== undefined && body.temperature !== base.temperature);
+
+      let result: typeof base | null = base;
+
+      if (contentChanged) {
+        const session = (req as Request & { session?: SessionShape }).session ?? {};
+        // Bevar nåværende aktiv-status med mindre klienten eksplisitt
+        // sender en ny verdi for `isActive`. En inaktiv prompt skal ikke
+        // re-aktiveres bare fordi noen redigerer innholdet.
+        const setActive =
+          body.isActive !== undefined ? body.isActive : base.isActive;
+        result = await createNewVersion({
+          key: req.params.key,
+          name: body.name ?? base.name,
+          description: body.description !== undefined ? body.description : base.description,
+          model: body.model ?? base.model,
+          systemPrompt: body.systemPrompt ?? base.systemPrompt,
+          userPromptTemplate: body.userPromptTemplate ?? base.userPromptTemplate,
+          temperature: body.temperature ?? base.temperature,
+          setActive,
+          createdBy: session.userId ?? null,
+        });
+      } else if (body.isActive !== undefined) {
+        if (body.isActive) {
+          result = active ?? (await activateLatestVersion(req.params.key));
+        } else {
+          await deactivateKey(req.params.key);
+          result = null;
+        }
+      }
+
+      res.json({ template: result });
+    } catch (e) {
+      if (e instanceof z.ZodError) {
+        res.status(400).json({ error: "invalid_body", details: e.flatten() });
+        return;
+      }
+      logger.error(TAG, "patch failed", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
     }
   });

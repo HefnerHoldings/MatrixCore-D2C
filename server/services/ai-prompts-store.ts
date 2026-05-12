@@ -476,6 +476,28 @@ export async function createNewVersion(input: CreateVersionInput): Promise<AiPro
   return row;
 }
 
+/** Deaktiver alle versjoner for en key (toggle av). */
+export async function deactivateKey(key: string): Promise<void> {
+  await ensureAiPromptTables();
+  await db
+    .update(aiPromptTemplates)
+    .set({ isActive: false })
+    .where(eq(aiPromptTemplates.key, key));
+}
+
+/** Aktiver siste versjon for en key (toggle på når ingen er aktiv). */
+export async function activateLatestVersion(key: string): Promise<AiPromptTemplate | null> {
+  await ensureAiPromptTables();
+  const rows = await db
+    .select({ version: aiPromptTemplates.version })
+    .from(aiPromptTemplates)
+    .where(eq(aiPromptTemplates.key, key))
+    .orderBy(desc(aiPromptTemplates.version))
+    .limit(1);
+  if (rows.length === 0) return null;
+  return activateVersion(key, rows[0].version);
+}
+
 /** Rollback: pek aktiv-pekeren tilbake til en eksisterende versjon. */
 export async function activateVersion(key: string, version: number): Promise<AiPromptTemplate | null> {
   await ensureAiPromptTables();
