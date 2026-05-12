@@ -2257,6 +2257,43 @@ export function useContentPlanDetail(id: string | null | undefined) {
   });
 }
 
+// Task #2115 — Markedsføringskalender: aggregerte events på tvers av kanaler.
+export type MarketingCalendarEventType =
+  | "content"
+  | "ad_flight"
+  | "message"
+  | "live"
+  | "experiment"
+  | "campaign";
+
+export interface MarketingCalendarEvent {
+  id: string;
+  type: MarketingCalendarEventType;
+  title: string;
+  start: string;
+  end: string | null;
+  status: string;
+  overdue: boolean;
+  link: string | null;
+  sub?: string | null;
+}
+
+export interface MarketingCalendarEventsResponse {
+  year: number;
+  month: number;
+  from: string;
+  to: string;
+  events: MarketingCalendarEvent[];
+}
+
+export function useMarketingCalendarEvents(year: number, month: number) {
+  const url = `/api/admin/marketing-center/calendar-events?year=${year}&month=${month}`;
+  return useQuery<MarketingCalendarEventsResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<MarketingCalendarEventsResponse>(url),
+  });
+}
+
 export interface InternalLinkArticleStat {
   id: string;
   title: string;
