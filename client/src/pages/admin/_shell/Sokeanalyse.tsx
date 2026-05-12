@@ -19,6 +19,8 @@ const nav = nettbutikkNav("sokeanalyse");
 interface TopQueryRow {
   queryNorm: string; queryText: string; searches: number; clicks: number;
   uniqueClickedProducts: number; ctr: number; lastSeen: string | null;
+  // Task #2076 — antall søk fra trending-widgetene (Home + modal-suggest).
+  trendingSearches: number;
 }
 interface SearchAnalyticsResponse {
   rangeFrom: string; rangeTo: string;
@@ -294,6 +296,9 @@ export default function Sokeanalyse() {
 // =====================================================================
 
 function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compareBaseQs: string | null; tsQs: string; t: (k: string, opts?: any) => string }) {
+  // Task #2076 — la editor splitte tidsserien pr. kilde (trending vs.
+  // direkte) uten å bytte fane. Når av: én linje (totalt søk pr. dag).
+  const [splitBySource, setSplitBySource] = useState(false);
   const reportQ = useQuery<SearchAnalyticsResponse>({
     queryKey: ["/api/admin/reports/search-analytics", baseQs],
     queryFn: () => fetchJson<SearchAnalyticsResponse>(`/api/admin/reports/search-analytics${baseQs}`),
@@ -306,6 +311,13 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
   const tsQ = useQuery<TimeseriesResponse>({
     queryKey: ["/api/admin/reports/search-analytics/timeseries", tsQs],
     queryFn: () => fetchJson<TimeseriesResponse>(`/api/admin/reports/search-analytics/timeseries${tsQs}`),
+  });
+  const sourceTsQ = useQuery<BySourceTimeseriesResponse>({
+    queryKey: ["/api/admin/reports/search-analytics/by-source-timeseries", baseQs],
+    queryFn: () => fetchJson<BySourceTimeseriesResponse>(
+      `/api/admin/reports/search-analytics/by-source-timeseries${baseQs}`,
+    ),
+    enabled: splitBySource,
   });
   const funnelQ = useQuery<FunnelResponse>({
     queryKey: ["/api/admin/reports/search-analytics/funnel", baseQs],
@@ -357,18 +369,36 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
       </div>
 
       <div className="grid grid-cols-12 gap-4 mt-4">
-        <Card title="Søk pr. dag" subtitle={`Periode: ${series.length} dager`} className="col-span-7">
-          {tsQ.isLoading && <StateNote testId="state-overview-ts-loading">Henter…</StateNote>}
-          {!tsQ.isLoading && series.length === 0 && (
+        <Card
+          title="Søk pr. dag"
+          subtitle={`Periode: ${series.length} dager`}
+          className="col-span-7"
+          action={
+            <label className="text-[11px] text-slate-600 inline-flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={splitBySource}
+                onChange={(e) => setSplitBySource(e.target.checked)}
+                data-testid="checkbox-split-by-source"
+              />
+              Splitt per kilde
+            </label>
+          }
+        >
+          {!splitBySource && tsQ.isLoading && <StateNote testId="state-overview-ts-loading">Henter…</StateNote>}
+          {!splitBySource && !tsQ.isLoading && series.length === 0 && (
             <StateNote testId="state-overview-ts-empty">Ingen data i valgt periode.</StateNote>
           )}
-          {series.length > 0 && (
+          {!splitBySource && series.length > 0 && (
             <div data-testid="overview-sparkline">
               <Sparkline values={series.map((p) => p.searches)} width={420} height={48} />
               <div className="text-[11px] text-slate-500 mt-1">
                 Min: {Math.min(...series.map((p) => p.searches))} · Max: {Math.max(...series.map((p) => p.searches))}
               </div>
             </div>
+          )}
+          {splitBySource && (
+            <OverviewSourceSplit state={sourceTsQ} />
           )}
         </Card>
 
@@ -383,6 +413,63 @@ function OversiktTab({ baseQs, compareBaseQs, tsQs, t }: { baseQs: string; compa
         </Card>
       </div>
     </>
+  );
+}
+
+// Task #2076 — Splitt-per-kilde-visning for Oversikt-grafen. Bruker
+// samme by-source-timeseries-endepunkt som Pr. kilde-fanen, men her
+// limited til søk-volum (en linje pr. kilde) for ikke å overlappe
+// CTR-/kjøps-rate-grafene som allerede finnes på Pr. kilde-fanen.
+function OverviewSourceSplit({ state }: { state: { isLoading: boolean; data?: BySourceTimeseriesResponse } }) {
+  if (state.isLoading) return <StateNote testId="state-overview-ts-source-loading">Henter…</StateNote>;
+  const series = state.data?.series ?? [];
+  // Garanterer at trending-kildene + direct alltid er med (selv om de
+  // faller utenfor topp-6 etter volum), siden hele poenget med splitten
+  // er å sammenligne trending vs. direkte. Resten fylles på med de
+  // mest aktive kildene opp til 6 totalt, og trending sorteres først.
+  const PINNED = new Set(["trending", "trending_suggest", "direct"]);
+  const pinned = series.filter((s) => PINNED.has(s.source));
+  const rest = series.filter((s) => !PINNED.has(s.source));
+  const topSeries = [...pinned, ...rest]
+    .slice(0, 6)
+    .sort((a, b) => {
+      const ta = a.source.startsWith("trending") ? 0 : a.source === "direct" ? 1 : 2;
+      const tb = b.source.startsWith("trending") ? 0 : b.source === "direct" ? 1 : 2;
+      return ta - tb;
+    });
+  const palette = ["#1e40af", "#0ea5e9", "#16a34a", "#d97706", "#9333ea", "#dc2626"];
+  const hasData = topSeries.some((s) => s.points.some((p) => p.searches > 0));
+  if (!hasData) {
+    return <StateNote testId="state-overview-ts-source-empty">Ingen data i valgt periode.</StateNote>;
+  }
+  return (
+    <div data-testid="overview-sparkline-by-source" className="space-y-1.5">
+      {topSeries.map((s, i) => {
+        const values = s.points.map((p) => p.searches);
+        const last = values.length > 0 ? values[values.length - 1] : 0;
+        const total = values.reduce((acc, v) => acc + v, 0);
+        const stroke = palette[i % palette.length];
+        return (
+          <div
+            key={s.source}
+            className="flex items-center gap-2"
+            data-testid={`overview-sparkline-row-${s.source}`}
+          >
+            <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: stroke }} aria-hidden />
+            <span className="text-[11px] text-slate-700 truncate min-w-[140px]">
+              {sourceLabel(s.source)}
+            </span>
+            <Sparkline values={values} stroke={stroke} width={220} height={28} />
+            <span className="text-[11px] text-slate-500 tabular-nums ml-auto">
+              {total} søk · siste dag {last}
+            </span>
+          </div>
+        );
+      })}
+      <p className="text-[11px] text-slate-500 mt-1">
+        Viser opptil 6 kilder sortert med trending-trafikken først.
+      </p>
+    </div>
   );
 }
 
@@ -633,14 +720,26 @@ function FunnelBar({ data }: { data: FunnelResponse }) {
 
 function ToppTab({ baseQs }: { baseQs: string }) {
   const [selected, setSelected] = useState<string | null>(null);
+  // Task #2076 — kilde-filter. Trigger ny spørring mot top-endepunktet
+  // med `?source=`-param slik at editorer kan se kun trending-trafikk
+  // (eller kun direkte) for å vurdere hvilke spørringer trending-
+  // widget-ene faktisk leverer.
+  const [sourceFilter, setSourceFilter] = useState<string>("");
+  const filteredQs = useMemo(() => {
+    if (!sourceFilter) return baseQs;
+    return baseQs ? `${baseQs}&source=${encodeURIComponent(sourceFilter)}` : `?source=${encodeURIComponent(sourceFilter)}`;
+  }, [baseQs, sourceFilter]);
   const reportQ = useQuery<SearchAnalyticsResponse>({
-    queryKey: ["/api/admin/reports/search-analytics", baseQs],
-    queryFn: () => fetchJson<SearchAnalyticsResponse>(`/api/admin/reports/search-analytics${baseQs}`),
+    queryKey: ["/api/admin/reports/search-analytics", filteredQs],
+    queryFn: () => fetchJson<SearchAnalyticsResponse>(`/api/admin/reports/search-analytics${filteredQs}`),
   });
+  // Drilldown speiler kilde-filteret slik at klikk-tallene matcher det
+  // editor ser i listen (ellers blir trending-filtrerte rader joinet
+  // med drilldown-data fra alle kilder, som forvirrer).
   const drillQ = useQuery<QueryDrillDownResponse>({
-    queryKey: ["/api/admin/reports/search-analytics/queries", selected, baseQs],
+    queryKey: ["/api/admin/reports/search-analytics/queries", selected, filteredQs],
     queryFn: () => fetchJson<QueryDrillDownResponse>(
-      `/api/admin/reports/search-analytics/queries/${encodeURIComponent(selected!)}${baseQs}`,
+      `/api/admin/reports/search-analytics/queries/${encodeURIComponent(selected!)}${filteredQs}`,
     ),
     enabled: !!selected,
   });
@@ -650,9 +749,30 @@ function ToppTab({ baseQs }: { baseQs: string }) {
     <div className="grid grid-cols-12 gap-4">
       <Card title="Topp-spørringer" subtitle={data ? `${data.topQueries.length} spørringer` : "—"}
         className="col-span-7"
-        action={<a className="text-[12px] text-blue-700 hover:underline"
-          href={`/api/admin/reports/search-analytics/export.csv${baseQs}&tab=top`}
-          data-testid="link-export-top">CSV</a>}>
+        action={
+          <div className="flex items-center gap-3">
+            <label className="text-[11px] text-slate-600 inline-flex items-center gap-1.5">
+              Kilde
+              <select
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
+                className="text-[12px] border border-slate-200 rounded px-2 py-1"
+                data-testid="select-top-source"
+              >
+                <option value="">Alle</option>
+                <option value="trending">Trending (Home + modal)</option>
+                <option value="trending_suggest">Trending (modal)</option>
+                <option value="recent_suggest">Nylige søk</option>
+                <option value="suggest">Suggest (skriving)</option>
+                <option value="prefix">Prefiks-søk</option>
+                <option value="direct">Direkte søk</option>
+              </select>
+            </label>
+            <a className="text-[12px] text-blue-700 hover:underline"
+              href={`/api/admin/reports/search-analytics/export.csv${filteredQs}&tab=top`}
+              data-testid="link-export-top">CSV</a>
+          </div>
+        }>
         {reportQ.isLoading && <StateNote testId="state-search-loading">Henter…</StateNote>}
         {data && data.topQueries.length === 0 && (
           <StateNote testId="state-search-empty">Ingen søk i perioden.</StateNote>
@@ -727,6 +847,15 @@ function QueryRow({ row, selected, onSelect, showCtr }: {
           <div className="flex items-center gap-4 text-[12px] tabular-nums shrink-0">
             <span data-testid={`text-searches-${row.queryNorm}`}>
               <span className="text-slate-500">Søk:</span> <span className="font-semibold text-slate-800">{row.searches}</span>
+            </span>
+            {/* Task #2076 — Trending-kolonne. Vises alltid (verdi 0 er
+                også informativt: «trending-widgeten driver ingen trafikk
+                hit»). */}
+            <span data-testid={`text-trending-${row.queryNorm}`} title="Søk fra trending-widgetene (Home + modal-suggest)">
+              <span className="text-slate-500">Trending:</span>{" "}
+              <span className={`font-semibold ${row.trendingSearches > 0 ? "text-amber-700" : "text-slate-400"}`}>
+                {row.trendingSearches}
+              </span>
             </span>
             <span data-testid={`text-clicks-${row.queryNorm}`}>
               <span className="text-slate-500">Klikk:</span> <span className="font-semibold text-slate-800">{row.clicks}</span>

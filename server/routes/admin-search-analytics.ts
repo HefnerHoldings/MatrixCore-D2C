@@ -47,7 +47,17 @@ interface TopQueryRow {
   uniqueClickedProducts: number;
   ctr: number;
   lastSeen: string | null;
+  // Task #2076 — antall søk fra trending-widgetene (`trending` +
+  // `trending_suggest`). Vises som egen kolonne i Topp-spørringer-fanen
+  // slik at editorer ser hvilke spørringer trending-trafikken faktisk
+  // konverterer på, uten å pivotere CSV.
+  trendingSearches: number;
 }
+
+// Task #2076 — kilder som teller som "trending-trafikk" når vi
+// aggregerer trendingSearches. Holdt sentralt så frontend og CSV deler
+// definisjon.
+const TRENDING_SOURCES = ["trending", "trending_suggest"] as const;
 
 interface SearchAnalyticsResponse {
   rangeFrom: string;
@@ -196,16 +206,36 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
         frontFilter = requestedFrontId;
       }
 
+      // Task #2076 — valgfritt `?source=`-filter. `trending` matcher både
+      // Home-widgeten og modal-suggest-trendingene; alle andre verdier
+      // brukes som eksakt match. `direct` mappes til NULL/`direct`-rader
+      // siden eldre events ikke alltid satte `source`.
+      const rawSource = typeof req.query.source === "string" ? req.query.source.trim() : "";
+      const sourceFilterValues: string[] | null = rawSource
+        ? (rawSource === "trending" ? [...TRENDING_SOURCES]
+          : rawSource === "direct" ? ["direct"]
+          : [rawSource])
+        : null;
+      const sourceFilterIncludesNull = sourceFilterValues?.includes("direct") ?? false;
+      const sourceFilterSql = sourceFilterValues
+        ? sql`AND (source = ANY(${sourceFilterValues}) ${sourceFilterIncludesNull ? sql`OR source IS NULL` : sql``})`
+        : sql``;
+
       const rowsResult = await db.execute(sql`
         SELECT query_norm,
                (ARRAY_AGG(query_text ORDER BY created_at DESC))[1] AS query_text,
                COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
                COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks,
                COUNT(DISTINCT product_slug) FILTER (WHERE event_name = 'search_click' AND product_slug IS NOT NULL)::int AS unique_clicked_products,
+               COUNT(*) FILTER (
+                 WHERE event_name = 'search_performed'
+                   AND source = ANY(${[...TRENDING_SOURCES]})
+               )::int AS trending_searches,
                MAX(created_at) AS last_seen
           FROM search_analytics_events
          WHERE created_at >= ${from} AND created_at < ${to}
            ${frontFilter ? sql`AND front_id = ${frontFilter}` : sql``}
+           ${sourceFilterSql}
          GROUP BY query_norm
       `);
       const rows = ((rowsResult as { rows?: Array<Record<string, unknown>> }).rows
@@ -227,6 +257,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           uniqueClickedProducts: Number(r.unique_clicked_products ?? r.uniqueClickedProducts ?? 0),
           ctr,
           lastSeen: r.last_seen ? new Date(String(r.last_seen)).toISOString() : null,
+          trendingSearches: Number(r.trending_searches ?? r.trendingSearches ?? 0),
         };
       });
 
@@ -292,6 +323,19 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
           frontFilter = requestedFrontId;
         }
 
+        // Task #2076 — speil topp-listens kilde-filter slik at drill-
+        // down-tallene matcher det editor ser i listen.
+        const rawSource = typeof req.query.source === "string" ? req.query.source.trim() : "";
+        const sourceFilterValues: string[] | null = rawSource
+          ? (rawSource === "trending" ? [...TRENDING_SOURCES]
+            : rawSource === "direct" ? ["direct"]
+            : [rawSource])
+          : null;
+        const sourceFilterIncludesNull = sourceFilterValues?.includes("direct") ?? false;
+        const sourceFilterSql = sourceFilterValues
+          ? sql`AND (source = ANY(${sourceFilterValues}) ${sourceFilterIncludesNull ? sql`OR source IS NULL` : sql``})`
+          : sql``;
+
         const totalsResult = await db.execute(sql`
           SELECT COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
                  COUNT(*) FILTER (WHERE event_name = 'search_click')::int     AS clicks,
@@ -300,6 +344,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
            WHERE query_norm = ${queryNormRaw}
              AND created_at >= ${from} AND created_at < ${to}
              ${frontFilter ? sql`AND front_id = ${frontFilter}` : sql``}
+             ${sourceFilterSql}
         `);
         const totalsRows = ((totalsResult as { rows?: Array<Record<string, unknown>> }).rows
           ?? (totalsResult as Array<Record<string, unknown>>)) as Array<Record<string, unknown>>;
@@ -318,6 +363,7 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
              AND event_name = 'search_click'
              AND created_at >= ${from} AND created_at < ${to}
              ${frontFilter ? sql`AND front_id = ${frontFilter}` : sql``}
+             ${sourceFilterSql}
            GROUP BY product_slug
            ORDER BY clicks DESC
            LIMIT ${limit}
@@ -1200,14 +1246,32 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
         csv = csvRows(r.rows, ["week_key", "front_id", "query_norm", "query_text", "search_count", "status", "ack_at", "ack_by", "created_at"]);
       } else {
         // 'top' eller 'no-results'
+        // Task #2076 — speil `?source=`-filteret og `trending_searches`-
+        // kolonnen fra JSON-endepunktet slik at CSV-eksporten matcher
+        // det editor ser i tabellen.
+        const rawSource = typeof req.query.source === "string" ? req.query.source.trim() : "";
+        const sourceFilterValues: string[] | null = rawSource
+          ? (rawSource === "trending" ? [...TRENDING_SOURCES]
+            : rawSource === "direct" ? ["direct"]
+            : [rawSource])
+          : null;
+        const sourceFilterIncludesNull = sourceFilterValues?.includes("direct") ?? false;
+        const sourceFilterSql = sourceFilterValues
+          ? sql`AND (source = ANY(${sourceFilterValues}) ${sourceFilterIncludesNull ? sql`OR source IS NULL` : sql``})`
+          : sql``;
         const r = await db.execute<Record<string, unknown>>(sql`
           SELECT query_norm,
                  (ARRAY_AGG(query_text ORDER BY created_at DESC))[1] AS query_text,
                  COUNT(*) FILTER (WHERE event_name = 'search_performed')::int AS searches,
-                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks
+                 COUNT(*) FILTER (WHERE event_name = 'search_click')::int AS clicks,
+                 COUNT(*) FILTER (
+                   WHERE event_name = 'search_performed'
+                     AND source = ANY(${[...TRENDING_SOURCES]})
+                 )::int AS trending_searches
             FROM search_analytics_events
            WHERE created_at >= ${from} AND created_at < ${to}
              ${front.frontFilter ? sql`AND front_id = ${front.frontFilter}` : sql``}
+             ${sourceFilterSql}
            GROUP BY query_norm
            ${tab === "no-results" ? sql`HAVING COUNT(*) FILTER (WHERE event_name='search_click') = 0` : sql``}
            ORDER BY searches DESC
@@ -1220,8 +1284,9 @@ export function registerAdminSearchAnalyticsRoutes(app: Express): void {
             searches: Number(row.searches),
             clicks: Number(row.clicks),
             ctr: Number(row.searches) > 0 ? (Number(row.clicks) / Number(row.searches)).toFixed(4) : "0",
+            trending_searches: Number(row.trending_searches ?? 0),
           })),
-          ["query_norm", "query_text", "searches", "clicks", "ctr"],
+          ["query_norm", "query_text", "searches", "clicks", "ctr", "trending_searches"],
         );
       }
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
