@@ -145,8 +145,12 @@ export function OrbCanvas({
         theta,
         phi,
         phase: Math.random() * PI2,
-        size: 0.35 + Math.random() * 0.7,
-        bright: Math.random() > 0.97,
+        // Litt større basis-spredning for variasjon: bittesmå støvkorn
+        // blandet med tydeligere "stjerner" så svermen får tekstur.
+        size: 0.45 + Math.random() * 0.95,
+        // Flere highlights (~7%) så svermen har synlige lyspunkter
+        // som blinker på tvers — det er disse som driver «levende»-følelsen.
+        bright: Math.random() > 0.93,
       };
     });
 
@@ -170,9 +174,10 @@ export function OrbCanvas({
       x: number; y: number; z: number;
       size: number; phase: number; bright: boolean;
       depth01: number;
+      wave: number;
     };
     const projected: Projected[] = Array.from({ length: COUNT }, () => ({
-      x: 0, y: 0, z: 0, size: 0, phase: 0, bright: false, depth01: 0,
+      x: 0, y: 0, z: 0, size: 0, phase: 0, bright: false, depth01: 0, wave: 0,
     }));
     const order: number[] = Array.from({ length: COUNT }, (_, i) => i);
 
@@ -347,7 +352,7 @@ export function OrbCanvas({
         // Kappes til canvas-rammen så den ikke klippes på små størrelser
         // i states med høy spread (thinking 1.28 / speaking 1.30 + breathe).
         const lineW = Math.max(0.9, W * 0.017);
-        const ringRad = Math.min(ringR * 1.08, W * 0.5 - lineW * 0.5 - 0.5);
+        const ringRad = Math.min(ringR * 1.10, W * 0.5 - lineW * 0.5 - 0.5);
         const ringAlpha = haloAlpha * (0.6 + 0.4 * pulse);
         ctx.beginPath();
         ctx.arc(cx, cy, ringRad, 0, PI2);
@@ -357,54 +362,103 @@ export function OrbCanvas({
         ctx.restore();
       }
 
+      // Levende form-morfing — svært lavfrekvent squash/stretch på X/Y
+      // gir hele svermen en organisk «pust» mellom oval og sirkel.
+      // Holdes på ±3.5 % så maks envelope (morph * liveR) blir ~1.068
+      // og svermen aldri stikker utenfor halo-konturen ved ringR*1.08.
+      const morphX = 1 + Math.sin(t * 0.0029) * 0.035;
+      const morphY = 1 + Math.cos(t * 0.0035 + 1.3) * 0.035;
+
+      // Bølgefront som vandrer rundt overflaten — gir følelsen av at noe
+      // forsøker å forme seg. Phasen drifter sakte, og hver partikkel
+      // får en alpha-boost basert på vinkel-avstand til bølge-toppen.
+      const waveAngle = (t * 0.006) % PI2;
+      const waveCos = Math.cos(waveAngle);
+      const waveSin = Math.sin(waveAngle);
+
       // Projiser alle dots in-place.
       for (let i = 0; i < COUNT; i++) {
         const d = dots[i];
-        const sx = Math.sin(d.theta) * Math.cos(d.phi + yaw);
+
+        // Per-partikkel tangentiell drift i phi — partiklene «sklir» rundt
+        // skallet i tillegg til den globale yaw-rotasjonen, så svermen
+        // krøller seg organisk istedet for å spinne stivt.
+        const phiDrift = Math.sin(t * 0.009 + d.phase * 1.1) * 0.22;
+        const effPhi = d.phi + yaw + phiDrift;
+
+        // Per-partikkel radiell pust — overflaten rippler som hud som
+        // puster. To frekvenser blandet for ikke-mekanisk rytme.
+        const liveR = d.r
+          + Math.sin(t * 0.024 + d.phase * 1.7) * 0.028
+          + Math.sin(t * 0.011 + d.phase * 0.6) * 0.018;
+
+        const sinTheta = Math.sin(d.theta);
+        const sx = sinTheta * Math.cos(effPhi);
         const sy = Math.cos(d.theta);
-        const sz = Math.sin(d.theta) * Math.sin(d.phi + yaw);
+        const sz = sinTheta * Math.sin(effPhi);
         const ry = sy * cosTilt - sz * sinTilt;
         const rz = sy * sinTilt + sz * cosTilt;
-        const r = ringR * d.r;
-        const px = cx + sx * r + smoothDragX * 1.0;
-        const py = cy + ry * r + smoothDragY * 1.0;
+        const r = ringR * liveR;
+        const px = cx + sx * r * morphX + smoothDragX * 1.0;
+        const py = cy + ry * r * morphY + smoothDragY * 1.0;
+
+        // Bølgefront-bidrag: dot product mellom partikkelens overflate-
+        // normal og bølgens retning gir et glidende «highlight-belte»
+        // som vandrer rundt orben. Verdiområde 0..1, klemt.
+        const waveDot = sx * waveCos + sz * waveSin;
+        const waveBoost = Math.max(0, waveDot) ** 3;
+
         const p = projected[i];
         p.x = px; p.y = py; p.z = rz;
-        p.size = d.size; p.phase = d.phase;
+        p.size = d.size;
+        p.phase = d.phase;
         p.bright = d.bright;
         p.depth01 = (rz + 1) * 0.5;
+        p.wave = waveBoost;
       }
 
       // Z-sorter index-array (insertion sort — se FORBEDRING 2).
       sortByZ();
 
-      // Tegn hver partikkel som en bittesm hvit prikk.
-      const baseSize = Math.max(0.55, W * 0.012);
+      // Tegn hver partikkel som en liten hvit prikk.
+      // Bumpet basisstørrelse ~25% så svermen leses tydelig på 76 px-orben.
+      const baseSize = Math.max(0.70, W * 0.015);
 
       for (let oi = 0; oi < order.length; oi++) {
         const i = order[oi];
         const p = projected[i];
 
         const flk = 0.72 + 0.28 * Math.sin(t * 0.045 + p.phase * 2.4);
-        // Front mye sterkere; bak svakt synlig så volumet føles ekte.
-        const baseAlpha = 0.10 + p.depth01 * 0.85;
-        const alpha = baseAlpha * flk * (0.85 + currentGlowAlpha * 0.35) * (1 + audioLvl * 0.18);
+        // Front mye sterkere; bak fortsatt synlig så volumet føles ekte.
+        // Litt jevnere fordeling enn før (0.18 → 0.78 istedet for 0.10 → 0.85)
+        // gjør baksiden tydeligere og svermen tettere.
+        const baseAlpha = 0.18 + p.depth01 * 0.78;
+        // Bølgefront-boost: partikler i bølgens retning lyser opp opptil
+        // 50% sterkere — dette er det som driver «noe forsøker å forme seg».
+        const waveBoost = 1 + p.wave * 0.50;
+        const alpha = baseAlpha * flk * waveBoost
+          * (0.90 + currentGlowAlpha * 0.35)
+          * (1 + audioLvl * 0.18);
         if (alpha < 0.03) continue;
 
-        const dotR = baseSize * p.size * (0.85 + p.depth01 * 0.45);
+        const dotR = baseSize * p.size * (0.85 + p.depth01 * 0.45)
+          // Bølgefronten gjør dotten litt større også — kombinasjonen
+          // av størrelse + alpha gir ekte lys-belte-følelse.
+          * (1 + p.wave * 0.35);
 
         // Hvite prikker — INGEN per-partikkel state-fargelegging.
-        if (p.bright && p.depth01 > 0.65) {
+        if (p.bright && p.depth01 > 0.55) {
           ctx.save();
           ctx.shadowColor = col0;
-          ctx.shadowBlur = dotR * 6;
-          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha * 1.2, 1) * 250);
+          // Sterkere glow på highlights så «stjernene» skinner gjennom svermen.
+          ctx.shadowBlur = dotR * (6 + p.wave * 4);
+          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha * 1.3, 1) * 255);
           ctx.beginPath();
-          ctx.arc(p.x, p.y, dotR * 1.2, 0, PI2);
+          ctx.arc(p.x, p.y, dotR * 1.3, 0, PI2);
           ctx.fill();
           ctx.restore();
         } else {
-          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha, 1) * 230);
+          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha, 1) * 235);
           ctx.beginPath();
           ctx.arc(p.x, p.y, dotR, 0, PI2);
           ctx.fill();
