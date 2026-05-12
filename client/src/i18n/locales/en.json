@@ -281,6 +281,8 @@
       "setupWizard": "Setup wizard",
       "fronts": "Fronts",
       "themes": "Themes",
+      "themesOverrides": "Per-front overrides",
+      "themesHello": "Hello-Front management",
       "features": "Features",
       "designerOverview": "Designer overview",
       "storefrontDeploy": "Storefront deploy",

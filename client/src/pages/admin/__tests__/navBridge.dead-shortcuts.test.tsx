@@ -56,6 +56,14 @@ function collectIds(sections: NavSection[]): Set<string> {
   for (const section of sections) {
     for (const item of section.items) {
       ids.add(item.id);
+      // Task #2100 — Under-rader (children) emittes også fra sidebaren via
+      // `useNerveNavSelect`. Inkluder dem så HUB_NAV_MAPS-entries for dem
+      // ikke fanges som orphans.
+      if (item.children) {
+        for (const sub of item.children) {
+          ids.add(sub.id);
+        }
+      }
     }
   }
   return ids;

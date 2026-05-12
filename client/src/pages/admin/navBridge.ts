@@ -75,6 +75,12 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     setup: { kind: "hubPage", hub: "matrixcore", page: "setup" },
     fronts: { kind: "hubPage", hub: "matrixcore", page: "fronts" },
     temaer: { kind: "hubPage", hub: "matrixcore", page: "temaer" },
+    // Task #2100 — Sidebar-en lar brukeren hoppe direkte til en av Temaer-
+    // fanene via under-radene. Ids `temaer-overrides` og `temaer-hello`
+    // emittes fra `matrixcoreNav` og lander på samme hub-side med riktig
+    // `?tab=`-query forhånds-valgt.
+    "temaer-overrides": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "overrides" } },
+    "temaer-hello": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "hello" } },
     funksjoner: { kind: "hubPage", hub: "matrixcore", page: "funksjoner" },
   },
   nettbutikk: {

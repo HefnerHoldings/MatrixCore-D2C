@@ -280,6 +280,8 @@
       "setupWizard": "Setup-wizard",
       "fronts": "Fronter",
       "themes": "Temaer",
+      "themesOverrides": "Per-front overstyringer",
+      "themesHello": "Hello-Front-håndtering",
       "features": "Funksjoner",
       "designerOverview": "Designer-Oversikt",
       "storefrontDeploy": "Storefront-deploy",
