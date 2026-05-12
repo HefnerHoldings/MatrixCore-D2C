@@ -2351,6 +2351,10 @@ export interface CreateExperimentInput {
   runtimeDays: number;
   significancePct: number;
   productSlug?: string | null;
+  // Task #2094 — landingssider per variant (A først, B andre). Lagres i
+  // `marketing_experiments.landing_pages` og brukes til å generere
+  // UTM-lenker via `/api/admin/experiments/:id/utm-links`.
+  landingPages?: string[] | null;
   // Task #2118 — bind eksperiment til en konkret ad-kampanje.
   adCampaignId?: string | null;
 }

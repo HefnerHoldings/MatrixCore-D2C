@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { useExperiments, useCreateExperiment, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
+import { useExperiments, useCreateExperiment, useProducts, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.violet;
@@ -45,6 +45,13 @@ const GOAL_METRIC_OPTIONS: { value: CreateExperimentInput["goalMetric"]; label: 
   { value: "revenue", label: "Inntekt" },
 ];
 
+// Task #2094 — landingsside-felter må være gyldige URLer (eller tomme).
+// Vi godtar tom streng i UI, men krever URL når noe er fylt inn.
+const optionalUrl = z.string().trim().max(500, "Maks 500 tegn").refine(
+  (v) => v === "" || /^https?:\/\/.+/i.test(v),
+  { message: "Må starte med http:// eller https://" },
+);
+
 const formSchema = z.object({
   name: z.string().trim().min(2, "Testnavn må ha minst 2 tegn"),
   description: z.string().trim().max(500, "Maks 500 tegn").optional(),
@@ -56,6 +63,23 @@ const formSchema = z.object({
   minSampleSize: z.number().int().min(1, "Min 1 sesjon").max(10_000_000, "For stort tall"),
   runtimeDays: z.number().int().min(1, "Min 1 dag").max(365, "Maks 365 dager"),
   significancePct: z.number().int().min(50, "50–99 %").max(99, "50–99 %"),
+  productSlug: z.string().trim().max(200).optional().or(z.literal("")),
+  landingPageA: optionalUrl,
+  landingPageB: optionalUrl,
+}).superRefine((val, ctx) => {
+  // Task #2094 — bevar A/B-posisjonen: enten må begge landingsside-felter
+  // være tomme, eller begge må være fylt ut. Hvis bare ett er fylt
+  // ville vi ellers ha mistet hvilken variant URL-en hører til når vi
+  // pakker dem til `string[]` for serveren.
+  const aFilled = val.landingPageA.trim().length > 0;
+  const bFilled = val.landingPageB.trim().length > 0;
+  if (aFilled !== bFilled) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [aFilled ? "landingPageB" : "landingPageA"],
+      message: "Fyll inn landingsside for begge varianter, eller la begge stå tomme",
+    });
+  }
 });
 
 interface FormState {
@@ -69,6 +93,9 @@ interface FormState {
   minSampleSize: number;
   runtimeDays: number;
   significancePct: number;
+  productSlug: string;
+  landingPageA: string;
+  landingPageB: string;
 }
 
 const INITIAL_FORM: FormState = {
@@ -82,6 +109,9 @@ const INITIAL_FORM: FormState = {
   minSampleSize: 1200,
   runtimeDays: 14,
   significancePct: 95,
+  productSlug: "",
+  landingPageA: "",
+  landingPageB: "",
 };
 
 export function AbTestOppsetterOverlay({
@@ -102,6 +132,16 @@ export function AbTestOppsetterOverlay({
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Task #2094 — søk i produktkatalogen så admin kan velge hvilket
+  // produkt eksperimentet gjelder. Vi debounce'r ikke her — useProducts
+  // går mot et indeks-spørringspunkt og listen er kort (max 20 treff).
+  const [productSearch, setProductSearch] = useState("");
+  const productsQ = useProducts({ limit: 20, status: "active", search: productSearch });
+  const productOptions = useMemo(() => productsQ.data ?? [], [productsQ.data]);
+  const selectedProduct = useMemo(
+    () => productOptions.find((p) => p.slug === form.productSlug) ?? null,
+    [productOptions, form.productSlug],
+  );
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((s) => ({ ...s, [key]: value }));
@@ -121,10 +161,16 @@ export function AbTestOppsetterOverlay({
       return;
     }
     try {
+      const { productSlug, landingPageA, landingPageB, ...rest } = parsed.data;
+      const landingPages = [landingPageA, landingPageB]
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
       const created = await createExp.mutateAsync({
-        ...parsed.data,
+        ...rest,
         description: parsed.data.description || null,
         goalDescription: parsed.data.goalDescription || null,
+        productSlug: productSlug && productSlug.length > 0 ? productSlug : null,
+        landingPages: landingPages.length > 0 ? landingPages : null,
         adCampaignId: prefilledAdCampaignId ?? null,
       });
       toast({ title: "Eksperiment opprettet", description: `«${created.name}» er klar til å starte.` });
@@ -193,6 +239,46 @@ export function AbTestOppsetterOverlay({
               {errors.goalDescription && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-hypotese">{errors.goalDescription}</div>}
             </div>
 
+            <div>
+              <label className="text-[11px] tracking-wider text-slate-500 uppercase">Produkt</label>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="Søk i produktkatalogen…"
+                  className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  data-testid="input-produkt-sok"
+                />
+                <select
+                  className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                  value={form.productSlug}
+                  onChange={(e) => set("productSlug", e.target.value)}
+                  data-testid="select-produkt"
+                >
+                  <option value="">— Ikke knyttet til produkt —</option>
+                  {form.productSlug && !selectedProduct && (
+                    <option value={form.productSlug}>{form.productSlug}</option>
+                  )}
+                  {productOptions.map((p) => (
+                    <option key={p.id} value={p.slug}>{p.name} ({p.slug})</option>
+                  ))}
+                </select>
+              </div>
+              {productsQ.isLoading && (
+                <div className="text-[11px] text-slate-500 mt-1" data-testid="state-produkt-laster">Henter produkter…</div>
+              )}
+              {productsQ.isSuccess && productOptions.length === 0 && productSearch.trim().length > 0 && (
+                <div className="text-[11px] text-slate-500 mt-1" data-testid="state-produkt-tom">Ingen treff på «{productSearch}».</div>
+              )}
+              {selectedProduct && (
+                <div className="text-[11px] text-slate-600 mt-1" data-testid="text-produkt-valgt">
+                  Valgt: <span className="font-medium">{selectedProduct.name}</span>
+                </div>
+              )}
+              {errors.productSlug && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-produkt">{errors.productSlug}</div>}
+            </div>
+
             <div className="grid grid-cols-2 gap-4">
               <div className="border border-slate-200 rounded-lg p-3" data-testid="card-variant-a">
                 <div className="flex items-center justify-between mb-2">
@@ -207,6 +293,16 @@ export function AbTestOppsetterOverlay({
                   data-testid="input-variant-a"
                 />
                 {errors.variantALabel && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-variant-a">{errors.variantALabel}</div>}
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase block mt-3">Landingsside A</label>
+                <input
+                  type="url"
+                  value={form.landingPageA}
+                  onChange={(e) => set("landingPageA", e.target.value)}
+                  placeholder="https://royaltan.no/produkt-a"
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono"
+                  data-testid="input-landing-a"
+                />
+                {errors.landingPageA && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-landing-a">{errors.landingPageA}</div>}
               </div>
               <div className="border-2 border-emerald-300 rounded-lg p-3 bg-emerald-50/30" data-testid="card-variant-b">
                 <div className="flex items-center justify-between mb-2">
@@ -221,6 +317,16 @@ export function AbTestOppsetterOverlay({
                   data-testid="input-variant-b"
                 />
                 {errors.variantBLabel && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-variant-b">{errors.variantBLabel}</div>}
+                <label className="text-[10px] tracking-wider text-emerald-700 uppercase block mt-3">Landingsside B</label>
+                <input
+                  type="url"
+                  value={form.landingPageB}
+                  onChange={(e) => set("landingPageB", e.target.value)}
+                  placeholder="https://royaltan.no/produkt-b"
+                  className="mt-1 w-full text-sm border border-emerald-200 rounded-md px-3 py-2 font-mono bg-white"
+                  data-testid="input-landing-b"
+                />
+                {errors.landingPageB && <div className="text-[11px] text-rose-600 mt-1" data-testid="err-landing-b">{errors.landingPageB}</div>}
               </div>
             </div>
 
@@ -392,6 +498,7 @@ export default function AbTestOppsetter() {
                 <tr>
                   <th className="text-left py-2">Eksperiment</th>
                   <th className="text-left">Produkt</th>
+                  <th className="text-left">Landingssider</th>
                   <th className="text-left">Status</th>
                   <th className="text-right">Dager</th>
                   <th className="text-left">Mål</th>
@@ -406,6 +513,9 @@ export default function AbTestOppsetter() {
                     <tr key={t.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50" data-testid={`row-abtest-${t.id}`}>
                       <td className="py-2.5 text-slate-800 font-medium" data-testid={`text-abtest-navn-${t.id}`}>{t.name}</td>
                       <td className="text-slate-500 font-mono text-[11px]">{t.productSlug ?? "—"}</td>
+                      <td className="text-slate-500 font-mono text-[11px] max-w-[260px] truncate" data-testid={`text-abtest-landing-${t.id}`} title={(t.landingPages ?? []).join("\n")}>
+                        {t.landingPages && t.landingPages.length > 0 ? t.landingPages.join(" · ") : "—"}
+                      </td>
                       <td>
                         <span className={`text-[10px] px-2 py-0.5 rounded ${running ? "bg-emerald-50 text-emerald-700" : t.status === "completed" || t.status === "concluded" ? "bg-slate-100 text-slate-700" : "bg-amber-50 text-amber-700"}`} data-testid={`text-abtest-status-${t.id}`}>{lab}</span>
                       </td>

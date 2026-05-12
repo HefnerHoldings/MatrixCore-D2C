@@ -26,6 +26,10 @@ const createExperimentSchema = z.object({
   runtimeDays: z.number().int().min(1, "Kjøretid må være ≥ 1 dag").max(365),
   significancePct: z.number().int().min(50, "Signifikans må være 50–99 %").max(99, "Signifikans må være 50–99 %"),
   productSlug: z.string().trim().max(200).optional().nullable(),
+  // Task #2094 — landingssider per variant (A og B). Lagres som string[] i
+  // `marketing_experiments.landing_pages` slik at UTM-link-generatoren
+  // (`/api/admin/experiments/:id/utm-links`) gir én URL per variant.
+  landingPages: z.array(z.string().trim().url("Landingsside må være en gyldig URL").max(500)).max(10).optional().nullable(),
   // Task #2118 — bind eksperiment til en ad-kampanje slik at KampanjeDetalj
   // kan vise eksperiment-listen og åpne modal-en med kampanjen prefilt.
   adCampaignId: z.string().trim().max(64).optional().nullable(),
@@ -154,6 +158,7 @@ export function registerExperimentRoutes(app: Express) {
           runtimeDays: m.runtimeDays,
           significancePct: m.significancePct,
           productSlug: m.productSlug ?? null,
+          landingPages: m.landingPages && m.landingPages.length > 0 ? m.landingPages : null,
           adCampaignId: m.adCampaignId ?? null,
           status: "planned",
           createdBy: "human",
@@ -378,11 +383,18 @@ export function registerExperimentRoutes(app: Express) {
               utm_campaign: experiment.utmCampaign || "",
               utm_content: adType,
             });
+            // Task #2094 — landingssider lagres nå som hele URLer fra modalen
+            // (`https://…`), men eldre rader kan ha relative paths (`/foo`).
+            // Vi støtter begge: absolutte URLer brukes direkte, mens
+            // relative paths prefikses med `baseUrl` som før.
+            const isAbsolute = /^https?:\/\//i.test(lp);
+            const fullUrl = isAbsolute ? lp : `${baseUrl}${lp}`;
+            const sep = fullUrl.includes("?") ? "&" : "?";
             links.push({
               landingPage: lp,
               platform,
               adType,
-              url: `${baseUrl}${lp}?${params.toString()}`,
+              url: `${fullUrl}${sep}${params.toString()}`,
             });
           }
         }
