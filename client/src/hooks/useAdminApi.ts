@@ -3144,6 +3144,10 @@ export interface ContentNlActionDto {
   intent: string;
   message: string;
   href: string | null;
+  // Task #2093 — query-keys serveren ber klienten invalidere etter at intent
+  // er kjørt. Klienten matcher mot startsWith() slik at parametriserte
+  // varianter (`/api/admin/content/ai-activity?limit=20`) også fanges.
+  invalidate: string[];
 }
 
 const CONTENT_NL_NAV_TO_HREF: Record<string, string> = {
@@ -3175,7 +3179,30 @@ export async function classifyContentNl(query: string): Promise<ContentNlActionD
     href = `${baseHref}${baseHref.includes("?") ? "&" : "?"}${params.toString()}`;
   }
   const message = typeof body?.message === "string" ? body.message : "";
-  return { intent, message, href };
+  const invalidate = Array.isArray(body?.invalidate)
+    ? (body.invalidate as unknown[]).filter((k): k is string => typeof k === "string")
+    : [];
+  return { intent, message, href, invalidate };
+}
+
+// Task #2093 — invalider TanStack-queries hvis første query-key-segment
+// (en string-URL) starter med en av nøklene serveren returnerte. Bruker
+// predicate-matching siden vi ofte har varianter som
+// `["/api/admin/content/ai-activity", { limit: 20 }]`. `staleTime: Infinity`-
+// gotcha (autopilot-runs) gjør at uten eksplisitt invalidering vil listene
+// henge etter til neste manuelle refresh.
+export function invalidateContentKeys(
+  qc: { invalidateQueries: (opts: { predicate: (q: { queryKey: readonly unknown[] }) => boolean }) => unknown },
+  keys: readonly string[],
+): void {
+  if (!keys.length) return;
+  qc.invalidateQueries({
+    predicate: (q) => {
+      const first = q.queryKey[0];
+      if (typeof first !== "string") return false;
+      return keys.some((k) => first === k || first.startsWith(`${k}?`) || first.startsWith(`${k}/`));
+    },
+  });
 }
 
 /**

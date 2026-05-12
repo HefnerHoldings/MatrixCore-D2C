@@ -22,6 +22,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   classifyGlobalSearchNl,
   classifyContentNl,
+  invalidateContentKeys,
   type ContentNlActionDto,
   recordRecentRoute,
   reorderFavoriteRoutes,
@@ -449,6 +450,12 @@ export default function KommandoPalett() {
 
   const runItem = (it: PaletteItem | undefined) => {
     if (!it) return;
+    // Task #2093 — hvis dette er en INNHOLD-AI-handling fra nl-command,
+    // invalider query-keys serveren ba om så f.eks. dashboardet oppdaterer
+    // tallene umiddelbart etter «publiser …» uten manuell refresh.
+    if (it.id.startsWith("content-nl-") && contentNlAction?.invalidate?.length) {
+      invalidateContentKeys(qc, contentNlAction.invalidate);
+    }
     const href = it.href ?? (it.action?.kind === "navigate" ? it.action.href : undefined);
     if (href && href.startsWith("/admin")) {
       void recordRecentRoute(href).then(() => qc.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] }));
