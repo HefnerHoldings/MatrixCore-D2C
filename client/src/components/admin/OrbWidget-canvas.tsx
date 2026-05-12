@@ -328,20 +328,32 @@ export function OrbCanvas({
         const pulse = currentHaloPulseHz > 0
           ? 0.5 + 0.5 * Math.sin(t * currentHaloPulseHz * PI2)
           : 1;
-        const haloAlpha = currentHaloIntensity * (0.45 + 0.55 * pulse);
-        const haloR = ringR * 1.18;
-        const haloInner = ringR * 1.04;
-        const haloG = ctx.createRadialGradient(cx, cy, haloInner, cx, cy, haloR * 1.06);
-        haloG.addColorStop(0, haloCol + "00");
-        haloG.addColorStop(0.45, haloCol + hex2(haloAlpha * 110));
-        haloG.addColorStop(0.72, haloCol + hex2(haloAlpha * 55));
-        haloG.addColorStop(1, haloCol + "00");
+        const haloAlpha = currentHaloIntensity * (0.55 + 0.45 * pulse);
+        // Ytre myk glød — fyller hele canvas-rammen for periferi-syn uten å bli klippet.
+        // Maks radius fra senter er W/2; vi bruker W*0.48 så vi har en piksel margin.
+        const outerR = Math.min(ringR * 1.22, W * 0.48);
+        const outerInner = ringR * 1.02;
+        const outerG = ctx.createRadialGradient(cx, cy, outerInner, cx, cy, outerR);
+        outerG.addColorStop(0, haloCol + hex2(haloAlpha * 90));
+        outerG.addColorStop(0.45, haloCol + hex2(haloAlpha * 160));
+        outerG.addColorStop(0.80, haloCol + hex2(haloAlpha * 60));
+        outerG.addColorStop(1, haloCol + "00");
         ctx.save();
-        ctx.fillStyle = haloG;
+        ctx.fillStyle = outerG;
         ctx.beginPath();
-        ctx.arc(cx, cy, haloR * 1.06, 0, PI2);
-        ctx.arc(cx, cy, haloInner, 0, PI2, true);
-        ctx.fill("evenodd");
+        ctx.arc(cx, cy, outerR, 0, PI2);
+        ctx.fill();
+        // Tynn skarp ring rett utenfor sværmen — gir orben en tydelig kontur.
+        // Kappes til canvas-rammen så den ikke klippes på små størrelser
+        // i states med høy spread (thinking 1.28 / speaking 1.30 + breathe).
+        const lineW = Math.max(0.9, W * 0.017);
+        const ringRad = Math.min(ringR * 1.08, W * 0.5 - lineW * 0.5 - 0.5);
+        const ringAlpha = haloAlpha * (0.6 + 0.4 * pulse);
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringRad, 0, PI2);
+        ctx.strokeStyle = haloCol + hex2(Math.min(1, ringAlpha) * 220);
+        ctx.lineWidth = lineW;
+        ctx.stroke();
         ctx.restore();
       }
 
