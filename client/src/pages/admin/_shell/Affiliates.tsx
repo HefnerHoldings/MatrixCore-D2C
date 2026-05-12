@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, markedNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
@@ -9,6 +9,7 @@ import {
   type AffiliateCommissionRow,
   type AffiliatePayoutRow,
   type AffiliatePartnerConfigRow,
+  type AdminAuditLogRow,
 } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
@@ -47,6 +48,8 @@ function thisMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+type AffiliatesTab = "partners" | "review";
+
 export default function Affiliates() {
   const partnersQ = useQuery({
     queryKey: ["/api/admin/affiliates/partners"],
@@ -54,7 +57,17 @@ export default function Affiliates() {
   });
   const [selectedPartner, setSelectedPartner] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>(thisMonth());
+  const [tab, setTab] = useState<AffiliatesTab>("partners");
   const partners = partnersQ.data?.rows ?? [];
+
+  // Task #2121 — flagged-køen for hele admin (alle partnere) så vi får
+  // et badge-tall på fanen og en samlet liste.
+  const reviewQueueQ = useQuery({
+    queryKey: ["/api/admin/affiliates/commissions", { reviewState: "pending_review" }],
+    queryFn: () => adminModulesApi.affiliateCommissions({ reviewState: "pending_review", limit: 200 }),
+    refetchInterval: 30_000,
+  });
+  const reviewCount = reviewQueueQ.data?.rows.length ?? 0;
 
   // Velg første partner automatisk når data laster.
   useEffect(() => {
@@ -113,6 +126,43 @@ export default function Affiliates() {
           <KpiCard accent={accent} label={"Utbetalt (måned)"} value={fromOreToNok(totalsAll.paid)} testId="kpi-affiliate-paid" />
         </div>
 
+        <div className="flex items-center gap-2 border-b border-stone-200">
+          <button
+            type="button"
+            onClick={() => setTab("partners")}
+            className={`px-4 py-2 text-sm border-b-2 -mb-px ${tab === "partners" ? "border-pink-700 text-pink-800 font-medium" : "border-transparent text-stone-500 hover:text-stone-700"}`}
+            data-testid="tab-affiliates-partners"
+          >
+            Partnere og utbetalinger
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("review")}
+            className={`px-4 py-2 text-sm border-b-2 -mb-px flex items-center gap-2 ${tab === "review" ? "border-pink-700 text-pink-800 font-medium" : "border-transparent text-stone-500 hover:text-stone-700"}`}
+            data-testid="tab-affiliates-review"
+          >
+            Til gjennomgang
+            {reviewCount > 0 && (
+              <span
+                className="inline-flex items-center justify-center text-[10px] font-semibold bg-amber-200 text-amber-900 rounded-full min-w-[20px] h-5 px-1.5"
+                data-testid="badge-review-count"
+              >
+                {reviewCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {tab === "review" && (
+          <ReviewQueueCard
+            rows={reviewQueueQ.data?.rows ?? []}
+            loading={reviewQueueQ.isLoading}
+            onChanged={() => reviewQueueQ.refetch()}
+          />
+        )}
+
+        {tab === "partners" && (
+        <>
         <Card title="Partnere">
           {partners.length === 0 && !partnersQ.isLoading ? (
             <AdminEmptyState pageKey="Affiliates" testIdPrefix="empty-state-no-partners" />
@@ -204,8 +254,208 @@ export default function Affiliates() {
             }}
           />
         )}
+        </>
+        )}
       </div>
     </NerveShell>
+  );
+}
+
+// Task #2121 — "Til gjennomgang"-fane: lister kommisjoner med
+// `reviewState=pending_review` på tvers av alle partnere, viser
+// fraud-flaggene som badges og lar admin klarere/avvise med audit-spor.
+function ReviewQueueCard({
+  rows,
+  loading,
+  onChanged,
+}: {
+  rows: AffiliateCommissionRow[];
+  loading: boolean;
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const review = useMutation({
+    mutationFn: (args: { id: string; action: "clear" | "reject"; note?: string }) =>
+      adminModulesApi.reviewAffiliateCommission(args.id, { action: args.action, note: args.note }),
+    onSuccess: (_res, vars) => {
+      toast({
+        title: vars.action === "clear" ? "Klarert" : "Avvist",
+        description: vars.action === "clear" ? "Kommisjonen kan nå inkluderes i utbetaling." : "Kommisjonen er annullert.",
+      });
+      onChanged();
+      qc.invalidateQueries({ queryKey: ["/api/admin/affiliates/commissions"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/affiliates/payouts"] });
+    },
+    onError: (e: Error) => toast({ title: "Kunne ikke oppdatere", description: e.message, variant: "destructive" }),
+  });
+
+  return (
+    <Card title={`Flagged kommisjoner — venter på gjennomgang (${rows.length})`}>
+      {!loading && rows.length === 0 ? (
+        <div className="py-10 text-center text-sm text-stone-500" data-testid="text-no-review-items">
+          Ingen flagged kommisjoner akkurat nå. Postback-pipelinen flagger automatisk hvis
+          fraud-score går over terskelen (egen-IP, ingen visninger, høy konv-rate).
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead className="text-[11px] uppercase tracking-wider text-stone-500">
+              <tr>
+                <th className="text-left py-2 px-3">Partner</th>
+                <th className="text-left py-2 px-3">Periode</th>
+                <th className="text-right py-2 px-3">Provisjon</th>
+                <th className="text-left py-2 px-3">Fraud-score</th>
+                <th className="text-left py-2 px-3">Flagg</th>
+                <th className="text-left py-2 px-3">Klikk-IP</th>
+                <th className="text-left py-2 px-3">Ekstern-id</th>
+                <th className="text-left py-2 px-3"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {loading && (
+                <tr><td colSpan={8} className="py-6 text-center text-xs text-stone-500" data-testid="text-review-loading">Laster…</td></tr>
+              )}
+              {rows.map((r) => {
+                const isOpen = expanded === r.id;
+                const score = r.fraudScore ?? 0;
+                const flags = r.fraudFlags ?? [];
+                const scorePill = score >= 70
+                  ? "bg-red-100 text-red-800"
+                  : score >= 40
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-stone-100 text-stone-700";
+                return (
+                  <Fragment key={r.id}>
+                    <tr data-testid={`row-review-${r.id}`}>
+                      <td className="py-2 px-3 text-xs">
+                        <div className="font-medium text-stone-800">{r.partnerName ?? "—"}</div>
+                        <div className="text-[10px] text-stone-500 font-mono">Ordre {r.orderId ? `${r.orderId.slice(0, 8)}…` : "—"}</div>
+                      </td>
+                      <td className="py-2 px-3 text-xs">{r.periodYearMonth}</td>
+                      <td className="py-2 px-3 text-right text-sm font-medium" data-testid={`text-review-amount-${r.id}`}>
+                        {fromOreToNok(r.commissionAmountOre)}
+                      </td>
+                      <td className="py-2 px-3">
+                        <span className={`inline-block text-[11px] px-2 py-0.5 rounded font-medium ${scorePill}`} data-testid={`text-fraud-score-${r.id}`}>
+                          {score}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="flex flex-wrap gap-1" data-testid={`list-fraud-flags-${r.id}`}>
+                          {flags.length === 0 ? (
+                            <span className="text-[11px] text-stone-400 italic">ingen</span>
+                          ) : flags.map((f) => (
+                            <span
+                              key={f}
+                              className="inline-block text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200"
+                              data-testid={`badge-fraud-flag-${r.id}-${f}`}
+                            >
+                              {f}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 text-xs font-mono text-stone-700" data-testid={`text-click-ip-${r.id}`}>
+                        {r.clickIp ?? <span className="text-stone-400 italic">—</span>}
+                      </td>
+                      <td className="py-2 px-3 text-xs font-mono text-stone-700" data-testid={`text-external-id-${r.id}`}>
+                        {r.externalConversionId ?? <span className="text-stone-400 italic">—</span>}
+                      </td>
+                      <td className="py-2 px-3 space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={review.isPending}
+                          onClick={() => review.mutate({ id: r.id, action: "clear" })}
+                          className="text-[11px] bg-emerald-700 hover:bg-emerald-800 disabled:bg-stone-300 text-white px-2 py-1 rounded"
+                          data-testid={`button-clear-commission-${r.id}`}
+                        >
+                          Klarér
+                        </button>
+                        <button
+                          type="button"
+                          disabled={review.isPending}
+                          onClick={() => {
+                            if (window.confirm("Avvise denne kommisjonen? Den vil bli markert som annullert.")) {
+                              review.mutate({ id: r.id, action: "reject" });
+                            }
+                          }}
+                          className="text-[11px] bg-red-700 hover:bg-red-800 disabled:bg-stone-300 text-white px-2 py-1 rounded"
+                          data-testid={`button-reject-commission-${r.id}`}
+                        >
+                          Avvis
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setExpanded(isOpen ? null : r.id)}
+                          className="text-[11px] text-pink-700 hover:underline"
+                          data-testid={`button-toggle-history-${r.id}`}
+                        >
+                          {isOpen ? "Skjul historikk" : "Vis historikk"}
+                        </button>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr data-testid={`row-history-${r.id}`}>
+                        <td colSpan={8} className="bg-stone-50 px-3 py-3">
+                          <CommissionAuditHistory commissionId={r.id} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function CommissionAuditHistory({ commissionId }: { commissionId: string }) {
+  const q = useQuery({
+    queryKey: ["/api/admin/audit-logs", { entityType: "affiliate_commission", entityId: commissionId }],
+    queryFn: () => adminModulesApi.affiliateCommissionAuditLogs(commissionId),
+  });
+  if (q.isLoading) {
+    return <div className="text-xs text-stone-500" data-testid={`text-history-loading-${commissionId}`}>Laster historikk…</div>;
+  }
+  const logs = q.data?.logs ?? [];
+  if (logs.length === 0) {
+    return <div className="text-xs text-stone-500 italic" data-testid={`text-history-empty-${commissionId}`}>Ingen tidligere handlinger registrert.</div>;
+  }
+  return (
+    <ol className="space-y-1.5 text-xs" data-testid={`list-history-${commissionId}`}>
+      {logs.map((log) => (
+        <AuditEntry key={log.id} log={log} />
+      ))}
+    </ol>
+  );
+}
+
+function AuditEntry({ log }: { log: AdminAuditLogRow }) {
+  const when = new Date(log.createdAt).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+  const who = log.adminDisplayName || log.adminUsername || `${log.adminUser.slice(0, 8)}…`;
+  const details = log.details ?? {};
+  const note = typeof details.note === "string" ? details.note : null;
+  const prev = typeof details.previousReviewState === "string" ? details.previousReviewState : null;
+  const next = typeof details.nextReviewState === "string" ? details.nextReviewState : null;
+  return (
+    <li className="border-l-2 border-stone-300 pl-3" data-testid={`item-history-${log.id}`}>
+      <div className="text-stone-700">
+        <span className="font-mono text-[10px] text-stone-500">{when}</span>{" "}
+        <span className="font-medium">{log.action}</span>{" "}
+        <span className="text-stone-500">av {who}</span>
+      </div>
+      {(prev || next) && (
+        <div className="text-[11px] text-stone-500">
+          Status: {prev ?? "?"} → {next ?? "?"}
+        </div>
+      )}
+      {note && <div className="text-[11px] text-stone-600 italic">«{note}»</div>}
+    </li>
   );
 }
 

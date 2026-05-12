@@ -131,11 +131,12 @@ export interface CommissionRow extends AffiliateCommission {
 
 // Hydrert listing for admin — joiner inn partner-navn og ordre-info så
 // front-endet slipper å gjøre N+1-oppslag.
-export async function listCommissions(filters: { partnerId?: string; period?: string; status?: string; limit?: number } = {}): Promise<CommissionRow[]> {
+export async function listCommissions(filters: { partnerId?: string; period?: string; status?: string; reviewState?: string; limit?: number } = {}): Promise<CommissionRow[]> {
   const conds = [
     filters.partnerId ? eq(affiliateCommissions.partnerId, filters.partnerId) : undefined,
     filters.period ? eq(affiliateCommissions.periodYearMonth, filters.period) : undefined,
     filters.status ? eq(affiliateCommissions.status, filters.status) : undefined,
+    filters.reviewState ? eq(affiliateCommissions.reviewState, filters.reviewState) : undefined,
   ].filter(Boolean) as any[];
   const rows = await db
     .select({

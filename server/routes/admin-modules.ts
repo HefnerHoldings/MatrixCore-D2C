@@ -418,6 +418,7 @@ export function registerAdminModulesRoutes(app: Express): void {
         partnerId: (req.query.partnerId as string) || undefined,
         period: (req.query.period as string) || undefined,
         status: (req.query.status as string) || undefined,
+        reviewState: (req.query.reviewState as string) || undefined,
         limit: Number.parseInt((req.query.limit as string) || "200", 10),
       });
       res.json({ rows });

@@ -7458,14 +7458,20 @@ export const adminModulesApi = {
   affiliatePartners: () => fetchJson<{ rows: AffiliatePartnerWithConfig[] }>("/api/admin/affiliates/partners"),
   updateAffiliateConfig: (partnerId: string, body: Record<string, unknown>) =>
     putJson<AffiliatePartnerConfigRow>(`/api/admin/affiliates/configs/${partnerId}`, body),
-  affiliateCommissions: (q: { partnerId?: string; period?: string; status?: string; limit?: number } = {}) => {
+  affiliateCommissions: (q: { partnerId?: string; period?: string; status?: string; reviewState?: string; limit?: number } = {}) => {
     const sp = new URLSearchParams();
     if (q.partnerId) sp.set("partnerId", q.partnerId);
     if (q.period) sp.set("period", q.period);
     if (q.status) sp.set("status", q.status);
+    if (q.reviewState) sp.set("reviewState", q.reviewState);
     if (q.limit) sp.set("limit", String(q.limit));
     return fetchJson<{ rows: AffiliateCommissionRow[] }>(`/api/admin/affiliates/commissions${sp.toString() ? `?${sp}` : ""}`);
   },
+  // Task #2121 — manuell gjennomgang av flagged kommisjoner.
+  reviewAffiliateCommission: (id: string, body: { action: "clear" | "reject" | "approve"; note?: string }) =>
+    patchJson<AffiliateCommissionRow>(`/api/admin/affiliates/commissions/${id}`, body),
+  affiliateCommissionAuditLogs: (id: string) =>
+    fetchJson<{ logs: AdminAuditLogRow[]; total: number }>(`/api/admin/audit-logs?entityType=affiliate_commission&entityId=${encodeURIComponent(id)}&limit=50`),
   affiliatePayouts: (q: { partnerId?: string; status?: string } = {}) => {
     const sp = new URLSearchParams();
     if (q.partnerId) sp.set("partnerId", q.partnerId);
@@ -7789,6 +7795,28 @@ export interface AffiliateCommissionRow {
   partnerName: string | null;
   orderTotalAmount: number | null;
   orderCreatedAt: string | null;
+  // Task #2117 / #2121 — postback- og fraud-felter for manuell gjennomgang.
+  source?: "order" | "postback";
+  externalConversionId?: string | null;
+  clickIp?: string | null;
+  fraudScore?: number;
+  fraudFlags?: string[];
+  reviewState?: "auto_approved" | "pending_review" | "cleared" | "rejected";
+  utmSource?: string | null;
+  note?: string | null;
+}
+// Task #2121 — Audit-logg-rad fra `/api/admin/audit-logs`.
+export interface AdminAuditLogRow {
+  id: string;
+  adminUser: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: string;
+  adminUsername?: string;
+  adminDisplayName?: string;
 }
 export interface AffiliatePayoutRow {
   id: string; partnerId: string; periodYearMonth: string;
