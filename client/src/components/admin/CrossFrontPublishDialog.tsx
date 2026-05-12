@@ -189,6 +189,15 @@ type Props = BaseProps & (
       currentFrontId: string | null;
       defaults: { name: string };
     }
+  | {
+      // Task #2116 — Cross-front-publisering for marketing-flows
+      // (meldings-flyt). Samme UX som "campaign" — bare navn-override per
+      // front. Kopier startes i draft + pauset på server-siden.
+      entityType: "flow";
+      entityId: string;
+      currentFrontId: string | null;
+      defaults: { name: string };
+    }
 );
 
 // Task #1230 — Kort, lesbar relativ tid ("nå", "2 min siden", "i går kl 14:30").
@@ -233,11 +242,11 @@ export function CrossFrontPublishDialog(props: Props) {
     enabled: open,
   });
 
-  const clonesQueryKey = useMemo(() => (
-    entityType === "article"
-      ? `/api/admin/cross-front/articles/${entityId}/clones`
-      : `/api/admin/cross-front/campaigns/${entityId}/clones`
-  ), [entityType, entityId]);
+  const clonesQueryKey = useMemo(() => {
+    if (entityType === "article") return `/api/admin/cross-front/articles/${entityId}/clones`;
+    if (entityType === "flow") return `/api/admin/cross-front/flows/${entityId}/clones`;
+    return `/api/admin/cross-front/campaigns/${entityId}/clones`;
+  }, [entityType, entityId]);
 
   const { data: clonesData } = useQuery<ClonesResponse>({
     queryKey: [clonesQueryKey],
@@ -318,8 +327,11 @@ export function CrossFrontPublishDialog(props: Props) {
             name: t.name.trim() || undefined,
           }));
         if (targets.length === 0) throw new Error("Velg minst én front");
+        const publishUrl = entityType === "flow"
+          ? `/api/admin/cross-front/flows/${entityId}/publish-to-fronts`
+          : `/api/admin/cross-front/campaigns/${entityId}/publish-to-fronts`;
         return fetchJson<{ success: boolean; created: unknown[]; skipped: unknown[] }>(
-          `/api/admin/cross-front/campaigns/${entityId}/publish-to-fronts`,
+          publishUrl,
           { method: "POST", body: JSON.stringify({ targets }) },
         );
       }
@@ -363,7 +375,9 @@ export function CrossFrontPublishDialog(props: Props) {
             <p className="text-[11px] text-stone-500 mt-0.5">
               {entityType === "article"
                 ? "Velg fronter og overstyr tittel, slug og hovedbilde per front."
-                : "Velg fronter og overstyr navn per front."}
+                : entityType === "flow"
+                  ? "Velg fronter og overstyr navn per front. Kopier startes i utkast og er pauset til du aktiverer dem."
+                  : "Velg fronter og overstyr navn per front."}
             </p>
           </div>
           <button
@@ -484,7 +498,7 @@ export function CrossFrontPublishDialog(props: Props) {
             );
           })}
 
-          {entityType === "campaign" && eligibleFronts.map((front) => {
+          {(entityType === "campaign" || entityType === "flow") && eligibleFronts.map((front) => {
             const state = campaignTargets[front.id];
             if (!state) return null;
             const alreadyPublished = existingFrontIds.has(front.id);
@@ -584,7 +598,7 @@ export function CrossFrontPublishDialog(props: Props) {
 // ----- Sidepanel-knapper for «Synket fra»-merking + Re-push -----
 
 interface SyncIndicatorProps {
-  entityType: "article" | "campaign";
+  entityType: "article" | "campaign" | "flow";
   entityId: string;
   currentFrontId: string | null;
   fronts?: AccessibleFront[];
@@ -597,7 +611,9 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
 
   const clonesUrl = entityType === "article"
     ? `/api/admin/cross-front/articles/${entityId}/clones`
-    : `/api/admin/cross-front/campaigns/${entityId}/clones`;
+    : entityType === "flow"
+      ? `/api/admin/cross-front/flows/${entityId}/clones`
+      : `/api/admin/cross-front/campaigns/${entityId}/clones`;
 
   const { data, isLoading } = useQuery<ClonesResponse>({
     queryKey: [clonesUrl],
@@ -658,6 +674,9 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
      // `ad_campaigns`), mens denne komponenten internt bruker "campaign".
      // Map om før vi sender — ellers blir POST-en avvist med 400 og
      // telemetri for kampanjer havner aldri i tabellen.
+    // Telemetri-tabellen forventer "article" eller "ad_campaign". Flow-
+    // burst-events logges også som "ad_campaign" for nå — egen variant
+    // kan legges til når vi har behov for å skille i dashbordet.
     const serverEntityType = entityType === "article" ? "article" : "ad_campaign";
     const payload: Record<string, unknown> = {
       eventType,
@@ -794,7 +813,9 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     mutationFn: async () => {
       const url = entityType === "article"
         ? `/api/admin/cross-front/articles/${entityId}/repush`
-        : `/api/admin/cross-front/campaigns/${entityId}/repush`;
+        : entityType === "flow"
+          ? `/api/admin/cross-front/flows/${entityId}/repush`
+          : `/api/admin/cross-front/campaigns/${entityId}/repush`;
       return fetchJson<{ success: boolean; updatedIds: string[] }>(url, {
         method: "POST",
         body: JSON.stringify({}),
@@ -817,7 +838,9 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     mutationFn: async (paused: boolean) => {
       const url = entityType === "article"
         ? `/api/admin/cross-front/articles/${entityId}/auto-repush-paused`
-        : `/api/admin/cross-front/campaigns/${entityId}/auto-repush-paused`;
+        : entityType === "flow"
+          ? `/api/admin/cross-front/flows/${entityId}/auto-repush-paused`
+          : `/api/admin/cross-front/campaigns/${entityId}/auto-repush-paused`;
       return fetchJson<{ success: boolean; autoRepushPaused: boolean }>(url, {
         method: "PATCH",
         body: JSON.stringify({ paused }),
@@ -853,7 +876,9 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
     mutationFn: async ({ cloneId, enabled }: { cloneId: string; enabled: boolean }) => {
       const url = entityType === "article"
         ? `/api/admin/cross-front/articles/${cloneId}/auto-repush`
-        : `/api/admin/cross-front/campaigns/${cloneId}/auto-repush`;
+        : entityType === "flow"
+          ? `/api/admin/cross-front/flows/${cloneId}/auto-repush`
+          : `/api/admin/cross-front/campaigns/${cloneId}/auto-repush`;
       return fetchJson<{ success: boolean; autoRepush: boolean }>(url, {
         method: "PATCH",
         body: JSON.stringify({ enabled }),
@@ -924,7 +949,7 @@ export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, 
         >
           <span className="text-[9px] uppercase tracking-wider font-semibold mt-0.5">Synket fra</span>
           <span className="flex-1">
-            {entityType === "article" ? "artikkel" : "kampanje"} på{" "}
+            {entityType === "article" ? "artikkel" : entityType === "flow" ? "flow" : "kampanje"} på{" "}
             <strong>{frontNameById.get(source.frontId ?? "") ?? "ukjent front"}</strong>
           </span>
         </div>

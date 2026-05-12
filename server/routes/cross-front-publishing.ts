@@ -32,6 +32,7 @@ import {
   auditLogs,
   crossFrontAutoPauseEvents,
   fronts,
+  marketingFlows,
   users,
 } from "@shared/schema";
 import { isValidId } from "./shared";
@@ -157,6 +158,16 @@ const publishCampaignsBody = z.object({
   targets: z.array(campaignTargetSchema).min(1).max(50),
 });
 
+// Task #2116 — Cross-front-publisering for marketing-flows.
+const flowTargetSchema = z.object({
+  frontId: z.string().min(1),
+  name: z.string().trim().min(1).max(500).optional(),
+});
+
+const publishFlowsBody = z.object({
+  targets: z.array(flowTargetSchema).min(1).max(50),
+});
+
 // ----- felter som kopieres / re-pushes -----
 
 const ARTICLE_CLONE_FIELDS = [
@@ -172,6 +183,14 @@ const CAMPAIGN_CLONE_FIELDS = [
   "name", "objective", "platform", "targetAudience", "budget", "budgetType",
   "startDate", "endDate", "notes", "goalType", "goalValue", "utmSource",
   "utmMedium", "pricingModel", "costPerUnit", "suggestedAngles",
+] as const;
+
+// Task #2116 — Felter som kopieres ved cross-front-publish av en flow.
+// `definition` er hele node-grafen (JSONB). `name` er per-front overstyrbar
+// og hoppes over ved auto-repush. `status`/`isActive` resettes alltid på
+// kopier (start i draft + pauset for å unngå utilsiktet sending).
+const FLOW_CLONE_FIELDS = [
+  "name", "description", "trigger", "channels", "definition",
 ] as const;
 
 // Task #1493 — Hent siste `changedFields`-liste fra forrige
@@ -921,6 +940,301 @@ export function registerCrossFrontPublishingRoutes(app: Express): void {
       res.json({ success: true, autoRepushPaused: paused });
     } catch (error) {
       logger.error("CrossFront", "Toggle auto-repush pause (kampanje) feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere pause" });
+    }
+  });
+
+  // ============================================================
+  // Task #2116 — MARKETING FLOWS (meldings-flyt)
+  // ============================================================
+  //
+  // Speiler kampanje-endepunktene over: list klones, opprett kopier på
+  // valgte fronter (med per-front navn-override), re-push hele
+  // node-grafen til eksisterende kopier, og toggle auto-repush per kopi
+  // / pause på kilden. Kopier startes i draft + pauset (isActive=false)
+  // for å unngå utilsiktet sending før admin har vurdert dem på den nye
+  // fronten.
+
+  app.get("/api/admin/cross-front/flows/:flowId/clones", requireAdmin, async (req, res) => {
+    try {
+      const { flowId } = req.params;
+      if (!isValidId(flowId)) return res.status(400).json({ error: "Ugyldig flow-ID" });
+
+      const [self] = await db.select({
+        id: marketingFlows.id,
+        sourceFlowId: marketingFlows.sourceFlowId,
+        frontId: marketingFlows.frontId,
+        autoRepushPaused: marketingFlows.autoRepushPaused,
+        updatedAt: marketingFlows.updatedAt,
+      }).from(marketingFlows).where(eq(marketingFlows.id, flowId)).limit(1);
+
+      if (!self) return res.status(404).json({ error: "Flow ikke funnet" });
+      if (!(await canAccessSourceFront(req, self.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne flow-en" });
+      }
+
+      const cloneRows = await db.select({
+        id: marketingFlows.id,
+        name: marketingFlows.name,
+        status: marketingFlows.status,
+        frontId: marketingFlows.frontId,
+        updatedAt: marketingFlows.updatedAt,
+        autoRepush: marketingFlows.autoRepush,
+        lastAutoRepushedAt: marketingFlows.lastAutoRepushedAt,
+      }).from(marketingFlows).where(eq(marketingFlows.sourceFlowId, flowId));
+
+      const clones = cloneRows.map((c) => ({ ...c, lastChangedFields: [] as string[] }));
+
+      let sourceInfo: { id: string; name: string; frontId: string | null } | null = null;
+      if (self.sourceFlowId) {
+        const [src] = await db.select({
+          id: marketingFlows.id, name: marketingFlows.name, frontId: marketingFlows.frontId,
+        }).from(marketingFlows).where(eq(marketingFlows.id, self.sourceFlowId)).limit(1);
+        if (src) sourceInfo = src;
+      }
+
+      res.json({
+        clones,
+        source: sourceInfo,
+        frontId: self.frontId ?? null,
+        selfAutoRepushPaused: self.autoRepushPaused === true,
+        selfUpdatedAt: self.updatedAt ?? null,
+      });
+    } catch (error) {
+      logger.error("CrossFront", "Liste flow-kopier feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kopier" });
+    }
+  });
+
+  app.post("/api/admin/cross-front/flows/:flowId/publish-to-fronts", requireAdmin, async (req, res) => {
+    try {
+      const { flowId } = req.params;
+      if (!isValidId(flowId)) return res.status(400).json({ error: "Ugyldig flow-ID" });
+
+      const parsed = publishFlowsBody.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig forespørsel", details: parsed.error.flatten() });
+      }
+      const { targets } = parsed.data;
+
+      const [source] = await db.select().from(marketingFlows).where(eq(marketingFlows.id, flowId)).limit(1);
+      if (!source) return res.status(404).json({ error: "Flow ikke funnet" });
+
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne flow-en" });
+      }
+
+      const accessible = await getAccessibleFronts(req);
+      const accessibleFrontMap = new Map(accessible.map((f) => [f.id, f]));
+
+      for (const t of targets) {
+        const front = accessibleFrontMap.get(t.frontId);
+        if (!front) {
+          return res.status(403).json({ error: `Du har ikke tilgang til front ${t.frontId}` });
+        }
+        if (source.frontId === t.frontId) {
+          return res.status(400).json({ error: `Flow-en tilhører allerede front ${front.name}` });
+        }
+      }
+
+      const existingClones = await db.select({ id: marketingFlows.id, frontId: marketingFlows.frontId })
+        .from(marketingFlows)
+        .where(eq(marketingFlows.sourceFlowId, flowId));
+      const existingByFront = new Map(existingClones.map((c) => [c.frontId, c.id]));
+
+      const created: Array<{ id: string; frontId: string; name: string }> = [];
+      const skipped: Array<{ frontId: string; reason: string; existingId?: string }> = [];
+
+      for (const target of targets) {
+        const front = accessibleFrontMap.get(target.frontId)!;
+        if (existingByFront.has(target.frontId)) {
+          skipped.push({
+            frontId: target.frontId,
+            reason: "already_published",
+            existingId: existingByFront.get(target.frontId)!,
+          });
+          continue;
+        }
+
+        const baseName = target.name?.trim() || `${source.name} (${front.name})`;
+
+        const cloneData: Record<string, unknown> = {};
+        for (const f of FLOW_CLONE_FIELDS) {
+          cloneData[f] = (source as Record<string, unknown>)[f];
+        }
+        cloneData.name = baseName;
+        cloneData.frontId = target.frontId;
+        cloneData.sourceFlowId = flowId;
+        // Start alltid i draft + pauset for å unngå utilsiktet sending.
+        cloneData.status = "draft";
+        cloneData.isActive = false;
+        const nowCreate = new Date();
+        cloneData.updatedAt = nowCreate;
+        cloneData.lastAutoRepushedAt = nowCreate;
+
+        const [inserted] = await db.insert(marketingFlows).values(cloneData as never).returning({
+          id: marketingFlows.id, name: marketingFlows.name,
+        });
+
+        created.push({ id: inserted.id, frontId: target.frontId, name: inserted.name });
+
+        await logAudit(req, "cross_front_publish", "marketing_flow", inserted.id, {
+          sourceFlowId: flowId,
+          sourceName: source.name,
+          frontId: target.frontId,
+          frontName: front.name,
+        });
+      }
+
+      await logAudit(req, "cross_front_publish_batch", "marketing_flow", flowId, {
+        targetCount: targets.length,
+        createdCount: created.length,
+        skippedCount: skipped.length,
+        targetFrontIds: targets.map((t) => t.frontId),
+      });
+
+      res.json({ success: true, created, skipped });
+    } catch (error) {
+      logger.error("CrossFront", "Publiser flow til fronter feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke publisere til fronter" });
+    }
+  });
+
+  app.post("/api/admin/cross-front/flows/:flowId/repush", requireAdmin, async (req, res) => {
+    try {
+      const { flowId } = req.params;
+      if (!isValidId(flowId)) return res.status(400).json({ error: "Ugyldig flow-ID" });
+
+      const targetIdsRaw = (req.body as { cloneIds?: unknown })?.cloneIds;
+      const targetIds = Array.isArray(targetIdsRaw)
+        ? targetIdsRaw.filter((x): x is string => typeof x === "string" && isValidId(x))
+        : null;
+
+      const [source] = await db.select().from(marketingFlows).where(eq(marketingFlows.id, flowId)).limit(1);
+      if (!source) return res.status(404).json({ error: "Flow ikke funnet" });
+
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne flow-en" });
+      }
+
+      const allClones = await db.select().from(marketingFlows).where(eq(marketingFlows.sourceFlowId, flowId));
+      const clones = targetIds && targetIds.length > 0
+        ? allClones.filter((c) => targetIds.includes(c.id))
+        : allClones;
+
+      if (clones.length === 0) {
+        return res.status(400).json({ error: "Ingen kopier å re-pushe" });
+      }
+
+      const REPUSH_FIELDS: ReadonlyArray<typeof FLOW_CLONE_FIELDS[number]> = FLOW_CLONE_FIELDS.filter(
+        (f) => f !== "name",
+      );
+
+      const now = new Date();
+      const updateData: Record<string, unknown> = { updatedAt: now, lastAutoRepushedAt: now };
+      for (const f of REPUSH_FIELDS) {
+        updateData[f] = (source as Record<string, unknown>)[f];
+      }
+
+      const updatedIds: string[] = [];
+      for (const clone of clones) {
+        await db.update(marketingFlows).set(updateData as never).where(eq(marketingFlows.id, clone.id));
+        updatedIds.push(clone.id);
+
+        await logAudit(req, "cross_front_repush", "marketing_flow", clone.id, {
+          sourceFlowId: flowId,
+          frontId: clone.frontId,
+        });
+      }
+
+      await logAudit(req, "cross_front_repush_batch", "marketing_flow", flowId, {
+        cloneCount: updatedIds.length,
+        cloneIds: updatedIds,
+      });
+
+      res.json({ success: true, updatedIds });
+    } catch (error) {
+      logger.error("CrossFront", "Re-push flow feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke re-pushe" });
+    }
+  });
+
+  app.patch("/api/admin/cross-front/flows/:cloneId/auto-repush", requireAdmin, async (req, res) => {
+    try {
+      const { cloneId } = req.params;
+      if (!isValidId(cloneId)) return res.status(400).json({ error: "Ugyldig kopi-ID" });
+
+      const enabled = (req.body as { enabled?: unknown })?.enabled;
+      if (typeof enabled !== "boolean") {
+        return res.status(400).json({ error: "Forventet { enabled: boolean }" });
+      }
+
+      const [clone] = await db.select({
+        id: marketingFlows.id,
+        sourceFlowId: marketingFlows.sourceFlowId,
+        frontId: marketingFlows.frontId,
+      }).from(marketingFlows).where(eq(marketingFlows.id, cloneId)).limit(1);
+
+      if (!clone) return res.status(404).json({ error: "Kopi ikke funnet" });
+      if (!clone.sourceFlowId) {
+        return res.status(400).json({ error: "Denne raden er ikke en cross-front-kopi" });
+      }
+      const [source] = await db.select({ frontId: marketingFlows.frontId })
+        .from(marketingFlows).where(eq(marketingFlows.id, clone.sourceFlowId)).limit(1);
+      if (!source || !(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Ingen tilgang" });
+      }
+
+      await db.update(marketingFlows).set({ autoRepush: enabled })
+        .where(eq(marketingFlows.id, cloneId));
+
+      await logAudit(req, "cross_front_auto_repush_toggle", "marketing_flow", cloneId, {
+        sourceFlowId: clone.sourceFlowId,
+        frontId: clone.frontId,
+        enabled,
+      });
+
+      res.json({ success: true, autoRepush: enabled });
+    } catch (error) {
+      logger.error("CrossFront", "Toggle auto-repush (flow) feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere auto-repush" });
+    }
+  });
+
+  app.patch("/api/admin/cross-front/flows/:sourceId/auto-repush-paused", requireAdmin, async (req, res) => {
+    try {
+      const { sourceId } = req.params;
+      if (!isValidId(sourceId)) return res.status(400).json({ error: "Ugyldig flow-ID" });
+
+      const paused = (req.body as { paused?: unknown })?.paused;
+      if (typeof paused !== "boolean") {
+        return res.status(400).json({ error: "Forventet { paused: boolean }" });
+      }
+
+      const [source] = await db.select({
+        id: marketingFlows.id,
+        sourceFlowId: marketingFlows.sourceFlowId,
+        frontId: marketingFlows.frontId,
+      }).from(marketingFlows).where(eq(marketingFlows.id, sourceId)).limit(1);
+
+      if (!source) return res.status(404).json({ error: "Flow ikke funnet" });
+      if (source.sourceFlowId) {
+        return res.status(400).json({ error: "Pause kan bare settes på kilde-flow-en, ikke på en kopi" });
+      }
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Ingen tilgang" });
+      }
+
+      await db.update(marketingFlows).set({ autoRepushPaused: paused })
+        .where(eq(marketingFlows.id, sourceId));
+
+      await logAudit(req, "cross_front_auto_repush_pause_toggle", "marketing_flow", sourceId, {
+        paused,
+      });
+
+      res.json({ success: true, autoRepushPaused: paused });
+    } catch (error) {
+      logger.error("CrossFront", "Toggle auto-repush pause (flow) feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere pause" });
     }
   });

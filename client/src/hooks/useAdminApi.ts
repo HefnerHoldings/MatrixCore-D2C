@@ -1416,6 +1416,11 @@ export interface AdCampaign {
   createdAt: string;
   updatedAt: string;
   sourceCampaignId?: string | null;
+  // Task #2116 — Brukes i KampanjeDetalj for å vite hvilken front
+  // kampanjen ligger på når «Publiser til andre fronts»-dialogen åpnes.
+  frontId?: string | null;
+  goalType?: string | null;
+  goalValue?: number | null;
 }
 
 export function useAdCampaigns() {

@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { formatNok, useAdCampaign, useAdCampaigns, useAdCreatives, useAdVariants, type AdCampaign, type AdCreative } from "@/hooks/useAdminApi";
+import { CrossFrontPublishDialog } from "@/components/admin/CrossFrontPublishDialog";
+import { Send } from "lucide-react";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
@@ -34,6 +36,9 @@ function formatDato(s: string | null): string {
 export default function KampanjeDetalj() {
   const { t } = useTranslation();
   const id = readId();
+  // Task #2116 — Cross-front-publisering. Dialogen åpnes fra header og
+  // gjenbruker «campaign»-flyten i KampanjeHub.
+  const [crossFrontOpen, setCrossFrontOpen] = useState(false);
   const campaignsAll = useAdCampaigns();
   const fallbackCampaign = useMemo<AdCampaign | undefined>(() => {
     if (!campaignsAll.data) return undefined;
@@ -126,6 +131,14 @@ export default function KampanjeDetalj() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-pause-campaign">{"▢ Pause kampanje"}</button>
+          <button
+            disabled={!campaign}
+            onClick={() => setCrossFrontOpen(true)}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-50"
+            data-testid="btn-publish-to-fronts"
+          >
+            <Send size={12} /> Publiser til andre fronts
+          </button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-scale-campaign">↗ Skalér +50%</button>
         </>
       }
@@ -313,6 +326,17 @@ export default function KampanjeDetalj() {
           )}
         </Card>
       </div>
+
+      {campaign && (
+        <CrossFrontPublishDialog
+          open={crossFrontOpen}
+          onClose={() => setCrossFrontOpen(false)}
+          entityType="campaign"
+          entityId={campaign.id}
+          currentFrontId={campaign.frontId ?? null}
+          defaults={{ name: campaign.name }}
+        />
+      )}
     </NerveShell>
   );
 }

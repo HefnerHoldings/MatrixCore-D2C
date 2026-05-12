@@ -1371,17 +1371,28 @@ export const marketingFlows = pgTable("marketing_flows", {
   status: text("status").notNull().default("draft"),
   isActive: boolean("is_active").notNull().default(false),
   lastRunAt: timestamp("last_run_at"),
+  // Task #2116 — Cross-front-publisering: peker tilbake til kilden når
+  // raden er en kopi opprettet via "Publiser til andre fronts".
+  sourceFlowId: varchar("source_flow_id"),
+  autoRepush: boolean("auto_repush").notNull().default(false),
+  autoRepushPaused: boolean("auto_repush_paused").notNull().default(false),
+  lastAutoRepushedAt: timestamp("last_auto_repushed_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("marketing_flows_front_idx").on(table.frontId),
   index("marketing_flows_status_idx").on(table.status),
+  index("marketing_flows_source_idx").on(table.sourceFlowId),
 ]);
 
 export const insertMarketingFlowSchema = createInsertSchema(marketingFlows).omit({
   id: true,
   version: true,
   lastRunAt: true,
+  sourceFlowId: true,
+  autoRepush: true,
+  autoRepushPaused: true,
+  lastAutoRepushedAt: true,
   createdAt: true,
   updatedAt: true,
 });

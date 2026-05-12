@@ -4,6 +4,8 @@
 // Lagrer/leser via /api/admin/marketing/flows og bumper versjon ved aktivering.
 import { useEffect, useMemo, useState } from "react";
 import { adminModulesApi, useMarketingFlow, type MarketingFlowRow } from "@/hooks/useAdminApi";
+import { CrossFrontPublishDialog, CrossFrontSyncIndicator } from "@/components/admin/CrossFrontPublishDialog";
+import { useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 
 import { useTranslation } from "react-i18next";
@@ -289,6 +291,21 @@ export default function EpostFlowBygger() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(flowId);
   const [busy, setBusy] = useState<"save" | "activate" | "test" | null>(null);
+  // Task #2116 — Cross-front-publisering for meldings-flyt.
+  const [crossFrontOpen, setCrossFrontOpen] = useState(false);
+  const [currentFrontId, setCurrentFrontId] = useState<string | null>(null);
+
+  // Front-liste brukes av CrossFrontSyncIndicator for å oversette
+  // front-id'er til lesbare navn i «Synket fra»-merket og kopi-listen.
+  const frontsQuery = useQuery<Array<{ id: string; slug: string; name: string }>>({
+    queryKey: ["/api/admin/cross-front/fronts"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/cross-front/fronts", { credentials: "include" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    },
+    enabled: !!savedId,
+  });
 
   // Last inn eksisterende flow.
   useEffect(() => {
@@ -300,6 +317,7 @@ export default function EpostFlowBygger() {
       setStatus(f.status);
       setDefinition(fromExisting(f));
       setSavedId(f.id);
+      setCurrentFrontId(f.frontId ?? null);
     }
   }, [flowQuery.data]);
 
@@ -373,6 +391,10 @@ export default function EpostFlowBygger() {
         : await adminModulesApi.createMarketingFlow(payload);
       setSavedId(saved.id);
       setStatus(saved.status);
+      // Task #2116 — Sørg for at vi fanger frontId fra backend etter
+      // første create, slik at cross-front-dialogen filtrerer ut samme
+      // front umiddelbart uten en ekstra refetch.
+      setCurrentFrontId(saved.frontId ?? null);
       toast({ title: activate ? "Flow aktivert" : "Lagret som utkast", description: `Versjon ${saved.version}` });
     } catch (err) {
       toast({
@@ -433,6 +455,15 @@ export default function EpostFlowBygger() {
             {busy === "save" ? "Lagrer …" : "Lagre utkast"}
           </button>
           <button
+            disabled={!savedId}
+            onClick={() => setCrossFrontOpen(true)}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            title={savedId ? undefined : "Lagre flow-en før du publiserer til andre fronts"}
+            data-testid="btn-publiser-flow-fronts"
+          >
+            {"Publiser til andre fronts"}
+          </button>
+          <button
             disabled={!!busy}
             onClick={() => persist(true)}
             className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
@@ -442,6 +473,28 @@ export default function EpostFlowBygger() {
           </button>
         </div>
       </div>
+
+      {savedId && (
+        <>
+          <div className="border-b border-slate-200 bg-white px-6 py-3">
+            <CrossFrontSyncIndicator
+              entityType="flow"
+              entityId={savedId}
+              currentFrontId={currentFrontId}
+              fronts={frontsQuery.data}
+              onOpenPublishDialog={() => setCrossFrontOpen(true)}
+            />
+          </div>
+          <CrossFrontPublishDialog
+            open={crossFrontOpen}
+            onClose={() => setCrossFrontOpen(false)}
+            entityType="flow"
+            entityId={savedId}
+            currentFrontId={currentFrontId}
+            defaults={{ name }}
+          />
+        </>
+      )}
 
       <div className="grid grid-cols-12 gap-0">
         <div
