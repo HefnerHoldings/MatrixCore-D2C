@@ -290,3 +290,119 @@ describe("metaAdPublisher.publish — feilbaner", () => {
     );
   });
 });
+
+// Task #2132 — Mappingen fra Meta `effective_status` til vår normaliserte
+// `AdPlatformReviewStatus` er sentral for at scheduleren skal kunne stole
+// på status-poll. Vi lister alle kjente verdier eksplisitt så et nytt
+// case som droppes i `switch` fanges opp av testene.
+describe("metaAdPublisher.fetchAdStatus — status-mapping", () => {
+  function stubFetchStatus(body: unknown, status = 200): void {
+    installFetchMock(() => jsonResponse(body, { status }));
+  }
+
+  beforeEach(() => {
+    stubDbConnection({ status: "connected", accessToken: "tok", accountId: "999" });
+  });
+
+  const cases: Array<{ effective: string; expected: "active" | "paused" | "pending_review" | "rejected" | "removed" }> = [
+    { effective: "ACTIVE", expected: "active" },
+    { effective: "PAUSED", expected: "paused" },
+    { effective: "ADSET_PAUSED", expected: "paused" },
+    { effective: "CAMPAIGN_PAUSED", expected: "paused" },
+    { effective: "DISAPPROVED", expected: "rejected" },
+    { effective: "PENDING_REVIEW", expected: "pending_review" },
+    { effective: "IN_PROCESS", expected: "pending_review" },
+    { effective: "WITH_ISSUES", expected: "pending_review" },
+    { effective: "PREAPPROVED", expected: "pending_review" },
+    { effective: "PENDING_BILLING_INFO", expected: "pending_review" },
+    { effective: "DELETED", expected: "removed" },
+    { effective: "ARCHIVED", expected: "removed" },
+    // Ukjent status faller til "paused" (sikker default — annonsen
+    // leverer ikke før vi vet sikkert at den er aktiv).
+    { effective: "SOMETHING_NEW", expected: "paused" },
+  ];
+
+  for (const c of cases) {
+    it(`mapper effective_status="${c.effective}" → "${c.expected}"`, async () => {
+      stubFetchStatus({ effective_status: c.effective });
+      const out = await metaAdPublisher.fetchAdStatus("ad-1");
+      assert.equal(out.status, c.expected);
+      assert.equal(out.rawStatus, c.effective);
+    });
+  }
+
+  it("faller tilbake til configured_status hvis effective_status mangler", async () => {
+    stubFetchStatus({ configured_status: "PAUSED" });
+    const out = await metaAdPublisher.fetchAdStatus("ad-1");
+    assert.equal(out.status, "paused");
+    assert.equal(out.rawStatus, "PAUSED");
+  });
+
+  it("samler issues_info-meldinger som reviewMessage ved DISAPPROVED", async () => {
+    stubFetchStatus({
+      effective_status: "DISAPPROVED",
+      issues_info: [
+        { error_summary: "Bilde brudd" },
+        { error_message: "Tekst for lang" },
+      ],
+    });
+    const out = await metaAdPublisher.fetchAdStatus("ad-1");
+    assert.equal(out.status, "rejected");
+    assert.equal(out.reviewMessage, "Bilde brudd; Tekst for lang");
+  });
+
+  it("faller tilbake til recommendations når issues_info er tom", async () => {
+    stubFetchStatus({
+      effective_status: "ACTIVE",
+      issues_info: [],
+      recommendations: [{ message: "Vurder flere bilder" }],
+    });
+    const out = await metaAdPublisher.fetchAdStatus("ad-1");
+    assert.equal(out.status, "active");
+    assert.equal(out.reviewMessage, "Vurder flere bilder");
+  });
+
+  it("returnerer status='removed' ved 404", async () => {
+    installFetchMock(() => textResponse("not found", 404));
+    const out = await metaAdPublisher.fetchAdStatus("ad-1");
+    assert.equal(out.status, "removed");
+    assert.equal(out.rawStatus, "DELETED");
+  });
+
+  it("returnerer status='removed' ved Meta-feilkode 100 (ad ikke funnet)", async () => {
+    installFetchMock(() =>
+      new Response(
+        JSON.stringify({ error: { code: 100, message: "Object does not exist" } }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const out = await metaAdPublisher.fetchAdStatus("ad-1");
+    assert.equal(out.status, "removed");
+    assert.equal(out.reviewMessage, "Object does not exist");
+  });
+
+  it("returnerer status='removed' ved Meta-feilkode 803", async () => {
+    installFetchMock(() =>
+      new Response(
+        JSON.stringify({ error: { code: 803, message: "ID not usable" } }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const out = await metaAdPublisher.fetchAdStatus("ad-1");
+    assert.equal(out.status, "removed");
+  });
+
+  it("kaster api_error for andre feil-svar", async () => {
+    installFetchMock(() =>
+      new Response(
+        JSON.stringify({ error: { code: 17, message: "User request limit reached" } }),
+        { status: 429, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    await assert.rejects(
+      () => metaAdPublisher.fetchAdStatus("ad-1"),
+      (err: AdPublishError) =>
+        err.code === "api_error" && /Meta API svarte 429/.test(err.userMessage),
+    );
+  });
+});

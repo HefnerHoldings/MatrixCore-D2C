@@ -268,3 +268,137 @@ describe("googleAdPublisher.publish — feilbaner", () => {
     );
   });
 });
+
+// Task #2132 — Mappingen fra Google ad_group_ad.status + policy_summary
+// (approval_status, review_status) til vår normaliserte enum er verifisert
+// her med eksplisitte kombinasjoner. Vi dekker alle terminale + i-bruk-
+// kombinasjoner inkludert tomt resultat (annonsen finnes ikke / er REMOVED
+// og filtreres bort av default i Google Ads search).
+describe("googleAdPublisher.fetchAdStatus — status-mapping", () => {
+  function stubSearchResult(row: unknown | null): void {
+    installFetchMock((call) => {
+      if (call.url.includes("oauth2")) return jsonResponse({ access_token: "a" });
+      if (call.url.endsWith(":search")) {
+        return jsonResponse({ results: row === null ? [] : [{ adGroupAd: row }] });
+      }
+      throw new Error(`Uventet URL: ${call.url}`);
+    });
+  }
+
+  beforeEach(() => {
+    stubDbConnection({ status: "connected", refreshToken: "rt", accountId: "123" });
+  });
+
+  const cases: Array<{ name: string; row: unknown; expected: "active" | "paused" | "pending_review" | "rejected" | "removed" }> = [
+    {
+      name: "ENABLED + APPROVED → active",
+      row: { status: "ENABLED", policySummary: { approvalStatus: "APPROVED", reviewStatus: "REVIEWED" } },
+      expected: "active",
+    },
+    {
+      name: "ENABLED + APPROVED_LIMITED → active",
+      row: { status: "ENABLED", policySummary: { approvalStatus: "APPROVED_LIMITED" } },
+      expected: "active",
+    },
+    {
+      name: "ENABLED + DISAPPROVED → rejected",
+      row: { status: "ENABLED", policySummary: { approvalStatus: "DISAPPROVED" } },
+      expected: "rejected",
+    },
+    {
+      name: "ENABLED + UNDER_REVIEW → pending_review",
+      row: { status: "ENABLED", policySummary: { reviewStatus: "UNDER_REVIEW" } },
+      expected: "pending_review",
+    },
+    {
+      name: "ENABLED + REVIEW_IN_PROGRESS → pending_review",
+      row: { status: "ENABLED", policySummary: { reviewStatus: "REVIEW_IN_PROGRESS" } },
+      expected: "pending_review",
+    },
+    {
+      name: "ENABLED + AREA_OF_INTEREST_ONLY → pending_review",
+      row: { status: "ENABLED", policySummary: { approvalStatus: "AREA_OF_INTEREST_ONLY" } },
+      expected: "pending_review",
+    },
+    {
+      name: "PAUSED → paused",
+      row: { status: "PAUSED", policySummary: { approvalStatus: "APPROVED" } },
+      expected: "paused",
+    },
+    {
+      name: "REMOVED → removed",
+      row: { status: "REMOVED", policySummary: { approvalStatus: "APPROVED" } },
+      expected: "removed",
+    },
+    {
+      name: "ENABLED uten policySummary → active (approval defaultes til tom)",
+      row: { status: "ENABLED" },
+      expected: "active",
+    },
+    {
+      name: "ukjent ENABLED-kombinasjon → paused (sikker default)",
+      row: { status: "ENABLED", policySummary: { approvalStatus: "UNDER_APPEAL" } },
+      expected: "paused",
+    },
+  ];
+
+  for (const c of cases) {
+    it(c.name, async () => {
+      stubSearchResult(c.row);
+      const out = await googleAdPublisher.fetchAdStatus("555~888");
+      assert.equal(out.status, c.expected);
+    });
+  }
+
+  it("tomt søke-resultat → status='removed'", async () => {
+    stubSearchResult(null);
+    const out = await googleAdPublisher.fetchAdStatus("555~888");
+    assert.equal(out.status, "removed");
+    assert.equal(out.rawStatus, "REMOVED");
+  });
+
+  it("policy_topic_entries blir slått sammen til reviewMessage", async () => {
+    stubSearchResult({
+      status: "ENABLED",
+      policySummary: {
+        approvalStatus: "DISAPPROVED",
+        policyTopicEntries: [
+          { topic: "HEALTH_CLAIMS", type: "PROHIBITED" },
+          { topic: "TRADEMARK" },
+        ],
+      },
+    });
+    const out = await googleAdPublisher.fetchAdStatus("555~888");
+    assert.equal(out.status, "rejected");
+    assert.equal(out.reviewMessage, "HEALTH_CLAIMS (PROHIBITED); TRADEMARK");
+  });
+
+  it("kaster api_error ved 4xx fra search-endepunkt", async () => {
+    installFetchMock((call) => {
+      if (call.url.includes("oauth2")) return jsonResponse({ access_token: "a" });
+      if (call.url.endsWith(":search")) {
+        return new Response(
+          JSON.stringify({ error: { message: "Permission denied" } }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Uventet URL: ${call.url}`);
+    });
+    await assert.rejects(
+      () => googleAdPublisher.fetchAdStatus("555~888"),
+      (err: AdPublishError) =>
+        err.code === "api_error" && /Google Ads svarte 403/.test(err.userMessage),
+    );
+  });
+
+  it("invalid_input når externalAdId ikke har numerisk del", async () => {
+    installFetchMock((call) => {
+      if (call.url.includes("oauth2")) return jsonResponse({ access_token: "a" });
+      throw new Error(`Uventet URL: ${call.url}`);
+    });
+    await assert.rejects(
+      () => googleAdPublisher.fetchAdStatus("abc~xyz"),
+      (err: AdPublishError) => err.code === "invalid_input",
+    );
+  });
+});

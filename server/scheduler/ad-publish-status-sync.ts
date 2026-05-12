@@ -56,6 +56,26 @@ interface SyncResult {
   errors: number;
 }
 
+// Task #2132 — Test-hooks. ES-module-eksporter er read-only, så vi
+// kan ikke monkey-patche `getAdPublisher`/`createAdminNotification`/
+// `logAuditSystem` direkte i tester. I stedet eksponerer vi en eksplisitt
+// hook-overstyrer som testene bruker; hookene resettes via `__resetAdSyncTestHooks`.
+interface AdSyncTestHooks {
+  getAdPublisher?: (platform: string) => { fetchAdStatus: (id: string) => Promise<{ status: string; rawStatus?: string | null; reviewMessage?: string | null }> };
+  createAdminNotification?: (type: string, title: string, message: string, link?: string) => Promise<unknown>;
+  logAuditSystem?: (args: { actor: string; action: string; entityType: string; entityId: string; details?: unknown }) => Promise<void>;
+  resetTickGuard?: boolean;
+}
+let testHooks: AdSyncTestHooks = {};
+export function __setAdSyncTestHooks(h: AdSyncTestHooks): void {
+  testHooks = h;
+  if (h.resetTickGuard) lastTickAt = 0;
+}
+export function __resetAdSyncTestHooks(): void {
+  testHooks = {};
+  lastTickAt = 0;
+}
+
 export async function processAdPublishStatusSync(force: boolean = false): Promise<SyncResult> {
   const result: SyncResult = { checked: 0, updated: 0, rejected: 0, errors: 0 };
   const now = Date.now();
@@ -93,7 +113,9 @@ export async function processAdPublishStatusSync(force: boolean = false): Promis
       return result;
     }
 
-    const { getAdPublisher, AdPublishError } = await import("../services/ad-platforms");
+    const platformsMod = await import("../services/ad-platforms");
+    const getAdPublisher = testHooks.getAdPublisher ?? platformsMod.getAdPublisher;
+    const { AdPublishError } = platformsMod;
 
     // Cache publisher per plattform-nøkkel — samme adapter brukes for
     // meta/facebook/instagram, så loadConnection() trigger ikke per rad.
@@ -145,7 +167,8 @@ export async function processAdPublishStatusSync(force: boolean = false): Promis
 
         // Audit-spor: alltid logger overgangen.
         try {
-          const { logAuditSystem } = await import("../audit");
+          const logAuditSystem = testHooks.logAuditSystem
+            ?? (await import("../audit")).logAuditSystem;
           await logAuditSystem({
             actor: "system:ad-publish-status-sync",
             action: AUDIT_ACTION[status.status] ?? "ad_creative.review_status_change",
@@ -168,7 +191,8 @@ export async function processAdPublishStatusSync(force: boolean = false): Promis
         if (isRejected) {
           result.rejected += 1;
           try {
-            const { createAdminNotification } = await import("../notifications");
+            const createAdminNotification = testHooks.createAdminNotification
+              ?? (await import("../notifications")).createAdminNotification;
             await createAdminNotification(
               "ad_publish_rejected",
               `Annonse avvist på ${platformKey === "google" ? "Google Ads" : "Meta"}`,
