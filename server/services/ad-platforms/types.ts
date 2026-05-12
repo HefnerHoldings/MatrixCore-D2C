@@ -32,9 +32,23 @@ export interface PublishResult {
   externalUrl?: string | null;
 }
 
+// Task #2125 — Endre status på en allerede publisert annonse uten å gå
+// via Ads Manager. `externalAdId` er plattform-spesifikt (Meta: numerisk
+// ad-id; Google: `{adGroupId}~{adId}` slik vi lagret i `publish`).
+export interface ChangeStatusInput {
+  externalAdId: string;
+}
+
+export interface ChangeStatusResult {
+  externalAdId: string;
+  status: string;
+}
+
 export interface AdPlatformPublisher {
   readonly platform: "meta" | "google";
   publish(input: PublishInput): Promise<PublishResult>;
+  pauseAd(input: ChangeStatusInput): Promise<ChangeStatusResult>;
+  resumeAd(input: ChangeStatusInput): Promise<ChangeStatusResult>;
 }
 
 // Strukturert feil-type så route-laget kan oversette til norsk UI-melding

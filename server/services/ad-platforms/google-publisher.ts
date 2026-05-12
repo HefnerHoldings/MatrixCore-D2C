@@ -6,7 +6,7 @@
 import { db } from "../../db";
 import { adPlatformConnections } from "@shared/schema";
 import { eq } from "drizzle-orm";
-import { AdPublishError, type AdPlatformPublisher, type PublishInput, type PublishResult } from "./types";
+import { AdPublishError, type AdPlatformPublisher, type ChangeStatusInput, type ChangeStatusResult, type PublishInput, type PublishResult } from "./types";
 
 const GOOGLE_ADS_API_VERSION = "v23";
 const GOOGLE_ADS_BASE_URL = `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}`;
@@ -235,4 +235,58 @@ export const googleAdPublisher: AdPlatformPublisher = {
       externalUrl,
     };
   },
+
+  // Task #2125 — Pause/resume en eksisterende Google Ads-annonse via
+  // adGroupAds:mutate med `update`-operasjon + `updateMask`. Vi lagret
+  // `externalAdId` som `{adGroupId}~{adId}` (siste path-segment av
+  // resourceName), som vi her rekonstruerer til full resource-name.
+  async pauseAd({ externalAdId }: ChangeStatusInput): Promise<ChangeStatusResult> {
+    return changeGoogleAdStatus(externalAdId, "PAUSED");
+  },
+
+  async resumeAd({ externalAdId }: ChangeStatusInput): Promise<ChangeStatusResult> {
+    return changeGoogleAdStatus(externalAdId, "ENABLED");
+  },
 };
+
+async function changeGoogleAdStatus(
+  externalAdId: string,
+  status: "PAUSED" | "ENABLED",
+): Promise<ChangeStatusResult> {
+  const creds = await loadGoogleCreds();
+  const accessToken = await getAccessToken(creds);
+  const resourceName = externalAdId.startsWith("customers/")
+    ? externalAdId
+    : `customers/${creds.customerId}/adGroupAds/${externalAdId}`;
+  const url = `${GOOGLE_ADS_BASE_URL}/customers/${creds.customerId}/adGroupAds:mutate`;
+  const body = {
+    operations: [
+      {
+        update: { resourceName, status },
+        updateMask: "status",
+      },
+    ],
+  };
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "developer-token": creds.developerToken,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let parsed: { error?: { message?: string } } | null = null;
+    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+    const inner = parsed?.error?.message || text;
+    throw new AdPublishError(
+      "api_error",
+      `Google Ads svarte ${res.status}: ${inner}`,
+      "google",
+      parsed?.error ?? text,
+    );
+  }
+  return { externalAdId, status };
+}

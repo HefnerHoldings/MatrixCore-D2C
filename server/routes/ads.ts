@@ -392,6 +392,126 @@ export function registerAdsRoutes(app: Express) {
     }
   });
 
+  // Task #2125 — Pause / resume en allerede publisert annonse direkte fra
+  // admin uten å gå om Ads Manager. Krever at kreativen har `externalAdId`
+  // + `externalPlatform` (settes av publish-routen). Audit-logger handlingen
+  // og oppdaterer `publishStatus` til "paused"/"published" så UI-pillen
+  // reflekterer ny tilstand umiddelbart. Plattform-feilmeldinger fra
+  // adapteren er allerede norske.
+  const changePublishedAdStatus = async (
+    req: import("express").Request,
+    res: import("express").Response,
+    action: "pause" | "resume",
+  ): Promise<void> => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) {
+        res.status(400).json({ error: "Ugyldig ID" });
+        return;
+      }
+      const creative = await storage.getAdCreative(id);
+      if (!creative) {
+        res.status(404).json({ error: "Kreativ ikke funnet" });
+        return;
+      }
+      if (!creative.externalAdId || !creative.externalPlatform) {
+        res.status(400).json({
+          error: "Kreativen er ikke publisert til en ekstern plattform ennå.",
+          code: "not_published",
+        });
+        return;
+      }
+
+      const { getAdPublisher, AdPublishError } = await import("../services/ad-platforms");
+      let publisher;
+      try {
+        publisher = getAdPublisher(creative.externalPlatform);
+      } catch (err) {
+        const isAdErr = err instanceof AdPublishError;
+        res.status(400).json({
+          error: isAdErr ? err.userMessage : "Plattformen støttes ikke.",
+          code: isAdErr ? err.code : "platform_unsupported",
+        });
+        return;
+      }
+
+      try {
+        const result = action === "pause"
+          ? await publisher.pauseAd({ externalAdId: creative.externalAdId })
+          : await publisher.resumeAd({ externalAdId: creative.externalAdId });
+
+        const updated = await storage.updateAdCreative(id, {
+          publishStatus: action === "pause" ? "paused" : "published",
+          publishError: null,
+        });
+
+        await logAudit(
+          req,
+          action === "pause" ? "ad_creative.paused" : "ad_creative.resumed",
+          "ad_creative",
+          id,
+          {
+            platform: creative.externalPlatform,
+            externalAdId: creative.externalAdId,
+            externalCampaignId: creative.externalCampaignId,
+            status: result.status,
+          },
+        );
+
+        res.json({
+          success: true,
+          externalAdId: result.externalAdId,
+          status: result.status,
+          creative: updated,
+        });
+      } catch (changeErr: unknown) {
+        const isAdErr = changeErr instanceof AdPublishError;
+        const userMessage = isAdErr
+          ? changeErr.userMessage
+          : (changeErr instanceof Error ? changeErr.message : `${action === "pause" ? "Pause" : "Aktivering"} feilet`);
+
+        await storage.updateAdCreative(id, {
+          publishError: userMessage.slice(0, 500),
+        });
+
+        await logAudit(
+          req,
+          action === "pause" ? "ad_creative.pause_failed" : "ad_creative.resume_failed",
+          "ad_creative",
+          id,
+          {
+            platform: creative.externalPlatform,
+            externalAdId: creative.externalAdId,
+            errorCode: isAdErr ? changeErr.code : "unknown",
+            errorMessage: userMessage,
+          },
+        );
+
+        console.error(`[ads.${action}] Status change failed`, {
+          creativeId: id,
+          platform: creative.externalPlatform,
+          code: isAdErr ? changeErr.code : "unknown",
+          error: isAdErr ? changeErr.platformError : (changeErr instanceof Error ? changeErr.message : String(changeErr)),
+        });
+
+        const status = isAdErr && (changeErr.code === "missing_connection" || changeErr.code === "missing_config") ? 412
+                     : isAdErr && changeErr.code === "invalid_input" ? 400
+                     : isAdErr && changeErr.code === "platform_unsupported" ? 400
+                     : 502;
+        res.status(status).json({
+          error: userMessage,
+          code: isAdErr ? changeErr.code : "unknown",
+        });
+      }
+    } catch (error) {
+      console.error(`Failed to ${action} ad creative:`, error);
+      res.status(500).json({ error: action === "pause" ? "Kunne ikke pause kreativ" : "Kunne ikke aktivere kreativ" });
+    }
+  };
+
+  app.post("/api/admin/ads/creatives/:id/pause", requireAdmin, (req, res) => changePublishedAdStatus(req, res, "pause"));
+  app.post("/api/admin/ads/creatives/:id/resume", requireAdmin, (req, res) => changePublishedAdStatus(req, res, "resume"));
+
   app.get("/api/admin/ads/variants", requireAdmin, async (req, res) => {
     try {
       const { creativeId, campaignId } = req.query;

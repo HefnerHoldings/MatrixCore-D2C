@@ -7,7 +7,7 @@
 import { db } from "../../db";
 import { adPlatformConnections } from "@shared/schema";
 import { eq } from "drizzle-orm";
-import { AdPublishError, type AdPlatformPublisher, type PublishInput, type PublishResult } from "./types";
+import { AdPublishError, type AdPlatformPublisher, type ChangeStatusInput, type ChangeStatusResult, type PublishInput, type PublishResult } from "./types";
 
 const META_API_VERSION = "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
@@ -193,5 +193,20 @@ export const metaAdPublisher: AdPlatformPublisher = {
       status: "PAUSED",
       externalUrl: buildExternalUrl(createdAd.id, conn.accountId),
     };
+  },
+
+  // Task #2125 — Pause/resume en eksisterende Meta-annonse. Bruker
+  // Marketing API's standard `POST /{ad-id}` med `status`-felt. Vi går
+  // direkte mot ad-id'en — ad-set/kampanje arves automatisk.
+  async pauseAd({ externalAdId }: ChangeStatusInput): Promise<ChangeStatusResult> {
+    const conn = await loadMetaConnection();
+    await metaPost(`/${externalAdId}`, conn.accessToken, { status: "PAUSED" });
+    return { externalAdId, status: "PAUSED" };
+  },
+
+  async resumeAd({ externalAdId }: ChangeStatusInput): Promise<ChangeStatusResult> {
+    const conn = await loadMetaConnection();
+    await metaPost(`/${externalAdId}`, conn.accessToken, { status: "ACTIVE" });
+    return { externalAdId, status: "ACTIVE" };
   },
 };

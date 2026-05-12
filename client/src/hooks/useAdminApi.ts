@@ -1493,6 +1493,42 @@ export function usePublishAdCreative() {
   });
 }
 
+// Task #2125 — Pause / aktivér en allerede publisert kreativ via
+// plattform-API'en (Meta/Google). Brukes fra Annonse-kortet i admin slik
+// at redaktør kan stoppe en brennende annonse uten å logge inn i Ads
+// Manager. Server-route oppdaterer `publishStatus` og audit-logger
+// handlingen, så vi invaliderer creative-listen for friske status-piller.
+export interface ChangePublishedAdStatusResult {
+  success: boolean;
+  externalAdId: string;
+  status: string;
+  creative: AdCreative;
+}
+export function usePauseAdCreative() {
+  const qc = useQueryClient();
+  return useMutation<ChangePublishedAdStatusResult, Error, { creativeId: string }>({
+    mutationFn: async ({ creativeId }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/pause`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+    },
+  });
+}
+export function useResumeAdCreative() {
+  const qc = useQueryClient();
+  return useMutation<ChangePublishedAdStatusResult, Error, { creativeId: string }>({
+    mutationFn: async ({ creativeId }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/resume`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+    },
+  });
+}
+
 export function useAdCreatives(opts?: { campaignId?: string }) {
   const params = new URLSearchParams();
   if (opts?.campaignId) params.set("campaignId", opts.campaignId);

@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, usePauseAdCreative, useResumeAdCreative, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
 import { useTranslation } from "react-i18next";
@@ -295,8 +295,8 @@ export default function Annonser() {
                         <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></span>
                       </div>
                       <PublishBlock creative={c} index={i} />
+                      <PauseResumeRow creative={c} index={i} />
                       <div className="flex gap-1.5 mt-2">
-                        <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-pause-${i}`}>▢ Pause</button>
                         <button className={`flex-1 text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-scale-${i}`}>↗ Skalér</button>
                       </div>
                     </div>
@@ -493,6 +493,67 @@ function PublishBlock({ creative, index }: { creative: AdCreative; index: number
               )}
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Task #2125 — Pause / aktivér en publisert annonse direkte fra kortet.
+// Knappen er disabled hvis kreativen ikke er publisert ennå (mangler
+// ekstern annonse-id), og bytter merkelapp basert på `publishStatus`.
+// Feilmeldinger fra plattform-API'en vises inline; suksess gir grønn
+// status-tekst som forsvinner ved neste invalidering av lista.
+function PauseResumeRow({ creative, index }: { creative: AdCreative; index: number }) {
+  const pause = usePauseAdCreative();
+  const resume = useResumeAdCreative();
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const isPublished = Boolean(creative.externalAdId && creative.externalPlatform);
+  const isPaused = creative.publishStatus === "paused";
+  const isPending = pause.isPending || resume.isPending;
+
+  const onClick = async () => {
+    setFeedback(null);
+    try {
+      if (isPaused) {
+        const result = await resume.mutateAsync({ creativeId: creative.id });
+        setFeedback({ ok: true, message: `Aktivert (${result.status})` });
+      } else {
+        const result = await pause.mutateAsync({ creativeId: creative.id });
+        setFeedback({ ok: true, message: `Pauset (${result.status})` });
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : (isPaused ? "Aktivering feilet" : "Pause feilet");
+      setFeedback({ ok: false, message });
+    }
+  };
+
+  const label = isPending
+    ? (isPaused ? "Aktiverer …" : "Pauser …")
+    : (isPaused ? "▶ Aktivér" : "▢ Pause");
+  const title = !isPublished
+    ? "Krever at kreativen er publisert til Meta eller Google"
+    : (isPaused ? "Aktivér annonsen i Ads Manager" : "Pause annonsen i Ads Manager");
+
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!isPublished || isPending}
+        title={title}
+        className="w-full text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+        data-testid={`btn-pause-${index}`}
+      >
+        {label}
+      </button>
+      {feedback && (
+        <div
+          className={`text-[10px] mt-1 ${feedback.ok ? "text-emerald-700" : "text-rose-600"}`}
+          data-testid={`text-pause-result-${index}`}
+        >
+          {feedback.message}
         </div>
       )}
     </div>
