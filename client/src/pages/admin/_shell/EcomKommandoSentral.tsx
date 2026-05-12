@@ -20,6 +20,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { InboxSignalInfoButton } from "./InboxSignalInfo";
+import { PacingSignalCard } from "./PacingSignalCard";
 import {
   useOrderStats,
   useDailySnapshot,
@@ -1053,6 +1054,9 @@ export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | n
                 </div>
                 <div className="text-[13px] font-semibold text-slate-800" data-testid={`text-signal-title-${s.id}`}>{s.title}</div>
                 <div className="text-[12px] text-slate-600 mt-0.5">{s.body}</div>
+                {s.type === "budget_pacing_burnout" ? (
+                  <PacingSignalCard signalId={s.id} context={s.context} onAction={invalidate} />
+                ) : null}
               </div>
               <InboxSignalInfoButton signal={s} />
             </div>
