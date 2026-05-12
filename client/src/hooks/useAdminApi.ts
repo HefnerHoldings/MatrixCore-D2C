@@ -1447,8 +1447,50 @@ export interface AdCreative {
   aiGenerated: boolean;
   copyFramework: string | null;
   status: string;
+  // Task #2113 — Utgående publisering. Settes når kreativen har blitt
+  // pushet til Meta/Google. Disse vises i UI som status-pill +
+  // ekstern-lenke i Annonser-grid'et.
+  externalPlatform: string | null;
+  externalAdId: string | null;
+  externalCampaignId: string | null;
+  publishedAt: string | null;
+  publishedBy: string | null;
+  publishStatus: string | null;
+  publishError: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// Task #2113 — Utgående publisering av en intern kreativ til Meta /
+// Google Ads. Returnerer ekstern annonse-ID + status-streng som
+// admin-UI viser inline. Feilmeldinger fra adapteren kommer som norsk
+// streng i `Error.message` (server lokaliserer dem allerede).
+export interface PublishAdCreativeInput {
+  creativeId: string;
+  platform: "meta" | "google";
+  externalCampaignId: string;
+  externalAdsetId?: string;
+  variantId?: string;
+}
+export interface PublishAdCreativeResult {
+  success: boolean;
+  externalAdId: string;
+  externalCampaignId: string;
+  externalUrl: string | null;
+  status: string;
+}
+export function usePublishAdCreative() {
+  const qc = useQueryClient();
+  return useMutation<PublishAdCreativeResult, Error, PublishAdCreativeInput>({
+    mutationFn: async ({ creativeId, ...body }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/publish`, body);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/variants"], exact: false });
+    },
+  });
 }
 
 export function useAdCreatives(opts?: { campaignId?: string }) {

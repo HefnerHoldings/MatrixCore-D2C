@@ -348,10 +348,25 @@ export const adCreatives = pgTable("ad_creatives", {
   generationPrompt: text("generation_prompt"),
   generationContext: jsonb("generation_context"),
   studioProjectId: varchar("studio_project_id"),
+  // Task #2113 — Utgående publisering til Meta/Google. Når en redaktør
+  // publiserer en kreativ til en ekstern annonse-plattform lagrer vi
+  // ekstern-id, plattform og kampanje-id her slik at neste read-side-sync
+  // (`processAdSync` → `matchExternalAds`) kan matche spend tilbake til
+  // den interne kreativen. `publishedBy` er admin-bruker (audit-spor).
+  // `publishStatus` = "published" | "failed" | "pending"; `publishError`
+  // viser siste feil hvis noe gikk galt.
+  externalPlatform: text("external_platform"),
+  externalAdId: text("external_ad_id"),
+  externalCampaignId: text("external_campaign_id"),
+  publishedAt: timestamp("published_at"),
+  publishedBy: text("published_by"),
+  publishStatus: text("publish_status"),
+  publishError: text("publish_error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("ad_creatives_campaign_idx").on(table.campaignId),
+  index("ad_creatives_external_idx").on(table.externalPlatform, table.externalAdId),
 ]);
 
 export const insertAdCreativeSchema = createInsertSchema(adCreatives).omit({

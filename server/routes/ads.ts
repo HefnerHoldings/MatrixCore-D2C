@@ -248,6 +248,150 @@ export function registerAdsRoutes(app: Express) {
     }
   });
 
+  // Task #2113 — Utgående publisering av en intern kreativ til Meta /
+  // Google Ads. Endepunktet validerer plattform-koblingen, kaller riktig
+  // adapter, lagrer ekstern-id på kreativen og audit-logger handlingen.
+  // Idempotens: dobbel-publisering av samme kreativ til samme plattform
+  // + ekstern kampanje innen 60 sekunder blokkeres med 409 så et
+  // dobbeltklikk ikke skaper to like annonser i Ads Manager.
+  app.post("/api/admin/ads/creatives/:id/publish", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const schema = z.object({
+        platform: z.enum(["meta", "google", "facebook", "instagram"]),
+        externalCampaignId: z.string().min(1, "Ekstern kampanje-ID er påkrevd"),
+        externalAdsetId: z.string().optional().nullable(),
+        variantId: z.string().optional().nullable(),
+      });
+      const params = schema.parse(req.body);
+
+      const creative = await storage.getAdCreative(id);
+      if (!creative) return res.status(404).json({ error: "Kreativ ikke funnet" });
+      const campaign = await storage.getAdCampaign(creative.campaignId);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      // Idempotens-sjekk: hvis vi allerede har publisert denne kreativen
+      // til samme plattform + eksterne kampanje innen 60 s, blokker. Vi
+      // tillater re-publisering etter vinduet (redaktør kan bytte ut en
+      // pauset annonse med en oppdatert variant uten å vente).
+      const platformKey = params.platform === "facebook" || params.platform === "instagram"
+        ? "meta"
+        : params.platform;
+      if (
+        creative.externalAdId &&
+        creative.externalPlatform === platformKey &&
+        creative.externalCampaignId === params.externalCampaignId &&
+        creative.publishedAt &&
+        Date.now() - new Date(creative.publishedAt).getTime() < 60_000
+      ) {
+        await logAudit(req, "ad_creative.publish_blocked_duplicate", "ad_creative", id, {
+          platform: platformKey,
+          externalCampaignId: params.externalCampaignId,
+          existingExternalAdId: creative.externalAdId,
+        });
+        return res.status(409).json({
+          error: "Kreativen ble nettopp publisert til samme kampanje. Vent 60 sekunder før du publiserer på nytt.",
+          externalAdId: creative.externalAdId,
+        });
+      }
+
+      let variant = null;
+      if (params.variantId) {
+        variant = await storage.getAdVariant(params.variantId);
+        if (variant && variant.creativeId !== id) {
+          return res.status(400).json({ error: "Variant tilhører ikke denne kreativen" });
+        }
+      }
+      if (!variant) {
+        const variants = await storage.getAdVariantsByCreative(id);
+        variant = variants.find(v => v.status === "active") || variants[0] || null;
+      }
+
+      const { getAdPublisher, AdPublishError } = await import("../services/ad-platforms");
+      const publisher = getAdPublisher(params.platform);
+
+      try {
+        const result = await publisher.publish({
+          creative,
+          campaign,
+          variant: variant ?? undefined,
+          externalCampaignId: params.externalCampaignId,
+          externalAdsetId: params.externalAdsetId ?? undefined,
+        });
+
+        const updated = await storage.updateAdCreative(id, {
+          externalPlatform: platformKey,
+          externalAdId: result.externalAdId,
+          externalCampaignId: result.externalCampaignId,
+          publishedAt: new Date(),
+          publishedBy: req.session?.userId || "unknown",
+          publishStatus: "published",
+          publishError: null,
+        });
+
+        await logAudit(req, "ad_creative.published", "ad_creative", id, {
+          platform: platformKey,
+          externalCampaignId: result.externalCampaignId,
+          externalAdId: result.externalAdId,
+          variantId: variant?.id ?? null,
+          status: result.status,
+        });
+
+        return res.status(201).json({
+          success: true,
+          externalAdId: result.externalAdId,
+          externalCampaignId: result.externalCampaignId,
+          externalUrl: result.externalUrl ?? null,
+          status: result.status,
+          creative: updated,
+        });
+      } catch (publishErr: unknown) {
+        const isAdErr = publishErr instanceof AdPublishError;
+        const userMessage = isAdErr
+          ? publishErr.userMessage
+          : (publishErr instanceof Error ? publishErr.message : "Publisering feilet");
+
+        await storage.updateAdCreative(id, {
+          publishStatus: "failed",
+          publishError: userMessage.slice(0, 500),
+        });
+
+        await logAudit(req, "ad_creative.publish_failed", "ad_creative", id, {
+          platform: platformKey,
+          externalCampaignId: params.externalCampaignId,
+          variantId: variant?.id ?? null,
+          errorCode: isAdErr ? publishErr.code : "unknown",
+          errorMessage: userMessage,
+        });
+
+        console.error("[ads.publish] Publishing failed", {
+          creativeId: id,
+          platform: platformKey,
+          code: isAdErr ? publishErr.code : "unknown",
+          error: isAdErr ? publishErr.platformError : (publishErr instanceof Error ? publishErr.message : String(publishErr)),
+        });
+
+        const status = isAdErr && publishErr.code === "missing_connection" ? 412
+                     : isAdErr && publishErr.code === "missing_config" ? 412
+                     : isAdErr && publishErr.code === "invalid_input" ? 400
+                     : isAdErr && publishErr.code === "platform_unsupported" ? 400
+                     : 502;
+        return res.status(status).json({
+          error: userMessage,
+          code: isAdErr ? publishErr.code : "unknown",
+        });
+      }
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to publish ad creative:", error);
+      res.status(500).json({ error: "Kunne ikke publisere kreativ" });
+    }
+  });
+
   app.get("/api/admin/ads/variants", requireAdmin, async (req, res) => {
     try {
       const { creativeId, campaignId } = req.query;

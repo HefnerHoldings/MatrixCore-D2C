@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
 import { useTranslation } from "react-i18next";
@@ -294,7 +294,8 @@ export default function Annonser() {
                         <span><span className="text-slate-500">ROAS </span><span className={`font-semibold tabular-nums ${e.roas <= 1 ? "text-rose-600" : e.roas < 3 ? "text-amber-600" : "text-emerald-600"}`}>{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></span>
                         <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></span>
                       </div>
-                      <div className="flex gap-1.5 mt-3">
+                      <PublishBlock creative={c} index={i} />
+                      <div className="flex gap-1.5 mt-2">
                         <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-pause-${i}`}>▢ Pause</button>
                         <button className={`flex-1 text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-scale-${i}`}>↗ Skalér</button>
                       </div>
@@ -369,5 +370,131 @@ export default function Annonser() {
     </NerveShell>
     {valgtKampanje && <KampanjeDetaljDrawerOverlay record={valgtKampanje} onClose={() => setValgtKampanje(null)} />}
     </>
+  );
+}
+
+// Task #2113 — Inline-publisering av en intern kreativ til Meta/Google.
+// Skjult bak en "Publiser"-knapp så standard-kortet ikke blir støyete.
+// Når åpen viser den platform-velger + felt for ekstern kampanje-id og
+// ad-set/ad-group-id, og rapporterer status (siste publisering / siste
+// feil) inline. Alle feilmeldinger fra adapteren er allerede norske.
+function PublishBlock({ creative, index }: { creative: AdCreative; index: number }) {
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState<"meta" | "google">(
+    (creative.externalPlatform === "google" ? "google" : "meta") as "meta" | "google",
+  );
+  const [externalCampaignId, setExternalCampaignId] = useState(creative.externalCampaignId ?? "");
+  const [externalAdsetId, setExternalAdsetId] = useState("");
+  const [lastResult, setLastResult] = useState<{ ok: boolean; message: string; url?: string | null } | null>(null);
+  const publish = usePublishAdCreative();
+
+  const onPublish = async () => {
+    setLastResult(null);
+    try {
+      const result = await publish.mutateAsync({
+        creativeId: creative.id,
+        platform,
+        externalCampaignId: externalCampaignId.trim(),
+        externalAdsetId: externalAdsetId.trim() || undefined,
+      });
+      setLastResult({
+        ok: true,
+        message: `Publisert (${result.status}) — ID ${result.externalAdId}`,
+        url: result.externalUrl,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Publisering feilet";
+      setLastResult({ ok: false, message });
+    }
+  };
+
+  return (
+    <div className="mt-3 border-t border-slate-100 pt-2">
+      {creative.publishStatus === "published" && creative.externalAdId ? (
+        <div className="text-[10px] text-emerald-700 mb-1.5" data-testid={`text-published-${index}`}>
+          ◉ Publisert {creative.externalPlatform?.toUpperCase()} · ID {creative.externalAdId}
+        </div>
+      ) : creative.publishStatus === "failed" && creative.publishError ? (
+        <div className="text-[10px] text-rose-600 mb-1.5 truncate" title={creative.publishError} data-testid={`text-publish-error-${index}`}>
+          ✕ {creative.publishError}
+        </div>
+      ) : null}
+
+      {!open ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="w-full text-[10px] border border-pink-200 text-pink-700 rounded px-2 py-1 hover:bg-pink-50"
+          data-testid={`btn-publish-open-${index}`}
+        >
+          ↗ Publiser til Meta/Google
+        </button>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="flex gap-1.5">
+            <select
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value as "meta" | "google")}
+              className="text-[11px] border border-slate-200 rounded px-1.5 py-1 flex-1"
+              data-testid={`select-publish-platform-${index}`}
+            >
+              <option value="meta">Meta</option>
+              <option value="google">Google Ads</option>
+            </select>
+          </div>
+          <input
+            type="text"
+            placeholder="Ekstern kampanje-ID"
+            value={externalCampaignId}
+            onChange={(e) => setExternalCampaignId(e.target.value)}
+            className="w-full text-[11px] border border-slate-200 rounded px-1.5 py-1"
+            data-testid={`input-publish-campaign-${index}`}
+          />
+          <input
+            type="text"
+            placeholder={platform === "meta" ? "Ad-set-ID" : "Ad-group-ID"}
+            value={externalAdsetId}
+            onChange={(e) => setExternalAdsetId(e.target.value)}
+            className="w-full text-[11px] border border-slate-200 rounded px-1.5 py-1"
+            data-testid={`input-publish-adset-${index}`}
+          />
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+              data-testid={`btn-publish-cancel-${index}`}
+            >
+              Avbryt
+            </button>
+            <button
+              type="button"
+              onClick={onPublish}
+              disabled={publish.isPending || !externalCampaignId.trim()}
+              className="flex-1 text-[10px] bg-pink-600 text-white rounded px-2 py-1 disabled:opacity-50"
+              data-testid={`btn-publish-confirm-${index}`}
+            >
+              {publish.isPending ? "Publiserer …" : "Publiser"}
+            </button>
+          </div>
+          {lastResult && (
+            <div
+              className={`text-[10px] ${lastResult.ok ? "text-emerald-700" : "text-rose-600"}`}
+              data-testid={`text-publish-result-${index}`}
+            >
+              {lastResult.message}
+              {lastResult.ok && lastResult.url && (
+                <>
+                  {" · "}
+                  <a href={lastResult.url} target="_blank" rel="noreferrer" className="underline" data-testid={`link-published-ad-${index}`}>
+                    Åpne i Ads Manager
+                  </a>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
