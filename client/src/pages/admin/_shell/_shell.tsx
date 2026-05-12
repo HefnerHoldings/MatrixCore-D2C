@@ -18,6 +18,7 @@ import {
   type GlobalSearchProduct,
   type GlobalSearchSubscription,
   type GlobalSearchSignal,
+  useMarketingStats,
 } from "@/hooks/useAdminApi";
 import {
   DndContext,
@@ -1540,6 +1541,22 @@ export function NerveShell({
     persistFavoriteOrder(arrayMove(userFavorites, oldIdx, newIdx));
   };
 
+  // Task #2112 — Live KPI i ⌘K-paletten: Markedsføring-raden viste tidligere
+  // "Aktive kampanjer · 14" som hardkodet tekst. Henter nå antallet fra
+  // `useMarketingStats` og faller tilbake til "—" mens query-en laster /
+  // feiler, slik at vi aldri viser feil tall.
+  const marketingStats = useMarketingStats();
+  const paletteGroups = useMemo(() => {
+    const liveCount = marketingStats.data?.activeCampaigns;
+    const subText = typeof liveCount === "number"
+      ? `Aktive kampanjer · ${liveCount}`
+      : "Aktive kampanjer · —";
+    return STATIC_PALETTE_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.map((it) => (it.id === "h-ma" ? { ...it, sub: subText } : it)),
+    }));
+  }, [marketingStats.data?.activeCampaigns]);
+
   // Flat palette list — dynamiske live-treff når brukeren søker, ellers
   // de statiske side-/handlings-gruppene som "tomt søk"-visning.
   const flatPalette = useMemo<{ groupLabel: string; item: PaletteItem }[]>(() => {
@@ -1573,7 +1590,7 @@ export function NerveShell({
       // Behold matchende statiske handlinger/sider som sekundære treff slik
       // at brukeren fortsatt kan hoppe til Hubs eller utløse handlinger
       // mens de skriver et søk (f.eks. "kampanje" → "Lansér kampanje").
-      STATIC_PALETTE_GROUPS.forEach((g) => {
+      paletteGroups.forEach((g) => {
         g.items.forEach((it) => {
           if ((it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
             out.push({ groupLabel: g.group, item: it });
@@ -1618,7 +1635,7 @@ export function NerveShell({
           },
         });
       });
-    STATIC_PALETTE_GROUPS.forEach((g) => {
+    paletteGroups.forEach((g) => {
       g.items.forEach((it) => {
         if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
           out.push({ groupLabel: g.group, item: it });
@@ -1626,7 +1643,7 @@ export function NerveShell({
       });
     });
     return out;
-  }, [paletteDebounced, paletteQuery, paletteSearchHits, userFavorites, userRecentRoutes]);
+  }, [paletteDebounced, paletteQuery, paletteSearchHits, userFavorites, userRecentRoutes, paletteGroups]);
 
   // Keyboard: ⌘K toggles palette globally, Esc closes any open overlay,
   // ↑↓ navigates palette items, Enter selects, Tab is trapped inside palette.
