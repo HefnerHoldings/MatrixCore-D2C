@@ -17,6 +17,9 @@ export interface AdminMe {
   // (Europe/Oslo, dd.MM.yyyy).
   preferredTimezone?: string | null;
   preferredDateFormat?: string | null;
+  // Task #2182 — ISO-tidsstempel for siste innlogging; brukes av
+  // useOrbPersona som første-besøk-anker for inaktivitets-deteksjon.
+  lastActiveAt?: string | null;
 }
 
 const STALE_MS = 30 * 1000;

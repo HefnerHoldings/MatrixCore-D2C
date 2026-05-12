@@ -345,6 +345,9 @@ export async function getAdminMe(req: Request, res: Response) {
         // Task #1672 — Per-admin tidssone og datoformat.
         preferredTimezone: users.preferredTimezone,
         preferredDateFormat: users.preferredDateFormat,
+        // Task #2182 — Sist aktive (proxy: siste innlogging) brukes av
+        // OrbPersona til å trigge "velkommen tilbake"-tilstand.
+        lastActiveAt: users.lastLoginAt,
       })
       .from(users)
       .where(eq(users.id, req.session.userId))
@@ -375,6 +378,8 @@ export async function getAdminMe(req: Request, res: Response) {
       // for å vise lokale tidsstempler og dato-presentasjon.
       preferredTimezone: user.preferredTimezone ?? null,
       preferredDateFormat: user.preferredDateFormat ?? null,
+      // Task #2182 — ISO-tidsstempel for siste kjente innlogging.
+      lastActiveAt: user.lastActiveAt ? user.lastActiveAt.toISOString() : null,
     });
   } catch (error) {
     logger.error("Auth", "Failed to load admin profile", {
