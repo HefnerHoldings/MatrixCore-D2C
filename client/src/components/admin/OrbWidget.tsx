@@ -8,10 +8,14 @@ import {
   STATE_CFG,
   HUB_PALETTE,
   resolveHubKey,
+  severityToHalo,
 } from "./OrbWidget-types";
 import type { OrbState, OrbMode, ChatMessage, OrbWidgetProps, OrbApiConfirmAction } from "./OrbWidget-types";
 import { useDraggableOrb } from "./OrbWidget-draggable";
 import { useWebSocket } from "@/hooks/useWebSocket";
+import { useOrbTelemetry } from "@/hooks/useOrbTelemetry";
+import { useOrbPersona } from "@/hooks/useOrbPersona";
+import { useOrbEventVisuals } from "@/hooks/useOrbEventVisuals";
 import { useOrbRealtime } from "./OrbWidget-realtime";
 import { OrbStyles, OrbChatPanel, OrbMinimizedBar, OrbButton } from "./OrbWidget-panel";
 import { useTranslation } from "react-i18next";
@@ -54,6 +58,70 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
   const [isDreaming, setIsDreaming] = useState(false);
   const slashMenuOpenRef = useRef(false);
   const lastInteractionRef = useRef<number>(Date.now());
+
+  // Task #2183 — Telemetri & persona kobles inn her, og refs
+  // sendes videre til canvas slik at oppdateringer ikke trigger re-mount.
+  const telemetry = useOrbTelemetry();
+  const persona = useOrbPersona({ activeTab });
+  const haloIntensityRef = useRef(0);
+  const haloSeverityRef = useRef(0);
+  const personaTintRef = useRef<string[]>(persona.idleTint);
+  const welcomeBackRef = useRef<number>(0);
+  const initialsRef = useRef<string>(persona.userInitials);
+  const isHoveringRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const halo = severityToHalo(telemetry.severityLevel);
+    haloIntensityRef.current = halo.intensity;
+    haloSeverityRef.current = halo.severityNorm;
+  }, [telemetry.severityLevel]);
+
+  useEffect(() => {
+    personaTintRef.current = persona.idleTint;
+  }, [persona.idleTint]);
+
+  useEffect(() => {
+    initialsRef.current = persona.userInitials;
+  }, [persona.userInitials]);
+
+  useEffect(() => {
+    if (persona.welcomeBack) {
+      welcomeBackRef.current = Date.now();
+    }
+  }, [persona.welcomeBack]);
+
+  // Task #2183 — Per-event visuelle refs (transient halo + ring-in pulse).
+  // `useOrbEventVisuals` lytter på bus og setter refs som canvas leser
+  // direkte. Alert-state (orbState="alert") er en React-state-ting fordi
+  // den påvirker hint-pillen over orben — vi serierer den via en lokal
+  // timer-tracker som ryddes ved unmount så vi ikke lekker setState.
+  // Vi sporer aktiv alert-timer + planlagt utløp slik at overlappende
+  // alert-events FORLENGER alert-vinduet i stedet for at en eldre timer
+  // klipper en nyere alert. Hvis ny utløp er senere enn nåværende:
+  // erstatt timeren; ellers ignorer (for ikke å skrumpe vinduet).
+  const alertTimerRef = useRef<{ tid: ReturnType<typeof setTimeout>; expiresAt: number } | null>(null);
+  const triggerAlertFlash = useCallback((durationMs: number) => {
+    setOrbState((prev) => (prev === "idle" || prev === "dreaming" || prev === "alert" ? "alert" : prev));
+    const expiresAt = Date.now() + durationMs;
+    const cur = alertTimerRef.current;
+    if (cur && cur.expiresAt >= expiresAt) return;
+    if (cur) clearTimeout(cur.tid);
+    const tid = setTimeout(() => {
+      alertTimerRef.current = null;
+      setOrbState((prev) => (prev === "alert" ? "idle" : prev));
+    }, durationMs);
+    alertTimerRef.current = { tid, expiresAt };
+  }, []);
+  useEffect(() => {
+    return () => {
+      const cur = alertTimerRef.current;
+      if (cur) clearTimeout(cur.tid);
+      alertTimerRef.current = null;
+    };
+  }, []);
+  const visualRefs = useOrbEventVisuals({ onAlertFlash: triggerAlertFlash });
+  const transientHaloRef = visualRefs.transientHalo;
+  const ringInPulseRef = visualRefs.ringInPulse;
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -906,7 +974,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         isOpen={isOpen}
         position={position}
         isDragging={isDragging}
-        showNotificationDot={showNotificationDot && !isDnd}
+        showNotificationDot={false}
         glowColor={glowColor}
         hubIdleColors={hubPalette.idle}
         audioLevelRef={audioLevelRef}
@@ -915,8 +983,19 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         onPointerMove={handleOrbPointerMoveWrapper}
         onPointerUp={handleOrbPointerUp}
         onPointerCancel={handleOrbPointerCancel}
-        onPointerEnter={wakeFromDream}
+        onPointerEnter={() => { isHoveringRef.current = true; wakeFromDream(); }}
+        onPointerLeave={() => { isHoveringRef.current = false; }}
         isDnd={isDnd}
+        haloIntensityRef={haloIntensityRef}
+        haloSeverityRef={haloSeverityRef}
+        pulseQueueRef={telemetry.refs.pulseQueue}
+        tempoBpmRef={telemetry.refs.tempoBpm}
+        personaTintRef={personaTintRef}
+        welcomeBackRef={welcomeBackRef}
+        initialsRef={initialsRef}
+        isHoveringRef={isHoveringRef}
+        transientHaloRef={transientHaloRef}
+        ringInPulseRef={ringInPulseRef}
       />
     </OrbControlContext.Provider>
   );

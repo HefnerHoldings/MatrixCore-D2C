@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, Check, XCircle, Loader2, Bell, Radio, MessageSquare, Moon, BellOff } from "lucide-react";
-import { OrbCanvas } from "./OrbWidget-canvas";
+import { OrbCanvas, type OrbPulseRef } from "./OrbWidget-canvas";
 import type { OrbState, OrbMode, ChatMessage } from "./OrbWidget-types";
 import { ORB_SIZE, STATE_CFG, getViewport } from "./OrbWidget-types";
 import {
@@ -719,7 +719,19 @@ export interface OrbButtonProps {
   onPointerUp: () => void;
   onPointerCancel: (e: React.PointerEvent) => void;
   onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
   isDnd?: boolean;
+  // Task #2183 — refs videresendt til OrbCanvas for telemetri/persona
+  haloIntensityRef?: React.MutableRefObject<number>;
+  haloSeverityRef?: React.MutableRefObject<number>;
+  pulseQueueRef?: React.MutableRefObject<OrbPulseRef[]>;
+  tempoBpmRef?: React.MutableRefObject<number>;
+  personaTintRef?: React.MutableRefObject<string[]>;
+  welcomeBackRef?: React.MutableRefObject<number>;
+  initialsRef?: React.MutableRefObject<string>;
+  isHoveringRef?: React.MutableRefObject<boolean>;
+  transientHaloRef?: React.MutableRefObject<{ color: string; intensityBoost: number; until: number } | null>;
+  ringInPulseRef?: React.MutableRefObject<{ color: string; until: number } | null>;
 }
 
 export function OrbButton({
@@ -739,7 +751,18 @@ export function OrbButton({
   onPointerUp,
   onPointerCancel,
   onPointerEnter,
+  onPointerLeave,
   isDnd,
+  haloIntensityRef,
+  haloSeverityRef,
+  pulseQueueRef,
+  tempoBpmRef,
+  personaTintRef,
+  welcomeBackRef,
+  initialsRef,
+  isHoveringRef,
+  transientHaloRef,
+  ringInPulseRef,
 }: OrbButtonProps) {
   // Plasser hjelpetekst-pillen over orben, men forskyv den horisontalt
   // mot midten av skjermen så den ikke kuttes av kanten når orben snappes
@@ -771,6 +794,7 @@ export function OrbButton({
       onPointerCancel={onPointerCancel}
       onLostPointerCapture={onPointerCancel}
       onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
       data-testid="orb-widget-container"
     >
       {orbState !== "idle" && orbState !== "dreaming" && (
@@ -838,6 +862,16 @@ export function OrbButton({
             dragDeltaRef={dragDeltaRef}
             audioLevelRef={audioLevelRef}
             idleColors={hubIdleColors}
+            haloIntensityRef={haloIntensityRef}
+            haloSeverityRef={haloSeverityRef}
+            pulseQueueRef={pulseQueueRef}
+            tempoBpmRef={tempoBpmRef}
+            personaTintRef={personaTintRef}
+            welcomeBackRef={welcomeBackRef}
+            initialsRef={initialsRef}
+            isHoveringRef={isHoveringRef}
+            transientHaloRef={transientHaloRef}
+            ringInPulseRef={ringInPulseRef}
             title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : "Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat | ⌘K: åpne chat"}
             data-testid="orb-sphere"
           />

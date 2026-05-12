@@ -49,12 +49,14 @@ const DEFAULT_SEVERITY: Record<OrbEventType, OrbSeverity> = {
   "notification.new": 2,
 };
 
+// Task #2183 — Royal Tan-luksuspalett:
+//   gull for revenue-events (order.created), burgunder for feil/svindel.
 const DEFAULT_COLOR: Record<OrbEventType, string> = {
-  "order.created": "#22c55e",
-  "order.failed": "#ef4444",
+  "order.created": "#d4af37",
+  "order.failed": "#8b1e3f",
   "job.started": "#94a3b8",
   "job.completed": "#64748b",
-  "fraud.flagged": "#dc2626",
+  "fraud.flagged": "#a01a3a",
   "sms.delivered": "#0ea5e9",
   "cart.abandoned": "#f59e0b",
   "deploy.rolling": "#a855f7",

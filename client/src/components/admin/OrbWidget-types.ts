@@ -279,6 +279,36 @@ export function base64ToInt16Array(base64: string): Int16Array {
   return new Int16Array(bytes.buffer);
 }
 
+// Task #2183 — Mapping fra orb-event til transient orb-state.
+// Returnerer state-en og hvor lenge den skal holdes (ms). Trekkes ut som
+// pure helper for å kunne unit-teste mapping-en uten å mounte hele widgeten.
+export interface TransientStateMap {
+  state: OrbState;
+  durationMs: number;
+}
+export function mapEventToTransientOrbState(
+  type: string,
+  severity: number,
+): TransientStateMap | null {
+  if (type === "fraud.flagged" && severity >= 3) {
+    return { state: "alert", durationMs: 2000 };
+  }
+  if (type === "order.failed") {
+    return { state: "alert", durationMs: 1500 };
+  }
+  return null;
+}
+
+// Task #2183 — Severity (0–3) til halo-intensity (0–1) og severity-ref (0–1).
+export function severityToHalo(severity: number): { intensity: number; severityNorm: number } {
+  if (severity <= 0) return { intensity: 0, severityNorm: 0 };
+  const sev = Math.min(3, severity);
+  return {
+    intensity: Math.min(1, 0.30 + 0.20 * sev),
+    severityNorm: sev / 3,
+  };
+}
+
 export function getDefaultPosition() {
   const { w, h } = getViewport();
   return clampOrbPosition(

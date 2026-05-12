@@ -23,6 +23,13 @@ interface SwarmDot {
   bright: boolean;
 }
 
+export interface OrbPulseRef {
+  id: string;
+  ts: number;
+  color: string;
+  severity: number;
+}
+
 export function OrbCanvas({
   state,
   size,
@@ -34,6 +41,14 @@ export function OrbCanvas({
   idleColors,
   haloIntensityRef,
   haloSeverityRef,
+  pulseQueueRef,
+  tempoBpmRef,
+  personaTintRef,
+  welcomeBackRef,
+  initialsRef,
+  isHoveringRef,
+  transientHaloRef,
+  ringInPulseRef,
 }: {
   state: OrbStateAnim;
   size: number;
@@ -51,6 +66,29 @@ export function OrbCanvas({
   // første mount — refs er valgfrie og bakoverkompatible.
   haloIntensityRef?: React.MutableRefObject<number>;
   haloSeverityRef?: React.MutableRefObject<number>;
+  // Task #2183 — Telemetri- og persona-refs.
+  // `pulseQueueRef` leveres av useOrbTelemetry og inneholder kø av
+  // event-pulser (gull/burgunder/blå ringer). Vi tegner ringer for de
+  // pulsene som er < 1500 ms gamle, slik at canvas slipper å holde
+  // egen state. `tempoBpmRef` (60 = base) modulerer rotasjonshastighet.
+  // `personaTintRef` overstyrer `idleColors` i idle/dreaming og lar
+  // tinten skifte uten re-mount. `welcomeBackRef` (timestamp) trigger
+  // én bølge når satt < 4000 ms siden. `initialsRef` + `isHoveringRef`
+  // tegner brukerens initialer som mykt fade i kjernen ved hover.
+  pulseQueueRef?: React.MutableRefObject<OrbPulseRef[]>;
+  tempoBpmRef?: React.MutableRefObject<number>;
+  personaTintRef?: React.MutableRefObject<string[]>;
+  welcomeBackRef?: React.MutableRefObject<number>;
+  initialsRef?: React.MutableRefObject<string>;
+  isHoveringRef?: React.MutableRefObject<boolean>;
+  // Task #2183 — Per-event tids-scoped overrides fra `useOrbEventVisuals`.
+  // `transientHaloRef` overstyrer halo-FARGE og legger til intensity-boost
+  // mens `Date.now() < until`. Brukes for order.failed (3 s burgunder),
+  // notification.new (~1.2 s i severity-farge) og fraud.flagged.
+  // `ringInPulseRef` trigger en innover-fallende ring-in (~800 ms) for
+  // sms.delivered, gjenbrukbar logikk fra STATE_CFG.ringIn.
+  transientHaloRef?: React.MutableRefObject<{ color: string; intensityBoost: number; until: number } | null>;
+  ringInPulseRef?: React.MutableRefObject<{ color: string; until: number } | null>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
@@ -122,6 +160,8 @@ export function OrbCanvas({
 
     let smoothDragX = 0;
     let smoothDragY = 0;
+    // Task #2183 — Smooth fade for initials-overlay ved hover.
+    let initialsAlpha = 0;
 
     let t = 0;
     let yaw = 0;
@@ -198,8 +238,16 @@ export function OrbCanvas({
       t++;
 
       const s = STATE_CFG[stateRef.current];
-      const tinted = (stateRef.current === "idle" || stateRef.current === "dreaming") && idleColorsRef.current && idleColorsRef.current.length > 0;
-      const activeColors = tinted ? idleColorsRef.current! : s.colors;
+      // Persona-tint (fra useOrbPersona) overstyrer hub-tint i idle/dreaming.
+      // Faller tilbake til `idleColors`-prop, og deretter STATE_CFG.
+      const personaTint = personaTintRef?.current;
+      const tintCandidate = personaTint && personaTint.length > 0
+        ? personaTint
+        : (idleColorsRef.current && idleColorsRef.current.length > 0
+          ? idleColorsRef.current
+          : null);
+      const tinted = (stateRef.current === "idle" || stateRef.current === "dreaming") && tintCandidate;
+      const activeColors = tinted ? tintCandidate! : s.colors;
       const lerpSpeed = 0.04;
       for (let i = 0; i < 4; i++) {
         const targetHsl = hexToHsl(activeColors[i % activeColors.length]);
@@ -216,23 +264,37 @@ export function OrbCanvas({
       // legger på ekstra intensitet for kritiske hendelser.
       const overrideIntensity = haloIntensityRef?.current ?? 0;
       const severity = Math.max(0, Math.min(1, haloSeverityRef?.current ?? 0));
-      const targetHaloIntensity = Math.max(
+      // Task #2183 — Per-event transient halo (order.failed/notification.new/
+      // fraud.flagged) tids-scoped via `transientHaloRef`. Mens den er aktiv
+      // overstyrer den halo-fargen og legger til intensity-boost.
+      const transient = transientHaloRef?.current ?? null;
+      const transientActive = !!transient && Date.now() < transient.until;
+      const transientBoost = transientActive ? transient!.intensityBoost : 0;
+      const targetHaloIntensity = Math.min(1, Math.max(
         overrideIntensity > 0 ? overrideIntensity : s.haloIntensity,
         severity * 0.9,
-      );
-      const targetHaloPulseHz = severity > 0
-        ? Math.max(s.haloPulseHz, 0.012 + severity * 0.030)
+      ) + transientBoost);
+      const targetHaloPulseHz = severity > 0 || transientActive
+        ? Math.max(s.haloPulseHz, 0.012 + Math.max(severity, transientBoost) * 0.030)
         : s.haloPulseHz;
       currentHaloIntensity += (targetHaloIntensity - currentHaloIntensity) * lerpSpeed;
       currentHaloPulseHz += (targetHaloPulseHz - currentHaloPulseHz) * lerpSpeed;
 
       const col0 = hslToHex(...currentHsl[0]);
+      // Halo-fargen er normalt state-tinten (col0). Hvis transient er aktiv
+      // bytter vi til event-fargen så f.eks. burgunder for order.failed eller
+      // gult for notification.new tar over hele halo-strålen.
+      const haloCol = transientActive ? transient!.color : col0;
 
       const audioLvl = audioLevelRef?.current ?? 0;
       const breathe = 1 + audioLvl * 0.12 + Math.sin(t * 0.022) * 0.010;
       const ringR = BASE_R * currentSpreadMult * breathe;
       // Lexi-bevegelsen er ROLIG — saktere spinn enn forrige versjoner.
-      const speedM = currentSpeedMult * 0.55;
+      // Tempo-ref (60 = base) modulerer hastighet — clampet til [0.6x, 2.4x]
+      // så orben aldri stopper helt eller spinner ukomfortabelt fort.
+      const tempoBpm = tempoBpmRef?.current ?? 60;
+      const tempoMult = Math.max(0.6, Math.min(2.4, tempoBpm / 60));
+      const speedM = currentSpeedMult * 0.55 * tempoMult;
 
       const rawDX = dragDeltaRef?.current.x ?? 0;
       const rawDY = dragDeltaRef?.current.y ?? 0;
@@ -270,10 +332,10 @@ export function OrbCanvas({
         const haloR = ringR * 1.18;
         const haloInner = ringR * 1.04;
         const haloG = ctx.createRadialGradient(cx, cy, haloInner, cx, cy, haloR * 1.06);
-        haloG.addColorStop(0, col0 + "00");
-        haloG.addColorStop(0.45, col0 + hex2(haloAlpha * 110));
-        haloG.addColorStop(0.72, col0 + hex2(haloAlpha * 55));
-        haloG.addColorStop(1, col0 + "00");
+        haloG.addColorStop(0, haloCol + "00");
+        haloG.addColorStop(0.45, haloCol + hex2(haloAlpha * 110));
+        haloG.addColorStop(0.72, haloCol + hex2(haloAlpha * 55));
+        haloG.addColorStop(1, haloCol + "00");
         ctx.save();
         ctx.fillStyle = haloG;
         ctx.beginPath();
@@ -364,6 +426,61 @@ export function OrbCanvas({
         }
       }
 
+      // Task #2183 — Puls-kø rendering. Hver puls < 1500 ms tegnes som
+      // en ekspanderende ring fra senter, med farge fra event.color
+      // (gull for order.created, burgunder for fraud, blå for sms osv.).
+      const pulses = pulseQueueRef?.current;
+      if (pulses && pulses.length > 0) {
+        const nowMs = Date.now();
+        const PULSE_LIFE = 1500;
+        for (let pi = 0; pi < pulses.length; pi++) {
+          const p = pulses[pi];
+          const age = nowMs - p.ts;
+          if (age < 0 || age > PULSE_LIFE) continue;
+          const ph = age / PULSE_LIFE;
+          const r2 = ringR * 0.85 + ph * (W * 0.20);
+          const a2 = (1 - ph) * (0.45 + p.severity * 0.10);
+          ctx.beginPath();
+          ctx.arc(cx, cy, r2, 0, PI2);
+          ctx.strokeStyle = p.color + hex2(a2 * 255);
+          ctx.lineWidth = 1.0 + p.severity * 0.4;
+          ctx.stroke();
+        }
+      }
+
+      // Task #2183 — Welcome-back-bølge. Én ekspanderende ring i 1500 ms
+      // etter at welcomeBackRef.current ble satt (timestamp).
+      const wb = welcomeBackRef?.current ?? 0;
+      if (wb > 0) {
+        const wbAge = Date.now() - wb;
+        if (wbAge >= 0 && wbAge < 1500) {
+          const ph = wbAge / 1500;
+          const r2 = ringR * 0.6 + ph * (W * 0.30);
+          const a2 = (1 - ph) * 0.55;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r2, 0, PI2);
+          ctx.strokeStyle = col0 + hex2(a2 * 255);
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+      }
+
+      // Task #2183 — Per-event ring-in for sms.delivered. Tegnes som
+      // én innover-fallende ring i event-fargen. ~800 ms livstid.
+      const rip = ringInPulseRef?.current ?? null;
+      if (rip && Date.now() < rip.until) {
+        const RIP_LIFE = 800;
+        const ageRip = RIP_LIFE - (rip.until - Date.now());
+        const ph = Math.max(0, Math.min(1, ageRip / RIP_LIFE));
+        const r2 = W * 0.48 - ph * (W * 0.48 - ringR * 0.55);
+        const a2 = (1 - ph) * 0.65;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r2, 0, PI2);
+        ctx.strokeStyle = rip.color + hex2(a2 * 255);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
       if (s.ringIn) {
         for (let k = 0; k < 2; k++) {
           const ph = ((t * 0.022) + k * 0.5) % 1;
@@ -375,6 +492,23 @@ export function OrbCanvas({
           ctx.lineWidth = 0.8;
           ctx.stroke();
         }
+      }
+
+      // Task #2183 — Initialer i kjernen ved hover. Soft fade inn/ut.
+      const initials = initialsRef?.current ?? "";
+      const wantInitials = !!isHoveringRef?.current && initials.length > 0;
+      const initialsTarget = wantInitials ? 1 : 0;
+      initialsAlpha += (initialsTarget - initialsAlpha) * 0.10;
+      if (initialsAlpha > 0.02 && initials) {
+        ctx.save();
+        ctx.font = `600 ${Math.max(9, W * 0.18)}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ffffff" + hex2(Math.min(1, initialsAlpha) * 220);
+        ctx.shadowColor = col0;
+        ctx.shadowBlur = W * 0.06;
+        ctx.fillText(initials.slice(0, 2).toUpperCase(), cx, cy);
+        ctx.restore();
       }
 
       // FORBEDRING 3 + 4 — Stopp loopen ved reduce-motion eller off-screen.

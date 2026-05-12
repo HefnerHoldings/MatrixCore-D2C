@@ -98,6 +98,13 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Stripe API versioning**: Ikke pin `apiVersion` — la SDK-en velge default.
 - **WooCommerce config**: env-vars er fallback; primær config er i `sites`-tabellen.
 
+### Orb-widget
+
+- **Orb-events MÅ gå via `orbEventBus`** *(kritisk)*: Visuelle reaksjoner på admin-events (puls, halo-flash, alert-flash, ring-in, tempo-up) må publiseres via `orbEventBus.emit({ type, severity?, color?, source?, dedupKey })`. To hooks lytter på busen og driver canvas via stable refs som `OrbWidget` mater ned i `OrbCanvas`:
+  - `useOrbTelemetry` (`client/src/hooks/useOrbTelemetry.ts`) — `pulseQueue` (alle event-typer), `tempoBpm` (kombinerer mutation-jobber + bus-jobber via `recomputeTempo`; `job.started`/`job.completed` med `source="mutation"` ignoreres for å unngå dobbel-telling), `severityLevel` (fraud-events).
+  - `useOrbEventVisuals` (`client/src/hooks/useOrbEventVisuals.ts`) — `transientHalo` (per-event halo-boost: `order.failed` 3 s burgunder, `fraud.flagged` 2 s severity-skalert, `notification.new` 1.2 s i event-fargen) + `ringInPulse` (`sms.delivered` 800 ms innover-fallende ring) + `onAlertFlash`-callback som `OrbWidget` bruker til å sette `orbState="alert"` (1500 ms for `order.failed`, 2000 ms for `fraud.flagged` sev≥3) gjennom en tracked `Set<timeout>` som ryddes ved unmount.
+  Direkte canvas-prop-mutering (eller å snakke direkte til `OrbCanvas`) omgår dedupe, rate-limit og cross-tab-bro og må ikke gjøres. Default-farger (gull = `#d4af37` for `order.created`, burgunder = `#8b1e3f`/`#a01a3a` for `order.failed`/`fraud.flagged`, gul = `#eab308` for `notification.new`, sky = `#0ea5e9` for `sms.delivered`) bor i `client/src/lib/orbEventBus.ts` — bytt der, ikke i komponentene. `useOrbPersona` driver idle-tint, welcome-back-bølge (`Date.now()` skrevet til `welcomeBackRef` ved `persona.welcomeBack=true`) og initialer som vises på hover (`isHoveringRef`). Notification-dot på orb-knappen er fjernet (halo-puls fra `notification.new` erstatter den); bell-knappen i panel-headeren beholder sin egen dot.
+
 ### Tracking & cache
 
 - **Tracking event-typer**: Bruk spesifikke kinds (`purchase_pixel`, `purchase_capi`) — ikke generisk `"purchase"`.

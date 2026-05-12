@@ -86,6 +86,31 @@ export function useOrbTelemetry(options: UseOrbTelemetryOptions = {}): OrbTeleme
     }
   }, []);
 
+  // Bus-driven aktive jobber (job.started/job.completed). Disse kombineres
+  // med React Query-pending-mutations for tempo-beregning. Vi holder dem
+  // adskilt så fixture-events i tester driver tempo direkte uten å måtte
+  // gå via mutation-cachen.
+  const busActiveJobsRef = useRef<number>(0);
+
+  // Felles tempo-beregning. Kalles fra både bus-jobb-handler og mutation-
+  // tikker. `floorToZero` sikrer at vi aldri går negativt på dekrement.
+  const recomputeTempo = useCallback((mutationCount: number) => {
+    const total = Math.max(0, mutationCount) + Math.max(0, busActiveJobsRef.current);
+    if (total !== activeJobsRef.current) {
+      activeJobsRef.current = total;
+      setActiveJobs(total);
+    }
+    const tempo = Math.min(TEMPO_MAX, TEMPO_BASE + total * TEMPO_PER_JOB);
+    if (tempo !== tempoRef.current) {
+      tempoRef.current = tempo;
+      setTempoBpm(tempo);
+    }
+  }, []);
+
+  // Refs for siste mutation-pending-tall så bus-handler kan re-beregne tempo
+  // uten å glemme mutations-bidraget.
+  const mutationActiveRef = useRef<number>(0);
+
   // 1) Bus-subscriber — alle events havner her.
   useEffect(() => {
     const off = orbEventBus.subscribe((event: OrbEvent) => {
@@ -102,9 +127,22 @@ export function useOrbTelemetry(options: UseOrbTelemetryOptions = {}): OrbTeleme
         severityRef.current = pulse.severity;
         setSeverityLevel(pulse.severity);
       }
+
+      // Task #2183 — Bus-drevne jobber påvirker tempo direkte. Vi teller
+      // kun events som ikke kommer fra mutation-cachen (source ≠ "mutation"),
+      // ellers ville vi dobbelt-telle React Query-mutationer.
+      if (event.source !== "mutation") {
+        if (event.type === "job.started") {
+          busActiveJobsRef.current = busActiveJobsRef.current + 1;
+          recomputeTempo(mutationActiveRef.current);
+        } else if (event.type === "job.completed") {
+          busActiveJobsRef.current = Math.max(0, busActiveJobsRef.current - 1);
+          recomputeTempo(mutationActiveRef.current);
+        }
+      }
     });
     return off;
-  }, []);
+  }, [recomputeTempo]);
 
   // 2) Periodisk re-aggregering så TTL og severity henger med selv uten nye events.
   useEffect(() => {
@@ -124,15 +162,9 @@ export function useOrbTelemetry(options: UseOrbTelemetryOptions = {}): OrbTeleme
       for (const m of all) {
         if (m.state.status === "pending") pending++;
       }
-      if (pending !== activeJobsRef.current) {
-        activeJobsRef.current = pending;
-        setActiveJobs(pending);
-        const tempo = Math.min(TEMPO_MAX, TEMPO_BASE + pending * TEMPO_PER_JOB);
-        if (tempo !== tempoRef.current) {
-          tempoRef.current = tempo;
-          setTempoBpm(tempo);
-        }
-      }
+      mutationActiveRef.current = pending;
+      // Task #2183 — kombiner mutation-pending + bus-aktive jobber.
+      recomputeTempo(pending);
     };
 
     const off = cache.subscribe((evt) => {
