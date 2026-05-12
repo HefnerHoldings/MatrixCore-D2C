@@ -205,6 +205,208 @@ export async function ensureFrontProvisioningColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_detail TEXT`);
   // Task #1024 — per-front varslings-konfig (lavt-lager osv).
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS alert_settings JSONB DEFAULT '{}'::jsonb`);
+  // Task #2175 — eksplisitt «catch-all»-flagg for default-fronten.
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS is_catch_all BOOLEAN DEFAULT false`);
+}
+
+// =====================================================================
+// Task #2175 — Rydd opp i fronts og front_feature_flags.
+// =====================================================================
+
+// Slugs som ble laget under SSL-/domene-test og skal ryddes vekk. Vi
+// DEAKTIVERER fronter (ikke sletter) slik at FK-er fra historiske ordre/
+// abonnement ikke blir orphan-rader. Hvis admin vil slette helt, må
+// DELETE-flowen brukes (med 409-blokkering på FK-referanser).
+export interface FrontCleanupSummary {
+  deactivated: number;
+  /** Slugs som matchet men allerede var inaktive — for logging. */
+  alreadyInactive: number;
+  matchedSlugs: string[];
+}
+
+export async function cleanupSslTestFronts(): Promise<FrontCleanupSummary> {
+  // Finn matchende fronter (men aldri default — den er aldri en test-rest).
+  const matched = await db.execute<{ id: string; slug: string; is_active: boolean | null }>(sql`
+    SELECT id, slug, is_active
+      FROM fronts
+     WHERE is_default = false
+       AND (slug LIKE 'ssl-test-%' OR slug LIKE 't856-%')
+  `);
+  const rows = matched.rows ?? [];
+  if (rows.length === 0) {
+    return { deactivated: 0, alreadyInactive: 0, matchedSlugs: [] };
+  }
+  const toDeactivate = rows.filter((r) => r.is_active !== false).map((r) => r.id);
+  if (toDeactivate.length > 0) {
+    // Bygg en parametrisert IN-liste — drizzles sql-template binder array
+    // som postgres-record som default, så vi splitter til enkeltparametere.
+    const params = sql.join(toDeactivate.map((id) => sql`${id}`), sql`, `);
+    await db.execute(sql`
+      UPDATE fronts
+         SET is_active = false, updated_at = NOW()
+       WHERE id IN (${params})
+    `);
+  }
+  return {
+    deactivated: toDeactivate.length,
+    alreadyInactive: rows.length - toDeactivate.length,
+    matchedSlugs: rows.map((r) => r.slug),
+  };
+}
+
+/**
+ * Fjerner front_feature_flags-rader som dupliserer katalog-defaulten
+ * (samme is_enabled, ingen butikk-spesifikk melding/under-tekst). Disse
+ * radene er støy — fronten oppfører seg likt med eller uten dem, men
+ * admin-UI viser dem som «overstyringer».
+ *
+ * Idempotent: andre kall finner ingen flere kandidater.
+ */
+export async function pruneRedundantFrontFeatureFlags(): Promise<{
+  removed: number;
+  perKey: Array<{ key: string; removed: number }>;
+}> {
+  // Importerer katalogen fra schema for å unngå duplikat-konstanter.
+  const { STOREFRONT_FEATURE_CATALOG } = await import("@shared/schema");
+  const perKey: Array<{ key: string; removed: number }> = [];
+  let total = 0;
+  for (const meta of STOREFRONT_FEATURE_CATALOG) {
+    let result;
+    try {
+      result = await db.execute(sql`
+        DELETE FROM front_feature_flags
+         WHERE feature_key = ${meta.key}
+           AND is_enabled = ${meta.defaultEnabled}
+           AND (disabled_message IS NULL OR disabled_message = '')
+           AND (disabled_description IS NULL OR disabled_description = '')
+      `);
+    } catch {
+      // Tabellen finnes kanskje ikke ennå (frisk db) — ignorer.
+      continue;
+    }
+    const n = (result as { rowCount?: number }).rowCount ?? 0;
+    if (n > 0) perKey.push({ key: meta.key, removed: n });
+    total += n;
+  }
+  return { removed: total, perKey };
+}
+
+// =====================================================================
+// Task #2175 — FK-aware delete-preview.
+//
+// `deleteFront` slettet før uten å fortelle admin hvilke ordre/abonnement
+// som ville mistet sin front_id. Nå kan admin be om en preview først så
+// hen ser hvor mange referanser som blokkerer. Tabellene under er de som
+// holder front-bundet brukerdata; teknisk konfig (theme overrides, feature
+// flags, conversion config, front_users) ryddes uansett ved slett siden
+// de er per-front-konfig som ikke har verdi uten fronten.
+// =====================================================================
+export interface FrontDeletionBlocker {
+  table: string;
+  label: string;
+  count: number;
+}
+
+export interface FrontDeletionPreview {
+  frontId: string;
+  blockers: FrontDeletionBlocker[];
+  /** Sum av alle blockers — 0 = trygt å slette uten kraft. */
+  totalBlocking: number;
+  /** Default-fronten kan aldri slettes. */
+  isDefault: boolean;
+}
+
+const DELETE_BLOCKER_TABLES: Array<{ table: string; column: string; label: string }> = [
+  { table: "orders",          column: "front_id", label: "Ordre" },
+  { table: "subscriptions",   column: "front_id", label: "Abonnementer" },
+  { table: "invoices",        column: "front_id", label: "Fakturaer" },
+  { table: "ad_campaigns",    column: "front_id", label: "Annonse-kampanjer" },
+  { table: "marketing_flows", column: "front_id", label: "Marketing-flows" },
+  { table: "surveys",         column: "front_id", label: "Undersøkelser" },
+  { table: "sales_offers",    column: "front_id", label: "Salgs-tilbud" },
+];
+
+export async function previewFrontDeletion(id: string): Promise<FrontDeletionPreview | null> {
+  const front = await getFrontById(id);
+  if (!front) return null;
+  const blockers: FrontDeletionBlocker[] = [];
+  for (const { table, column, label } of DELETE_BLOCKER_TABLES) {
+    try {
+      const r = await db.execute<{ n: string | number }>(sql`
+        SELECT COUNT(*)::bigint AS n
+          FROM ${sql.identifier(table)}
+         WHERE ${sql.identifier(column)} = ${id}
+      `);
+      const n = Number(r.rows?.[0]?.n ?? 0);
+      if (n > 0) blockers.push({ table, label, count: n });
+    } catch {
+      // Tabellen finnes kanskje ikke i alle miljøer — ignorer.
+    }
+  }
+  return {
+    frontId: id,
+    blockers,
+    totalBlocking: blockers.reduce((s, b) => s + b.count, 0),
+    isDefault: front.isDefault === true,
+  };
+}
+
+// =====================================================================
+// Task #2175 — Helse-sammendrag for Multi-front-siden.
+// =====================================================================
+export interface FrontHealthSummaryRow {
+  id: string;
+  slug: string;
+  name: string;
+  domain: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+  isCatchAll: boolean;
+  sslStatus: string | null;
+  hostAliasCount: number;
+  featureOverrideCount: number;
+}
+
+export interface FrontHealthSummary {
+  fronts: FrontHealthSummaryRow[];
+  missingDomain: string[];
+  sslFailed: string[];
+  totalOverrides: number;
+}
+
+export async function getFrontHealthSummary(): Promise<FrontHealthSummary> {
+  const allFronts = await db.select().from(fronts).orderBy(desc(fronts.isDefault), fronts.name);
+  let counts = new Map<string, number>();
+  try {
+    const rows = await db.execute<{ front_id: string; n: string | number }>(sql`
+      SELECT front_id, COUNT(*)::bigint AS n
+        FROM front_feature_flags
+       GROUP BY front_id
+    `);
+    counts = new Map((rows.rows ?? []).map((r) => [r.front_id, Number(r.n)]));
+  } catch {
+    // Tabellen mangler — ignorer (alle fronter får 0 overstyringer).
+  }
+  const out: FrontHealthSummaryRow[] = allFronts.map((f) => ({
+    id: f.id,
+    slug: f.slug,
+    name: f.name,
+    domain: f.domain ?? null,
+    isDefault: f.isDefault === true,
+    isActive: f.isActive === true,
+    isCatchAll: f.isCatchAll === true,
+    sslStatus: f.sslStatus ?? null,
+    hostAliasCount: Array.isArray(f.hostAliases) ? f.hostAliases.length : 0,
+    featureOverrideCount: counts.get(f.id) ?? 0,
+  }));
+  return {
+    fronts: out,
+    missingDomain: out
+      .filter((r) => r.isActive && !r.domain && r.hostAliasCount === 0 && !r.isCatchAll)
+      .map((r) => r.id),
+    sslFailed: out.filter((r) => r.sslStatus === "failed").map((r) => r.id),
+    totalOverrides: out.reduce((s, r) => s + r.featureOverrideCount, 0),
+  };
 }
 
 // Task #1024 — Patch per-front alert_settings (delvis merge på topp-nivå).

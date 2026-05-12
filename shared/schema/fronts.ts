@@ -398,6 +398,13 @@ export const fronts = pgTable("fronts", {
   defaultCheckoutType: text("default_checkout_type").default("standard"),
   isDefault: boolean("is_default").default(false),
   isActive: boolean("is_active").default(true),
+  // Task #2175 — Eksplisitt «catch-all»-merking for default-fronten.
+  // Når en front er default uten eget `domain`/`hostAliases`, fungerer den
+  // som fall-back for alle ikke-matchede host-headere. Det er trygt så
+  // lenge det er bevisst valgt — feltet dokumenterer at admin har sett
+  // og bekreftet det. Validering i POST/PATCH /api/admin/fronts krever
+  // enten `domain`/`hostAliases` ELLER `isCatchAll=true` for default.
+  isCatchAll: boolean("is_catch_all").default(false),
   // Task #483 — Front-provisjonering.
   // Eget admin-domene (admin.kunde.no) for hvit-merket admin.
   customAdminDomain: text("custom_admin_domain"),

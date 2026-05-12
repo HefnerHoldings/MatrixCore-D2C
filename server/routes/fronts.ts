@@ -123,6 +123,30 @@ export function registerFrontsRoutes(app: Express): void {
     res.json(result);
   }));
 
+  // Task #2175 — Helse-sammendrag, cleanup, og delete-preview MÅ registreres
+  // FØR `/:id`-rutene under, ellers fanger Express dem som "id = health-summary".
+  app.get("/api/admin/fronts/health-summary", requireAdmin, asyncHandler(async (_req, res) => {
+    const summary = await store.getFrontHealthSummary();
+    res.json(summary);
+  }));
+
+  app.post("/api/admin/fronts/cleanup-feature-overrides", requireAdmin, asyncHandler(async (_req, res) => {
+    const result = await store.pruneRedundantFrontFeatureFlags();
+    try {
+      const { invalidateFrontFeatureCache } = await import("../services/front-features");
+      invalidateFrontFeatureCache();
+    } catch {
+      // ignore
+    }
+    res.json(result);
+  }));
+
+  app.get("/api/admin/fronts/:id/delete-preview", requireAdmin, asyncHandler(async (req, res) => {
+    const preview = await store.previewFrontDeletion(req.params.id);
+    if (!preview) return res.status(404).json({ error: "Front ikke funnet" });
+    res.json(preview);
+  }));
+
   app.get("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
     const front = await store.getFrontById(req.params.id);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
@@ -131,6 +155,19 @@ export function registerFrontsRoutes(app: Express): void {
 
   app.post("/api/admin/fronts", requireAdmin, asyncHandler(async (req, res) => {
     const parsed = insertFrontSchema.parse(req.body);
+    // Task #2175 — Default-fronten må ha enten et eget domene/host-alias
+    // ELLER eksplisitt isCatchAll-flagg. Catch-all-fronter fanger alle
+    // ikke-matchede host-headere — det skal være et bevisst valg.
+    if (parsed.isDefault === true) {
+      const hasDomain = !!(parsed.domain && parsed.domain.trim());
+      const hasAliases = Array.isArray(parsed.hostAliases) && parsed.hostAliases.length > 0;
+      if (!hasDomain && !hasAliases && parsed.isCatchAll !== true) {
+        return res.status(400).json({
+          error: "default_front_requires_domain_or_catch_all",
+          message: "Default-fronten må ha enten domene/host-alias eller eksplisitt «catch-all»-flagg.",
+        });
+      }
+    }
     const front = await store.createFront(parsed);
     invalidateFrontCache();
 
@@ -263,6 +300,29 @@ export function registerFrontsRoutes(app: Express): void {
 
   app.patch("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
     const parsed = insertFrontSchema.partial().parse(req.body);
+    // Task #2175 — Hvis endringen lar fronten ende opp som default uten
+    // domene/aliaser/catch-all, blokker. Vi må merge mot eksisterende rad
+    // siden PATCH er delvis.
+    const existing = await store.getFrontById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Front ikke funnet" });
+    const next = {
+      isDefault: parsed.isDefault ?? existing.isDefault === true,
+      domain: parsed.domain !== undefined ? parsed.domain : existing.domain,
+      hostAliases: parsed.hostAliases !== undefined
+        ? parsed.hostAliases
+        : (existing.hostAliases ?? []),
+      isCatchAll: parsed.isCatchAll !== undefined ? parsed.isCatchAll : existing.isCatchAll === true,
+    };
+    if (next.isDefault === true) {
+      const hasDomain = !!(next.domain && String(next.domain).trim());
+      const hasAliases = Array.isArray(next.hostAliases) && next.hostAliases.length > 0;
+      if (!hasDomain && !hasAliases && next.isCatchAll !== true) {
+        return res.status(400).json({
+          error: "default_front_requires_domain_or_catch_all",
+          message: "Default-fronten må ha enten domene/host-alias eller eksplisitt «catch-all»-flagg.",
+        });
+      }
+    }
     const front = await store.updateFront(req.params.id, parsed);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
     invalidateFrontCache(req.params.id);
@@ -270,6 +330,21 @@ export function registerFrontsRoutes(app: Express): void {
   }));
 
   app.post("/api/admin/fronts/:id/set-default", requireAdmin, asyncHandler(async (req, res) => {
+    // Task #2175 — Samme invariant som POST/PATCH: en front kan ikke
+    // promoteres til default uten enten domene/host-alias eller eksplisitt
+    // catch-all-flagg. Hindrer at admin "skygge-promoterer" en bar slug
+    // utenom redigeringsskjemaet.
+    const target = await store.getFrontById(req.params.id);
+    if (!target) return res.status(404).json({ error: "Front ikke funnet" });
+    const hasDomain = !!(target.domain && String(target.domain).trim());
+    const hasAliases = Array.isArray(target.hostAliases) && target.hostAliases.length > 0;
+    const isCatchAll = target.isCatchAll === true;
+    if (!hasDomain && !hasAliases && !isCatchAll) {
+      return res.status(400).json({
+        error: "default_front_requires_domain_or_catch_all",
+        message: "Default-fronten må ha enten domene/host-alias eller eksplisitt «catch-all»-flagg. Rediger fronten først.",
+      });
+    }
     const front = await store.setDefaultFront(req.params.id);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });
     invalidateFrontCache();
@@ -277,6 +352,21 @@ export function registerFrontsRoutes(app: Express): void {
   }));
 
   app.delete("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
+    // Task #2175 — Hard-blokker DELETE hvis det finnes ordre/abonnement/
+    // fakturaer/etc. som peker på fronten. Vi tillater IKKE force-bypass
+    // — orphan front_id-rader i historiske/business-tabeller er aldri OK.
+    // Admin må reassigne dataen først (f.eks. flytte ordrene til en annen
+    // front) eller deaktivere fronten via PATCH isActive=false.
+    const preview = await store.previewFrontDeletion(req.params.id);
+    if (preview && preview.totalBlocking > 0) {
+      return res.status(409).json({
+        error: "front_has_references",
+        message: "Fronten har data som peker på den. Reassigner eller arkiver dataen først, eller deaktiver fronten i stedet for å slette.",
+        blockers: preview.blockers,
+        totalBlocking: preview.totalBlocking,
+      });
+    }
+
     // Task #1035 — Rydd opp DNS-record hos leverandøren når en front
     // slettes, slik at vi ikke samler opp foreldreløse CNAME-records og
     // slug-en kan gjenbrukes umiddelbart.

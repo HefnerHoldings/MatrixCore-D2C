@@ -549,6 +549,27 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2175 — Rydd vekk SSL-/domene-test-fronter (deaktiver, ikke slett —
+  // FK-er fra historiske ordre må bevares) og fjern front_feature_flags-rader
+  // som dupliserer katalog-defaulten. Begge er idempotente.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    const cleanup = await frontsStore.cleanupSslTestFronts();
+    if (cleanup.deactivated > 0) {
+      logger.info("Fronts", `Deaktiverte ${cleanup.deactivated} SSL-test-front(er)`, {
+        slugs: cleanup.matchedSlugs,
+      });
+    }
+    const pruned = await frontsStore.pruneRedundantFrontFeatureFlags();
+    if (pruned.removed > 0) {
+      logger.info("FrontFeatures", `Pruned ${pruned.removed} redundante feature-flag-rader`, {
+        perKey: pruned.perKey,
+      });
+    }
+  } catch (err: unknown) {
+    logger.error("Fronts", "Task #2175 cleanup failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #1050 — Backfill `product_reviews.product_slug` for gamle rader
   // der ordren entydig peker på ett produkt. Idempotent (UPDATE ... WHERE
   // product_slug IS NULL), så gjentatte oppstart er no-op etter første
