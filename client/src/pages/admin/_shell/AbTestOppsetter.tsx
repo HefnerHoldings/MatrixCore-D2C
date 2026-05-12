@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { useExperiments, useCreateExperiment, useProducts, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
+import { useExperiments, useCreateExperiment, useActivateExperiment, useProducts, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.violet;
@@ -129,6 +129,7 @@ export function AbTestOppsetterOverlay({
   useEscClose(onClose);
   const { toast } = useToast();
   const createExp = useCreateExperiment();
+  const activateExp = useActivateExperiment();
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -142,12 +143,17 @@ export function AbTestOppsetterOverlay({
     () => productOptions.find((p) => p.slug === form.productSlug) ?? null,
     [productOptions, form.productSlug],
   );
+  // Task #2095 — la brukeren velge om eksperimentet skal aktiveres umiddelbart
+  // eller bare lagres som utkast (planned).
+  const [startMode, setStartMode] = useState<"draft" | "now">("now");
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((s) => ({ ...s, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
     setSubmitError(null);
   };
+
+  const isPending = createExp.isPending || activateExp.isPending;
 
   const onSubmit = async () => {
     const parsed = formSchema.safeParse(form);
@@ -173,7 +179,21 @@ export function AbTestOppsetterOverlay({
         landingPages: landingPages.length > 0 ? landingPages : null,
         adCampaignId: prefilledAdCampaignId ?? null,
       });
-      toast({ title: "Eksperiment opprettet", description: `«${created.name}» er klar til å starte.` });
+      if (startMode === "now") {
+        try {
+          await activateExp.mutateAsync(created.id);
+          toast({ title: "Eksperiment startet", description: `«${created.name}» kjører nå.` });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Ukjent feil";
+          toast({
+            title: "Lagret, men kunne ikke starte",
+            description: `«${created.name}» ligger som planlagt. ${message}`,
+            variant: "destructive",
+          });
+        }
+      } else {
+        toast({ title: "Eksperiment lagret som utkast", description: `«${created.name}» ligger klar til å starte.` });
+      }
       onClose();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Ukjent feil";
@@ -409,19 +429,40 @@ export function AbTestOppsetterOverlay({
             )}
           </div>
 
-          <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button
-              onClick={onClose}
-              disabled={createExp.isPending}
-              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
-              data-testid="btn-avbryt"
-            >Avbryt</button>
-            <button
-              onClick={onSubmit}
-              disabled={createExp.isPending}
-              className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-60"
-              data-testid="btn-start-test"
-            >{createExp.isPending ? "Lagrer…" : "Start test ●"}</button>
+          <div className="flex items-center justify-between gap-3 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
+            <div className="flex items-center gap-1 text-[12px]" data-testid="group-startmodus">
+              <span className="text-slate-500 mr-1">Når jeg lagrer:</span>
+              <button
+                type="button"
+                onClick={() => setStartMode("draft")}
+                disabled={isPending}
+                className={`px-2.5 py-1 rounded-md border ${startMode === "draft" ? "bg-white border-slate-300 text-slate-900 font-medium" : "bg-transparent border-transparent text-slate-500 hover:text-slate-800"}`}
+                data-testid="radio-startmodus-draft"
+              >Lagre som utkast</button>
+              <button
+                type="button"
+                onClick={() => setStartMode("now")}
+                disabled={isPending}
+                className={`px-2.5 py-1 rounded-md border ${startMode === "now" ? "bg-white border-emerald-300 text-emerald-700 font-medium" : "bg-transparent border-transparent text-slate-500 hover:text-slate-800"}`}
+                data-testid="radio-startmodus-now"
+              >Start nå</button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={onClose}
+                disabled={isPending}
+                className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+                data-testid="btn-avbryt"
+              >Avbryt</button>
+              <button
+                onClick={onSubmit}
+                disabled={isPending}
+                className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-60"
+                data-testid="btn-start-test"
+              >{isPending
+                ? (startMode === "now" ? "Starter…" : "Lagrer…")
+                : (startMode === "now" ? "Start nå ●" : "Lagre som utkast")}</button>
+            </div>
           </div>
         </div>
       </div>

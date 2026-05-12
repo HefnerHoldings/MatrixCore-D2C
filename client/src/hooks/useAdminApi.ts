@@ -2444,6 +2444,21 @@ export function useCreateExperiment() {
   });
 }
 
+// Task #2095 — aktiver et planlagt eksperiment direkte fra opprettelses-modalen
+// så brukeren slipper å gå via en separat "Start"-handling.
+export function useActivateExperiment() {
+  const qc = useQueryClient();
+  return useMutation<MarketingExperiment, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/experiments/${id}/activate`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
+    },
+  });
+}
+
 // Task #2128 — admin avslutter et eksperiment (med valgfri vinner) fra
 // KampanjeDetalj. Server-endepunkt /complete fullfører eksperimentet,
 // genererer auto-insights og setter winnerVariant hvis oppgitt.
