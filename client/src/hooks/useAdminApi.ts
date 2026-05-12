@@ -1561,6 +1561,33 @@ export function useRefreshAdCreativeStatus() {
   });
 }
 
+// Task #2130 — Review-historikk for én kreativ. Brukes av popover på
+// status-pillen i Annonser-grid'et for å vise tidslinje av status-
+// overganger fra `ad-publish-status-sync`-jobben.
+export interface AdReviewHistoryItem {
+  id: string;
+  at: string;
+  action: string;
+  previousStatus: string | null;
+  nextStatus: string | null;
+  rawStatus: string | null;
+  reviewMessage: string | null;
+  platform: string | null;
+  adminUser: string | null;
+}
+export interface AdReviewHistoryResponse {
+  creativeId: string;
+  items: AdReviewHistoryItem[];
+}
+export function useAdReviewHistory(creativeId: string | null, enabled: boolean) {
+  const url = creativeId ? `/api/admin/ads/creatives/${creativeId}/review-history` : "";
+  return useQuery<AdReviewHistoryResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdReviewHistoryResponse>(url),
+    enabled: enabled && Boolean(creativeId),
+  });
+}
+
 export function useAdCreatives(opts?: { campaignId?: string }) {
   const params = new URLSearchParams();
   if (opts?.campaignId) params.set("campaignId", opts.campaignId);

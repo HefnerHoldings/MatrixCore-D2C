@@ -2,7 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, usePauseAdCreative, useResumeAdCreative, useRefreshAdCreativeStatus, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, usePauseAdCreative, useResumeAdCreative, useRefreshAdCreativeStatus, useAdReviewHistory, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AdminEmptyState } from "./_states";
 
 import { useTranslation } from "react-i18next";
@@ -373,6 +374,116 @@ export default function Annonser() {
   );
 }
 
+// Task #2130 — Klikkbar review-status-pill med popover-tidslinje.
+// Pillen viser nåværende `publishStatus` med samme tone som før, men er
+// nå pakket i en knapp som åpner en popover med audit-loggens
+// `ad_creative.review_*`-overganger. Tidslinjen lastes lazy (først ved
+// første åpning) for å unngå ekstra HTTP-kall for hver eneste
+// annonse i grid'et.
+const REVIEW_STATUS_LABELS: Record<string, { label: string; tone: string; icon: string }> = {
+  active:         { label: "Aktiv",        tone: "text-emerald-700",                              icon: "●" },
+  rejected:       { label: "Avvist",       tone: "text-rose-700",                                 icon: "⚠" },
+  pending_review: { label: "Til review",   tone: "text-amber-700",                                icon: "⏳" },
+  paused:         { label: "Pauset",       tone: "text-slate-600",                                icon: "⏸" },
+  removed:        { label: "Fjernet",      tone: "text-slate-500",                                icon: "✕" },
+  published:      { label: "Publisert",    tone: "text-emerald-700",                              icon: "◉" },
+};
+
+function formatHistoryAt(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString("nb-NO", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return iso;
+  }
+}
+
+function ReviewStatusPill({ creative, index }: { creative: AdCreative; index: number }) {
+  const [open, setOpen] = useState(false);
+  const history = useAdReviewHistory(creative.id, open);
+  const status = creative.publishStatus ?? "";
+  const meta = REVIEW_STATUS_LABELS[status] ?? { label: status, tone: "text-slate-700", icon: "●" };
+  const platformLabel = creative.externalPlatform?.toUpperCase() ?? "";
+  const summary = (() => {
+    switch (status) {
+      case "active":         return `Aktiv på ${platformLabel} · ID ${creative.externalAdId}`;
+      case "rejected":       return `Avvist på ${platformLabel}${creative.publishError ? ` · ${creative.publishError}` : ""}`;
+      case "pending_review": return `Til review på ${platformLabel} · ID ${creative.externalAdId}`;
+      case "paused":         return `Pauset på ${platformLabel} · ID ${creative.externalAdId}`;
+      case "removed":        return `Fjernet på ${platformLabel}`;
+      case "published":      return `Publisert ${platformLabel} · ID ${creative.externalAdId}`;
+      default:               return `${meta.label} på ${platformLabel}`;
+    }
+  })();
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={`text-[10px] mb-1.5 ${meta.tone} truncate text-left w-full hover:underline`}
+          title={status === "rejected" ? (creative.publishError ?? "Klikk for review-historikk") : "Klikk for review-historikk"}
+          data-testid={`btn-review-history-${index}`}
+        >
+          {meta.icon} {summary}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="p-0 w-[340px]" align="start" data-testid={`popover-review-history-${index}`}>
+        <div className="px-3 py-2 border-b border-slate-100">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="text-[11px] font-semibold text-slate-700">Review-historikk</div>
+            <div className="text-[9px] uppercase tracking-wide text-slate-400">Nyeste først</div>
+          </div>
+          <div className="text-[10px] text-slate-500 truncate">{creative.name}</div>
+        </div>
+        <div className="max-h-[320px] overflow-y-auto">
+          {history.isLoading ? (
+            <div className="px-3 py-3 text-[11px] text-slate-500" data-testid={`text-review-history-loading-${index}`}>
+              Laster …
+            </div>
+          ) : history.isError ? (
+            <div className="px-3 py-3 text-[11px] text-rose-600" data-testid={`text-review-history-error-${index}`}>
+              Klarte ikke å hente historikken.
+            </div>
+          ) : (history.data?.items ?? []).length === 0 ? (
+            <div className="px-3 py-3 text-[11px] text-slate-500" data-testid={`text-review-history-empty-${index}`}>
+              Ingen status-overganger logget ennå. Status-sync'en kjører hver 20. minutt.
+            </div>
+          ) : (
+            <ol className="divide-y divide-slate-100">
+              {(history.data?.items ?? []).map((it) => {
+                const next = it.nextStatus ?? "";
+                const m = REVIEW_STATUS_LABELS[next] ?? { label: next || "ukjent", tone: "text-slate-700", icon: "●" };
+                return (
+                  <li key={it.id} className="px-3 py-2" data-testid={`item-review-history-${index}-${it.id}`}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className={`text-[11px] font-medium ${m.tone}`}>
+                        {m.icon} {m.label}
+                        {it.previousStatus && (
+                          <span className="ml-1 text-slate-400 font-normal">← {REVIEW_STATUS_LABELS[it.previousStatus]?.label ?? it.previousStatus}</span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 whitespace-nowrap">{formatHistoryAt(it.at)}</div>
+                    </div>
+                    {it.reviewMessage && (
+                      <div className="mt-0.5 text-[10px] text-slate-600 break-words" data-testid={`text-review-message-${index}-${it.id}`}>
+                        {it.reviewMessage}
+                      </div>
+                    )}
+                    {!it.reviewMessage && it.rawStatus && (
+                      <div className="mt-0.5 text-[10px] text-slate-400">Råstatus: {it.rawStatus}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 // Task #2113 — Inline-publisering av en intern kreativ til Meta/Google.
 // Skjult bak en "Publiser"-knapp så standard-kortet ikke blir støyete.
 // Når åpen viser den platform-velger + felt for ekstern kampanje-id og
@@ -462,65 +573,16 @@ function PublishBlock({ creative, index }: { creative: AdCreative; index: number
         // "active"/"paused"/"pending_review"/"rejected"/"removed" kommer
         // fra `ad-publish-status-sync`-jobben; "published" er initial-
         // status fra publisering før første poll har rukket å kjøre.
+        // Task #2130 — pillen er klikkbar og åpner en popover med hele
+        // tidslinjen av status-overganger fra `audit_logs`.
         // Task #2131 — "Sjekk nå"-knapp ved siden av pillen for ad-hoc
         // re-poll når redaktør har sendt inn en korrigert annonse.
-        (() => {
-          const platformLabel = creative.externalPlatform?.toUpperCase();
-          const refreshable = creative.publishStatus !== "removed";
-          let pill: React.ReactNode = null;
-          switch (creative.publishStatus) {
-            case "active":
-              pill = (
-                <span className="text-[10px] text-emerald-700 truncate" data-testid={`text-publish-active-${index}`}>
-                  ● Aktiv på {platformLabel} · ID {creative.externalAdId}
-                </span>
-              );
-              break;
-            case "rejected":
-              pill = (
-                <span className="text-[10px] text-rose-700 truncate" title={creative.publishError ?? undefined} data-testid={`text-publish-rejected-${index}`}>
-                  ⚠ Avvist på {platformLabel}{creative.publishError ? ` · ${creative.publishError}` : ""}
-                </span>
-              );
-              break;
-            case "pending_review":
-              pill = (
-                <span className="text-[10px] text-amber-700 truncate" data-testid={`text-publish-pending-${index}`}>
-                  ⏳ Til review på {platformLabel} · ID {creative.externalAdId}
-                </span>
-              );
-              break;
-            case "paused":
-              pill = (
-                <span className="text-[10px] text-slate-600 truncate" data-testid={`text-publish-paused-${index}`}>
-                  ⏸ Pauset på {platformLabel} · ID {creative.externalAdId}
-                </span>
-              );
-              break;
-            case "removed":
-              pill = (
-                <span className="text-[10px] text-slate-500 truncate" data-testid={`text-publish-removed-${index}`}>
-                  ✕ Fjernet på {platformLabel}
-                </span>
-              );
-              break;
-            case "published":
-              pill = (
-                <span className="text-[10px] text-emerald-700 truncate" data-testid={`text-published-${index}`}>
-                  ◉ Publisert {platformLabel} · ID {creative.externalAdId}
-                </span>
-              );
-              break;
-            default:
-              return null;
-          }
-          return (
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              {pill}
-              {refreshable && <RefreshStatusButton creative={creative} index={index} />}
-            </div>
-          );
-        })()
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="flex-1 min-w-0">
+            <ReviewStatusPill creative={creative} index={index} />
+          </div>
+          {creative.publishStatus !== "removed" && <RefreshStatusButton creative={creative} index={index} />}
+        </div>
       ) : creative.publishStatus === "failed" && creative.publishError ? (
         <div className="text-[10px] text-rose-600 mb-1.5 truncate" title={creative.publishError} data-testid={`text-publish-error-${index}`}>
           ✕ {creative.publishError}

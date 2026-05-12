@@ -23,8 +23,8 @@ import {
   generateCampaignPack, getPack, generatePackZip,
 } from "../services/campaign-pack-service";
 import { db } from "../db";
-import { fronts } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { fronts, auditLogs } from "@shared/schema";
+import { eq, and, desc, like } from "drizzle-orm";
 import { logAudit } from "../audit";
 
 // Task #726 — slå opp en frontId i `fronts` for å unngå at klienter
@@ -629,6 +629,56 @@ export function registerAdsRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to refresh ad creative status:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere status" });
+    }
+  });
+
+  // Task #2130 — Review-historikk for én kreativ. Henter alle status-
+  // overganger som `ad-publish-status-sync`-jobben har audit-logget
+  // (`action LIKE 'ad_creative.review_%'`) slik at admin kan se hele
+  // tidslinjen i en popover på status-pillen i Annonser-grid'et uten
+  // å åpne den fullstendige audit-loggen.
+  app.get("/api/admin/ads/creatives/:id/review-history", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const rows = await db
+        .select({
+          id: auditLogs.id,
+          action: auditLogs.action,
+          details: auditLogs.details,
+          adminUser: auditLogs.adminUser,
+          createdAt: auditLogs.createdAt,
+        })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.entityType, "ad_creative"),
+            eq(auditLogs.entityId, id),
+            like(auditLogs.action, "ad_creative.review_%"),
+          ),
+        )
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(100);
+
+      const items = rows.map((r) => {
+        const d = (r.details ?? {}) as Record<string, unknown>;
+        return {
+          id: r.id,
+          at: (r.createdAt ?? new Date()).toISOString(),
+          action: r.action,
+          previousStatus: typeof d.previousStatus === "string" ? d.previousStatus : null,
+          nextStatus: typeof d.nextStatus === "string" ? d.nextStatus : null,
+          rawStatus: typeof d.rawStatus === "string" ? d.rawStatus : null,
+          reviewMessage: typeof d.reviewMessage === "string" ? d.reviewMessage : null,
+          platform: typeof d.platform === "string" ? d.platform : null,
+          adminUser: r.adminUser ?? null,
+        };
+      });
+
+      res.json({ creativeId: id, items });
+    } catch (error) {
+      console.error("Failed to get ad review history:", error);
+      res.status(500).json({ error: "Kunne ikke hente review-historikk" });
     }
   });
 
