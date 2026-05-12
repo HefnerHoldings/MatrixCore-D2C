@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 import { Sparkline } from "@/components/admin/dashboard-charts";
 import {
@@ -79,6 +80,14 @@ export default function Sider() {
   const onNavSelect = useNerveNavSelect();
   const navigate = (id: string) => onNavSelect?.(id, "innhold");
   const goto = (id: string) => () => navigate(id);
+  const [, setLocation] = useLocation();
+  const openLp = (params?: Record<string, string>) => {
+    const qs = params ? `?${new URLSearchParams(params).toString()}` : "";
+    setLocation(`/admin/innhold/lp${qs}`);
+  };
+  const openEditPage = (id: string) => () => openLp({ pageId: id });
+  const openNewPage = () => openLp({ mode: "new" });
+  const openImportPage = () => openLp({ mode: "import" });
 
   const pagesQ = useAdminPages();
   const expQ = useExperiments();
@@ -149,12 +158,12 @@ export default function Sider() {
           <button
             className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
             data-testid="btn-import-page"
-            onClick={goto("lp")}
+            onClick={openImportPage}
           >⊕ Importer side</button>
           <button
             className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
             data-testid="btn-new-page"
-            onClick={goto("lp")}
+            onClick={openNewPage}
           >+ Ny side</button>
         </>
       }
@@ -223,7 +232,7 @@ export default function Sider() {
           {pagesQ.isError && <StateNote testId="state-pages-error">Kunne ikke hente sider: {(pagesQ.error as Error).message}</StateNote>}
           {pagesQ.isSuccess && rows.length === 0 && (
             <StateNote testId="state-pages-empty">
-              Ingen sider ennå. Åpne <button onClick={goto("lp")} className={`underline ${accent.text}`} data-testid="link-empty-open-lp">LandingsBygger</button> for å opprette din første side.
+              Ingen sider ennå. Åpne <button onClick={openNewPage} className={`underline ${accent.text}`} data-testid="link-empty-open-lp">LandingsBygger</button> for å opprette din første side.
             </StateNote>
           )}
           {pagesQ.isSuccess && rows.length > 0 && filtered.length === 0 && (
@@ -274,7 +283,7 @@ export default function Sider() {
                         <button
                           className={`text-[11px] ${accent.text} font-medium hover:underline`}
                           data-testid={`btn-edit-page-${s.id}`}
-                          onClick={goto("lp")}
+                          onClick={openEditPage(s.id)}
                         >Rediger →</button>
                       </td>
                     </tr>
