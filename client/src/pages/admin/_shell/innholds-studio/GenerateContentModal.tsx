@@ -1,12 +1,17 @@
 import i18n from "@/i18n";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useEscClose } from "../_shell";
 import {
   useTriggerAutopilot,
   useGenerateCampaignPage,
   useGenerateStandaloneImage,
+  useProducts,
+  useProductProfile,
+  useDefaultFront,
+  formatCurrency,
 } from "@/hooks/useAdminApi";
+import type { GenerateLandingPageInput } from "@/hooks/useAdminApi";
 
 type GenerateKind = "article" | "landing" | "image";
 
@@ -45,12 +50,30 @@ const PAGE_TYPES: { value: "conversion_lp" | "native_advertorial" | "editorial_r
   { value: "editorial_review", label: "Redaksjonell test" },
 ];
 
-const getDefaultProductProfile = () => ({
+// Task #2106 — Brukes som fall-back når aktiv front er Royal Tan og det
+// ikke finnes et eksplisitt produkt-valg. Andre fronter får et minimal
+// profil-skjelett bygget av front-navnet (se `buildFrontFallbackProfile`).
+// Funksjon (ikke konstant) så `i18n.t` evalueres etter at oversettelses-
+// ressursene er lastet inn.
+const getRoyalTanDefaultProfile = (): GenerateLandingPageInput["productProfile"] => ({
   name: "Royal Tan",
   description: i18n.t("adminI18n.generateContentModal.premiumDescription", "Premium beta-karoten-tilskudd som gir hud en naturlig varm gl\u00f8d. Norsk produsert, vegansk, og levert som m\u00e5nedlig abonnement."),
   ingredients: "Beta-karoten 15 mg, naturlige antioksidanter, kaldpresset olje",
   usp: i18n.t("adminI18n.generateContentModal.uspText", "Naturlig gl\u00f8d uten sol \u2014 m\u00e5nedlig abonnement med fri frakt"),
 });
+
+function buildFrontFallbackProfile(
+  frontName: string | null | undefined,
+): GenerateLandingPageInput["productProfile"] {
+  const name = (frontName ?? "").trim();
+  if (!name || /royal\s*tan/i.test(name)) return getRoyalTanDefaultProfile();
+  return {
+    name,
+    description: `Premium-tilskudd fra ${name}.`,
+    usp: "",
+    ingredients: "",
+  };
+}
 
 export function GenerateContentModal({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
@@ -60,12 +83,51 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
   const [tone, setTone] = useState("Overbevisende, varm og tillitvekkende");
   const [pageType, setPageType] =
     useState<"conversion_lp" | "native_advertorial" | "editorial_review">("conversion_lp");
+  // Task #2106 — Tom streng = "Bruk aktiv front (default)". Ellers er det
+  // produkt-id-en redaktøren har valgt fra katalogen.
+  const [productId, setProductId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<React.ReactNode | null>(null);
 
   const triggerAutopilot = useTriggerAutopilot();
   const generateLanding = useGenerateCampaignPage();
   const generateImage = useGenerateStandaloneImage();
+
+  // Task #2106 — Henter aktiv front så default-valget kan vise navnet
+  // («Aktiv front: Royal Tan») og bygge fall-back-profilen ut fra fronten.
+  const { front: defaultFront } = useDefaultFront();
+  const productsQuery = useProducts({ status: "active", limit: 200 });
+  const products = productsQuery.data ?? [];
+  const selectedProduct = useMemo(
+    () => (productId ? products.find((p) => p.id === productId) ?? null : null),
+    [productId, products],
+  );
+  const profileQuery = useProductProfile(productId || null);
+
+  const productProfile = useMemo<GenerateLandingPageInput["productProfile"]>(() => {
+    if (!selectedProduct) return buildFrontFallbackProfile(defaultFront?.name);
+    const profile = profileQuery.data ?? null;
+    const ingredientsList = profile?.ingredients ?? [];
+    const ingredientsStr = ingredientsList.length
+      ? ingredientsList
+          .map((i) => (i.amount ? `${i.name} ${i.amount}` : i.name))
+          .join(", ")
+      : "";
+    const uspStr = (profile?.usps ?? []).filter((u) => u && u.trim()).join(" • ");
+    const priceStr = selectedProduct.basePriceOre
+      ? formatCurrency(selectedProduct.basePriceOre, selectedProduct.currency ?? "NOK")
+      : "";
+    return {
+      name: selectedProduct.name,
+      description:
+        profile?.summary?.trim() ||
+        selectedProduct.description?.trim() ||
+        `Premium-tilskudd: ${selectedProduct.name}.`,
+      ingredients: ingredientsStr,
+      usp: uspStr,
+      price: priceStr,
+    };
+  }, [selectedProduct, profileQuery.data, defaultFront?.name]);
 
   const isPending =
     triggerAutopilot.isPending || generateLanding.isPending || generateImage.isPending;
@@ -92,7 +154,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
           pageType,
           angle: topic.trim(),
           tone: tone.trim() || "Overbevisende",
-          productProfile: getDefaultProductProfile(),
+          productProfile,
         });
         setSuccess(
           <span>
@@ -223,6 +285,44 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
 
             {kind === "landing" && (
               <>
+                <div>
+                  <label
+                    className="text-[11px] tracking-wider text-slate-500 uppercase"
+                    htmlFor="generate-product"
+                  >
+                    Produkt-profil
+                  </label>
+                  <select
+                    id="generate-product"
+                    value={productId}
+                    onChange={(e) => setProductId(e.target.value)}
+                    className="mt-1 w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+                    data-testid="select-generate-product-profile"
+                  >
+                    <option value="">
+                      {defaultFront?.name
+                        ? `Aktiv front: ${defaultFront.name}`
+                        : "Aktiv front (default)"}
+                    </option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id} data-testid={`option-generate-product-${p.id}`}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <div
+                    className="mt-1 text-[11px] text-slate-500"
+                    data-testid="text-generate-product-profile-hint"
+                  >
+                    {selectedProduct
+                      ? profileQuery.isLoading
+                        ? "Henter produkt-profil…"
+                        : profileQuery.data
+                          ? `Bruker profil for ${productProfile.name}.`
+                          : `Ingen lagret profil — bruker grunndata fra ${productProfile.name}.`
+                      : "Genererer med default-profil for valgt front."}
+                  </div>
+                </div>
                 <div>
                   <label
                     className="text-[11px] tracking-wider text-slate-500 uppercase"

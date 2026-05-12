@@ -361,6 +361,36 @@ export function useProductsCursor(opts?: { limit?: number; missingImage?: boolea
   });
 }
 
+// Task #2106 — Hent produktprofilen (summary, USP-er, ingredienser …) for et
+// gitt produkt. Brukes av "Generer innhold"-modalen så redaktøren kan velge
+// hvilken produktprofil landingssiden skal genereres ut fra. 404 (ingen
+// profil ennå) returneres som `null` slik at UI kan falle tilbake til ren
+// produkt-info uten å vise feilmelding.
+export interface ProductProfileSummary {
+  id: string;
+  productId: string;
+  summary: string | null;
+  usps: string[] | null;
+  ingredients: Array<{ name: string; amount: string }> | null;
+  audiences: string[] | null;
+}
+export function useProductProfile(productId: string | null | undefined) {
+  return useQuery<ProductProfileSummary | null>({
+    queryKey: ["/api/creative-intelligence/profiles", productId ?? ""],
+    enabled: !!productId,
+    queryFn: async () => {
+      try {
+        return await fetchJson<ProductProfileSummary>(
+          `/api/creative-intelligence/profiles/${encodeURIComponent(productId!)}`,
+        );
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+  });
+}
+
 export interface SalesLeaderboardEntry { productId: string | null; productName: string; productSlug: string | null; unitsSold: number; revenueOre: number }
 export interface SalesLeaderboardResponse { days: number; hot: SalesLeaderboardEntry[]; slow: SalesLeaderboardEntry[] }
 export function useProductSalesLeaderboard(days = 30, limit = 5) {
