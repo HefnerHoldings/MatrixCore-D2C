@@ -83,8 +83,8 @@ export const STATE_CFG: Record<OrbStateAnim, {
  */
 export const HUB_PALETTE: Record<string, { glow: string; idle: string[] }> = {
   matrixcore: {
-    glow: "#D4AF37",
-    idle: ["#D4AF37", "#c8930a", "#f0d060", "#e8c030"],
+    glow: "#F5C842",
+    idle: ["#FFD96B", "#F5C842", "#FFE9A0", "#E8B020"],
   },
   nettbutikk: {
     glow: "#3B82F6",
