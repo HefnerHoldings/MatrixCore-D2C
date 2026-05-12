@@ -1534,6 +1534,33 @@ export function useResumeAdCreative() {
   });
 }
 
+// Task #2131 — Manuell "Sjekk status nå"-poll for én publisert kreativ.
+// Backend rate-limiter til én per kreativ per 60s og returnerer 429 med
+// `retryAfter` (sek) hvis vi spammer. Ved suksess invaliderer vi
+// creative-listen så pillen reflekterer ny review-status umiddelbart.
+export interface RefreshAdCreativeStatusResult {
+  success: boolean;
+  changed: boolean;
+  status: string;
+  previousStatus: string | null;
+  rawStatus: string | null;
+  reviewMessage: string | null;
+}
+export function useRefreshAdCreativeStatus() {
+  const qc = useQueryClient();
+  return useMutation<RefreshAdCreativeStatusResult, Error, { creativeId: string }>({
+    mutationFn: async ({ creativeId }) => {
+      const res = await apiRequest("POST", `/api/admin/ads/creatives/${creativeId}/refresh-status`, {});
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.changed) {
+        qc.invalidateQueries({ queryKey: ["/api/admin/ads/creatives"], exact: false });
+      }
+    },
+  });
+}
+
 export function useAdCreatives(opts?: { campaignId?: string }) {
   const params = new URLSearchParams();
   if (opts?.campaignId) params.set("campaignId", opts.campaignId);

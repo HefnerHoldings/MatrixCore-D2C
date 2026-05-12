@@ -512,6 +512,126 @@ export function registerAdsRoutes(app: Express) {
   app.post("/api/admin/ads/creatives/:id/pause", requireAdmin, (req, res) => changePublishedAdStatus(req, res, "pause"));
   app.post("/api/admin/ads/creatives/:id/resume", requireAdmin, (req, res) => changePublishedAdStatus(req, res, "resume"));
 
+  // Task #2131 — Manuell "Sjekk status nå" for én publisert kreativ.
+  // Den periodiske sync'en (Task #2124) kjører hver 20. min; etter at en
+  // redaktør sender inn en korrigert annonse vil de ofte se ny review-
+  // status umiddelbart. Denne ad-hoc-pollen kaller `publisher.fetchAdStatus`
+  // synkront, oppdaterer `publishStatus`/`publishError` med samme regler
+  // som scheduler-jobben, og returnerer normalisert status til UI.
+  //
+  // Rate-limit: maks én manuell refresh per kreativ per 60s i prosess-
+  // minne. Holder vi det i Map er det godt nok mot menneske-spam fra ett
+  // admin-vindu — vi vil ikke skille per bruker, og vi vil ikke ramme
+  // den periodiske jobben (den setter ikke `lastManualRefreshAt`).
+  const MANUAL_REFRESH_COOLDOWN_MS = 60 * 1000;
+  const lastManualRefreshAt = new Map<string, number>();
+
+  app.post("/api/admin/ads/creatives/:id/refresh-status", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const creative = await storage.getAdCreative(id);
+      if (!creative) return res.status(404).json({ error: "Kreativ ikke funnet" });
+      if (!creative.externalAdId || !creative.externalPlatform) {
+        return res.status(400).json({
+          error: "Kreativen er ikke publisert til en ekstern plattform ennå.",
+          code: "not_published",
+        });
+      }
+
+      const now = Date.now();
+      const last = lastManualRefreshAt.get(id) ?? 0;
+      const sinceLast = now - last;
+      if (sinceLast < MANUAL_REFRESH_COOLDOWN_MS) {
+        const retryAfter = Math.ceil((MANUAL_REFRESH_COOLDOWN_MS - sinceLast) / 1000);
+        res.setHeader("Retry-After", String(retryAfter));
+        return res.status(429).json({
+          error: `Vent ${retryAfter} sek før du sjekker status på nytt.`,
+          code: "rate_limited",
+          retryAfter,
+        });
+      }
+      // Reserver slot'en før det eksterne kallet — slik at parallelle
+      // requester ikke begge slipper gjennom mens Meta/Google er trege.
+      lastManualRefreshAt.set(id, now);
+
+      const { getAdPublisher, AdPublishError } = await import("../services/ad-platforms");
+      let publisher;
+      try {
+        publisher = getAdPublisher(creative.externalPlatform);
+      } catch (err) {
+        const isAdErr = err instanceof AdPublishError;
+        return res.status(400).json({
+          error: isAdErr ? err.userMessage : "Plattformen støttes ikke.",
+          code: isAdErr ? err.code : "platform_unsupported",
+        });
+      }
+
+      try {
+        const status = await publisher.fetchAdStatus(creative.externalAdId);
+        const prev = creative.publishStatus;
+        const changed = prev !== status.status;
+
+        if (changed) {
+          const isRejected = status.status === "rejected";
+          // Samme regel som scheduler-jobben: lagre review-feedback ved
+          // overgang til rejected, nullstill stale rejection-melding når
+          // vi går ut av rejected.
+          const nextError = isRejected
+            ? (status.reviewMessage ?? "Avvist av plattformens review uten ytterligere forklaring.").slice(0, 500)
+            : (prev === "rejected" ? null : creative.publishError);
+
+          await storage.updateAdCreative(id, {
+            publishStatus: status.status,
+            publishError: nextError,
+          });
+
+          await logAudit(req, "ad_creative.refresh_status", "ad_creative", id, {
+            platform: creative.externalPlatform,
+            externalAdId: creative.externalAdId,
+            previousStatus: prev,
+            nextStatus: status.status,
+            rawStatus: status.rawStatus ?? null,
+            reviewMessage: status.reviewMessage ?? null,
+            trigger: "manual",
+          });
+        }
+
+        return res.json({
+          success: true,
+          changed,
+          status: status.status,
+          previousStatus: prev,
+          rawStatus: status.rawStatus ?? null,
+          reviewMessage: status.reviewMessage ?? null,
+        });
+      } catch (err) {
+        const isAdErr = err instanceof AdPublishError;
+        const userMessage = isAdErr
+          ? err.userMessage
+          : (err instanceof Error ? err.message : "Kunne ikke hente status");
+        console.error("[ads.refresh-status] failed", {
+          creativeId: id,
+          platform: creative.externalPlatform,
+          code: isAdErr ? err.code : "unknown",
+          error: isAdErr ? err.platformError : (err instanceof Error ? err.message : String(err)),
+        });
+        const status = isAdErr && (err.code === "missing_connection" || err.code === "missing_config") ? 412
+                     : isAdErr && err.code === "invalid_input" ? 400
+                     : isAdErr && err.code === "platform_unsupported" ? 400
+                     : 502;
+        return res.status(status).json({
+          error: userMessage,
+          code: isAdErr ? err.code : "unknown",
+        });
+      }
+    } catch (error) {
+      console.error("Failed to refresh ad creative status:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere status" });
+    }
+  });
+
   app.get("/api/admin/ads/variants", requireAdmin, async (req, res) => {
     try {
       const { creativeId, campaignId } = req.query;

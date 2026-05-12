@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, usePauseAdCreative, useResumeAdCreative, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, usePublishAdCreative, usePauseAdCreative, useResumeAdCreative, useRefreshAdCreativeStatus, type AdCreative, type AdVariant, type AdCampaign } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
 import { useTranslation } from "react-i18next";
@@ -378,6 +378,53 @@ export default function Annonser() {
 // Når åpen viser den platform-velger + felt for ekstern kampanje-id og
 // ad-set/ad-group-id, og rapporterer status (siste publisering / siste
 // feil) inline. Alle feilmeldinger fra adapteren er allerede norske.
+// Task #2131 — Manuell "Sjekk status nå"-knapp ved siden av status-pillen.
+// Trigger en ad-hoc poll mot Meta/Google så redaktør slipper å vente på
+// neste 20-min tikk etter å ha sendt inn en korrigert annonse.
+function RefreshStatusButton({ creative, index }: { creative: AdCreative; index: number }) {
+  const refresh = useRefreshAdCreativeStatus();
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const onClick = async () => {
+    setFeedback(null);
+    try {
+      const result = await refresh.mutateAsync({ creativeId: creative.id });
+      if (result.changed) {
+        setFeedback({ ok: true, message: `Oppdatert: ${result.status}` });
+      } else {
+        setFeedback({ ok: true, message: "Ingen endring" });
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message.replace(/^\d+:\s*/, "") : "Kunne ikke hente status";
+      setFeedback({ ok: false, message });
+    }
+  };
+
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={refresh.isPending}
+        title="Sjekk publiserings-status mot Meta/Google nå"
+        className="text-[10px] border border-slate-200 rounded px-1.5 py-0.5 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+        data-testid={`btn-refresh-status-${index}`}
+      >
+        {refresh.isPending ? "Sjekker …" : "↻ Sjekk nå"}
+      </button>
+      {feedback && (
+        <span
+          className={`text-[10px] truncate max-w-[160px] ${feedback.ok ? "text-slate-600" : "text-rose-600"}`}
+          title={feedback.message}
+          data-testid={`text-refresh-status-result-${index}`}
+        >
+          {feedback.message}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function PublishBlock({ creative, index }: { creative: AdCreative; index: number }) {
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState<"meta" | "google">(
@@ -415,48 +462,64 @@ function PublishBlock({ creative, index }: { creative: AdCreative; index: number
         // "active"/"paused"/"pending_review"/"rejected"/"removed" kommer
         // fra `ad-publish-status-sync`-jobben; "published" er initial-
         // status fra publisering før første poll har rukket å kjøre.
+        // Task #2131 — "Sjekk nå"-knapp ved siden av pillen for ad-hoc
+        // re-poll når redaktør har sendt inn en korrigert annonse.
         (() => {
           const platformLabel = creative.externalPlatform?.toUpperCase();
+          const refreshable = creative.publishStatus !== "removed";
+          let pill: React.ReactNode = null;
           switch (creative.publishStatus) {
             case "active":
-              return (
-                <div className="text-[10px] text-emerald-700 mb-1.5" data-testid={`text-publish-active-${index}`}>
+              pill = (
+                <span className="text-[10px] text-emerald-700 truncate" data-testid={`text-publish-active-${index}`}>
                   ● Aktiv på {platformLabel} · ID {creative.externalAdId}
-                </div>
+                </span>
               );
+              break;
             case "rejected":
-              return (
-                <div className="text-[10px] text-rose-700 mb-1.5 truncate" title={creative.publishError ?? undefined} data-testid={`text-publish-rejected-${index}`}>
+              pill = (
+                <span className="text-[10px] text-rose-700 truncate" title={creative.publishError ?? undefined} data-testid={`text-publish-rejected-${index}`}>
                   ⚠ Avvist på {platformLabel}{creative.publishError ? ` · ${creative.publishError}` : ""}
-                </div>
+                </span>
               );
+              break;
             case "pending_review":
-              return (
-                <div className="text-[10px] text-amber-700 mb-1.5" data-testid={`text-publish-pending-${index}`}>
+              pill = (
+                <span className="text-[10px] text-amber-700 truncate" data-testid={`text-publish-pending-${index}`}>
                   ⏳ Til review på {platformLabel} · ID {creative.externalAdId}
-                </div>
+                </span>
               );
+              break;
             case "paused":
-              return (
-                <div className="text-[10px] text-slate-600 mb-1.5" data-testid={`text-publish-paused-${index}`}>
+              pill = (
+                <span className="text-[10px] text-slate-600 truncate" data-testid={`text-publish-paused-${index}`}>
                   ⏸ Pauset på {platformLabel} · ID {creative.externalAdId}
-                </div>
+                </span>
               );
+              break;
             case "removed":
-              return (
-                <div className="text-[10px] text-slate-500 mb-1.5" data-testid={`text-publish-removed-${index}`}>
+              pill = (
+                <span className="text-[10px] text-slate-500 truncate" data-testid={`text-publish-removed-${index}`}>
                   ✕ Fjernet på {platformLabel}
-                </div>
+                </span>
               );
+              break;
             case "published":
-              return (
-                <div className="text-[10px] text-emerald-700 mb-1.5" data-testid={`text-published-${index}`}>
+              pill = (
+                <span className="text-[10px] text-emerald-700 truncate" data-testid={`text-published-${index}`}>
                   ◉ Publisert {platformLabel} · ID {creative.externalAdId}
-                </div>
+                </span>
               );
+              break;
             default:
               return null;
           }
+          return (
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              {pill}
+              {refreshable && <RefreshStatusButton creative={creative} index={index} />}
+            </div>
+          );
         })()
       ) : creative.publishStatus === "failed" && creative.publishError ? (
         <div className="text-[10px] text-rose-600 mb-1.5 truncate" title={creative.publishError} data-testid={`text-publish-error-${index}`}>
