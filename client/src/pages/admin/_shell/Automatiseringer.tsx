@@ -204,7 +204,7 @@ export default function Automatiseringer() {
             {dashboard.isLoading
               ? "Laster …"
               : config
-              ? t("automatiseringer.autopilotKjoeringerUtvalgetVenter", { pending: pending })
+              ? t("automatiseringer.autopilotKjoeringerUtvalgetVenter", { configEnabled: config.enabled ? "PÅ" : "AV", recentRunslength: recentRuns.length, pending: pending })
               : "Ingen konfigurasjon"}
           </div>
         </div>

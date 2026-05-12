@@ -220,7 +220,7 @@ export default function PlattformFakturering() {
       return res.json();
     },
     onSuccess: (data) => {
-      setStatusMsg({ tone: "ok", text: t("plattformFakturering.fakturaKjoeringFullfoertGenerert", { dataresultfailed: data.result.failed }) });
+      setStatusMsg({ tone: "ok", text: t("plattformFakturering.fakturaKjoeringFullfoertGenerert", { dataresultgenerated: data.result.generated, dataresultskipped: data.result.skipped, dataresultfailed: data.result.failed }) });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/tenant-billing/invoices"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/tenant-billing/overview"] });
     },

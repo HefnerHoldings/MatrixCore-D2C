@@ -73,7 +73,7 @@ export default function GavekortAdministrasjon() {
             : lastAutoExpiryRun.trigger === "liability_report"
               ? "manuell (rapport-åpning)"
               : "manuell";
-        return  t("gavekortAdministrasjon.sistAutoUtloepKort", { triggerLabel: triggerLabel });
+        return  t("gavekortAdministrasjon.sistAutoUtloepKort", { when: when, expiredCount: lastAutoExpiryRun.expiredCount, triggerLabel: triggerLabel });
       })()
     : "Sist auto-utløp: ingen kjøring registrert";
 

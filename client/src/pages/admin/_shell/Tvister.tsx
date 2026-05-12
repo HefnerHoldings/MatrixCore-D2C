@@ -201,7 +201,7 @@ export default function Tvister() {
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j?.error ?? "Sync feilet");
-      setFeedback({ kind: "ok", msg: t("tvister.syncFullfoertHentetOppdatert", { jwritten0: j.written ?? 0 }) });
+      setFeedback({ kind: "ok", msg: t("tvister.syncFullfoertHentetOppdatert", { jfetched: j.fetched ?? 0, jwritten0: j.written ?? 0 }) });
       await load();
     } catch (e) {
       setFeedback({ kind: "err", msg: e instanceof Error ? e.message : "Sync feilet" });

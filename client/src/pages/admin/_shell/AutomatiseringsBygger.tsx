@@ -4000,7 +4000,7 @@ function FlowRunsPanel({
                             className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium"
                             title={
                               det.streakLength != null && det.streakThreshold != null
-                                ? t("automatiseringsBygger.varselSendtFeilRad", { detstreakThreshold: det.streakThreshold })
+                                ? t("automatiseringsBygger.varselSendtFeilRad", { detstreakLength: det.streakLength, detstreakThreshold: det.streakThreshold })
                                 : "Streak-varsel sendt til admin"
                             }
                             data-testid={`badge-flow-run-streak-alert-${r.id}`}

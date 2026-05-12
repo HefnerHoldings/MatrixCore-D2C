@@ -125,7 +125,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       ? "Klarte ikke hente API-nøkler fra serveren."
       : rows.length === 0
         ? "Ingen API-nøkler registrert i systemet."
-        : t("apiNokler.aktiveNoeklerDagerGamle", { totalsutlopende: totals.utlopende });
+        : t("apiNokler.aktiveNoeklerDagerGamle", { totalsaktive: totals.aktive, totalsoverAlder: totals.overAlder, totalsutlopende: totals.utlopende });
 
   const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
   if (error) {
@@ -147,7 +147,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       aiItems.push({
         tone: "kritisk",
         label: "UTLØPER SNART",
-        text: t("apiNokler.noekkelUtloeperInnenDager", { totalsutlopende1ler: totals.utlopende === 1 ? "" : "ler" }),
+        text: t("apiNokler.noekkelUtloeperInnenDager", { totalsutlopende: totals.utlopende, totalsutlopende1ler: totals.utlopende === 1 ? "" : "ler" }),
         sub: "Roter eller forny nøklene før utløpsdato for å unngå avbrudd.",
       });
     }
@@ -155,7 +155,7 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       aiItems.push({
         tone: "advarsel",
         label: "ROTASJON",
-        text: t("apiNokler.noekkelDagerGamle", { totalsoverAlder1ler: totals.overAlder === 1 ? "" : "ler" }),
+        text: t("apiNokler.noekkelDagerGamle", { totalsoverAlder: totals.overAlder, totalsoverAlder1ler: totals.overAlder === 1 ? "" : "ler" }),
         sub: "Anbefalt rotasjon hver 90. dag. Rotér sekvensielt for å unngå nedetid.",
       });
     }

@@ -2049,7 +2049,7 @@ function SegmentReportCard({
                   const indirectN = Number(indirect) || 0;
                   const hasAttrSplit = directN + indirectN > 0;
                   const attrTitle = hasAttrSplit
-                    ? t("landingsBygger.direkteUtmLandingsSide", { fmtindirectN: fmt(indirectN) })
+                    ? t("landingsBygger.direkteUtmLandingsSide", { fmtdirectN: fmt(directN), fmtindirectN: fmt(indirectN) })
                     : undefined;
                   const attrLine = hasAttrSplit ? (
                     <div

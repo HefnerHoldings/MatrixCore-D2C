@@ -153,7 +153,7 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
       ? "Klarte ikke hente sync-logg fra serveren."
       : combined.length === 0
         ? "Ingen sync-aktivitet registrert ennå."
-        : t("syncLogg.hendelserTotaltSisteDoegn", { countsfailed: counts.failed });
+        : t("syncLogg.hendelserTotaltSisteDoegn", { countstotal: counts.total, countslast24h: counts.last24h, countsfailed: counts.failed });
 
   return (
     <>

@@ -144,7 +144,7 @@ export default function AiPolicies() {
             {provider.isLoading
               ? "Laster …"
               : status
-              ? t("aiPolicies.aktivLeverandoerPoliciesAvledet", { policieslength: policies.length })
+              ? t("aiPolicies.aktivLeverandoerPoliciesAvledet", { providerLabel: providerLabel(status.activeProvider), policieslength: policies.length })
               : "Ingen AI-status"}
           </div>
         </div>

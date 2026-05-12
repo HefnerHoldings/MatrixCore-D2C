@@ -180,7 +180,7 @@ export default function SvindelSenter() {
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Svindel-senter</div>
         <div className="text-sm text-slate-500 mt-0.5">
           {fraudQ.isSuccess
-            ? t("svindelSenter.hoeyRisikoOrdreBlokkert", { profileslength: profiles.length })
+            ? t("svindelSenter.hoeyRisikoOrdreBlokkert", { fraudlength: fraud.length, blocked7d: blocked7d, profileslength: profiles.length })
             : "Henter risiko-data…"}
         </div>
       </div>

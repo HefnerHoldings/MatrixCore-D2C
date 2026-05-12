@@ -861,7 +861,7 @@ export default function FunksjonerPerFront() {
                           setLaggingFilterActive(true);
                         }
                       }}
-                      title={t("funksjonerPerFront.klikkFiltrereTabellenDenne", { laggingN: laggingN })}
+                      title={t("funksjonerPerFront.klikkFiltrereTabellenDenne", { laggingN: laggingN, featureWord: laggingN === 1 ? "featuren" : "featurene" })}
                       className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 text-amber-800 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-100 hover:border-amber-300 cursor-pointer"
                       data-testid={`tag-lagging-${f.slug}`}
                     >
@@ -1165,7 +1165,7 @@ export default function FunksjonerPerFront() {
                           title={
                             allOn
                               ? "Aktivert på alle fronter"
-                              : t("funksjonerPerFront.klikkSeFrontMangler", { missingN1er: missingN === 1 ? "" : "er" })
+                              : t("funksjonerPerFront.klikkSeFrontMangler", { missingN: missingN, missingN1er: missingN === 1 ? "" : "er" })
                           }
                           className={[
                             "mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition",
@@ -1182,7 +1182,7 @@ export default function FunksjonerPerFront() {
                           >
                             {coverageLoading && enabledN === 0 && missingN === 0
                               ? "…"
-                              : t("funksjonerPerFront.paaAvTotaltKort", { totalN: totalN })}
+                              : t("funksjonerPerFront.paaAvTotaltKort", { enabledN: enabledN, totalN: totalN })}
                           </span>
                           <span className="text-[10px] opacity-70">fronter</span>
                           {unknownN > 0 && (
@@ -1449,7 +1449,7 @@ function RolloutDrawer({
   const handleActivateAll = () => {
     if (missing.length === 0) return;
     const ok = window.confirm(
-  t("funksjonerPerFront.aktivere", { missinglength1frontf: missing.length === 1 ? "front" : "fronter" }) +
+  t("funksjonerPerFront.aktivere", { featureLabel: featureLabel, missinglength: missing.length, missinglength1frontf: missing.length === 1 ? "front" : "fronter" }) +
   "Dette overstyrer per-front-flagget umiddelbart og kan reverseres ved å sette" +
   "bryteren tilbake til «Default» eller «Av».",
     );

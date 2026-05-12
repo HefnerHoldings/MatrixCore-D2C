@@ -854,10 +854,10 @@ function StringsEditor({
           data-testid="button-suggest-all-empty"
           disabled={bulkSuggesting || suggestingKey !== null}
           onClick={() => suggestAllEmpty(allKeys)}
-          title={t("sprak.brukerAiOversetteAlle", { sourceLocale: sourceLocale })}
+          title={t("sprak.brukerAiOversetteAlle", { sourceLocale: sourceLocale, locale: locale })}
           className="px-3 py-1 bg-violet-800/60 hover:bg-violet-700 rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {bulkSuggesting ? "Foreslår …" : t("sprak.foreslaaAlleTomme", { locale: locale })}
+          {bulkSuggesting ? "Foreslår …" : t("sprak.foreslaaAlleTomme", { sourceLocale: sourceLocale, locale: locale })}
         </button>
       </div>
       {aiError && (

@@ -114,7 +114,8 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
   const roas = campaign.totalSpend > 0 ? (campaign.totalRevenue / campaign.totalSpend).toFixed(1) : "0";
 
   const copyAllForFacebook = (variant: Variant) => {
-    const text = t("adsManagerTabViews.variantClipboardText", { varianttrackingUrl: variant.trackingUrl });
+    const clipboardText = `${variant.primaryText}\n\n${variant.headline}\n\n${variant.description}\n\n${variant.cta}\n${variant.trackingUrl}`;
+    const text = t("adsManagerTabViews.variantClipboardText", { clipboardText });
     navigator.clipboard.writeText(text);
   };
 

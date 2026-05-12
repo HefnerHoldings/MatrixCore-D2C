@@ -230,8 +230,8 @@ export default function EcomKommandoSentral() {
       const top = chQ.data.channels[0];
       items.push({
         tone: "mulighet", label: "KANAL",
-        text: t("ecomKommandoSentral.staarOmsetningen", { topsharetoFixed0: top.share.toFixed(0) }),
-        sub: t("ecomKommandoSentral.krSisteDoegnOrdre", { toporders: top.orders }),
+        text: t("ecomKommandoSentral.staarOmsetningen", { topchannel: top.channel, topsharetoFixed0: top.share.toFixed(0) }),
+        sub: t("ecomKommandoSentral.krSisteDoegnOrdre", { toprevenueFormatted: formatNok(top.revenue), toporders: top.orders }),
         onClick: goto("rapport"), testId: "ai-insight-kanal",
       });
     }

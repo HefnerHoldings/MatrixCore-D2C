@@ -1760,7 +1760,7 @@ export function NerveShell({
             data-testid="btn-workspace"
             aria-haspopup="menu"
             aria-expanded={workspaceOpen}
-            aria-label={t("_shell.byttSideButikkNaa", { workspacename: workspace.name })}
+            aria-label={t("_shell.byttSideButikkNaa", { workspacename: workspace.name, workspacedomain: workspace.domain })}
           >
             <div className="relative shrink-0 ml-0.5">
               <div

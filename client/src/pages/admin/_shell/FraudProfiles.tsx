@@ -140,7 +140,7 @@ export default function FraudProfiles() {
         const reason = j?.reason ?? `HTTP ${res.status}`;
         setFeedback({ kind: "err", msg: `Trening hoppet over: ${reason}` });
       } else {
-        setFeedback({ kind: "ok", msg: t("fraudProfiles.modellVTrentRader", { fmtPctjmetricsprecis: fmtPct(j.metrics?.precision) }) });
+        setFeedback({ kind: "ok", msg: t("fraudProfiles.modellVTrentRader", { jversion: j.version, jrowCount: j.rowCount, fmtPctjmetricsprecis: fmtPct(j.metrics?.precision) }) });
         await loadModel();
       }
     } catch (e) {

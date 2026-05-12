@@ -444,7 +444,7 @@ export default function NettbutikkRapport() {
           accent={accent}
           label="Antall ordre"
           value={stats ? stats.totalOrders.toLocaleString("nb-NO") : "—"}
-          sub={stats ? t("nettbutikkRapport.fullfoertVenter", { statspendingOrders: stats.pendingOrders }) : "Henter…"}
+          sub={stats ? t("nettbutikkRapport.fullfoertVenter", { statscompletedOrders: stats.completedOrders, statspendingOrders: stats.pendingOrders }) : "Henter…"}
           testId="kpi-orders"
         />
         <KpiCard
@@ -487,7 +487,7 @@ export default function NettbutikkRapport() {
             tone: "advarsel",
             label: "TIPS",
             text: channels.length > 0
-              ? t("nettbutikkRapport.salgskanalerAktiveStaar", { channels0revenueMath: ((channels[0].revenue / Math.max(1, totalChannelRev)) * 100).toFixed(1) })
+              ? t("nettbutikkRapport.salgskanalerAktiveStaar", { channelslength: channels.length, channels0channel: channels[0].channel, channels0revenueMath: ((channels[0].revenue / Math.max(1, totalChannelRev)) * 100).toFixed(1) })
               : "Ingen kanal-data tilgjengelig",
             sub: "Bredere kanal-miks reduserer risiko ved kanal-svikt.",
           },

@@ -1462,7 +1462,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         ts,
         tid: o.dato,
         av: "Ordresystem",
-        tittel: t("kunde360Drawer.status", { oid: o.id }),
+        tittel: t("kunde360Drawer.status", { ostatus: o.status, oid: o.id }),
         sub: t("kunde360Drawer.beloepObelop", { obelop: o.belop }),
         kontekst: `Ordre ${o.id}`,
       });

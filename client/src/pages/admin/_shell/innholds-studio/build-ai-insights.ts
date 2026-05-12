@@ -40,7 +40,7 @@ export function buildAiInsights({
       label: "SIST PUBLISERT",
       text: stats.lastPublished.title,
       sub: stats.lastPublished.publishedAt
-        ? t("innholdsStudio.publisert", { statslastPublishedsl: stats.lastPublished.slug })
+        ? t("innholdsStudio.publisert", { publishedRelative: new Date(stats.lastPublished.publishedAt).toLocaleDateString("nb-NO"), statslastPublishedsl: stats.lastPublished.slug })
         : t("innholdsStudio.publisertPaaSlug", { statslastPublishedsl: stats.lastPublished.slug }),
       onClick: goto("art"),
       testId: "ai-insight-sist",

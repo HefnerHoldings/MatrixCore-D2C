@@ -137,7 +137,7 @@ export default function Anmeldelser() {
         items={[
           {
             tone: stats && stats.averageRating >= 4 ? "mulighet" : "advarsel", label: "RATING",
-            text: stats ? t("anmeldelser.snittRatingGodkjenteAnmeldelser", { statsapprovedReviews: stats.approvedReviews }) : "Henter rating…",
+            text: stats ? t("anmeldelser.snittRatingGodkjenteAnmeldelser", { statsaverageRating: stats.averageRating, statsapprovedReviews: stats.approvedReviews }) : "Henter rating…",
             sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Vurder å løfte topp-anmeldelser til produktsidene.",
             onClick: goto("prod"), testId: "ai-anm-0",
           },

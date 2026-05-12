@@ -213,7 +213,7 @@ export function KlarnaBetalingerPanel({ embedded = false }: { embedded?: boolean
   }
   if (payments.some((p) => p.status === "failed" || p.status === "psp_failed")) {
     const n = payments.filter((p) => p.status === "failed" || p.status === "psp_failed").length;
-    aiItems.push({ tone: "kritisk", label: "AVSLAG", text: t("klarnaBetalinger.avslaatteKlarnaBestillingSiste", { n1er: n === 1 ? "" : "er" }), sub: "Sjekk fraud_status; mest vanlig årsak er fraud-rejection." });
+    aiItems.push({ tone: "kritisk", label: "AVSLAG", text: t("klarnaBetalinger.avslaatteKlarnaBestillingSiste", { n: n, n1er: n === 1 ? "" : "er" }), sub: "Sjekk fraud_status; mest vanlig årsak er fraud-rejection." });
   }
 
   return (

@@ -84,7 +84,7 @@ export default function InkassoOversikt() {
       if (!res.ok) throw new Error(j?.error ?? "Feil");
       setFeedback({
         kind: "ok",
-        msg: t("inkassoOversikt.inkassoTickPaaminnelserInkasso", { jhandoffs0: j.handoffs ?? 0 }),
+        msg: t("inkassoOversikt.inkassoTickPaaminnelserInkasso", { jreminders: j.reminders ?? 0, jnotices: j.notices ?? 0, jhandoffs0: j.handoffs ?? 0 }),
       });
       await load();
     } catch (e) {

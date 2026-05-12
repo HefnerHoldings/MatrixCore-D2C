@@ -154,7 +154,7 @@ export default function EpostOutbox() {
     setBulkResult(null);
     const target = (statusFilter === "bouncing" ? "bouncing" : "failed") as "failed" | "bouncing";
     const res = await bulkRetry.mutateAsync({ status: target, channel: "email", limit: 100 });
-    setBulkResult( t("epostOutbox.sendtNyttFeilet", { resfailed: res.failed }));
+    setBulkResult( t("epostOutbox.sendtNyttFeilet", { ressucceeded: res.succeeded, resattempted: res.attempted, resfailed: res.failed }));
   };
 
   // Task #1150 — Re-trigg alle "gitt opp"-rader i ett kall (resetter
