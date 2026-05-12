@@ -227,7 +227,7 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
     aiItems.push({
       tone: "advarsel",
       label: "VENTER CAPTURE",
-      text: t("vippsBetalinger.autoriserteVipps", { totalstrengerHandlin: totals.trengerHandling, totalstrengerHandlin: totals.trengerHandling === 1 ? "" : "er" }),
+      text: t("vippsBetalinger.autoriserteVippsBetalingVenter", { totalstrengerHandlin: totals.trengerHandling, totalstrengerHandlinSuffix: totals.trengerHandling === 1 ? "" : "er" }),
       sub: "Vipps trekker ikke pengene før admin trykker Capture; autorisasjonen utløper etter 7 dager.",
       onClick: () => setFilter("trenger_handling"),
       testId: "ai-vipps-needs-action",

@@ -8501,7 +8501,7 @@
     "tilbakeTilArtikler": "Tilbake til Artikler",
     "ingenSvakheterFunnetPaaDenne": "Ingen svakheter funnet på denne artikkelen.",
     "lagreUtkast": "Lagre utkast",
-    "funnetGjennomgaaFoerPublisering": "{{detaljsvakheterlengt}} {{detaljsvakheterlengt}} funnet — gjennomgå før publisering."
+    "funnetGjennomgaaFoerPublisering": "{{detaljsvakheterlengt}} {{detaljsvakheterlengtSuffix}} funnet — gjennomgå før publisering."
   },
   "artikler": {
     "aIUtkastIProduksjonVenter": "AI-utkast i produksjon — venter på syntese, fakta-sjekk eller review.",
@@ -11256,7 +11256,7 @@
     "totaltMedlemmerAktiveMedlemmer": "{{count}} aktive medlemmer · {{roles}} roller · {{pending}} åpne invitasjoner venter på aksept",
     "redigerPil": "Rediger →",
     "redigerRolerPil": "Rediger roller →",
-    "brukere": "{{totaltMedlemmer}} av {{totaltMedlemmer}} brukere"
+    "brukere": "{{totaltMedlemmer}} av {{totaltMedlemmerTotal}} brukere"
   },
   "tema": {
     "endringeneGjelderNaaForValgt": "Endringene gjelder nå for valgt front.",
@@ -11551,7 +11551,7 @@
     "avbryt": "AVBRYT",
     "ingenKontoerKonfigurertEnnaa": "Ingen kontoer konfigurert ennå.",
     "providersLengthKontoer": "{{count}} konto(er)",
-    "autoriserteVippsBetalingVenter": "{{totalstrengerHandlin}} autoriserte Vipps-betaling{{totalstrengerHandlin}} venter på manuell capture.",
+    "autoriserteVippsBetalingVenter": "{{totalstrengerHandlin}} autoriserte Vipps-betaling{{totalstrengerHandlinSuffix}} venter på manuell capture.",
     "betalingSortertNyestFoerst": "{{filteredPaymentsleng}} av {{paymentslength}} betaling{{paymentslength1__er}} — sortert nyest først",
     "captureVippsNaa": "Capture {{formatNokNumberpamou}} fra Vipps nå?"
   },

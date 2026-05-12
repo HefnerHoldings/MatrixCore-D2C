@@ -8484,7 +8484,7 @@
     "tilbakeTilArtikler": "Back to Articles",
     "ingenSvakheterFunnetPaaDenne": "No weaknesses found on this article.",
     "lagreUtkast": "Save draft",
-    "funnetGjennomgaaFoerPublisering": "{{detaljsvakheterlengt}} {{detaljsvakheterlengt}} found — review before publishing."
+    "funnetGjennomgaaFoerPublisering": "{{detaljsvakheterlengt}} {{detaljsvakheterlengtSuffix}} found — review before publishing."
   },
   "artikler": {
     "aIUtkastIProduksjonVenter": "AI draft in production — waiting for synthesis, fact-check, or review.",
@@ -11239,7 +11239,7 @@
     "totaltMedlemmerAktiveMedlemmer": "{{count}} active members · {{roles}} roles · {{pending}} open invitations waiting for acceptance",
     "redigerPil": "Edit →",
     "redigerRolerPil": "Edit roles →",
-    "brukere": "{{totaltMedlemmer}} of {{totaltMedlemmer}} users"
+    "brukere": "{{totaltMedlemmer}} of {{totaltMedlemmerTotal}} users"
   },
   "tema": {
     "endringeneGjelderNaaForValgt": "Changes now apply to the selected front.",
@@ -11534,7 +11534,7 @@
     "avbryt": "CANCEL",
     "ingenKontoerKonfigurertEnnaa": "No accounts configured yet.",
     "providersLengthKontoer": "{{count}} account(s)",
-    "autoriserteVippsBetalingVenter": "{{totalstrengerHandlin}} authorized Vipps payment{{totalstrengerHandlin}} waiting for manual capture.",
+    "autoriserteVippsBetalingVenter": "{{totalstrengerHandlin}} authorized Vipps payment{{totalstrengerHandlinSuffix}} waiting for manual capture.",
     "betalingSortertNyestFoerst": "{{filteredPaymentsleng}} of {{paymentslength}} payment{{paymentslength1__er}} — sorted newest first",
     "captureVippsNaa": "Capture {{formatNokNumberpamou}} from Vipps now?"
   },
