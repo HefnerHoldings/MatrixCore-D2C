@@ -84,7 +84,18 @@ const INITIAL_FORM: FormState = {
   significancePct: 95,
 };
 
-export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
+export function AbTestOppsetterOverlay({
+  onClose,
+  prefilledAdCampaignId,
+  prefilledCampaignName,
+}: {
+  onClose: () => void;
+  // Task #2118 — når satt, kobles eksperimentet automatisk til en konkret
+  // ad-kampanje (prefilt fra KampanjeDetalj). Vises som en låst chip i
+  // overskriften så det er tydelig hva eksperimentet hører til.
+  prefilledAdCampaignId?: string | null;
+  prefilledCampaignName?: string | null;
+}) {
   useEscClose(onClose);
   const { toast } = useToast();
   const createExp = useCreateExperiment();
@@ -114,6 +125,7 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
         ...parsed.data,
         description: parsed.data.description || null,
         goalDescription: parsed.data.goalDescription || null,
+        adCampaignId: prefilledAdCampaignId ?? null,
       });
       toast({ title: "Eksperiment opprettet", description: `«${created.name}» er klar til å starte.` });
       onClose();
@@ -134,6 +146,12 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
             <div>
               <div className="text-base font-semibold text-slate-900">Opprett A/B-test</div>
               <div className="text-[12px] text-slate-500 mt-0.5">Mål to varianter mot hverandre — vinn med data, ikke magefølelse.</div>
+              {prefilledAdCampaignId && (
+                <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded bg-pink-50 text-pink-700 border border-pink-200" data-testid="chip-prefilled-campaign">
+                  <span className="font-semibold">Knyttes til kampanje:</span>
+                  <span className="font-mono">{prefilledCampaignName ?? prefilledAdCampaignId}</span>
+                </div>
+              )}
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>

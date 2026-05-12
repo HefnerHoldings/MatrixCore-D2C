@@ -1,6 +1,6 @@
 import { db } from "../db";
 import { eq, gte, and, sql } from "drizzle-orm";
-import { adPlatformConnections, adLevelPerformance, adOptimizationReports, portalAlerts, alertEvents, portalUsers, adCampaigns, adCreativeVariants, adSpend } from "@shared/schema";
+import { adPlatformConnections, adLevelPerformance, adOptimizationReports, portalAlerts, alertEvents, portalUsers, adCampaigns, adCreativeVariants, adSpend, inboxSignals } from "@shared/schema";
 import { logger } from "../logger";
 
 let lastAdSyncHour: number | null = null;
@@ -441,6 +441,68 @@ export async function processPortalAlerts(): Promise<void> {
     }
   } catch (error) {
     logger.error("PortalAlerts", "Fatal error", { error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+// Task #2118 — Budsjett-pacing-alarm.
+//
+// Kjører hver time. For hver aktive kampanje hvor projisert oppbruks-dato er
+// innen 7 dager (`alarm: true`), opprettes en `inboxSignals`-rad i portal-
+// alarm-kanalen. Idempotens via `contextKey = pacing:<YYYY-MM-DD>:<campaignId>`
+// — én alarm per kampanje per dag (det aktive uniqkt-indekset på
+// (type, context_key) hindrer duplikater så lenge raden ikke er dismisset).
+let lastPacingAlertHour: number | null = null;
+
+export async function processBudgetPacingAlerts(): Promise<void> {
+  try {
+    const now = new Date();
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+    if (lastPacingAlertHour === norwayHour) return;
+
+    const { calculateBudgetPacing } = await import("../services/budget-pacing");
+    const summary = await calculateBudgetPacing();
+    const dayKey = now.toISOString().slice(0, 10);
+    let opened = 0;
+
+    for (const c of summary.campaigns) {
+      if (!c.alarm) continue;
+      const days = c.daysRemaining ?? 0;
+      const severity = days <= 2 ? "crit" : "warn";
+      const projectedDate = c.projectedExhaustion
+        ? new Date(c.projectedExhaustion).toLocaleDateString("nb-NO", { day: "numeric", month: "short" })
+        : "snart";
+      try {
+        await db.insert(inboxSignals).values({
+          type: "budget_pacing_burnout",
+          severity,
+          title: `Budsjett tomt om ${days.toFixed(1)} dager — ${c.name}`,
+          body: `Med snittforbruk kr ${Math.round(c.dailyRate)} per dag rekker budsjettet til ca. ${projectedDate}. Gjenstår kr ${Math.round(c.remainingBudget)} av kr ${Math.round(c.budget)}.`,
+          entityIds: [c.campaignId],
+          contextKey: `pacing:${dayKey}:${c.campaignId}`,
+          context: {
+            campaignId: c.campaignId,
+            campaignName: c.name,
+            platform: c.platform,
+            dailyRate: c.dailyRate,
+            daysRemaining: c.daysRemaining,
+            projectedExhaustion: c.projectedExhaustion,
+            remainingBudget: c.remainingBudget,
+            budget: c.budget,
+          },
+          generatedBy: "rule",
+        }).onConflictDoNothing();
+        opened++;
+      } catch (insertErr) {
+        logger.warn("BudgetPacing", "Inbox signal insert failed", { error: insertErr instanceof Error ? insertErr.message : String(insertErr), campaignId: c.campaignId });
+      }
+    }
+
+    lastPacingAlertHour = norwayHour;
+    if (opened > 0) {
+      logger.info("BudgetPacing", `${opened} pacing-alarm(er) skrevet til inbox`);
+    }
+  } catch (error) {
+    logger.error("BudgetPacing", "Fatal error", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 

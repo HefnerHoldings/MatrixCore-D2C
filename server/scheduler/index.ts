@@ -3,7 +3,7 @@ import { logger } from "../logger";
 import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItems } from "./content-pipeline";
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync, processGscPageMetricsSync, processGa4ChannelMetricsSync, processResendBackupPull } from "./analytics-jobs";
-import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
+import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders, processBudgetPacingAlerts } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts, processTryOnCleanup } from "./ecommerce-jobs";
 import { processScheduledRuns } from "./scheduled-runs";
 
@@ -791,6 +791,7 @@ export async function runScheduler(): Promise<void> {
     await processAdmarketSync();
     await processMarketingAiScheduledJobs();
     await processPortalAlerts();
+    await processBudgetPacingAlerts();
     await processAiCitationCheck();
     await processCannibalizationAnalysis();
 

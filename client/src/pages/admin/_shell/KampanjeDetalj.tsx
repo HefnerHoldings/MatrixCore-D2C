@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
-import { formatNok, useAdCampaign, useAdCampaigns, useAdCreatives, useAdVariants, type AdCampaign, type AdCreative } from "@/hooks/useAdminApi";
+import { formatNok, useAdCampaign, useAdCampaigns, useAdCreatives, useAdVariants, useExperiments, type AdCampaign, type AdCreative, type MarketingExperiment } from "@/hooks/useAdminApi";
 import { CrossFrontPublishDialog } from "@/components/admin/CrossFrontPublishDialog";
+import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { Send } from "lucide-react";
 
 import { useTranslation } from "react-i18next";
@@ -31,6 +32,133 @@ function statusFor(c: AdCampaign | undefined): { tone: "ok" | "warn" | "crit"; l
 function formatDato(s: string | null): string {
   if (!s) return "—";
   return new Date(s).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
+}
+
+// Task #2118 — visning av eksperimenter knyttet til en konkret kampanje.
+// Trekker MarketingExperiment-rader filtrert på adCampaignId og rendrer en
+// kompakt liste med variant-split, status og signifikans-progresjon. Knapp
+// for "Nytt eksperiment" åpner AbTestOppsetterOverlay med kampanjen prefilt.
+function statusBadge(status: string): { tone: "ok" | "warn" | "crit"; label: string } {
+  switch (status) {
+    case "active":
+    case "running":
+      return { tone: "ok", label: "Kjører" };
+    case "completed":
+    case "concluded":
+      return { tone: "warn", label: "Avsluttet" };
+    case "paused":
+      return { tone: "crit", label: "Pauset" };
+    case "planned":
+      return { tone: "warn", label: "Planlagt" };
+    default:
+      return { tone: "warn", label: status };
+  }
+}
+
+// Task #2118 — Reell signifikans-status, utledet fra aggregert
+// experiment_results-data + konfigurert minSampleSize. Ingen statistisk
+// p-verdi (vi har ikke per-variant samples i schemaet enda), men gir admin
+// et faktisk progresjonsmål framfor bare det konfigurerte målet.
+function significanceStatus(e: MarketingExperiment): { label: string; tone: "ok" | "warn" | "crit" } {
+  const visits = Number(e.totalVisits ?? 0);
+  const minSample = Number(e.minSampleSize ?? 0);
+  const target = e.significancePct ?? 95;
+  if (e.status === "planned") return { label: "Ikke startet", tone: "warn" };
+  if (e.status === "completed" || e.status === "concluded") {
+    return { label: `Avsluttet · ${visits.toLocaleString("nb-NO")} besøk`, tone: "ok" };
+  }
+  if (minSample <= 0) {
+    return { label: `${visits.toLocaleString("nb-NO")} besøk`, tone: "warn" };
+  }
+  if (visits >= minSample) {
+    return { label: `Klar for analyse (${target}% mål)`, tone: "ok" };
+  }
+  const pct = Math.min(99, Math.round((visits / minSample) * 100));
+  return { label: `Samler data ${pct}% (${visits.toLocaleString("nb-NO")} / ${minSample.toLocaleString("nb-NO")})`, tone: "warn" };
+}
+
+function ExperimentPanel({ campaign }: { campaign: AdCampaign | undefined }) {
+  const [showOverlay, setShowOverlay] = useState(false);
+  const expQ = useExperiments({ adCampaignId: campaign?.id ?? null });
+  const list = useMemo<MarketingExperiment[]>(() => expQ.data ?? [], [expQ.data]);
+  const running = list.filter((e) => e.status === "active" || e.status === "running").length;
+  const completed = list.filter((e) => e.status === "completed" || e.status === "concluded").length;
+
+  return (
+    <>
+      <Card
+        title="Eksperimenter på kampanjen"
+        subtitle={
+          campaign
+            ? expQ.isSuccess
+              ? `${list.length} eksperimenter · ${running} kjører · ${completed} avsluttet`
+              : "Henter eksperimenter…"
+            : "Ingen kampanje"
+        }
+        action={
+          campaign && (
+            <button
+              onClick={() => setShowOverlay(true)}
+              className={`text-[11px] ${accent.bg} text-white px-2.5 py-1 rounded`}
+              data-testid="btn-nytt-eksperiment-kampanje"
+            >+ Nytt eksperiment</button>
+          )
+        }
+      >
+        {!campaign && <div className="text-[12px] text-slate-500 py-6 text-center">Ingen kampanje funnet.</div>}
+        {campaign && expQ.isLoading && <div className="text-[12px] text-slate-500 py-6 text-center">Henter eksperimenter…</div>}
+        {campaign && expQ.isError && <div className="text-[12px] text-rose-600 py-6 text-center" data-testid="text-experiments-error">Kunne ikke hente eksperimenter.</div>}
+        {campaign && expQ.isSuccess && list.length === 0 && (
+          <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="text-experiments-empty">
+            Ingen eksperimenter kjører på denne kampanjen ennå. Start ett for å validere varianter med ekte data.
+          </div>
+        )}
+        {campaign && expQ.isSuccess && list.length > 0 && (
+          <ul className="divide-y divide-slate-100">
+            {list.map((e) => {
+              const badge = statusBadge(e.status);
+              const splitA = e.trafficSplitA ?? 50;
+              const splitB = 100 - splitA;
+              const sig = significanceStatus(e);
+              return (
+                <li
+                  key={e.id}
+                  className="py-2.5 grid grid-cols-12 items-center gap-3"
+                  data-testid={`row-eksperiment-${e.id}`}
+                >
+                  <div className="col-span-4 min-w-0">
+                    <div className="text-sm font-medium text-slate-800 truncate" title={e.name}>{e.name}</div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {e.variantALabel ?? "Variant A"} <span className="text-slate-400">vs</span> {e.variantBLabel ?? "Variant B"}
+                    </div>
+                  </div>
+                  <div className="col-span-2 text-[11px] tabular-nums text-slate-600">
+                    A {splitA}% · B {splitB}%
+                  </div>
+                  <div className="col-span-4 text-[11px] tabular-nums" data-testid={`text-eksp-sig-${e.id}`}>
+                    <span className={
+                      sig.tone === "ok" ? "text-emerald-700" :
+                      sig.tone === "crit" ? "text-rose-700" : "text-slate-600"
+                    }>{sig.label}</span>
+                  </div>
+                  <div className="col-span-2 text-right">
+                    <StatusPill tone={badge.tone}>{badge.label}</StatusPill>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+      {showOverlay && campaign && (
+        <AbTestOppsetterOverlay
+          onClose={() => setShowOverlay(false)}
+          prefilledAdCampaignId={campaign.id}
+          prefilledCampaignName={campaign.name}
+        />
+      )}
+    </>
+  );
 }
 
 export default function KampanjeDetalj() {
@@ -327,6 +455,7 @@ export default function KampanjeDetalj() {
         </Card>
       </div>
 
+      <ExperimentPanel campaign={campaign} />
       {campaign && (
         <CrossFrontPublishDialog
           open={crossFrontOpen}

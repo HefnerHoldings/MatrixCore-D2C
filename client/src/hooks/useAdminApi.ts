@@ -2248,14 +2248,37 @@ export interface MarketingExperiment {
   goalMetric: string | null;
   goalTarget: number | null;
   createdBy: string | null;
+  // Task #2118 — kobling til ad-kampanje (nullable). Brukes av Kampanje-
+  // Detalj-eksperiment-panelet for å vise kun eksperimenter som hører til
+  // kampanjen, og for prefill av create-modalen.
+  adCampaignId: string | null;
+  variantALabel?: string | null;
+  variantBLabel?: string | null;
+  trafficSplitA?: number | null;
+  significancePct?: number | null;
+  minSampleSize?: number | null;
+  // Task #2118 — aggregerte tall fra experiment_results, brukes til å
+  // vise reell progresjon mot minSampleSize i KampanjeDetalj-panelet.
+  totalVisits?: number | null;
+  totalConversions?: number | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export function useExperiments() {
+export function useExperiments(opts?: { adCampaignId?: string | null }) {
+  const adCampaignId = opts?.adCampaignId ?? null;
+  // Stabil query-key med felles prefiks, slik at
+  // `invalidateQueries(["/api/admin/experiments"])` rammer både den
+  // ufiltrerte listen og alle filter-varianter (Task #2118).
+  const queryKey = adCampaignId
+    ? ["/api/admin/experiments", { adCampaignId }]
+    : ["/api/admin/experiments"];
+  const url = adCampaignId
+    ? `/api/admin/experiments?adCampaignId=${encodeURIComponent(adCampaignId)}`
+    : "/api/admin/experiments";
   return useQuery<MarketingExperiment[]>({
-    queryKey: ["/api/admin/experiments"],
-    queryFn: () => fetchJson<MarketingExperiment[]>("/api/admin/experiments"),
+    queryKey,
+    queryFn: () => fetchJson<MarketingExperiment[]>(url),
   });
 }
 
@@ -2272,6 +2295,8 @@ export interface CreateExperimentInput {
   runtimeDays: number;
   significancePct: number;
   productSlug?: string | null;
+  // Task #2118 — bind eksperiment til en konkret ad-kampanje.
+  adCampaignId?: string | null;
 }
 
 export function useCreateExperiment() {
@@ -2284,6 +2309,44 @@ export function useCreateExperiment() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
     },
+  });
+}
+
+// Task #2118 — Budsjett-pacing for Markedsplassen.
+// Aggregert + per-kampanje burnout-projeksjon basert på spend siste 7 dager.
+export interface BudgetPacingCampaign {
+  campaignId: string;
+  name: string;
+  platform: string | null;
+  budget: number;
+  totalSpend: number;
+  remainingBudget: number;
+  dailyRate: number;
+  daysRemaining: number | null;
+  projectedExhaustion: string | null;
+  alarm: boolean;
+}
+
+export interface BudgetPacingResponse {
+  generatedAt: string;
+  windowDays: number;
+  aggregate: {
+    activeCampaigns: number;
+    totalBudget: number;
+    totalSpend: number;
+    remainingBudget: number;
+    dailyRate: number;
+    daysRemaining: number | null;
+    projectedExhaustion: string | null;
+    alarmCount: number;
+  };
+  campaigns: BudgetPacingCampaign[];
+}
+
+export function useBudgetPacing() {
+  return useQuery<BudgetPacingResponse>({
+    queryKey: ["/api/admin/marketing/budget-pacing"],
+    queryFn: () => fetchJson<BudgetPacingResponse>("/api/admin/marketing/budget-pacing"),
   });
 }
 

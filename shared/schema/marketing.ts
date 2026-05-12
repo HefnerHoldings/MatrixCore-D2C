@@ -674,11 +674,16 @@ export const marketingExperiments = pgTable("marketing_experiments", {
   aiProposalId: varchar("ai_proposal_id"),
   approvedBy: text("approved_by"),
   approvedAt: timestamp("approved_at"),
+  // Task #2118 — kobler eksperiment til en konkret ad-kampanje slik at
+  // KampanjeDetalj kan vise eksperiment-panel og snarvei. Nullable for
+  // bakoverkomp. med eksperimenter som ikke er kampanje-spesifikke.
+  adCampaignId: varchar("ad_campaign_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("mkt_experiments_status_idx").on(table.status),
   index("mkt_experiments_product_idx").on(table.productSlug),
+  index("mkt_experiments_ad_campaign_idx").on(table.adCampaignId),
 ]);
 
 export const insertMarketingExperimentSchema = createInsertSchema(marketingExperiments).omit({
