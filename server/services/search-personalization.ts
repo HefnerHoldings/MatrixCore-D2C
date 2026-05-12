@@ -154,12 +154,19 @@ export async function applyPersonalizationRerank(
   // Hent kategori-slugs for alle produkt-id-er i ÉN spørring.
   const productIds = products.map((p) => p.id);
   const slugMap = new Map<string, Set<string>>();
+  // NB: `pca.product_id` er `varchar` i schema. Drizzle's sql-template
+  // binder et JS-array som én skalær-param, så `= ANY($1)` gir
+  // `malformed array literal: "<uuid>"` fordi pg-driveren sender arrayet
+  // serialisert som tekst. Vi bygger derfor en eksplisitt IN-liste via
+  // `sql.join` (samme mønster som `server/storage/orders.ts` o.l.).
+  if (productIds.length === 0) return products;
+  const idList = sql.join(productIds.map((id) => sql`${id}`), sql`, `);
   try {
     const r = await db.execute<{ product_id: string; slug: string }>(sql`
       SELECT pca.product_id, pc.slug
         FROM product_category_assignments pca
         INNER JOIN product_categories pc ON pc.id = pca.category_id
-        WHERE pca.product_id = ANY(${productIds})
+        WHERE pca.product_id IN (${idList})
     `);
     for (const row of r.rows) {
       const pid = String(row.product_id);
