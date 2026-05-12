@@ -291,6 +291,17 @@ export function OrbCanvas({
       // gult for notification.new tar over hele halo-strålen.
       const haloCol = transientActive ? transient!.color : col0;
 
+      // Partikkel-farge: hub-fargen løftet til høy luminans så svermen
+      // beholder en luminøs «sky»-følelse, men bærer hub-identitet
+      // (gull/blå/lilla/rosa/grønn) istedet for å være ren hvit.
+      // L=0.86 = nesten hvit med tydelig hue, leselig på både mørk og lys bakgrunn.
+      const particleHsl: [number, number, number] = [
+        currentHsl[0][0],
+        Math.min(0.6, currentHsl[0][1] * 0.7),
+        Math.max(0.86, currentHsl[0][2]),
+      ];
+      const particleCol = hslToHex(...particleHsl);
+
       const audioLvl = audioLevelRef?.current ?? 0;
       const breathe = 1 + audioLvl * 0.12 + Math.sin(t * 0.022) * 0.010;
       const ringR = BASE_R * currentSpreadMult * breathe;
@@ -364,17 +375,25 @@ export function OrbCanvas({
 
       // Levende form-morfing — svært lavfrekvent squash/stretch på X/Y
       // gir hele svermen en organisk «pust» mellom oval og sirkel.
-      // Holdes på ±3.5 % så maks envelope (morph * liveR) blir ~1.068
-      // og svermen aldri stikker utenfor halo-konturen ved ringR*1.08.
-      const morphX = 1 + Math.sin(t * 0.0029) * 0.035;
-      const morphY = 1 + Math.cos(t * 0.0035 + 1.3) * 0.035;
+      // Holdes på ±4.5 %; max envelope (morph * liveR) blir ~1.093,
+      // godt innenfor halo-konturen ved ringR*1.10.
+      const morphX = 1 + Math.sin(t * 0.0029) * 0.045;
+      const morphY = 1 + Math.cos(t * 0.0035 + 1.3) * 0.045;
 
       // Bølgefront som vandrer rundt overflaten — gir følelsen av at noe
-      // forsøker å forme seg. Phasen drifter sakte, og hver partikkel
-      // får en alpha-boost basert på vinkel-avstand til bølge-toppen.
-      const waveAngle = (t * 0.006) % PI2;
+      // forsøker å forme seg. Hastighet skalerer med state (lytter/tenker/
+      // snakker = raskere bølge) og audio-nivå, så orben føles mer aktiv
+      // når den jobber. Idle: ~0.006/t (rolig). Peak: ~0.022/t (energisk).
+      const waveSpeed = 0.006 * (0.7 + currentSpeedMult * 0.6 + audioLvl * 1.2);
+      const waveAngle = (t * waveSpeed) % PI2;
       const waveCos = Math.cos(waveAngle);
       const waveSin = Math.sin(waveAngle);
+
+      // Konstellasjons-buffer — vi samler indekser av front-vendte
+      // highlights mens vi projiserer, og kobler nære par etter rendering.
+      // Cap på 80 så vi aldri sprenger O(n²)-budsjettet selv ved mange brights.
+      const constIdx: number[] = [];
+      const CONST_CAP = 80;
 
       // Projiser alle dots in-place.
       for (let i = 0; i < COUNT; i++) {
@@ -415,6 +434,11 @@ export function OrbCanvas({
         p.bright = d.bright;
         p.depth01 = (rz + 1) * 0.5;
         p.wave = waveBoost;
+
+        // Samle front-vendte highlights for konstellasjons-linjer.
+        if (d.bright && p.depth01 > 0.60 && constIdx.length < CONST_CAP) {
+          constIdx.push(i);
+        }
       }
 
       // Z-sorter index-array (insertion sort — se FORBEDRING 2).
@@ -446,23 +470,62 @@ export function OrbCanvas({
           // av størrelse + alpha gir ekte lys-belte-følelse.
           * (1 + p.wave * 0.35);
 
-        // Hvite prikker — INGEN per-partikkel state-fargelegging.
+        // Partikler bærer hub-tinten (gull/blå/lilla/rosa/grønn) men er
+        // luminøse nok til å lese som «lysstøv». Highlights får varm glow
+        // i ren state-farge så de skinner gjennom svermen.
         if (p.bright && p.depth01 > 0.55) {
           ctx.save();
           ctx.shadowColor = col0;
-          // Sterkere glow på highlights så «stjernene» skinner gjennom svermen.
           ctx.shadowBlur = dotR * (6 + p.wave * 4);
-          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha * 1.3, 1) * 255);
+          ctx.fillStyle = particleCol + hex2(Math.min(alpha * 1.3, 1) * 255);
           ctx.beginPath();
           ctx.arc(p.x, p.y, dotR * 1.3, 0, PI2);
           ctx.fill();
           ctx.restore();
         } else {
-          ctx.fillStyle = "#ffffff" + hex2(Math.min(alpha, 1) * 235);
+          ctx.fillStyle = particleCol + hex2(Math.min(alpha, 1) * 235);
           ctx.beginPath();
           ctx.arc(p.x, p.y, dotR, 0, PI2);
           ctx.fill();
         }
+      }
+
+      // Konstellasjons-linjer mellom nære front-vendte highlights.
+      // Effekten skal antyde at noe inne forsøker å koble seg sammen,
+      // ikke et fast nettverk — vi limiterer per highlight til de få
+      // nærmeste naboene og fader sterkt med avstand så det blir mykt.
+      if (constIdx.length > 1) {
+        const maxDist = W * 0.22;
+        const maxDist2 = maxDist * maxDist;
+        ctx.save();
+        ctx.lineWidth = Math.max(0.5, W * 0.006);
+        for (let a = 0; a < constIdx.length; a++) {
+          const pa = projected[constIdx[a]];
+          // Sjekk bare neste ~6 indeks-naboer — gir varierte par over tid
+          // siden constIdx-rekkefølgen følger partikkel-IDen, ikke posisjon.
+          const bMax = Math.min(constIdx.length, a + 7);
+          for (let b = a + 1; b < bMax; b++) {
+            const pb = projected[constIdx[b]];
+            const dx = pa.x - pb.x;
+            const dy = pa.y - pb.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > maxDist2) continue;
+            const dist = Math.sqrt(d2);
+            const proximity = 1 - dist / maxDist;
+            // Linjer pulserer med bølgefronten — sterkere når begge endene
+            // ligger i bølgens highlight-belte, så koblingene oppstår og
+            // forsvinner i takt med at bølgen feier rundt orben.
+            const pairWave = (pa.wave + pb.wave) * 0.5;
+            const lineAlpha = proximity * proximity * (0.18 + pairWave * 0.45);
+            if (lineAlpha < 0.02) continue;
+            ctx.strokeStyle = particleCol + hex2(Math.min(1, lineAlpha) * 255);
+            ctx.beginPath();
+            ctx.moveTo(pa.x, pa.y);
+            ctx.lineTo(pb.x, pb.y);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
       }
 
       // Sentralt lyspunkt — diskret kjerne med state-farget glød.
