@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useEscClose } from "../_shell";
-import { useTriggerAutopilot } from "@/hooks/useAdminApi";
+import {
+  useTriggerAutopilot,
+  useGenerateCampaignPage,
+  useGenerateStandaloneImage,
+} from "@/hooks/useAdminApi";
 
 type GenerateKind = "article" | "landing" | "image";
 
@@ -9,10 +13,6 @@ interface KindOption {
   value: GenerateKind;
   label: string;
   sub: string;
-  available: boolean;
-  unavailableReason?: string;
-  ctaHref?: string;
-  ctaLabel?: string;
 }
 
 const KIND_OPTIONS: KindOption[] = [
@@ -20,52 +20,114 @@ const KIND_OPTIONS: KindOption[] = [
     value: "article",
     label: "Artikkel",
     sub: "Full SEO-artikkel via autopilot-pipelinen (SEO-radar → utkast → review).",
-    available: true,
   },
   {
     value: "landing",
     label: "Landingsside",
     sub: "Konverterende kampanje-side med tone, vinkel og produkt-profil.",
-    available: false,
-    unavailableReason: "Krever produkt-/kampanje-kontekst — startes fra Sider-verktøyet.",
-    ctaHref: "/admin/sider",
-    ctaLabel: "Åpne Sider →",
   },
   {
     value: "image",
     label: "Bilde / hero",
-    sub: "Hero-/AI-bilde for valgt artikkel eller kampanje.",
-    available: false,
-    unavailableReason: "Genereres fra en konkret artikkel eller kampanje.",
-    ctaHref: "/admin/innhold/review",
-    ctaLabel: "Åpne Review →",
+    sub: "AI-generert hero-bilde basert på et emne — lagres i media-biblioteket.",
   },
 ];
+
+const PAGE_TYPES: { value: "conversion_lp" | "native_advertorial" | "editorial_review"; label: string }[] = [
+  { value: "conversion_lp", label: "Konverterings-LP" },
+  { value: "native_advertorial", label: "Native advertorial" },
+  { value: "editorial_review", label: "Redaksjonell test" },
+];
+
+const DEFAULT_PRODUCT_PROFILE = {
+  name: "Royal Tan",
+  description:
+    "Premium beta-karoten-tilskudd som gir hud en naturlig varm glød. Norsk produsert, vegansk, og levert som månedlig abonnement.",
+  ingredients: "Beta-karoten 15 mg, naturlige antioksidanter, kaldpresset olje",
+  usp: "Naturlig glød uten sol — månedlig abonnement med fri frakt",
+};
 
 export function GenerateContentModal({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
   const [, navigate] = useLocation();
   const [kind, setKind] = useState<GenerateKind>("article");
+  const [topic, setTopic] = useState("");
+  const [tone, setTone] = useState("Overbevisende, varm og tillitvekkende");
+  const [pageType, setPageType] =
+    useState<"conversion_lp" | "native_advertorial" | "editorial_review">("conversion_lp");
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const triggerAutopilot = useTriggerAutopilot();
+  const [success, setSuccess] = useState<React.ReactNode | null>(null);
 
-  const selected = KIND_OPTIONS.find((o) => o.value === kind)!;
+  const triggerAutopilot = useTriggerAutopilot();
+  const generateLanding = useGenerateCampaignPage();
+  const generateImage = useGenerateStandaloneImage();
+
+  const isPending =
+    triggerAutopilot.isPending || generateLanding.isPending || generateImage.isPending;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
-    if (!selected.available) {
-      if (selected.ctaHref) {
-        navigate(selected.ctaHref);
-        onClose();
-      }
-      return;
-    }
+
     try {
-      await triggerAutopilot.mutateAsync();
-      setSuccess("Autopilot startet — pipeline plukker neste emne fra SEO-radar.");
+      if (kind === "article") {
+        await triggerAutopilot.mutateAsync();
+        setSuccess("Autopilot startet — pipeline plukker neste emne fra SEO-radar.");
+        return;
+      }
+
+      if (!topic.trim()) {
+        setError("Skriv inn et emne før du starter genereringen.");
+        return;
+      }
+
+      if (kind === "landing") {
+        const page = await generateLanding.mutateAsync({
+          pageType,
+          angle: topic.trim(),
+          tone: tone.trim() || "Overbevisende",
+          productProfile: DEFAULT_PRODUCT_PROFILE,
+        });
+        setSuccess(
+          <span>
+            Landingsside opprettet som utkast:{" "}
+            <button
+              type="button"
+              onClick={() => {
+                navigate(`/admin/sider`);
+                onClose();
+              }}
+              className="underline font-medium"
+              data-testid="link-generate-landing-result"
+            >
+              {page.title || page.slug}
+            </button>
+            . Åpne LandingsBygger for å redigere og publisere.
+          </span>,
+        );
+        return;
+      }
+
+      if (kind === "image") {
+        const result = await generateImage.mutateAsync({ subject: topic.trim() });
+        setSuccess(
+          <span>
+            Hero-bilde lagret i media-biblioteket.{" "}
+            <a
+              href={result.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-medium"
+              data-testid="link-generate-image-result"
+            >
+              Åpne bildet
+            </a>{" "}
+            (alt: «{result.alt}»).
+          </span>,
+        );
+        return;
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -109,7 +171,11 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() => setKind(opt.value)}
+                      onClick={() => {
+                        setKind(opt.value);
+                        setError(null);
+                        setSuccess(null);
+                      }}
                       className={`text-left border rounded-md px-3 py-2 transition-colors ${
                         active
                           ? "border-violet-500 bg-violet-50"
@@ -118,14 +184,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
                       data-testid={`btn-generate-kind-${opt.value}`}
                       aria-pressed={active}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-sm font-medium text-slate-800">{opt.label}</div>
-                        {!opt.available && (
-                          <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                            Eget verktøy
-                          </span>
-                        )}
-                      </div>
+                      <div className="text-sm font-medium text-slate-800">{opt.label}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">{opt.sub}</div>
                     </button>
                   );
@@ -133,13 +192,74 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
               </div>
             </div>
 
-            {!selected.available && selected.unavailableReason && (
-              <div
-                className="text-[12px] text-slate-700 bg-slate-50 border border-slate-200 rounded px-3 py-2"
-                data-testid="text-generate-unavailable"
-              >
-                {selected.unavailableReason}
+            {(kind === "landing" || kind === "image") && (
+              <div>
+                <label
+                  className="text-[11px] tracking-wider text-slate-500 uppercase"
+                  htmlFor="generate-topic"
+                >
+                  {kind === "landing" ? "Vinkling / emne" : "Emne for hero-bildet"}
+                </label>
+                <input
+                  id="generate-topic"
+                  type="text"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder={
+                    kind === "landing"
+                      ? "F.eks. «Naturlig glød til sommeren»"
+                      : "F.eks. «Kvinne på strand i gyllent kveldslys»"
+                  }
+                  className="mt-1 w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+                  data-testid="input-generate-topic"
+                />
               </div>
+            )}
+
+            {kind === "landing" && (
+              <>
+                <div>
+                  <label
+                    className="text-[11px] tracking-wider text-slate-500 uppercase"
+                    htmlFor="generate-pagetype"
+                  >
+                    Sidetype
+                  </label>
+                  <select
+                    id="generate-pagetype"
+                    value={pageType}
+                    onChange={(e) =>
+                      setPageType(
+                        e.target.value as "conversion_lp" | "native_advertorial" | "editorial_review",
+                      )
+                    }
+                    className="mt-1 w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+                    data-testid="select-generate-pagetype"
+                  >
+                    {PAGE_TYPES.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    className="text-[11px] tracking-wider text-slate-500 uppercase"
+                    htmlFor="generate-tone"
+                  >
+                    Tone
+                  </label>
+                  <input
+                    id="generate-tone"
+                    type="text"
+                    value={tone}
+                    onChange={(e) => setTone(e.target.value)}
+                    className="mt-1 w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+                    data-testid="input-generate-tone"
+                  />
+                </div>
+              </>
             )}
 
             {error && (
@@ -170,15 +290,11 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
               </button>
               <button
                 type="submit"
-                disabled={selected.available && triggerAutopilot.isPending}
+                disabled={isPending}
                 className="text-sm bg-violet-600 text-white px-3 py-1.5 rounded disabled:opacity-50"
                 data-testid="btn-submit-generate"
               >
-                {selected.available
-                  ? triggerAutopilot.isPending
-                    ? "Starter…"
-                    : "Start generering"
-                  : (selected.ctaLabel ?? "Åpne verktøy")}
+                {isPending ? "Starter…" : "Start generering"}
               </button>
             </div>
           </form>
