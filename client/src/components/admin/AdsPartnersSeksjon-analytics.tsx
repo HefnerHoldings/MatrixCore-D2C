@@ -267,7 +267,7 @@ export function AIAnalyse() {
   if (lowPerformers.length > 0) {
     actionItems.push({
       type: "pause",
-      text: t("adsPartnersSeksjonAnalytics.lowPerformerslengthKampanjeRHarUnder", { lowPerformerslength: lowPerformers.length }),
+      text: t("adsPartnersSeksjonAnalytics.kampanjeRKonverteringsrateVurder", { lowPerformerslength: lowPerformers.length }),
       priority: "high",
     });
   }

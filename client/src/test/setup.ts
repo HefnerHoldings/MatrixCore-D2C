@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 
 // Task #1753 — Initialiser admin-i18n før tester rendrer admin-komponenter
 // som bruker `useTranslation()`. Uten dette returnerer fallback-`t` den rå
-// nøkkelen ("funksjoner.togglesOgScoper") i stedet for den oversatte teksten,
+// nøkkelen ("funksjoner.togglesTversScopeR") i stedet for den oversatte teksten,
 // og tester som asserter på menneskelig tekst (f.eks. "3 toggles") feiler.
 // Vi initialiserer i nb (default) — samme som produksjon — uten å kalle
 // `installAdminAutoTranslator` (som POSTer til /api/admin/i18n/auto-translate

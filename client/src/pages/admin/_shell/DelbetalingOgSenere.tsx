@@ -60,7 +60,7 @@ function MethodCard({ row, frontId }: { row: BnplConfigRow; frontId: string }) {
       qc.invalidateQueries({ queryKey: ["/api/admin/bnpl/configs", frontId] });
       qc.invalidateQueries({ queryKey: ["/api/admin/bnpl/audit", frontId] });
     },
-    onError: (e: Error) => setMsg( t("delbetalingOgSenere.feilEmessage", { emessage: e.message })),
+    onError: (e: Error) => setMsg( t("delbetalingOgSenere.feil", { emessage: e.message })),
   });
 
   const stub = row.method === "vipps_senere";

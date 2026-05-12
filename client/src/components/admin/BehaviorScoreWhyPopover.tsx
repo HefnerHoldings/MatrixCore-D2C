@@ -147,7 +147,7 @@ export function BehaviorScoreWhyPopover({
       const res = await fetch(`/api/admin/behavioral/profiles?${params.toString()}`, {
         credentials: "include",
       });
-      if (!res.ok) throw new Error( t("behaviorScoreWhyPopover.feilResstatus", { resstatus: res.status }));
+      if (!res.ok) throw new Error( t("behaviorScoreWhyPopover.feil", { resstatus: res.status }));
       const json = (await res.json()) as ProfilesResponse;
       const profile = json.profiles?.[0];
       if (!profile) {

@@ -3825,6 +3825,53 @@ export function useUpdateAutopilotConfig() {
   });
 }
 
+// Task #2096 — Generer en landingsside direkte fra "Generer innhold"-modalen
+// i Innholds-studio. Backend (`/api/campaign-pages/generate`) lager utkast
+// via campaign-page-engine og returnerer hele rad-objektet, slik at klienten
+// kan navigere til Sider/LandingsBygger med id-en.
+export interface GenerateLandingPageInput {
+  pageType: "conversion_lp" | "native_advertorial" | "editorial_review";
+  angle: string;
+  tone?: string;
+  productProfile: {
+    name: string;
+    description: string;
+    ingredients?: string;
+    price?: string;
+    usp?: string;
+  };
+  campaignId?: string | null;
+  slug?: string;
+}
+export function useGenerateCampaignPage() {
+  const qc = useQueryClient();
+  return useMutation<CampaignPage, Error, GenerateLandingPageInput>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/campaign-pages/generate", input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/campaign-pages"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/pages"] });
+    },
+  });
+}
+
+// Task #2096 — Standalone hero-bilde via gpt-image-1; resultatet lagres i
+// media-biblioteket og URL-en returneres så modalen kan vise lenken inline.
+export function useGenerateStandaloneImage() {
+  const qc = useQueryClient();
+  return useMutation<{ url: string; alt: string; subject: string }, Error, { subject: string }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/admin/standalone-image/generate", input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/media-assets"] });
+    },
+  });
+}
+
 export function useTriggerAutopilot() {
   const qc = useQueryClient();
   return useMutation<AutopilotRunRow, Error, void>({

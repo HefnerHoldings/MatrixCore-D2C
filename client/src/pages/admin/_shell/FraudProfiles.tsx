@@ -140,11 +140,11 @@ export default function FraudProfiles() {
         const reason = j?.reason ?? `HTTP ${res.status}`;
         setFeedback({ kind: "err", msg: `Trening hoppet over: ${reason}` });
       } else {
-        setFeedback({ kind: "ok", msg: t("fraudProfiles.modellVJVersionTrent", { fmtPctjmetricsprecis: fmtPct(j.metrics?.precision) }) });
+        setFeedback({ kind: "ok", msg: t("fraudProfiles.modellVTrentRader", { jversion: j.version, jrowCount: j.rowCount, fmtPctjmetricsprecis: fmtPct(j.metrics?.precision) }) });
         await loadModel();
       }
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudProfiles.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudProfiles.feil", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setTraining(false);
     }
@@ -220,7 +220,7 @@ export default function FraudProfiles() {
       await load();
       setSelected(null);
     } catch (e) {
-      setFeedback({ kind: "err", msg: t("fraudProfiles.feilEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
+      setFeedback({ kind: "err", msg: t("fraudProfiles.feil", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setActing(null);
     }

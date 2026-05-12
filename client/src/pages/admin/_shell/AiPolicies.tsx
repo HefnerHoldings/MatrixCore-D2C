@@ -38,7 +38,7 @@ export default function AiPolicies() {
           bruksomrade: "Tekst-generering (autopilot)",
           modell: primary,
           begrensninger: [
-  t("aiPolicies.maksConfigtextsperrunTeksterPerKjoering", { configtextsPerRun: config.textsPerRun }),
+  t("aiPolicies.maksTeksterKjoering", { configtextsPerRun: config.textsPerRun }),
             `Kvalitets-terskel ${config.qualityGateThreshold}`,
           ],
         });
@@ -48,7 +48,7 @@ export default function AiPolicies() {
           id: "bilde-generering",
           bruksomrade: "Bilde-generering (autopilot)",
           modell: primary,
-          begrensninger: [ t("aiPolicies.maksConfigimagesperrunBilderPerKjoering", { configimagesPerRun: config.imagesPerRun })],
+          begrensninger: [ t("aiPolicies.maksBilderKjoering", { configimagesPerRun: config.imagesPerRun })],
         });
       }
       if (config.videosPerRun > 0) {
@@ -56,7 +56,7 @@ export default function AiPolicies() {
           id: "video-generering",
           bruksomrade: "Video-generering (autopilot)",
           modell: primary,
-          begrensninger: [ t("aiPolicies.maksConfigvideosperrunVideoerPerKjoering", { configvideosPerRun: config.videosPerRun })],
+          begrensninger: [ t("aiPolicies.maksVideoerKjoering", { configvideosPerRun: config.videosPerRun })],
         });
       }
       if (config.landingPagesPerRun > 0) {
@@ -64,7 +64,7 @@ export default function AiPolicies() {
           id: "landingsside-generering",
           bruksomrade: "Landings-side (autopilot)",
           modell: primary,
-          begrensninger: [ t("aiPolicies.maksConfiglandingpagespePerKjoering", { configlandingPagesPe: config.landingPagesPerRun })],
+          begrensninger: [ t("aiPolicies.maksKjoering", { configlandingPagesPe: config.landingPagesPerRun })],
         });
       }
     }
@@ -144,7 +144,7 @@ export default function AiPolicies() {
             {provider.isLoading
               ? "Laster …"
               : status
-              ? t("aiPolicies.aktivLeverandoerProviderlabelStatusActiveprovider", { policieslength: policies.length })
+              ? t("aiPolicies.aktivLeverandoerPoliciesAvledet", { providerLabel: providerLabel(status.activeProvider), policieslength: policies.length })
               : "Ingen AI-status"}
           </div>
         </div>

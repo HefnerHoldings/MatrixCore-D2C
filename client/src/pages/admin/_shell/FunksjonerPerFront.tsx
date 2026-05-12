@@ -673,7 +673,7 @@ export default function FunksjonerPerFront() {
           className="text-sm bg-slate-900 text-white px-3 py-1.5 rounded-md hover:bg-slate-700 disabled:opacity-40"
           data-testid="button-save-features"
         >
-          {saveMutation.isPending ? "Lagrer …" : t("funksjonerPerFront.lagreEndringerDirtykeyslength", { dirtyKeyslength: dirtyKeys.length })}
+          {saveMutation.isPending ? "Lagrer …" : t("funksjonerPerFront.lagreEndringer", { dirtyKeyslength: dirtyKeys.length })}
         </button>
       }
     >
@@ -861,7 +861,7 @@ export default function FunksjonerPerFront() {
                           setLaggingFilterActive(true);
                         }
                       }}
-                      title={t("funksjonerPerFront.klikkForAaFiltrereTabellen", { laggingN: laggingN })}
+                      title={t("funksjonerPerFront.klikkFiltrereTabellenDenne", { laggingN: laggingN, featureWord: laggingN === 1 ? "featuren" : "featurene" })}
                       className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 text-amber-800 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-100 hover:border-amber-300 cursor-pointer"
                       data-testid={`tag-lagging-${f.slug}`}
                     >
@@ -1005,7 +1005,7 @@ export default function FunksjonerPerFront() {
                     >
                       {bulkLaggingMutation.isPending
                         ? "Aktiverer …"
-                        : t("funksjonerPerFront.aktiverAlleLaggingrowslengthHalterFeatures", { laggingRowslength: laggingRows.length })}
+                        : t("funksjonerPerFront.aktiverAlleHalterFeatures", { laggingRowslength: laggingRows.length })}
                     </button>
                   )}
                   <button
@@ -1034,7 +1034,7 @@ export default function FunksjonerPerFront() {
                   data-testid="text-bulk-lagging-result"
                 >
                   <div className="font-semibold">
-                    {t("funksjonerPerFront.aktiverteOkCountFeaturesAaDenneFronten", { okCount: bulkLaggingMutation.data.okCount })}
+                    {t("funksjonerPerFront.aktiverteFeatureSDenne", { okCount: bulkLaggingMutation.data.okCount })}
                   </div>
                   {bulkLaggingMutation.data.errors.length > 0 && (
                     <div className="mt-1">
@@ -1165,7 +1165,7 @@ export default function FunksjonerPerFront() {
                           title={
                             allOn
                               ? "Aktivert på alle fronter"
-                              : t("funksjonerPerFront.klikkForAaSeMissingn", { missingN1er: missingN === 1 ? "" : "er" })
+                              : t("funksjonerPerFront.klikkSeFrontMangler", { missingN: missingN, missingN1er: missingN === 1 ? "" : "er" })
                           }
                           className={[
                             "mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition",
@@ -1182,13 +1182,13 @@ export default function FunksjonerPerFront() {
                           >
                             {coverageLoading && enabledN === 0 && missingN === 0
                               ? "…"
-                              : t("funksjonerPerFront.paaEnablednTotaln", { totalN: totalN })}
+                              : t("funksjonerPerFront.paaAvTotaltKort", { enabledN: enabledN, totalN: totalN })}
                           </span>
                           <span className="text-[10px] opacity-70">fronter</span>
                           {unknownN > 0 && (
                             <span
                               className="text-[10px] text-amber-700"
-                              title={t("funksjonerPerFront.unknownNFronterLasterFortsattEller", { unknownN: unknownN })}
+                              title={t("funksjonerPerFront.fronterLasterFortsattFikk", { unknownN: unknownN })}
                               data-testid={`text-rollout-unknown-${r.key}`}
                             >
                               · ukjent: {unknownN}
@@ -1253,7 +1253,7 @@ export default function FunksjonerPerFront() {
                                 data-testid={`text-no-front-url-${r.key}`}
                               >
                                 {"Fronten har ikke koblet et eget domene ennå —"}
-                                {t("funksjonerPerFront.testPaaFrontPath", { frontPath: guide.frontPath })}
+                                {t("funksjonerPerFront.testDomenetSatt", { frontPath: guide.frontPath })}
                                 opp.
                               </div>
                             )}
@@ -1449,7 +1449,7 @@ function RolloutDrawer({
   const handleActivateAll = () => {
     if (missing.length === 0) return;
     const ok = window.confirm(
-  t("funksjonerPerFront.aktivereFeaturelabelPaaMissingLength", { missinglength1frontf: missing.length === 1 ? "front" : "fronter" }) +
+  t("funksjonerPerFront.aktivere", { featureLabel: featureLabel, missinglength: missing.length, missinglength1frontf: missing.length === 1 ? "front" : "fronter" }) +
   "Dette overstyrer per-front-flagget umiddelbart og kan reverseres ved å sette" +
   "bryteren tilbake til «Default» eller «Av».",
     );
@@ -1559,7 +1559,7 @@ function RolloutDrawer({
               >
                 {isPending
                   ? "Aktiverer …"
-                  : t("funksjonerPerFront.aktiverPaaAlleGjenstaaendeMissinglength", { missinglength: missing.length })}
+                  : t("funksjonerPerFront.aktiverAlleGjenstaaende", { missinglength: missing.length })}
               </button>
             </div>
             {missing.length === 0 ? (
@@ -1567,7 +1567,7 @@ function RolloutDrawer({
                 className="text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-md px-3 py-2"
                 data-testid="text-rollout-all-on"
               >
-                {t("funksjonerPerFront.featurenErAktivertPaaAlleTotalKnownFronter", { totalKnown })}
+                {t("funksjonerPerFront.featurenAktivertAlleFronter", { totalKnown })}
               </div>
             ) : (
               <ul
@@ -1659,7 +1659,7 @@ function RolloutDrawer({
               data-testid="text-rollout-result"
             >
               <div className="font-semibold">
-                {t("funksjonerPerFront.aktiverteFeaturenPaaResultOkCount", { okCount: result.okCount })}
+                {t("funksjonerPerFront.aktiverteFeaturenFron", { okCount: result.okCount })}
               </div>
               {result.errors.length > 0 && (
                 <ul className="mt-1 list-disc list-inside space-y-0.5">

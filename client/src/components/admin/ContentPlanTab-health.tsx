@@ -84,7 +84,7 @@ export function ProductionHealthDashboard() {
             {stats.weeklyTarget ? <span className="text-base font-normal text-stone-400"> / {stats.weeklyTarget}</span> : null}
           </p>
           <p className="text-xs text-stone-500 mt-0.5">
-            {stats.weeklyTarget ? t("contentPlanTabHealth.avUkemaalStatsweeklytarget", { statsweeklyTarget: stats.weeklyTarget }) : "artikler generert"}
+            {stats.weeklyTarget ? t("contentPlanTabHealth.ukemaal", { statsweeklyTarget: stats.weeklyTarget }) : "artikler generert"}
           </p>
           {stats.weeklyTarget && (stats.weeklyProgress ?? stats.generatedThisWeek) >= stats.weeklyTarget && (
             <span className="inline-block mt-1 text-[10px] font-medium text-[#D4AF37] bg-stone-50 px-1.5 py-0.5">{"Mål nådd"}</span>

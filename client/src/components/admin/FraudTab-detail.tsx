@@ -353,7 +353,7 @@ export function OrderExpandedDetail({
               <span className={`text-sm font-bold ${(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).color}`}>
                 {(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).label}
               </span>
-              <span className={ t("fraudTabDetail.textXsFontSemiboldPx", { recConfigassessmentr: (recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color })}>
+              <span className={`text-xs font-semibold px-2 py-0.5 ${(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).bg} ${(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color}`}>
                 {(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).label}
               </span>
             </div>

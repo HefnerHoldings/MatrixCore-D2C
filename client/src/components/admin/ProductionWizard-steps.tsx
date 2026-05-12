@@ -314,7 +314,7 @@ export function StepSchedule({
               <div className="text-xs text-stone-600 space-y-1.5">
                 <p>
                   <span className="font-semibold text-stone-800">{recs.schedule.recommendedFrequency} artikler/uke</span>
-                  {" "}— {recs.strategy.contentPhase === "cold_start" ? "oppstartsfase, bygg indeks raskt" : t("productionWizardSteps.basertPaaRecsstrategytotalartPubliserteArtikler", { recsstrategytotalArt: recs.strategy.totalArticles })}
+                  {" "}— {recs.strategy.contentPhase === "cold_start" ? "oppstartsfase, bygg indeks raskt" : t("productionWizardSteps.basertPubliserteArtikler", { recsstrategytotalArt: recs.strategy.totalArticles })}
                 </p>
                 {recs.schedule.peakHours.length > 0 && (
                   <p className="text-stone-500">

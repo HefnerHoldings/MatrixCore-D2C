@@ -361,7 +361,7 @@ function ThresholdsCard() {
                               onClick={() => mutation.mutate({ clearFrontId: row.frontId })}
                               disabled={mutation.isPending}
                               className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                              title={t("signifikansTerskler.fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT })}
+                              title={t("signifikansTerskler.fallTilbakeGlobalt", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT })}
                               data-testid={`btn-clear-${row.frontId}`}
                             >
                               Bruk globalt
@@ -646,7 +646,7 @@ function SuggestThresholdButton({
       onClick={() => onApply(suggested)}
       disabled={isSaving}
       className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40"
-      title={t("signifikansTerskler.settOverstyringTilFmtnumsuggestedMedian", { fmtNumsuggested: fmtNum(suggested) })}
+      title={t("signifikansTerskler.settOverstyringMedianP50", { fmtNumsuggested: fmtNum(suggested) })}
       data-testid={`btn-suggest-${testIdPrefix}`}
     >
       Sett {fmtNum(suggested)}

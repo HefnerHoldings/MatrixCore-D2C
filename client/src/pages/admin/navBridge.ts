@@ -75,6 +75,12 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     setup: { kind: "hubPage", hub: "matrixcore", page: "setup" },
     fronts: { kind: "hubPage", hub: "matrixcore", page: "fronts" },
     temaer: { kind: "hubPage", hub: "matrixcore", page: "temaer" },
+    // Task #2100 — Sidebar-en lar brukeren hoppe direkte til en av Temaer-
+    // fanene via under-radene. Ids `temaer-overrides` og `temaer-hello`
+    // emittes fra `matrixcoreNav` og lander på samme hub-side med riktig
+    // `?tab=`-query forhånds-valgt.
+    "temaer-overrides": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "overrides" } },
+    "temaer-hello": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "hello" } },
     funksjoner: { kind: "hubPage", hub: "matrixcore", page: "funksjoner" },
   },
   nettbutikk: {
@@ -158,7 +164,9 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     kalender: { kind: "hubPage", hub: "innhold", page: "kalender" },
     abtest: { kind: "hubPage", hub: "innhold", page: "abtest" },
     // Task #730 — sidebar-lenker som tidligere ikke navigerte.
-    tema: { kind: "hubPage", hub: "innhold", page: "tema" },
+    // Task #2098 — `tema` er slått sammen med matrixcore/temaer; aliaset
+    // peker på den unifiserte hubben med overrides-fanen aktiv.
+    tema: { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "overrides" } },
     blokker: { kind: "hubPage", hub: "innhold", page: "blokker" },
     kvalitet: { kind: "hubPage", hub: "innhold", page: "kvalitet" },
     cmp: { kind: "hubPage", hub: "innhold", page: "cmp" },
@@ -318,6 +326,12 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     // Artikler-siden (`goto("review")`) og bookmarks.
     "ko",
     "review",
+    // Task #2098 — `tema` (Innhold → Tema) er slått sammen med
+    // matrixcore/temaer til én flate. Sidebar-raden under Innhold er
+    // fjernet, men bridge-mappingen beholdes som dyp-lenkings-alias slik
+    // at gamle snarveier/bookmarks som peker på id-en `tema` fortsatt
+    // routes til den unifiserte hubben med overrides-fanen aktiv.
+    "tema",
   ],
   marked: [
     // Plattform-snarveier til KoblingerHub. `meta`/`google`/`tiktok`

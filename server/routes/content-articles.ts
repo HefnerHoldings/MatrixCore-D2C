@@ -685,6 +685,64 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  // Task #2096 — Standalone hero/illustrasjon-generering uten å være
+  // bundet til en spesifikk artikkel. Brukes av "Generer innhold"-modalen
+  // i Innholds-studio når redaktøren velger "Bilde / hero" + et emne.
+  // Resultatet havner i media-biblioteket (createMediaAsset) og URL-en
+  // returneres så modalen kan vise lenken inline.
+  app.post("/api/admin/standalone-image/generate", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const subject = typeof req.body?.subject === "string" ? req.body.subject.trim() : "";
+      if (!subject) return res.status(400).json({ error: "Emne er påkrevd" });
+
+      const { default: OpenAI } = await import("openai");
+      const { buildPhotorealisticPrompt, saveImageToStorage } = await import("../image-pipeline");
+
+      const apiKey = process.env.OPENAI_API_KEY;
+      if (!apiKey) return res.status(503).json({ error: "OPENAI_API_KEY mangler — kan ikke generere bilde" });
+
+      const openai = new OpenAI({ apiKey });
+      const safePrompt = buildPhotorealisticPrompt(`Editorial lifestyle hero photograph related to: ${subject}. Luxury aesthetic, warm natural lighting, premium feel`);
+      logger.info("StandaloneImage", `Generating hero for subject: "${subject.substring(0, 150)}"`);
+
+      const response = await openai.images.generate({
+        model: "gpt-image-1",
+        prompt: safePrompt,
+        n: 1,
+        size: "1536x1024",
+        quality: "high",
+      });
+
+      const respData = response as unknown as { data?: Array<{ b64_json?: string }> };
+      const b64 = respData.data?.[0]?.b64_json;
+      if (!b64) return res.status(500).json({ error: "Bildegenerering feilet" });
+
+      const buffer = Buffer.from(b64, "base64");
+      const altText = `Illustrasjon: ${subject}`;
+      const syntheticId = `standalone-${Date.now().toString(36)}`;
+      const result = await saveImageToStorage(
+        syntheticId,
+        { buffer, contentType: "image/png" },
+        null,
+        subject,
+        altText,
+        "hero",
+        true,
+      );
+
+      if (!result) return res.status(500).json({ error: "Kunne ikke lagre bilde" });
+
+      res.json({ url: result.url, alt: result.alt, subject });
+    } catch (error: unknown) {
+      const errObj = error as { code?: string; message?: string } | null;
+      if (errObj?.code === "content_policy_violation" || (errObj?.message ?? "").includes("content_policy")) {
+        return res.status(400).json({ error: "Bildet ble blokkert av innholdsfilter. Prøv et annet emne." });
+      }
+      logger.error("StandaloneImage", "Generation failed", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere bilde" });
+    }
+  });
+
   app.post("/api/articles/bulk/generate-images", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { ids, force } = req.body as { ids?: string[]; force?: boolean };

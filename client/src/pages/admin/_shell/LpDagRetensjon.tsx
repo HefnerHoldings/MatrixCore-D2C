@@ -113,7 +113,7 @@ function RetentionCard() {
     onSuccess: (next) => {
       qc.setQueryData(["admin", "lp-daily-retention"], next);
       qc.invalidateQueries({ queryKey: ["admin", "lp-daily-retention"] });
-      toast({ title: "Lagret", description: t("lpDagRetensjon.nyRetentionNextsettingsretentioDager", { nextsettingsretentio: next.settings.retentionDays }) });
+      toast({ title: "Lagret", description: t("lpDagRetensjon.nyRetentionDager", { nextsettingsretentio: next.settings.retentionDays }) });
     },
     onError: (err) => {
       toast({
@@ -183,7 +183,7 @@ function RetentionCard() {
             </div>
             <div className="text-[11px] text-rose-700 mt-0.5" data-testid="text-stale-detail">
               {lastSuccessAt
-                ? t("lpDagRetensjon.sisteVellykkedeKjoeringFmtdatetimelastsucce", { fmtDateTimelastSucce: fmtDateTime(lastSuccessAt) })
+                ? t("lpDagRetensjon.sisteVellykkedeKjoering", { fmtDateTimelastSucce: fmtDateTime(lastSuccessAt) })
                 : "Ingen vellykkede kjøringer er registrert ennå."}
               {" "}{"Sjekk scheduler-helsen, eller bruk «Kjør prune nå» under for å verifisere at jobben fungerer."}
             </div>

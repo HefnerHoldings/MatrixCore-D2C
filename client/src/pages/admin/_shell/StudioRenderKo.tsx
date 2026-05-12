@@ -135,7 +135,7 @@ export function StudioRenderKoContent({
       { id: job.id },
       {
         onSuccess: () => {
-          toast({ title: "Render-jobb startet på nytt", description: t("studioRenderKo.jobbShortidjobidErLagtI", { shortIdjobid: shortId(job.id) }) });
+          toast({ title: "Render-jobb startet på nytt", description: t("studioRenderKo.jobbLagtKoe", { shortIdjobid: shortId(job.id) }) });
           if (openJob?.id === job.id) setOpenJob(null);
         },
         onError: (err) => toast({ title: "Retry feilet", description: err.message, variant: "destructive" }),

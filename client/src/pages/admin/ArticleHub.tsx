@@ -360,7 +360,7 @@ export default function ArticleHub() {
                 )}
                 {blueprintSiblings.length > 0 && (
                   <span className="uppercase tracking-wider text-stone-500" data-testid="text-blueprint-siblings-count">
-                    {t("articleHub.siblingVariant", { count: blueprintSiblings.length, defaultValue: t("articleHub.blueprintSiblingsLengthSoeskenVariantBlueprintsibl", { blueprintSiblingslen: blueprintSiblings.length === 1 ? "" : "er" }) })}
+                    {t("articleHub.siblingVariant", { count: blueprintSiblings.length, defaultValue: t("articleHub.soeskenVariant", { blueprintSiblingslength: blueprintSiblings.length, blueprintSiblingslen: blueprintSiblings.length === 1 ? "" : "er" }) })}
                   </span>
                 )}
               </div>

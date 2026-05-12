@@ -113,7 +113,7 @@ export function JsonTreeNode({
                   data-testid={`tree-key-${childPath}`}
                   onClick={(e) => { e.stopPropagation(); onSelect(childPath); }}
                   style={{ color: "#9bd0e0", cursor: "pointer", padding: "1px 2px", borderRadius: 2, background: selectedPath === childPath ? "#1a3a4a" : "transparent" }}
-                  title={t("jsonTreeNode.velgChildpath", { childPath: childPath })}
+                  title={t("jsonTreeNode.velg", { childPath: childPath })}
                 >
                   {k}
                 </span>

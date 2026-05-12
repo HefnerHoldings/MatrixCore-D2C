@@ -437,7 +437,7 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
                     }),
                   });
                   if (!r.ok) {
-                    setError( t("frontProvisioningWizard.kunneIkkeOppretteStandardlagerAwaitrtext", { awaitrtext: await r.text() }));
+                    setError( t("frontProvisioningWizard.kunneOppretteStandardlager", { awaitrtext: await r.text() }));
                     return;
                   }
                 }
@@ -890,7 +890,7 @@ function DomainStep(props: {
         ? `Sjekker ${poll.domain} …`
         : countdown !== null
           ? `Neste sjekk om ${countdown}s · ${elapsedSec}s siden start`
-          : t("frontProvisioningWizard.venterPaaNesteSjekkElapsedsec", { elapsedSec: elapsedSec });
+          : t("frontProvisioningWizard.venterNesteSjekkS", { elapsedSec: elapsedSec });
       return { tone: "pending", label: "Venter på DNS", sublabel: sub };
     }
     if (!verifyResult) return { tone: "neutral", label: "Ikke verifisert" };

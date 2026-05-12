@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "../_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
 
 interface PromptRow {
   id: string;
@@ -40,10 +41,24 @@ function categoryFor(key: string): string {
   }
 }
 
+interface DraftState {
+  name: string;
+  description: string;
+  model: string;
+  systemPrompt: string;
+  userPromptTemplate: string;
+  temperature: number;
+}
+
 export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
   const [filter, setFilter] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [draft, setDraft] = useState<DraftState | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toggleErrorKey, setToggleErrorKey] = useState<string | null>(null);
+  const qc = useQueryClient();
 
   const promptsQ = useQuery<PromptsListResponse>({
     queryKey: ["/api/admin/ai-prompts"],
@@ -79,6 +94,74 @@ export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
     }
   }
 
+  function startEdit(r: PromptRow) {
+    setEditingKey(r.key);
+    setSaveError(null);
+    setDraft({
+      name: r.name,
+      description: r.description ?? "",
+      model: r.model,
+      systemPrompt: r.systemPrompt,
+      userPromptTemplate: r.userPromptTemplate,
+      temperature: r.temperature,
+    });
+  }
+
+  function cancelEdit() {
+    setEditingKey(null);
+    setDraft(null);
+    setSaveError(null);
+  }
+
+  async function invalidatePrompts() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-prompts"] }),
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey[0];
+          return typeof k === "string" && k.startsWith("/api/admin/ai-prompts/");
+        },
+      }),
+    ]);
+  }
+
+  const saveMut = useMutation({
+    mutationFn: async (vars: { key: string; draft: DraftState }) => {
+      const r = await apiRequest("PATCH", `/api/admin/ai-prompts/${vars.key}`, {
+        name: vars.draft.name,
+        description: vars.draft.description ? vars.draft.description : null,
+        model: vars.draft.model,
+        systemPrompt: vars.draft.systemPrompt,
+        userPromptTemplate: vars.draft.userPromptTemplate,
+        temperature: vars.draft.temperature,
+      });
+      return r.json();
+    },
+    onSuccess: async () => {
+      await invalidatePrompts();
+      cancelEdit();
+    },
+    onError: (e) => {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    },
+  });
+
+  const toggleMut = useMutation({
+    mutationFn: async (vars: { key: string; isActive: boolean }) => {
+      const r = await apiRequest("PATCH", `/api/admin/ai-prompts/${vars.key}`, {
+        isActive: vars.isActive,
+      });
+      return r.json();
+    },
+    onSuccess: async () => {
+      setToggleErrorKey(null);
+      await invalidatePrompts();
+    },
+    onError: (_e, vars) => {
+      setToggleErrorKey(vars.key);
+    },
+  });
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-prompts-library">
       <div
@@ -96,7 +179,7 @@ export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
           <div>
             <div className="text-base font-semibold text-slate-900">Prompt-bibliotek</div>
             <div className="text-[12px] text-slate-500 mt-0.5">
-              Aktive AI-prompter. Bruk «Kopier» for å gjenbruke i nye verktøy.
+              Aktive AI-prompter. Rediger eller deaktiver direkte herfra.
             </div>
           </div>
           <button
@@ -144,35 +227,176 @@ export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
                 {cat}
               </div>
               <ul className="space-y-2">
-                {rows.map((r) => (
-                  <li
-                    key={r.id}
-                    className="border border-slate-100 rounded-md p-3 hover:border-slate-300"
-                    data-testid={`row-prompt-${r.key}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-slate-800 truncate">{r.name}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          <span className="font-mono">{r.key}</span> · v{r.version} · {r.model}
+                {rows.map((r) => {
+                  const isEditing = editingKey === r.key && draft !== null;
+                  const togglePending =
+                    toggleMut.isPending && toggleMut.variables?.key === r.key;
+                  return (
+                    <li
+                      key={r.id}
+                      className="border border-slate-100 rounded-md p-3 hover:border-slate-300"
+                      data-testid={`row-prompt-${r.key}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <div className="text-sm font-medium text-slate-800 truncate">
+                              {r.name}
+                            </div>
+                            {!r.isActive && (
+                              <span
+                                className="text-[10px] uppercase tracking-wide text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5"
+                                data-testid={`badge-inactive-${r.key}`}
+                              >
+                                Inaktiv
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            <span className="font-mono">{r.key}</span> · v{r.version} · {r.model}
+                          </div>
+                          {r.description && (
+                            <div className="text-[11px] text-slate-600 mt-1">{r.description}</div>
+                          )}
                         </div>
-                        {r.description && (
-                          <div className="text-[11px] text-slate-600 mt-1">{r.description}</div>
-                        )}
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copy(`${r.systemPrompt}\n\n---\n\n${r.userPromptTemplate}`, r.key)
+                              }
+                              className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                              data-testid={`btn-copy-prompt-${r.key}`}
+                            >
+                              {copiedKey === r.key ? "Kopiert ✓" : "Kopier"}
+                            </button>
+                            {!isEditing && (
+                              <button
+                                type="button"
+                                onClick={() => startEdit(r)}
+                                className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                                data-testid={`btn-edit-prompt-${r.key}`}
+                              >
+                                Rediger
+                              </button>
+                            )}
+                          </div>
+                          <label
+                            className="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer select-none"
+                            data-testid={`label-toggle-active-${r.key}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={r.isActive}
+                              disabled={togglePending}
+                              onChange={(e) =>
+                                toggleMut.mutate({ key: r.key, isActive: e.target.checked })
+                              }
+                              data-testid={`toggle-active-${r.key}`}
+                            />
+                            Aktiv
+                          </label>
+                          {toggleErrorKey === r.key && (
+                            <div
+                              className="text-[10px] text-rose-700"
+                              data-testid={`text-toggle-error-${r.key}`}
+                            >
+                              Kunne ikke endre status
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copy(`${r.systemPrompt}\n\n---\n\n${r.userPromptTemplate}`, r.key)
-                        }
-                        className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 shrink-0"
-                        data-testid={`btn-copy-prompt-${r.key}`}
-                      >
-                        {copiedKey === r.key ? "Kopiert ✓" : "Kopier"}
-                      </button>
-                    </div>
-                  </li>
-                ))}
+
+                      {isEditing && draft && (
+                        <div
+                          className="mt-3 pt-3 border-t border-slate-100 space-y-2"
+                          data-testid={`form-edit-prompt-${r.key}`}
+                        >
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="text-[11px] text-slate-600">
+                              Modell
+                              <select
+                                value={draft.model}
+                                onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+                                className="mt-1 w-full border border-slate-200 rounded px-2 py-1 text-[12px]"
+                                data-testid={`select-edit-model-${r.key}`}
+                              >
+                                <option value="gpt-4o">gpt-4o</option>
+                                <option value="gpt-4o-mini">gpt-4o-mini</option>
+                              </select>
+                            </label>
+                            <label className="text-[11px] text-slate-600">
+                              Temperatur ({draft.temperature.toFixed(2)})
+                              <input
+                                type="range"
+                                min={0}
+                                max={1.5}
+                                step={0.05}
+                                value={draft.temperature}
+                                onChange={(e) =>
+                                  setDraft({ ...draft, temperature: Number(e.target.value) })
+                                }
+                                className="mt-1 w-full"
+                                data-testid={`input-edit-temperature-${r.key}`}
+                              />
+                            </label>
+                          </div>
+                          <label className="block text-[11px] text-slate-600">
+                            System-prompt
+                            <textarea
+                              value={draft.systemPrompt}
+                              onChange={(e) =>
+                                setDraft({ ...draft, systemPrompt: e.target.value })
+                              }
+                              className="mt-1 w-full border border-slate-200 rounded px-2 py-1 text-[12px] font-mono h-32"
+                              data-testid={`input-edit-system-${r.key}`}
+                            />
+                          </label>
+                          <label className="block text-[11px] text-slate-600">
+                            User-prompt-mal
+                            <textarea
+                              value={draft.userPromptTemplate}
+                              onChange={(e) =>
+                                setDraft({ ...draft, userPromptTemplate: e.target.value })
+                              }
+                              className="mt-1 w-full border border-slate-200 rounded px-2 py-1 text-[12px] font-mono h-24"
+                              data-testid={`input-edit-user-${r.key}`}
+                            />
+                          </label>
+                          {saveError && (
+                            <div
+                              className="text-[11px] text-rose-700"
+                              data-testid={`text-save-error-${r.key}`}
+                            >
+                              {saveError}
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => saveMut.mutate({ key: r.key, draft })}
+                              disabled={saveMut.isPending}
+                              className="text-[11px] bg-slate-900 text-white rounded px-3 py-1.5 disabled:opacity-50"
+                              data-testid={`btn-save-prompt-${r.key}`}
+                            >
+                              {saveMut.isPending ? "Lagrer…" : "Lagre"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelEdit}
+                              disabled={saveMut.isPending}
+                              className="text-[11px] border border-slate-200 rounded px-3 py-1.5 hover:bg-slate-50"
+                              data-testid={`btn-cancel-edit-${r.key}`}
+                            >
+                              Avbryt
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))}

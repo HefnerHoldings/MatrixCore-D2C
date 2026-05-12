@@ -230,8 +230,8 @@ export default function EcomKommandoSentral() {
       const top = chQ.data.channels[0];
       items.push({
         tone: "mulighet", label: "KANAL",
-        text: t("ecomKommandoSentral.topChannelStaarForTopsharetofixed0", { topsharetoFixed0: top.share.toFixed(0) }),
-        sub: t("ecomKommandoSentral.formatNokTopRevenueKrSiste", { toporders: top.orders }),
+        text: t("ecomKommandoSentral.staarOmsetningen", { topchannel: top.channel, topsharetoFixed0: top.share.toFixed(0) }),
+        sub: t("ecomKommandoSentral.krSisteDoegnOrdre", { toprevenueFormatted: formatNok(top.revenue), toporders: top.orders }),
         onClick: goto("rapport"), testId: "ai-insight-kanal",
       });
     }
@@ -278,7 +278,7 @@ export default function EcomKommandoSentral() {
         z: a.z,
         expected: a.expected,
         actual: a.actual,
-        sub: t("ecomKommandoSentral.28dBaselineAsamplesizeSammeUkedags", { asampleSize: a.sampleSize }),
+        sub: t("ecomKommandoSentral.baselineSammeUkedagsProever", { asampleSize: a.sampleSize }),
       };
     }
     return m;
@@ -355,7 +355,7 @@ export default function EcomKommandoSentral() {
     : (todayB ? String(ordreI) : "—");
   const ordreSub = isEmptyDay && fcOrders !== null
     ? `Forventet ordretall — venter på første ordre`
-    : (todayB ? t("ecomKommandoSentral.completedFullfoert", { completed: todayB.completed }) : "—");
+    : (todayB ? t("ecomKommandoSentral.fullfoert", { completed: todayB.completed }) : "—");
 
   // Build sections map slik at vi kan rendre i rekkefølgen layout dikterer.
   const sectionMap: Record<SectionKey, React.ReactNode> = {
@@ -450,7 +450,7 @@ export default function EcomKommandoSentral() {
               <div className="flex justify-center">
                 <Donut value={konvI} label={`${konvI}%`} sub={"FULLFØRT I DAG"} color={accent.hex} />
               </div>
-              <div className="text-[11px] text-slate-500 text-center mt-2">{t("ecomKommandoSentral.completedAvOrdersOrdreFullfoert", { completed: todayB.completed, orders: todayB.orders })}</div>
+              <div className="text-[11px] text-slate-500 text-center mt-2">{t("ecomKommandoSentral.ordreFullfoert", { completed: todayB.completed, orders: todayB.orders })}</div>
             </>
           )}
         </Card>
@@ -707,7 +707,7 @@ function AiActionsTodayStripe() {
   return (
     <Card
       title="AI har gjort i dag"
-      subtitle={t("ecomKommandoSentral.actionslengthHandlingActionslength1erUtfoertSiste", { actionslength: actions.length, actionslength1er: actions.length === 1 ? "" : "er" })}
+      subtitle={t("ecomKommandoSentral.handlingUtfoertSisteReverserbart", { actionslength: actions.length, actionslength1er: actions.length === 1 ? "" : "er" })}
     >
       <ul className="divide-y divide-slate-100" data-testid="list-ai-actions-today">
         {actions.map((a) => {
@@ -1195,7 +1195,7 @@ function SalgPerProduktWidget() {
   return (
     <Card
       title="Salg per produkt"
-      subtitle={t("ecomKommandoSentral.rangeMetasubSortbarOversiktOverHver", { rangeMetasub: rangeMeta.sub })}
+      subtitle={t("ecomKommandoSentral.sortbarOversiktHverSku", { rangeMetasub: rangeMeta.sub })}
       action={
         <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-md p-0.5" data-testid="group-range">
           {RANGE_OPTIONS.map((r) => (

@@ -600,7 +600,7 @@ export function AiCopilotWidget() {
                     <div className="font-medium" data-testid="text-preview-count">
                       {preview.count === 0
                         ? "Vil ikke påvirke noen rader"
-                        : t("aiCopilotWidget.vilPaavirkePreviewCountPreviewcount1radrade", { previewcount1radrade: preview.count === 1 ? "rad" : "rader" })}
+                        : t("aiCopilotWidget.paavirke", { previewcount: preview.count, previewcount1radrade: preview.count === 1 ? "rad" : "rader" })}
                     </div>
                     {preview.warning && (
                       <div className="mt-0.5">{preview.warning}</div>

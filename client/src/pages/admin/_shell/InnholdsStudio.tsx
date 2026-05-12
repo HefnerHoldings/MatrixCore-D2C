@@ -216,7 +216,7 @@ export default function InnholdsStudio() {
       {revertError && (
         <ErrorNote
           testId="state-revert-error"
-          message={t("innholdsStudio.tilbakerullingFeiletReverterror", { revertError })}
+          message={t("innholdsStudio.tilbakerullingFeilet", { revertError })}
         />
       )}
 

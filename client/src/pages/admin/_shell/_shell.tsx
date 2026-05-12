@@ -53,9 +53,14 @@ import { FileText } from "lucide-react";
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
 const TOUR_SEEN_KEY = "matrix_tour_seen";
 
+export type NavSubItem = {
+  id: string;
+  label: string;
+  active?: boolean;
+};
 export type NavSection = {
   label: string;
-  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean; requiresSuperAdmin?: boolean; notConfigured?: boolean; notConfiguredHint?: string }[];
+  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean; requiresSuperAdmin?: boolean; notConfigured?: boolean; notConfiguredHint?: string; children?: NavSubItem[] }[];
 };
 
 export type NerveNavSelectHandler = (id: string, currentHub?: HubKey) => void;
@@ -288,8 +293,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "art",      label: "nav.items.articles",           icon: <span>≡</span>, active: isActive("art") },
         { id: "sider",    label: "nav.items.pages",              icon: <span>▤</span>, active: isActive("sider") },
         { id: "lp",       label: "nav.items.landingPageBuilder", icon: <span>▦</span>, active: isActive("lp") },
-        // Task #482 — Tema- og blokk-system per front
-        { id: "tema",     label: "nav.items.theme",              icon: <span>◐</span>, active: isActive("tema") },
+        // Task #2098 — «Tema» (per-front overrides) er slått sammen med
+        // «Temaer» (Hello-Front-håndtering) under MatrixCore → Temaer.
+        // Sidebar-oppføringen her er fjernet, og `/admin/innhold/tema`
+        // redirecter til den unifiserte hubben med overrides-fanen aktiv.
         // Task #1662 — "Blokk-bibliotek" (data-drevne blokk-varianter) og
         // "Blokk-galleri" (mockup-preview-ruter) er slått sammen til én
         // "Blokker"-rad i sidebaren med faner Bibliotek / Galleri inne på
@@ -672,7 +679,35 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "setup",                 label: "nav.items.setupWizard",     icon: <span>◐</span>, active: isActive("setup") },
         { id: "fronts",                label: "nav.items.fronts",          icon: <span>◧</span>, active: isActive("fronts") },
-        { id: "temaer",                label: "nav.items.themes",          icon: <span>◑</span>, active: isActive("temaer") },
+        // Task #2100 — «Temaer» har to faner (per-front overstyringer +
+        // Hello-Front-håndtering). Sidebaren viser dem som under-rader så
+        // brukeren kan navigere direkte til ønsket fane uten å klikke seg
+        // gjennom siden først. Aktiv-markering speiler `?tab=`-query-en.
+        (() => {
+          const themesActive = isActive("temaer");
+          const currentTab =
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("tab")
+              : null;
+          return {
+            id: "temaer",
+            label: "nav.items.themes",
+            icon: <span>◑</span>,
+            active: themesActive,
+            children: [
+              {
+                id: "temaer-overrides",
+                label: "nav.items.themesOverrides",
+                active: themesActive && currentTab === "overrides",
+              },
+              {
+                id: "temaer-hello",
+                label: "nav.items.themesHello",
+                active: themesActive && (currentTab === "hello" || currentTab === null),
+              },
+            ],
+          };
+        })(),
         // Task #1660 — Funksjons-bryter samles til én side med scope-
         // toggle (alle / per front).
         { id: "funksjoner",            label: "nav.items.features",        icon: <span>⊟</span>, active: groupActive(FUNKSJONER_IDS) },
@@ -1725,7 +1760,7 @@ export function NerveShell({
             data-testid="btn-workspace"
             aria-haspopup="menu"
             aria-expanded={workspaceOpen}
-            aria-label={t("_shell.byttSideEllerButikkNaa", { workspacename: workspace.name })}
+            aria-label={t("_shell.byttSideButikkNaa", { workspacename: workspace.name, workspacedomain: workspace.domain })}
           >
             <div className="relative shrink-0 ml-0.5">
               <div
@@ -2472,7 +2507,7 @@ export function NerveShell({
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title={t("_shell.liveerrorReasonKlartTalletKanVaereUtdatert", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
+                              title={t("_shell.talletVaereUtdatertSjekk", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
                               role="img"
                               aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"
@@ -2552,6 +2587,49 @@ export function NerveShell({
                         />
                       )}
                     </button>
+                    {/* Task #2100 — Under-rader for nav-items med
+                        children (f.eks. Temaer-fanene). Vises alltid så
+                        brukeren kan hoppe direkte til ønsket fane fra
+                        en hvilken som helst side, uten å først åpne
+                        parent-raden. */}
+                    {it.children && it.children.length > 0 ? (
+                      <ul className="mt-0.5 mb-1 ml-7 border-l border-white/5 pl-2 space-y-0.5">
+                        {it.children.map((sub) => (
+                          <li key={sub.id}>
+                            <button
+                              data-testid={`nav-${sub.id}`}
+                              type="button"
+                              onClick={onNavSelect ? () => onNavSelect(sub.id, activeHub) : undefined}
+                              className={`group relative w-full text-left px-2 py-1 rounded-md text-[12px] transition-all ${
+                                sub.active
+                                  ? "text-white"
+                                  : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.03]"
+                              }`}
+                              style={
+                                sub.active
+                                  ? {
+                                      background: `linear-gradient(90deg, ${accent.hex}1f 0%, transparent 100%)`,
+                                      boxShadow: `inset 0 0 0 1px ${accent.hex}33`,
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {sub.active && (
+                                <span
+                                  aria-hidden
+                                  className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-r"
+                                  style={{
+                                    background: accent.hex,
+                                    boxShadow: `0 0 6px ${accent.hex}`,
+                                  }}
+                                />
+                              )}
+                              <span className="tracking-tight">{sub.label.startsWith("nav.") ? t(sub.label) : sub.label}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </li>
                 ))}
               </ul>

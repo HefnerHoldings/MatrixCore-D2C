@@ -489,7 +489,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
 
         <Card
           title="Siste transaksjoner"
-          subtitle={paymentsQ.isLoading ? "Laster …" : t("stripeBetalinger.paymentslengthBetalingPaymentslength1ErSortert", { paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
+          subtitle={paymentsQ.isLoading ? "Laster …" : t("stripeBetalinger.betalingSortertNyestFoerst", { paymentslength: payments.length, paymentslength1__er: payments.length === 1 ? "" : "er" })}
           className="col-span-12"
         >
           {paymentsQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster transaksjoner …</div>}

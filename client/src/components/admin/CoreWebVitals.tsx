@@ -136,9 +136,9 @@ export function CoreWebVitals() {
                 </div>
                 <MetricBar good={metric.good} needsImprovement={metric.needsImprovement} poor={metric.poor} />
                 <div className="flex justify-between text-[10px] text-stone-400 mt-0.5">
-                  <span>{t("shared.coreWebVitals.percentGood", "{{percent}}% bra", { percent: Math.round(metric.good * 100) })}</span>
-                  <span>{t("shared.coreWebVitals.percentOk", "{{percent}}% ok", { percent: Math.round(metric.needsImprovement * 100) })}</span>
-                  <span>{t("shared.coreWebVitals.percentPoor", "{{percent}}% dårlig", { percent: Math.round(metric.poor * 100) })}</span>
+                  <span>{t("shared.coreWebVitals.andelBra", "{{percent}}% bra", { percent: Math.round(metric.good * 100) })}</span>
+                  <span>{t("shared.coreWebVitals.andelOk", "{{percent}}% ok", { percent: Math.round(metric.needsImprovement * 100) })}</span>
+                  <span>{t("shared.coreWebVitals.andelDaarlig", "{{percent}}% dårlig", { percent: Math.round(metric.poor * 100) })}</span>
                 </div>
               </div>
             );

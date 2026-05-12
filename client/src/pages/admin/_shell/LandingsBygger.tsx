@@ -658,7 +658,7 @@ export default function LandingsBygger() {
   const canvasTitle = activePage ? `Sidekanvas — ${activePage.title}` : "Sidekanvas";
   const canvasSubtitle = pageQ.isSuccess
     ? sections.length > 0
-      ? t("landingsBygger.sectionslengthBlokkerKlikkForAa", { sectionslength: sections.length })
+      ? t("landingsBygger.blokkerKlikkRedigere", { sectionslength: sections.length })
       : "Ingen blokker ennå"
     : "Velg en landingsside";
 
@@ -1915,7 +1915,7 @@ function SegmentReportCard({
               </div>
               <div className="text-[11px] text-slate-500">
                 {conversionAttribution.total > 0
-                  ? t("landingsBygger.mathroundconversionAUtmLandingsSidePaa", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
+                  ? t("landingsBygger.utmLandingsSideCheckout", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
                   : "utm/landings-side på checkout"}
               </div>
             </div>
@@ -2049,7 +2049,7 @@ function SegmentReportCard({
                   const indirectN = Number(indirect) || 0;
                   const hasAttrSplit = directN + indirectN > 0;
                   const attrTitle = hasAttrSplit
-                    ? t("landingsBygger.direkteFmtDirectnUtmLandings", { fmtindirectN: fmt(indirectN) })
+                    ? t("landingsBygger.direkteUtmLandingsSide", { fmtdirectN: fmt(directN), fmtindirectN: fmt(indirectN) })
                     : undefined;
                   const attrLine = hasAttrSplit ? (
                     <div
@@ -2402,7 +2402,7 @@ function SignificanceThresholdField({
           onClick={onClearFrontOverride}
           disabled={isSaving}
           className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-40"
-          title={t("landingsBygger.fallTilbakeTilGlobaltCfgglobalminviewsmin", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })}
+          title={t("landingsBygger.fallTilbakeGlobalt", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })}
           data-testid="btn-clear-significance-front-override"
         >
           Bruk globalt

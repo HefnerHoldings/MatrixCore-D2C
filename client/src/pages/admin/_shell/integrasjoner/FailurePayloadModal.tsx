@@ -77,7 +77,7 @@ export function FailurePayloadModal({
       qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings/health`] });
       onClose();
     },
-    onError: (err) => setActionError( t("failurePayloadModal.kunneIkkeLagreErraserrormessage", { errasErrormessage: (err as Error).message })),
+    onError: (err) => setActionError( t("failurePayloadModal.kunneLagre", { errasErrormessage: (err as Error).message })),
   });
 
   async function copyPath() {

@@ -43,7 +43,7 @@ export default function Workflows() {
   const createEmpty = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/admin/workflows", {
-        name: t("workflows.nyWorkflowNewdatetolocaledates", { newDatetoLocaleDateS: new Date().toLocaleDateString("nb-NO") }),
+        name: t("workflows.nyWorkflow", { newDatetoLocaleDateS: new Date().toLocaleDateString("nb-NO") }),
         description: null,
         graph: {
           nodes: [

@@ -1870,7 +1870,7 @@ export default function AbonnementsMotoren() {
               <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
                 {subs.active === 0
                   ? t("abonnement.engine.pipelineNoActive", "Ingen aktive abonnementer ennå. Tall fylles inn etter første abo-ordre.")
-                  : t("abonnement.engine.pipelineChampions", "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling.", { champions, loyal })}
+                  : t("abonnement.engine.championsLoyalKunderKlare", "{{champions}} champions og {{loyal}} loyal-kunder klare for abo-utrulling.", { champions, loyal })}
               </div>
             </>
           )}

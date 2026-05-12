@@ -220,7 +220,7 @@ export default function PlattformFakturering() {
       return res.json();
     },
     onSuccess: (data) => {
-      setStatusMsg({ tone: "ok", text: t("plattformFakturering.fakturaKjoeringFullfoertDataResult", { dataresultfailed: data.result.failed }) });
+      setStatusMsg({ tone: "ok", text: t("plattformFakturering.fakturaKjoeringFullfoertGenerert", { dataresultgenerated: data.result.generated, dataresultskipped: data.result.skipped, dataresultfailed: data.result.failed }) });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/tenant-billing/invoices"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/tenant-billing/overview"] });
     },
@@ -238,7 +238,7 @@ export default function PlattformFakturering() {
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Kvote-sjekk feilet");
       return res.json();
     },
-    onSuccess: (data) => setStatusMsg({ tone: "ok", text: t("plattformFakturering.kvoteSjekkDataresultalertssentVarslerSendt", { dataresultalertsSent: data.result.alertsSent, dataresultchecked: data.result.checked })}),
+    onSuccess: (data) => setStatusMsg({ tone: "ok", text: t("plattformFakturering.kvoteSjekkVarslerSendt", { dataresultalertsSent: data.result.alertsSent, dataresultchecked: data.result.checked })}),
     onError: (err) => setStatusMsg({ tone: "err", text: String(err.message || err) }),
   });
 

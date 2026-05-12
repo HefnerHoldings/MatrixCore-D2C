@@ -142,9 +142,9 @@ export default function NetworkAdmin() {
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4" data-testid="grid-network-kpis">
             <KpiCard label="Fronter totalt" value={String(totals.fronts)} sub={`${totals.ok} sunne · ${totals.warn} ettersyn · ${totals.down} inaktive`} accent={accent} />
-            <KpiCard label="Ordre siste 30 dager" value={formatNok(totals.orders)} sub={ t("networkAdmin.formatNoktotalsfailuFeilet", { formatNoktotalsfailu: formatNok(totals.failures) })} accent={accent} />
+            <KpiCard label="Ordre siste 30 dager" value={formatNok(totals.orders)} sub={ t("networkAdmin.feilet", { formatNoktotalsfailu: formatNok(totals.failures) })} accent={accent} />
             <KpiCard label="Omsetning 30 dager" value={`${formatNok(totals.revenue)} kr`} sub="Brutto orderValue" accent={accent} />
-            <KpiCard label={"Aktive abonnementer"} value={String(totals.subscriptions)} sub={t("networkAdmin.totalsdisputesAapneDisputer", { totalsdisputes: totals.disputes })} accent={accent} />
+            <KpiCard label={"Aktive abonnementer"} value={String(totals.subscriptions)} sub={t("networkAdmin.aapneDisputer", { totalsdisputes: totals.disputes })} accent={accent} />
           </div>
 
           <Card>

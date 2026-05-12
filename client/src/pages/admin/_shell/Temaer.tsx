@@ -1,17 +1,19 @@
-// Task #638 — Temaer-flate.
+// Task #2098 — Unified Tema-hub.
 //
-// Sentral flate i matrixCORE-huben for ALT som handler om storefront-temaer:
-//   - Lister alle fronter (slug, domene, default/aktiv-flagg, demo-status).
-//   - Knappen "Sjekk kontrakt" kjører `scripts/contract-smoke.ts` (server-
-//     siden) for én front og viser PASS/FAIL per rute.
-//   - Knappen "Lag kopi" peker på create-front-CLI-en med ferdig kommando.
-//   - Knappen "Tøm demo-data" sletter alle Hello-Front-merket demo-data
-//     (per `cleanupHelloFrontDemoData()`-konvensjonen).
+// Slår sammen den gamle «Tema»-siden under Innhold (per-front theme
+// overrides, tidligere `Tema.tsx`) og «Temaer»-siden under MatrixCore
+// (Hello-Front-mal + kontrakt-sjekk + demo-data-rens, tidligere denne
+// filen) til én felles flate med to faner. Sidebaren har bare én
+// oppføring under MatrixCore → Multi-front. Begge gamle ruter
+// (`/admin/innhold/tema` og `/admin/matrixcore/temaer`) lander her med
+// riktig fane forhånds-valgt via `?tab=`-query.
 //
-// Designet følger admin-shell-konvensjonene: hvit/stein, ingen blå,
-// ingen rounded eller skygger, små monospaced labels for "registry"-følelse.
+// Det opprinnelige innholdet i denne filen lever videre som
+// `TemaHelloFrontPanel` (intern), og overrides-flaten importeres som
+// `TemaOverridesPanel` fra `Tema.tsx`.
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, ACCENTS, matrixcoreNav } from "./_shell";
 import { LoadingPanel, ErrorBanner, describeError } from "./_states";
@@ -20,9 +22,31 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { EmptyState } from "@/components/admin/EmptyState";
 import { getEmptyState } from "@/lib/admin-empty-states";
+import { TemaOverridesPanel } from "./Tema";
 
-import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
+
+type TabKey = "overrides" | "hello";
+
+const TABS: Array<{ key: TabKey; label: string; sub: string }> = [
+  {
+    key: "overrides",
+    label: "Per-front overstyringer",
+    sub: "Velg en mal, finjuster farger/typografi per front, og se live-endring",
+  },
+  {
+    key: "hello",
+    label: "Hello-Front-håndtering",
+    sub: "Hello-Front-mal, kontrakt-sjekk per front og trygg demo-data-rens",
+  },
+];
+
+function readTabFromQuery(): TabKey | null {
+  if (typeof window === "undefined") return null;
+  const sp = new URLSearchParams(window.location.search);
+  const t = sp.get("tab");
+  return t === "hello" || t === "overrides" ? t : null;
+}
 
 interface FrontRow {
   id: string;
@@ -32,7 +56,6 @@ interface FrontRow {
   isDefault: boolean;
   isActive: boolean;
   brandingExtra: Record<string, unknown> | null;
-  // Task #638 — persistert kontrakt-status fra siste smoke-kjøring (server-side).
   contractCheckedAt?: string | null;
   contractStatus?: "ok" | "failed" | null;
   contractDetail?: string | null;
@@ -76,7 +99,7 @@ const INITIAL_COPY_DIALOG: CopyDialogState = {
   open: false, sourceSlug: "", slug: "", name: "", busy: false, log: [], error: null,
 };
 
-export default function TemaerPage() {
+function TemaHelloFrontPanel() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [reports, setReports] = useState<Record<string, ContractReport | null>>({});
@@ -180,16 +203,7 @@ export default function TemaerPage() {
   const rows = fronts.data ?? [];
 
   return (
-    <NerveShell
-      activeHub="matrixcore"
-      brand="MatrixCORE"
-      productName="MATRIXCORE"
-      pageCrumbs={["MatrixCore", "Temaer"]}
-      pageTitle="Temaer"
-      pageSubtitle="Hello-Front-mal, kontrakt-sjekk per front og trygg demo-data-rens."
-      accent={accent}
-      nav={matrixcoreNav("temaer")}
-    >
+    <>
       {isLoading ? <LoadingPanel label={"Laster fronter..."} /> : null}
       {isError ? <ErrorBanner detail={describeError(fronts.error)} /> : null}
 
@@ -413,6 +427,101 @@ export default function TemaerPage() {
           </div>
         </div>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * Default-tab for den unifiserte hubben når URL-en ikke spesifiserer
+ * `?tab=`. Den gamle MatrixCore → Temaer-ruten viste Hello-Front-
+ * håndteringen, så bare /admin/matrixcore/temaer kanoniseres til
+ * `?tab=hello`. Innhold-redirecten setter `?tab=overrides` eksplisitt
+ * og trenger derfor ingen endring her.
+ */
+const DEFAULT_TAB: TabKey = "hello";
+
+export default function TemaerPage() {
+  const [location, setLocation] = useLocation();
+  const [tab, setTab] = useState<TabKey>(() => readTabFromQuery() ?? DEFAULT_TAB);
+
+  // Kanoniser bare-URL-en til `?tab=hello` så deep-links og
+  // adresselinje speiler aktiv fane (Begge gamle ruter redirecter til
+  // riktig fane — MatrixCore-ruten = Hello-Front-tab).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (!sp.get("tab")) {
+      sp.set("tab", DEFAULT_TAB);
+      setLocation(`${window.location.pathname}?${sp.toString()}`, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Hold tab i sync med ?tab=-query (også når brukeren navigerer via
+  // wouter, f.eks. fra redirect på den gamle innhold/tema-ruten).
+  useEffect(() => {
+    const next = readTabFromQuery();
+    if (next && next !== tab) setTab(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location]);
+
+  const activeTab = useMemo(() => TABS.find((t) => t.key === tab) ?? TABS[0], [tab]);
+
+  function selectTab(next: TabKey) {
+    setTab(next);
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    sp.set("tab", next);
+    setLocation(`${window.location.pathname}?${sp.toString()}`, { replace: true });
+  }
+
+  return (
+    <NerveShell
+      activeHub="matrixcore"
+      brand="MatrixCORE"
+      productName="MATRIXCORE"
+      pageCrumbs={["MatrixCore", "Temaer", activeTab.label]}
+      pageTitle="Temaer"
+      pageSubtitle={activeTab.sub}
+      accent={accent}
+      nav={matrixcoreNav("temaer")}
+    >
+      <div
+        className="flex items-center gap-1 border-b border-stone-200 mb-4"
+        role="tablist"
+        data-testid="tema-tabs"
+      >
+        {TABS.map((tabDef) => {
+          const isActive = tabDef.key === tab;
+          return (
+            <button
+              key={tabDef.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => selectTab(tabDef.key)}
+              className={`px-4 py-2 text-[12px] border-b-2 -mb-px transition ${
+                isActive
+                  ? "border-cyan-500 text-stone-900 font-medium"
+                  : "border-transparent text-stone-500 hover:text-stone-800"
+              }`}
+              data-testid={`tab-tema-${tabDef.key}`}
+            >
+              {tabDef.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "overrides" ? (
+        <div data-testid="tema-tab-content-overrides">
+          <TemaOverridesPanel inlineToolbar accentTone={accent} />
+        </div>
+      ) : (
+        <div data-testid="tema-tab-content-hello">
+          <TemaHelloFrontPanel />
+        </div>
+      )}
     </NerveShell>
   );
 }

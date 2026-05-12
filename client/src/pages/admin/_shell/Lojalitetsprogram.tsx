@@ -518,7 +518,7 @@ export default function Lojalitetsprogram() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title={"Nivåer (RFM-mapping)"} subtitle={stats ? t("lojalitetsprogram.totalActiveAktive", { totalActive }) : "—"} className="col-span-4">
+        <Card title={"Nivåer (RFM-mapping)"} subtitle={stats ? t("lojalitetsprogram.aktive", { totalActive }) : "—"} className="col-span-4">
           {statsQ.isLoading && <StateNote testId="state-niva-loading">Henter…</StateNote>}
           {statsQ.isError && <StateNote testId="state-niva-error" tone="warn">Feil: {(statsQ.error as Error).message}</StateNote>}
           {stats && (
@@ -690,7 +690,7 @@ function TierConfigCard({ programId, accent }: { programId: string | null; accen
   return (
     <Card
       title="Tier-stige (Bronze → VIP)"
-      subtitle={t("lojalitetsprogram.tierslengthNivaaerPoengTersklerOg", { tierslength: tiers.length })}
+      subtitle={t("lojalitetsprogram.nivaaerPoengTersklerMultiplikatorer", { tierslength: tiers.length })}
      
     >
       {tiersQ.isLoading && <StateNote testId="state-tier-loading">{"Henter nivåer…"}</StateNote>}

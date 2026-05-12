@@ -3356,7 +3356,7 @@ function FlowEditor({ flow, onClose, onSaved, initialTab }: {
                 data-resizing={isResizing ? "true" : undefined}
                 data-guide-match={guideTone ?? undefined}
                 data-area-member={memberArea ? memberArea.id : undefined}
-                title={memberArea ? t("automatiseringsBygger.medlemAvOmraadeMemberareaname", { memberAreaname: memberArea.name }) : undefined}
+                title={memberArea ? t("automatiseringsBygger.medlemOmraade", { memberAreaname: memberArea.name }) : undefined}
               >
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
                   <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
@@ -3904,7 +3904,7 @@ function FlowRunsPanel({
         <div className="px-4 py-3 border-b border-slate-100">
           <div className="text-[10px] tracking-wider uppercase text-slate-500">{"Kjørings-historikk"}</div>
           <div className="text-[12px] text-slate-700 mt-0.5" data-testid="text-flow-runs-summary">
-            {t("automatiseringsBygger.viserRunsLengthAvTotal", { runsLength: runs.length, total })}
+            {t("automatiseringsBygger.viserKjoeringer", { runsLength: runs.length, total })}
           </div>
           <div className="mt-2 flex flex-wrap gap-1" data-testid="strip-flow-runs-filter">
             {filterOptions.map((opt) => {
@@ -3989,7 +3989,7 @@ function FlowRunsPanel({
                         {isStreakStart && (
                           <span
                             className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium"
-                            title={t("automatiseringsBygger.streakenErActivestreaklengthPaafoelgendeFeil", { activeStreakLength: activeStreakLength })}
+                            title={t("automatiseringsBygger.streakenPaafoelgendeFeilTotalt", { activeStreakLength: activeStreakLength })}
                             data-testid={`badge-flow-run-streak-start-${r.id}`}
                           >
                             ● Streak startet her · {activeStreakLength} feil totalt
@@ -4000,7 +4000,7 @@ function FlowRunsPanel({
                             className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium"
                             title={
                               det.streakLength != null && det.streakThreshold != null
-                                ? t("automatiseringsBygger.varselSendtDetStreaklengthFeil", { detstreakThreshold: det.streakThreshold })
+                                ? t("automatiseringsBygger.varselSendtFeilRad", { detstreakLength: det.streakLength, detstreakThreshold: det.streakThreshold })
                                 : "Streak-varsel sendt til admin"
                             }
                             data-testid={`badge-flow-run-streak-alert-${r.id}`}
@@ -4117,7 +4117,7 @@ function FlowRunsPanel({
                 <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
                   <div className="text-[12px] font-semibold text-slate-700">Per-node-resultat</div>
                   <div className="text-[11px] text-slate-500">
-                    {t("automatiseringsBygger.executedLengthActionsUtfoert", { executedLength: executed.length, visitedLength: visited.length })}
+                    {t("automatiseringsBygger.actionSUtfoertNoder", { executedLength: executed.length, visitedLength: visited.length })}
                     {hasAnyEntity && <> · {groups.filter((g) => g.entityId).length} entitet(er)</>}
                   </div>
                 </div>
@@ -4398,7 +4398,7 @@ export default function AutomatiseringsBygger() {
     try {
       await adminModulesApi.runAutomationFlow(f.id);
     } catch (e) {
-      alert( t("automatiseringsBygger.kunneIkkeKjoereEinstanceoferroremes", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }));
+      alert( t("automatiseringsBygger.kunneKjoere", { einstanceofErroremes: e instanceof Error ? e.message : String(e) }));
     } finally {
       setRunning(null);
       refresh();
@@ -4470,7 +4470,7 @@ export default function AutomatiseringsBygger() {
           accent={accent}
           label="FEILEDE"
           value={String(failedCount)}
-          sub={streakFlowCount > 0 ? t("automatiseringsBygger.streakFlowCountFlowsMedAktivFeilStreak", { streakFlowCount }) : "krever undersøkelse"}
+          sub={streakFlowCount > 0 ? t("automatiseringsBygger.flowsAktivFeilStreak", { streakFlowCount }) : "krever undersøkelse"}
           icon="!"
           onClick={() => { setStreakOnly(true); setPage(1); }}
           testId="kpi-autoflow-failed"

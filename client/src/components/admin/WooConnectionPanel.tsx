@@ -85,12 +85,12 @@ export function WooConnectionPanel() {
           "POST",
           `/api/admin/woo/sites/${status.siteId}/disconnect`,
         );
-        if (!res.ok) throw new Error( t("wooConnectionPanel.disconnectFeiletHttpResstatus", { resstatus: res.status }));
+        if (!res.ok) throw new Error( t("wooConnectionPanel.disconnectFeiletHttp", { resstatus: res.status }));
         return;
       }
       if (status.source === "env") {
         const res = await apiRequest("POST", "/api/admin/woo/disconnect-env");
-        if (!res.ok) throw new Error( t("wooConnectionPanel.disconnectFeiletHttpResstatus", { resstatus: res.status }));
+        if (!res.ok) throw new Error( t("wooConnectionPanel.disconnectFeiletHttp", { resstatus: res.status }));
         return;
       }
       throw new Error("Ingen aktiv tilkobling å koble fra");
