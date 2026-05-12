@@ -160,10 +160,18 @@ export default function Publiseringsplan() {
 
   const planQ = useContentPlanDetail(currentPlan?.id);
 
-  // Markedsføringskalenderen er kanal-agnostisk og skal alltid vise inneværende
-  // måned, uavhengig av om det finnes en innholds-plan for måneden.
-  const displayYear = targetYear;
-  const displayMonth = targetMonth;
+  // Task #2119 — la brukeren bla mellom måneder. Default = inneværende måned.
+  const [display, setDisplay] = useState<{ year: number; month: number }>(() => ({ year: targetYear, month: targetMonth }));
+  const displayYear = display.year;
+  const displayMonth = display.month;
+  const shiftMonth = (delta: number) => {
+    setDisplay((prev) => {
+      const idx = prev.year * 12 + (prev.month - 1) + delta;
+      return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
+    });
+  };
+  const goToday = () => setDisplay({ year: targetYear, month: targetMonth });
+  const isCurrentMonth = displayYear === targetYear && displayMonth === targetMonth;
 
   // Task #2115 — aggregerte events fra alle markedsførings-kanaler.
   const eventsQ = useMarketingCalendarEvents(displayYear, displayMonth);
@@ -332,13 +340,48 @@ export default function Publiseringsplan() {
         subtitle="Måneds-visning · klikk på event for detaljer"
         className="col-span-12"
         action={
-          <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
-            {ALL_TYPES.map((t) => (
-              <span key={t} className="flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded ${TYPE_STYLE[t].dot}`} />
-                {TYPE_STYLE[t].label}
-              </span>
-            ))}
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="inline-flex items-center gap-1">
+              <button
+                onClick={() => shiftMonth(-1)}
+                className="w-7 h-7 grid place-items-center rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                aria-label="Forrige måned"
+                data-testid="btn-prev-month"
+              >
+                ‹
+              </button>
+              <div
+                className="text-[12px] font-semibold text-slate-700 min-w-[110px] text-center tabular-nums"
+                data-testid="text-current-month"
+              >
+                {NB_MONTHS[displayMonth - 1]} {displayYear}
+              </div>
+              <button
+                onClick={() => shiftMonth(1)}
+                className="w-7 h-7 grid place-items-center rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                aria-label="Neste måned"
+                data-testid="btn-next-month"
+              >
+                ›
+              </button>
+              {!isCurrentMonth && (
+                <button
+                  onClick={goToday}
+                  className="ml-1 text-[11px] px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  data-testid="btn-today"
+                >
+                  I dag
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
+              {ALL_TYPES.map((t) => (
+                <span key={t} className="flex items-center gap-1.5">
+                  <span className={`w-2.5 h-2.5 rounded ${TYPE_STYLE[t].dot}`} />
+                  {TYPE_STYLE[t].label}
+                </span>
+              ))}
+            </div>
           </div>
         }
       >
