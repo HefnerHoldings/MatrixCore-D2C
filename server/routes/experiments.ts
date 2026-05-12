@@ -222,16 +222,27 @@ export function registerExperimentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/admin/experiments/:id/complete", requireAdmin, async (req, res) => {
+  app.post("/api/admin/experiments/:id/complete", requireAdmin, mutationLimit, async (req, res) => {
     try {
       const { id } = req.params;
+      // Task #2128 — admin kan kåre vinner ("A"/"B") når eksperimentet
+      // avsluttes fra KampanjeDetalj. Valgfritt: hvis ikke oppgitt, kun
+      // avsluttes uten vinner-tildeling.
+      const winnerSchema = z.object({
+        winnerVariant: z.enum(["A", "B"]).optional().nullable(),
+      });
+      const winnerParse = winnerSchema.safeParse(req.body ?? {});
+      if (!winnerParse.success) {
+        return res.status(400).json({ error: "Validation failed", details: winnerParse.error.errors });
+      }
+      const winnerVariant = winnerParse.data.winnerVariant ?? null;
       const [experiment] = await db.select()
         .from(marketingExperiments)
         .where(eq(marketingExperiments.id, id));
       if (!experiment) {
         return res.status(404).json({ error: "Experiment not found" });
       }
-      if (experiment.status !== "active") {
+      if (experiment.status !== "active" && experiment.status !== "running") {
         return res.status(400).json({ error: `Cannot complete experiment with status '${experiment.status}'` });
       }
 
@@ -305,11 +316,28 @@ export function registerExperimentRoutes(app: Express) {
         });
       }
 
+      // Task #2128 — hvis admin har kåret vinner, lag eksplisitt
+      // winner-insight slik at det vises i Insights-loggen.
+      if (winnerVariant) {
+        const winnerLabel = winnerVariant === "A"
+          ? (experiment.variantALabel ?? "Variant A")
+          : (experiment.variantBLabel ?? "Variant B");
+        await db.insert(experimentInsights).values({
+          experimentId: id,
+          insightType: "winner",
+          title: `Vinner kåret: ${winnerLabel}`,
+          description: `Admin valgte Variant ${winnerVariant} (${winnerLabel}) som vinner ved avslutning. Totalt ${totalVisits} besøk og ${totalConversions} konverteringer på eksperimentet.`,
+          confidence: 1,
+          dataPoints: { winnerVariant, totalVisits, totalConversions, totalSpend, totalRevenue },
+        });
+      }
+
       const [updated] = await db.update(marketingExperiments)
         .set({
           status: "completed",
           endDate: new Date(),
           updatedAt: new Date(),
+          ...(winnerVariant ? { winnerVariant } : {}),
         })
         .where(eq(marketingExperiments.id, id))
         .returning();

@@ -2288,6 +2288,8 @@ export interface MarketingExperiment {
   // vise reell progresjon mot minSampleSize i KampanjeDetalj-panelet.
   totalVisits?: number | null;
   totalConversions?: number | null;
+  // Task #2128 — vinner-variant satt av admin ved avslutning ("A"/"B").
+  winnerVariant?: "A" | "B" | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -2331,6 +2333,24 @@ export function useCreateExperiment() {
   return useMutation<MarketingExperiment, Error, CreateExperimentInput>({
     mutationFn: async (input) => {
       const res = await apiRequest("POST", "/api/admin/experiments", input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/experiments"] });
+    },
+  });
+}
+
+// Task #2128 — admin avslutter et eksperiment (med valgfri vinner) fra
+// KampanjeDetalj. Server-endepunkt /complete fullfører eksperimentet,
+// genererer auto-insights og setter winnerVariant hvis oppgitt.
+export function useCompleteExperiment() {
+  const qc = useQueryClient();
+  return useMutation<MarketingExperiment, Error, { id: string; winnerVariant?: "A" | "B" | null }>({
+    mutationFn: async ({ id, winnerVariant }) => {
+      const res = await apiRequest("POST", `/api/admin/experiments/${id}/complete`, {
+        winnerVariant: winnerVariant ?? null,
+      });
       return res.json();
     },
     onSuccess: () => {

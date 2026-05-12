@@ -681,6 +681,9 @@ export const marketingExperiments = pgTable("marketing_experiments", {
   // KampanjeDetalj kan vise eksperiment-panel og snarvei. Nullable for
   // bakoverkomp. med eksperimenter som ikke er kampanje-spesifikke.
   adCampaignId: varchar("ad_campaign_id"),
+  // Task #2128 — vinner-variant ("A" eller "B"), settes når admin
+  // avslutter eksperimentet og kårer en vinner fra KampanjeDetalj.
+  winnerVariant: text("winner_variant"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -694,6 +697,7 @@ export const insertMarketingExperimentSchema = createInsertSchema(marketingExper
   createdAt: true,
   updatedAt: true,
   approvedAt: true,
+  winnerVariant: true,
 });
 export type InsertMarketingExperiment = z.infer<typeof insertMarketingExperimentSchema>;
 export type MarketingExperiment = typeof marketingExperiments.$inferSelect;

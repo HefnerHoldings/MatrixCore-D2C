@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
-import { formatNok, useAdCampaign, useAdCampaigns, useAdCreatives, useAdVariants, useExperiments, type AdCampaign, type AdCreative, type MarketingExperiment } from "@/hooks/useAdminApi";
+import { formatNok, useAdCampaign, useAdCampaigns, useAdCreatives, useAdVariants, useCompleteExperiment, useExperiments, type AdCampaign, type AdCreative, type MarketingExperiment } from "@/hooks/useAdminApi";
 import { CrossFrontPublishDialog } from "@/components/admin/CrossFrontPublishDialog";
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { Send } from "lucide-react";
@@ -77,12 +77,128 @@ function significanceStatus(e: MarketingExperiment): { label: string; tone: "ok"
   return { label: `Samler data ${pct}% (${visits.toLocaleString("nb-NO")} / ${minSample.toLocaleString("nb-NO")})`, tone: "warn" };
 }
 
+// Task #2128 — bekreftelses-modal når admin avslutter eller kårer vinner
+// fra eksperiment-raden i KampanjeDetalj. Viser kort oppsummering av målte
+// tall (besøk + konverteringer) og bekrefter at handlingen er endelig.
+function ConcludeExperimentDialog({
+  experiment,
+  winnerVariant,
+  onClose,
+  onConfirm,
+  isPending,
+  errorMessage,
+}: {
+  experiment: MarketingExperiment;
+  winnerVariant: "A" | "B" | null;
+  onClose: () => void;
+  onConfirm: () => void;
+  isPending: boolean;
+  errorMessage: string | null;
+}) {
+  const visits = Number(experiment.totalVisits ?? 0);
+  const conversions = Number(experiment.totalConversions ?? 0);
+  const cr = visits > 0 ? (conversions / visits) * 100 : 0;
+  const labelA = experiment.variantALabel ?? "Variant A";
+  const labelB = experiment.variantBLabel ?? "Variant B";
+  const winnerLabel = winnerVariant === "A" ? labelA : winnerVariant === "B" ? labelB : null;
+  const title = winnerVariant
+    ? `Kåre vinner: ${winnerLabel}`
+    : "Avslutt eksperiment";
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+      data-testid="dialog-avslutt-eksperiment"
+    >
+      <div className="w-full max-w-md rounded-lg bg-white shadow-xl">
+        <div className="px-5 py-4 border-b border-slate-200">
+          <div className="text-sm font-semibold text-slate-900" data-testid="text-avslutt-tittel">{title}</div>
+          <div className="text-[12px] text-slate-500 truncate" title={experiment.name}>{experiment.name}</div>
+        </div>
+        <div className="px-5 py-4 space-y-3">
+          <div className="text-[12px] text-slate-600">
+            {winnerVariant
+              ? `Eksperimentet avsluttes og ${winnerLabel} (Variant ${winnerVariant}) registreres som vinner. Handlingen kan ikke angres.`
+              : "Eksperimentet avsluttes uten å kåre en vinner. Handlingen kan ikke angres."}
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Målte tall</div>
+            <div className="grid grid-cols-3 gap-2 text-[12px] tabular-nums">
+              <div>
+                <div className="text-slate-500">Besøk</div>
+                <div className="text-slate-900 font-medium" data-testid="text-avslutt-visits">{visits.toLocaleString("nb-NO")}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Konv.</div>
+                <div className="text-slate-900 font-medium" data-testid="text-avslutt-conversions">{conversions.toLocaleString("nb-NO")}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">CR</div>
+                <div className="text-slate-900 font-medium" data-testid="text-avslutt-cr">{cr.toFixed(2)}%</div>
+              </div>
+            </div>
+            <div className="mt-2 text-[11px] text-slate-500">
+              {labelA} <span className="text-slate-400">vs</span> {labelB}
+            </div>
+          </div>
+          {errorMessage && (
+            <div className="text-[12px] text-rose-600" data-testid="text-avslutt-error">{errorMessage}</div>
+          )}
+        </div>
+        <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isPending}
+            className="text-[12px] px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            data-testid="btn-avslutt-avbryt"
+          >Avbryt</button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={isPending}
+            className={`text-[12px] px-3 py-1.5 rounded text-white disabled:opacity-60 ${winnerVariant ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}
+            data-testid="btn-avslutt-bekreft"
+          >{isPending ? "Behandler…" : winnerVariant ? `Kåre ${winnerLabel}` : "Avslutt eksperiment"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ExperimentPanel({ campaign }: { campaign: AdCampaign | undefined }) {
   const [showOverlay, setShowOverlay] = useState(false);
+  const [pendingConclude, setPendingConclude] = useState<{ experiment: MarketingExperiment; winnerVariant: "A" | "B" | null } | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const completeMut = useCompleteExperiment();
   const expQ = useExperiments({ adCampaignId: campaign?.id ?? null });
   const list = useMemo<MarketingExperiment[]>(() => expQ.data ?? [], [expQ.data]);
   const running = list.filter((e) => e.status === "active" || e.status === "running").length;
   const completed = list.filter((e) => e.status === "completed" || e.status === "concluded").length;
+
+  function openConclude(experiment: MarketingExperiment, winnerVariant: "A" | "B" | null) {
+    setErrorMessage(null);
+    setPendingConclude({ experiment, winnerVariant });
+  }
+  function closeConclude() {
+    if (completeMut.isPending) return;
+    setPendingConclude(null);
+    setErrorMessage(null);
+  }
+  function confirmConclude() {
+    if (!pendingConclude) return;
+    setErrorMessage(null);
+    completeMut.mutate(
+      { id: pendingConclude.experiment.id, winnerVariant: pendingConclude.winnerVariant },
+      {
+        onSuccess: () => {
+          setPendingConclude(null);
+        },
+        onError: (err) => {
+          setErrorMessage(err?.message || "Kunne ikke avslutte eksperimentet.");
+        },
+      },
+    );
+  }
 
   return (
     <>
@@ -120,6 +236,9 @@ function ExperimentPanel({ campaign }: { campaign: AdCampaign | undefined }) {
               const splitA = e.trafficSplitA ?? 50;
               const splitB = 100 - splitA;
               const sig = significanceStatus(e);
+              const canConclude = e.status === "active" || e.status === "running";
+              const labelA = e.variantALabel ?? "Variant A";
+              const labelB = e.variantBLabel ?? "Variant B";
               return (
                 <li
                   key={e.id}
@@ -129,20 +248,47 @@ function ExperimentPanel({ campaign }: { campaign: AdCampaign | undefined }) {
                   <div className="col-span-4 min-w-0">
                     <div className="text-sm font-medium text-slate-800 truncate" title={e.name}>{e.name}</div>
                     <div className="text-[11px] text-slate-500 truncate">
-                      {e.variantALabel ?? "Variant A"} <span className="text-slate-400">vs</span> {e.variantBLabel ?? "Variant B"}
+                      {labelA} <span className="text-slate-400">vs</span> {labelB}
                     </div>
                   </div>
                   <div className="col-span-2 text-[11px] tabular-nums text-slate-600">
                     A {splitA}% · B {splitB}%
                   </div>
-                  <div className="col-span-4 text-[11px] tabular-nums" data-testid={`text-eksp-sig-${e.id}`}>
+                  <div className="col-span-3 text-[11px] tabular-nums" data-testid={`text-eksp-sig-${e.id}`}>
                     <span className={
                       sig.tone === "ok" ? "text-emerald-700" :
                       sig.tone === "crit" ? "text-rose-700" : "text-slate-600"
                     }>{sig.label}</span>
+                    {e.winnerVariant && (
+                      <div className="mt-0.5 text-emerald-700" data-testid={`text-eksp-winner-${e.id}`}>
+                        Vinner: {e.winnerVariant === "A" ? labelA : labelB}
+                      </div>
+                    )}
                   </div>
-                  <div className="col-span-2 text-right">
+                  <div className="col-span-3 flex flex-col items-end gap-1">
                     <StatusPill tone={badge.tone}>{badge.label}</StatusPill>
+                    {canConclude && (
+                      <div className="flex flex-wrap justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openConclude(e, null)}
+                          className="text-[10px] px-1.5 py-0.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-50"
+                          data-testid={`btn-eksp-avslutt-${e.id}`}
+                        >Avslutt</button>
+                        <button
+                          type="button"
+                          onClick={() => openConclude(e, "A")}
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                          data-testid={`btn-eksp-vinner-a-${e.id}`}
+                        >Kåre vinner A</button>
+                        <button
+                          type="button"
+                          onClick={() => openConclude(e, "B")}
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                          data-testid={`btn-eksp-vinner-b-${e.id}`}
+                        >Kåre vinner B</button>
+                      </div>
+                    )}
                   </div>
                 </li>
               );
@@ -155,6 +301,16 @@ function ExperimentPanel({ campaign }: { campaign: AdCampaign | undefined }) {
           onClose={() => setShowOverlay(false)}
           prefilledAdCampaignId={campaign.id}
           prefilledCampaignName={campaign.name}
+        />
+      )}
+      {pendingConclude && (
+        <ConcludeExperimentDialog
+          experiment={pendingConclude.experiment}
+          winnerVariant={pendingConclude.winnerVariant}
+          onClose={closeConclude}
+          onConfirm={confirmConclude}
+          isPending={completeMut.isPending}
+          errorMessage={errorMessage}
         />
       )}
     </>
