@@ -552,12 +552,13 @@ function PauseResumeRow({ creative, index }: { creative: AdCreative; index: numb
   const pause = usePauseAdCreative();
   const resume = useResumeAdCreative();
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const isPublished = Boolean(creative.externalAdId && creative.externalPlatform);
   const isPaused = creative.publishStatus === "paused";
   const isPending = pause.isPending || resume.isPending;
 
-  const onClick = async () => {
+  const runMutation = async () => {
     setFeedback(null);
     try {
       if (isPaused) {
@@ -567,9 +568,11 @@ function PauseResumeRow({ creative, index }: { creative: AdCreative; index: numb
         const result = await pause.mutateAsync({ creativeId: creative.id });
         setFeedback({ ok: true, message: `Pauset (${result.status})` });
       }
+      setConfirmOpen(false);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : (isPaused ? "Aktivering feilet" : "Pause feilet");
       setFeedback({ ok: false, message });
+      setConfirmOpen(false);
     }
   };
 
@@ -580,11 +583,14 @@ function PauseResumeRow({ creative, index }: { creative: AdCreative; index: numb
     ? "Krever at kreativen er publisert til Meta eller Google"
     : (isPaused ? "Aktivér annonsen i Ads Manager" : "Pause annonsen i Ads Manager");
 
+  const platformLabel = (creative.externalPlatform || "ukjent").toString();
+  const externalIdLabel = creative.externalAdId || "—";
+
   return (
     <div className="mt-2">
       <button
         type="button"
-        onClick={onClick}
+        onClick={() => { setFeedback(null); setConfirmOpen(true); }}
         disabled={!isPublished || isPending}
         title={title}
         className="w-full text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -598,6 +604,71 @@ function PauseResumeRow({ creative, index }: { creative: AdCreative; index: numb
           data-testid={`text-pause-result-${index}`}
         >
           {feedback.message}
+        </div>
+      )}
+      {confirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          data-testid={`dialog-pause-confirm-${index}`}
+          onClick={() => { if (!isPending) setConfirmOpen(false); }}
+        >
+          <div
+            className="bg-white rounded-lg shadow-xl max-w-sm w-full p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-slate-900">
+              {isPaused ? "Aktivér annonse?" : "Pause annonse?"}
+            </h3>
+            <dl className="mt-3 text-[11px] text-slate-700 space-y-1">
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Kreativ</dt>
+                <dd className="font-medium text-slate-900 text-right" data-testid={`text-pause-confirm-name-${index}`}>
+                  {creative.name}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Plattform</dt>
+                <dd className="font-medium text-slate-900 text-right capitalize" data-testid={`text-pause-confirm-platform-${index}`}>
+                  {platformLabel}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Annonse-ID</dt>
+                <dd className="font-mono text-slate-900 text-right break-all" data-testid={`text-pause-confirm-id-${index}`}>
+                  {externalIdLabel}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-[11px] text-slate-600">
+              {isPaused
+                ? "Annonsen begynner å levere igjen umiddelbart."
+                : "Annonsen slutter å levere umiddelbart i Ads Manager."}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(false)}
+                disabled={isPending}
+                className="text-[11px] px-3 py-1.5 rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                data-testid={`btn-pause-cancel-${index}`}
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={runMutation}
+                disabled={isPending}
+                className={`text-[11px] px-3 py-1.5 rounded text-white disabled:opacity-50 ${isPaused ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"}`}
+                data-testid={`btn-pause-confirm-${index}`}
+              >
+                {isPending
+                  ? (isPaused ? "Aktiverer …" : "Pauser …")
+                  : (isPaused ? "Ja, aktivér" : "Ja, pause")}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
