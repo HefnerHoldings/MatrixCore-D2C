@@ -24,7 +24,7 @@ export function AiTodayStripe({
     );
   }
   return (
-    <Card title="AI har gjort i dag" subtitle={t("innholdsStudio.utfoerteCoPilotHandlinger", { itemslength: items.length })}>
+    <Card title="AI har gjort i dag" subtitle={t("innholdsStudio.utfoerteCo", { itemslength: items.length })}>
       <ul className="space-y-2" data-testid="list-ai-today">
         {items.map((it) => (
           <li

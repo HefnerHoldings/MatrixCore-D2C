@@ -2507,7 +2507,7 @@ export function NerveShell({
                           return (
                             <span
                               data-testid={`badge-error-${it.id}`}
-                              title={t("_shell.talletVaereUtdatertSjekk", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
+                              title={t("_shell.talletVaere", { liveerrorReasonKlart: live.errorReason ?? "Klarte ikke hente live-teller" })}
                               role="img"
                               aria-label={live.errorReason ?? "Klarte ikke hente live-teller"}
                               className="w-1.5 h-1.5 rounded-full bg-red-500"

@@ -249,7 +249,7 @@ export function AIAnalyse() {
   if (topCampaigns.length > 0) {
     actionItems.push({
       type: "increase",
-      text: t("adsPartnersSeksjonAnalytics.topCampaigns0nameHarHoeyesteKonverteringsrateVurde", { topCampaigns0name: topCampaigns[0].name }),
+      text: t("adsPartnersSeksjonAnalytics.topCampaigns", { topCampaigns0name: topCampaigns[0].name }),
       priority: "high",
     });
   }
@@ -267,7 +267,7 @@ export function AIAnalyse() {
   if (lowPerformers.length > 0) {
     actionItems.push({
       type: "pause",
-      text: t("adsPartnersSeksjonAnalytics.kampanjeRKonverteringsrateVurder", { lowPerformerslength: lowPerformers.length }),
+      text: t("adsPartnersSeksjonAnalytics.kampanjeR", { lowPerformerslength: lowPerformers.length }),
       priority: "high",
     });
   }

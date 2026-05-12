@@ -286,6 +286,7 @@
       "features": "Features",
       "designerOverview": "Designer overview",
       "storefrontDeploy": "Storefront deploy",
+      "storefrontEventsRetention": "Storefront events retention",
       "designSlotContent": "Design slot content",
       "settings": "Settings"
     },

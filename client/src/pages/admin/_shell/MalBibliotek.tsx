@@ -134,8 +134,8 @@ export default function MalBibliotek() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: tilpassede > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassede > 0 ? t("malBibliotek.tilpassedeMalerTilpasset", { count: tilpassede }) : "Ingen maler tilpasset — bruk gjerne standard-bibliotek som start", sub: "Tilpassede maler følger merkets retningslinjer for tone og terminologi." },
-            { tone: utkast > 0 ? "advarsel" : "mulighet", label: "STANDARD-MALER", text: utkast > 0 ? t("malBibliotek.utkastMalerBrukerStandard", { count: utkast }) : "Alle maler er enten tilpasset eller pauset", sub: utkast > 0 ? "Vurder å skrive om de mest brukte for å reflektere brand-stemme." : "Bra dekning — fortsett å oppdatere når kampanjer endres." },
+            { tone: tilpassede > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassede > 0 ? t("malBibliotek.tilpassedeMaler", { count: tilpassede }) : "Ingen maler tilpasset — bruk gjerne standard-bibliotek som start", sub: "Tilpassede maler følger merkets retningslinjer for tone og terminologi." },
+            { tone: utkast > 0 ? "advarsel" : "mulighet", label: "STANDARD-MALER", text: utkast > 0 ? t("malBibliotek.utkastMaler", { count: utkast }) : "Alle maler er enten tilpasset eller pauset", sub: utkast > 0 ? "Vurder å skrive om de mest brukte for å reflektere brand-stemme." : "Bra dekning — fortsett å oppdatere når kampanjer endres." },
           ]}
         />
       ) : (

@@ -301,7 +301,7 @@ export default function Lager() {
   const lagerKoblingDelta = syncQ.isLoading
     ? "henter…"
     : sync && sync.failuresLast24h > 0
-    ? t("lager.syncfailuresLast24hFeilSiste24t", { syncfailuresLast24h: sync.failuresLast24h })
+    ? t("lager.syncfailuresLast", { syncfailuresLast24h: sync.failuresLast24h })
     : sync?.connected
     ? "OK"
     : "kobling pågår";
@@ -384,7 +384,7 @@ export default function Lager() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Lager</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          {stats ? t("lager.statsTotalProdukterIKatalog", { count: stats.total }) : "Henter katalog…"}
+          {stats ? t("lager.statsTotal", { count: stats.total }) : "Henter katalog…"}
         </div>
       </div>
 

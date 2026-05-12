@@ -18,7 +18,7 @@ export function StudioHeader({
       </div>
       <div className="text-sm text-slate-500 mt-0.5" data-testid="text-studio-sub">
         {isStatsSuccess && stats
-          ? t("innholdsStudio.artiklerTotaltPublisertUtkast", {
+          ? t("innholdsStudio.artiklerTotalt", {
               totalArticles: stats.totalArticles,
               published: stats.published,
               drafts: stats.drafts,

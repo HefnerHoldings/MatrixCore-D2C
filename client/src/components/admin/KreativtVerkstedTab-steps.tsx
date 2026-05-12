@@ -45,7 +45,7 @@ export function Step1Brief({
             type="text"
             value={brief.targetAudience}
             onChange={(e) => setBrief(p => ({ ...p, targetAudience: e.target.value }))}
-            placeholder={t("kreativtVerksted.brief.targetAudiencePlaceholder")}
+            placeholder={t("kreativtVerksted.brief.targetAudienceHint")}
             className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
             data-testid="input-target-audience"
           />
@@ -250,7 +250,7 @@ function EngineSelectionPanel({ brief, setBrief }: { brief: BriefData; setBrief:
           <p className="text-[10px] text-stone-400 mt-1">
             {brief.qualityGateEnabled
               ? t("kreativtVerksted.brief.qualityGateActiveHint", "AI evaluerer hvert bilde på 6 kriterier. Score under 70 trigger automatisk regenerering.")
-              : t("kreativtVerksted.brief.qualityGateInactiveHint", "Bilder genereres uten kvalitetskontroll.")}
+              : t("kreativtVerksted.brief.qualityGate", "Bilder genereres uten kvalitetskontroll.")}
           </p>
         </div>
       </div>
@@ -541,7 +541,7 @@ export function Step3Innhold({
               type="text"
               value={currentVariant.visualDirection.sceneDescription}
               onChange={(e) => updateVisualDirection("sceneDescription", e.target.value)}
-              placeholder={t("kreativtVerksted.content.sceneDescriptionPlaceholder", "f.eks. Strand ved solnedgang")}
+              placeholder={t("kreativtVerksted.content.sceneDescHint", "f.eks. Strand ved solnedgang")}
               className="w-full text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300"
               data-testid="input-scene-description"
             />

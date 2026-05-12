@@ -437,7 +437,7 @@ export default function Lojalitetsprogram() {
   // men gir nå tydelig toast-tilbakemelding på suksess/feil i stedet for å
   // svelge feil i bakgrunnen.
   const deleteReward = useCallback(async (r: LoyaltyRewardRow) => {
-    if (!window.confirm( t("lojalitetsprogram.sletteBeloenningenRname", { rname: r.name }))) return;
+    if (!window.confirm( t("lojalitetsprogram.sletteBeloenningen", { rname: r.name }))) return;
     try {
       await adminModulesApi.deleteLoyaltyReward(r.id);
       refreshAll();
@@ -449,7 +449,7 @@ export default function Lojalitetsprogram() {
   }, [refreshAll, toast]);
 
   const deleteProgram = useCallback(async (p: LoyaltyProgramRow) => {
-    if (!window.confirm(t("lojalitetsprogram.sletteProgrammetPnameOgAlle", { pname: p.name }))) return;
+    if (!window.confirm(t("lojalitetsprogram.sletteProgrammet", { pname: p.name }))) return;
     try {
       await adminModulesApi.deleteLoyaltyProgram(p.id);
       refreshAll();
@@ -558,7 +558,7 @@ export default function Lojalitetsprogram() {
                   return (
                     <tr key={c.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 focus:outline-none focus:bg-slate-100 transition"
                       onClick={activate} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
-                      role="button" tabIndex={0} aria-label={t("lojalitetsprogram.aapneMedlemsDetaljerFor", { mnavn: m.navn })} data-testid={`row-medlem-${slug}`}>
+                      role="button" tabIndex={0} aria-label={t("lojalitetsprogram.aapneMedlems", { mnavn: m.navn })} data-testid={`row-medlem-${slug}`}>
                       <td className="py-2.5"><div className="flex items-center gap-2"><div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{m.initialer}</div><span className="font-medium text-slate-800">{m.navn}</span></div></td>
                       <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${nivaPill[m.niva]}`}>{m.niva}</span></td>
                       <td className="text-right font-semibold tabular-nums">{m.poeng.toLocaleString("nb-NO")}</td>
@@ -690,7 +690,7 @@ function TierConfigCard({ programId, accent }: { programId: string | null; accen
   return (
     <Card
       title="Tier-stige (Bronze → VIP)"
-      subtitle={t("lojalitetsprogram.nivaaerPoengTersklerMultiplikatorer", { tierslength: tiers.length })}
+      subtitle={t("lojalitetsprogram.nivaaerPoeng", { tierslength: tiers.length })}
      
     >
       {tiersQ.isLoading && <StateNote testId="state-tier-loading">{"Henter nivåer…"}</StateNote>}

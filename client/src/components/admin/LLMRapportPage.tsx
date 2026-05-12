@@ -373,7 +373,7 @@ export function LLMRapportPage() {
                           <div className="w-full h-2 bg-stone-100 overflow-hidden">
                             <div className="h-full transition-all duration-700" style={{ width: `${mc.rate}%`, backgroundColor: mc.rate >= 60 ? "#D4AF37" : mc.rate >= 30 ? "#78716c" : "#57534e" }} />
                           </div>
-                          <p className="text-[10px] text-stone-400 mt-1.5">{t("lLMRapportPage.mcCitedAvMcTotalSoekeordSitert", { cited: mc.cited, total: mc.total })}</p>
+                          <p className="text-[10px] text-stone-400 mt-1.5">{t("lLMRapportPage.mcCited", { cited: mc.cited, total: mc.total })}</p>
                         </div>
                       );
                     })}

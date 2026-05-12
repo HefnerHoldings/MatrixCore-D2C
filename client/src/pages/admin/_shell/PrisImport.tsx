@@ -135,7 +135,7 @@ export default function PrisImport() {
           deltaTone="up"
           icon="✓"
         />
-        <KpiCard accent={accent} label={"PREVIEW NÅ"} value={preview ? String(preview.rowsChanged) : "—"} sub={preview ? t("prisImport.avPreviewRowsTotalRader", { total: preview.rowsTotal }) : "ingen aktiv"} delta="" deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label={"PREVIEW NÅ"} value={preview ? String(preview.rowsChanged) : "—"} sub={preview ? t("prisImport.avPreview", { total: preview.rowsTotal }) : "ingen aktiv"} delta="" deltaTone="neutral" icon="◔" />
         <KpiCard accent={accent} label="STATUS" value={previewMut.isPending ? "Leser..." : applyMut.isPending ? "Aktiverer..." : preview ? "Klar" : "Inaktiv"} sub="bulk-pris-flyt" delta="" deltaTone="neutral" icon="◉" />
       </div>
 
@@ -208,7 +208,7 @@ export default function PrisImport() {
         </Card>
       )}
 
-      <Card title="Tidligere importer" subtitle={history.length ? t("prisImport.historyLengthHistoriskeKjoeringer", { count: history.length }) : "Ingen historikk"} className="col-span-12">
+      <Card title="Tidligere importer" subtitle={history.length ? t("prisImport.historyLength", { count: history.length }) : "Ingen historikk"} className="col-span-12">
         {historyQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-history-loading">Henter…</div>}
         {!historyQ.isLoading && history.length === 0 && (
           <AdminEmptyState />

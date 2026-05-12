@@ -549,7 +549,7 @@ export default function EpostOutbox() {
                           {isFinalFailed && (
                             <span
                               className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide bg-rose-100 text-rose-800 border border-rose-200 rounded-full px-2 py-0.5"
-                              title={t("epostOutbox.gittOppEtterForsoekFlush", { retryCount: retryCount })}
+                              title={t("epostOutbox.gittOpp", { retryCount: retryCount })}
                               data-testid={`badge-final-failed-${row.id}`}
                             >
                               ⛔ {t("epostOutbox.gittOppEtterForsoek", { count: retryCount })}

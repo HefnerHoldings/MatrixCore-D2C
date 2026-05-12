@@ -108,7 +108,7 @@ export default function PushFlows() {
           </StateNote>
         ) : (
           <StateNote tone="ok" testId="status-banner">
-            {t("pushFlows.vapidOkAktiveAbonnenter", { count: subscribers })}
+            {t("pushFlows.vapidOk", { count: subscribers })}
           </StateNote>
         )}
 

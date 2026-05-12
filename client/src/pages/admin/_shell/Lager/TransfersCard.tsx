@@ -55,7 +55,7 @@ export function TransfersCard() {
   return (
     <Card
       title="Lager-overføringer"
-      subtitle={transfersQ.data ? t("lager.transfersLengthOverfoeringer", { count: transfersQ.data.transfers.length }) : "Henter…"}
+      subtitle={transfersQ.data ? t("lager.transfersLength", { count: transfersQ.data.transfers.length }) : "Henter…"}
       className="col-span-12"
     >
       {capacityWarning && (

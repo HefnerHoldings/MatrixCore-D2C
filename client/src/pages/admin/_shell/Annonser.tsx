@@ -165,7 +165,7 @@ export default function Annonser() {
           {isError && "Kunne ikke hente annonse-data."}
           {isReady && (
             <>
-              {t("annonser.enrichedLengthKreativeEnheterPaaTversAv", { count: enriched.length, platforms: tilgjPlatformer.length })}
+              {t("annonser.enrichedLength", { count: enriched.length, platforms: tilgjPlatformer.length })}
               {t("annonser.snittCtr", { ctr: totals.ctr.toFixed(2) })}
             </>
           )}
@@ -194,8 +194,8 @@ export default function Annonser() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? t("annonser.sliterAntallAnnonserHarCtrUnder", { count: totals.sliterAntall }) : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
-            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? t("annonser.toppRoasCreativeNameHarRoas", { name: toppRoas[0].creative.name, roas: toppRoas[0].roas.toFixed(1) }) : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? t("annonser.toppRoasTotalsRevenueKrInntekt", { revenue: formatNok(toppRoas[0].totals.revenue), spend: formatNok(toppRoas[0].totals.spend) }) : "Sørg for at konverterings-pixel er aktiv." },
+            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? t("annonser.sliterAntall", { count: totals.sliterAntall }) : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
+            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? t("annonser.toppRoas", { name: toppRoas[0].creative.name, roas: toppRoas[0].roas.toFixed(1) }) : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? t("annonser.toppRoasTotals", { revenue: formatNok(toppRoas[0].totals.revenue), spend: formatNok(toppRoas[0].totals.spend) }) : "Sørg for at konverterings-pixel er aktiv." },
           ]}
         />
       ) : (

@@ -285,7 +285,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Per-front overstyringer"
-          subtitle={t("signifikansTerskler.fronterSomHarEgenTerskel", { frontStatsdays30: effectiveDays })}
+          subtitle={t("signifikansTerskler.fronterSom", { frontStatsdays30: effectiveDays })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-overrides">
@@ -383,7 +383,7 @@ function ThresholdsCard() {
       <div className="mt-4">
         <Card
           title="Fronter uten overstyring (bruker global-terskel)"
-          subtitle={t("signifikansTerskler.aktiveFronterSomFallerTilbake", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT, frontStatsdays30: effectiveDays })}
+          subtitle={t("signifikansTerskler.aktiveFronter", { cfgglobalMinViewsMIN: cfg?.globalMinViews ?? MIN_VIEWS_DEFAULT, frontStatsdays30: effectiveDays })}
         >
           {isLoading ? (
             <div className="text-[12px] text-slate-500" data-testid="text-loading-without-overrides">
@@ -646,7 +646,7 @@ function SuggestThresholdButton({
       onClick={() => onApply(suggested)}
       disabled={isSaving}
       className="text-[11px] font-mono uppercase tracking-wider px-2 py-1 rounded border border-violet-300 text-violet-700 hover:bg-violet-50 disabled:opacity-40"
-      title={t("signifikansTerskler.settOverstyringMedianP50", { fmtNumsuggested: fmtNum(suggested) })}
+      title={t("signifikansTerskler.settOverstyring", { fmtNumsuggested: fmtNum(suggested) })}
       data-testid={`btn-suggest-${testIdPrefix}`}
     >
       Sett {fmtNum(suggested)}

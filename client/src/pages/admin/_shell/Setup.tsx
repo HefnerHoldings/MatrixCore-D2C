@@ -369,7 +369,7 @@ export default function Setup() {
                 <div className="text-sm text-slate-600">
                   {summary?.requiredOutstanding === 0
                     ? "Alle påkrevde steg er fullført. Du kan opprette nye fronter."
-                    : t("setup.summaryRequiredoutsPaakrevdESteg", { summary_requiredOuts: summary?.requiredOutstanding })}
+                    : t("setup.summaryRequiredouts", { summary_requiredOuts: summary?.requiredOutstanding })}
                 </div>
                 {health.data.platformMode && (
                   <div className="text-[12px] text-slate-500">Plattform-modus: <span className="font-mono text-slate-700">{health.data.platformMode}</span></div>

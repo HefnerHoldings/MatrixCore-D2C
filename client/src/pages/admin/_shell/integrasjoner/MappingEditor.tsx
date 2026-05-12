@@ -312,7 +312,7 @@ export function MappingEditor({
           Lagrede mappinger ({mappings.length})
         </strong>
         <span data-testid="text-mapping-health-summary" style={{ fontSize: 11, opacity: 0.7 }}>
-          {t("mappingEditor.driftHelseBasertPaaSiste", { count: totalInbox })}
+          {t("mappingEditor.driftHelse", { count: totalInbox })}
         </span>
       </div>
       <div style={{ display: "grid", gap: 4, marginBottom: 12 }}>
@@ -378,7 +378,7 @@ export function MappingEditor({
           </pre>
           {testReport.perRule.some((r) => r.source === "draft") ? (
             <div style={{ marginTop: 6, fontSize: 11, opacity: 0.8 }}>
-              {t("mappingEditor.inkludererUtkastRegelen", { count: testReport.perRule.filter((r) => r.source === "draft").length })}
+              {t("mappingEditor.inkludererUtkast", { count: testReport.perRule.filter((r) => r.source === "draft").length })}
             </div>
           ) : null}
         </div>

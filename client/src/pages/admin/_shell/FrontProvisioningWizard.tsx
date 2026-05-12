@@ -437,7 +437,7 @@ export default function FrontProvisioningWizard({ initialFrontId, focusStep, onC
                     }),
                   });
                   if (!r.ok) {
-                    setError( t("frontProvisioningWizard.kunneOppretteStandardlager", { awaitrtext: await r.text() }));
+                    setError( t("frontProvisioningWizard.kunneOpprette", { awaitrtext: await r.text() }));
                     return;
                   }
                 }
@@ -1404,7 +1404,7 @@ function ImportStep(props: {
         setTestMsg( t("frontProvisioningWizard.feilJmessageUkjentfeil", { jmessage__ukjentfeil: j.message ?? "ukjent feil" }));
       }
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferror", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -1427,7 +1427,7 @@ function ImportStep(props: {
       setPreviewCacheId(j.cacheId ?? null);
       setTestMsg(`Klar for import${j.storeName ? ` — ${j.storeName}` : ""}.`);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferror", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -1449,7 +1449,7 @@ function ImportStep(props: {
       // Forhåndsfyll cache for å unngå tom 1. render.
       qc.setQueryData(["/api/admin/store-import/jobs", j.id], j);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferror", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -1462,7 +1462,7 @@ function ImportStep(props: {
       const j = await r.json() as StoreImportJobView;
       qc.setQueryData(["/api/admin/store-import/jobs", activeJobId], j);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferror", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     }
   }
 
@@ -1473,7 +1473,7 @@ function ImportStep(props: {
       const j = await r.json() as StoreImportJobView;
       qc.setQueryData(["/api/admin/store-import/jobs", activeJobId], j);
     } catch (e) {
-      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferrorEme", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
+      setTestMsg( t("frontProvisioningWizard.feilEinstanceoferror", { einstanceofError_eme: e instanceof Error ? e.message : String(e) }));
     }
   }
 

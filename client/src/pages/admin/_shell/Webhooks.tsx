@@ -91,7 +91,7 @@ export function WebhooksPanel({ embedded = false }: { embedded?: boolean } = {})
       ? "Klarte ikke hente webhooks fra serveren."
       : rows.length === 0
         ? "Ingen webhooks registrert i systemet."
-        : t("webhooks.aktiveEndepunkterPlattformerFeil", { totalsaktive: totals.aktive, totalsplatformer: totals.platformer, totalsfeilede: totals.feilede });
+        : t("webhooks.aktiveEndepunkter", { totalsaktive: totals.aktive, totalsplatformer: totals.platformer, totalsfeilede: totals.feilede });
 
   return (
     <>
@@ -229,7 +229,7 @@ function WebhooksPanelBody({
                 ? "Kunne ikke laste data."
                 : rows.length === 0
                   ? "Ingen endepunkter registrert."
-                  : t("webhooks.registrerteEndepunkterSortertEtter", { rowslength: rows.length })
+                  : t("webhooks.registrerteEndepunkter", { rowslength: rows.length })
           }
           className="col-span-12"
           action={

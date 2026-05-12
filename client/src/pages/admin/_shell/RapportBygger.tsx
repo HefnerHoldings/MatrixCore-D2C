@@ -901,7 +901,7 @@ export function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accent
                     )}
                     {!def && (
                       <div className="text-[11px] text-amber-700" data-testid={`text-filter-unknown-${idx}`}>
-                        {t("rapportBygger.rowKeyErIkkeEtGyldigFilter", { key: row.key })}
+                        {t("rapportBygger.rowKey", { key: row.key })}
                       </div>
                     )}
                     {errMsg && (
@@ -1123,7 +1123,7 @@ function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
       {preview.format === "pdf" && preview.pdfBase64 && (
         <div className="space-y-2">
           <div className="text-[12px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2">
-            {t("rapportBygger.pdfForhaandsvisningErGenerert", { sampleSize: preview.sampleSize, columns: preview.columns.length })}
+            {t("rapportBygger.pdfForhaandsvisning", { sampleSize: preview.sampleSize, columns: preview.columns.length })}
           </div>
           <div className="flex gap-2">
             <a
@@ -1224,7 +1224,7 @@ export default function RapportBygger() {
         </div>
       </div>
 
-      <Card title={"Mine planlagte rapporter"} subtitle={reportsQ.isSuccess ? t("rapportBygger.totalRapportDefinisjoner", { total }) : "Henter…"}
+      <Card title={"Mine planlagte rapporter"} subtitle={reportsQ.isSuccess ? t("rapportBygger.totalRapport", { total }) : "Henter…"}
         action={
           <input type="text" placeholder={"Søk rapport…"} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-report" />

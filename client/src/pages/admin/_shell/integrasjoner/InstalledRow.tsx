@@ -92,7 +92,7 @@ export function InstalledRow({ row, isSelected, onSelect, health, healthError }:
         {showVaultBadge ? (
           <span
             data-testid={`badge-vault-${row.id}`}
-            title={t("installedRow.allePaakrevdeHemmeligheter", { vaultvaultedKey: vault!.vaultedKeys.join(", ") })}
+            title={t("installedRow.allePaakrevde", { vaultvaultedKey: vault!.vaultedKeys.join(", ") })}
             style={{
               fontSize: 11, padding: "2px 8px", borderRadius: 10,
               border: "1px solid #2d5e4a", background: "#143a2e", color: "#a3e0c7",

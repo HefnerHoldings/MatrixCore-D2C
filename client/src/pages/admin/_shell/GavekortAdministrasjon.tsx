@@ -215,7 +215,7 @@ export default function GavekortAdministrasjon() {
                     {c.status !== "voided" && (
                       <button
                         onClick={() => {
-                          const v = prompt( t("gavekortAdministrasjon.refunderePaaKortCcodeKr", { ccode: c.code }));
+                          const v = prompt( t("gavekortAdministrasjon.refunderePaa", { ccode: c.code }));
                           if (!v) return;
                           const ore = Math.round(parseFloat(v) * 100);
                           if (!Number.isFinite(ore) || ore <= 0) return alert("Ugyldig beløp");

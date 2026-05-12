@@ -383,7 +383,7 @@ export function NyOrdreModalOverlay({ onClose }: Props) {
                 </div>
               )}
 
-              <textarea data-testid="textarea-internal-note" placeholder={t("orders.newOrderModal.payment.internalNotePlaceholder")} value={internalNote} onChange={(e) => setInternalNote(e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm h-16" />
+              <textarea data-testid="textarea-internal-note" placeholder={t("orders.newOrderModal.payment.internalNote")} value={internalNote} onChange={(e) => setInternalNote(e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded text-sm h-16" />
 
               <div className="space-y-2 p-3 bg-slate-50 rounded">
                 <label className="flex items-center gap-2 text-sm">

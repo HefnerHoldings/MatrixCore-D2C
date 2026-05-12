@@ -285,6 +285,7 @@
       "features": "Funksjoner",
       "designerOverview": "Designer-Oversikt",
       "storefrontDeploy": "Storefront-deploy",
+      "storefrontEventsRetention": "Storefront-event-retention",
       "designSlotContent": "Design-slot-innhold",
       "settings": "Innstillinger"
     },

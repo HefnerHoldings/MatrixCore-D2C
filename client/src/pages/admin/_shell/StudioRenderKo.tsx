@@ -195,7 +195,7 @@ export function StudioRenderKoContent({
             accent={accent}
             label={"AKTIVE NÅ"}
             value={queueData ? String(queueData.active) : isError ? "—" : "…"}
-            sub={queueData ? t("studioRenderKo.processingKjoererIBakgrunn", { count: queueData.processing }) : "henter …"}
+            sub={queueData ? t("studioRenderKo.processingKjoerer", { count: queueData.processing }) : "henter …"}
             delta={queueData && queueData.active > 0 ? "live" : "rolig"}
             deltaTone={queueData && queueData.active > 0 ? "up" : "neutral"}
             icon="↻"

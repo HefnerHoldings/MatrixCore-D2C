@@ -410,7 +410,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
         method: "POST",
         body: JSON.stringify({
           content: reviewData.article.content,
-          instructions: t("contentReviewPage.forbedreDenneArtikkelenBasertPaa", { instructions: instructions }),
+          instructions: t("contentReviewPage.forbedreDenne", { instructions: instructions }),
         }),
       });
 

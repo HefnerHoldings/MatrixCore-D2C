@@ -1915,7 +1915,7 @@ function SegmentReportCard({
               </div>
               <div className="text-[11px] text-slate-500">
                 {conversionAttribution.total > 0
-                  ? t("landingsBygger.utmLandingsSideCheckout", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
+                  ? t("landingsBygger.utmLandings", { MathroundconversionA: Math.round((conversionAttribution.direct / conversionAttribution.total) * 100) })
                   : "utm/landings-side på checkout"}
               </div>
             </div>
@@ -2363,7 +2363,7 @@ function SignificanceThresholdField({
   const scopeLabel = sessionFrontId ? "denne fronten" : "globalt";
   const titleText = `${t("landingsBygger.minVisningerPrSegment", { scopeLabel })}. ${
     hasFrontOverride
-      ? t("landingsBygger.overstyringSattForDenneFronten", { cfg_globalMinViews__: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })
+      ? t("landingsBygger.overstyringSatt", { cfg_globalMinViews__: cfg?.globalMinViews ?? MIN_VIEWS_FOR_SIGNIFICANCE_FALLBACK })
       : "Bruker plattform-globalt om ingen front-overstyring er satt."
   }`;
   return (

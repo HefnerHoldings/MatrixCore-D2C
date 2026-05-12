@@ -223,8 +223,8 @@ export default function AdCreativeStudio() {
       {isReady ? (
         <AiInsightRow
           items={[
-            { tone: totals.snittRoas >= 3 ? "mulighet" : "advarsel", label: "ROAS", text: t("adCreativeStudio.snittRoasOverAlleVarianter", { totalssnittRoastoFix: totals.snittRoas.toFixed(1) }), sub: visning[0] && (visning[0].roas ?? 0) > 0 ? t("adCreativeStudio.besteVariant", { name: visning[0].headline ?? creativeById.get(visning[0].creativeId)?.name ?? "—", roas: (visning[0].roas ?? 0).toFixed(1) }) : t("adCreativeStudio.ikkeNokRoasData") },
-            { tone: totals.ai > 0 ? "mulighet" : "kritisk", label: "AI-ANDEL", text: t("adCreativeStudio.totalsAiAvTotaltsVarianterErAI", { ai: totals.ai, totalt: totals.totalt }), sub: totals.ai > 0 ? "Sammenlign AI-CTR mot manuelt produserte varianter for å validere." : "Ingen AI-genererte varianter — vurder ny batch." },
+            { tone: totals.snittRoas >= 3 ? "mulighet" : "advarsel", label: "ROAS", text: t("adCreativeStudio.snittRoas", { totalssnittRoastoFix: totals.snittRoas.toFixed(1) }), sub: visning[0] && (visning[0].roas ?? 0) > 0 ? t("adCreativeStudio.besteVariant", { name: visning[0].headline ?? creativeById.get(visning[0].creativeId)?.name ?? "—", roas: (visning[0].roas ?? 0).toFixed(1) }) : t("adCreativeStudio.ikkeNokRoasData") },
+            { tone: totals.ai > 0 ? "mulighet" : "kritisk", label: "AI-ANDEL", text: t("adCreativeStudio.totalsAi", { ai: totals.ai, totalt: totals.totalt }), sub: totals.ai > 0 ? "Sammenlign AI-CTR mot manuelt produserte varianter for å validere." : "Ingen AI-genererte varianter — vurder ny batch." },
           ]}
         />
       ) : (

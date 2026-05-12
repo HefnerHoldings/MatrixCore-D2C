@@ -3989,7 +3989,7 @@ function FlowRunsPanel({
                         {isStreakStart && (
                           <span
                             className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium"
-                            title={t("automatiseringsBygger.streakenPaafoelgendeFeilTotalt", { activeStreakLength: activeStreakLength })}
+                            title={t("automatiseringsBygger.streakenPaafoelgende", { activeStreakLength: activeStreakLength })}
                             data-testid={`badge-flow-run-streak-start-${r.id}`}
                           >
                             ● Streak startet her · {activeStreakLength} feil totalt

@@ -275,7 +275,7 @@ export function TrackingVeiviser() {
                               const trend = it.recentTests.slice(0, 5).slice().reverse();
                               const oldest = trend[0];
                               const titleText =
-                                t("trackingVeiviser.sisteTestkjoeringerEldstNyest", { trendLength: trend.length }) + " " +
+                                t("trackingVeiviser.sisteTestkjoeringer", { trendLength: trend.length }) + " " +
                                 `Eldste: ${formatRelative(oldest.createdAt)}.`;
                               return (
                                 <span
@@ -465,7 +465,7 @@ export function TrackingVeiviser() {
                         >
                           <div className="flex items-center justify-between gap-2 mb-1.5">
                             <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-                              {t("trackingVeiviser.sisteItRecentTestsLengthTestkjoeringer", { count: it.recentTests.length })}
+                              {t("trackingVeiviser.sisteIt", { count: it.recentTests.length })}
                             </p>
                             <button
                               type="button"

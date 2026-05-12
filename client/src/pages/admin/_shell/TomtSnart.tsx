@@ -190,7 +190,7 @@ export default function TomtSnart() {
       setTimeout(() => setFeedback(null), 3000);
     },
     onError: (err) => {
-      setFeedback( t("tomtSnart.feilErrinstanceoferrorE", { errinstanceofError_e: err instanceof Error ? err.message : String(err) }));
+      setFeedback( t("tomtSnart.feilErrinstanceoferror", { errinstanceofError_e: err instanceof Error ? err.message : String(err) }));
       setTimeout(() => setFeedback(null), 5000);
     },
   });

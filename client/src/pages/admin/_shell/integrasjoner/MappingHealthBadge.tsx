@@ -64,7 +64,7 @@ export function MappingHealthBadge({
   if (health.failureExample) {
     const fe = health.failureExample;
     tooltipParts.push("");
-    tooltipParts.push( t("mappingHealthBadge.eksempelPaaWebhookSomFeilet", { fecreatedAt: fe.createdAt }));
+    tooltipParts.push( t("mappingHealthBadge.eksempelPaa", { fecreatedAt: fe.createdAt }));
     if (fe.eventType) tooltipParts.push(`  event-type: ${fe.eventType}`);
     tooltipParts.push(
       fe.reason === "error"

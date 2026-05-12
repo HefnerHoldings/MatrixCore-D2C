@@ -53,7 +53,7 @@ export function buildAiInsights({
     items.push({
       tone: anomaly?.anomaly ? "kritisk" : "mulighet",
       label: "AI-KØ",
-      text: t("innholdsStudio.elementerAiGenereringskoe", { statsqueued: stats.queued }),
+      text: t("innholdsStudio.elementerAi", { statsqueued: stats.queued }),
       sub,
       onClick: goto("auto"),
       testId: "ai-insight-ai-ko",

@@ -169,7 +169,7 @@ export default function Jobber() {
                           <span>{r.label}</span>
                           {r.key === "store-import.process-pending" && failedImportCount > 0 && (
                             <span
-                              title={ t("jobber.feiletButikkImportSiste", { failedImportCount: failedImportCount })}
+                              title={ t("jobber.feiletButikk", { failedImportCount: failedImportCount })}
                               className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-semibold rounded-full bg-rose-600 text-white"
                               data-testid={`badge-failed-imports-${r.key}`}
                             >{failedImportCount}</span>

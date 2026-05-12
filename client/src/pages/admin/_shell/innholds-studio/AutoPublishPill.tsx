@@ -33,7 +33,7 @@ export function AutoPublishPill({ jobs }: { jobs: AutoPublishJob[] | null }) {
       : "bg-emerald-50 text-emerald-700";
   const dot = isError ? "bg-rose-500" : stale ? "bg-amber-500" : "bg-emerald-500 animate-pulse";
   const label = isError
-    ? t("innholdsStudio.autoPublishFeilForJobageminutes", { jobageMinutes__0: job.ageMinutes ?? 0 })
+    ? t("innholdsStudio.autoPublish", { jobageMinutes__0: job.ageMinutes ?? 0 })
     : `Auto-publish: ok for ${job.ageMinutes ?? 0} min siden`;
   return (
     <span

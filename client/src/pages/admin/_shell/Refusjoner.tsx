@@ -236,7 +236,7 @@ export default function Refusjoner() {
           label={t("refunds.kpi.totalSelection")}
           value={String(items.length)}
           sub={stats ? t("refunds.kpi.totalSelectionSub", { count: stats.totalCount }) : t("refunds.kpi.dash")}
-          delta={frontFilter ? t("refunds.kpi.totalSelectionDeltaFiltered") : t("refunds.kpi.totalSelectionDeltaAll")}
+          delta={frontFilter ? t("refunds.kpi.totalSelectionDelta") : t("refunds.kpi.totalSelectionDeltaAll")}
           deltaTone="neutral"
           icon="✓"
         />

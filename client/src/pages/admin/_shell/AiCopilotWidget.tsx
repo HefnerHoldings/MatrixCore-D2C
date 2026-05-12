@@ -356,7 +356,7 @@ export function AiCopilotWidget() {
             ANBEFALTE HANDLINGER
           </div>
           <div className="text-base font-semibold text-slate-900 mt-0.5">
-            {t("aiCopilotWidget.aiCopilotForeslaerHandlinger", { count: suggestions.length })}
+            {t("aiCopilotWidget.aiCopilot", { count: suggestions.length })}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             Hver handling er reversibel innen 24 timer og logges i audit-loggen.

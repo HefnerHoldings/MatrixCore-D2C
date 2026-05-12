@@ -1137,14 +1137,14 @@ function CommunicationsTab({ customerId }: { customerId: string }) {
         toast({
           title: t("customers.hub.comm.toastAlreadyAssigned"),
           description: res.acknowledgedByName
-            ? t("customers.hub.comm.toastAssignedAlreadyByName", { name: res.acknowledgedByName })
+            ? t("customers.hub.comm.toastAssigned", { name: res.acknowledgedByName })
             : t("customers.hub.comm.toastAssignedAlready"),
         });
       } else {
         toast({
           title: t("customers.hub.comm.toastTakenCase"),
           description: res?.queueUpdated
-            ? t("customers.hub.comm.toastTakenCaseQueueDesc")
+            ? t("customers.hub.comm.toastTaken")
             : t("customers.hub.comm.toastTakenCaseDesc"),
         });
       }

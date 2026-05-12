@@ -142,8 +142,8 @@ function AutopilotControlCard() {
 
   const handleTrigger = async () => {
     const ok = await askConfirm({
-      title: t("innholdsAutomatikk.autopilotConfirmManualTrigger"),
-      description: t("innholdsAutomatikk.autopilotConfirmManualTriggerDescription"),
+      title: t("innholdsAutomatikk.autopilotConfirm"),
+      description: t("innholdsAutomatikk.autopilotConfirmManual"),
       confirmLabel: t("innholdsAutomatikk.autopilotTriggerNow"),
       tone: "default",
     });
@@ -246,7 +246,7 @@ function AutopilotControlCard() {
         <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">{t("innholdsAutomatikk.autopilotScheduleRuns")}</div>
         {scheduleRunsQ.isLoading && <StateNote testId="state-schedule-runs-loading">{t("innholdsAutomatikk.henter")}</StateNote>}
         {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) === 0 && (
-          <StateNote testId="state-schedule-runs-empty">{t("innholdsAutomatikk.autopilotNoScheduleRuns")}</StateNote>
+          <StateNote testId="state-schedule-runs-empty">{t("innholdsAutomatikk.autopilotNo")}</StateNote>
         )}
         {scheduleRunsQ.isSuccess && (scheduleRunsQ.data?.length ?? 0) > 0 && (
           <ul className="divide-y divide-slate-100">
@@ -298,8 +298,8 @@ export default function InnholdsAutomatikk() {
 
   const onDelete = async (p: ContentPipelineRow) => {
     const ok = await askConfirm({
-      title: t("innholdsAutomatikk.deletePipelineConfirmTitle", { name: p.name }),
-      description: t("innholdsAutomatikk.deletePipelineConfirmDescription"),
+      title: t("innholdsAutomatikk.deletePipeline", { name: p.name }),
+      description: t("innholdsAutomatikk.deletePipelineConfirm"),
       confirmLabel: t("innholdsAutomatikk.slett"),
       tone: "danger",
     });
@@ -425,7 +425,7 @@ export default function InnholdsAutomatikk() {
         )}
       </Card>
 
-      <Card title={"AI-forslag i køen"} subtitle={sugQ.isSuccess ? t("innholdsAutomatikk.queueLengthForslagFraSisteAnalyse", { count: queue.length }) : "Henter…"}
+      <Card title={"AI-forslag i køen"} subtitle={sugQ.isSuccess ? t("innholdsAutomatikk.queueLength", { count: queue.length }) : "Henter…"}
         action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-queue">{"Se hele køen →"}</button>}>
         {sugQ.isLoading && <StateNote testId="state-queue-loading">Henter AI-forslag…</StateNote>}
         {sugQ.isError && <StateNote testId="state-queue-error">Kunne ikke hente forslag: {String((sugQ.error as Error).message)}</StateNote>}
