@@ -6449,6 +6449,10 @@ export function useUpdateFraudConfig(frontId?: string | null) {
 export function useFraudDecision() {
   const qc = useQueryClient();
   return useMutation<unknown, Error, { orderId: string; action: FraudDecisionAction; reason?: string }>({
+    // Task #2181 — mutationKey gir orb-telemetri-bussen et hint så
+    // fraud-decisions emittes som `fraud.flagged` i stedet for generisk
+    // `job.completed`.
+    mutationKey: ["fraud", "decision"],
     mutationFn: async (body) => {
       const res = await apiRequest("POST", `/api/admin/orders/${body.orderId}/fraud-decision`, {
         action: body.action,
@@ -6472,6 +6476,8 @@ export function useFraudDecision() {
 export function useFraudDecisionsBulk() {
   const qc = useQueryClient();
   return useMutation<unknown, Error, { orderIds: string[]; action: FraudDecisionAction; reason?: string }>({
+    // Task #2181 — Bulk-fraud-decisions tagges også for orb-telemetri.
+    mutationKey: ["fraud", "decision", "bulk"],
     mutationFn: async (body) => {
       const res = await apiRequest("POST", "/api/admin/fraud-decisions/bulk", body);
       return res.json();
