@@ -8,13 +8,14 @@
 // Policy-fanen lar admin justere restocking-fee per condition-code og
 // retur-frakt-policy. Ingen mock-data — alt går via REST.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, Card, ACCENTS, StatusPill } from "./_shell";
 import { fetchJson, formatCurrency } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useUpload } from "@/hooks/use-upload";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rma");
@@ -183,6 +184,38 @@ function InspectionCard({ item }: { item: QueueItem }) {
   const [notes, setNotes] = useState<string>(initial?.notes ?? "");
   const [photos, setPhotos] = useState<string[]>(initial?.photos?.map((p) => p.url) ?? []);
   const [photoInput, setPhotoInput] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  const { uploadFile, isUploading, progress, error: uploadError } = useUpload({
+    onSuccess: (response) => {
+      setPhotos((prev) => [...prev, response.objectPath]);
+    },
+    onError: (err) => {
+      toast({
+        title: t("returns.inspection.toast.uploadError", "Klarte ikke laste opp bilde"),
+        description: err.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  async function handleFiles(files: FileList | File[] | null) {
+    if (!files) return;
+    const list = Array.from(files);
+    for (const file of list) {
+      if (!file.type.startsWith("image/")) {
+        toast({
+          title: t("returns.inspection.toast.notImage", "Bare bilder er tillatt"),
+          description: file.name,
+          variant: "destructive",
+        });
+        continue;
+      }
+      await uploadFile(file);
+    }
+  }
 
   const previewQ = useQuery<PreviewResponse>({
     queryKey: ["/api/admin/return-inspection/preview", item.request.id, conditionCode],
@@ -280,15 +313,89 @@ function InspectionCard({ item }: { item: QueueItem }) {
             />
 
             <label className="block mt-3 text-[11px] uppercase tracking-wider text-slate-500">
-              {t("returns.inspection.photos", "Foto-URL-er")}
+              {t("returns.inspection.photos", "Bilder")}
             </label>
-            <div className="mt-1 flex gap-2">
+            <div
+              data-testid={`dropzone-photo-${item.request.id}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                void handleFiles(e.dataTransfer.files);
+              }}
+              className={`mt-1 rounded border-2 border-dashed p-3 text-center text-[12px] transition-colors ${
+                isDragging ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-white"
+              }`}
+            >
+              <div className="text-slate-600 mb-2">
+                {t("returns.inspection.dropzone", "Dra og slipp bilder her, eller")}
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  data-testid={`btn-pick-photo-${item.request.id}`}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploading}
+                  className="px-3 py-1 text-[12px] rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {t("returns.inspection.pickPhoto", "Velg fil")}
+                </button>
+                <button
+                  type="button"
+                  data-testid={`btn-camera-photo-${item.request.id}`}
+                  onClick={() => cameraInputRef.current?.click()}
+                  disabled={isUploading}
+                  className="px-3 py-1 text-[12px] rounded border border-slate-200 hover:bg-slate-100 text-slate-700 disabled:opacity-50"
+                >
+                  {t("returns.inspection.takePhoto", "Ta bilde")}
+                </button>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                data-testid={`input-file-photo-${item.request.id}`}
+                onChange={(e) => {
+                  void handleFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                data-testid={`input-camera-photo-${item.request.id}`}
+                onChange={(e) => {
+                  void handleFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              {isUploading && (
+                <div className="mt-2 text-[11px] text-slate-500" data-testid={`status-uploading-${item.request.id}`}>
+                  {t("returns.inspection.uploading", "Laster opp… {{pct}}%", { pct: progress })}
+                </div>
+              )}
+              {uploadError && !isUploading && (
+                <div className="mt-2 text-[11px] text-rose-600" data-testid={`status-upload-error-${item.request.id}`}>
+                  {uploadError.message}
+                </div>
+              )}
+            </div>
+            <div className="mt-2 flex gap-2">
               <input
                 type="url"
                 data-testid={`input-photo-${item.request.id}`}
                 value={photoInput}
                 onChange={(e) => setPhotoInput(e.target.value)}
-                placeholder="https://…"
+                placeholder={t("returns.inspection.photoUrlPlaceholder", "…eller lim inn URL") as string}
                 className="flex-1 text-[12px] border border-slate-200 rounded px-2 py-1"
               />
               <button
@@ -306,15 +413,23 @@ function InspectionCard({ item }: { item: QueueItem }) {
               </button>
             </div>
             {photos.length > 0 && (
-              <ul className="mt-2 space-y-1" data-testid={`list-photos-${item.request.id}`}>
+              <ul className="mt-2 grid grid-cols-3 sm:grid-cols-4 gap-2" data-testid={`list-photos-${item.request.id}`}>
                 {photos.map((url, i) => (
-                  <li key={i} className="text-[11px] text-slate-600 flex items-center gap-2">
-                    <span className="truncate flex-1">{url}</span>
+                  <li key={i} className="relative group border border-slate-200 rounded overflow-hidden bg-slate-50">
+                    <img
+                      src={url}
+                      alt=""
+                      className="w-full h-20 object-cover"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = "none";
+                      }}
+                      data-testid={`img-photo-${item.request.id}-${i}`}
+                    />
                     <button
                       type="button"
                       data-testid={`btn-remove-photo-${item.request.id}-${i}`}
                       onClick={() => setPhotos(photos.filter((_, j) => j !== i))}
-                      className="text-rose-600 hover:underline"
+                      className="absolute top-1 right-1 bg-white/90 hover:bg-rose-600 hover:text-white text-rose-600 text-[10px] rounded px-1.5 py-0.5 shadow"
                     >
                       {t("returns.inspection.removePhoto", "Fjern")}
                     </button>
