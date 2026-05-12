@@ -39,9 +39,13 @@ export type NotificationType =
   // (default 3σ) fra rullerende 14-dagers gjennomsnitt. Anomaly-jobben
   // i `server/scheduler/segment-anomaly.ts` lager varsel hver gang en
   // ny anomali er funnet for et segment.
-  | "audience_anomaly";
+  | "audience_anomaly"
+  // Task #2124 — En annonse publisert til Meta/Google har blitt avvist
+  // (DISAPPROVED) ved review. Sendes fra `ad-publish-status-sync`-jobben
+  // én gang per kreativ-id når statusen overgår til "rejected".
+  | "ad_publish_rejected";
 
-const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error"];
+const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error", "ad_publish_rejected"];
 
 export async function createAdminNotification(
   type: NotificationType,

@@ -44,11 +44,44 @@ export interface ChangeStatusResult {
   status: string;
 }
 
+// Task #2124 — Normalisert review/leverings-status for en publisert
+// annonse på ekstern plattform. Vi mapper plattform-spesifikke statuser
+// (Meta `effective_status` + Google `ad_group_ad.status` /
+// `policy_summary.approval_status`) til disse fem verdiene før vi lagrer
+// dem i `adCreatives.publishStatus`. Slik unngår admin-UI å kjenne til
+// plattform-spesifikke enums.
+//   - "active"          — annonsen leverer (ENABLED/ACTIVE + APPROVED)
+//   - "paused"          — annonsen er pauset (eller ad-set/kampanje pauset)
+//   - "pending_review"  — venter på review hos plattformen
+//   - "rejected"        — avvist av review (DISAPPROVED)
+//   - "removed"         — slettet/fjernet på plattformen
+export type AdPlatformReviewStatus =
+  | "active"
+  | "paused"
+  | "pending_review"
+  | "rejected"
+  | "removed";
+
+export interface AdStatusResult {
+  status: AdPlatformReviewStatus;
+  // Rå plattform-status (effective_status / ad_group_ad.status), nyttig
+  // for debugging når review-status er "rejected".
+  rawStatus?: string | null;
+  // Plattformens forklaring (review_feedback / policy_summary). Lagres
+  // i `publishError` når status er "rejected" så redaktør kan handle.
+  reviewMessage?: string | null;
+}
+
 export interface AdPlatformPublisher {
   readonly platform: "meta" | "google";
   publish(input: PublishInput): Promise<PublishResult>;
   pauseAd(input: ChangeStatusInput): Promise<ChangeStatusResult>;
   resumeAd(input: ChangeStatusInput): Promise<ChangeStatusResult>;
+  // Task #2124 — periodisk status-poll. Returnerer normalisert status
+  // for en allerede-publisert annonse (`externalAdId`). Skal kaste
+  // `AdPublishError` ved konfigurasjons-/auth-feil; kaster IKKE for at
+  // annonsen ikke finnes — i så fall returnerer status="removed".
+  fetchAdStatus(externalAdId: string): Promise<AdStatusResult>;
 }
 
 // Strukturert feil-type så route-laget kan oversette til norsk UI-melding

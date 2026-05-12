@@ -7,7 +7,7 @@
 import { db } from "../../db";
 import { adPlatformConnections } from "@shared/schema";
 import { eq } from "drizzle-orm";
-import { AdPublishError, type AdPlatformPublisher, type ChangeStatusInput, type ChangeStatusResult, type PublishInput, type PublishResult } from "./types";
+import { AdPublishError, type AdPlatformPublisher, type AdStatusResult, type ChangeStatusInput, type ChangeStatusResult, type PublishInput, type PublishResult } from "./types";
 
 const META_API_VERSION = "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
@@ -208,5 +208,69 @@ export const metaAdPublisher: AdPlatformPublisher = {
     const conn = await loadMetaConnection();
     await metaPost(`/${externalAdId}`, conn.accessToken, { status: "ACTIVE" });
     return { externalAdId, status: "ACTIVE" };
+  },
+
+  // Task #2124 — Henter `effective_status` + `issues_info`/`recommendations`
+  // for en allerede-publisert annonse. Mapper Meta-spesifikke statuser
+  // til den normaliserte `AdPlatformReviewStatus`-enumen så scheduleren
+  // kan oppdatere `adCreatives.publishStatus` uniformt på tvers av
+  // plattformer.
+  async fetchAdStatus(externalAdId: string): Promise<AdStatusResult> {
+    const conn = await loadMetaConnection();
+    const fields = "effective_status,configured_status,issues_info,recommendations";
+    const url = `${META_BASE_URL}/${externalAdId}?fields=${fields}&access_token=${encodeURIComponent(conn.accessToken)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      const text = await res.text();
+      let parsed: { error?: { code?: number; message?: string } } | null = null;
+      try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+      // Meta returnerer 100/803 når annonsen ikke finnes lengre.
+      const code = parsed?.error?.code;
+      if (res.status === 404 || code === 100 || code === 803) {
+        return { status: "removed", rawStatus: "DELETED", reviewMessage: parsed?.error?.message ?? null };
+      }
+      throw new AdPublishError(
+        "api_error",
+        `Meta API svarte ${res.status} ved status-poll: ${parsed?.error?.message || text}`,
+        "meta",
+        parsed?.error ?? text,
+      );
+    }
+    const data = (await res.json()) as {
+      effective_status?: string;
+      configured_status?: string;
+      issues_info?: Array<{ error_summary?: string; error_message?: string }>;
+      recommendations?: Array<{ message?: string }>;
+    };
+    const eff = (data.effective_status || data.configured_status || "").toUpperCase();
+    const issueMessages = (data.issues_info || [])
+      .map(i => i.error_summary || i.error_message || "")
+      .filter(Boolean);
+    const reviewMessage = issueMessages.length > 0
+      ? issueMessages.join("; ")
+      : (data.recommendations?.[0]?.message ?? null);
+
+    let status: AdStatusResult["status"];
+    switch (eff) {
+      case "ACTIVE":
+        status = "active"; break;
+      case "DISAPPROVED":
+        status = "rejected"; break;
+      case "PENDING_REVIEW":
+      case "IN_PROCESS":
+      case "WITH_ISSUES":
+      case "PREAPPROVED":
+      case "PENDING_BILLING_INFO":
+        status = "pending_review"; break;
+      case "DELETED":
+      case "ARCHIVED":
+        status = "removed"; break;
+      case "PAUSED":
+      case "ADSET_PAUSED":
+      case "CAMPAIGN_PAUSED":
+      default:
+        status = "paused"; break;
+    }
+    return { status, rawStatus: eff || null, reviewMessage };
   },
 };

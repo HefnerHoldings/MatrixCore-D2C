@@ -6,7 +6,7 @@
 import { db } from "../../db";
 import { adPlatformConnections } from "@shared/schema";
 import { eq } from "drizzle-orm";
-import { AdPublishError, type AdPlatformPublisher, type ChangeStatusInput, type ChangeStatusResult, type PublishInput, type PublishResult } from "./types";
+import { AdPublishError, type AdPlatformPublisher, type AdStatusResult, type ChangeStatusInput, type ChangeStatusResult, type PublishInput, type PublishResult } from "./types";
 
 const GOOGLE_ADS_API_VERSION = "v23";
 const GOOGLE_ADS_BASE_URL = `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}`;
@@ -246,6 +246,92 @@ export const googleAdPublisher: AdPlatformPublisher = {
 
   async resumeAd({ externalAdId }: ChangeStatusInput): Promise<ChangeStatusResult> {
     return changeGoogleAdStatus(externalAdId, "ENABLED");
+  },
+
+  // Task #2124 — Henter `ad_group_ad.status` + `policy_summary` for en
+  // allerede-publisert annonse via Google Ads searchStream. `externalAdId`
+  // er enten en numerisk ad-id eller `{adGroupId}~{adId}` slik vi
+  // returnerer den fra `publish()`. Vi splitter på "~" for å bygge
+  // riktig WHERE-klausul.
+  async fetchAdStatus(externalAdId: string): Promise<AdStatusResult> {
+    const creds = await loadGoogleCreds();
+    const accessToken = await getAccessToken(creds);
+
+    const parts = externalAdId.split("~");
+    const adIdNumeric = parts[parts.length - 1];
+    if (!adIdNumeric || !/^\d+$/.test(adIdNumeric)) {
+      throw new AdPublishError(
+        "invalid_input",
+        `Ugyldig Google Ads-ID for status-poll: ${externalAdId}`,
+        "google",
+      );
+    }
+
+    const url = `${GOOGLE_ADS_BASE_URL}/customers/${creds.customerId}/googleAds:search`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "developer-token": creds.developerToken,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        query: `SELECT ad_group_ad.status, ad_group_ad.policy_summary.approval_status, ad_group_ad.policy_summary.review_status, ad_group_ad.policy_summary.policy_topic_entries FROM ad_group_ad WHERE ad_group_ad.ad.id = ${adIdNumeric}`,
+      }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      let parsed: { error?: { message?: string } } | null = null;
+      try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+      throw new AdPublishError(
+        "api_error",
+        `Google Ads svarte ${res.status} ved status-poll: ${parsed?.error?.message || text}`,
+        "google",
+        parsed?.error ?? text,
+      );
+    }
+
+    const data = (await res.json()) as {
+      results?: Array<{
+        adGroupAd?: {
+          status?: string;
+          policySummary?: {
+            approvalStatus?: string;
+            reviewStatus?: string;
+            policyTopicEntries?: Array<{ topic?: string; type?: string }>;
+          };
+        };
+      }>;
+    };
+    const row = data.results?.[0]?.adGroupAd;
+    if (!row) {
+      // Annonsen finnes ikke (eller er REMOVED og filtreres bort av default).
+      return { status: "removed", rawStatus: "REMOVED", reviewMessage: null };
+    }
+    const adStatus = (row.status || "").toUpperCase();
+    const approval = (row.policySummary?.approvalStatus || "").toUpperCase();
+    const review = (row.policySummary?.reviewStatus || "").toUpperCase();
+    const topics = (row.policySummary?.policyTopicEntries || [])
+      .map(t => t.topic ? `${t.topic}${t.type ? ` (${t.type})` : ""}` : "")
+      .filter(Boolean);
+    const reviewMessage = topics.length > 0 ? topics.join("; ") : null;
+
+    let status: AdStatusResult["status"];
+    if (adStatus === "REMOVED") {
+      status = "removed";
+    } else if (approval === "DISAPPROVED") {
+      status = "rejected";
+    } else if (review === "UNDER_REVIEW" || review === "REVIEW_IN_PROGRESS" || approval === "AREA_OF_INTEREST_ONLY") {
+      status = "pending_review";
+    } else if (adStatus === "PAUSED") {
+      status = "paused";
+    } else if (adStatus === "ENABLED" && (approval === "APPROVED" || approval === "APPROVED_LIMITED" || approval === "")) {
+      status = "active";
+    } else {
+      status = "paused";
+    }
+    return { status, rawStatus: adStatus || null, reviewMessage };
   },
 };
 

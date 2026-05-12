@@ -353,9 +353,12 @@ export const adCreatives = pgTable("ad_creatives", {
   // ekstern-id, plattform og kampanje-id her slik at neste read-side-sync
   // (`processAdSync` → `matchExternalAds`) kan matche spend tilbake til
   // den interne kreativen. `publishedBy` er admin-bruker (audit-spor).
-  // `publishStatus` = "published" | "paused" | "failed" | "pending"
-  // ("paused" settes av Task #2125 pause-route); `publishError`
-  // viser siste feil hvis noe gikk galt.
+  // `publishStatus` ved publisering = "published" | "failed" | "pending"
+  // | "paused" ("paused" settes av Task #2125 pause-route).
+  // Task #2124 — periodisk status-sync overskriver senere med plattformens
+  // review-status: "active" | "paused" | "pending_review" | "rejected" |
+  // "removed". `publishError` viser siste publisering-feil eller (ved
+  // "rejected") plattformens review-feedback.
   externalPlatform: text("external_platform"),
   externalAdId: text("external_ad_id"),
   externalCampaignId: text("external_campaign_id"),

@@ -410,10 +410,54 @@ function PublishBlock({ creative, index }: { creative: AdCreative; index: number
 
   return (
     <div className="mt-3 border-t border-slate-100 pt-2">
-      {creative.publishStatus === "published" && creative.externalAdId ? (
-        <div className="text-[10px] text-emerald-700 mb-1.5" data-testid={`text-published-${index}`}>
-          ◉ Publisert {creative.externalPlatform?.toUpperCase()} · ID {creative.externalAdId}
-        </div>
+      {creative.externalAdId && creative.publishStatus ? (
+        // Task #2124 — Review-status fra periodisk Meta/Google-poll.
+        // "active"/"paused"/"pending_review"/"rejected"/"removed" kommer
+        // fra `ad-publish-status-sync`-jobben; "published" er initial-
+        // status fra publisering før første poll har rukket å kjøre.
+        (() => {
+          const platformLabel = creative.externalPlatform?.toUpperCase();
+          switch (creative.publishStatus) {
+            case "active":
+              return (
+                <div className="text-[10px] text-emerald-700 mb-1.5" data-testid={`text-publish-active-${index}`}>
+                  ● Aktiv på {platformLabel} · ID {creative.externalAdId}
+                </div>
+              );
+            case "rejected":
+              return (
+                <div className="text-[10px] text-rose-700 mb-1.5 truncate" title={creative.publishError ?? undefined} data-testid={`text-publish-rejected-${index}`}>
+                  ⚠ Avvist på {platformLabel}{creative.publishError ? ` · ${creative.publishError}` : ""}
+                </div>
+              );
+            case "pending_review":
+              return (
+                <div className="text-[10px] text-amber-700 mb-1.5" data-testid={`text-publish-pending-${index}`}>
+                  ⏳ Til review på {platformLabel} · ID {creative.externalAdId}
+                </div>
+              );
+            case "paused":
+              return (
+                <div className="text-[10px] text-slate-600 mb-1.5" data-testid={`text-publish-paused-${index}`}>
+                  ⏸ Pauset på {platformLabel} · ID {creative.externalAdId}
+                </div>
+              );
+            case "removed":
+              return (
+                <div className="text-[10px] text-slate-500 mb-1.5" data-testid={`text-publish-removed-${index}`}>
+                  ✕ Fjernet på {platformLabel}
+                </div>
+              );
+            case "published":
+              return (
+                <div className="text-[10px] text-emerald-700 mb-1.5" data-testid={`text-published-${index}`}>
+                  ◉ Publisert {platformLabel} · ID {creative.externalAdId}
+                </div>
+              );
+            default:
+              return null;
+          }
+        })()
       ) : creative.publishStatus === "failed" && creative.publishError ? (
         <div className="text-[10px] text-rose-600 mb-1.5 truncate" title={creative.publishError} data-testid={`text-publish-error-${index}`}>
           ✕ {creative.publishError}
