@@ -72,3 +72,12 @@ return <Header logo={front.logoUrl} primaryColor={front.primaryColor} />;
 ```
 
 Ny branding skal *ikke* kreve kode-endring — kun DB-oppdatering.
+
+## Drift — sett opp en helt ny front
+
+Modellen over forklarer *hva* en front er. For den operasjonelle
+ende-til-ende-flyten (admin → DNS → SSL → storefront-deploy →
+CORS-allowlist → røyk-test → rollback) se
+[`16-new-front-runbook.md`](./16-new-front-runbook.md). Kontrakten
+mellom fronten og admin er beskrevet i
+[`14-front-vs-admin.md`](./14-front-vs-admin.md).

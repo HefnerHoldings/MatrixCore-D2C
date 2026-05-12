@@ -88,6 +88,11 @@ Alt under `/api/storefront/v1/*` returnerer **konsistent JSON** ved feil:
 - `501 + not_implemented_in_v1` ⇒ ruten er reservert i kontrakten;
   legacy-endepunktet er fortsatt aktivt (drift-lag for Task #487).
 
+> **Drift-runbook:** for den fulle ende-til-ende-sjekklisten (DNS, SSL,
+> CORS, røyk-test, rollback) se
+> [`16-new-front-runbook.md`](./16-new-front-runbook.md). Seksjonen
+> nedenfor er kortversjonen for utviklere.
+
 ## 4. 5-stegs ny-front-oppskrift
 
 Slik tar du opp en helt ny front (f.eks. "vita-pura"):

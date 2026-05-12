@@ -114,6 +114,13 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Admin auto-oversetter (LLM-cache)**: For nøkler hvor `en.json` = `nb.json` (ikke ekte oversatt) køer `client/src/i18n/auto-translate.ts` batches til `/api/admin/i18n/auto-translate`. Server (`server/routes/admin-i18n-translate.ts`) sjekker `admin_i18n_translations` (PK: key+locale, kilde: nb), kaller `gpt-4o-mini` for cache-miss, UPSERT og returnerer. Klient injiserer via `i18n.addResource`. Sessionsstorage hindrer retry samme sesjon. Tabellen opprettes idempotent via `ensureTable()`. Endring i nb.json invaliderer cache automatisk via lagret kilde-tekst.
 - **i18n `t`-scope**: `t("ns:key")` krever `import { useTranslation } from "react-i18next"` + `const { t } = useTranslation()`. Bruk IKKE i `describe`/`it`-callbacks i tester (bare i React-komponenter).
 
+### Multi-front (ny front)
+
+- **Ny front = DB + DNS + storefront-deploy + CORS**: Ingen admin-deploy trengs. Følg `docs/architecture/16-new-front-runbook.md` ende-til-ende. Kort: opprett front i admin → DNS-CNAME → bygg `dist/<slug>/`-Vite-bundle → deploy ved å gjenbruke den slug-agnostiske `dist/storefront-royal-tan.cjs`-binæren med `STOREFRONT_DIST_DIR=./dist/<slug>` + `STOREFRONT_FRONT_SLUG=<slug>` + `STOREFRONT_ADMIN_BASE_URL` + `STOREFRONT_PUBLIC_URL` → legg origin i admin-env `STOREFRONT_ALLOWED_ORIGINS` → restart admin → røyk-test mot `/api/storefront/v1/{capabilities,theme,products}`. (Per-slug server-binær er ikke implementert i `script/build.ts` ennå — se runbookens §5.)
+- **`STOREFRONT_ALLOWED_ORIGINS`** er fail-closed i prod (kun listede origins får CORS-respons). Glemmer du å restarte admin etter env-endring, får browseren CORS-feil selv om origin er listet. I dev (`NODE_ENV !== "production"`) speiles enhver Origin.
+- **Runtime-injeksjon**: Storefront-bundlen leser admin-URL fra `window.__MATRIXCORE__` (injisert av `server/storefront-server.ts` ved request) — ikke fra `VITE_*` på build-tid. Bytte av admin-URL = sett env + restart storefront-prosessen, **ingen rebuild**.
+- **Default-front-fallback**: Hvis Host-header ikke matcher noen `fronts.domain`/`host_aliases`, faller resolveren tilbake til `system_settings.default_front_id`. "Min nye front viser Royal Tan-content" ⇒ DNS eller `host_aliases` mangler.
+
 ### Drift
 
 - **AI-kost**: GPT-4o kan bli dyrt — overvåk AI-features.
@@ -125,6 +132,7 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 
 - **AI-prompts**: `server/services/ai-prompts-store.ts`
 - **Multi-Front**: `docs/architecture/00-overview.md`, `01-multi-front.md`, `02-data-model.md`
+- **Ny-front-runbook (drift)**: `docs/architecture/16-new-front-runbook.md` — sjekkliste fra "opprett i admin" til "live + rollback"
 - **Checkout-pipeline**: `docs/architecture/03-checkout-pipeline.md`, `07-fraud-and-identity.md`
 - **E-post & angrerett**: `docs/architecture/03b-email-and-withdrawal.md`
 - **Faktura-livssyklus**: `docs/architecture/04-invoice-lifecycle.md`
