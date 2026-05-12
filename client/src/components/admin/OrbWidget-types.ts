@@ -1,9 +1,21 @@
 import { createContext, useContext } from "react";
 
-export type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking" | "dreaming";
-export type OrbState = "idle" | "listening" | "thinking" | "speaking" | "dreaming";
+export type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking" | "dreaming" | "alert";
+export type OrbState = "idle" | "listening" | "thinking" | "speaking" | "dreaming" | "alert";
 export type OrbMode = "live" | "text";
 
+/**
+ * STATE_CFG — luksus-palett forankret i MatrixCore-temaet (gull, champagne,
+ * varm bronse, salvie, burgunder). Tidligere neon-farger (himmelblå #38bdf8,
+ * fuchsia #a855f7, smaragd #34d399) bryt med admin-luksusprofilen og var
+ * vanskelige å lese på lyse paneler — derfor erstattet med dempede,
+ * høy-kontrast varianter mot mørk vignett.
+ *
+ * Halo: `haloIntensity` 0–1 styrer hvor sterkt halo-ringen utenfor sværmen
+ * tegnes. `haloPulseHz` styrer pulsfrekvens (ticks per syklus, 0 = statisk).
+ * I idle står halo lavt (nær usynlig periferi-syn); ved alert pulser den
+ * taktfast for å fange øyekroken uten å være visuelt stressende.
+ */
 export const STATE_CFG: Record<OrbStateAnim, {
   colors: string[];
   speedMult: number;
@@ -14,43 +26,58 @@ export const STATE_CFG: Record<OrbStateAnim, {
   glow: string;
   glowAlpha: number;
   swirlDir: number;
+  haloIntensity: number;
+  haloPulseHz: number;
 }> = {
   idle: {
     colors: ["#D4AF37", "#c8930a", "#f0d060", "#e8c030"],
     speedMult: 0.55, spreadMult: 1.0, connectDist: 0,
     ringOut: false, ringIn: false,
     glow: "#D4AF37", glowAlpha: 0.14, swirlDir: 1,
+    haloIntensity: 0.10, haloPulseHz: 0,
   },
   listening: {
-    colors: ["#38bdf8", "#7dd3fc", "#0ea5e9", "#60a5fa"],
+    colors: ["#F2E2BD", "#E6CE92", "#D4B673", "#C9A75A"],
     speedMult: 1.1, spreadMult: 0.70, connectDist: 0,
     ringOut: false, ringIn: true,
-    glow: "#38bdf8", glowAlpha: 0.22, swirlDir: -1,
+    glow: "#E6CE92", glowAlpha: 0.22, swirlDir: -1,
+    haloIntensity: 0.28, haloPulseHz: 0.012,
   },
   thinking: {
-    colors: ["#c084fc", "#a855f7", "#e879f9", "#d946ef"],
+    colors: ["#C9986B", "#B8865B", "#A4734A", "#8B5E37"],
     speedMult: 2.2, spreadMult: 1.28, connectDist: 999,
     ringOut: false, ringIn: false,
-    glow: "#a855f7", glowAlpha: 0.30, swirlDir: 1,
+    glow: "#B8865B", glowAlpha: 0.28, swirlDir: 1,
+    haloIntensity: 0.32, haloPulseHz: 0.018,
   },
   speaking: {
-    colors: ["#34d399", "#6ee7b7", "#10b981", "#059669"],
+    colors: ["#B7C2A4", "#A8B89A", "#94A684", "#7E9170"],
     speedMult: 1.3, spreadMult: 1.30, connectDist: 0,
     ringOut: true, ringIn: false,
-    glow: "#34d399", glowAlpha: 0.28, swirlDir: -1,
+    glow: "#A8B89A", glowAlpha: 0.26, swirlDir: -1,
+    haloIntensity: 0.34, haloPulseHz: 0.014,
   },
   dreaming: {
     colors: ["#1e293b", "#334155", "#475569", "#64748b"],
     speedMult: 0.18, spreadMult: 0.92, connectDist: 0,
     ringOut: false, ringIn: false,
     glow: "#475569", glowAlpha: 0.06, swirlDir: 1,
+    haloIntensity: 0.05, haloPulseHz: 0,
+  },
+  alert: {
+    colors: ["#8B2942", "#6B1E33", "#A33A55", "#732236"],
+    speedMult: 1.4, spreadMult: 1.05, connectDist: 0,
+    ringOut: true, ringIn: false,
+    glow: "#8B2942", glowAlpha: 0.22, swirlDir: -1,
+    haloIntensity: 0.85, haloPulseHz: 0.030,
   },
 };
 
 /**
  * Hub-palett: holder orben i farge med aktivt hub. Kun idle/dreaming
- * tintes — listening/thinking/speaking beholder semantiske farger
- * (blå/lilla/grønn) som kommuniserer AI-status.
+ * tintes — listening/thinking/speaking/alert beholder de dempede
+ * premium-tonene fra STATE_CFG (champagne/bronse/salvie/burgunder)
+ * som kommuniserer AI-status uten å bryte luksus-paletten.
  *
  * Fargene speiler MatrixCore-strip i `_shell.tsx` linje 340-344.
  */

@@ -32,6 +32,8 @@ export function OrbCanvas({
   dragDeltaRef,
   audioLevelRef,
   idleColors,
+  haloIntensityRef,
+  haloSeverityRef,
 }: {
   state: OrbStateAnim;
   size: number;
@@ -41,6 +43,14 @@ export function OrbCanvas({
   dragDeltaRef?: React.MutableRefObject<{ x: number; y: number }>;
   audioLevelRef?: React.MutableRefObject<number>;
   idleColors?: string[];
+  // Eksterne overrides for halo. `haloIntensityRef` (0–1) overstyrer
+  // STATE_CFG-basisverdien om satt > 0; gir OrbWidget-laget mulighet
+  // til å vise periferi-syn uavhengig av tilstanden (f.eks. "stille
+  // varsel"). `haloSeverityRef` (0–1) tilfører ekstra puls-amplitude
+  // for kritiske hendelser. Default-verdier (0) holder dagens look ved
+  // første mount — refs er valgfrie og bakoverkompatible.
+  haloIntensityRef?: React.MutableRefObject<number>;
+  haloSeverityRef?: React.MutableRefObject<number>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
@@ -107,6 +117,8 @@ export function OrbCanvas({
     let currentSpreadMult = STATE_CFG.idle.spreadMult;
     let currentSpeedMult = STATE_CFG.idle.speedMult;
     let currentSwirlDir = STATE_CFG.idle.swirlDir;
+    let currentHaloIntensity = STATE_CFG.idle.haloIntensity;
+    let currentHaloPulseHz = STATE_CFG.idle.haloPulseHz;
 
     let smoothDragX = 0;
     let smoothDragY = 0;
@@ -198,6 +210,22 @@ export function OrbCanvas({
       currentSpeedMult += (s.speedMult - currentSpeedMult) * lerpSpeed;
       currentSwirlDir += (s.swirlDir - currentSwirlDir) * lerpSpeed;
 
+      // Halo-mål: tar utgangspunkt i tilstand, men `haloIntensityRef` (om
+      // satt > 0) overstyrer slik at OrbWidget kan signalisere
+      // periferi-varsel uavhengig av animasjonstilstand. `haloSeverityRef`
+      // legger på ekstra intensitet for kritiske hendelser.
+      const overrideIntensity = haloIntensityRef?.current ?? 0;
+      const severity = Math.max(0, Math.min(1, haloSeverityRef?.current ?? 0));
+      const targetHaloIntensity = Math.max(
+        overrideIntensity > 0 ? overrideIntensity : s.haloIntensity,
+        severity * 0.9,
+      );
+      const targetHaloPulseHz = severity > 0
+        ? Math.max(s.haloPulseHz, 0.012 + severity * 0.030)
+        : s.haloPulseHz;
+      currentHaloIntensity += (targetHaloIntensity - currentHaloIntensity) * lerpSpeed;
+      currentHaloPulseHz += (targetHaloPulseHz - currentHaloPulseHz) * lerpSpeed;
+
       const col0 = hslToHex(...currentHsl[0]);
 
       const audioLvl = audioLevelRef?.current ?? 0;
@@ -228,6 +256,32 @@ export function OrbCanvas({
       ctx.beginPath();
       ctx.arc(cx, cy, vignR, 0, PI2);
       ctx.fill();
+
+      // Halo-ring — tynn ekstern ring akkurat utenfor sværmen som gir
+      // periferi-syn. I idle står den nær usynlig (haloIntensity ~0.10);
+      // ved alert/severity pulser den taktfast (haloPulseHz). Pulsen
+      // modulerer alpha og litt bredde for taktfast øye-fang. Tegnes
+      // som radiell gradient så ringen toner mykt ut mot bakgrunnen.
+      if (currentHaloIntensity > 0.01) {
+        const pulse = currentHaloPulseHz > 0
+          ? 0.5 + 0.5 * Math.sin(t * currentHaloPulseHz * PI2)
+          : 1;
+        const haloAlpha = currentHaloIntensity * (0.45 + 0.55 * pulse);
+        const haloR = ringR * 1.18;
+        const haloInner = ringR * 1.04;
+        const haloG = ctx.createRadialGradient(cx, cy, haloInner, cx, cy, haloR * 1.06);
+        haloG.addColorStop(0, col0 + "00");
+        haloG.addColorStop(0.45, col0 + hex2(haloAlpha * 110));
+        haloG.addColorStop(0.72, col0 + hex2(haloAlpha * 55));
+        haloG.addColorStop(1, col0 + "00");
+        ctx.save();
+        ctx.fillStyle = haloG;
+        ctx.beginPath();
+        ctx.arc(cx, cy, haloR * 1.06, 0, PI2);
+        ctx.arc(cx, cy, haloInner, 0, PI2, true);
+        ctx.fill("evenodd");
+        ctx.restore();
+      }
 
       // Projiser alle dots in-place.
       for (let i = 0; i < COUNT; i++) {
