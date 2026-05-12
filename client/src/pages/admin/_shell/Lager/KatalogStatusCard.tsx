@@ -5,6 +5,7 @@ import { ProductThumb } from "../_thumb";
 import { formatRelative, rowKeyboardProps, useProducts, useProductStats, type ProductRow } from "@/hooks/useAdminApi";
 import { buildProduktRecord, type ProduktRecord } from "../ProduktDetaljDrawer";
 import type { LagerRecord } from "../LagerDetaljDrawer";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.blue;
 
@@ -17,7 +18,7 @@ function statusTone(s: string): "ok" | "warn" | "crit" | "neutral" {
 function statusText(s: string): string {
   if (s === "active") return "Aktiv";
   if (s === "draft") return "Utkast";
-  if (s === "archived") return "Utgått";
+  if (s === "archived") return i18n.t("adminI18n.katalogStatusCard.utgatt", "Utgått");
   return s;
 }
 
@@ -50,7 +51,7 @@ export function KatalogStatusCard({
         {productsQ.isLoading && <StateNote testId="state-lager-loading">Henter produktkatalog…</StateNote>}
         {productsQ.error && <StateNote testId="state-lager-error">Kunne ikke hente produkter: {String((productsQ.error as Error).message)}</StateNote>}
         {!productsQ.isLoading && !productsQ.error && all.length === 0 && (
-          <StateNote testId="state-lager-empty">Ingen produkter i databasen ennå.</StateNote>
+          <StateNote testId="state-lager-empty">{i18n.t("adminI18n.katalogStatusCard.ingenProdukterDb", "Ingen produkter i databasen ennå.")}</StateNote>
         )}
         {all.length > 0 && (
           <table className="w-full text-sm">
@@ -122,7 +123,7 @@ export function KatalogStatusCard({
                 <span className="text-slate-500 tabular-nums">{stats.draft}</span>
               </li>
               <li className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-sm"><span className="w-2 h-2 rounded-full bg-rose-500" />Utgått</span>
+                <span className="flex items-center gap-2 text-sm"><span className="w-2 h-2 rounded-full bg-rose-500" />{i18n.t("adminI18n.katalogStatusCard.utgattLabel", "Utgått")}</span>
                 <span className="text-slate-500 tabular-nums">{stats.archived}</span>
               </li>
             </ul>
@@ -132,7 +133,7 @@ export function KatalogStatusCard({
               </div>
             )}
             {sliceActive.length + sliceDrafts.length + sliceArchived.length === 0 && stats.total === 0 && (
-              <div className="text-[11px] text-slate-400 mt-3">Ingen produkter ennå.</div>
+              <div className="text-[11px] text-slate-400 mt-3">{i18n.t("adminI18n.katalogStatusCard.ingenProdukterEnna", "Ingen produkter ennå.")}</div>
             )}
           </>
         )}

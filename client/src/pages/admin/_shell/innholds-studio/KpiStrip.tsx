@@ -1,6 +1,7 @@
 import { KpiCard, type NerveAccent } from "../_shell";
 import type { ContentStats, AiQueueAnomaly } from "@/hooks/useAdminApi";
 import { formatMinutes } from "./helpers";
+import i18n from "@/i18n";
 
 export function KpiStrip({
   accent,
@@ -30,7 +31,7 @@ export function KpiStrip({
         accent={accent}
         label="PUBLISERT"
         value={isSuccess && stats ? String(stats.published) : "—"}
-        sub={"live på sider"}
+        sub={i18n.t("adminI18n.kpiStrip.liveSider", "live på sider")}
         icon="✓"
         onClick={goto("kalender")}
         testId="kpi-publisert"
@@ -39,7 +40,7 @@ export function KpiStrip({
         accent={accent}
         label="VENTER REVIEW"
         value={isSuccess && stats ? String(stats.needsReview) : "—"}
-        sub={"auto-tildeling kjører hver time"}
+        sub={i18n.t("adminI18n.kpiStrip.autoTildeling", "auto-tildeling kjører hver time")}
         deltaTone={stats && stats.needsReview > 0 ? "down" : "neutral"}
         icon="!"
         onClick={goto("review")}
@@ -48,12 +49,12 @@ export function KpiStrip({
       <div className="relative">
         <KpiCard
           accent={accent}
-          label={"I AI-KØ"}
+          label={i18n.t("adminI18n.kpiStrip.iAiKo", "I AI-KØ")}
           value={isSuccess && stats ? String(stats.queued) : "—"}
           sub={
             anomaly?.anomaly
               ? `Eldste ${formatMinutes(anomaly.oldestAgeMinutes)} — sjekk pipeline`
-              : "genereres nå"
+              : i18n.t("adminI18n.kpiStrip.genereresNa", "genereres nå")
           }
           deltaTone={anomaly?.anomaly ? "down" : "neutral"}
           icon="↻"

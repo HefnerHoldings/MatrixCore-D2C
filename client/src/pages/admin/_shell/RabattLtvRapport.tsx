@@ -1,6 +1,7 @@
 import { NerveShell, nettbutikkNav, Card, ACCENTS } from "./_shell";
 import { HubTabs, RABATT_HUB_TABS } from "./HubTabs";
 import { useDiscountCodeLtvReport, formatCurrency } from "@/hooks/useAdminApi";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rabatt-ltv");
@@ -25,16 +26,16 @@ export default function RabattLtvRapport() {
       accent={accent}
     >
       <HubTabs activeId="rabatt-ltv" tabs={RABATT_HUB_TABS} />
-      <Card title="Hvilke koder gir høyest livstidsverdi?">
+      <Card title={i18n.t("adminI18n.rabattLtvRapport.cardTitle", "Hvilke koder gir høyest livstidsverdi?")}>
         <div className="text-xs text-slate-500 mb-3" data-testid="text-ltv-generated-at">
           {data?.generatedAt
             ? `Sist oppdatert ${new Date(data.generatedAt).toLocaleString("nb-NO")} · vindu ${data.windowMonths ?? 12} mnd`
-            : "Aggregat ikke kjørt enda — ny rapport kommer ved neste time-tick."}
+            : i18n.t("adminI18n.rabattLtvRapport.aggregatIkkeKjort", "Aggregat ikke kjørt enda — ny rapport kommer ved neste time-tick.")}
         </div>
         {q.isLoading ? (
           <div className="text-sm text-slate-500" data-testid="text-ltv-loading">Laster …</div>
         ) : rows.length === 0 ? (
-          <div className="text-sm text-slate-500" data-testid="text-ltv-empty">Ingen innløsninger med kjent kunde-ID enda.</div>
+          <div className="text-sm text-slate-500" data-testid="text-ltv-empty">{i18n.t("adminI18n.rabattLtvRapport.ingenInnlosninger", "Ingen innløsninger med kjent kunde-ID enda.")}</div>
         ) : (
           <div className="overflow-auto border border-slate-200 rounded">
             <table className="w-full text-xs" data-testid="table-ltv">

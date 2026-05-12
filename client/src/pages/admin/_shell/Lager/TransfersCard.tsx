@@ -5,6 +5,7 @@ import { AdminEmptyState } from "../_states";
 import { useTranslation } from "react-i18next";
 import { CapacityWarningBanner } from "./CapacityWarningBanner";
 import type { CapacityWarning } from "./types";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.blue;
 
@@ -54,7 +55,7 @@ export function TransfersCard() {
 
   return (
     <Card
-      title="Lager-overføringer"
+      title={i18n.t("adminI18n.transfersCard.title", "Lager-overføringer")}
       subtitle={transfersQ.data ? t("lager.transfersLength", { count: transfersQ.data.transfers.length }) : "Henter…"}
       className="col-span-12"
     >

@@ -174,9 +174,9 @@ export default function MarkedsPlassen() {
           onClick={goto("ann")} testId="kpi-kampanjer" />
       </div>
 
-      {/* Task #2118 — Budsjett-pacing-banner. Viser KPI for dager til oppbruk
-          og en rød alarm-stripe når én eller flere kampanjer brenner gjennom
-          budsjettet innen 7 dager (samme signal som portal-alarm-kanalen). */}
+      {/* Task #2118 — Budget pacing banner. Shows KPI for days until depleted
+          and a red alarm stripe when one or more campaigns are burning through
+          the budget within 7 days (same signal as portal alarm channel). */}
       <div className="grid grid-cols-3 gap-4">
         <KpiCard
           accent={accent}

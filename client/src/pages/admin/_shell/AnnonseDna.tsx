@@ -4,6 +4,7 @@
 // data: variant-grupper aggregert per hook+tone, vinnende motiver fra
 // playbooks, og en score-trend over snitt-ROAS. Tabellen og
 // "genererte annonser"-panelet beholdes som detaljvisning under.
+import i18n from "@/i18n";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CreativeDnaSection } from "@/components/admin/KreativIntelligensTab";
@@ -77,7 +78,7 @@ function VariantGrupperPanel({ rows, isLoading }: { rows: DnaWithVariantRow[]; i
         <div>
           <h2 className="text-sm font-semibold text-stone-800 uppercase tracking-wide">Variant-grupper</h2>
           <p className="text-xs text-stone-500 mt-0.5">
-            DNA-oppføringer aggregert per hook + tone. Viser hvor mange varianter hver kombinasjon har generert.
+            {i18n.t("adminI18n.annonseDna.dnaAggregert", "DNA-oppføringer aggregert per hook + tone. Viser hvor mange varianter hver kombinasjon har generert.")}
           </p>
         </div>
         <span className="text-[10px] text-stone-400">Topp 8</span>
@@ -86,7 +87,7 @@ function VariantGrupperPanel({ rows, isLoading }: { rows: DnaWithVariantRow[]; i
         <div className="text-xs text-stone-500 py-6 text-center" data-testid="loading-variant-grupper">Henter grupper …</div>
       ) : grupper.length === 0 ? (
         <div className="text-xs text-stone-500 py-6 text-center border border-dashed border-stone-200" data-testid="empty-variant-grupper">
-          Ingen DNA-oppføringer å gruppere ennå.
+          {i18n.t("adminI18n.annonseDna.ingenDnaAGruppere", "Ingen DNA-oppføringer å gruppere ennå.")}
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -179,7 +180,7 @@ function VinnendeMotiverPanel() {
         <div className="text-xs text-rose-600 py-6 text-center" data-testid="error-vinnende-motiver">{"Kunne ikke hente playbooks."}</div>
       ) : playbooks.length === 0 || (topHooks.length === 0 && topToner.length === 0) ? (
         <div className="text-xs text-stone-500 py-6 text-center border border-dashed border-stone-200" data-testid="empty-vinnende-motiver">
-          {"Ingen playbook-data ennå. Playbooks fylles automatisk fra annonseytelse."}
+          {i18n.t("adminI18n.annonseDna.ingenPlaybookData", "Ingen playbook-data ennå. Playbooks fylles automatisk fra annonseytelse.")}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-4">
@@ -262,7 +263,7 @@ function ScoreTrendPanel({ rows, isLoading }: { rows: DnaWithVariantRow[]; isLoa
         <div>
           <h2 className="text-sm font-semibold text-stone-800 uppercase tracking-wide">{"Score-trend"}</h2>
           <p className="text-xs text-stone-500 mt-0.5">
-            {"Ukentlig snitt-ROAS for varianter koblet til DNA-oppføringer (siste 8 uker)."}
+            {i18n.t("adminI18n.annonseDna.ukentligSnittRoas", "Ukentlig snitt-ROAS for varianter koblet til DNA-oppføringer (siste 8 uker).")}
           </p>
         </div>
         {trend.length > 0 && (
@@ -278,7 +279,7 @@ function ScoreTrendPanel({ rows, isLoading }: { rows: DnaWithVariantRow[]; isLoa
         <div className="text-xs text-stone-500 py-6 text-center" data-testid="loading-score-trend">{"Henter trend …"}</div>
       ) : trend.length === 0 ? (
         <div className="text-xs text-stone-500 py-6 text-center border border-dashed border-stone-200" data-testid="empty-score-trend">
-          {"Ikke nok ROAS-data ennå. Trenden bygges når DNA-koblede varianter får målbar ytelse."}
+          {i18n.t("adminI18n.annonseDna.ikkeNokRoasData", "Ikke nok ROAS-data ennå. Trenden bygges når DNA-koblede varianter får målbar ytelse.")}
         </div>
       ) : (
         <Bars

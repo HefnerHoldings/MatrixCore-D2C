@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
+import i18n from "@/i18n";
 
 export interface ReturnTimelineItem {
   at: string;
@@ -134,7 +135,7 @@ export function ReturnAuditTimeline({ withdrawalId }: { withdrawalId: string }) 
   if (q.isError) {
     return (
       <div className="text-[11px] text-rose-600" data-testid={`return-timeline-error-${withdrawalId}`}>
-        Klarte ikke å hente tidslinje: {(q.error as Error).message}
+        {i18n.t("adminI18n.returnAuditTimeline.feilHenteTidslinje", "Klarte ikke å hente tidslinje:")} {(q.error as Error).message}
       </div>
     );
   }
@@ -142,7 +143,7 @@ export function ReturnAuditTimeline({ withdrawalId }: { withdrawalId: string }) 
   if (items.length === 0) {
     return (
       <div className="text-[11px] text-slate-500" data-testid={`return-timeline-empty-${withdrawalId}`}>
-        Ingen hendelser registrert ennå.
+        {i18n.t("adminI18n.returnAuditTimeline.ingenHendelser", "Ingen hendelser registrert ennå.")}
       </div>
     );
   }
@@ -249,14 +250,14 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
   if (q.isLoading) {
     return (
       <div className="text-[11px] text-slate-500" data-testid={`return-support-loading-${withdrawalId}`}>
-        Laster støtte-tråd …
+        {i18n.t("adminI18n.returnAuditTimeline.lasterStotteTraad", "Laster støtte-tråd …")}
       </div>
     );
   }
   if (q.isError) {
     return (
       <div className="text-[11px] text-rose-600" data-testid={`return-support-error-${withdrawalId}`}>
-        Klarte ikke å hente støtte-tråd: {(q.error as Error).message}
+        {i18n.t("adminI18n.returnAuditTimeline.feilHenteStotteTraad", "Klarte ikke å hente støtte-tråd:")} {(q.error as Error).message}
       </div>
     );
   }
@@ -265,7 +266,7 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
   if (!thread) {
     return (
       <div className="text-[11px] text-slate-500" data-testid={`return-support-empty-${withdrawalId}`}>
-        Ingen kundeservice-tråd er knyttet til denne saken.
+        {i18n.t("adminI18n.returnAuditTimeline.ingenKundeserviceTraad", "Ingen kundeservice-tråd er knyttet til denne saken.")}
       </div>
     );
   }
@@ -288,11 +289,11 @@ export function ReturnSupportThreadPanel({ withdrawalId }: { withdrawalId: strin
           className="ml-auto text-[11px] text-blue-700 hover:underline"
           data-testid={`link-open-support-thread-${withdrawalId}`}
         >
-          Åpne i Innboks →
+          {i18n.t("adminI18n.returnAuditTimeline.apneInnboks", "Åpne i Innboks →")}
         </a>
       </div>
       {thread.messages.length === 0 ? (
-        <div className="text-[11px] text-slate-500">Ingen meldinger i tråden ennå.</div>
+        <div className="text-[11px] text-slate-500">{i18n.t("adminI18n.returnAuditTimeline.ingenMeldinger", "Ingen meldinger i tråden ennå.")}</div>
       ) : (
         <ul className="space-y-1.5">
           {thread.messages.map((m) => (

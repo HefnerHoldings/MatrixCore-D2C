@@ -14267,5 +14267,252 @@
   },
   "ordre": {
     "btnVisOidslice08": "btn-show-{{oidslice08}}"
+  },
+  "adminI18n": {
+    "hubTabs": {
+      "ingenForhaandsvisning": "No preview"
+    },
+    "bundlesInnsikt": {
+      "kjopSesjoner": "Purchase sessions",
+      "kjopHeader": "→ Purchase"
+    },
+    "innstillinger": {
+      "ugyldigCpm": "Invalid CPM",
+      "verdiMellom0Og10000Nok": "Value must be between 0 and 10,000 NOK.",
+      "malgruppeSyncTitle": "Audience sync · cost estimate",
+      "malgruppeSyncSubtitle": "NOK per 1000 members pushed to each channel — used in the sync confirmation modal on Audiences.",
+      "endringLagresNote": "Changes are saved when the field loses focus or you press Enter. The cost estimate in the sync confirmation always pulls the latest value from the server."
+    },
+    "kundeVerkstedet": {
+      "labelTotalOmsetningOre": "Total revenue (øre)",
+      "labelForsteOrdre": "First order",
+      "phSokKunde": "Search name, email, phone …",
+      "folgOppKunde": "Follow up customer",
+      "btnTomValg": "Clear selection",
+      "cohortRetensjonTitle": "Cohort retention",
+      "cohortRetensjonSubtitle": "Share who have purchased again per month (last 12 months)",
+      "ingenCohortData": "No cohort data yet.",
+      "storrelse": "Size",
+      "filtrerKunderLand": "Filter customers by this country",
+      "ingenSegmenterMedMedlemmer": "No segments with members yet.",
+      "pageSubtitle": "Filter, segment and run bulk actions — all in one tool.",
+      "kpiRisikoLabel": "Risk",
+      "kpiRisikoSub": "Needs follow-up",
+      "kpiAapneOrdreLabel": "Open orders",
+      "fullfortWord": "completed",
+      "henterEllipsis": "Loading …"
+    },
+    "balancingSuggestionsCard": {
+      "title": "Balancing across warehouses",
+      "kjorer": "Running…",
+      "kjorForslagNa": "Run suggestions now"
+    },
+    "bulkPriceImport": {
+      "subtitle": "Upload Excel/CSV → preview diff → confirm. 7-day rollback window.",
+      "for": "Before",
+      "rader": "rows",
+      "endringerUtloper": "changes · expires",
+      "scrollTilBunnen": "Scroll to the bottom to confirm"
+    },
+    "capacityWarningBanner": {
+      "kapasitetOverskredet": "Capacity exceeded at",
+      "vurderOverforing": "Consider transferring to another warehouse."
+    },
+    "forecastAccuracyCard": {
+      "tarSnapshot": "Taking snapshot…",
+      "snapshotIGar": "Snapshot yesterday"
+    },
+    "frontAlertSettings": {
+      "wdSon": "Sun",
+      "wdMan": "Mon",
+      "wdTir": "Tue",
+      "wdOns": "Wed",
+      "wdTor": "Thu",
+      "wdFre": "Fri",
+      "wdLor": "Sat",
+      "phSokSku": "Search SKU or product…",
+      "tom": "Clear"
+    },
+    "katalogStatusCard": {
+      "utgatt": "Discontinued",
+      "ingenProdukterDb": "No products in the database yet.",
+      "utgattLabel": "Discontinued",
+      "ingenProdukterEnna": "No products yet."
+    },
+    "lagerHistorikk": {
+      "hendelseWord": "event",
+      "forEtterSnapshotsSuffix": "before/after snapshots from inventory_event",
+      "forEtterSnapshots": "Before/after snapshots from inventory_event",
+      "phFiltrerSku": "Filter by SKU",
+      "aktor": "Actor",
+      "arsak": "Reason",
+      "for": "Before",
+      "versjonTitle": "Optimistic locking version (before → after)"
+    },
+    "lokasjonerCard": {
+      "filtrerPaFront": "Filter by front:"
+    },
+    "matrixCard": {
+      "skuPaTversAv": "SKU across",
+      "lokasjonEr": "location(s)",
+      "nyOverforing": "+ New transfer",
+      "lagerMatriseOppdatertPrefix": "Stock matrix updated:",
+      "produkterPaTversAv": "products across",
+      "lokasjonerEnding": "locations.",
+      "tooltipReservert": "Total reserved across warehouses",
+      "tooltipLedig": "Available now = total − reserved",
+      "tooltipITransit": "Total open PO lines not yet received (ETA ≤ 30d)"
+    },
+    "nyTransferOverlay": {
+      "fraOgTilUlike": "From and to must be different",
+      "nyLagerOverforing": "New stock transfer",
+      "opprettOverforing": "Create transfer"
+    },
+    "stockOutRiskCard": {
+      "hoy": "High",
+      "title": "Stock-out risk",
+      "ledigNa": "Available now"
+    },
+    "thresholdEditor": {
+      "maaVareHeltall": "Must be an integer ≥ 0",
+      "trykkEnterLagre": "Press Enter or click outside to save",
+      "lagerterskelVarsling": "Stock threshold — alert level"
+    },
+    "transfersCard": {
+      "title": "Stock transfers"
+    },
+    "offerDetaljDrawer": {
+      "expired": "Expired"
+    },
+    "rabattBatch": {
+      "utloper": "Expires",
+      "lastNedCsv": "Download as CSV instead of showing in the table",
+      "lagerPreview": "Loading preview …",
+      "forhandsvis10Koder": "Preview 10 codes",
+      "forhandsvisningPrefix": "Preview —",
+      "avWord": "of",
+      "planlagteSuffix": "scheduled:"
+    },
+    "rabattLtvRapport": {
+      "cardTitle": "Which codes give the highest lifetime value?",
+      "aggregatIkkeKjort": "Aggregate not run yet — a new report arrives at the next hourly tick.",
+      "ingenInnlosninger": "No redemptions with a known customer ID yet."
+    },
+    "returrate": {
+      "pageSubtitle": "Return rate by type, reason and front for the latest time window.",
+      "grupperPa": "Group by:",
+      "arsakskode": "Reason code",
+      "perGruppe": "Per group",
+      "gruppertPa": "Grouped by",
+      "refundertBelop": "Refunded amount"
+    },
+    "sokeanalyseSynonymsRedirects": {
+      "synonymerSubtitle": "Groups expanded into the search query. E.g. \"brun\", \"bronze\", \"tan\" → one match.",
+      "phFiltrerTerm": "Filter by term or note…",
+      "ingenSynonymGrupper": "No synonym groups yet.",
+      "ingenTreff": "No matches for the filter.",
+      "redirectsSubtitle": "Send the customer directly to a URL when the search matches. Front-specific wins over global; exact wins over prefix.",
+      "labelSok": "Search (lowercased)",
+      "labelMaalUrl": "Target URL",
+      "phFiltrerSok": "Filter by search, URL or note…",
+      "ingenRedirects": "No redirects yet.",
+      "ingenTreff2": "No matches for the filter.",
+      "aiForslagSubtitle": "Ask GPT-4o-mini to group searches without clicks the last 7 days into synonym candidates.",
+      "analyserer": "Analyzing…",
+      "foreslaSynonymer": "Suggest synonyms",
+      "basertPa": "Based on",
+      "noResultsSokSiste": "no-results searches the last",
+      "dager": "days."
+    },
+    "aiTodayStripe": {
+      "title": "What AI did today",
+      "subtitle": "Last 24 hours — co-pilot actions executed",
+      "ingenHandlinger": "No AI actions in the last 24 hours. The co-pilot is waiting for approved suggestions."
+    },
+    "analyticsCharts": {
+      "ingenHistorikk": "No history yet — estimating ~5 articles/month based on publishing cadence. Start a pipeline to fill data.",
+      "ctaInnholdsAutomatikk": "Open Content automation",
+      "ingenKategoriData": "No categorized data yet — the first category gets 100% share. Create categories or publish an article to fill the distribution.",
+      "ctaArtikler": "Open Articles"
+    },
+    "autoPublishPill": {
+      "ikkeKjortEnna": "The auto-publish job has not run yet in this process.",
+      "venterPaForsteKjoring": "Auto-publish: waiting for first run",
+      "kjoresAvScheduler": "The auto-publish job is run by the scheduler."
+    },
+    "bottomRow": {
+      "ingenPubliseringerForvent": "No publications this week. Based on the last 4 weeks we expect about",
+      "artiklerSuffix": "articles.",
+      "ctaKalender": "Open calendar",
+      "forTidligARangere": "Too early to rank — the first published article will appear here after ~24 hours of traffic."
+    },
+    "generateContentModal": {
+      "subHeroBilde": "AI-generated hero image based on a topic — saved to the media library.",
+      "premiumDescription": "Premium beta-carotene supplement that gives skin a naturally warm glow. Norwegian-made, vegan, and delivered as a monthly subscription.",
+      "uspText": "Natural glow without the sun — monthly subscription with free shipping",
+      "skrivInnEmne": "Enter a topic before starting generation.",
+      "apneLandingsBygger": "Open LandingsBygger to edit and publish.",
+      "apneBildet": "Open the image",
+      "velgType": "Choose a type and start a pipeline run.",
+      "phEksGlod": "E.g. \"Natural glow for summer\"",
+      "phEksKvinne": "E.g. \"Woman on a beach in golden evening light\""
+    },
+    "kpiStrip": {
+      "liveSider": "live on pages",
+      "autoTildeling": "auto-assignment runs hourly",
+      "iAiKo": "IN AI QUEUE",
+      "genereresNa": "generating now"
+    },
+    "next24Timeline": {
+      "stilleNeste24t": "Quiet next 24h — want to fill the queue?",
+      "ingenPlanlagte": "No scheduled publications or AI deliveries. Run auto-fill to pick new topics",
+      "starter": "Starting…",
+      "kjorAutoFyll": "⚡ Run auto-fill now",
+      "draForAOmplanlegge": "Drag to reschedule",
+      "tipsDra": "Tip: Drag a blue/pink dot to reschedule the publication, or a gray auto-fill dot to adjust when content is generated.",
+      "genererBildeNa": "Generate image now"
+    },
+    "pipelineStages": {
+      "subtitle": "Status now — from the database",
+      "stageIAiKo": "In AI queue"
+    },
+    "promptsLibraryDrawer": {
+      "undersokelse": "Survey",
+      "sok": "Search",
+      "phFiltrer": "Filter by name, key or description…"
+    },
+    "reviewTable": {
+      "koenTom": "The queue is empty — auto-assignment has likely distributed everything. Generate new content to refill.",
+      "autoForeslatt": "Auto-suggested from SEO radar / cluster gap"
+    },
+    "topicGapsCard": {
+      "subtitle": "AI points out areas with few articles or low traffic",
+      "ingenHull": "All categories have good coverage and traffic — no obvious gaps right now."
+    },
+    "innholdsStudioHelpers": {
+      "sat": "Sat",
+      "sun": "Sun"
+    },
+    "returnAuditTimeline": {
+      "feilHenteTidslinje": "Failed to fetch timeline:",
+      "ingenHendelser": "No events recorded yet.",
+      "lasterStotteTraad": "Loading support thread …",
+      "feilHenteStotteTraad": "Failed to fetch support thread:",
+      "ingenKundeserviceTraad": "No customer service thread is linked to this case.",
+      "apneInnboks": "Open in Inbox →",
+      "ingenMeldinger": "No messages in the thread yet."
+    },
+    "annonseDna": {
+      "dnaAggregert": "DNA entries aggregated by hook + tone. Shows how many variants each combination has generated.",
+      "ingenDnaAGruppere": "No DNA entries to group yet.",
+      "ingenPlaybookData": "No playbook data yet. Playbooks fill automatically from ad performance.",
+      "ukentligSnittRoas": "Weekly average ROAS for variants linked to DNA entries (last 8 weeks).",
+      "ikkeNokRoasData": "Not enough ROAS data yet. The trend builds when DNA-linked variants gain measurable performance."
+    },
+    "meldingsFlyter": {
+      "velgKanalOgSoek": "Pick a channel and search by flow name",
+      "soek": "Search",
+      "navnPaaFlyt": "Flow name"
+    }
   }
 }

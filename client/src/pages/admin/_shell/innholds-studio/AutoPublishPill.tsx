@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import i18n from "@/i18n";
 
 export interface AutoPublishJob {
   name: string;
@@ -17,10 +18,10 @@ export function AutoPublishPill({ jobs }: { jobs: AutoPublishJob[] | null }) {
       <span
         className="text-[10px] flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500"
         data-testid="pill-auto-publish"
-        title={"Auto-publish-jobben har ikke kjørt ennå i denne prosessen."}
+        title={i18n.t("adminI18n.autoPublishPill.ikkeKjortEnna", "Auto-publish-jobben har ikke kjørt ennå i denne prosessen.")}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-        {"Auto-publish: venter på første kjøring"}
+        {i18n.t("adminI18n.autoPublishPill.venterPaForsteKjoring", "Auto-publish: venter på første kjøring")}
       </span>
     );
   }
@@ -39,7 +40,7 @@ export function AutoPublishPill({ jobs }: { jobs: AutoPublishJob[] | null }) {
     <span
       className={`text-[10px] flex items-center gap-1 px-2 py-0.5 rounded-full ${colour}`}
       data-testid="pill-auto-publish"
-      title={job.lastError ?? job.lastResult ?? "Auto-publish-jobben kjøres av scheduleren."}
+      title={job.lastError ?? job.lastResult ?? i18n.t("adminI18n.autoPublishPill.kjoresAvScheduler", "Auto-publish-jobben kjøres av scheduleren.")}
     >
       <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
       {label}

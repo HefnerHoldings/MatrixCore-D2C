@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, StatusPill } from "../_shell";
+import i18n from "@/i18n";
 
 // Task #1884 — Two-step bulk price import med scroll-gated confirm + rollback
 interface BulkPriceDiffEntry {
@@ -108,7 +109,7 @@ export function BulkPriceImportCard() {
   return (
     <Card
       title="Bulk-pris-import"
-      subtitle="Last opp Excel/CSV → forhåndsvis diff → bekreft. 7 dagers rollback-vindu."
+      subtitle={i18n.t("adminI18n.bulkPriceImport.subtitle", "Last opp Excel/CSV → forhåndsvis diff → bekreft. 7 dagers rollback-vindu.")}
       className="col-span-12"
     >
       <div className="space-y-3">
@@ -306,7 +307,7 @@ function BulkPriceConfirmModal({
             <tr>
               <th className="text-left py-1">SKU</th>
               <th className="text-left">Produkt</th>
-              <th className="text-right">Før</th>
+              <th className="text-right">{i18n.t("adminI18n.bulkPriceImport.for", "Før")}</th>
               <th className="text-right">Etter</th>
             </tr>
           </thead>
@@ -339,7 +340,7 @@ function BulkPriceConfirmModal({
           <div>
             <h2 className="text-base font-semibold">Bekreft pris-import</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {preview.rowsTotal} rader, {preview.rowsChanged} endringer · utløper{" "}
+              {preview.rowsTotal} {i18n.t("adminI18n.bulkPriceImport.rader", "rader")}, {preview.rowsChanged} {i18n.t("adminI18n.bulkPriceImport.endringerUtloper", "endringer · utløper")}{" "}
               {new Date(preview.expiresAt).toLocaleString("nb-NO")}
             </p>
           </div>
@@ -366,7 +367,7 @@ function BulkPriceConfirmModal({
           <div className="flex items-center gap-3">
             {!scrolledToBottom && (
               <span className="text-[11px] text-slate-500" data-testid="text-bulk-price-scroll-hint">
-                Scroll til bunnen for å bekrefte
+                {i18n.t("adminI18n.bulkPriceImport.scrollTilBunnen", "Scroll til bunnen for å bekrefte")}
               </span>
             )}
             {err && <span className="text-xs text-rose-600" data-testid="text-bulk-price-confirm-error">{err}</span>}

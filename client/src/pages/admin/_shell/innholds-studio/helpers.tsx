@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ArticleSummary } from "@/hooks/useAdminApi";
+import i18n from "@/i18n";
 
 export function StateNote({ children, testId }: { children: ReactNode; testId: string }) {
   return (
@@ -24,15 +25,15 @@ export function ErrorNote({ message, testId }: { message: string; testId: string
 }
 
 export const mndShort = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
-export const dayLabels: Record<string, string> = {
+export const getDayLabels = (): Record<string, string> => ({
   mon: "Man",
   tue: "Tir",
   wed: "Ons",
   thu: "Tor",
   fri: "Fre",
-  sat: "Lør",
-  sun: "Søn",
-};
+  sat: i18n.t("adminI18n.innholdsStudioHelpers.sat", "L\u00f8r"),
+  sun: i18n.t("adminI18n.innholdsStudioHelpers.sun", "S\u00f8n"),
+});
 export const donutPalette = [
   "bg-violet-500",
   "bg-violet-400",

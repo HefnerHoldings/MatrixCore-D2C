@@ -3,6 +3,7 @@ import { Card, StatusPill } from "../_shell";
 import type { AiActivityItem } from "@/hooks/useAdminApi";
 import { formatRelative } from "@/hooks/useAdminApi";
 import { StateNote, formatRevertWindow } from "./helpers";
+import i18n from "@/i18n";
 
 export function AiTodayStripe({
   items,
@@ -16,9 +17,9 @@ export function AiTodayStripe({
   const { t } = useTranslation();
   if (items.length === 0) {
     return (
-      <Card title="AI har gjort i dag" subtitle={"Siste 24 timer — utførte co-pilot-handlinger"}>
+      <Card title={i18n.t("adminI18n.aiTodayStripe.title", "AI har gjort i dag")} subtitle={i18n.t("adminI18n.aiTodayStripe.subtitle", "Siste 24 timer — utførte co-pilot-handlinger")}>
         <StateNote testId="state-ai-today-empty">
-          {"Ingen AI-handlinger utført siste 24 timer. Co-piloten venter på godkjente forslag."}
+          {i18n.t("adminI18n.aiTodayStripe.ingenHandlinger", "Ingen AI-handlinger utført siste 24 timer. Co-piloten venter på godkjente forslag.")}
         </StateNote>
       </Card>
     );

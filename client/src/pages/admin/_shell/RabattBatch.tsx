@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NerveShell, nettbutikkNav, Card, ACCENTS } from "./_shell";
 import { HubTabs, RABATT_HUB_TABS } from "./HubTabs";
 import { useCreateDiscountCodeBatch, useFronts } from "@/hooks/useAdminApi";
+import i18n from "@/i18n";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rabatt-batch");
@@ -205,7 +206,7 @@ export default function RabattBatch() {
             />
           </label>
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-slate-500">Utløper</span>
+            <span className="text-slate-500">{i18n.t("adminI18n.rabattBatch.utloper", "Utløper")}</span>
             <input
               data-testid="input-batch-expires-at"
               type="date"
@@ -232,7 +233,7 @@ export default function RabattBatch() {
               checked={downloadCsv}
               onChange={(e) => setDownloadCsv(e.target.checked)}
             />
-            <span>Last ned som CSV i stedet for å vise i tabell</span>
+            <span>{i18n.t("adminI18n.rabattBatch.lastNedCsv", "Last ned som CSV i stedet for å vise i tabell")}</span>
           </label>
         </div>
         <div className="mt-4 flex items-center gap-2">
@@ -242,7 +243,7 @@ export default function RabattBatch() {
             disabled={previewLoading}
             className="bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm px-4 py-2 rounded disabled:opacity-50"
           >
-            {previewLoading ? "Lager preview …" : "Forhåndsvis 10 koder"}
+            {previewLoading ? i18n.t("adminI18n.rabattBatch.lagerPreview", "Lager preview …") : i18n.t("adminI18n.rabattBatch.forhandsvis10Koder", "Forhåndsvis 10 koder")}
           </button>
           <button
             data-testid="button-generate-batch"
@@ -256,7 +257,7 @@ export default function RabattBatch() {
         </div>
         {preview && (
           <div className="mt-3 border border-slate-200 rounded p-2 bg-slate-50" data-testid="batch-preview">
-            <div className="text-xs text-slate-500 mb-1">Forhåndsvisning — {preview.length} av {quantity} planlagte:</div>
+            <div className="text-xs text-slate-500 mb-1">{i18n.t("adminI18n.rabattBatch.forhandsvisningPrefix", "Forhåndsvisning —")} {preview.length} {i18n.t("adminI18n.rabattBatch.avWord", "av")} {quantity} {i18n.t("adminI18n.rabattBatch.planlagteSuffix", "planlagte:")}</div>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 font-mono text-xs">
               {preview.map((c) => (<span key={c} data-testid={`text-batch-preview-${c}`} className="bg-white border border-slate-200 rounded px-1.5 py-0.5">{c}</span>))}
             </div>

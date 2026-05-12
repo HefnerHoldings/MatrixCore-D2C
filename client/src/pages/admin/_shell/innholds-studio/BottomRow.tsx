@@ -2,8 +2,9 @@ import { useMemo } from "react";
 import { useLocation } from "wouter";
 import { Card, Bars, type NerveAccent } from "../_shell";
 import { contentWindowLabel, type ContentWindowKey, type ContentPublishedThisWeekRow, type ContentTopPerformer, type ContentStats } from "@/hooks/useAdminApi";
-import { StateNote, ErrorNote, dayLabels, formatNumber } from "./helpers";
+import { StateNote, ErrorNote, getDayLabels, formatNumber } from "./helpers";
 import { EmptyChartState } from "./AnalyticsCharts";
+import i18n from "@/i18n";
 
 export function BottomRow({
   accent,
@@ -37,7 +38,7 @@ export function BottomRow({
     const rows = publishedWeekQ.data ?? [];
     return {
       counts: rows.map((r) => r.count),
-      labels: rows.map((r) => dayLabels[r.day] ?? r.day),
+      labels: rows.map((r) => getDayLabels()[r.day] ?? r.day),
       total: rows.reduce((acc, r) => acc + r.count, 0),
       highlight: rows.reduce(
         (bestIdx, r, i, arr) => (r.count > (arr[bestIdx]?.count ?? -1) ? i : bestIdx),
@@ -66,9 +67,9 @@ export function BottomRow({
           <EmptyChartState
             testId="state-week-empty"
             accent={accent}
-            message={`Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca. ${Math.max(1, Math.round((stats?.published ?? 0) / 52))}–${Math.max(2, Math.round((stats?.published ?? 0) / 26))} artikler.`}
+            message={`${i18n.t("adminI18n.bottomRow.ingenPubliseringerForvent", "Ingen publiseringer denne uka. Basert på siste 4 uker forventes ca.")} ${Math.max(1, Math.round((stats?.published ?? 0) / 52))}–${Math.max(2, Math.round((stats?.published ?? 0) / 26))} ${i18n.t("adminI18n.bottomRow.artiklerSuffix", "artikler.")}`}
             ctaHref="/admin/innhold/auto"
-            ctaLabel="Åpne kalender"
+            ctaLabel={i18n.t("adminI18n.bottomRow.ctaKalender", "Åpne kalender")}
           />
         )}
         {publishedWeekQ.isSuccess && publishedWeekData.total > 0 && (
@@ -109,7 +110,7 @@ export function BottomRow({
         )}
         {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length === 0 && (
           <StateNote testId="state-top-empty">
-            {"For tidlig å rangere — første publiserte artikkel vil dukke opp her etter ~24 timer trafikk."}
+            {i18n.t("adminI18n.bottomRow.forTidligARangere", "For tidlig å rangere — første publiserte artikkel vil dukke opp her etter ~24 timer trafikk.")}
           </StateNote>
         )}
         {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length > 0 && (

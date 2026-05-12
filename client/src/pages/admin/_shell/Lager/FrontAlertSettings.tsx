@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FrontLite } from "./types";
+import i18n from "@/i18n";
 
 // Task #1024 — Per-front lavt-lager-konfig-rad.
 interface LowStockAlert {
@@ -12,7 +13,15 @@ interface LowStockAlert {
   excludedSkus: string[];
 }
 interface InventorySkuLite { sku: string; productName: string | null; qty: number }
-const WEEKDAYS = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
+const getWeekdays = (): string[] => [
+  i18n.t("adminI18n.frontAlertSettings.wdSon", "S\u00f8n"),
+  i18n.t("adminI18n.frontAlertSettings.wdMan", "Man"),
+  i18n.t("adminI18n.frontAlertSettings.wdTir", "Tir"),
+  i18n.t("adminI18n.frontAlertSettings.wdOns", "Ons"),
+  i18n.t("adminI18n.frontAlertSettings.wdTor", "Tor"),
+  i18n.t("adminI18n.frontAlertSettings.wdFre", "Fre"),
+  i18n.t("adminI18n.frontAlertSettings.wdLor", "L\u00f8r"),
+];
 
 export function FrontAlertSettingsRow({ front }: { front: FrontLite }) {
   const qc = useQueryClient();
@@ -97,7 +106,7 @@ export function FrontAlertSettingsRow({ front }: { front: FrontLite }) {
               onChange={(e) => update({ weeklyDay: Number(e.target.value) })}
               data-testid={`select-alert-day-${front.slug}`}
             >
-              {WEEKDAYS.map((label, idx) => (
+              {getWeekdays().map((label, idx) => (
                 <option key={idx} value={idx}>{label}</option>
               ))}
             </select>
@@ -231,7 +240,7 @@ function ExcludedSkusPicker({
             <input
               type="text"
               className="flex-1 border border-slate-200 px-2 py-1 text-xs"
-              placeholder={"Søk SKU eller produkt…"}
+              placeholder={i18n.t("adminI18n.frontAlertSettings.phSokSku", "Søk SKU eller produkt…")}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               data-testid={`input-search-skus-${front.slug}`}
@@ -266,7 +275,7 @@ function ExcludedSkusPicker({
                 className="text-[10px] text-slate-500 hover:text-rose-700 underline ml-1"
                 onClick={() => onChange([])}
                 data-testid={`btn-clear-excluded-${front.slug}`}
-              >{"Tøm"}</button>
+              >{i18n.t("adminI18n.frontAlertSettings.tom", "Tøm")}</button>
             </div>
           )}
           <div className="overflow-y-auto flex-1">

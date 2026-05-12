@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -414,7 +415,7 @@ function OutlineDiffPanel({
 
   const applyMutation = useMutation({
     mutationFn: async () => {
-      if (!preview) throw new Error("Ingen forhåndsvisning");
+      if (!preview) throw new Error(i18n.t("adminI18n.hubTabs.ingenForhaandsvisning", "Ingen forhåndsvisning"));
       return apiRequest<{ success: boolean; title: string }>(
         `/api/admin/article-hub/${articleId}/fix-outline/apply`,
         {
@@ -535,10 +536,7 @@ function OutlineDiffPanel({
               disabled={fixOutlineMutation.isPending || !!preview}
               className="ml-2 px-2 py-1 bg-[#D4AF37] text-stone-900 hover:bg-[#C4A030] disabled:opacity-50 inline-flex items-center gap-1 text-[10px] uppercase tracking-wider"
               data-testid="button-fix-outline"
-              title={t(
-                "articleHub.outlineDiff.fixTooltip",
-                "Be AI foreslå en disposisjon-fiks. Du får forhåndsvise før det skrives til artikkelen.",
-              )}
+              title={t("articleHub.outlineDiff.fixTooltip", "Be AI foreslå en disposisjon-fiks. Du får forhåndsvise før det skrives til artikkelen.")}
             >
               {fixOutlineMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Wand2 size={10} />}
               {t("articleHub.outlineDiff.fixButton", "Fiks avvik ({{count}})", { count: totalDeviations })}

@@ -1,6 +1,7 @@
 import { Card, StatusPill } from "../_shell";
 import type { TopicGap } from "@/hooks/useAdminApi";
 import { StateNote, ErrorNote } from "./helpers";
+import i18n from "@/i18n";
 
 export function TopicGapsCard({
   isLoading,
@@ -18,7 +19,7 @@ export function TopicGapsCard({
   return (
     <Card
       title="Tema-hull — underdekkede kategorier"
-      subtitle={"AI peker på områder med få artikler eller lav trafikk"}
+      subtitle={i18n.t("adminI18n.topicGapsCard.subtitle", "AI peker på områder med få artikler eller lav trafikk")}
     >
       {isLoading && <StateNote testId="state-gaps-loading">Henter tema-hull…</StateNote>}
       {isError && (
@@ -29,7 +30,7 @@ export function TopicGapsCard({
       )}
       {isSuccess && topicGaps.length === 0 && (
         <StateNote testId="state-gaps-empty">
-          {"Alle kategorier har god dekning og trafikk — ingen åpenbare hull akkurat nå."}
+          {i18n.t("adminI18n.topicGapsCard.ingenHull", "Alle kategorier har god dekning og trafikk — ingen åpenbare hull akkurat nå.")}
         </StateNote>
       )}
       {isSuccess && topicGaps.length > 0 && (

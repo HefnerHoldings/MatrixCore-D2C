@@ -4,6 +4,7 @@
 // SMS / push). Eldre slugs `/admin/marked/{epost,sms,push}` peker mot
 // denne komponenten via `_routes.ts`, og vi normaliserer URL-en til
 // `/admin/marked/meldinger?channel=…` så bokmerker bevarer kontekst.
+import i18n from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { NerveShell, Card, StatusPill, ACCENTS, markedNav } from "./_shell";
@@ -85,7 +86,7 @@ export default function MeldingsFlyter() {
       accent={accent}
     >
       <div className="space-y-6 py-6 px-6">
-        <Card title="Filter" subtitle="Velg kanal og søk i flyt-navn">
+        <Card title="Filter" subtitle={i18n.t("adminI18n.meldingsFlyter.velgKanalOgSoek", "Velg kanal og søk i flyt-navn")}>
           <div className="flex flex-wrap items-center gap-3">
             <div>
               <label className="text-[10px] tracking-wider uppercase text-slate-500">Kanal</label>
@@ -103,11 +104,11 @@ export default function MeldingsFlyter() {
               </select>
             </div>
             <div className="flex-1 min-w-[200px]">
-              <label className="text-[10px] tracking-wider uppercase text-slate-500">Søk</label>
+              <label className="text-[10px] tracking-wider uppercase text-slate-500">{i18n.t("adminI18n.meldingsFlyter.soek", "Søk")}</label>
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Navn på flyt"
+                placeholder={i18n.t("adminI18n.meldingsFlyter.navnPaaFlyt", "Navn på flyt")}
                 className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
                 // Bevart fra SmsFlows for bakoverkompat med eksisterende tester.
                 data-testid="input-search-sms"

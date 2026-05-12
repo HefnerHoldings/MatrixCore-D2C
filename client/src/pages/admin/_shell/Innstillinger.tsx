@@ -383,7 +383,7 @@ function MalgruppeSyncCpmCard() {
     if (!cpmQ.data) return;
     const next = Number(raw);
     if (!Number.isFinite(next) || next < 0 || next > 10_000) {
-      toast({ title: "Ugyldig CPM", description: "Verdi må være mellom 0 og 10 000 NOK.", variant: "destructive", duration: 2400 });
+      toast({ title: i18n.t("adminI18n.innstillinger.ugyldigCpm", "Ugyldig CPM"), description: i18n.t("adminI18n.innstillinger.verdiMellom0Og10000Nok", "Verdi må være mellom 0 og 10 000 NOK."), variant: "destructive", duration: 2400 });
       setDraft((d) => ({ ...d, [key]: String(cpmQ.data![key]) }));
       return;
     }
@@ -399,8 +399,8 @@ function MalgruppeSyncCpmCard() {
 
   return (
     <Card
-      title="Målgruppe-sync · kostnadsestimat"
-      subtitle="NOK pr. 1000 medlemmer pushet til hver kanal — brukes i sync-bekreftelses-modalen på Målgrupper."
+      title={i18n.t("adminI18n.innstillinger.malgruppeSyncTitle", "Målgruppe-sync · kostnadsestimat")}
+      subtitle={i18n.t("adminI18n.innstillinger.malgruppeSyncSubtitle", "NOK pr. 1000 medlemmer pushet til hver kanal — brukes i sync-bekreftelses-modalen på Målgrupper.")}
       className="col-span-12"
       action={
         cpmQ.data?.updatedAt && (
@@ -451,7 +451,7 @@ function MalgruppeSyncCpmCard() {
         </div>
       )}
       <div className="text-[11px] text-slate-500 mt-3">
-        Endring lagres når feltet mister fokus eller du trykker Enter. Kostnadsestimatet i sync-bekreftelsen henter alltid den siste verdien fra serveren.
+        {i18n.t("adminI18n.innstillinger.endringLagresNote", "Endring lagres når feltet mister fokus eller du trykker Enter. Kostnadsestimatet i sync-bekreftelsen henter alltid den siste verdien fra serveren.")}
       </div>
     </Card>
   );

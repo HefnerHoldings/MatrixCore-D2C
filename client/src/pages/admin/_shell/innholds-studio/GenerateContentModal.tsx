@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useEscClose } from "../_shell";
@@ -29,9 +30,14 @@ const KIND_OPTIONS: KindOption[] = [
   {
     value: "image",
     label: "Bilde / hero",
-    sub: "AI-generert hero-bilde basert på et emne — lagres i media-biblioteket.",
+    sub: "@@subHeroBilde@@",
   },
 ];
+
+function resolveKindOptionSub(sub: string): string {
+  if (sub === "@@subHeroBilde@@") return i18n.t("adminI18n.generateContentModal.subHeroBilde", "AI-generert hero-bilde basert p\u00e5 et emne \u2014 lagres i media-biblioteket.");
+  return sub;
+}
 
 const PAGE_TYPES: { value: "conversion_lp" | "native_advertorial" | "editorial_review"; label: string }[] = [
   { value: "conversion_lp", label: "Konverterings-LP" },
@@ -39,13 +45,12 @@ const PAGE_TYPES: { value: "conversion_lp" | "native_advertorial" | "editorial_r
   { value: "editorial_review", label: "Redaksjonell test" },
 ];
 
-const DEFAULT_PRODUCT_PROFILE = {
+const getDefaultProductProfile = () => ({
   name: "Royal Tan",
-  description:
-    "Premium beta-karoten-tilskudd som gir hud en naturlig varm glød. Norsk produsert, vegansk, og levert som månedlig abonnement.",
+  description: i18n.t("adminI18n.generateContentModal.premiumDescription", "Premium beta-karoten-tilskudd som gir hud en naturlig varm gl\u00f8d. Norsk produsert, vegansk, og levert som m\u00e5nedlig abonnement."),
   ingredients: "Beta-karoten 15 mg, naturlige antioksidanter, kaldpresset olje",
-  usp: "Naturlig glød uten sol — månedlig abonnement med fri frakt",
-};
+  usp: i18n.t("adminI18n.generateContentModal.uspText", "Naturlig gl\u00f8d uten sol \u2014 m\u00e5nedlig abonnement med fri frakt"),
+});
 
 export function GenerateContentModal({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
@@ -78,7 +83,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
       }
 
       if (!topic.trim()) {
-        setError("Skriv inn et emne før du starter genereringen.");
+        setError(i18n.t("adminI18n.generateContentModal.skrivInnEmne", "Skriv inn et emne før du starter genereringen."));
         return;
       }
 
@@ -87,7 +92,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
           pageType,
           angle: topic.trim(),
           tone: tone.trim() || "Overbevisende",
-          productProfile: DEFAULT_PRODUCT_PROFILE,
+          productProfile: getDefaultProductProfile(),
         });
         setSuccess(
           <span>
@@ -103,7 +108,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
             >
               {page.title || page.slug}
             </button>
-            . Åpne LandingsBygger for å redigere og publisere.
+            . {i18n.t("adminI18n.generateContentModal.apneLandingsBygger", "Åpne LandingsBygger for å redigere og publisere.")}
           </span>,
         );
         return;
@@ -121,7 +126,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
               className="underline font-medium"
               data-testid="link-generate-image-result"
             >
-              Åpne bildet
+              {i18n.t("adminI18n.generateContentModal.apneBildet", "Åpne bildet")}
             </a>{" "}
             (alt: «{result.alt}»).
           </span>,
@@ -149,7 +154,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
             <div>
               <div className="text-base font-semibold text-slate-900">Generer innhold</div>
               <div className="text-[12px] text-slate-500 mt-0.5">
-                Velg type og start en pipeline-kjøring.
+                {i18n.t("adminI18n.generateContentModal.velgType", "Velg type og start en pipeline-kjøring.")}
               </div>
             </div>
             <button
@@ -185,7 +190,7 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
                       aria-pressed={active}
                     >
                       <div className="text-sm font-medium text-slate-800">{opt.label}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{opt.sub}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{resolveKindOptionSub(opt.sub)}</div>
                     </button>
                   );
                 })}
@@ -207,8 +212,8 @@ export function GenerateContentModal({ onClose }: { onClose: () => void }) {
                   onChange={(e) => setTopic(e.target.value)}
                   placeholder={
                     kind === "landing"
-                      ? "F.eks. «Naturlig glød til sommeren»"
-                      : "F.eks. «Kvinne på strand i gyllent kveldslys»"
+                      ? i18n.t("adminI18n.generateContentModal.phEksGlod", "F.eks. «Naturlig glød til sommeren»")
+                      : i18n.t("adminI18n.generateContentModal.phEksKvinne", "F.eks. «Kvinne på strand i gyllent kveldslys»")
                   }
                   className="mt-1 w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
                   data-testid="input-generate-topic"

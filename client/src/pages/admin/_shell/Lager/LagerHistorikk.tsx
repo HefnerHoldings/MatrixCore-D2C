@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "../_shell";
 import { AdminEmptyState } from "../_states";
+import i18n from "@/i18n";
 
 // Task #1886 — Lager-historikk med før/etter-snapshots fra `inventory_event`.
 interface InventoryEventRow {
@@ -75,8 +76,8 @@ export function LagerHistorikkCard() {
       title="Lager-historikk"
       subtitle={
         eventsQ.data
-          ? `${total} hendelse${total === 1 ? "" : "r"} — før/etter-snapshots fra inventory_event`
-          : "Før/etter-snapshots fra inventory_event"
+          ? `${total} ${i18n.t("adminI18n.lagerHistorikk.hendelseWord", "hendelse")}${total === 1 ? "" : "r"} — ${i18n.t("adminI18n.lagerHistorikk.forEtterSnapshotsSuffix", "før/etter-snapshots fra inventory_event")}`
+          : i18n.t("adminI18n.lagerHistorikk.forEtterSnapshots", "Før/etter-snapshots fra inventory_event")
       }
       className="col-span-12"
     >
@@ -86,7 +87,7 @@ export function LagerHistorikkCard() {
           <input
             type="text"
             className="border border-slate-200 px-2 py-1 text-sm font-mono w-48"
-            placeholder="Filtrer på SKU"
+            placeholder={i18n.t("adminI18n.lagerHistorikk.phFiltrerSku", "Filtrer på SKU")}
             value={skuInput}
             onChange={(e) => setSkuInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyFilters(); } }}
@@ -153,12 +154,12 @@ export function LagerHistorikkCard() {
                 <th className="text-left py-2">Tidspunkt</th>
                 <th className="text-left">SKU</th>
                 <th className="text-left">Lokasjon</th>
-                <th className="text-left">Aktør</th>
-                <th className="text-left">Årsak</th>
-                <th className="text-right">Før</th>
+                <th className="text-left">{i18n.t("adminI18n.lagerHistorikk.aktor", "Aktør")}</th>
+                <th className="text-left">{i18n.t("adminI18n.lagerHistorikk.arsak", "Årsak")}</th>
+                <th className="text-right">{i18n.t("adminI18n.lagerHistorikk.for", "Før")}</th>
                 <th className="text-right">Δ</th>
                 <th className="text-right">Etter</th>
-                <th className="text-right" title="Optimistic locking version (før → etter)">Versjon</th>
+                <th className="text-right" title={i18n.t("adminI18n.lagerHistorikk.versjonTitle", "Optimistic locking version (før → etter)")}>Versjon</th>
                 <th className="text-left">Referanse</th>
               </tr>
             </thead>

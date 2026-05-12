@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { Card, LineChart, Donut, type NerveAccent } from "../_shell";
 import { contentWindowLabel, type ContentWindowKey, type ContentVolumePoint, type ContentTypeRow } from "@/hooks/useAdminApi";
 import { StateNote, ErrorNote, mndShort, donutPalette } from "./helpers";
+import i18n from "@/i18n";
 
 // Task #2088 — felles tom-tilstand for studio-charts. Viser et kort
 // forklarings-avsnitt + CTA-link slik at brukeren har en neste-handling
@@ -168,9 +169,9 @@ export function VolumeAndTypesRow({
           <EmptyChartState
             testId="state-volume-empty"
             accent={accent}
-            message={"Ingen historikk ennå — anslår ~5 artikler/mnd basert på publiseringskadens. Start en pipeline for å fylle på data."}
+            message={i18n.t("adminI18n.analyticsCharts.ingenHistorikk", "Ingen historikk ennå — anslår ~5 artikler/mnd basert på publiseringskadens. Start en pipeline for å fylle på data.")}
             ctaHref="/admin/innhold/auto"
-            ctaLabel="Åpne Innholds-automatikk"
+            ctaLabel={i18n.t("adminI18n.analyticsCharts.ctaInnholdsAutomatikk", "Åpne Innholds-automatikk")}
           />
         )}
         {volumeQ.isSuccess && volumeChart.total > 0 && (
@@ -210,9 +211,9 @@ export function VolumeAndTypesRow({
           <EmptyChartState
             testId="state-types-empty"
             accent={accent}
-            message={"Ingen kategorisert data ennå — første kategori får 100 % andel. Opprett kategorier eller publiser en artikkel for å fylle fordelingen."}
+            message={i18n.t("adminI18n.analyticsCharts.ingenKategoriData", "Ingen kategorisert data ennå — første kategori får 100 % andel. Opprett kategorier eller publiser en artikkel for å fylle fordelingen.")}
             ctaHref="/admin/innhold/art"
-            ctaLabel="Åpne Artikler"
+            ctaLabel={i18n.t("adminI18n.analyticsCharts.ctaArtikler", "Åpne Artikler")}
           />
         )}
         {typesQ.isSuccess && typesData.total > 0 && (

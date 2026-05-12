@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "../_shell";
 import { AdminEmptyState } from "../_states";
+import i18n from "@/i18n";
 
 interface MapeRow {
   sku: string;
@@ -60,7 +61,7 @@ export function ForecastAccuracyCard() {
             disabled={snapshotMut.isPending}
             data-testid="btn-mape-snapshot"
           >
-            {snapshotMut.isPending ? "Tar snapshot…" : "Snapshot i går"}
+            {snapshotMut.isPending ? i18n.t("adminI18n.forecastAccuracyCard.tarSnapshot", "Tar snapshot…") : i18n.t("adminI18n.forecastAccuracyCard.snapshotIGar", "Snapshot i går")}
           </button>
         </div>
       }

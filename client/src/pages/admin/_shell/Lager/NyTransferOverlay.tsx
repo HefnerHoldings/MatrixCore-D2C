@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ACCENTS } from "../_shell";
 import type { WarehouseRow } from "./types";
+import i18n from "@/i18n";
 
 interface TransferLine { sku: string; quantity: number }
 
@@ -21,7 +22,7 @@ export function NyTransferOverlay({
   const accent = ACCENTS.blue;
   const submit = async () => {
     setError(null);
-    if (fromId === toId) { setError("Fra og til må være ulike"); return; }
+    if (fromId === toId) { setError(i18n.t("adminI18n.nyTransferOverlay.fraOgTilUlike", "Fra og til må være ulike")); return; }
     const cleanLines = lines.filter((l) => l.sku.trim() && l.quantity > 0);
     if (cleanLines.length === 0) { setError("Minst én linje kreves"); return; }
     try {
@@ -40,7 +41,7 @@ export function NyTransferOverlay({
     <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-start justify-center pt-12 overflow-auto" data-testid="overlay-ny-transfer">
       <div className="bg-white border border-slate-200 w-full max-w-2xl p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <div className="text-lg font-semibold">{"Ny lager-overføring"}</div>
+          <div className="text-lg font-semibold">{i18n.t("adminI18n.nyTransferOverlay.nyLagerOverforing", "Ny lager-overføring")}</div>
           <button className="text-slate-400 hover:text-slate-700" onClick={onClose} data-testid="btn-lukk-transfer">×</button>
         </div>
         {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2">{error}</div>}
@@ -80,7 +81,7 @@ export function NyTransferOverlay({
         </label>
         <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
           <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-transfer">{"Avbryt"}</button>
-          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-opprett-transfer">{"Opprett overføring"}</button>
+          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-opprett-transfer">{i18n.t("adminI18n.nyTransferOverlay.opprettOverforing", "Opprett overføring")}</button>
         </div>
       </div>
     </div>

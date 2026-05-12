@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "../_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
+import i18n from "@/i18n";
 
 interface PromptRow {
   id: string;
@@ -27,13 +28,13 @@ function categoryFor(key: string): string {
   const prefix = key.split("_")[0] ?? "annet";
   switch (prefix) {
     case "survey":
-      return "Undersøkelse";
+      return i18n.t("adminI18n.promptsLibraryDrawer.undersokelse", "Undersøkelse");
     case "product":
       return "Produkt";
     case "segment":
       return "Segment";
     case "search":
-      return "Søk";
+      return i18n.t("adminI18n.promptsLibraryDrawer.sok", "Søk");
     case "return":
       return "Retur";
     default:
@@ -196,7 +197,7 @@ export function PromptsLibraryDrawer({ onClose }: { onClose: () => void }) {
             type="search"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filtrer på navn, nøkkel eller beskrivelse…"
+            placeholder={i18n.t("adminI18n.promptsLibraryDrawer.phFiltrer", "Filtrer på navn, nøkkel eller beskrivelse…")}
             className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
             data-testid="input-prompts-filter"
           />
