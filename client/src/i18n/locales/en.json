@@ -250,6 +250,7 @@
       "emailFlows": "Email flows",
       "smsFlows": "SMS flows",
       "pushFlows": "Push flows",
+      "messageFlows": "Message flows",
       "crossChannel": "Cross-channel",
       "outbox": "Outbox",
       "templateLibrary": "Template library",

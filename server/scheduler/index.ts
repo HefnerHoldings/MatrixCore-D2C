@@ -569,6 +569,8 @@ async function runDailyTasks(): Promise<void> {
     const { processSearchSourceDropAlert } = await import("./search-source-drop-alert");
     // Task #2000 (S-4) — daglig anomaly-detection på segment-størrelse.
     const { processAudienceAnomalyDaily } = await import("./segment-anomaly");
+    // Task #2114 — daglig snapshot/diff-trigger for "Segment-medlemskap endret"-workflows.
+    const { processSegmentMembershipWorkflows } = await import("./segment-membership-workflows");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -620,6 +622,7 @@ async function runDailyTasks(): Promise<void> {
       processCustomerChurnAlert(),
       processSearchSourceDropAlert(),
       processAudienceAnomalyDaily(),
+      processSegmentMembershipWorkflows(),
     ]);
 
     const tasks = [
@@ -663,6 +666,7 @@ async function runDailyTasks(): Promise<void> {
       "CustomerChurnAlert",
       "SearchSourceDropAlert",
       "AudienceAnomalyDetection",
+      "SegmentMembershipWorkflows",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

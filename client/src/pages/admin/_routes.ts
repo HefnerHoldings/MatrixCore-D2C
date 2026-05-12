@@ -287,12 +287,17 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // jobber fra `video_render_jobs` med live polling, retry og cancel.
       "studio-ko": "StudioRenderKo",
       kalender: "Publiseringsplan",
-      epost: "EpostFlows",
-      sms: "SmsFlows",
+      // Task #2114 — Konsolidert "Meldings-flyter"-side (e-post/SMS/push)
+      // som leser `marketing_flows` med channel-filter. Eldre slugs
+      // (epost/sms/push) blir redirect til /admin/marked/meldinger?channel=…
+      // av MeldingsFlyter selv (preserve back-link kompat).
+      meldinger: "MeldingsFlyter",
+      epost: "MeldingsFlyter",
+      sms: "MeldingsFlyter",
       // Task #452 — flow-bygger åpnes for redigering ved ?id=…
       "epost-bygger": "EpostFlowBygger",
       // Task #452 — Push-kanal (web push + PWA).
-      push: "PushFlows",
+      push: "MeldingsFlyter",
       // Task #452 — Cross-channel-utsendelser (push + e-post + SMS).
       kryss: "CrossChannel",
       mal: "MalBibliotek",

@@ -394,11 +394,13 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       ],
     },
     {
+      // Task #2114 — konsoliderer e-post/SMS/push-flyter til ett menyvalg
+      // som leser `marketing_flows` med channel-filter. Eldre slugs
+      // (epost/sms/push) lever videre som dyp-lenker mot samme side.
       label: "nav.sections.messages",
       items: [
-        { id: "epost",    label: "nav.items.emailFlows",        icon: <span>✉</span>, active: isActive("epost") },
-        { id: "sms",      label: "nav.items.smsFlows",          icon: <span>◇</span>, active: isActive("sms") },
-        { id: "push",     label: "nav.items.pushFlows",         icon: <span>✦</span>, active: isActive("push") },
+        { id: "meldinger", label: "nav.items.messageFlows", icon: <span>✉</span>,
+          active: isActive("meldinger") || isActive("epost") || isActive("sms") || isActive("push") },
         { id: "kryss",    label: "nav.items.crossChannel",      icon: <span>⇄</span>, active: isActive("kryss") },
         { id: "utboks",   label: "nav.items.outbox",            icon: <span>⇆</span>, active: isActive("utboks") },
         { id: "mal",      label: "nav.items.templateLibrary",   icon: <span>▤</span>, active: isActive("mal") },

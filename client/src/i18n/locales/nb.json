@@ -250,6 +250,7 @@
       "emailFlows": "E-post-flows",
       "smsFlows": "SMS-flows",
       "pushFlows": "Push-flows",
+      "messageFlows": "Meldings-flyter",
       "crossChannel": "Kryss-kanal",
       "outbox": "Utboks",
       "templateLibrary": "Mal-bibliotek",
