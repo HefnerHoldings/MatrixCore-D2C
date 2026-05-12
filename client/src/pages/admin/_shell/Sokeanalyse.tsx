@@ -1606,14 +1606,21 @@ function AbVariantProductsPanel({ experimentId, variantKey, baseQs, onClose }: {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-[11px] text-slate-500 hover:text-slate-800"
-          data-testid="button-ab-products-close"
-        >
-          Lukk
-        </button>
+        <div className="flex items-center gap-3">
+          <a
+            className="text-[11px] text-blue-700 hover:underline"
+            href={`/api/admin/reports/search-analytics/export.csv${baseQs ? `${baseQs}&` : "?"}tab=ab-products&experimentId=${encodeURIComponent(experimentId)}&variantKey=${encodeURIComponent(variantKey)}`}
+            data-testid={`link-export-ab-products-${experimentId}-${variantKey}`}
+          >CSV</a>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] text-slate-500 hover:text-slate-800"
+            data-testid="button-ab-products-close"
+          >
+            Lukk
+          </button>
+        </div>
       </div>
       {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-ab-products-loading">Henter…</div>}
       {q.isError && <div className="text-[12px] text-red-600" data-testid="state-ab-products-error">Kunne ikke laste produkter.</div>}
