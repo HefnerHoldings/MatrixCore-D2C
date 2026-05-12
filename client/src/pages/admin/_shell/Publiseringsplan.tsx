@@ -125,20 +125,102 @@ function buildCalendarGrid(year: number, month: number, events: MarketingCalenda
 
 const NB_MONTHS = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"];
 
-function EventChip({ ev, testId }: { ev: MarketingCalendarEvent; testId: string }) {
+function EventChip({ ev, testId, onOpen }: { ev: MarketingCalendarEvent; testId: string; onOpen: (ev: MarketingCalendarEvent) => void }) {
   const style = TYPE_STYLE[ev.type];
   const overdueRing = ev.overdue ? "ring-1 ring-red-400" : "";
-  const content = (
-    <div
-      className={`text-[10px] px-1.5 py-0.5 rounded truncate flex items-center gap-1 ${style.bg} ${style.text} ${overdueRing}`}
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(ev)}
+      className={`w-full text-left text-[10px] px-1.5 py-0.5 rounded truncate flex items-center gap-1 ${style.bg} ${style.text} ${overdueRing} hover:opacity-90`}
       title={`${style.label}: ${ev.title}${ev.overdue ? " (forsinket)" : ""}`}
       data-testid={testId}
     >
       {ev.overdue && <span className="text-red-600 font-bold">!</span>}
       <span className="truncate">{ev.title}</span>
+    </button>
+  );
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  const date = `${d.getUTCDate()}. ${NB_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  const time = `${d.getUTCHours().toString().padStart(2, "0")}:${d.getUTCMinutes().toString().padStart(2, "0")}`;
+  return `${date} kl. ${time}`;
+}
+
+function EventDrawer({ ev, onClose }: { ev: MarketingCalendarEvent | null; onClose: () => void }) {
+  if (!ev) return null;
+  const style = TYPE_STYLE[ev.type];
+  const status = statusInfo(ev.status);
+  return (
+    <div className="fixed inset-0 z-50" data-testid="drawer-event">
+      <div
+        className="absolute inset-0 bg-slate-900/30"
+        onClick={onClose}
+        data-testid="drawer-event-backdrop"
+        aria-hidden
+      />
+      <div className="absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-xl flex flex-col">
+        <div className="flex items-start justify-between px-5 py-4 border-b border-slate-100">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[11px] tracking-wider uppercase text-slate-500">
+              <span className={`w-2 h-2 rounded-full ${style.dot}`} />
+              <span data-testid="drawer-event-type">{style.label}</span>
+            </div>
+            <div className="mt-1 text-[16px] font-semibold text-slate-900 truncate" data-testid="drawer-event-title">
+              {ev.title}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-700 text-xl leading-none px-2 -mr-2"
+            aria-label="Lukk"
+            data-testid="btn-drawer-close"
+          >
+            ×
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 text-[13px]">
+          <div className="flex items-center gap-2">
+            <StatusPill tone={status.tone}>{status.label}</StatusPill>
+            {ev.overdue && (
+              <span className="text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded" data-testid="drawer-event-overdue">
+                FORSINKET
+              </span>
+            )}
+          </div>
+          {ev.sub && (
+            <div className="text-slate-600" data-testid="drawer-event-sub">{ev.sub}</div>
+          )}
+          <div className="grid grid-cols-1 gap-3">
+            <div>
+              <div className="text-[10px] tracking-wider uppercase text-slate-500">Start</div>
+              <div className="font-medium text-slate-800 mt-0.5" data-testid="drawer-event-start">{formatDateTime(ev.start)}</div>
+            </div>
+            {ev.end && (
+              <div>
+                <div className="text-[10px] tracking-wider uppercase text-slate-500">Slutt</div>
+                <div className="font-medium text-slate-800 mt-0.5" data-testid="drawer-event-end">{formatDateTime(ev.end)}</div>
+              </div>
+            )}
+          </div>
+        </div>
+        {ev.link && (
+          <div className="px-5 py-3 border-t border-slate-100">
+            <Link
+              href={ev.link}
+              className="block w-full text-center text-sm bg-slate-900 text-white rounded-md px-3 py-2 hover:bg-slate-700"
+              data-testid="link-drawer-detail"
+            >
+              Åpne detaljer →
+            </Link>
+          </div>
+        )}
+      </div>
     </div>
   );
-  return ev.link ? <Link href={ev.link}>{content}</Link> : content;
 }
 
 export default function Publiseringsplan() {
@@ -176,6 +258,9 @@ export default function Publiseringsplan() {
   // Task #2115 — aggregerte events fra alle markedsførings-kanaler.
   const eventsQ = useMarketingCalendarEvents(displayYear, displayMonth);
   const allEvents = useMemo(() => eventsQ.data?.events ?? [], [eventsQ.data]);
+
+  // Task #2120 — drawer for event-detaljer i samme side.
+  const [openEvent, setOpenEvent] = useState<MarketingCalendarEvent | null>(null);
 
   // Type-filter chips (alle på som default).
   const [activeTypes, setActiveTypes] = useState<Set<MarketingCalendarEventType>>(
@@ -290,6 +375,7 @@ export default function Publiseringsplan() {
         </>
       }
     >
+      <EventDrawer ev={openEvent} onClose={() => setOpenEvent(null)} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-plan-heading">
           Markedsføringskalender — {NB_MONTHS[displayMonth - 1]} {displayYear}
@@ -406,7 +492,7 @@ export default function Publiseringsplan() {
                 </div>
                 <div className="space-y-1">
                   {day.events.slice(0, 3).map((ev, j) => (
-                    <EventChip key={`${ev.id}-${j}`} ev={ev} testId={`day-item-${i}-${j}`} />
+                    <EventChip key={`${ev.id}-${j}`} ev={ev} testId={`day-item-${i}-${j}`} onOpen={setOpenEvent} />
                   ))}
                   {day.events.length > 3 && (
                     <div className="text-[10px] text-slate-500 px-1.5">+{day.events.length - 3} flere</div>
@@ -460,9 +546,13 @@ export default function Publiseringsplan() {
                 );
                 return (
                   <li key={ev.id} data-testid={`row-coming-${ev.id}`}>
-                    {ev.link
-                      ? <Link href={ev.link} className="py-2.5 flex items-center gap-3 hover:bg-slate-50 -mx-3 px-3 rounded">{inner}</Link>
-                      : <div className="py-2.5 flex items-center gap-3">{inner}</div>}
+                    <button
+                      type="button"
+                      onClick={() => setOpenEvent(ev)}
+                      className="w-full py-2.5 flex items-center gap-3 hover:bg-slate-50 -mx-3 px-3 rounded text-left"
+                    >
+                      {inner}
+                    </button>
                   </li>
                 );
               })}
