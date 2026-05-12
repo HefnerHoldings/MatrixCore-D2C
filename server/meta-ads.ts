@@ -739,6 +739,37 @@ export async function createLookalikeAudience(
   return { id: result.id, name };
 }
 
+// Task #2129 — Hent alle aktive/paused-kampanjer på kontoen, uavhengig av om
+// de har insights-data i perioden. Brukes til å skrive zero-spend
+// placeholder-rader for nye kampanjer slik at budsjett-pacing slipper
+// fallback-grenen.
+export async function fetchMetaCampaignList(accountId?: string, accessToken?: string): Promise<Array<{ id: string; name: string }>> {
+  const token = accessToken || getAccessToken();
+  const actId = accountId || getAccountId();
+  const rows = await fetchAllPages<{ id: string; name?: string }>(
+    `/${actId}/campaigns`,
+    token,
+    {
+      fields: "id,name",
+      effective_status: JSON.stringify(["ACTIVE", "PAUSED"]),
+      limit: "200",
+    },
+  );
+  return rows.map(r => ({ id: r.id, name: r.name || "Unknown Campaign" }));
+}
+
+function eachDateInRange(startDate: Date, endDate: Date): Date[] {
+  const dates: Date[] = [];
+  const start = new Date(startDate);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(endDate);
+  end.setUTCHours(0, 0, 0, 0);
+  for (let t = start.getTime(); t <= end.getTime(); t += 86400000) {
+    dates.push(new Date(t));
+  }
+  return dates;
+}
+
 export async function syncMetaAdsData(accountId: string, accessToken: string, startDate: Date, endDate: Date): Promise<{ campaigns: number; ads: number }> {
   if (accessToken) {
     setMetaDbCredentials(accessToken, accountId);
@@ -756,6 +787,43 @@ export async function syncMetaAdsData(accountId: string, accessToken: string, st
       target: [adSpend.platform, adSpend.campaignId, adSpend.date],
       set: { spend: row.spend, clicks: row.clicks, impressions: row.impressions, conversions: row.conversions, ctr: row.ctr, cpc: row.cpc, campaignName: row.campaignName },
     });
+  }
+
+  // Task #2129 — Sørg for at *alle* aktive/paused Meta-kampanjer har en
+  // ad_spend-rad per dag i perioden, også de som ikke returnerte insights
+  // (typisk helt nye kampanjer uten metrikk). Pacing-tjenesten regner
+  // dagrate over 7-dagers-vinduet uten fallback.
+  try {
+    const allCampaigns = await fetchMetaCampaignList(accountId, accessToken);
+    const datesInRange = eachDateInRange(startDate, endDate);
+    const seen = new Set(spendRows.map(r => `${r.campaignId}|${(r.date as Date).toISOString().slice(0, 10)}`));
+    let placeholders = 0;
+    for (const c of allCampaigns) {
+      for (const d of datesInRange) {
+        const key = `${c.id}|${d.toISOString().slice(0, 10)}`;
+        if (seen.has(key)) continue;
+        await db.insert(adSpend).values({
+          platform: "meta",
+          campaignId: c.id,
+          campaignName: c.name,
+          adsetName: "",
+          date: d,
+          spend: 0,
+          impressions: 0,
+          clicks: 0,
+          conversions: 0,
+          reach: 0,
+          cpm: 0,
+          cpc: 0,
+          ctr: 0,
+          currency: "NOK",
+        }).onConflictDoNothing({ target: [adSpend.platform, adSpend.campaignId, adSpend.date] });
+        placeholders++;
+      }
+    }
+    if (placeholders > 0) console.log(`[MetaAds] Wrote ${placeholders} zero-spend placeholder row(s) for new campaigns`);
+  } catch (err: any) {
+    console.warn(`[MetaAds] Placeholder zero-spend write failed: ${err?.message || err}`);
   }
 
   const ads = await fetchMetaAds(accountId, dateRange);

@@ -1,11 +1,15 @@
 // Task #2118 — Budsjett-pacing for Markedsplassen.
+// Task #2129 — Fjernet fallback `totalSpend / dager-siden-startDate`.
+//   Spend-importerne (Meta/Google + webhook for TikTok) skriver alltid
+//   ad_spend per dag — også for nye kampanjer uten metrikk. Når en
+//   aktiv kampanje med budsjett mangler ad_spend-rader i 7-dagers-vinduet
+//   logges en advarsel istedenfor å gjette dagrate fra totalSpend.
 //
 // For hver aktive kampanje med satt budsjett (`ad_campaigns.budget`) regner
-// vi snitt-spend per dag siste 7 dager (fra `ad_spend`-tabellen, fallback til
-// kampanjens `totalSpend / dager-siden-startDate`). Basert på denne raten
-// estimerer vi hvor mange dager budsjettet rekker. Hvis projisert oppbruks-
-// dato er innen 7 dager fra nå (og budsjett ikke allerede er sprengt) regnes
-// kampanjen som "burnout-warning".
+// vi snitt-spend per dag siste 7 dager fra `ad_spend`-tabellen. Basert på
+// denne raten estimerer vi hvor mange dager budsjettet rekker. Hvis
+// projisert oppbruks-dato er innen 7 dager fra nå (og budsjett ikke
+// allerede er sprengt) regnes kampanjen som "burnout-warning".
 //
 // Beløp i `ad_campaigns.budget`/`totalSpend` er kroner (ikke øre) jf.
 // gotcha-arkivet. `ad_spend.spend` er også kroner per platform-import.
@@ -13,6 +17,7 @@
 import { db } from "../db";
 import { adCampaigns, adSpend } from "@shared/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
+import { logger } from "../logger";
 
 export interface CampaignPacing {
   campaignId: string;
@@ -94,12 +99,20 @@ export async function calculateBudgetPacing(): Promise<BudgetPacingSummary> {
     const totalSpend = Number(c.totalSpend ?? 0);
     const remainingBudget = Math.max(0, budget - totalSpend);
 
+    const hasSpendRows = spendByCampaign.has(c.id);
     const recentSpend = spendByCampaign.get(c.id) ?? 0;
-    let dailyRate = recentSpend / PACING_WINDOW_DAYS;
-    // Fallback: hvis vi ikke har 7-dagers data, bruk gjennomsnitt fra startDate.
-    if (dailyRate <= 0 && c.startDate) {
-      const ageDays = Math.max(1, Math.floor((now.getTime() - new Date(c.startDate).getTime()) / 86400000));
-      dailyRate = totalSpend / ageDays;
+    const dailyRate = recentSpend / PACING_WINDOW_DAYS;
+    // Task #2129 — fallback fjernet. Spend-importerne skriver alltid
+    // ad_spend per dag, også for nye kampanjer (zero-rad ved manglende
+    // metrikk). Når kampanjen mangler ad_spend-rader helt i 7-dagers-
+    // vinduet logger vi advarsel — det betyr at importen mangler eller
+    // at kampanjen ikke er knyttet til en synket plattform. Zero-spend
+    // rader (paused/nylig opprettet uten leveranse) trigger ikke advarsel.
+    if (!hasSpendRows && remainingBudget > 0) {
+      logger.warn(
+        "BudgetPacing",
+        `Ingen ad_spend-rader siste ${PACING_WINDOW_DAYS} dager for kampanje ${c.id} (${c.name}, plattform=${c.platform ?? "ukjent"}, vindu fra ${windowStart.toISOString()}). Pacing-estimat hoppet over.`,
+      );
     }
 
     const daysRemaining = dailyRate > 0

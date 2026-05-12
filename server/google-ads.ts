@@ -1347,6 +1347,27 @@ export async function checkCustomerMatchJobStatus(jobResourceName: string): Prom
 import { adSpend, adLevelPerformance, adSearchTerms } from "@shared/schema";
 import type { InsertAdSpend, InsertAdLevelPerformance, InsertAdSearchTerm } from "@shared/schema";
 
+// Task #2129 — Hent alle aktive/paused Google-kampanjer (uavhengig av om
+// de har metrikk-rader i perioden). Brukes til å skrive zero-spend
+// placeholder-rader for nye kampanjer slik at budsjett-pacing slipper
+// fallback.
+export async function fetchGoogleCampaignList(customerId?: string): Promise<Array<{ campaignId: string; campaignName: string }>> {
+  const credentials = getCredentials();
+  if (customerId) {
+    credentials.customerId = customerId.replace(/-/g, "");
+  }
+  const query = `
+    SELECT campaign.id, campaign.name, campaign.status
+    FROM campaign
+    WHERE campaign.status IN ('ENABLED', 'PAUSED')
+  `;
+  const results = await executeGaqlQuery(credentials, query);
+  return results.map((row: any) => ({
+    campaignId: String(row.campaign?.id ?? ""),
+    campaignName: String(row.campaign?.name ?? "Unknown Campaign"),
+  })).filter(r => r.campaignId);
+}
+
 export async function syncGoogleAdsData(startDate: Date, endDate: Date): Promise<{ campaigns: number; ads: number; searchTerms: number }> {
   const dateRange: DateRange = {
     startDate: formatDate(startDate),
@@ -1363,7 +1384,9 @@ export async function syncGoogleAdsData(startDate: Date, endDate: Date): Promise
   if (!customerId) throw new Error("GOOGLE_ADS_CUSTOMER_ID not set");
 
   const campaigns = await fetchGoogleCampaigns(customerId, dateRange);
+  const writtenSpendKeys = new Set<string>();
   for (const c of campaigns) {
+    const rowDate = c.date ? new Date(c.date) : startDate;
     const row: InsertAdSpend = {
       platform: "google",
       campaignId: c.campaignId,
@@ -1374,12 +1397,48 @@ export async function syncGoogleAdsData(startDate: Date, endDate: Date): Promise
       conversions: c.conversions,
       ctr: c.ctr,
       cpc: c.cpc,
-      date: c.date ? new Date(c.date) : startDate,
+      date: rowDate,
     };
     await db.insert(adSpend).values(row).onConflictDoUpdate({
       target: [adSpend.platform, adSpend.campaignId, adSpend.date],
       set: { spend: row.spend, clicks: row.clicks, impressions: row.impressions, conversions: row.conversions, ctr: row.ctr, cpc: row.cpc, campaignName: row.campaignName },
     });
+    writtenSpendKeys.add(`${c.campaignId}|${rowDate.toISOString().slice(0, 10)}`);
+  }
+
+  // Task #2129 — Sørg for ad_spend-rad per dag for *alle* aktive/paused
+  // Google-kampanjer i perioden, også de uten metrikk-rader (typisk
+  // helt nye kampanjer). Pacing-tjenesten regner dagrate uten fallback.
+  try {
+    const allCampaigns = await fetchGoogleCampaignList(customerId);
+    const start = new Date(startDate);
+    start.setUTCHours(0, 0, 0, 0);
+    const end = new Date(endDate);
+    end.setUTCHours(0, 0, 0, 0);
+    let placeholders = 0;
+    for (const c of allCampaigns) {
+      for (let t = start.getTime(); t <= end.getTime(); t += 86400000) {
+        const d = new Date(t);
+        const key = `${c.campaignId}|${d.toISOString().slice(0, 10)}`;
+        if (writtenSpendKeys.has(key)) continue;
+        await db.insert(adSpend).values({
+          platform: "google",
+          campaignId: c.campaignId,
+          campaignName: c.campaignName,
+          spend: 0,
+          clicks: 0,
+          impressions: 0,
+          conversions: 0,
+          ctr: 0,
+          cpc: 0,
+          date: d,
+        }).onConflictDoNothing({ target: [adSpend.platform, adSpend.campaignId, adSpend.date] });
+        placeholders++;
+      }
+    }
+    if (placeholders > 0) console.log(`[GoogleAds] Wrote ${placeholders} zero-spend placeholder row(s) for new campaigns`);
+  } catch (err: any) {
+    console.warn(`[GoogleAds] Placeholder zero-spend write failed: ${err?.message || err}`);
   }
 
   const ads = await fetchGoogleAds(customerId, dateRange);
