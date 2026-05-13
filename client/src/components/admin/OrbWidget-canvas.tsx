@@ -331,14 +331,18 @@ export function OrbCanvas({
       // gult for notification.new tar over hele halo-strålen.
       const haloCol = transientActive ? transient!.color : col0;
 
-      // Partikkel-farge: hub-fargen løftet til høy luminans så svermen
-      // beholder en luminøs «sky»-følelse, men bærer hub-identitet
-      // (gull/blå/lilla/rosa/grønn) istedet for å være ren hvit.
-      // L=0.86 = nesten hvit med tydelig hue, leselig på både mørk og lys bakgrunn.
+      // Partikkel-farge: hub-fargen beholdt med kraftig mettning og høy luminans.
+      // Tidligere wash-out (S cap 0.6, L floor 0.86) ga nesten-hvit sverm. Nå:
+      // S floor 0.55, L floor 0.72 — fargen kommer tydelig fram mens partiklene
+      // fortsatt leser klart på mørk dybde-kjerne.
+      // Hue tvinges 4° mot blå (sub-cyan) for å motvirke at semi-
+      // transparente partikler stables additivt mot grønn på små canvas.
+      // S clamp 0.35-0.55 gir tydelig blå-tint uten neon-effekt; L 0.78
+      // holder partiklene luminøse så de leser klart på svart kjerne.
       const particleHsl: [number, number, number] = [
-        currentHsl[0][0],
-        Math.min(0.6, currentHsl[0][1] * 0.7),
-        Math.max(0.86, currentHsl[0][2]),
+        Math.min(360, currentHsl[0][0] + 4),
+        Math.max(0.35, Math.min(0.55, currentHsl[0][1])),
+        Math.max(0.78, Math.min(0.85, currentHsl[0][2])),
       ];
       const particleCol = hslToHex(...particleHsl);
 
@@ -454,8 +458,8 @@ export function OrbCanvas({
       // gir hele svermen en organisk «pust» mellom oval og sirkel.
       // Holdes på ±4.5 %; max envelope (morph * liveR) blir ~1.093,
       // godt innenfor halo-konturen ved ringR*1.10.
-      const morphX = 1 + Math.sin(t * 0.0029) * 0.045;
-      const morphY = 1 + Math.cos(t * 0.0035 + 1.3) * 0.045;
+      const morphX = 1 + Math.sin(t * 0.0029) * 0.030;
+      const morphY = 1 + Math.cos(t * 0.0035 + 1.3) * 0.030;
 
       // Bølgefront som vandrer rundt overflaten — gir følelsen av at noe
       // forsøker å forme seg. Hastighet skalerer med state (lytter/tenker/
@@ -479,7 +483,7 @@ export function OrbCanvas({
         // Per-partikkel tangentiell drift i phi — partiklene «sklir» rundt
         // skallet i tillegg til den globale yaw-rotasjonen, så svermen
         // krøller seg organisk istedet for å spinne stivt.
-        const phiDrift = Math.sin(t * 0.009 + d.phase * 1.1) * 0.22;
+        const phiDrift = Math.sin(t * 0.009 + d.phase * 1.1) * 0.14;
         const effPhi = d.phi + yaw + phiDrift;
 
         // Per-partikkel radiell pust — overflaten rippler som hud som
@@ -528,7 +532,7 @@ export function OrbCanvas({
 
       // Tegn hver partikkel som en liten hvit prikk.
       // Bumpet basisstørrelse ~25% så svermen leses tydelig på 76 px-orben.
-      const baseSize = Math.max(0.70, W * 0.015);
+      const baseSize = Math.max(0.85, W * 0.0185);
 
       for (let oi = 0; oi < order.length; oi++) {
         const i = order[oi];
@@ -536,9 +540,10 @@ export function OrbCanvas({
 
         const flk = 0.72 + 0.28 * Math.sin(t * 0.045 + p.phase * 2.4);
         // Front mye sterkere; bak fortsatt synlig så volumet føles ekte.
-        // Litt jevnere fordeling enn før (0.18 → 0.78 istedet for 0.10 → 0.85)
-        // gjør baksiden tydeligere og svermen tettere.
-        const baseAlpha = 0.18 + p.depth01 * 0.78;
+        // Bumpet rekkevidde (0.32 → 0.92) for tettere, mer sammenhengende sverm:
+        // bak-partikler er tydelig synlige istedet for å fade bort, mens
+        // front-partikler er tilnærmet opake — gir massivt sfærisk inntrykk.
+        const baseAlpha = 0.32 + p.depth01 * 0.60;
         // Bølgefront-boost: partikler i bølgens retning lyser opp opptil
         // 50% sterkere — dette er det som driver «noe forsøker å forme seg».
         const waveBoost = 1 + p.wave * 0.50;
@@ -598,7 +603,7 @@ export function OrbCanvas({
             // ligger i bølgens highlight-belte, så koblingene oppstår og
             // forsvinner i takt med at bølgen feier rundt orben.
             const pairWave = (pa.wave + pb.wave) * 0.5;
-            const lineAlpha = proximity * proximity * (0.18 + pairWave * 0.45);
+            const lineAlpha = proximity * proximity * (0.32 + pairWave * 0.55);
             if (lineAlpha < 0.02) continue;
             ctx.strokeStyle = particleCol + hex2(Math.min(1, lineAlpha) * 255);
             ctx.beginPath();
