@@ -39,6 +39,10 @@ import {
   aiSuggestionCache,
   AI_SUGGESTION_CACHE_DDL,
 } from "@shared/schema/ai-suggestion-cache";
+import {
+  recordLatencySample,
+  getLatencyStats,
+} from "../services/ai-suggestion-latency";
 
 const TAG = "ArticleSuggestions";
 const MODEL = "gpt-4o-mini";
@@ -362,6 +366,20 @@ export async function _resetSuggestionCacheForTests(): Promise<void> {
   }
 }
 
+/**
+ * Test-helper: forhåndsfyll L1-cachen synkront så cache-hit-grenen kan
+ * testes uten å treffe OpenAI eller være avhengig av Postgres.
+ */
+export function _seedSuggestionCacheForTests(
+  articleId: string,
+  field: Field,
+  prompt: string,
+  text: string,
+): void {
+  const key = cacheKey(articleId, field, prompt);
+  l1Set(key, text, Date.now() + CACHE_TTL_MS);
+}
+
 // ---------------------------------------------------------------------
 // Route
 // ---------------------------------------------------------------------
@@ -380,6 +398,7 @@ export function registerAdminArticleSuggestionsRoutes(app: Express) {
     if (!prompt.trim()) return res.status(400).json({ error: "Mangler prompt" });
     if (prompt.length > 4000) return res.status(400).json({ error: "Prompt er for lang" });
 
+    const reqStartedAt = Date.now();
     const cached = await cacheGet(articleId, field, prompt);
 
     // Cache-hit: returner instant. SSE-klient får hele teksten i ett event.
@@ -394,8 +413,23 @@ export function registerAdminArticleSuggestionsRoutes(app: Express) {
         });
         res.write(`event: delta\ndata: ${JSON.stringify({ text: cached })}\n\n`);
         res.write(`event: done\ndata: ${JSON.stringify({ text: cached, cached: true })}\n\n`);
-        return res.end();
+        res.end();
+        void recordLatencySample({
+          field,
+          totalMs: Date.now() - reqStartedAt,
+          ttftMs: 0,
+          cached: true,
+          success: true,
+        });
+        return;
       }
+      void recordLatencySample({
+        field,
+        totalMs: Date.now() - reqStartedAt,
+        ttftMs: 0,
+        cached: true,
+        success: true,
+      });
       return res.json({ text: cached, cached: true });
     }
 
@@ -421,9 +455,16 @@ export function registerAdminArticleSuggestionsRoutes(app: Express) {
         if (text) await cacheSet(articleId, field, prompt, text);
         const ms = Date.now() - startedAt;
         logger.info(TAG, "non-stream suggestion", { field, ms, len: text.length });
+        void recordLatencySample({ field, totalMs: ms, cached: false, success: true });
         return res.json({ text, cached: false, latencyMs: ms });
       } catch (err) {
         logger.error(TAG, "non-stream suggestion failed", { error: String(err) });
+        void recordLatencySample({
+          field,
+          totalMs: Date.now() - startedAt,
+          cached: false,
+          success: false,
+        });
         return res.status(500).json({ error: "AI-kall feilet" });
       }
     }
@@ -493,12 +534,46 @@ export function registerAdminArticleSuggestionsRoutes(app: Express) {
       logger.info(TAG, "stream suggestion", { field, totalMs, ttftMs, len: finalText.length });
       send("done", { text: finalText, cached: false, latencyMs: totalMs, ttftMs });
       res.end();
+      void recordLatencySample({
+        field,
+        totalMs,
+        ttftMs,
+        cached: false,
+        success: !aborted && finalText.length > 0,
+      });
     } catch (err) {
       logger.error(TAG, "stream suggestion failed", { error: String(err) });
       send("error", { error: "AI-kall feilet" });
       res.end();
+      void recordLatencySample({
+        field,
+        totalMs: Date.now() - startedAt,
+        ttftMs: firstTokenAt ? firstTokenAt - startedAt : null,
+        cached: false,
+        success: false,
+      });
     }
   });
+
+  // Task #2203 — Aggregert latency-statistikk for AI-forslag-endepunktet.
+  // Brukes av admin-dashbord for å vise p50/p95 og avdekke SLO-brudd.
+  app.get(
+    "/api/admin/articles/suggestions/latency-stats",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const raw = Number(req.query.windowMinutes ?? req.query.window ?? 60);
+      const windowMinutes = Number.isFinite(raw) && raw > 0 && raw <= 60 * 24 * 7
+        ? Math.floor(raw)
+        : 60;
+      try {
+        const stats = await getLatencyStats(windowMinutes);
+        return res.json({ stats, fetchedAt: new Date().toISOString() });
+      } catch (err) {
+        logger.error(TAG, "latency-stats failed", { error: String(err) });
+        return res.status(500).json({ error: "Kunne ikke hente latency-stats" });
+      }
+    },
+  );
 }
 
 // Eksporter for unit-tester (samme nøkkel-konvensjon som L2-PK).

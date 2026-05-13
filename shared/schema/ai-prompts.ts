@@ -86,6 +86,28 @@ export const insertAiPromptInvocationSchema = createInsertSchema(aiPromptInvocat
 export type InsertAiPromptInvocation = z.infer<typeof insertAiPromptInvocationSchema>;
 export type AiPromptInvocation = typeof aiPromptInvocations.$inferSelect;
 
+// Task #2203 — Per-call latency-samples for AI-forslag-endepunktet
+// (`POST /api/admin/articles/:id/suggestions`). Vi lagrer både `ttftMs`
+// (time-to-first-token, kun for streaming) og `totalMs` så vi kan
+// regne ut p50/p95 og varsle på SLO-brudd (p50 < 1 s, p95 < 2 s).
+export const aiSuggestionLatencySamples = pgTable(
+  "ai_suggestion_latency_samples",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    field: text("field").notNull(),
+    ttftMs: integer("ttft_ms"),
+    totalMs: integer("total_ms").notNull(),
+    cached: boolean("cached").notNull().default(false),
+    success: boolean("success").notNull().default(true),
+    occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("ai_suggestion_latency_time_idx").on(table.occurredAt),
+    index("ai_suggestion_latency_field_time_idx").on(table.field, table.occurredAt),
+  ],
+);
+export type AiSuggestionLatencySample = typeof aiSuggestionLatencySamples.$inferSelect;
+
 // Sentiment-bucketer (deterministiske — bruker AI for klassifisering, men
 // bucket-grenser er definert her slik at testene kan asserte regelen
 // uten å mocke AI).
