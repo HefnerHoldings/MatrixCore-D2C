@@ -55,46 +55,8 @@ const COMPONENT_TO_PAGE_KEY: Record<string, string> = (() => {
   return out;
 })();
 
-const OrbWidget = lazy(() =>
-  import("@/components/admin/OrbWidget").then((m) => ({ default: m.OrbWidget })),
-);
-
-const KNOWN_HUBS = new Set(["matrixcore", "nettbutikk", "innhold", "marked", "koblinger"]);
-
-function AdminOrbAssistant() {
-  const [location, setLocation] = useLocation();
-
-  const orbActiveTab = useMemo(() => {
-    const m = location.match(/^\/admin\/([^/]+)/);
-    if (!m) return "dashboard";
-    const seg = m[1];
-    if (seg === "p" || seg === "artikkel" || seg === "blueprint") return "dashboard";
-    return seg;
-  }, [location]);
-
-  const handleOrbNavigate = useCallback((tab: string, _filter?: unknown, _briefData?: unknown) => {
-    if (!tab) return;
-    if (tab === "dashboard" || tab === "start" || tab === "matrixcore") {
-      setLocation("/admin");
-    } else if (KNOWN_HUBS.has(tab)) {
-      setLocation(`/admin/${tab}`);
-    } else if (tab.startsWith("/")) {
-      setLocation(tab);
-    } else {
-      setLocation(`/admin/p/${tab}`);
-    }
-  }, [setLocation]);
-
-  return (
-    <Suspense fallback={null}>
-      <OrbWidget
-        activeTab={orbActiveTab}
-        onNavigate={handleOrbNavigate}
-        snapToEdge
-      />
-    </Suspense>
-  );
-}
+// OrbWidget fjernet — Lexi voice-orb (CoreOrbContainer) er den eneste orben nå
+// og monteres globalt fra App.tsx.
 
 /**
  * Henter ekte admin-sesjon via `useAdminMe()` og pakker barna i
@@ -263,7 +225,6 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
                 <AdminPageNameContext.Provider value={componentName}>
                   <Component />
                   <AdminSegmentOverlayHost />
-                  <AdminOrbAssistant />
                 </AdminPageNameContext.Provider>
               </NervePaletteSelectProvider>
             </NerveHubSelectProvider>

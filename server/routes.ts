@@ -1113,7 +1113,7 @@ export async function registerRoutes(
   })();
   registerArticleAuditRoutes(app);
   registerArticleOptimizeRoutes(app);
-  registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses OrbWidget
+  registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses Lexi voice-orb (CoreOrbContainer)
   registerSeoToolsRoutes(app);
   registerOrbRoutes(app);
   registerAdminBehavioralFraudRoutes(app);
