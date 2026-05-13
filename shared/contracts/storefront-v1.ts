@@ -1693,5 +1693,8 @@ export type ReturnUploadUrlRequest = z.infer<typeof returnUploadUrlRequest>;
 export const returnUploadUrlResponse = z.object({
   uploadUrl: z.string(),
   objectPath: z.string(),
+  // Task #2230 — Headere klienten MÅ sende ved PUT for at GCS skal
+  // lagre kilden i `metadata.source` (signed extension headers).
+  requiredHeaders: z.record(z.string()).optional(),
 });
 export type ReturnUploadUrlResponse = z.infer<typeof returnUploadUrlResponse>;

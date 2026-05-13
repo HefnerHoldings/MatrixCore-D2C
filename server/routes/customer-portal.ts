@@ -2660,11 +2660,20 @@ export function registerCustomerPortalRoutes(app: Express) {
   // proxer binær-data gjennom Express.
   app.post("/api/customer-portal/uploads/return-photo", requireCustomerSession, async (req, res) => {
     try {
-      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
       const svc = new ObjectStorageService();
-      const uploadURL = await svc.getObjectEntityUploadURL();
+      const uploadURL = await svc.getObjectEntityUploadURL("returns_portal");
       const objectPath = svc.normalizeObjectEntityPath(uploadURL);
-      res.json({ uploadURL, objectPath });
+      // Task #2230 — Klienten må sende `x-goog-meta-source` ved PUT for
+      // at GCS skal lagre kilden i `metadata.source` (signed extension
+      // headers binder verdien til signaturen).
+      res.json({
+        uploadURL,
+        objectPath,
+        requiredHeaders: uploadRequiredHeadersFor("returns_portal"),
+      });
     } catch (err) {
       logger.error("CustomerPortal", "return photo upload-url failed", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });

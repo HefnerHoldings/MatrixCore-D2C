@@ -2697,16 +2697,18 @@ export function registerStorefrontV1Routes(app: Express): void {
         if (Number.isFinite(size) && size > VIDEO_REVIEW_MAX_BYTES) {
           return res.status(400).json({ error: "Filen er for stor (maks 50 MB)" });
         }
-        const { ObjectStorageService } = await import(
+        const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
           "../replit_integrations/object_storage/objectStorage"
         );
         const svc = new ObjectStorageService();
-        const uploadUrl = await svc.getObjectEntityUploadURL();
+        // Task #2230 — Tag video-anmeldelser slik at orphan-cleanup kan
+        // rapportere "video_review" som kilde for forlatte uploads.
+        const uploadUrl = await svc.getObjectEntityUploadURL("video_review");
         const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
         // Vi returnerer KUN objectPath — server resolverer kanonisk
         // public-URL ved persist (slik at klient ikke trenger å vite
         // hvilken origin som serverer /objects).
-        res.json({ uploadUrl, objectPath });
+        res.json({ uploadUrl, objectPath, requiredHeaders: uploadRequiredHeadersFor("video_review") });
       } catch (err) {
         logger.error("StorefrontV1", "POST /reviews/video/upload-url feilet", { error: String(err) });
         res.status(500).json({ error: "internal_error" });
@@ -2879,11 +2881,17 @@ export function registerStorefrontV1Routes(app: Express): void {
         });
         const sharp = (await import("sharp")).default;
         const optimized = await sharp(localThumb).jpeg({ quality: 80 }).toBuffer();
-        const uploadUrl = await svc.getObjectEntityUploadURL();
+        // Task #2230 — Server-generert thumbnail for video-anmeldelse
+        // tagges som "video_review" og må sende `x-goog-meta-source` ved
+        // PUT siden URL-en er signert med en bundet extension header.
+        const { uploadRequiredHeadersFor: thumbHeaders } = await import(
+          "../replit_integrations/object_storage/objectStorage"
+        );
+        const uploadUrl = await svc.getObjectEntityUploadURL("video_review");
         const putRes = await fetch(uploadUrl, {
           method: "PUT",
           body: optimized,
-          headers: { "Content-Type": "image/jpeg" },
+          headers: { "Content-Type": "image/jpeg", ...thumbHeaders("video_review") },
         });
         if (!putRes.ok) throw new Error(`thumbnail upload failed: ${putRes.status}`);
         thumbnailObjectPath = svc.normalizeObjectEntityPath(uploadUrl);
@@ -3593,9 +3601,16 @@ export function registerStorefrontV1Routes(app: Express): void {
 
       const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
       const svc = new ObjectStorageService();
-      const uploadUrl = await svc.getObjectEntityUploadURL();
+      const { uploadRequiredHeadersFor } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
+      const uploadUrl = await svc.getObjectEntityUploadURL("returns_storefront");
       const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
-      res.json({ uploadUrl, objectPath });
+      res.json({
+        uploadUrl,
+        objectPath,
+        requiredHeaders: uploadRequiredHeadersFor("returns_storefront"),
+      });
     } catch (err) {
       logger.error("StorefrontV1", "POST /returns/upload-url feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });

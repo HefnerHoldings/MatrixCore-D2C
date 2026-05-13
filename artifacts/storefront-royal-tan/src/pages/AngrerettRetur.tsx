@@ -181,13 +181,18 @@ export default function AngrerettRetur() {
   async function handlePhotoUpload(file: File) {
     setPhotoBusy(true);
     try {
-      const { uploadUrl, objectPath } = await sdk.requestReturnUploadUrl({
+      const { uploadUrl, objectPath, requiredHeaders } = await sdk.requestReturnUploadUrl({
         contentType: file.type,
       });
       const putRes = await fetch(uploadUrl, {
         method: "PUT",
         body: file,
-        headers: { "Content-Type": file.type || "application/octet-stream" },
+        // Task #2230 — `requiredHeaders` (typisk `x-goog-meta-source`)
+        // er bundet til signaturen og MÅ sendes — ellers svarer GCS 403.
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          ...(requiredHeaders ?? {}),
+        },
       });
       if (!putRes.ok) throw new Error(`opplasting feilet: ${putRes.status}`);
       setPhotoPath(objectPath);

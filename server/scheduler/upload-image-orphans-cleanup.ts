@@ -52,6 +52,66 @@ function envAgeOverride(): number | null {
   return parsed;
 }
 
+// Task #2230 — Kjente kilder vi tagger nye opplastinger med via
+// `getObjectEntityUploadURL(source)`. Holdes synkron med
+// `UploadSource`-unionen i `objectStorage.ts`. `unknown` brukes for
+// orphans uten kilde-segment (f.eks. eldre objekter signert før
+// kilde-tagging ble innført).
+const KNOWN_UPLOAD_SOURCES = [
+  "returns_storefront",
+  "returns_portal",
+  "survey_ugc",
+  "video_review",
+] as const;
+type KnownUploadSource = typeof KNOWN_UPLOAD_SOURCES[number];
+type UploadSourceTag = KnownUploadSource | "unknown";
+
+const KNOWN_UPLOAD_SOURCES_SET: ReadonlySet<string> = new Set(KNOWN_UPLOAD_SOURCES);
+
+function emptyBySource(): Record<UploadSourceTag, number> {
+  return {
+    returns_storefront: 0,
+    returns_portal: 0,
+    survey_ugc: 0,
+    video_review: 0,
+    unknown: 0,
+  };
+}
+
+// Trekker kilde-segmentet ut av en objektsti av formen
+// `/objects/uploads/<source>/<uuid>`. Returnerer "unknown" når stien
+// ikke har et gjenkjent kilde-segment (gammelt format
+// `/objects/uploads/<uuid>`).
+function sourceFromObjectPath(objectPath: string): UploadSourceTag {
+  const marker = "/uploads/";
+  const idx = objectPath.indexOf(marker);
+  if (idx < 0) return "unknown";
+  const tail = objectPath.slice(idx + marker.length);
+  const slash = tail.indexOf("/");
+  if (slash <= 0) return "unknown";
+  const candidate = tail.slice(0, slash);
+  return KNOWN_UPLOAD_SOURCES_SET.has(candidate)
+    ? (candidate as KnownUploadSource)
+    : "unknown";
+}
+
+// Task #2230 — Cleanup leser PRIMÆRT GCS object-metadata
+// (`metadata.source`, satt via `x-goog-meta-source`-header bundet til
+// signaturen i `getObjectEntityUploadURL`). Hvis verdien mangler eller
+// er ukjent, faller vi tilbake på path-segmentet (`uploads/<source>/`)
+// — som er garantert til stede for nye opplastinger uavhengig av om
+// klienten faktisk sendte headeren ved PUT.
+function sourceForFile(
+  fileMeta: { metadata?: Record<string, unknown> | null },
+  objectPath: string,
+): UploadSourceTag {
+  const customSource = fileMeta.metadata?.source;
+  if (typeof customSource === "string" && KNOWN_UPLOAD_SOURCES_SET.has(customSource)) {
+    return customSource as KnownUploadSource;
+  }
+  return sourceFromObjectPath(objectPath);
+}
+
 export interface UploadImageOrphansCleanupResult {
   status: "completed" | "failed" | "skipped";
   ageHours: number;
@@ -63,6 +123,10 @@ export interface UploadImageOrphansCleanupResult {
     returns: number;
     survey: number;
   };
+  // Task #2230 — antall slettede orphans pr. kilde-tag (utledet fra
+  // path-segmentet rett etter `uploads/`). `unknown` dekker både eldre
+  // objekter uten kilde-segment og evt. ukjente kilde-strenger.
+  deletedBySource: Record<UploadSourceTag, number>;
   reason?: string;
 }
 
@@ -89,6 +153,7 @@ export async function processUploadImageOrphansCleanup(
   if (!privateDir) {
     const reason = "PRIVATE_OBJECT_DIR ikke satt — hopper over.";
     logger.warn(TAG, reason);
+    const emptyDeletedBySource = emptyBySource();
     await persistRunRow({
       status: "completed",
       details: {
@@ -98,6 +163,7 @@ export async function processUploadImageOrphansCleanup(
         imageCandidates: 0,
         deleted: 0,
         referenced: { returns: 0, survey: 0 },
+        deletedBySource: emptyDeletedBySource,
         skipped: "no_private_dir",
       },
     });
@@ -109,6 +175,7 @@ export async function processUploadImageOrphansCleanup(
       imageCandidates: 0,
       deleted: 0,
       referenced: { returns: 0, survey: 0 },
+      deletedBySource: emptyDeletedBySource,
       reason,
     };
   }
@@ -117,6 +184,7 @@ export async function processUploadImageOrphansCleanup(
   let imageCandidates = 0;
   let deleted = 0;
   const referenced = { returns: 0, survey: 0 };
+  const deletedBySource = emptyBySource();
 
   try {
     const { objectStorageClient } = await import(
@@ -136,7 +204,7 @@ export async function processUploadImageOrphansCleanup(
       await persistRunRow({
         status: "failed",
         errorMessage: reason,
-        details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced },
+        details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced, deletedBySource },
       });
       return {
         status: "failed",
@@ -146,6 +214,7 @@ export async function processUploadImageOrphansCleanup(
         imageCandidates,
         deleted,
         referenced,
+        deletedBySource,
         reason,
       };
     }
@@ -182,7 +251,7 @@ export async function processUploadImageOrphansCleanup(
       recordRunSuccess(RUN_NAME, summary);
       await persistRunRow({
         status: "completed",
-        details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced },
+        details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced, deletedBySource },
       });
       return {
         status: "completed",
@@ -192,6 +261,7 @@ export async function processUploadImageOrphansCleanup(
         imageCandidates,
         deleted,
         referenced,
+        deletedBySource,
       };
     }
 
@@ -225,9 +295,18 @@ export async function processUploadImageOrphansCleanup(
     for (const c of candidates) {
       if (referencedReturns.has(c.objectPath)) continue;
       if (referencedSurvey.has(c.objectPath)) continue;
+      // Task #2230 — bestem kilde FØR sletting: les `metadata.source`
+      // (satt av `x-goog-meta-source`-headeren bundet til signaturen)
+      // og fall tilbake på path-segmentet for objekter uten metadata.
+      // Orphans uten noen av delene havner i `unknown`.
+      const tag = sourceForFile(
+        { metadata: (c.file.metadata?.metadata ?? null) as Record<string, unknown> | null },
+        c.objectPath,
+      );
       try {
         await c.file.delete({ ignoreNotFound: true });
         deleted += 1;
+        deletedBySource[tag] += 1;
       } catch (err) {
         logger.warn(TAG, "Kunne ikke slette orphan bilde-objekt", {
           objectPath: c.objectPath,
@@ -236,11 +315,15 @@ export async function processUploadImageOrphansCleanup(
       }
     }
 
-    const summary = `Slettet ${deleted} orphan bilde-objekt(er) eldre enn ${cutoffAt} (skannet ${scanned}, kandidater ${imageCandidates}, referert: returer=${referenced.returns}, survey=${referenced.survey}).`;
+    const sourceBreakdown = (Object.entries(deletedBySource) as Array<[UploadSourceTag, number]>)
+      .filter(([, n]) => n > 0)
+      .map(([k, n]) => `${k}=${n}`)
+      .join(", ") || "ingen";
+    const summary = `Slettet ${deleted} orphan bilde-objekt(er) eldre enn ${cutoffAt} (skannet ${scanned}, kandidater ${imageCandidates}, referert: returer=${referenced.returns}, survey=${referenced.survey}; pr. kilde: ${sourceBreakdown}).`;
     recordRunSuccess(RUN_NAME, summary);
     await persistRunRow({
       status: "completed",
-      details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced },
+      details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced, deletedBySource },
     });
     if (deleted > 0) logger.info(TAG, summary);
     return {
@@ -251,6 +334,7 @@ export async function processUploadImageOrphansCleanup(
       imageCandidates,
       deleted,
       referenced,
+      deletedBySource,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -259,7 +343,7 @@ export async function processUploadImageOrphansCleanup(
     await persistRunRow({
       status: "failed",
       errorMessage: msg,
-      details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced },
+      details: { ageHours, cutoffAt, scanned, imageCandidates, deleted, referenced, deletedBySource },
     });
     return {
       status: "failed",
@@ -269,6 +353,7 @@ export async function processUploadImageOrphansCleanup(
       imageCandidates,
       deleted,
       referenced,
+      deletedBySource,
       reason: msg,
     };
   }
