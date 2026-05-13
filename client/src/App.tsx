@@ -39,6 +39,7 @@ import {
   AdminHubSubStepPage,
 } from "@/pages/admin/Page";
 const AdminLoginPage = lazy(() => import("@/pages/admin/login"));
+const CoreOrbContainer = lazy(() => import("@/components/core-orb/CoreOrbContainer").then(m => ({ default: m.CoreOrbContainer })));
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const KampanjeHubPage = lazy(() => import("@/pages/admin/KampanjeHubPage"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
@@ -292,6 +293,10 @@ function App() {
         <DisplayPreferencesSync />
         <Toaster />
         <Router />
+        {/* Lexi voice-orb — global, sameksisterer med eksisterende OrbWidget */}
+        <Suspense fallback={null}>
+          <CoreOrbContainer />
+        </Suspense>
       </TooltipProvider>
     </QueryClientProvider>
   );
