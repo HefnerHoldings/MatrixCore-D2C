@@ -433,6 +433,29 @@ export function registerAdminArticleSuggestionsRoutes(app: Express) {
     res.json(getSuggestionCacheStats());
   });
 
+  // Task #2213 — historisk treff-rate (24t / 7d) for sparkline.
+  app.get(
+    "/api/admin/ai/suggestion-cache-stats/history",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const raw = String(req.query.range || "24h");
+      const range: "24h" | "7d" = raw === "7d" ? "7d" : "24h";
+      const hours = range === "7d" ? 24 * 7 : 24;
+      try {
+        const { readAiSuggestionCacheHistory } = await import(
+          "../scheduler/ai-suggestion-cache-snapshot"
+        );
+        const points = await readAiSuggestionCacheHistory(hours);
+        res.json({ range, points });
+      } catch (err) {
+        logger.error(TAG, "history endpoint failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        res.status(500).json({ error: "Kunne ikke hente historikk" });
+      }
+    },
+  );
+
   app.post("/api/admin/articles/:id/suggestions", requireAdmin, async (req: Request, res: Response) => {
     const articleId = String(req.params.id || "").trim();
     const field = req.body?.field;

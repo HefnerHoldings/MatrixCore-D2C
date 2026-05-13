@@ -419,6 +419,8 @@ async function runHourlyTasks(): Promise<void> {
     // (TTL 30 min). Idempotent — andre kjøring i samme time finner
     // ingen kandidater og er en no-op.
     const { processAiSuggestionCachePrune } = await import("./ai-suggestion-cache-prune");
+    // Task #2213 — Hourly snapshot av AI-cache-tellerne for sparkline.
+    const { processAiSuggestionCacheSnapshot } = await import("./ai-suggestion-cache-snapshot");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -447,9 +449,10 @@ async function runHourlyTasks(): Promise<void> {
       processReturnAutoExpiry(),
       processSearchAbAutoStop(),
       processAiSuggestionCachePrune(),
+      processAiSuggestionCacheSnapshot(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

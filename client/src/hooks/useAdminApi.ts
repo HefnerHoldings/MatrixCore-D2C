@@ -1244,6 +1244,31 @@ export function useSuggestionCacheStats() {
   });
 }
 
+// Task #2213 — historisk treff-rate for sparkline.
+export interface SuggestionCacheHistoryPoint {
+  t: string;
+  hitsL1: number;
+  hitsL2: number;
+  misses: number;
+  hitRate: number;
+}
+
+export interface SuggestionCacheHistoryResponse {
+  range: "24h" | "7d";
+  points: SuggestionCacheHistoryPoint[];
+}
+
+export function useSuggestionCacheHistory(range: "24h" | "7d" = "24h") {
+  return useQuery<SuggestionCacheHistoryResponse>({
+    queryKey: ["/api/admin/ai/suggestion-cache-stats/history", range],
+    queryFn: () =>
+      fetchJson<SuggestionCacheHistoryResponse>(
+        `/api/admin/ai/suggestion-cache-stats/history?range=${range}`,
+      ),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
 // Task #2087/#2092 — kvalitets-baserte forslag for Innholds-studio
 // (low_quality_articles, missing_alt_text, dead_internal_links,
 // low_scroll_articles). Backend: server/routes/content-copilot.ts.
