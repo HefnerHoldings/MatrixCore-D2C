@@ -359,6 +359,239 @@ export async function processUploadImageOrphansCleanup(
   }
 }
 
+// Task #2233 — Drift må fange stille feil før orphan-objekter hoper
+// seg opp. Vi regner jobben som "stale" når siste vellykkede kjøring
+// er eldre enn 26 timer (litt slack på den nattlige scheduleren).
+export const UPLOAD_IMAGE_ORPHANS_CLEANUP_STALE_THRESHOLD_MS = 26 * 60 * 60 * 1000;
+
+export interface UploadImageOrphansCleanupLastRun {
+  startedAt: string | null;
+  finishedAt: string | null;
+  status: "completed" | "failed" | "running" | null;
+  errorMessage: string | null;
+  ageHours: number | null;
+  cutoffAt: string | null;
+  scanned: number | null;
+  imageCandidates: number | null;
+  deleted: number | null;
+  referenced: { returns: number; survey: number };
+  deletedBySource: Record<UploadSourceTag, number>;
+  skipped: string | null;
+}
+
+export interface UploadImageOrphansCleanupTrendDay {
+  date: string; // YYYY-MM-DD (UTC)
+  bySource: Record<UploadSourceTag, number>;
+  total: number;
+}
+
+export interface UploadImageOrphansCleanupAnomaly {
+  source: UploadSourceTag;
+  latest: number;
+  baselineAvg: number;
+  multiple: number; // latest / baselineAvg
+}
+
+export const UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MULTIPLIER = 3;
+export const UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MIN_LATEST = 5;
+export const UPLOAD_IMAGE_ORPHANS_CLEANUP_TREND_DAYS = 30;
+const ANOMALY_BASELINE_DAYS = 7;
+
+function readDeletedBySource(d: Record<string, unknown>): Record<UploadSourceTag, number> {
+  const out = emptyBySource();
+  const raw = d.deletedBySource;
+  if (raw && typeof raw === "object") {
+    for (const k of Object.keys(out) as UploadSourceTag[]) {
+      const v = (raw as Record<string, unknown>)[k];
+      if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+    }
+  }
+  return out;
+}
+
+export async function getUploadImageOrphansCleanupLastSuccessAt(): Promise<string | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const { and, desc, eq } = await import("drizzle-orm");
+    const [row] = await db
+      .select({ finishedAt: automationRuns.finishedAt, startedAt: automationRuns.startedAt })
+      .from(automationRuns)
+      .where(
+        and(
+          eq(automationRuns.kind, RUN_KIND),
+          eq(automationRuns.referenceId, RUN_REFERENCE),
+          eq(automationRuns.status, "completed"),
+        ),
+      )
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const ts = row.finishedAt ?? row.startedAt;
+    if (!ts) return null;
+    return ts instanceof Date ? ts.toISOString() : String(ts);
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-success", { error: String(err) });
+    return null;
+  }
+}
+
+export async function getUploadImageOrphansCleanupLastRun(): Promise<UploadImageOrphansCleanupLastRun | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const { and, desc, eq } = await import("drizzle-orm");
+    const [row] = await db
+      .select()
+      .from(automationRuns)
+      .where(
+        and(
+          eq(automationRuns.kind, RUN_KIND),
+          eq(automationRuns.referenceId, RUN_REFERENCE),
+        ),
+      )
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const d = (row.details ?? {}) as Record<string, unknown>;
+    const num = (k: string): number | null => {
+      const v = d[k];
+      return typeof v === "number" ? v : null;
+    };
+    const str = (k: string): string | null => {
+      const v = d[k];
+      return typeof v === "string" ? v : null;
+    };
+    const refRaw = (d.referenced ?? {}) as Record<string, unknown>;
+    const refReturns = typeof refRaw.returns === "number" ? refRaw.returns : 0;
+    const refSurvey = typeof refRaw.survey === "number" ? refRaw.survey : 0;
+    return {
+      startedAt:
+        row.startedAt instanceof Date
+          ? row.startedAt.toISOString()
+          : row.startedAt
+            ? String(row.startedAt)
+            : null,
+      finishedAt:
+        row.finishedAt instanceof Date
+          ? row.finishedAt.toISOString()
+          : row.finishedAt
+            ? String(row.finishedAt)
+            : null,
+      status: row.status as UploadImageOrphansCleanupLastRun["status"],
+      errorMessage: row.errorMessage ?? null,
+      ageHours: num("ageHours"),
+      cutoffAt: str("cutoffAt"),
+      scanned: num("scanned"),
+      imageCandidates: num("imageCandidates"),
+      deleted: num("deleted"),
+      referenced: { returns: refReturns, survey: refSurvey },
+      deletedBySource: readDeletedBySource(d),
+      skipped: str("skipped"),
+    };
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-run", { error: String(err) });
+    return null;
+  }
+}
+
+// Aggregert pr. dag (UTC) over de siste `days` dagene. Bruker
+// `startedAt` for bucket-tilhørighet og summerer `deletedBySource` på
+// tvers av eventuelle flere kjøringer pr. dag (f.eks. manuell trigger
+// + nattlig). Dager uten kjøring fylles inn med nuller.
+export async function getUploadImageOrphansCleanupTrend(
+  days: number = UPLOAD_IMAGE_ORPHANS_CLEANUP_TREND_DAYS,
+  now: Date = new Date(),
+): Promise<UploadImageOrphansCleanupTrendDay[]> {
+  const safeDays = Math.max(1, Math.min(365, Math.floor(days)));
+  const buckets = new Map<string, Record<UploadSourceTag, number>>();
+  const dayKey = (d: Date): string => d.toISOString().slice(0, 10);
+  const start = new Date(now);
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - (safeDays - 1));
+
+  for (let i = 0; i < safeDays; i++) {
+    const d = new Date(start);
+    d.setUTCDate(start.getUTCDate() + i);
+    buckets.set(dayKey(d), emptyBySource());
+  }
+
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const { and, desc, eq, gte } = await import("drizzle-orm");
+    const rows = await db
+      .select({
+        startedAt: automationRuns.startedAt,
+        details: automationRuns.details,
+        status: automationRuns.status,
+      })
+      .from(automationRuns)
+      .where(
+        and(
+          eq(automationRuns.kind, RUN_KIND),
+          eq(automationRuns.referenceId, RUN_REFERENCE),
+          gte(automationRuns.startedAt, start),
+        ),
+      )
+      .orderBy(desc(automationRuns.startedAt));
+    for (const r of rows) {
+      if (r.status !== "completed") continue;
+      const ts = r.startedAt instanceof Date ? r.startedAt : new Date(String(r.startedAt));
+      if (Number.isNaN(ts.getTime())) continue;
+      const key = dayKey(ts);
+      const bucket = buckets.get(key);
+      if (!bucket) continue;
+      const bs = readDeletedBySource((r.details ?? {}) as Record<string, unknown>);
+      for (const k of Object.keys(bucket) as UploadSourceTag[]) {
+        bucket[k] += bs[k];
+      }
+    }
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente trend", { error: String(err) });
+  }
+
+  return Array.from(buckets.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([date, bySource]) => ({
+      date,
+      bySource,
+      total: (Object.values(bySource) as number[]).reduce((s, n) => s + n, 0),
+    }));
+}
+
+// Anomali-deteksjon: hvis siste-dagens slettede orphans pr. kilde er
+// minst `MIN_LATEST` og minst `MULTIPLIER`× snittet av de
+// `ANOMALY_BASELINE_DAYS` foregående dagene, flagger vi det. Drift
+// får da en konkret melding om at én kilde plutselig genererer
+// uvanlig mange orphans.
+export function detectUploadImageOrphansCleanupAnomalies(
+  trend: UploadImageOrphansCleanupTrendDay[],
+): UploadImageOrphansCleanupAnomaly[] {
+  if (trend.length < 2) return [];
+  const latest = trend[trend.length - 1];
+  const baselineCount = Math.min(ANOMALY_BASELINE_DAYS, trend.length - 1);
+  const baseline = trend.slice(-1 - baselineCount, -1);
+  if (baseline.length === 0) return [];
+  const out: UploadImageOrphansCleanupAnomaly[] = [];
+  const sources = Object.keys(latest.bySource) as UploadSourceTag[];
+  for (const source of sources) {
+    const latestN = latest.bySource[source];
+    if (latestN < UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MIN_LATEST) continue;
+    const sum = baseline.reduce((s, day) => s + day.bySource[source], 0);
+    const avg = sum / baseline.length;
+    if (avg <= 0) {
+      out.push({ source, latest: latestN, baselineAvg: avg, multiple: Number.POSITIVE_INFINITY });
+      continue;
+    }
+    const multiple = latestN / avg;
+    if (multiple >= UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MULTIPLIER) {
+      out.push({ source, latest: latestN, baselineAvg: avg, multiple });
+    }
+  }
+  return out;
+}
+
 async function persistRunRow(row: {
   status: "completed" | "failed";
   errorMessage?: string | null;

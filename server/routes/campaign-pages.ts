@@ -44,6 +44,18 @@ import {
   VIDEO_REVIEW_UPLOADS_CLEANUP_DEFAULT_AGE_HOURS,
   processVideoReviewUploadsCleanup,
 } from "../scheduler/video-review-uploads-cleanup";
+import {
+  getUploadImageOrphansCleanupLastRun,
+  getUploadImageOrphansCleanupLastSuccessAt,
+  getUploadImageOrphansCleanupTrend,
+  detectUploadImageOrphansCleanupAnomalies,
+  processUploadImageOrphansCleanup,
+  UPLOAD_IMAGE_ORPHANS_CLEANUP_DEFAULT_AGE_HOURS,
+  UPLOAD_IMAGE_ORPHANS_CLEANUP_STALE_THRESHOLD_MS,
+  UPLOAD_IMAGE_ORPHANS_CLEANUP_TREND_DAYS,
+  UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MULTIPLIER,
+  UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MIN_LATEST,
+} from "../scheduler/upload-image-orphans-cleanup";
 import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
@@ -1433,6 +1445,64 @@ export function registerCampaignPageRoutes(app: Express) {
       });
     } catch (error) {
       logger.error("CampaignPages", "video-review-uploads-cleanup run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Task #2233 — Last-run-status + 30-dagers kilde-fordeling +
+  // anomali-deteksjon for `upload_image_orphans_cleanup`-jobben
+  // (Task #2228 / #2230). Drift må kunne se kilde-tagginga uten å
+  // grave i rå JSON i `automation_runs.details`. Manuell trigger er
+  // begrenset til superadmin (frontId IS NULL).
+  // ---------------------------------------------------------------------
+  app.get("/api/admin/upload-image-orphans-cleanup", requireAdmin, async (_req, res) => {
+    try {
+      const lastRun = await getUploadImageOrphansCleanupLastRun();
+      const lastSuccessAt = await getUploadImageOrphansCleanupLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > UPLOAD_IMAGE_ORPHANS_CLEANUP_STALE_THRESHOLD_MS;
+      const trend = await getUploadImageOrphansCleanupTrend(UPLOAD_IMAGE_ORPHANS_CLEANUP_TREND_DAYS);
+      const anomalies = detectUploadImageOrphansCleanupAnomalies(trend);
+      res.json({
+        defaultAgeHours: UPLOAD_IMAGE_ORPHANS_CLEANUP_DEFAULT_AGE_HOURS,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(UPLOAD_IMAGE_ORPHANS_CLEANUP_STALE_THRESHOLD_MS / 3_600_000),
+        trend,
+        trendDays: UPLOAD_IMAGE_ORPHANS_CLEANUP_TREND_DAYS,
+        anomalies,
+        anomalyMultiplier: UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MULTIPLIER,
+        anomalyMinLatest: UPLOAD_IMAGE_ORPHANS_CLEANUP_ANOMALY_MIN_LATEST,
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente upload-image-orphans-cleanup feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente status" });
+    }
+  });
+
+  app.post("/api/admin/upload-image-orphans-cleanup/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre cleanup manuelt" });
+      }
+      const result = await processUploadImageOrphansCleanup();
+      await logAudit(req, "upload_image_orphans_cleanup_run_now", "automation_runs", "upload_image_orphans_cleanup", { result });
+      const lastRun = await getUploadImageOrphansCleanupLastRun();
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Cleanup-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "upload-image-orphans-cleanup run-now feilet", { error: String(error) });
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   });

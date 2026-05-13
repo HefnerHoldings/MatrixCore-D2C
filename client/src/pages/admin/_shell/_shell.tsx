@@ -363,6 +363,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // `video_review_uploads_cleanup`-jobben (Task #2222). Last-run +
         // stale-watch + manuell trigger.
         { id: "video-cleanup-status", label: "Video-opprydding", icon: <span>⏳</span>, active: isActive("video-cleanup-status") },
+        // Task #2233 — Drifts-flate for den nattlige
+        // `upload_image_orphans_cleanup`-jobben (Task #2228 / #2230).
+        // Last-run + 30-dagers stacked-bar pr. kilde + anomali-varsel.
+        { id: "upload-image-orphans-cleanup", label: "Bilde-opprydding", icon: <span>⏳</span>, active: isActive("upload-image-orphans-cleanup") },
       ],
     },
   ];
