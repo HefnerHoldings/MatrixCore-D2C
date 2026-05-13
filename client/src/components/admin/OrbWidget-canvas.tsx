@@ -397,6 +397,21 @@ export function OrbCanvas({
       ctx.arc(cx, cy, vignR, 0, PI2);
       ctx.fill();
 
+      // Svart dybde-kjerne — gir orben en bunnløs indre brønn-følelse.
+      // Tegnes BAK partiklene; front-vendte partikler blokkerer naturlig,
+      // mens bak-vendte (alpha ~0.18) lar svartheten skinne gjennom.
+      // Skaper kontrast mellom luminøse petrol-prikker og kosmisk dyp.
+      const depthR = ringR * 0.62;
+      const depthG = ctx.createRadialGradient(cx, cy, 0, cx, cy, depthR);
+      depthG.addColorStop(0, "#000000f2");
+      depthG.addColorStop(0.45, "#000000bb");
+      depthG.addColorStop(0.78, "#00000055");
+      depthG.addColorStop(1, "#00000000");
+      ctx.fillStyle = depthG;
+      ctx.beginPath();
+      ctx.arc(cx, cy, depthR, 0, PI2);
+      ctx.fill();
+
       // Halo-ring — tynn ekstern ring akkurat utenfor sværmen som gir
       // periferi-syn. I idle står den nær usynlig (haloIntensity ~0.10);
       // ved alert/severity pulser den taktfast (haloPulseHz). Pulsen
