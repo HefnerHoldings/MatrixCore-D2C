@@ -17,6 +17,8 @@ export interface OrchestratorMessage {
 
 export interface OrchestratorRunInput {
   purpose?: string;
+  module?: string;
+  scope?: { tenantId?: string; userId?: string };
   messages: OrchestratorMessage[];
   options?: {
     temperature?: number;
