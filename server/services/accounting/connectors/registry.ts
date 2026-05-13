@@ -39,7 +39,7 @@ export function listAvailableConnectors(): Array<{
     displayName: c.displayName,
     description: c.description,
     supportsTest: c.supportsTest,
-    isStub: c.displayName.includes("(stub)"),
+    isStub: c.isStub === true,
     requiredConfigFields: c.requiredConfigFields,
   }));
 }

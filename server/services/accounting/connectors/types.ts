@@ -166,6 +166,13 @@ export interface AccountingConnectorImpl {
   readonly description: string;
   readonly requiredConfigFields: ConnectorConfigField[];
   readonly supportsTest: boolean;
+  /**
+   * True hvis denne konnektoren er en placeholder uten ekte ekstern-API-kall.
+   * Stub-konnektorer kan brukes i dev for å teste data-modell, men blokkeres
+   * fra aktivering i prod (NODE_ENV=production) av admin-API-et.
+   * Default: false (ekte konnektor).
+   */
+  readonly isStub?: boolean;
 
   // ---------- Push (oss → eksternt) ----------
   pushJournal(report: PeriodCloseReport, ctx: PushContext): Promise<PushResult>;
