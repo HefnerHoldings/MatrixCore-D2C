@@ -567,6 +567,12 @@ async function runDailyTasks(): Promise<void> {
     // som ingen `video_reviews`-rad refererer. Loggføres i
     // `automation_runs` (kind=`video_review_uploads_cleanup`).
     const { processVideoReviewUploadsCleanup } = await import("./video-review-uploads-cleanup");
+    // Task #2228 — søsterjobb til ovennevnte: rydder orphan bilde-objekter
+    // (Content-Type `image/*`) under `${PRIVATE_OBJECT_DIR}/uploads/`
+    // som ingen `withdrawal_requests.customer_photo_path` eller
+    // `survey_ugc_submissions.object_path` refererer. Loggføres i
+    // `automation_runs` (kind=`upload_image_orphans_cleanup`).
+    const { processUploadImageOrphansCleanup } = await import("./upload-image-orphans-cleanup");
     // Task #1867 — proaktive abo-varsler.
     const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
     // Task #1970 — daglig stykk-forecast (Holt-Winters) per SKU per lager.
@@ -646,6 +652,7 @@ async function runDailyTasks(): Promise<void> {
       processStorefrontProductEventsPrune(),
       processAiSuggestionLatencyPrune(),
       processVideoReviewUploadsCleanup(),
+      processUploadImageOrphansCleanup(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
       runDailyDemandForecastJob(),
@@ -692,6 +699,7 @@ async function runDailyTasks(): Promise<void> {
       "StorefrontProductEventsPrune",
       "AiSuggestionLatencyPrune",
       "VideoReviewUploadsCleanup",
+      "UploadImageOrphansCleanup",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
       "DemandForecast",
