@@ -550,6 +550,12 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`STOREFRONT_PRODUCT_EVENTS_RETENTION`,
     // default 365 dager) og hver kjøring loggføres i `automation_runs`.
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
+    // Task #2211 — nattlig prune av `ai_suggestion_latency_samples` så
+    // tabellen ikke vokser ubegrenset (default retention 30 dager,
+    // konfigurerbar via system_settings `ai_suggestion_latency_retention`
+    // eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS`). Loggføres i
+    // `automation_runs` (kind='ai_suggestion_latency_prune').
+    const { processAiSuggestionLatencyPrune } = await import("./ai-suggestion-latency-prune");
     // Task #1867 — proaktive abo-varsler.
     const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
     // Task #1970 — daglig stykk-forecast (Holt-Winters) per SKU per lager.
@@ -627,6 +633,7 @@ async function runDailyTasks(): Promise<void> {
       reconcileVippsSenerePayments(),
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
+      processAiSuggestionLatencyPrune(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
       runDailyDemandForecastJob(),
@@ -671,6 +678,7 @@ async function runDailyTasks(): Promise<void> {
       "VippsSenereReconcile",
       "LpDailyPrune",
       "StorefrontProductEventsPrune",
+      "AiSuggestionLatencyPrune",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
       "DemandForecast",
