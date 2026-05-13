@@ -293,7 +293,7 @@ function App() {
         <DisplayPreferencesSync />
         <Toaster />
         <Router />
-        {/* Lexi voice-orb — global, sameksisterer med eksisterende OrbWidget */}
+        {/* Lexi voice-orb — eneste orb i admin */}
         <Suspense fallback={null}>
           <CoreOrbContainer />
         </Suspense>

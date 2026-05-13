@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Wand2, BarChart3, Tag, Settings, Target } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { RichTextEditorHandle } from "@/components/RichTextEditor";
-import { OrbWidget } from "@/components/admin/OrbWidget";
 import type { Category, ArticleVersion, MediaAsset } from "@shared/schema";
 import type { ArticleStudioProps, RightTab } from "./ArticleStudio-types";
 import { convertMarkdownToHtml, generateSlug, calculateSeoScore as calcSeo, countKeywordUsage as countKw } from "./ArticleStudio-utils";
@@ -388,17 +387,6 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         unpublishAt={unpublishAt}
         setUnpublishAt={setUnpublishAt}
         handleSchedule={handleSchedule}
-      />
-
-      <OrbWidget
-        activeTab="innhold"
-        expandedView="article-studio"
-        articleContext={{
-          id: article?.id,
-          title: title || article?.title,
-          excerpt: excerpt || article?.excerpt,
-          status: article?.status,
-        }}
       />
 
       <KeyboardHelpDialog open={showKeyboardHelp} onOpenChange={setShowKeyboardHelp} />
