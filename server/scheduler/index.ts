@@ -415,6 +415,10 @@ async function runHourlyTasks(): Promise<void> {
     // vinner. Idempotent: når status flippes til 'ended' plukkes
     // eksperimentet ikke opp i neste tikk.
     const { processSearchAbAutoStop } = await import("./search-ab-autostop");
+    // Task #2207 — sletter utløpte rader fra `ai_suggestion_cache`
+    // (TTL 30 min). Idempotent — andre kjøring i samme time finner
+    // ingen kandidater og er en no-op.
+    const { processAiSuggestionCachePrune } = await import("./ai-suggestion-cache-prune");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -442,9 +446,10 @@ async function runHourlyTasks(): Promise<void> {
       processReturnAutoDecisionSnoozed(),
       processReturnAutoExpiry(),
       processSearchAbAutoStop(),
+      processAiSuggestionCachePrune(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
