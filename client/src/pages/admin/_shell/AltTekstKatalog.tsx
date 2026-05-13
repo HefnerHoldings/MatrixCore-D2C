@@ -1,6 +1,8 @@
 import { Fragment, useMemo, useState, useEffect } from "react";
 import { NerveShell, KpiCard, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 import { useAllProductImages, useUpdateAnyProductImageAlt, type ProductImageWithProductRow } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.violet;
 
@@ -17,10 +19,16 @@ type RowState = { value: string; saving: boolean; saved: boolean; error: string 
 function AltTekstRad({
   image,
   initialValue,
+  selected,
+  onToggleSelect,
+  bulkBusy,
   onSave,
 }: {
   image: ProductImageWithProductRow;
   initialValue: string;
+  selected: boolean;
+  onToggleSelect: (next: boolean) => void;
+  bulkBusy: boolean;
   onSave: (newAlt: string) => Promise<void>;
 }) {
   const [state, setState] = useState<RowState>({ value: initialValue, saving: false, saved: false, error: null });
@@ -51,7 +59,18 @@ function AltTekstRad({
   const hasAlt = initialValue.trim().length > 0;
 
   return (
-    <tr className="border-b border-slate-100 hover:bg-slate-50/50" data-testid={`row-image-${image.id}`}>
+    <tr className={`border-b border-slate-100 hover:bg-slate-50/50 ${selected ? "bg-violet-50/40" : ""}`} data-testid={`row-image-${image.id}`}>
+      <td className="px-3 py-2 align-middle">
+        <input
+          type="checkbox"
+          checked={selected}
+          disabled={bulkBusy}
+          onChange={(e) => onToggleSelect(e.target.checked)}
+          className="accent-violet-500"
+          data-testid={`checkbox-image-${image.id}`}
+          aria-label={`Velg bilde for ${image.productName}`}
+        />
+      </td>
       <td className="px-3 py-2 align-middle">
         <div
           className="w-14 h-14 rounded border border-slate-200 bg-slate-100 bg-center bg-cover"
@@ -132,6 +151,12 @@ export default function AltTekstKatalog() {
     setPage(0);
   }, [missingOnly, search]);
 
+  // Task #2190 — nullstill valg ved filter/side-bytte for å unngå at en
+  // bulk-handling treffer rader som ikke lenger er synlige.
+  useEffect(() => {
+    setSelected(new Set());
+  }, [missingOnly, search, page]);
+
   const dataQ = useAllProductImages({
     missingAltOnly: missingOnly,
     search,
@@ -139,6 +164,23 @@ export default function AltTekstKatalog() {
     offset: page * PAGE_SIZE,
   });
   const updateMut = useUpdateAnyProductImageAlt();
+  const { toast } = useToast();
+
+  // Task #2190 — bulk-redigering. Multi-select + AI-foreslå/lagre i sekvens
+  // for valgte bilder, slik at admin slipper å gå rad for rad gjennom store
+  // utvalg uten alt-tekst.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
+  const bulkBusy = bulkProgress !== null;
+  const toggleSelect = (imageId: string, next: boolean) => {
+    setSelected((prev) => {
+      const copy = new Set(prev);
+      if (next) copy.add(imageId);
+      else copy.delete(imageId);
+      return copy;
+    });
+  };
+  const clearSelection = () => setSelected(new Set());
 
   const images = dataQ.data?.images ?? [];
   const coverage = dataQ.data?.coverage ?? { total: 0, withAlt: 0, missing: 0 };
@@ -156,6 +198,90 @@ export default function AltTekstKatalog() {
     }
     return Array.from(groups.values());
   }, [images]);
+
+  // Task #2190 — per-gruppe og total "velg alle". Returnerer både
+  // antall valgte i gruppen og en toggler. Visning bruker dette til å
+  // vise checked/indeterminate-tilstand i UI-en.
+  const allVisibleSelected = images.length > 0 && images.every((img) => selected.has(img.id));
+  const toggleAllVisible = (next: boolean) => {
+    setSelected((prev) => {
+      if (next) {
+        const copy = new Set(prev);
+        for (const img of images) copy.add(img.id);
+        return copy;
+      }
+      const copy = new Set(prev);
+      for (const img of images) copy.delete(img.id);
+      return copy;
+    });
+  };
+
+  // Bulk-AI: hent forslag fra serveren for hvert valgte bilde, og lagre
+  // forslaget. Vi prosesserer sekvensielt for å unngå å hamre AI-API-et og
+  // for at progressen skal være forutsigbar. Feil på enkeltbilder
+  // stopper ikke resten — vi teller dem og rapporterer i toast.
+  const runBulkAiSuggest = async () => {
+    const ids = Array.from(selected);
+    const targets = images.filter((img) => ids.includes(img.id));
+    if (targets.length === 0) return;
+    setBulkProgress({ done: 0, total: targets.length, failed: 0 });
+    let done = 0;
+    let failed = 0;
+    for (const img of targets) {
+      try {
+        const res = await apiRequest("POST", `/api/admin/products/${img.productId}/images/${img.id}/suggest-alt`);
+        const json = (await res.json()) as { alt?: string };
+        const alt = (json.alt ?? "").trim();
+        if (!alt) throw new Error("Tomt forslag fra AI");
+        await updateMut.mutateAsync({ productId: img.productId, imageId: img.id, alt });
+      } catch {
+        failed += 1;
+      }
+      done += 1;
+      setBulkProgress({ done, total: targets.length, failed });
+    }
+    setBulkProgress(null);
+    clearSelection();
+    toast({
+      title: failed === 0 ? "Bulk-AI fullført" : "Bulk-AI fullført med feil",
+      description:
+        failed === 0
+          ? `Genererte og lagret alt-tekst for ${done} bilder.`
+          : `${done - failed} bilder oppdatert, ${failed} feilet.`,
+      variant: failed === 0 ? "default" : "destructive",
+    });
+  };
+
+  // Bulk-tøm: nullstiller alt-tekst på valgte bilder. Brukbart når man har
+  // generert dårlige tekster og vil starte friskt.
+  const runBulkClear = async () => {
+    const ids = Array.from(selected);
+    const targets = images.filter((img) => ids.includes(img.id));
+    if (targets.length === 0) return;
+    if (!window.confirm(`Tøm alt-tekst på ${targets.length} bilder?`)) return;
+    setBulkProgress({ done: 0, total: targets.length, failed: 0 });
+    let done = 0;
+    let failed = 0;
+    for (const img of targets) {
+      try {
+        await updateMut.mutateAsync({ productId: img.productId, imageId: img.id, alt: null });
+      } catch {
+        failed += 1;
+      }
+      done += 1;
+      setBulkProgress({ done, total: targets.length, failed });
+    }
+    setBulkProgress(null);
+    clearSelection();
+    toast({
+      title: failed === 0 ? "Bulk-tøm fullført" : "Bulk-tøm fullført med feil",
+      description:
+        failed === 0
+          ? `Tømte alt-tekst på ${done} bilder.`
+          : `${done - failed} bilder tømt, ${failed} feilet.`,
+      variant: failed === 0 ? "default" : "destructive",
+    });
+  };
 
   return (
     <NerveShell
@@ -238,6 +364,58 @@ export default function AltTekstKatalog() {
           </div>
         }
       >
+        {(selected.size > 0 || bulkBusy) && (
+          <div
+            className="sticky top-2 z-10 mb-3 flex items-center justify-between gap-3 rounded-md border border-violet-200 bg-violet-50/90 px-3 py-2 backdrop-blur"
+            data-testid="bulk-action-bar"
+          >
+            <div className="text-[12px] text-violet-900" data-testid="text-bulk-selection">
+              {bulkBusy ? (
+                <>
+                  Behandler {bulkProgress?.done ?? 0} / {bulkProgress?.total ?? 0}
+                  {bulkProgress && bulkProgress.failed > 0 ? ` (${bulkProgress.failed} feilet)` : ""}…
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold">{selected.size}</span> bilde{selected.size === 1 ? "" : "r"} valgt
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={runBulkAiSuggest}
+                disabled={bulkBusy || selected.size === 0}
+                className={`text-[12px] px-3 py-1.5 rounded-md font-medium ${
+                  bulkBusy || selected.size === 0 ? "bg-slate-100 text-slate-400 cursor-not-allowed" : `${accent.bg} text-white`
+                }`}
+                data-testid="btn-bulk-ai-suggest"
+              >
+                {bulkBusy ? "Behandler…" : "AI-foreslå og lagre"}
+              </button>
+              <button
+                type="button"
+                onClick={runBulkClear}
+                disabled={bulkBusy || selected.size === 0}
+                className={`text-[12px] px-3 py-1.5 rounded-md border ${
+                  bulkBusy || selected.size === 0 ? "border-slate-100 text-slate-300 cursor-not-allowed" : "border-rose-200 text-rose-700 hover:bg-rose-50"
+                }`}
+                data-testid="btn-bulk-clear"
+              >
+                Tøm alt-tekst
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                disabled={bulkBusy}
+                className="text-[12px] px-2.5 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50"
+                data-testid="btn-bulk-cancel"
+              >
+                Avbryt valg
+              </button>
+            </div>
+          </div>
+        )}
         {dataQ.isLoading && <StateNote testId="state-loading">Henter produktbilder…</StateNote>}
         {dataQ.isError && (
           <StateNote testId="state-error">Kunne ikke hente produktbilder: {String((dataQ.error as Error).message)}</StateNote>
@@ -256,35 +434,73 @@ export default function AltTekstKatalog() {
             <table className="w-full text-left">
               <thead>
                 <tr className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                  <th className="px-3 py-2 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      disabled={bulkBusy || images.length === 0}
+                      onChange={(e) => toggleAllVisible(e.target.checked)}
+                      className="accent-violet-500"
+                      data-testid="checkbox-select-all"
+                      aria-label="Velg alle bilder på siden"
+                    />
+                  </th>
                   <th className="px-3 py-2 w-16">Bilde</th>
                   <th className="px-3 py-2 w-[260px]">Produkt</th>
                   <th className="px-3 py-2">Alt-tekst</th>
                 </tr>
               </thead>
               <tbody>
-                {groupedByProduct.map((g) => (
-                  <Fragment key={`group-${g.slug}`}>
-                    <tr className="bg-slate-50">
-                      <td colSpan={3} className="px-3 py-1.5 text-[11px] font-semibold text-slate-600 uppercase tracking-wider" data-testid={`group-${g.slug}`}>
-                        {g.name} <span className="text-slate-400 font-normal normal-case">— {g.rows.length} bilde{g.rows.length === 1 ? "" : "r"}</span>
-                      </td>
-                    </tr>
-                    {g.rows.map((img) => (
-                      <AltTekstRad
-                        key={img.id}
-                        image={img}
-                        initialValue={img.alt ?? ""}
-                        onSave={async (newAlt) => {
-                          await updateMut.mutateAsync({
-                            productId: img.productId,
-                            imageId: img.id,
-                            alt: newAlt.trim().length === 0 ? null : newAlt.trim(),
-                          });
-                        }}
-                      />
-                    ))}
-                  </Fragment>
-                ))}
+                {groupedByProduct.map((g) => {
+                  const groupAllSelected = g.rows.every((img) => selected.has(img.id));
+                  const toggleGroup = (next: boolean) => {
+                    setSelected((prev) => {
+                      const copy = new Set(prev);
+                      for (const img of g.rows) {
+                        if (next) copy.add(img.id);
+                        else copy.delete(img.id);
+                      }
+                      return copy;
+                    });
+                  };
+                  return (
+                    <Fragment key={`group-${g.slug}`}>
+                      <tr className="bg-slate-50">
+                        <td className="px-3 py-1.5">
+                          <input
+                            type="checkbox"
+                            checked={groupAllSelected}
+                            disabled={bulkBusy}
+                            onChange={(e) => toggleGroup(e.target.checked)}
+                            className="accent-violet-500"
+                            data-testid={`checkbox-group-${g.slug}`}
+                            aria-label={`Velg alle bilder for ${g.name}`}
+                          />
+                        </td>
+                        <td colSpan={3} className="px-3 py-1.5 text-[11px] font-semibold text-slate-600 uppercase tracking-wider" data-testid={`group-${g.slug}`}>
+                          {g.name} <span className="text-slate-400 font-normal normal-case">— {g.rows.length} bilde{g.rows.length === 1 ? "" : "r"}</span>
+                        </td>
+                      </tr>
+                      {g.rows.map((img) => (
+                        <AltTekstRad
+                          key={img.id}
+                          image={img}
+                          initialValue={img.alt ?? ""}
+                          selected={selected.has(img.id)}
+                          onToggleSelect={(next) => toggleSelect(img.id, next)}
+                          bulkBusy={bulkBusy}
+                          onSave={async (newAlt) => {
+                            await updateMut.mutateAsync({
+                              productId: img.productId,
+                              imageId: img.id,
+                              alt: newAlt.trim().length === 0 ? null : newAlt.trim(),
+                            });
+                          }}
+                        />
+                      ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
             {(hasPrevPage || hasNextPage) && (
