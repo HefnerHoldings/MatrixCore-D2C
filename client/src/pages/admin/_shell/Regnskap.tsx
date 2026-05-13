@@ -39,25 +39,36 @@ interface BankImport {
 
 interface Account { code: string; name: string; kind: string; vatRate: number | null }
 
+interface AccountingStatus {
+  connected: boolean;
+  connector: { id: string; connectorId: string; displayName: string; isDefault: boolean } | null;
+  lastSync: string | null;
+  lastSyncKind: "payment-pull" | "connector-push" | "test" | null;
+  lastError: { at: string; message: string; kind: string } | null;
+}
+
 export default function Regnskap() {
   const { t } = useTranslation();
   const [periods, setPeriods] = useState<Period[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [imports, setImports] = useState<BankImport[]>([]);
+  const [status, setStatus] = useState<AccountingStatus | null>(null);
   const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
   const [journal, setJournal] = useState<JournalRow[]>([]);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadAll = async () => {
-    const [pR, aR, iR] = await Promise.all([
+    const [pR, aR, iR, sR] = await Promise.all([
       fetch("/api/admin/accounting/periods", { credentials: "include" }),
       fetch("/api/admin/accounting/accounts", { credentials: "include" }),
       fetch("/api/admin/accounting/bank-imports", { credentials: "include" }),
+      fetch("/api/admin/accounting/status", { credentials: "include" }),
     ]);
     if (pR.ok) setPeriods((await pR.json()).periods ?? []);
     if (aR.ok) setAccounts((await aR.json()).accounts ?? []);
     if (iR.ok) setImports((await iR.json()).imports ?? []);
+    if (sR.ok) setStatus(await sR.json());
   };
 
   useEffect(() => { void loadAll(); }, []);
@@ -131,6 +142,38 @@ export default function Regnskap() {
           {feedback.msg}
         </div>
       )}
+
+      <Card title="Regnskap-tilkobling" className="mb-4">
+        {status === null ? (
+          <div data-testid="status-connector-loading" className="text-xs text-slate-400">Laster status…</div>
+        ) : !status.connected ? (
+          <div data-testid="status-connector-disconnected" className="flex items-center gap-3 text-xs">
+            <StatusPill tone="warn">Ikke koblet til</StatusPill>
+            <span className="text-slate-500">Ingen aktiv regnskap-konnektor er konfigurert.</span>
+          </div>
+        ) : (
+          <div className="space-y-2 text-xs" data-testid="status-connector-connected">
+            <div className="flex items-center gap-3">
+              <StatusPill tone="ok">Koblet til</StatusPill>
+              <span data-testid="text-connector-name" className="font-medium text-slate-700">{status.connector?.displayName}</span>
+              <span className="text-slate-400 font-mono">({status.connector?.connectorId})</span>
+              {status.connector?.isDefault && <StatusPill tone="info">Default</StatusPill>}
+            </div>
+            <div className="text-slate-600" data-testid="text-last-sync">
+              {status.lastSync ? (
+                <>Sist synkronisert: <span className="font-mono">{new Date(status.lastSync).toLocaleString("nb-NO")}</span> <span className="text-slate-400">({status.lastSyncKind})</span></>
+              ) : (
+                <span className="text-slate-400">Aldri synkronisert</span>
+              )}
+            </div>
+            {status.lastError && (
+              <div data-testid="status-connector-error" className="px-2 py-1 rounded bg-red-50 text-red-800">
+                Siste feil ({status.lastError.kind}, {new Date(status.lastError.at).toLocaleString("nb-NO")}): {status.lastError.message}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
 
       <Card title={t("adminPages.regnskap.setupTitle")} className="mb-4">
         <div className="flex gap-2">
