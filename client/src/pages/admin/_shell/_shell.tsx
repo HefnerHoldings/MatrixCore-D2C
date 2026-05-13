@@ -3240,12 +3240,31 @@ export function AiInsightRow({
     sub?: string;
     onClick?: () => void;
     testId?: string;
+    primaryAction?: {
+      label: string;
+      onClick: () => void;
+      pending?: boolean;
+      tone?: "primary" | "neutral" | "danger";
+      testId?: string;
+    };
+    secondaryAction?: {
+      label: string;
+      onClick: () => void;
+      pending?: boolean;
+      tone?: "primary" | "neutral" | "danger";
+      testId?: string;
+    };
   }[];
 }) {
   const toneCfg = {
     kritisk: { color: "text-rose-600", icon: "!", bg: "bg-rose-50" },
     mulighet: { color: "text-emerald-600", icon: "↗", bg: "bg-emerald-50" },
     advarsel: { color: "text-amber-600", icon: "!", bg: "bg-amber-50" },
+  } as const;
+  const actionToneCls = {
+    primary: "bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-60",
+    neutral: "border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-60",
+    danger: "bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-60",
   } as const;
   return (
     <div className="bg-white rounded-lg border border-slate-200 p-5">
@@ -3258,8 +3277,9 @@ export function AiInsightRow({
       </div>
       <div className="grid grid-cols-3 gap-3">
         {items.map((it, i) => {
-          const interactive = typeof it.onClick === "function";
-          const inner = (
+          const hasActions = !!(it.primaryAction || it.secondaryAction);
+          const interactive = !hasActions && typeof it.onClick === "function";
+          const header = (
             <>
               <div className="flex items-start gap-2 mb-1">
                 <div className={`w-5 h-5 rounded ${toneCfg[it.tone].bg} ${toneCfg[it.tone].color} grid place-items-center text-[11px] shrink-0`}>{toneCfg[it.tone].icon}</div>
@@ -3278,13 +3298,39 @@ export function AiInsightRow({
                 data-testid={it.testId}
                 className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 hover:bg-slate-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
               >
-                {inner}
+                {header}
               </button>
             );
           }
           return (
-            <div key={i} data-testid={it.testId} className="border border-slate-200 rounded-md p-3">
-              {inner}
+            <div key={i} data-testid={it.testId} className="border border-slate-200 rounded-md p-3 flex flex-col">
+              {header}
+              {hasActions && (
+                <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
+                  {it.primaryAction && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); it.primaryAction!.onClick(); }}
+                      disabled={it.primaryAction.pending}
+                      data-testid={it.primaryAction.testId}
+                      className={`text-[11px] font-medium rounded-md px-2.5 py-1 transition ${actionToneCls[it.primaryAction.tone ?? "primary"]}`}
+                    >
+                      {it.primaryAction.label}
+                    </button>
+                  )}
+                  {it.secondaryAction && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); it.secondaryAction!.onClick(); }}
+                      disabled={it.secondaryAction.pending}
+                      data-testid={it.secondaryAction.testId}
+                      className={`text-[11px] font-medium rounded-md px-2.5 py-1 transition ${actionToneCls[it.secondaryAction.tone ?? "neutral"]}`}
+                    >
+                      {it.secondaryAction.label}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

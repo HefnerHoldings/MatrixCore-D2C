@@ -55,7 +55,14 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
   const [name, setName] = useState(editing?.name ?? "");
   const [trigger, setTrigger] = useState(editing?.trigger ?? "");
   const [model, setModel] = useState<string>(editing?.model ?? "Sonnet");
-  const [autoPublish, setAutoPublish] = useState(editing?.autoPublish ?? false);
+  // Task #2189 — `publishMode` er sannhetskilden. `autoPublish` (legacy) er
+  // nå et derivert felt som backend fortsatt forstår, men UI-et eksponerer
+  // ikke lenger den separate toggle-en — det forhindrer motstridende konfig
+  // (publishMode=human_first + autoPublish=true) som tidligere var mulig.
+  const [publishMode, setPublishMode] = useState<"ai_first" | "human_first">(
+    editing?.publishMode ?? (editing?.autoPublish ? "ai_first" : "human_first"),
+  );
+  const autoPublish = publishMode === "ai_first";
   const [status, setStatus] = useState<string>(editing?.status ?? "active");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,10 +97,46 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
               <option value="active">Aktiv</option><option value="paused">Pauset</option><option value="failed">Feilet</option>
             </select>
           </div>
-          <label className="flex items-center gap-3 text-sm text-slate-700">
-            <input type="checkbox" checked={autoPublish} onChange={(e) => setAutoPublish(e.target.checked)} data-testid="checkbox-auto-publish" />
-            Auto-publiser ved godkjenning
-          </label>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Modus</label>
+            <div className="mt-1 grid grid-cols-2 gap-2">
+              <label
+                className={`text-[12px] border rounded-md px-3 py-2 cursor-pointer ${publishMode === "ai_first" ? "border-violet-500 bg-violet-50" : "border-slate-200 hover:bg-slate-50"}`}
+                data-testid="label-publish-mode-ai-first"
+              >
+                <input
+                  type="radio"
+                  name="publish-mode"
+                  className="mr-2"
+                  checked={publishMode === "ai_first"}
+                  onChange={() => setPublishMode("ai_first")}
+                  data-testid="radio-publish-mode-ai-first"
+                />
+                <span className="font-semibold text-slate-800">AI-først</span>
+                <div className="text-[11px] text-slate-500 mt-0.5">Autopilot publiserer over kvalitets-terskel. Menneske ser kun avvik.</div>
+              </label>
+              <label
+                className={`text-[12px] border rounded-md px-3 py-2 cursor-pointer ${publishMode === "human_first" ? "border-violet-500 bg-violet-50" : "border-slate-200 hover:bg-slate-50"}`}
+                data-testid="label-publish-mode-human-first"
+              >
+                <input
+                  type="radio"
+                  name="publish-mode"
+                  className="mr-2"
+                  checked={publishMode === "human_first"}
+                  onChange={() => setPublishMode("human_first")}
+                  data-testid="radio-publish-mode-human-first"
+                />
+                <span className="font-semibold text-slate-800">Menneske-først</span>
+                <div className="text-[11px] text-slate-500 mt-0.5">Alt går til review-køen før publisering.</div>
+              </label>
+            </div>
+          </div>
+          <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-md px-3 py-2" data-testid="hint-publish-mode-derived">
+            {autoPublish
+              ? "Auto-publisering er på fordi modus er AI-først."
+              : "Auto-publisering er av fordi modus er Menneske-først."}
+          </div>
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">{"Avbryt"}</button>
@@ -102,7 +145,7 @@ function PipelineDrawer({ open, onClose, onSaved, editing }: { open: boolean; on
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
-                  const body = { name: name.trim(), trigger: trigger.trim(), model, autoPublish, status };
+                  const body = { name: name.trim(), trigger: trigger.trim(), model, autoPublish, publishMode, status };
                   if (editing) await adminModulesApi.updateContentPipeline(editing.id, body);
                   else await adminModulesApi.createContentPipeline(body);
                   onSaved(); onClose();
@@ -375,7 +418,7 @@ export default function InnholdsAutomatikk() {
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
                   <th className="text-left py-2">Pipeline</th><th className="text-left">Trigger</th><th className="text-left">Modell</th>
-                  <th className="text-center">Auto-pub.</th><th className="text-right">{"Kjørt 7d"}</th><th className="text-right">Godkjent</th>
+                  <th className="text-center">Modus</th><th className="text-right">{"Kjørt 7d"}</th><th className="text-right">Godkjent</th>
                   <th className="text-left pl-2">Status</th><th className="text-right pr-2">Handling</th>
                 </tr>
               </thead>
@@ -385,7 +428,15 @@ export default function InnholdsAutomatikk() {
                     <td className="py-2.5 font-medium text-slate-800"><div className="truncate max-w-[200px]">{p.name}</div></td>
                     <td className="text-[11px] text-slate-600">{p.trigger}</td>
                     <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${modelChip[p.model] ?? "bg-slate-100 text-slate-600"}`}>{p.model}</span></td>
-                    <td className="text-center">{p.autoPublish ? "✓" : "—"}</td>
+                    <td className="text-center">
+                      <span
+                        className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${p.publishMode === "ai_first" ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-600"}`}
+                        data-testid={`pill-publish-mode-${i}`}
+                        title={p.publishMode === "ai_first" ? "AI-først: publiserer over kvalitets-terskel" : "Menneske-først: alt går til review"}
+                      >
+                        {p.publishMode === "ai_first" ? "AI-først" : "Menneske-først"}
+                      </span>
+                    </td>
                     <td className="text-right tabular-nums text-slate-700 text-[12px]">{p.runCount7d}</td>
                     <td className="text-right"><span className={`tabular-nums font-semibold text-[12px] ${p.approvalRate >= 80 ? "text-emerald-600" : p.approvalRate >= 60 ? "text-amber-600" : "text-rose-600"}`}>{p.approvalRate} %</span></td>
                     <td className="pl-2 space-y-1">

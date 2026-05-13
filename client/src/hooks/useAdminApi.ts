@@ -7996,7 +7996,7 @@ export interface AffiliatePayoutRow {
 }
 export interface ContentPipelineRow {
   id: string; frontId: string | null; name: string; trigger: string;
-  model: string; autoPublish: boolean; status: string; settings: Record<string, unknown>;
+  model: string; autoPublish: boolean; publishMode: "ai_first" | "human_first"; status: string; settings: Record<string, unknown>;
   runCount7d: number; approvalRate: number; lastRunAt: string | null; createdAt: string; updatedAt: string;
 }
 export interface SmsFlowRow {

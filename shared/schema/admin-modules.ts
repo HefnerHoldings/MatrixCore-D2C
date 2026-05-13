@@ -92,6 +92,10 @@ export const contentPipelines = pgTable("content_pipelines", {
   trigger: text("trigger").notNull(),
   model: text("model").notNull().default("Sonnet"),
   autoPublish: boolean("auto_publish").notNull().default(false),
+  // Task #2189 — dual-mode per pipeline: 'ai_first' lar Autopilot publisere
+  // automatisk over kvalitets-terskelen og bare flagger avvik til menneske;
+  // 'human_first' (default) sender alle utkast til review-køen.
+  publishMode: text("publish_mode").notNull().default("human_first"),
   status: text("status").notNull().default("active"),
   settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
   runCount7d: integer("run_count_7d").notNull().default(0),
