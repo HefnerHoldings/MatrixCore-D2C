@@ -25,7 +25,7 @@ function hourBucket(d = new Date()): string {
 }
 
 async function checkKillSwitch(skillId: string): Promise<void> {
-  const settings = await getSiteSettings().catch(() => ({}));
+  const settings = (await getSiteSettings().catch(() => ({}))) as Record<string, string | null>;
   if (settings["lexi.skills_enabled"] === "false") {
     throw new SkillError("kill_switch", "Lexi-skills er midlertidig deaktivert av admin.", 503);
   }

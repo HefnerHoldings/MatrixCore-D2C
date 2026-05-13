@@ -95,7 +95,7 @@ export interface SkillDef<P = any> {
   description: string;
   dangerLevel: DangerLevel;
   rateLimitPerHour: number; // 0 = ingen rate-limit
-  paramsSchema: z.ZodType<P>;
+  paramsSchema: z.ZodType<P, z.ZodTypeDef, any>;
   buildPreview: (params: P) => Promise<string> | string;
   readBeforeState: (params: P) => Promise<unknown>;
   // Multi-front authz: kjøres FØR readBeforeState/buildPreview i prepare
