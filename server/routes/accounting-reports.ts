@@ -50,7 +50,49 @@ function adminUserId(req: Request): string | null {
 const reportFormatSchema = z.enum(["pdf", "csv", "json"]);
 const periodSpecSchema = z.string().regex(/^\d{4}(-(\d{2}|Q[1-4]))?$/);
 
+// Task #2239 — Stub-konnektorer (Fiken/PowerOffice/Visma/Conta) er
+// placeholder-implementasjoner som returnerer ok uten å snakke med ekte
+// API. I prod blokkerer vi installering og aktivering så admin ikke får
+// inntrykk av at regnskapet er synket. I dev kan de fortsatt brukes for
+// data-modell-testing.
+function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === "production";
+}
+
+const STUB_BLOCK_MESSAGE =
+  "Denne konnektoren er ikke aktivert i prod ennå — kun tilgjengelig i dev for data-modell-testing.";
+
+/**
+ * Ved server-start i prod: deaktiver alle aktive stub-konnektor-rader
+ * slik at en konfig som ble aktivert i dev og lagret i delt DB ikke
+ * fortsetter å "synke" til /dev/null i prod.
+ */
+async function deactivateStubConnectorsOnBoot(): Promise<void> {
+  if (!isProductionEnv()) return;
+  try {
+    const rows = await db.select().from(accountingConnectors).where(eq(accountingConnectors.isActive, true));
+    const stubRows = rows.filter((r) => {
+      const impl = getConnector(r.connectorId);
+      return impl?.isStub === true;
+    });
+    if (stubRows.length === 0) return;
+    for (const r of stubRows) {
+      await db.update(accountingConnectors)
+        .set({ isActive: false, isDefault: false, updatedAt: new Date() })
+        .where(eq(accountingConnectors.id, r.id));
+      logger.warn(TAG, "Stub-konnektor deaktivert ved boot (prod)", {
+        id: r.id, connectorId: r.connectorId, displayName: r.displayName,
+      });
+    }
+  } catch (err) {
+    logger.error(TAG, "Boot-time stub-deactivation feilet", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 export function registerAccountingReportsRoutes(app: Express): void {
+  void deactivateStubConnectorsOnBoot();
   // ============================================================
   // GET /api/admin/accounting/reports/catalog
   // ============================================================
@@ -220,7 +262,13 @@ export function registerAccountingReportsRoutes(app: Express): void {
 
   // GET /api/admin/accounting/connectors/available — alle registrerte
   app.get("/api/admin/accounting/connectors/available", requireAdmin, async (_req, res) => {
-    res.json({ connectors: listAvailableConnectors() });
+    res.json({
+      connectors: listAvailableConnectors(),
+      // Task #2239 — UI bruker dette flagget for å gråne ut "Installer" og
+      // aktiverings-toggles for stub-konnektorer i prod.
+      isProduction: isProductionEnv(),
+      stubBlockMessage: STUB_BLOCK_MESSAGE,
+    });
   });
 
   // GET /api/admin/accounting/connectors — installerte
@@ -247,8 +295,13 @@ export function registerAccountingReportsRoutes(app: Express): void {
   app.post("/api/admin/accounting/connectors", requireAdmin, async (req, res) => {
     try {
       const input = upsertConnectorSchema.parse(req.body);
-      if (!getConnector(input.connectorId)) {
+      const impl = getConnector(input.connectorId);
+      if (!impl) {
         return res.status(400).json({ error: `Ukjent konnektor: ${input.connectorId}` });
+      }
+      // Task #2239 — Blokker installasjon/aktivering av stub-konnektorer i prod.
+      if (impl.isStub && isProductionEnv() && input.isActive) {
+        return res.status(400).json({ error: STUB_BLOCK_MESSAGE });
       }
       // Hvis isDefault settes — clear gamle defaults først
       if (input.isDefault) {
@@ -282,6 +335,13 @@ export function registerAccountingReportsRoutes(app: Express): void {
       isDefault: z.boolean().optional(),
       autoExportOnClose: z.boolean().optional(),
     }).parse(req.body);
+    // Task #2239 — Blokker re-aktivering av stub-konnektor i prod via PATCH.
+    if (partial.isActive === true && isProductionEnv()) {
+      const impl = getConnector(existing.connectorId);
+      if (impl?.isStub) {
+        return res.status(400).json({ error: STUB_BLOCK_MESSAGE });
+      }
+    }
     if (partial.isDefault) {
       await db.update(accountingConnectors).set({ isDefault: false, updatedAt: new Date() });
     }

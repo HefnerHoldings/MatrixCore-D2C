@@ -318,7 +318,7 @@ export default function Lager() {
         produkt: id,
         beholdning: 0,
         maks: 0,
-        lager: matrix?.warehouses[0]?.name ?? "Oslo",
+        lager: matrix?.warehouses[0]?.name ?? null,
         warehouseId: matrix?.warehouses[0]?.id ?? null,
         hastighet: "—",
         eta: "—",
@@ -332,10 +332,20 @@ export default function Lager() {
       matrix?.warehouses[0]?.id ??
       null;
     const warehouseName =
-      matrix?.warehouses.find((w) => w.id === warehouseId)?.name ?? "Oslo";
+      matrix?.warehouses.find((w) => w.id === warehouseId)?.name ?? null;
     const totalReserved = matrixRow.perWarehouse.reduce((a, c) => a + (c.reserved ?? 0), 0);
     const totalInTransit = matrixRow.perWarehouse.reduce((a, c) => a + (c.inTransit30d ?? 0), 0);
     const totalAvailable = Math.max(0, matrixRow.totalStock - totalReserved);
+    // Task #2240 — Bygg ekte fordeling fra matrix.perWarehouse + warehouse-
+    // navn-oppslag, så drawer viser ekte lokasjons-fordeling i stedet for
+    // den tidligere hardkodede ["Oslo","Bergen","Trondheim"]-mocken.
+    const fordeling = matrixRow.perWarehouse
+      .filter((c) => (c.quantity ?? 0) > 0)
+      .map((c) => ({
+        lokasjon:
+          matrix?.warehouses.find((w) => w.id === c.warehouseId)?.name ?? c.warehouseId,
+        antall: c.quantity,
+      }));
     return {
       sku: matrixRow.sku,
       produkt: matrixRow.productName,
@@ -349,6 +359,7 @@ export default function Lager() {
       reserved: totalReserved,
       available: totalAvailable,
       inTransit30d: totalInTransit,
+      fordeling,
     };
   }, [matrix]);
   const [valgtLager, setValgtLager] = useOverlayParam<LagerRecord>("lager", resolveLager);
@@ -432,7 +443,18 @@ export default function Lager() {
       </Card>
 
       {matrixQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-locations-loading">Henter lokasjoner…</div>}
-      {matrix && <LokasjonerCard matrix={matrix} fronts={frontsQ.data ?? []} />}
+      {matrixQ.error && (
+        <div className="text-sm text-rose-700 px-3 py-2 flex items-center gap-3" data-testid="state-locations-error">
+          <span>Kunne ikke hente lokasjoner: {(matrixQ.error as Error).message}</span>
+          <button
+            type="button"
+            className="text-xs border border-rose-300 px-2 py-1 rounded hover:bg-rose-50"
+            onClick={() => matrixQ.refetch()}
+            data-testid="btn-retry-locations"
+          >Prøv igjen</button>
+        </div>
+      )}
+      {matrix && <LokasjonerCard matrix={matrix} fronts={frontsQ.data ?? []} onRefetch={() => { matrixQ.refetch(); }} />}
 
       <RerouteSettingsCard fronts={frontsQ.data ?? []} />
 
@@ -454,8 +476,8 @@ export default function Lager() {
 
       <Card title="Datakilde" subtitle="Hvor henter vi lagerdata fra?" className="col-span-12">
         <div className="text-sm text-slate-600 leading-relaxed space-y-2">
-          <p>Denne siden viser kun katalog-metadata fra hovedappens products-tabell. Faktiske beholdninger (antall på lager, plassering, etterforsyning, leverandør-ledetid) hentes ikke ennå.</p>
-          <p>Lagerdata kommer fra WooCommerce. For å aktivere full lagervisning må vi koble en synkroniseringsjobb som henter <code className="bg-slate-100 px-1 rounded">stock_quantity</code> og <code className="bg-slate-100 px-1 rounded">manage_stock</code> per produkt fra Woo-API-et og lagrer dem lokalt.</p>
+          <p>Beholdning og lokasjons-fordeling hentes fra <code className="bg-slate-100 px-1 rounded">/api/admin/inventory/by-warehouse</code> (sannhetskilde i Postgres). Lokasjoner administreres via <code className="bg-slate-100 px-1 rounded">/api/admin/warehouses</code>.</p>
+          <p>Leverandør-ledetid og innkjøps-historikk per SKU er ikke koblet inn i drawer-en ennå — disse seksjonene viser tom-state og fylles inn når SKU↔leverandør-bindinger er på plass.</p>
         </div>
       </Card>
     </NerveShell>

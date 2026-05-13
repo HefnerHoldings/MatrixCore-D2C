@@ -7,8 +7,9 @@ import { ProductThumb } from "./_thumb";
 import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from "./ProduktDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
-import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
+import { LaastForklaring } from "./_laastForklaring";
 import { useAdminMe, type AdminMe } from "@/hooks/useAdminMe";
+import { useAdminRole } from "@/hooks/useAdminRole";
 import {
   OrderNotFoundError,
   useOrderDetail,
@@ -98,8 +99,10 @@ export type OrdreDetalj = {
 };
 
 // Task #1865 — kun et minimalt skall for standalone-mockup-siden
-// (`OrdreDetaljDrawer` uten `record`). All annen demo/mock-data er flyttet
-// til `_kvitteringMockData.ts` som brukes av `KvitteringMal.tsx`.
+// (`OrdreDetaljDrawer` uten `record`). Drawer-en henter ekte ordre-data
+// fra /api/admin/orders/:id når `record.dbId` er satt; ellers vises
+// "—"-felter. Kvittering-mockup-en (`KvitteringMal.tsx`) bruker samme
+// query-hook (`useOrderDetail`).
 const STANDARD_RECORD: OrdreRecord = {
   id: "#RT-10847",
   kunde: "—",
@@ -448,8 +451,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   // brukere ser samme notater når de åpner ordren).
   const { user: innloggetBruker } = useAdminMe();
   const NAVAERENDE_BRUKER = innloggetBruker?.name ?? "—";
-  const [demoRolle] = useDemoRolle();
-  const ER_ADMIN = demoRolle === "admin";
+  const { erAdmin: ER_ADMIN } = useAdminRole();
   const [notater, setNotater] = useState<Notat[]>([]);
   const [utkast, setUtkast] = useState("");
   const [sistLagret, setSistLagret] = useState<string | null>(null);
@@ -689,7 +691,6 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
-      <DemoRolleToggle navaerendeBruker={NAVAERENDE_BRUKER} />
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-ordre-detalj" />
       <div className="absolute right-0 top-0 bottom-0 w-[640px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-ordre-detalj">
         <div className="px-6 py-4 border-b border-slate-200">

@@ -14,12 +14,24 @@ import { listPeriods, ensurePeriod, aggregateJournal } from "../services/account
 import { closePeriod } from "../services/accounting/close-period";
 import { ingestBankFile } from "../services/accounting/bank-import";
 import { NS4102_SEED } from "../services/accounting/chart-of-accounts";
+import { getAccountingStatus } from "../services/accounting/status";
 import { logger } from "../logger";
 
 const TAG = "AccountingAdmin";
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 export function registerAccountingAdminRoutes(app: Express): void {
+  // GET /api/admin/accounting/status — Task #2241. Reell konnektor-status.
+  app.get("/api/admin/accounting/status", requireAdmin, async (_req, res) => {
+    try {
+      const status = await getAccountingStatus();
+      res.json(status);
+    } catch (err: unknown) {
+      logger.error(TAG, "status failed", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
   // POST /api/admin/accounting/seed — seed kontoplan (idempotent)
   app.post("/api/admin/accounting/seed", requireAdmin, async (_req, res) => {
     try {

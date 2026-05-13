@@ -63,6 +63,7 @@ function makeStub(opts: {
     displayName: `${opts.displayName} (stub)`,
     description: opts.description,
     supportsTest: true,
+    isStub: true,
     requiredConfigFields: fieldsWithMapping,
 
     async pushJournal(report, ctx): Promise<PushResult> {

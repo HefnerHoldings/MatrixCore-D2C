@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
 import { loadRefundComment, saveRefundComment, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
-import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
+import { LaastForklaring } from "./_laastForklaring";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { useAdminRole } from "@/hooks/useAdminRole";
 
 type RefundReasonCode = "duplicate" | "fraudulent" | "requested_by_customer" | "other";
 
@@ -266,8 +267,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   // Andre brukere som åpner samme refusjon ser samme utkast og kommentarer.
   const { user: innloggetBruker } = useAdminMe();
   const NAVAERENDE_BRUKER = innloggetBruker?.name ?? "—";
-  const [demoRolle] = useDemoRolle();
-  const ER_ADMIN = demoRolle === "admin";
+  const { erAdmin: ER_ADMIN } = useAdminRole();
   const [kommentar, setKommentar] = useState<string>(detalj.kommentar);
   const [historikk, setHistorikk] = useState<KommentarHistorikk[]>([]);
   const [sistLagret, setSistLagret] = useState<string | null>(null);
@@ -439,7 +439,6 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-refusjon-wizard">
-      <DemoRolleToggle navaerendeBruker={NAVAERENDE_BRUKER} />
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-refusjon-wizard" />
       <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl border border-slate-200 pointer-events-auto" data-testid="modal-refusjon-wizard">

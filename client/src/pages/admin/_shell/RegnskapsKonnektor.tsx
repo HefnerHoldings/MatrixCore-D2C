@@ -75,6 +75,10 @@ function formatDate(iso: string | null): string {
 export default function RegnskapsKonnektor() {
   const { t } = useTranslation();
   const [available, setAvailable] = useState<AvailableConnector[]>([]);
+  const [isProduction, setIsProduction] = useState<boolean>(false);
+  const [stubBlockMessage, setStubBlockMessage] = useState<string>(
+    "Denne konnektoren er ikke aktivert i prod ennå.",
+  );
   const [installed, setInstalled] = useState<InstalledConnector[]>([]);
   const [exports, setExports] = useState<ExportRow[]>([]);
   const [installing, setInstalling] = useState<AvailableConnector | null>(null);
@@ -115,7 +119,12 @@ export default function RegnskapsKonnektor() {
         fetch("/api/admin/accounting/connectors", { credentials: "include" }),
         fetch("/api/admin/accounting/exports?limit=20", { credentials: "include" }),
       ]);
-      if (a.ok) setAvailable((await a.json()).connectors ?? []);
+      if (a.ok) {
+        const aJson = await a.json();
+        setAvailable(aJson.connectors ?? []);
+        setIsProduction(Boolean(aJson.isProduction));
+        if (typeof aJson.stubBlockMessage === "string") setStubBlockMessage(aJson.stubBlockMessage);
+      }
       if (i.ok) setInstalled((await i.json()).connectors ?? []);
       if (e.ok) setExports((await e.json()).exports ?? []);
     } catch (err) {
@@ -350,26 +359,42 @@ export default function RegnskapsKonnektor() {
         <div className="col-span-5">
           <Card title="Tilgjengelige konnektorer">
             <div className="space-y-2">
-              {available.map((a) => (
-                <div key={a.id} className="border border-slate-200 rounded p-3" data-testid={`card-available-${a.id}`}>
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="font-semibold text-slate-800 text-sm flex items-center gap-2">
-                        <span data-testid={`text-available-name-${a.id}`}>{a.displayName}</span>
-                        {a.isStub && <StatusPill tone="warn">STUB</StatusPill>}
-                        {isFallback(a.id) && <StatusPill tone="info">FALLBACK</StatusPill>}
+              {available.map((a) => {
+                const stubBlocked = a.isStub && isProduction;
+                const blockedTitle = stubBlocked ? stubBlockMessage : undefined;
+                const installDisabled = stubBlocked || (installedIds.has(a.id) && !isFallback(a.id));
+                return (
+                  <div key={a.id} className="border border-slate-200 rounded p-3" data-testid={`card-available-${a.id}`}>
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="font-semibold text-slate-800 text-sm flex items-center gap-2">
+                          <span data-testid={`text-available-name-${a.id}`}>{a.displayName}</span>
+                          {a.isStub && (
+                            <StatusPill tone="warn">
+                              {isProduction ? "STUB — ikke aktivert" : "STUB"}
+                            </StatusPill>
+                          )}
+                          {isFallback(a.id) && <StatusPill tone="info">FALLBACK</StatusPill>}
+                        </div>
+                        <div className="text-[12px] text-slate-500 mt-0.5">{a.description}</div>
+                        {stubBlocked && (
+                          <div
+                            className="text-[11px] text-amber-700 mt-1 italic"
+                            data-testid={`text-stub-blocked-${a.id}`}
+                          >{stubBlockMessage}</div>
+                        )}
                       </div>
-                      <div className="text-[12px] text-slate-500 mt-0.5">{a.description}</div>
+                      <button
+                        disabled={installDisabled}
+                        title={blockedTitle}
+                        onClick={() => setInstalling(a)}
+                        className={`text-[11px] px-2 py-1 rounded ${accent.bg} text-white disabled:opacity-30 disabled:cursor-not-allowed`}
+                        data-testid={`btn-install-${a.id}`}
+                      >{installedIds.has(a.id) ? "Installer en til" : "Installer"}</button>
                     </div>
-                    <button
-                      disabled={installedIds.has(a.id) && !isFallback(a.id)}
-                      onClick={() => setInstalling(a)}
-                      className={`text-[11px] px-2 py-1 rounded ${accent.bg} text-white disabled:opacity-30`}
-                      data-testid={`btn-install-${a.id}`}
-                    >{installedIds.has(a.id) ? "Installer en til" : "Installer"}</button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Card>
         </div>

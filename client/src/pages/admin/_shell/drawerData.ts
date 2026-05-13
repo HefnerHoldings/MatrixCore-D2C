@@ -396,18 +396,20 @@ export function getKampanjeDrawerData(record: KampanjeRecord, eiere: string[] = 
 export type LagerDrawerData = {
   historikk: number[];
   historikkDelta: string;
+  // Task #2240 — Fordeling kommer nå fra `record.fordeling` (ekte
+  // per-warehouse-tall fra `/api/admin/inventory/by-warehouse`). Tom
+  // array signaliserer "ingen registrerte lokasjoner" og drawer rendrer
+  // tom-state i stedet for seedet mock.
   fordeling: { lokasjon: string; antall: number; andel: number }[];
   pafyllGrense: number;
+  // Task #2240 — Innkjøpsordrer hentes ikke ennå inn i drawer-en, så
+  // listen er alltid tom her. Drawer viser tom-state. Når purchase-orders-
+  // API-et trådes inn (oppfølger #2246) kan denne fylles fra ekte data.
   innkjop: { kode: string; antall: number; dato: string; status: "ok" | "warn" | "neutral"; statusLabel: string }[];
-  leverandor: { navn: string; ledetid: string; stykkpris: number };
+  // Task #2240 — Leverandør-data kommer ikke ennå med ekte SKU-bindings.
+  // Null = "ikke registrert" og drawer viser tom-state-melding.
+  leverandor: { navn: string; ledetid: string; stykkpris: number } | null;
 };
-
-const LEVERANDORER = [
-  { navn: "Anwar Distribution",   ledetid: "4–6 dager",  stykkpris: 145 },
-  { navn: "Nordic Cosmetics AS",  ledetid: "7–10 dager", stykkpris: 168 },
-  { navn: "Bergen Pakkeri",       ledetid: "3–5 dager",  stykkpris: 138 },
-  { navn: "PolarLab Sweden",      ledetid: "8–12 dager", stykkpris: 152 },
-];
 
 export function getLagerDrawerData(record: LagerRecord): LagerDrawerData {
   const rng = seededRng(`lager:${record.sku}`);
@@ -416,36 +418,24 @@ export function getLagerDrawerData(record: LagerRecord): LagerDrawerData {
   const fallProsent = Math.round(((startBeholdning - record.beholdning) / Math.max(startBeholdning, 1)) * 100);
   const historikkDelta = `-${fallProsent} % på 30 dager`;
 
-  // Lager-fordeling: gi den valgte lokasjonen den eksakte beholdningen,
-  // og fordel resten på 2 andre nordiske lager.
-  const andreLagre = ["Oslo", "Bergen", "Trondheim"].filter((l) => l !== record.lager);
-  const annet1 = rangeInt(rng, 8, Math.max(record.beholdning + 10, 24));
-  const annet2 = rangeInt(rng, 6, Math.max(record.beholdning + 8, 18));
-  const totalt = record.beholdning + annet1 + annet2;
-  // Guard mot 0/0 = NaN når alle tre lager er tomme samtidig (sjeldent,
-  // men kan oppstå i fixture-data eller etter full tømming).
-  const andel = (n: number) => (totalt > 0 ? Math.round((n / totalt) * 100) : 0);
-  const fordeling = [
-    { lokasjon: record.lager,   antall: record.beholdning, andel: andel(record.beholdning) },
-    { lokasjon: andreLagre[0],  antall: annet1,            andel: andel(annet1) },
-    { lokasjon: andreLagre[1],  antall: annet2,            andel: andel(annet2) },
-  ];
-
-  const innkjopBaseAntall = Math.max(150, Math.round(record.maks * 0.9));
-  const poStart = rangeInt(rng, 2600, 2900);
-  const innkjop: LagerDrawerData["innkjop"] = [
-    { kode: `PO-${poStart + 4}`, antall: innkjopBaseAntall,                 dato: "venter — ETA 28. apr", status: "warn",    statusLabel: "På vei"  },
-    { kode: `PO-${poStart - 1}`, antall: Math.round(innkjopBaseAntall * 0.9), dato: "mottatt 14. apr",     status: "ok",      statusLabel: "Mottatt" },
-    { kode: `PO-${poStart - 8}`, antall: Math.round(innkjopBaseAntall * 0.75),dato: "mottatt 02. apr",     status: "neutral", statusLabel: "Lukket"  },
-  ];
+  // Task #2240 — Bruk ekte per-warehouse-fordeling fra `record.fordeling`
+  // når den er populert. Ellers tom (drawer viser tom-state). Ingen
+  // seedet "Oslo/Bergen/Trondheim"-mock lenger.
+  const real = record.fordeling ?? [];
+  const totaltReal = real.reduce((s, r) => s + r.antall, 0);
+  const fordeling = real.map((r) => ({
+    lokasjon: r.lokasjon,
+    antall: r.antall,
+    andel: totaltReal > 0 ? Math.round((r.antall / totaltReal) * 100) : 0,
+  }));
 
   return {
     historikk,
     historikkDelta,
     fordeling,
     pafyllGrense: rangeInt(rng, 40, 80),
-    innkjop,
-    leverandor: pick(rng, LEVERANDORER),
+    innkjop: [],
+    leverandor: null,
   };
 }
 
