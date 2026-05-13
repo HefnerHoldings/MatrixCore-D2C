@@ -327,19 +327,21 @@ export default function Checkout() {
   }
 
   async function startDraft() {
+    if (cart.lines.length === 0) {
+      setError("Handlekurven er tom. Legg til minst ett produkt før du går til kassen.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const lines = cart.lines.length > 0
-        ? cart.lines.map((l) => ({
-            productId: l.sku,
-            qty: l.qty,
-            unitPriceMinor: l.unitPriceMinor ?? 0,
-            bundleId: l.fromBundleId ?? null,
-            bundleSku: l.fromBundleSku ?? null,
-            bundleInstanceId: l.fromBundleInstanceId ?? null,
-          }))
-        : [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }];
+      const lines = cart.lines.map((l) => ({
+        productId: l.sku,
+        qty: l.qty,
+        unitPriceMinor: l.unitPriceMinor ?? 0,
+        bundleId: l.fromBundleId ?? null,
+        bundleSku: l.fromBundleSku ?? null,
+        bundleInstanceId: l.fromBundleInstanceId ?? null,
+      }));
       const d = await sdk.createCheckoutDraft({
         lines,
         customer: {},
