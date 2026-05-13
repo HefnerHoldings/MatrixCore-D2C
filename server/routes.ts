@@ -1030,6 +1030,17 @@ export async function registerRoutes(
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
   registerAdminMeRoutes(app);
+
+  // Lexi voice-orb (chat, voice, proaktive varsler)
+  const lexiOrbRoutes = (await import("./routes/lexiOrbRoutes")).default;
+  const coreOrbRoutes = (await import("./routes/core-orb")).default;
+  app.use("/api/lexi-orb", lexiOrbRoutes);
+  app.use("/api/core", coreOrbRoutes);
+  // SSE-bro: bundlen lytter på /api/notifications/stream
+  app.get("/api/notifications/stream", (req, res, next) => {
+    (req as any).url = "/__notifications-stream";
+    coreOrbRoutes(req as any, res as any, next);
+  });
   registerAdminEnvFlagsRoutes(app);
   registerAdminHomeRoutes(app);
 

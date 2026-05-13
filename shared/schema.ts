@@ -1,4 +1,5 @@
 export * from "./schema/core";
+export * from "./schema/lexi-orb";
 export * from "./schema/orders";
 export * from "./schema/customer-extras";
 export * from "./schema/content";
