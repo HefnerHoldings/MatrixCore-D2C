@@ -1,0 +1,40 @@
+.orb-stage {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  background: radial-gradient(circle at 50% 40%, #0d1822 0%, #050a10 70%);
+  color: #cfe6f0;
+  font-family: "Inter", system-ui, sans-serif;
+  padding: 24px;
+}
+.orb-stage .label {
+  text-align: center;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: #6b8a9a;
+}
+.orb-stage h2 {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #e6f1f6;
+  margin: 0;
+}
+.orb-stage .desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8aa3b1;
+  text-align: center;
+  max-width: 360px;
+}
+.orb-stage .frame {
+  width: 280px;
+  height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
