@@ -2914,6 +2914,26 @@ export function registerStorefrontV1Routes(app: Express): void {
         return badRequest(res, "Ugyldig videoPath", []);
       }
       try {
+        // Task #2221 — hvis klienten har lastet opp en egen thumbnail
+        // via /reviews/video/upload-url (som aksepterer image-MIME),
+        // må vi verifisere at det faktisk er et gyldig bilde
+        // (magic bytes JPEG/PNG/WebP + maks 5 MB + Sharp kan dekode).
+        // Ugyldige objekter slettes fra storage og vi returnerer 400.
+        let clientThumbnailPath: string | null = null;
+        if (v.thumbnailPath) {
+          if (!v.thumbnailPath.startsWith("/objects/")) {
+            return badRequest(res, "Ugyldig thumbnailPath", []);
+          }
+          const { validatePersistedImage } = await import(
+            "../services/image-upload-validator"
+          );
+          const imgResult = await validatePersistedImage(v.thumbnailPath);
+          if (!imgResult.ok) {
+            return res.status(400).json({ error: "invalid_thumbnail", message: imgResult.message });
+          }
+          clientThumbnailPath = v.thumbnailPath;
+        }
+
         // Server-side validering: verifiser at objektet faktisk er en
         // MP4/MOV-video (magic bytes + ffprobe), at størrelsen er ≤ 50 MB
         // og varighet ≤ 60 sek. Ugyldige objekter slettes og vi 400-er.
@@ -2922,8 +2942,12 @@ export function registerStorefrontV1Routes(app: Express): void {
           return res.status(processed.status).json({ error: processed.error });
         }
         const { thumbnailObjectPath, durationSec } = processed;
+        // Klient-supplert thumbnail (validert over) overstyrer den
+        // ffmpeg-genererte fallback-en. Server-thumbnailen brukes når
+        // klienten ikke sendte noen.
+        const effectiveThumbnailPath = clientThumbnailPath ?? thumbnailObjectPath;
         const videoUrl = resolveObjectPublicUrl(req, v.videoPath);
-        const thumbnailUrl = thumbnailObjectPath ? resolveObjectPublicUrl(req, thumbnailObjectPath) : undefined;
+        const thumbnailUrl = effectiveThumbnailPath ? resolveObjectPublicUrl(req, effectiveThumbnailPath) : undefined;
         const created = await storage.createVideoReview({
           firstName: v.firstName,
           lastName: v.lastName,
@@ -3640,6 +3664,17 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Reklamasjon krever bilde.
       if (body.requestType === "reklamasjon" && !body.customerPhotoPath) {
         return res.status(400).json({ error: "photo_required", message: "Reklamasjon krever bilde av varen." });
+      }
+
+      // Task #2221 — server-side validering av opplastet kundebilde.
+      // Magic bytes (JPEG/PNG/WebP), maks 5 MB, og Sharp må kunne dekode.
+      // Ugyldige objekter slettes fra storage og vi returnerer 400.
+      if (body.customerPhotoPath) {
+        const { validatePersistedImage } = await import("../services/image-upload-validator");
+        const imgResult = await validatePersistedImage(body.customerPhotoPath);
+        if (!imgResult.ok) {
+          return res.status(400).json({ error: "invalid_photo", message: imgResult.message });
+        }
       }
 
       const [terms] = await db.select().from(termsVersions)

@@ -604,6 +604,13 @@ export const videoReviewSubmitRequest = z.object({
   // resolverer kanonisk public-URL og genererer thumbnail med ffmpeg.
   // Dette unngår at klient antar same-origin mellom storefront og admin/API.
   videoPath: z.string().min(1).max(2000),
+  // Task #2221 — valgfri klient-supplert thumbnail/fallback-bilde.
+  // upload-url-endepunktet aksepterer image/jpeg|png|webp og er tenkt
+  // brukt for at klienten skal kunne sende inn en ferdig thumbnail
+  // eller et fallback-bilde i tillegg til videoen. Server-side
+  // validerer magic bytes + maks-størrelse + Sharp-dekoding og
+  // overstyrer den ffmpeg-genererte thumbnailen ved suksess.
+  thumbnailPath: z.string().min(1).max(2000).optional(),
   termsAccepted: z.literal(true),
   ageConfirmed: z.literal(true),
   socialMediaLink: z.string().max(500).optional(),

@@ -2264,6 +2264,17 @@ export function registerCustomerPortalRoutes(app: Express) {
     const owned = await loadOwnedOrder(req, parsed.data.orderId);
     if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
 
+    // Task #2221 — server-side validering av opplastet kundebilde.
+    // Magic bytes (JPEG/PNG/WebP), maks 5 MB, og Sharp må kunne dekode.
+    // Ugyldige objekter slettes fra storage og vi returnerer 400.
+    if (parsed.data.customerPhotoPath) {
+      const { validatePersistedImage } = await import("../services/image-upload-validator");
+      const imgResult = await validatePersistedImage(parsed.data.customerPhotoPath);
+      if (!imgResult.ok) {
+        return res.status(400).json({ error: "invalid_photo", message: imgResult.message });
+      }
+    }
+
     const { withdrawalRequests, termsVersions, customerDocuments } = await import("@shared/schema");
 
     // Idempotent — én aktiv retur per ordre.
