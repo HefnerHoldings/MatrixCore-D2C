@@ -45,6 +45,7 @@ import {
   getAiSuggestionLatencyAlertSettings,
   updateAiSuggestionLatencyAlertSettings,
   aiSuggestionLatencyAlertSettingsSchema,
+  getLatencyBuckets,
 } from "../services/ai-suggestion-latency";
 
 const TAG = "ArticleSuggestions";
@@ -654,6 +655,29 @@ export function registerAdminArticleSuggestionsRoutes(app: Express) {
       } catch (err) {
         logger.error(TAG, "latency-stats failed", { error: String(err) });
         return res.status(500).json({ error: "Kunne ikke hente latency-stats" });
+      }
+    },
+  );
+
+  // Task #2209 — Trend-buckets for sparkline i admin-panelet.
+  app.get(
+    "/api/admin/articles/suggestions/latency-buckets",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const winRaw = Number(req.query.windowMinutes ?? req.query.window ?? 24 * 60);
+      const bucketRaw = Number(req.query.bucketMinutes ?? req.query.bucket ?? 60);
+      const windowMinutes = Number.isFinite(winRaw) && winRaw > 0 && winRaw <= 60 * 24 * 30
+        ? Math.floor(winRaw)
+        : 24 * 60;
+      const bucketMinutes = Number.isFinite(bucketRaw) && bucketRaw > 0 && bucketRaw <= windowMinutes
+        ? Math.floor(bucketRaw)
+        : 60;
+      try {
+        const result = await getLatencyBuckets(windowMinutes, bucketMinutes);
+        return res.json({ ...result, fetchedAt: new Date().toISOString() });
+      } catch (err) {
+        logger.error(TAG, "latency-buckets failed", { error: String(err) });
+        return res.status(500).json({ error: "Kunne ikke hente latency-buckets" });
       }
     },
   );

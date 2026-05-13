@@ -380,6 +380,81 @@ export async function maybeNotifyOnBreach(): Promise<{
   }
 }
 
+// Task #2209 — Trend-buckets for p95-mini-grafen i admin.
+export interface LatencyBucket {
+  bucketStart: string; // ISO timestamp for bøtte-start
+  count: number;
+  p50Ms: number;
+  p95Ms: number;
+}
+
+export interface LatencyBucketsResult {
+  windowMinutes: number;
+  bucketMinutes: number;
+  sloP50Ms: number;
+  sloP95Ms: number;
+  buckets: LatencyBucket[];
+}
+
+/**
+ * Returnerer p50/p95-tall pr. tids-bøtte over et tidsvindu. Brukes til
+ * å tegne en sparkline som viser om responstiden er på vei opp før
+ * alarmen går.
+ *
+ * Bøtter uten samples returneres med count=0/p50=0/p95=0 så grafen
+ * får jevn x-akse.
+ */
+export async function getLatencyBuckets(
+  windowMinutes = 24 * 60,
+  bucketMinutes = 60,
+): Promise<LatencyBucketsResult> {
+  await ensureLatencyTable();
+  const win = Math.max(1, Math.floor(windowMinutes));
+  const bucket = Math.max(1, Math.floor(bucketMinutes));
+  const now = Date.now();
+  // Snap "nå" ned til nærmeste bøtte-grense slik at bøttene er stabile
+  // mellom kall (hover viser samme tider helt til bøtta ruller over).
+  const bucketMs = bucket * 60 * 1000;
+  const endMs = Math.floor(now / bucketMs) * bucketMs + bucketMs;
+  const startMs = endMs - win * 60 * 1000;
+  const since = new Date(startMs);
+
+  const rows = await db
+    .select({
+      totalMs: aiSuggestionLatencySamples.totalMs,
+      occurredAt: aiSuggestionLatencySamples.occurredAt,
+    })
+    .from(aiSuggestionLatencySamples)
+    .where(gte(aiSuggestionLatencySamples.occurredAt, since));
+
+  const bucketCount = Math.ceil(win / bucket);
+  const groups: number[][] = Array.from({ length: bucketCount }, () => []);
+  for (const r of rows) {
+    const t = new Date(r.occurredAt).getTime();
+    const idx = Math.floor((t - startMs) / bucketMs);
+    if (idx < 0 || idx >= bucketCount) continue;
+    groups[idx].push(r.totalMs);
+  }
+
+  const buckets: LatencyBucket[] = groups.map((vals, i) => {
+    const sorted = [...vals].sort((a, b) => a - b);
+    return {
+      bucketStart: new Date(startMs + i * bucketMs).toISOString(),
+      count: sorted.length,
+      p50Ms: percentile(sorted, 50),
+      p95Ms: percentile(sorted, 95),
+    };
+  });
+
+  return {
+    windowMinutes: win,
+    bucketMinutes: bucket,
+    sloP50Ms: SLO_P50_MS,
+    sloP95Ms: SLO_P95_MS,
+    buckets,
+  };
+}
+
 /** Test-helper: tøm alle samples + reset table-ready latch. */
 export async function _resetLatencyForTests(): Promise<void> {
   tableReady = null;

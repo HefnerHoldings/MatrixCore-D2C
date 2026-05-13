@@ -22,6 +22,7 @@ import {
 import {
   _resetLatencyForTests,
   getLatencyStats,
+  getLatencyBuckets,
   recordLatencySample,
 } from "../../services/ai-suggestion-latency";
 
@@ -197,5 +198,63 @@ describe("ai-suggestion-latency: p50/p95 + SLO-flagg", { skip: SKIP }, () => {
     assert.ok(stats.count >= 20, `forventet >= 20, fikk ${stats.count}`);
     assert.equal(stats.p95Breach, true);
     assert.ok(stats.p95Ms >= 2000, `p95 skal være >= 2000, var ${stats.p95Ms}`);
+  });
+
+  // Task #2209 — Trend-buckets-endepunktet skal validere query og
+  // returnere bucket-payload.
+  it("GET /latency-buckets returnerer payload og clamper ugyldig query", async () => {
+    for (let i = 0; i < 5; i++) {
+      await recordLatencySample({ field: "headline", totalMs: 700 });
+    }
+    const app = makeAdminApp();
+    const ok = await rawRequest(
+      app,
+      "GET",
+      "/api/admin/articles/suggestions/latency-buckets?windowMinutes=60&bucketMinutes=15",
+    );
+    assert.equal(ok.status, 200);
+    const body = JSON.parse(ok.body) as {
+      windowMinutes: number;
+      bucketMinutes: number;
+      sloP95Ms: number;
+      buckets: Array<{ count: number; p50Ms: number; p95Ms: number }>;
+    };
+    assert.equal(body.windowMinutes, 60);
+    assert.equal(body.bucketMinutes, 15);
+    assert.equal(body.sloP95Ms, 2000);
+    assert.equal(body.buckets.length, 4);
+
+    // Ugyldig query (negative tall) skal falle tilbake til defaults.
+    const fallback = await rawRequest(
+      app,
+      "GET",
+      "/api/admin/articles/suggestions/latency-buckets?windowMinutes=-5&bucketMinutes=abc",
+    );
+    assert.equal(fallback.status, 200);
+    const fb = JSON.parse(fallback.body) as { windowMinutes: number; bucketMinutes: number };
+    assert.equal(fb.windowMinutes, 24 * 60);
+    assert.equal(fb.bucketMinutes, 60);
+  });
+
+  // Task #2209 — Trend-buckets for sparkline.
+  it("getLatencyBuckets returnerer en bøtte pr. interval med p50/p95", async () => {
+    for (let i = 0; i < 6; i++) {
+      await recordLatencySample({ field: "headline", totalMs: 600 });
+    }
+    for (let i = 0; i < 4; i++) {
+      await recordLatencySample({ field: "headline", totalMs: 2400 });
+    }
+    const result = await getLatencyBuckets(60, 60);
+    assert.equal(result.bucketMinutes, 60);
+    assert.equal(result.sloP95Ms, 2000);
+    assert.ok(result.buckets.length >= 1, "skal ha minst én bøtte");
+    const filled = result.buckets.filter((b) => b.count > 0);
+    assert.ok(filled.length >= 1, "minst én bøtte skal ha samples");
+    const total = filled.reduce((a, b) => a + b.count, 0);
+    assert.ok(total >= 10, `forventet >= 10 samples i bøttene, fikk ${total}`);
+    // Den nyeste bøtta inneholder samples fra denne testen og skal ha
+    // p95 over SLO-grensen pga. de 2400 ms-samplene.
+    const last = result.buckets[result.buckets.length - 1];
+    assert.ok(last.p95Ms >= 2000, `p95 i siste bøtte ${last.p95Ms}`);
   });
 });

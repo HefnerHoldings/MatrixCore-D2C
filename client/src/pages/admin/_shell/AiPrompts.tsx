@@ -161,6 +161,22 @@ function fmtMs(ms: number | null): string {
   return `${Math.round(ms)} ms`;
 }
 
+interface LatencyBucket {
+  bucketStart: string;
+  count: number;
+  p50Ms: number;
+  p95Ms: number;
+}
+
+interface LatencyBucketsResponse {
+  windowMinutes: number;
+  bucketMinutes: number;
+  sloP50Ms: number;
+  sloP95Ms: number;
+  buckets: LatencyBucket[];
+  fetchedAt: string;
+}
+
 function SuggestionLatencyPanel(): JSX.Element {
   const [windowMinutes, setWindowMinutes] = useState(60);
   const q = useQuery<SuggestionLatencyResponse>({
@@ -169,6 +185,21 @@ function SuggestionLatencyPanel(): JSX.Element {
       const r = await apiRequest(
         "GET",
         `/api/admin/articles/suggestions/latency-stats?windowMinutes=${windowMinutes}`,
+      );
+      return r.json();
+    },
+    refetchInterval: 60_000,
+  });
+
+  // Trend-grafen viser alltid siste 24 t i 1-times bøtter — den dekker
+  // saktegående forverring uavhengig av hvilket vindu p50/p95-tallene
+  // over er regnet ut for.
+  const trend = useQuery<LatencyBucketsResponse>({
+    queryKey: ["/api/admin/articles/suggestions/latency-buckets", 24 * 60, 60],
+    queryFn: async () => {
+      const r = await apiRequest(
+        "GET",
+        `/api/admin/articles/suggestions/latency-buckets?windowMinutes=1440&bucketMinutes=60`,
       );
       return r.json();
     },
@@ -274,8 +305,157 @@ function SuggestionLatencyPanel(): JSX.Element {
           Varsel publiseres til admin-feeden når brudd vedvarer over måleperioden.
         </div>
       ) : null}
+      <LatencyTrendChart data={trend.data} loading={trend.isLoading} />
     </div>
   );
+}
+
+function LatencyTrendChart({
+  data,
+  loading,
+}: {
+  data: LatencyBucketsResponse | undefined;
+  loading: boolean;
+}): JSX.Element {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  if (loading && !data) {
+    return (
+      <div className="mt-3 text-[11px] text-stone-500 italic">Laster trend…</div>
+    );
+  }
+  if (!data || data.buckets.length === 0) {
+    return (
+      <div
+        className="mt-3 text-[11px] text-stone-500 italic"
+        data-testid="text-latency-trend-empty"
+      >
+        Ingen trend-data ennå.
+      </div>
+    );
+  }
+
+  const buckets = data.buckets;
+  const sloP95 = data.sloP95Ms;
+  const maxP95 = Math.max(sloP95 * 1.2, ...buckets.map((b) => b.p95Ms));
+  const W = 480;
+  const H = 80;
+  const padX = 2;
+  const padY = 4;
+  const innerW = W - padX * 2;
+  const innerH = H - padY * 2;
+  const stepX = buckets.length > 1 ? innerW / (buckets.length - 1) : 0;
+  const yFor = (v: number) =>
+    padY + innerH - (Math.min(v, maxP95) / maxP95) * innerH;
+  const xFor = (i: number) =>
+    buckets.length === 1 ? padX + innerW / 2 : padX + i * stepX;
+
+  const linePoints = buckets
+    .map((b, i) => `${xFor(i)},${yFor(b.p95Ms)}`)
+    .join(" ");
+  const sloY = yFor(sloP95);
+
+  const hoverBucket = hoverIdx !== null ? buckets[hoverIdx] : null;
+
+  return (
+    <div className="mt-3" data-testid="chart-latency-trend">
+      <div className="flex items-center justify-between mb-1">
+        <div className="text-[10px] text-stone-500 uppercase tracking-wide">
+          p95-trend siste 24 t (1-times bøtter)
+        </div>
+        <div className="text-[10px] text-stone-500">
+          <span className="inline-block w-2 h-px bg-red-500 align-middle mr-1" />
+          SLO {fmtMs(sloP95)}
+        </div>
+      </div>
+      <div className="relative">
+        <svg
+          width="100%"
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          className="block w-full border border-stone-200 bg-stone-50"
+          onMouseLeave={() => setHoverIdx(null)}
+          onMouseMove={(e) => {
+            const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+            const px = ((e.clientX - rect.left) / rect.width) * W;
+            const i =
+              buckets.length === 1
+                ? 0
+                : Math.max(
+                    0,
+                    Math.min(
+                      buckets.length - 1,
+                      Math.round((px - padX) / Math.max(stepX, 1)),
+                    ),
+                  );
+            setHoverIdx(i);
+          }}
+        >
+          <line
+            x1={padX}
+            x2={W - padX}
+            y1={sloY}
+            y2={sloY}
+            stroke="#dc2626"
+            strokeWidth="1"
+            strokeDasharray="3 3"
+          />
+          {buckets.length > 1 ? (
+            <polyline
+              points={linePoints}
+              fill="none"
+              stroke="#7c3aed"
+              strokeWidth="1.5"
+            />
+          ) : null}
+          {buckets.map((b, i) => {
+            const cx = xFor(i);
+            const cy = yFor(b.p95Ms);
+            const isHover = hoverIdx === i;
+            const isEmpty = b.count === 0;
+            return (
+              <circle
+                key={b.bucketStart}
+                cx={cx}
+                cy={cy}
+                r={isHover ? 3 : 2}
+                fill={isEmpty ? "#d6d3d1" : isHover ? "#5b21b6" : "#7c3aed"}
+                data-testid={`dot-trend-${i}`}
+              />
+            );
+          })}
+          {hoverIdx !== null ? (
+            <line
+              x1={xFor(hoverIdx)}
+              x2={xFor(hoverIdx)}
+              y1={padY}
+              y2={H - padY}
+              stroke="#a8a29e"
+              strokeWidth="1"
+            />
+          ) : null}
+        </svg>
+      </div>
+      <div className="flex items-center justify-between mt-1 text-[10px] text-stone-500">
+        <span>{formatBucketTime(buckets[0]?.bucketStart)}</span>
+        {hoverBucket ? (
+          <span data-testid="text-trend-hover">
+            {formatBucketTime(hoverBucket.bucketStart)} · n={hoverBucket.count} ·
+            p50 {fmtMs(hoverBucket.p50Ms)} · p95 {fmtMs(hoverBucket.p95Ms)}
+          </span>
+        ) : (
+          <span>Hold over for detaljer</span>
+        )}
+        <span>{formatBucketTime(buckets[buckets.length - 1]?.bucketStart)}</span>
+      </div>
+    </div>
+  );
+}
+
+function formatBucketTime(iso: string | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
 }
 
 function PromptEditor({ promptKey }: { promptKey: string }): JSX.Element {
