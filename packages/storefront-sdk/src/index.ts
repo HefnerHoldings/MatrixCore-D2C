@@ -46,6 +46,9 @@ import {
   type OrderAddLineRequest,
   reviewListResponse,
   reviewSubmitRequest,
+  videoReviewSubmitRequest,
+  videoReviewSubmitResponse,
+  type VideoReviewSubmitRequest,
   referralMyCodeResponse,
   referralSharePayloadResponse,
   consentRequest,
@@ -432,6 +435,35 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     listReviews: () => get(STOREFRONT_ROUTES.reviewList.path, reviewListResponse),
     submitReview: (body: ReviewSubmitRequest) =>
       post(STOREFRONT_ROUTES.reviewSubmit.path, body, reviewSubmitRequest, z.unknown()),
+
+    // Task #2191 — Video-anmeldelser. To-stegs flyt:
+    //   1) `requestVideoReviewUploadUrl()` returnerer en signert PUT-URL +
+    //      objectPath. Klienten laster videofila direkte til objekt-storage.
+    //   2) `submitVideoReview()` POSTer kontaktdata + objectPath. Server
+    //      genererer thumbnail og varighet via ffmpeg/Sharp, resolverer
+    //      public-URL via STOREFRONT_PUBLIC_URL, og persisterer raden
+    //      som status="pending". Klienten lager IKKE thumbnail.
+    requestVideoReviewUploadUrl: (input: { name: string; size: number; contentType: string }) =>
+      post(
+        STOREFRONT_ROUTES.reviewVideoUploadUrl.path,
+        input,
+        z.object({
+          name: z.string(),
+          size: z.number(),
+          contentType: z.string(),
+        }),
+        z.object({
+          uploadUrl: z.string(),
+          objectPath: z.string(),
+        }),
+      ),
+    submitVideoReview: (body: VideoReviewSubmitRequest) =>
+      post(
+        STOREFRONT_ROUTES.reviewVideoSubmit.path,
+        body,
+        videoReviewSubmitRequest,
+        videoReviewSubmitResponse,
+      ),
 
     // ---- Samtykker ----
     submitConsent: (body: ConsentRequest) =>

@@ -589,6 +589,34 @@ export const reviewSubmitRequest = z.object({
 });
 export type ReviewSubmitRequest = z.infer<typeof reviewSubmitRequest>;
 
+// Task #2191 — Video-anmeldelses-innsending. Kunden laster opp kun
+// videofila (mp4/mov) direkte til objekt-storage via signert PUT, og
+// POSTer deretter objectPath + kontakt-info hit. Server genererer
+// thumbnail (ffmpeg+Sharp), resolverer kanonisk public-URL via
+// STOREFRONT_PUBLIC_URL, og persisterer i `video_reviews` med
+// status="pending" for admin-moderering.
+export const videoReviewSubmitRequest = z.object({
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  email: z.string().email().max(200),
+  phone: z.string().min(3).max(50),
+  // Klienten sender kun objektpath (returnert fra `/upload-url`); server
+  // resolverer kanonisk public-URL og genererer thumbnail med ffmpeg.
+  // Dette unngår at klient antar same-origin mellom storefront og admin/API.
+  videoPath: z.string().min(1).max(2000),
+  termsAccepted: z.literal(true),
+  ageConfirmed: z.literal(true),
+  socialMediaLink: z.string().max(500).optional(),
+  orderToken: z.string().max(200).nullable().optional(),
+});
+export type VideoReviewSubmitRequest = z.infer<typeof videoReviewSubmitRequest>;
+
+export const videoReviewSubmitResponse = z.object({
+  ok: z.literal(true),
+  id: z.string(),
+});
+export type VideoReviewSubmitResponse = z.infer<typeof videoReviewSubmitResponse>;
+
 // ---------------------------------------------------------------------
 // (e) Samtykker / GDPR
 // ---------------------------------------------------------------------
@@ -1076,6 +1104,9 @@ export const STOREFRONT_ROUTES = {
   // Anmeldelser (d)
   reviewList:         { method: "GET",  path: "/reviews" },
   reviewSubmit:       { method: "POST", path: "/reviews" },
+  // Task #2191 — Video-anmeldelse (mp4/mov, klient-side validering).
+  reviewVideoUploadUrl: { method: "POST", path: "/reviews/video/upload-url" },
+  reviewVideoSubmit:    { method: "POST", path: "/reviews/video" },
 
   // Samtykker (e)
   consentSubmit:      { method: "POST", path: "/consent" },
@@ -1141,6 +1172,8 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   portalMe:           "customer_portal",
   reviewList:         "reviews",
   reviewSubmit:       "reviews",
+  reviewVideoUploadUrl: "reviews",
+  reviewVideoSubmit:    "reviews",
   cookieBanner:       "cookie_banner",
   trackingEvent:      "tracking_pixels",
   bundleList:         "bundles",

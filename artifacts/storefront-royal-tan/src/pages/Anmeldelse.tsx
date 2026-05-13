@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRoute, Link } from "wouter";
 import { sdk } from "@/lib/sdk";
 
@@ -6,6 +6,9 @@ interface OrderProduct {
   productSlug: string;
   productName: string;
 }
+
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/quicktime"];
 
 interface VerifyTokenResponse {
   valid: boolean;
@@ -31,6 +34,21 @@ export default function Anmeldelse() {
   const [products, setProducts] = useState<OrderProduct[]>([]);
   const [productSlug, setProductSlug] = useState<string>("");
   const [tokenLoading, setTokenLoading] = useState(true);
+
+  // Video-anmeldelse-state (Task #2191).
+  const [mode, setMode] = useState<"text" | "video">("text");
+  const [phone, setPhone] = useState("");
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
+  const [videoConsent, setVideoConsent] = useState(false);
+  const [videoAge, setVideoAge] = useState(false);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [videoStage, setVideoStage] = useState<string>("");
+  const previewUrlRef = useRef<string | null>(null);
+
+  useEffect(() => () => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
 
   // Task #1058 — Hent ordrelinjene koblet til token-en så vi vet om
   // anmelderen må velge hvilket produkt anmeldelsen gjelder. Server-
@@ -67,6 +85,50 @@ export default function Anmeldelse() {
   const needsProductChoice = products.length > 1;
   const productChoiceMissing = needsProductChoice && !productSlug;
 
+  function onPickVideo(file: File | null) {
+    setError(null);
+    if (!file) {
+      setVideoFile(null);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+      setVideoPreviewUrl(null);
+      return;
+    }
+    if (!ALLOWED_VIDEO_TYPES.includes(file.type)) {
+      setError("Kun MP4 og MOV er tillatt.");
+      return;
+    }
+    if (file.size > MAX_VIDEO_BYTES) {
+      setError("Videoen er for stor (maks 50 MB).");
+      return;
+    }
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    const url = URL.createObjectURL(file);
+    previewUrlRef.current = url;
+    setVideoPreviewUrl(url);
+    setVideoFile(file);
+  }
+
+  // Last opp en blob til en signert PUT-URL og rapporter framdrift.
+  // XMLHttpRequest brukes for `progress`-event — `fetch` har ikke
+  // upload-progress i dagens nettlesere.
+  function uploadWithProgress(uploadUrl: string, blob: Blob, contentType: string, onPct: (p: number) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", uploadUrl, true);
+      xhr.setRequestHeader("Content-Type", contentType);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) onPct(Math.round((e.loaded / e.total) * 100));
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error(`Opplasting feilet (HTTP ${xhr.status})`));
+      };
+      xhr.onerror = () => reject(new Error("Nettverksfeil under opplasting"));
+      xhr.send(blob);
+    });
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (productChoiceMissing) {
@@ -76,20 +138,58 @@ export default function Anmeldelse() {
     setBusy(true);
     setError(null);
     try {
-      await sdk.submitReview({
-        customerName: name,
-        customerEmail: email,
-        rating,
-        title: title || null,
-        body,
-        orderToken: token ?? null,
-        productSlug: productSlug || undefined,
-      });
-      setDone(true);
+      if (mode === "video") {
+        if (!videoFile) { setError("Velg en video først."); setBusy(false); return; }
+        if (!videoConsent || !videoAge) {
+          setError("Du må godta vilkårene og bekrefte at du er over 18 år.");
+          setBusy(false);
+          return;
+        }
+        if (!phone) { setError("Telefon er påkrevd for video-anmeldelser."); setBusy(false); return; }
+        const [first, ...rest] = name.trim().split(/\s+/);
+        const lastName = rest.join(" ") || first || "—";
+        // 1) Video-upload — server genererer thumbnail + duration via ffmpeg.
+        setVideoStage("Forbereder opplasting …");
+        setVideoProgress(0);
+        const videoUploadResp = await sdk.requestVideoReviewUploadUrl({
+          name: videoFile.name,
+          size: videoFile.size,
+          contentType: videoFile.type,
+        });
+        setVideoStage("Laster opp video …");
+        await uploadWithProgress(videoUploadResp.uploadUrl, videoFile, videoFile.type, setVideoProgress);
+        // 2) Submit — sender kun objectPath, server resolverer URL og
+        //    lager thumbnail server-side (uavhengig av hva nettleseren får til).
+        setVideoStage("Sender inn …");
+        await sdk.submitVideoReview({
+          firstName: first || name || "—",
+          lastName,
+          email,
+          phone,
+          videoPath: videoUploadResp.objectPath,
+          termsAccepted: true,
+          ageConfirmed: true,
+          orderToken: token ?? null,
+        });
+        setDone(true);
+      } else {
+        await sdk.submitReview({
+          customerName: name,
+          customerEmail: email,
+          rating,
+          title: title || null,
+          body,
+          orderToken: token ?? null,
+          productSlug: productSlug || undefined,
+        });
+        setDone(true);
+      }
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setVideoStage("");
+      setVideoProgress(null);
     }
   }
 
@@ -107,6 +207,37 @@ export default function Anmeldelse() {
     <section data-testid="page-anmeldelse">
       <h1>Skriv en anmeldelse</h1>
       <p className="rt-muted">Hjelp andre med ærlige tilbakemeldinger om Royal Tan.</p>
+
+      <div className="rt-card" style={{ marginBottom: 16, display: "flex", gap: 8 }} data-testid="group-mode-toggle">
+        <button
+          type="button"
+          className="rt-button"
+          onClick={() => setMode("text")}
+          style={{
+            background: mode === "text" ? "var(--rt-bronze)" : "transparent",
+            color: mode === "text" ? "white" : "var(--rt-bronze-dark)",
+            border: "1px solid var(--rt-bronze-dark)",
+            flex: 1,
+          }}
+          data-testid="button-mode-text"
+        >
+          Skriv anmeldelse
+        </button>
+        <button
+          type="button"
+          className="rt-button"
+          onClick={() => setMode("video")}
+          style={{
+            background: mode === "video" ? "var(--rt-bronze)" : "transparent",
+            color: mode === "video" ? "white" : "var(--rt-bronze-dark)",
+            border: "1px solid var(--rt-bronze-dark)",
+            flex: 1,
+          }}
+          data-testid="button-mode-video"
+        >
+          Send video
+        </button>
+      </div>
 
       <form onSubmit={submit} className="rt-card">
         {needsProductChoice && (
@@ -131,30 +262,32 @@ export default function Anmeldelse() {
           </div>
         )}
 
-        <div className="rt-form-row">
-          <label>Vurdering</label>
-          <div style={{ display: "flex", gap: 8 }}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button
-                type="button"
-                key={n}
-                onClick={() => setRating(n)}
-                className="rt-button"
-                style={{
-                  background: n <= rating ? "var(--rt-bronze)" : "transparent",
-                  color: n <= rating ? "white" : "var(--rt-bronze-dark)",
-                  border: "1px solid var(--rt-bronze-dark)",
-                  width: 44,
-                  padding: "8px 0",
-                }}
-                data-testid={`button-rating-${n}`}
-                aria-label={`${n} av 5 stjerner`}
-              >
-                {n}
-              </button>
-            ))}
+        {mode === "text" && (
+          <div className="rt-form-row">
+            <label>Vurdering</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  type="button"
+                  key={n}
+                  onClick={() => setRating(n)}
+                  className="rt-button"
+                  style={{
+                    background: n <= rating ? "var(--rt-bronze)" : "transparent",
+                    color: n <= rating ? "white" : "var(--rt-bronze-dark)",
+                    border: "1px solid var(--rt-bronze-dark)",
+                    width: 44,
+                    padding: "8px 0",
+                  }}
+                  data-testid={`button-rating-${n}`}
+                  aria-label={`${n} av 5 stjerner`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="rt-form-row">
           <label htmlFor="name">Navn</label>
@@ -166,24 +299,88 @@ export default function Anmeldelse() {
           <input id="email" type="email" required className="rt-input" value={email} onChange={(e) => setEmail(e.target.value)}
             data-testid="input-email" />
         </div>
-        <div className="rt-form-row">
-          <label htmlFor="title">Overskrift (valgfritt)</label>
-          <input id="title" className="rt-input" value={title} onChange={(e) => setTitle(e.target.value)}
-            data-testid="input-title" />
-        </div>
-        <div className="rt-form-row">
-          <label htmlFor="body">Anmeldelse</label>
-          <textarea id="body" required className="rt-textarea" rows={5} value={body} onChange={(e) => setBody(e.target.value)}
-            data-testid="textarea-body" />
-        </div>
+
+        {mode === "text" ? (
+          <>
+            <div className="rt-form-row">
+              <label htmlFor="title">Overskrift (valgfritt)</label>
+              <input id="title" className="rt-input" value={title} onChange={(e) => setTitle(e.target.value)}
+                data-testid="input-title" />
+            </div>
+            <div className="rt-form-row">
+              <label htmlFor="body">Anmeldelse</label>
+              <textarea id="body" required className="rt-textarea" rows={5} value={body} onChange={(e) => setBody(e.target.value)}
+                data-testid="textarea-body" />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="rt-form-row">
+              <label htmlFor="phone">Telefon</label>
+              <input id="phone" type="tel" required className="rt-input" value={phone}
+                onChange={(e) => setPhone(e.target.value)} data-testid="input-phone" />
+            </div>
+            <div className="rt-form-row">
+              <label htmlFor="video-file">Video (MP4 eller MOV, maks 50 MB)</label>
+              <input
+                id="video-file"
+                type="file"
+                accept="video/mp4,video/quicktime"
+                onChange={(e) => onPickVideo(e.target.files?.[0] ?? null)}
+                data-testid="input-video-file"
+              />
+              {videoPreviewUrl && (
+                <video
+                  src={videoPreviewUrl}
+                  controls
+                  playsInline
+                  style={{ maxWidth: "100%", marginTop: 8, borderRadius: 8 }}
+                  data-testid="video-preview"
+                />
+              )}
+            </div>
+            <div className="rt-form-row" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <input id="video-consent" type="checkbox" checked={videoConsent}
+                onChange={(e) => setVideoConsent(e.target.checked)} data-testid="checkbox-video-consent" />
+              <label htmlFor="video-consent" style={{ fontSize: 14 }}>
+                Jeg gir Royal Tan tillatelse til å bruke videoen i markedsføring og på nettsiden.
+              </label>
+            </div>
+            <div className="rt-form-row" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <input id="video-age" type="checkbox" checked={videoAge}
+                onChange={(e) => setVideoAge(e.target.checked)} data-testid="checkbox-video-age" />
+              <label htmlFor="video-age" style={{ fontSize: 14 }}>
+                Jeg bekrefter at jeg er over 18 år.
+              </label>
+            </div>
+            {videoProgress !== null && (
+              <div className="rt-form-row" data-testid="text-video-progress">
+                <div style={{ fontSize: 13, marginBottom: 4 }}>{videoStage}</div>
+                <div style={{ background: "var(--rt-cream)", height: 8, borderRadius: 4, overflow: "hidden" }}>
+                  <div
+                    style={{
+                      width: `${videoProgress}%`,
+                      height: "100%",
+                      background: "var(--rt-bronze)",
+                      transition: "width 120ms linear",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
         {error && <div className="rt-error" data-testid="text-anmeldelse-error">{error}</div>}
 
         <button type="submit"
-          disabled={busy || tokenLoading || body.length < 2 || !name || !email || productChoiceMissing}
+          disabled={
+            busy || tokenLoading || !name || !email || productChoiceMissing ||
+            (mode === "text" ? body.length < 2 : !videoFile || !videoConsent || !videoAge || !phone)
+          }
           className="rt-button"
           data-testid="button-submit-review">
-          {busy ? "Sender …" : "Send anmeldelse"}
+          {busy ? (mode === "video" ? (videoStage || "Laster opp …") : "Sender …") : (mode === "video" ? "Send video" : "Send anmeldelse")}
         </button>
       </form>
     </section>

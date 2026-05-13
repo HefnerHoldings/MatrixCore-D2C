@@ -1,10 +1,26 @@
 import { useCallback, useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { AnmeldelseDetaljDrawerOverlay, AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useAdminReviews, useAdminReviewStats, formatRelative, type ReviewRow } from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 import { useTranslation } from "react-i18next";
+
+// Task #2191 — video-anmeldelser. Vi gjenbruker `/api/admin/video-reviews`
+// og rendrer dem som en egen seksjon med thumbnail-grid. Klikk på en
+// thumbnail åpner samme drawer som tekst-anmeldelser, men med video-felt.
+type VideoReviewRow = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  videoUrl: string;
+  thumbnailUrl?: string | null;
+  duration?: number | null;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+};
 
 const accent = ACCENTS.blue;
 
@@ -72,11 +88,61 @@ export default function Anmeldelser() {
       .slice(0, 10);
   }, [all]);
 
+  // Video-anmeldelser via admin-API. Henter pending som default; admin
+  // kan velge å se godkjente/avviste via en filter-knapp i Card-headeren.
+  const queryClient = useQueryClient();
+  const [videoFilter, setVideoFilter] = useState<"pending" | "approved" | "rejected">("pending");
+  const videoQ = useQuery<VideoReviewRow[]>({
+    queryKey: ["admin", "video-reviews", videoFilter],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/video-reviews?status=${videoFilter}`, { credentials: "include" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+      return Array.isArray(data) ? data : (data?.reviews ?? []);
+    },
+  });
+  const videoReviews = videoQ.data ?? [];
+
+  const moderateVideo = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: "approve" | "reject" }) => {
+      const r = await fetch(`/api/admin/video-reviews/${id}/${action}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "video-reviews"] });
+    },
+  });
+
+  function videoToRecord(v: VideoReviewRow): AnmeldelseRecord {
+    return {
+      id: `video:${v.id}`,
+      rating: 5,
+      navn: `${v.firstName} ${v.lastName}`.trim() || "Anonym",
+      verifisert: !!v.email,
+      produkt: "Video-anmeldelse",
+      dato: formatRelative(v.createdAt),
+      tekst: "",
+      ai: "Ren",
+      videoUrl: v.videoUrl,
+      thumbnailUrl: v.thumbnailUrl ?? undefined,
+      videoKind: "video",
+    };
+  }
+
   const resolveAnmeldelse = useCallback((id: string): AnmeldelseRecord | null => {
+    if (id.startsWith("video:")) {
+      const v = videoReviews.find((x) => `video:${x.id}` === id);
+      return v ? videoToRecord(v) : null;
+    }
     const r = all.find((x) => x.id === id);
     if (!r) return null;
     return reviewToRecord(r);
-  }, [all]);
+  }, [all, videoReviews]);
   const [valgtAnmeldelse, setValgtAnmeldelse] = useOverlayParam<AnmeldelseRecord>("anmeldelse", resolveAnmeldelse);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
@@ -217,6 +283,81 @@ export default function Anmeldelser() {
                       >
                         Svar kunden →
                       </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        <Card
+          title="Video-anmeldelser"
+          subtitle={videoReviews.length > 0 ? `${videoReviews.length} ${videoFilter === "pending" ? "venter" : videoFilter === "approved" ? "godkjent" : "avvist"}` : "Ingen videoer"}
+          className="col-span-4"
+        >
+          <div className="flex gap-1 mb-3" data-testid="group-video-filter">
+            {(["pending", "approved", "rejected"] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setVideoFilter(s)}
+                className={`text-[11px] px-2 py-1 rounded ${videoFilter === s ? `${accent.bg} text-white` : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                data-testid={`btn-video-filter-${s}`}
+              >
+                {s === "pending" ? "Venter" : s === "approved" ? "Godkjent" : "Avvist"}
+              </button>
+            ))}
+          </div>
+          {videoQ.isLoading && <StateNote testId="state-video-loading">Henter videoer…</StateNote>}
+          {videoQ.isError && <StateNote testId="state-video-error">Kunne ikke hente videoer: {(videoQ.error as Error).message}</StateNote>}
+          {videoQ.isSuccess && videoReviews.length === 0 && <StateNote testId="state-video-empty">Ingen video-anmeldelser her.</StateNote>}
+          {videoReviews.length > 0 && (
+            <ul className="grid grid-cols-2 gap-2" data-testid="grid-video-reviews">
+              {videoReviews.slice(0, 12).map((v) => {
+                const navn = `${v.firstName} ${v.lastName}`.trim() || "Anonym";
+                const open = () => setValgtAnmeldelse(videoToRecord(v), `video:${v.id}`);
+                return (
+                  <li key={v.id} className="border border-slate-100 rounded-md overflow-hidden bg-white" data-testid={`video-card-${v.id}`}>
+                    <button
+                      type="button"
+                      onClick={open}
+                      className="block w-full aspect-video bg-slate-900 relative group"
+                      aria-label={`Åpne video fra ${navn}`}
+                      data-testid={`btn-open-video-${v.id}`}
+                    >
+                      {v.thumbnailUrl ? (
+                        <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-white/60 text-xs">Ingen forhåndsvisning</div>
+                      )}
+                      <span className="absolute inset-0 flex items-center justify-center text-white text-xl pointer-events-none">▶</span>
+                    </button>
+                    <div className="p-2">
+                      <div className="text-[12px] font-semibold text-slate-800 truncate" data-testid={`text-video-navn-${v.id}`}>{navn}</div>
+                      <div className="text-[10px] text-slate-500 mb-2">{formatRelative(v.createdAt)}</div>
+                      {videoFilter === "pending" && (
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            disabled={moderateVideo.isPending}
+                            onClick={() => moderateVideo.mutate({ id: v.id, action: "approve" })}
+                            className="text-[10px] flex-1 bg-emerald-600 text-white rounded px-2 py-1 hover:bg-emerald-700 disabled:opacity-60"
+                            data-testid={`btn-godkjenn-video-${v.id}`}
+                          >
+                            ✓ Godkjenn
+                          </button>
+                          <button
+                            type="button"
+                            disabled={moderateVideo.isPending}
+                            onClick={() => moderateVideo.mutate({ id: v.id, action: "reject" })}
+                            className="text-[10px] flex-1 border border-slate-200 text-slate-700 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-60"
+                            data-testid={`btn-avvis-video-${v.id}`}
+                          >
+                            ! Avvis
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </li>
                 );

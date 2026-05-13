@@ -51,6 +51,7 @@ import {
   type OrderRecommendation,
   reviewListResponse,
   reviewSubmitRequest,
+  videoReviewSubmitRequest,
   reorderLookupResponse,
   reorderConfirmRequest,
   reorderConfirmResponse,
@@ -858,6 +859,26 @@ async function buildOrderConfirmationPayload(
     recommendations,
     ...frontPart,
   };
+}
+
+// Resolverer en intern /objects/...-path til en ekstern public URL
+// basert på STOREFRONT_PUBLIC_URL (eller request-host som fallback).
+// Eksportert så cross-origin-integrasjonstester kan verifisere at
+// storefront serverer absolutte URL-er som peker tilbake til admin-
+// origin uavhengig av hvilken host request-en kom inn på.
+export function resolveObjectPublicUrl(
+  req: Pick<Request, "protocol" | "get">,
+  objectPath: string,
+): string {
+  if (objectPath.startsWith("http://") || objectPath.startsWith("https://")) return objectPath;
+  const path = objectPath.startsWith("/") ? objectPath : `/${objectPath}`;
+  const base = process.env.STOREFRONT_PUBLIC_URL
+    || `${req.protocol}://${req.get("host") ?? ""}`;
+  try {
+    return new URL(path, base).toString();
+  } catch {
+    return path;
+  }
 }
 
 export function registerStorefrontV1Routes(app: Express): void {
@@ -2629,6 +2650,187 @@ export function registerStorefrontV1Routes(app: Express): void {
         });
       }
       res.status(legacy.status).json(legacy.body ?? { ok: true });
+    },
+  );
+
+  // Task #2191 — Video-anmeldelser. Klienten ber om signert PUT-URL,
+  // laster opp video + thumbnail direkte til objekt-storage, og POSTer
+  // deretter URL-ene + kontaktdata. Vi gjenbruker den eksisterende
+  // `/api/reviews/upload`-flyten via storage-service-en og persisterer
+  // i `video_reviews` med status="pending" for admin-moderering.
+  const VIDEO_REVIEW_ALLOWED_TYPES = [
+    "video/mp4",
+    "video/quicktime",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+  ];
+  const VIDEO_REVIEW_MAX_BYTES = 60 * 1024 * 1024; // 50 MB video + headroom for thumbnail.
+
+  app.post(
+    `${base}/reviews/video/upload-url`,
+    requireFrontFeature("reviews"),
+    async (req, res) => {
+      try {
+        const name = typeof req.body?.name === "string" ? req.body.name : "";
+        const contentType = typeof req.body?.contentType === "string" ? req.body.contentType : "";
+        const size = Number(req.body?.size ?? 0);
+        if (!name || !contentType) {
+          return res.status(400).json({ error: "Filnavn og type er påkrevd" });
+        }
+        if (!VIDEO_REVIEW_ALLOWED_TYPES.includes(contentType)) {
+          return res.status(400).json({ error: "Kun MP4 og MOV er tillatt" });
+        }
+        if (Number.isFinite(size) && size > VIDEO_REVIEW_MAX_BYTES) {
+          return res.status(400).json({ error: "Filen er for stor (maks 50 MB)" });
+        }
+        const { ObjectStorageService } = await import(
+          "../replit_integrations/object_storage/objectStorage"
+        );
+        const svc = new ObjectStorageService();
+        const uploadUrl = await svc.getObjectEntityUploadURL();
+        const objectPath = svc.normalizeObjectEntityPath(uploadUrl);
+        // Vi returnerer KUN objectPath — server resolverer kanonisk
+        // public-URL ved persist (slik at klient ikke trenger å vite
+        // hvilken origin som serverer /objects).
+        res.json({ uploadUrl, objectPath });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /reviews/video/upload-url feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Server-side thumbnail-generering med ffmpeg. Vi laster ned video-en
+  // fra objekt-storage, henter ut én frame ved 1 sek, komprimerer med
+  // Sharp og laster opp til en ny objekt-entity. Returnerer både duration
+  // (sek) og objectPath til thumbnail. Best-effort: ved feil returneres
+  // null så vi ikke blokkerer innsending.
+  async function generateVideoThumbnail(videoPath: string): Promise<{ thumbnailObjectPath: string | null; durationSec: number | null }> {
+    const fs = await import("node:fs/promises");
+    const fssync = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { randomUUID } = await import("node:crypto");
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "vrev-"));
+    const localVideo = path.join(tmpDir, `in-${randomUUID()}.mp4`);
+    const localThumb = path.join(tmpDir, `out-${randomUUID()}.jpg`);
+    let durationSec: number | null = null;
+    let thumbnailObjectPath: string | null = null;
+    try {
+      const { ObjectStorageService } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
+      const svc = new ObjectStorageService();
+      const file = await svc.getObjectEntityFile(videoPath);
+      // Last ned til lokal disk
+      await new Promise<void>((resolve, reject) => {
+        const ws = fssync.createWriteStream(localVideo);
+        file.createReadStream().pipe(ws).on("finish", () => resolve()).on("error", reject);
+        ws.on("error", reject);
+      });
+      // fluent-ffmpeg har ikke @types-pakke installert. Vi importerer
+      // dynamisk og kaster til en minimal lokal type som dekker presist
+      // det subsettet av API-et vi bruker (ffprobe + runner-kjede).
+      interface FfprobeData { format?: { duration?: number } }
+      interface FfmpegRunner {
+        seekInput(seconds: number): FfmpegRunner;
+        frames(count: number): FfmpegRunner;
+        size(spec: string): FfmpegRunner;
+        output(path: string): FfmpegRunner;
+        on(event: "end", cb: () => void): FfmpegRunner;
+        on(event: "error", cb: (err: Error) => void): FfmpegRunner;
+        run(): void;
+      }
+      interface FfmpegFactory {
+        (input: string): FfmpegRunner;
+        ffprobe(file: string, cb: (err: Error | null, data: FfprobeData) => void): void;
+      }
+      const ffmpegMod = (await import("fluent-ffmpeg")) as unknown as
+        { default: FfmpegFactory } | FfmpegFactory;
+      const ffmpeg: FfmpegFactory =
+        "default" in ffmpegMod ? ffmpegMod.default : (ffmpegMod as FfmpegFactory);
+      // Probe duration
+      durationSec = await new Promise<number | null>((resolve) => {
+        ffmpeg.ffprobe(localVideo, (err: Error | null, data: { format?: { duration?: number } }) => {
+          if (err) return resolve(null);
+          const d = data?.format?.duration;
+          resolve(typeof d === "number" && isFinite(d) ? Math.round(d) : null);
+        });
+      });
+      // Ekstraher frame ved 10 % (eller 1 sek) inn i klippet
+      const seek = durationSec ? Math.min(1, durationSec * 0.1) : 1;
+      await new Promise<void>((resolve, reject) => {
+        ffmpeg(localVideo)
+          .seekInput(seek)
+          .frames(1)
+          .size("720x?")
+          .output(localThumb)
+          .on("end", () => resolve())
+          .on("error", reject)
+          .run();
+      });
+      const sharp = (await import("sharp")).default;
+      const optimized = await sharp(localThumb).jpeg({ quality: 80 }).toBuffer();
+      // Last opp til objekt-storage via signert PUT
+      const uploadUrl = await svc.getObjectEntityUploadURL();
+      const putRes = await fetch(uploadUrl, {
+        method: "PUT",
+        body: optimized,
+        headers: { "Content-Type": "image/jpeg" },
+      });
+      if (!putRes.ok) throw new Error(`thumbnail upload failed: ${putRes.status}`);
+      thumbnailObjectPath = svc.normalizeObjectEntityPath(uploadUrl);
+    } catch (err) {
+      logger.warn("StorefrontV1", "Kunne ikke generere video-thumbnail", { error: String(err), videoPath });
+    } finally {
+      try { await fs.rm(tmpDir, { recursive: true, force: true }); } catch { /* ignorer */ }
+    }
+    return { thumbnailObjectPath, durationSec };
+  }
+
+
+  app.post(
+    `${base}/reviews/video`,
+    requireFrontFeature("reviews"),
+    async (req, res) => {
+      const parsed = videoReviewSubmitRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig videoanmeldelse", parsed.error.issues);
+      const v = parsed.data;
+      if (!v.videoPath.startsWith("/objects/")) {
+        return badRequest(res, "Ugyldig videoPath", []);
+      }
+      try {
+        // Server-side thumbnail + duration via ffmpeg/Sharp.
+        const { thumbnailObjectPath, durationSec } = await generateVideoThumbnail(v.videoPath);
+        const videoUrl = resolveObjectPublicUrl(req, v.videoPath);
+        const thumbnailUrl = thumbnailObjectPath ? resolveObjectPublicUrl(req, thumbnailObjectPath) : undefined;
+        const created = await storage.createVideoReview({
+          firstName: v.firstName,
+          lastName: v.lastName,
+          email: v.email,
+          phone: v.phone,
+          videoUrl,
+          videoPath: v.videoPath,
+          thumbnailUrl,
+          duration: durationSec ?? undefined,
+          socialMediaLink: v.socialMediaLink,
+          termsAccepted: true,
+          ageConfirmed: true,
+          status: "pending",
+        } as Parameters<typeof storage.createVideoReview>[0]);
+        res.status(201).json({ ok: true, id: created.id });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /reviews/video feilet", { error: String(err) });
+        void recordStorefrontV1WriteFailure({
+          route: "POST /api/storefront/v1/reviews/video",
+          frontSlug: frontSlugOf(req),
+          httpStatus: 500,
+          err,
+          reason: "video_review_persist_failed",
+        });
+        res.status(500).json({ error: "internal_error" });
+      }
     },
   );
 
