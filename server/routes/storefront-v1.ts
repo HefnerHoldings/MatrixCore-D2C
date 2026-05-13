@@ -2667,6 +2667,18 @@ export function registerStorefrontV1Routes(app: Express): void {
     "image/webp",
   ];
   const VIDEO_REVIEW_MAX_BYTES = 60 * 1024 * 1024; // 50 MB video + headroom for thumbnail.
+  const VIDEO_REVIEW_MAX_VIDEO_BYTES = 50 * 1024 * 1024; // Hard cap for serverside-validert video.
+  const VIDEO_REVIEW_MAX_DURATION_SEC = 60;
+  const VIDEO_REVIEW_VALID_FORMAT_TOKENS = ["mp4", "mov", "quicktime", "m4v", "isom", "mp42"];
+
+  // Sjekker første bytes av nedlastet video for å verifisere at det
+  // faktisk er en MP4/MOV-container (ISO base media format har "ftyp"
+  // ved offset 4). Dette stopper trivielle uploads av f.eks. .exe/.zip
+  // som hevder Content-Type: video/mp4.
+  function hasIsoBaseMediaMagic(head: Buffer): boolean {
+    if (head.length < 12) return false;
+    return head.slice(4, 8).toString("ascii") === "ftyp";
+  }
 
   app.post(
     `${base}/reviews/video/upload-url`,
@@ -2702,38 +2714,104 @@ export function registerStorefrontV1Routes(app: Express): void {
     },
   );
 
-  // Server-side thumbnail-generering med ffmpeg. Vi laster ned video-en
-  // fra objekt-storage, henter ut én frame ved 1 sek, komprimerer med
-  // Sharp og laster opp til en ny objekt-entity. Returnerer både duration
-  // (sek) og objectPath til thumbnail. Best-effort: ved feil returneres
-  // null så vi ikke blokkerer innsending.
-  async function generateVideoThumbnail(videoPath: string): Promise<{ thumbnailObjectPath: string | null; durationSec: number | null }> {
+  // Resultat fra validateAndProcessVideo. `ok=false` betyr at vi har slettet
+  // det opplastede objektet og at klienten skal få 400 med oppgitt grunn.
+  type VideoProcessResult =
+    | { ok: true; durationSec: number | null; thumbnailObjectPath: string | null }
+    | { ok: false; status: 400; error: string };
+
+  // Laster ned video-objektet, verifiserer at det faktisk er en
+  // MP4/MOV-fil (magic bytes + ffprobe + duration), og produserer en
+  // thumbnail i én pass slik at vi ikke laster ned to ganger. Sletter
+  // objektet fra storage hvis validering feiler.
+  async function validateAndProcessVideo(videoPath: string): Promise<VideoProcessResult> {
     const fs = await import("node:fs/promises");
     const fssync = await import("node:fs");
     const os = await import("node:os");
     const path = await import("node:path");
     const { randomUUID } = await import("node:crypto");
+    const { ObjectStorageService } = await import(
+      "../replit_integrations/object_storage/objectStorage"
+    );
+    const svc = new ObjectStorageService();
+
+    // Hent fil-referanse + metadata først så vi kan avvise altfor store
+    // objekter uten å laste ned hele blob-en.
+    const file = await svc.getObjectEntityFile(videoPath);
+    let fileSize = 0;
+    try {
+      const [meta] = await file.getMetadata();
+      const sizeRaw = (meta as { size?: string | number } | null)?.size;
+      fileSize = typeof sizeRaw === "string" ? Number(sizeRaw) : Number(sizeRaw ?? 0);
+    } catch {
+      fileSize = 0;
+    }
+    const deleteObject = async () => {
+      try { await file.delete({ ignoreNotFound: true }); } catch (err) {
+        logger.warn("StorefrontV1", "Klarte ikke slette ugyldig video-objekt", { error: String(err), videoPath });
+      }
+    };
+    if (Number.isFinite(fileSize) && fileSize > VIDEO_REVIEW_MAX_VIDEO_BYTES) {
+      await deleteObject();
+      return { ok: false, status: 400, error: "Filen er for stor (maks 50 MB)" };
+    }
+
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "vrev-"));
     const localVideo = path.join(tmpDir, `in-${randomUUID()}.mp4`);
     const localThumb = path.join(tmpDir, `out-${randomUUID()}.jpg`);
-    let durationSec: number | null = null;
-    let thumbnailObjectPath: string | null = null;
+    const cleanupTmp = async () => {
+      try { await fs.rm(tmpDir, { recursive: true, force: true }); } catch { /* ignorer */ }
+    };
+
     try {
-      const { ObjectStorageService } = await import(
-        "../replit_integrations/object_storage/objectStorage"
-      );
-      const svc = new ObjectStorageService();
-      const file = await svc.getObjectEntityFile(videoPath);
-      // Last ned til lokal disk
+      // Last ned til lokal disk, men avbryt hvis vi overskrider 50 MB
+      // (i tilfelle metadata.size manglet eller var feil).
+      let downloaded = 0;
+      let aborted = false;
       await new Promise<void>((resolve, reject) => {
         const ws = fssync.createWriteStream(localVideo);
-        file.createReadStream().pipe(ws).on("finish", () => resolve()).on("error", reject);
+        const rs = file.createReadStream();
+        rs.on("data", (chunk: Buffer) => {
+          downloaded += chunk.length;
+          if (downloaded > VIDEO_REVIEW_MAX_VIDEO_BYTES) {
+            aborted = true;
+            rs.destroy();
+            ws.destroy();
+            reject(new Error("video_too_large"));
+          }
+        });
+        rs.pipe(ws).on("finish", () => resolve()).on("error", reject);
         ws.on("error", reject);
+      }).catch(async (err) => {
+        if (aborted) {
+          await deleteObject();
+          throw new Error("video_too_large");
+        }
+        throw err;
       });
+
+      // Magic-byte sjekk: ISO base media (mp4/mov) starter med "ftyp"
+      // ved offset 4. Avviser kjapt zip/exe/png/etc.
+      const fd = await fs.open(localVideo, "r");
+      const head = Buffer.alloc(32);
+      try {
+        await fd.read(head, 0, 32, 0);
+      } finally {
+        await fd.close();
+      }
+      if (!hasIsoBaseMediaMagic(head)) {
+        await deleteObject();
+        return { ok: false, status: 400, error: "Filen er ikke en gyldig MP4/MOV-video" };
+      }
+
       // fluent-ffmpeg har ikke @types-pakke installert. Vi importerer
       // dynamisk og kaster til en minimal lokal type som dekker presist
       // det subsettet av API-et vi bruker (ffprobe + runner-kjede).
-      interface FfprobeData { format?: { duration?: number } }
+      interface FfprobeStream { codec_type?: string }
+      interface FfprobeData {
+        format?: { duration?: number; format_name?: string };
+        streams?: FfprobeStream[];
+      }
       interface FfmpegRunner {
         seekInput(seconds: number): FfmpegRunner;
         frames(count: number): FfmpegRunner;
@@ -2751,43 +2829,77 @@ export function registerStorefrontV1Routes(app: Express): void {
         { default: FfmpegFactory } | FfmpegFactory;
       const ffmpeg: FfmpegFactory =
         "default" in ffmpegMod ? ffmpegMod.default : (ffmpegMod as FfmpegFactory);
-      // Probe duration
-      durationSec = await new Promise<number | null>((resolve) => {
-        ffmpeg.ffprobe(localVideo, (err: Error | null, data: { format?: { duration?: number } }) => {
+
+      // Probe format + streams. ffprobe er sannhetskilde — hvis det
+      // ikke kan tolke fila, er det ingen video.
+      const probe = await new Promise<FfprobeData | null>((resolve) => {
+        ffmpeg.ffprobe(localVideo, (err: Error | null, data: FfprobeData) => {
           if (err) return resolve(null);
-          const d = data?.format?.duration;
-          resolve(typeof d === "number" && isFinite(d) ? Math.round(d) : null);
+          resolve(data);
         });
       });
-      // Ekstraher frame ved 10 % (eller 1 sek) inn i klippet
-      const seek = durationSec ? Math.min(1, durationSec * 0.1) : 1;
-      await new Promise<void>((resolve, reject) => {
-        ffmpeg(localVideo)
-          .seekInput(seek)
-          .frames(1)
-          .size("720x?")
-          .output(localThumb)
-          .on("end", () => resolve())
-          .on("error", reject)
-          .run();
-      });
-      const sharp = (await import("sharp")).default;
-      const optimized = await sharp(localThumb).jpeg({ quality: 80 }).toBuffer();
-      // Last opp til objekt-storage via signert PUT
-      const uploadUrl = await svc.getObjectEntityUploadURL();
-      const putRes = await fetch(uploadUrl, {
-        method: "PUT",
-        body: optimized,
-        headers: { "Content-Type": "image/jpeg" },
-      });
-      if (!putRes.ok) throw new Error(`thumbnail upload failed: ${putRes.status}`);
-      thumbnailObjectPath = svc.normalizeObjectEntityPath(uploadUrl);
+      if (!probe) {
+        await deleteObject();
+        return { ok: false, status: 400, error: "Filen kunne ikke tolkes som video" };
+      }
+      const formatName = (probe.format?.format_name ?? "").toLowerCase();
+      const formatOk = VIDEO_REVIEW_VALID_FORMAT_TOKENS.some((tok) => formatName.includes(tok));
+      const hasVideoStream = (probe.streams ?? []).some((s) => s.codec_type === "video");
+      if (!formatOk || !hasVideoStream) {
+        await deleteObject();
+        return { ok: false, status: 400, error: "Filen er ikke en gyldig MP4/MOV-video" };
+      }
+      const rawDuration = probe.format?.duration;
+      if (typeof rawDuration !== "number" || !isFinite(rawDuration) || rawDuration <= 0) {
+        // Hvis ffprobe ikke kan bestemme varighet kan vi heller ikke
+        // håndheve 60-sek-grensen — avvis for å lukke loophole-en.
+        await deleteObject();
+        return { ok: false, status: 400, error: "Filen kunne ikke tolkes som video" };
+      }
+      const durationSec = Math.round(rawDuration);
+      if (durationSec > VIDEO_REVIEW_MAX_DURATION_SEC) {
+        await deleteObject();
+        return { ok: false, status: 400, error: "Videoen er for lang (maks 60 sek)" };
+      }
+
+      // Best-effort thumbnail. Ved feil her returnerer vi fortsatt
+      // ok=true, slik at en gyldig video aldri blokkeres pga. thumbnail-feil.
+      let thumbnailObjectPath: string | null = null;
+      try {
+        const seek = durationSec ? Math.min(1, durationSec * 0.1) : 1;
+        await new Promise<void>((resolve, reject) => {
+          ffmpeg(localVideo)
+            .seekInput(seek)
+            .frames(1)
+            .size("720x?")
+            .output(localThumb)
+            .on("end", () => resolve())
+            .on("error", reject)
+            .run();
+        });
+        const sharp = (await import("sharp")).default;
+        const optimized = await sharp(localThumb).jpeg({ quality: 80 }).toBuffer();
+        const uploadUrl = await svc.getObjectEntityUploadURL();
+        const putRes = await fetch(uploadUrl, {
+          method: "PUT",
+          body: optimized,
+          headers: { "Content-Type": "image/jpeg" },
+        });
+        if (!putRes.ok) throw new Error(`thumbnail upload failed: ${putRes.status}`);
+        thumbnailObjectPath = svc.normalizeObjectEntityPath(uploadUrl);
+      } catch (err) {
+        logger.warn("StorefrontV1", "Kunne ikke generere video-thumbnail", { error: String(err), videoPath });
+      }
+
+      return { ok: true, durationSec, thumbnailObjectPath };
     } catch (err) {
-      logger.warn("StorefrontV1", "Kunne ikke generere video-thumbnail", { error: String(err), videoPath });
+      if (err instanceof Error && err.message === "video_too_large") {
+        return { ok: false, status: 400, error: "Filen er for stor (maks 50 MB)" };
+      }
+      throw err;
     } finally {
-      try { await fs.rm(tmpDir, { recursive: true, force: true }); } catch { /* ignorer */ }
+      await cleanupTmp();
     }
-    return { thumbnailObjectPath, durationSec };
   }
 
 
@@ -2802,8 +2914,14 @@ export function registerStorefrontV1Routes(app: Express): void {
         return badRequest(res, "Ugyldig videoPath", []);
       }
       try {
-        // Server-side thumbnail + duration via ffmpeg/Sharp.
-        const { thumbnailObjectPath, durationSec } = await generateVideoThumbnail(v.videoPath);
+        // Server-side validering: verifiser at objektet faktisk er en
+        // MP4/MOV-video (magic bytes + ffprobe), at størrelsen er ≤ 50 MB
+        // og varighet ≤ 60 sek. Ugyldige objekter slettes og vi 400-er.
+        const processed = await validateAndProcessVideo(v.videoPath);
+        if (!processed.ok) {
+          return res.status(processed.status).json({ error: processed.error });
+        }
+        const { thumbnailObjectPath, durationSec } = processed;
         const videoUrl = resolveObjectPublicUrl(req, v.videoPath);
         const thumbnailUrl = thumbnailObjectPath ? resolveObjectPublicUrl(req, thumbnailObjectPath) : undefined;
         const created = await storage.createVideoReview({
