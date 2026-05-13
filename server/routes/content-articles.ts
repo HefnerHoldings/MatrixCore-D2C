@@ -15,6 +15,7 @@ import { jobQueue } from "../job-queue";
 import { logger } from "../logger";
 import { autoCategorize, registerImageGenerationHandler } from "./content-categories";
 import { invalidateArticleCaches } from "../cache";
+import { invalidateArticleSuggestions } from "./admin-articles-suggestions";
 import { autoTrackArticleKeywords } from "./seo-tools";
 
 export function registerContentArticleRoutes(app: Express) {
@@ -383,6 +384,11 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const article = await storage.updateArticle(req.params.id, updateData);
       invalidateArticleCaches();
       invalidateSitemapCache();
+      // Task #2202 — tøm AI-forslag-cachen for artikkelen ved publisering
+      // (innholdet kan ha endret seg siden forslagene ble generert).
+      invalidateArticleSuggestions(req.params.id).catch((err) =>
+        logger.error("ContentArticles", "Suggestion cache invalidate failed", { error: String(err) }),
+      );
       if (article?.slug) {
         pushArticleUrl(article.slug).catch(e => logger.error("IndexNow", "Push error", { error: String(e) }));
       }
