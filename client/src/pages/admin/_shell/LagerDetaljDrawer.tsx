@@ -295,7 +295,7 @@ export type LagerRecord = {
   produkt: string;
   beholdning: number;
   maks: number;
-  lager: string;
+  lager: string | null;
   // Task #1970 — warehouse-id (UUID) for det aktive lageret. Brukes til
   // å hente per-warehouse stykk-prognose. Optional fordi mockup-grenen
   // og deep-links via slug ikke alltid har id-en for hånden — da faller
@@ -309,6 +309,11 @@ export type LagerRecord = {
   reserved?: number;
   available?: number;
   inTransit30d?: number;
+  // Task #2240 — Ekte per-warehouse-fordeling fra
+  // `/api/admin/inventory/by-warehouse`. Drawer viser denne i stedet
+  // for seedet "Oslo/Bergen/Trondheim"-mock når den er satt. Tom array
+  // betyr "ingen registrerte lokasjoner" og rendres som tom-state.
+  fordeling?: { lokasjon: string; antall: number }[];
 };
 
 const standardRecord: LagerRecord = {
@@ -355,7 +360,7 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
               {r.kritisk && <StatusPill tone="crit">{t("lager.drawer.critical", "Kritisk")}</StatusPill>}
             </div>
             <div className="text-[12px] text-slate-500 mt-0.5">
-              {t("lager.drawer.sku", "SKU")}: <span className="font-mono">{r.sku}</span> · {t("lager.drawer.warehouse", "Lager")} <span className="font-medium text-slate-700">{r.lager}</span>
+              {t("lager.drawer.sku", "SKU")}: <span className="font-mono">{r.sku}</span> · {t("lager.drawer.warehouse", "Lager")} <span className="font-medium text-slate-700">{r.lager ?? "—"}</span>
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -381,7 +386,9 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
-              {t("lager.drawer.stockAt", "Beholdning på {{location}}", { location: r.lager })}
+              {r.lager
+                ? t("lager.drawer.stockAt", "Beholdning på {{location}}", { location: r.lager })
+                : t("lager.drawer.stockNoLocation", "Beholdning")}
             </div>
             <div className="flex items-baseline gap-3">
               <span className="text-3xl font-semibold text-slate-900 tabular-nums leading-none" data-testid="text-beholdning">{r.beholdning}</span>
@@ -449,19 +456,25 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
               {t("lager.drawer.distributionTitle", "Lager-fordeling — {{total}} totalt", { total: totalt })}
             </div>
-            <ul className="space-y-1.5">
-              {data.fordeling.map((l, i) => (
-                <li key={i} className="flex items-center gap-3" data-testid={`row-fordeling-${l.lokasjon.toLowerCase()}`}>
-                  <div className="w-24 text-[12px] text-slate-700 truncate">{l.lokasjon}</div>
-                  <div className="flex-1 h-2 bg-slate-100 rounded">
-                    <div className="h-2 rounded bg-blue-600" style={{ width: `${Math.min(l.andel * 1.8, 100)}%` }} />
-                  </div>
-                  <div className="text-[11px] tabular-nums text-slate-700 w-16 text-right">
-                    {l.antall} {t("lager.drawer.pieces", "stk")}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {data.fordeling.length === 0 ? (
+              <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid="state-fordeling-empty">
+                {t("lager.drawer.distributionEmpty", "Ingen registrerte lokasjoner for dette SKU-et.")}
+              </div>
+            ) : (
+              <ul className="space-y-1.5">
+                {data.fordeling.map((l, i) => (
+                  <li key={i} className="flex items-center gap-3" data-testid={`row-fordeling-${l.lokasjon.toLowerCase()}`}>
+                    <div className="w-24 text-[12px] text-slate-700 truncate">{l.lokasjon}</div>
+                    <div className="flex-1 h-2 bg-slate-100 rounded">
+                      <div className="h-2 rounded bg-blue-600" style={{ width: `${Math.min(l.andel * 1.8, 100)}%` }} />
+                    </div>
+                    <div className="text-[11px] tabular-nums text-slate-700 w-16 text-right">
+                      {l.antall} {t("lager.drawer.pieces", "stk")}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           {record && record.sku ? (
@@ -473,42 +486,59 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("lager.drawer.proposedPurchase", "Foreslått innkjøp")}</div>
-            <div className="rounded-md border border-slate-200 p-3 text-sm space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-500">{t("lager.drawer.supplier", "Leverandør")}</span>
-                <span className="font-medium text-slate-800">{data.leverandor.navn}</span>
+            {data.leverandor ? (
+              <div className="rounded-md border border-slate-200 p-3 text-sm space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{t("lager.drawer.supplier", "Leverandør")}</span>
+                  <span className="font-medium text-slate-800">{data.leverandor.navn}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{t("lager.drawer.quantity", "Antall")}</span>
+                  <span className="font-semibold tabular-nums" data-testid="text-foreslatt-antall">
+                    {innkjopAntall} {t("lager.drawer.pieces", "stk")}
+                    <span className="ml-1 text-[10px] font-normal text-slate-500">({innkjopKilde})</span>
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{t("lager.drawer.leadTime", "Ledetid")}</span>
+                  <span className="font-medium text-slate-800">{data.leverandor.ledetid}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{t("lager.drawer.estimatedCost", "Estimert kostnad")}</span>
+                  <span className="font-semibold tabular-nums">kr {(innkjopAntall * data.leverandor.stykkpris).toLocaleString("nb-NO")}</span>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">{t("lager.drawer.quantity", "Antall")}</span>
+            ) : (
+              <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid="state-leverandor-empty">
+                {t("lager.drawer.supplierEmpty", "Ingen leverandør registrert for dette SKU-et.")}
+                {" "}
                 <span className="font-semibold tabular-nums" data-testid="text-foreslatt-antall">
                   {innkjopAntall} {t("lager.drawer.pieces", "stk")}
-                  <span className="ml-1 text-[10px] font-normal text-slate-500">({innkjopKilde})</span>
-                </span>
+                </span>{" "}
+                <span className="text-[10px] text-slate-500">({innkjopKilde})</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">{t("lager.drawer.leadTime", "Ledetid")}</span>
-                <span className="font-medium text-slate-800">{data.leverandor.ledetid}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">{t("lager.drawer.estimatedCost", "Estimert kostnad")}</span>
-                <span className="font-semibold tabular-nums">kr {(innkjopAntall * data.leverandor.stykkpris).toLocaleString("nb-NO")}</span>
-              </div>
-            </div>
+            )}
           </section>
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("lager.drawer.purchaseHistory", "Innkjøps-historikk")}</div>
-            <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {data.innkjop.map((p, i) => (
-                <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-po-${p.kode}`}>
-                  <div>
-                    <div className="text-sm font-medium text-slate-800 font-mono">{p.kode}</div>
-                    <div className="text-[11px] text-slate-500">{p.antall} {t("lager.drawer.pieces", "stk")} · {p.dato}</div>
-                  </div>
-                  <StatusPill tone={p.status === "neutral" ? "neutral" : p.status}>{p.statusLabel}</StatusPill>
-                </li>
-              ))}
-            </ul>
+            {data.innkjop.length === 0 ? (
+              <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid="state-innkjop-empty">
+                {t("lager.drawer.purchaseHistoryEmpty", "Ingen registrerte innkjøpsordrer for dette SKU-et.")}
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {data.innkjop.map((p, i) => (
+                  <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-po-${p.kode}`}>
+                    <div>
+                      <div className="text-sm font-medium text-slate-800 font-mono">{p.kode}</div>
+                      <div className="text-[11px] text-slate-500">{p.antall} {t("lager.drawer.pieces", "stk")} · {p.dato}</div>
+                    </div>
+                    <StatusPill tone={p.status === "neutral" ? "neutral" : p.status}>{p.statusLabel}</StatusPill>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
 

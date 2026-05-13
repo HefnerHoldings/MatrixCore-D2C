@@ -66,7 +66,7 @@ export function KatalogStatusCard({
             </thead>
             <tbody>
               {all.slice(0, 12).map((r) => {
-                const activate = () => onOpenLager({ sku: r.slug, produkt: r.name, beholdning: 0, maks: 0, lager: "Oslo", hastighet: "—", eta: "—", kritisk: r.status === "archived" }, r.slug);
+                const activate = () => onOpenLager({ sku: r.slug, produkt: r.name, beholdning: 0, maks: 0, lager: null, hastighet: "—", eta: "—", kritisk: r.status === "archived" }, r.slug);
                 return (
                   <tr
                     key={r.id}

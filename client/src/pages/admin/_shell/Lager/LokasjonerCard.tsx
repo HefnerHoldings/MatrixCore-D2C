@@ -1,13 +1,12 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, StatusPill } from "../_shell";
-import { AdminEmptyState } from "../_states";
 import type { FrontLite, MatrixResponse } from "./types";
 import i18n from "@/i18n";
 
 // Task #727 + #1973 — Lokasjoner & fronter (3PL-flagg + kapasitet).
 // Hentet ut fra Lager.tsx for å holde fane-filen lesbar.
-export function LokasjonerCard({ matrix, fronts }: { matrix: MatrixResponse; fronts: FrontLite[] }) {
+export function LokasjonerCard({ matrix, fronts, onRefetch }: { matrix: MatrixResponse; fronts: FrontLite[]; onRefetch?: () => void }) {
   const qc = useQueryClient();
   const [frontFilter, setFrontFilter] = useState<string>("");
   const [frontSortDir, setFrontSortDir] = useState<"asc" | "desc">("asc");
@@ -72,7 +71,9 @@ export function LokasjonerCard({ matrix, fronts }: { matrix: MatrixResponse; fro
       subtitle={`${matrix.warehouses.length} lokasjon(er) — knytt hver til en partner-front, sett 3PL og kapasitet`}
       className="col-span-12"
     >
-      {matrix.warehouses.length === 0 && <AdminEmptyState />}
+      {matrix.warehouses.length === 0 && (
+        <CreateFirstWarehouse onCreated={() => { qc.invalidateQueries({ queryKey: ["/api/admin/inventory/by-warehouse"] }); qc.invalidateQueries({ queryKey: ["/api/admin/warehouses"] }); onRefetch?.(); }} />
+      )}
       {matrix.warehouses.length > 0 && (
         <>
           <div className="flex items-center gap-3 mb-3 text-sm flex-wrap">
@@ -224,6 +225,95 @@ export function LokasjonerCard({ matrix, fronts }: { matrix: MatrixResponse; fro
         </div>
       )}
     </Card>
+  );
+}
+
+// Task #2240 — Eksplisitt empty-state med "Opprett lokasjon"-CTA. Erstatter
+// den generiske `AdminEmptyState`. Posterer minimum (kode + navn) til
+// `/api/admin/warehouses`; resten kan redigeres etterpå i tabellen.
+function CreateFirstWarehouse({ onCreated }: { onCreated: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const createMut = useMutation({
+    mutationFn: async () => {
+      const r = await fetch(`/api/admin/warehouses`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.trim(), name: name.trim() }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+    },
+    onSuccess: () => {
+      setOpen(false);
+      setCode("");
+      setName("");
+      onCreated();
+    },
+  });
+  const canSubmit = code.trim().length > 0 && name.trim().length > 0 && !createMut.isPending;
+  return (
+    <div className="px-3 py-6 text-center" data-testid="state-locations-empty">
+      <div className="text-sm font-medium text-slate-700 mb-1">Ingen lokasjoner registrert</div>
+      <div className="text-[12px] text-slate-500 mb-3">
+        Opprett din første lager-lokasjon for å begynne å spore beholdning.
+      </div>
+      {!open ? (
+        <button
+          type="button"
+          className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800"
+          onClick={() => setOpen(true)}
+          data-testid="btn-opprett-lokasjon"
+        >+ Opprett lokasjon</button>
+      ) : (
+        <form
+          className="inline-flex flex-col gap-2 items-stretch text-left max-w-sm mx-auto"
+          onSubmit={(e) => { e.preventDefault(); if (canSubmit) createMut.mutate(); }}
+        >
+          <label className="text-[11px] text-slate-500">
+            Kode
+            <input
+              className="block w-full border border-slate-200 px-2 py-1 text-sm mt-1"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="OSL-01"
+              data-testid="input-warehouse-code"
+              autoFocus
+            />
+          </label>
+          <label className="text-[11px] text-slate-500">
+            Navn
+            <input
+              className="block w-full border border-slate-200 px-2 py-1 text-sm mt-1"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Hovedlager Oslo"
+              data-testid="input-warehouse-name"
+            />
+          </label>
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              className="text-sm border border-slate-200 px-3 py-1.5 rounded-md hover:bg-slate-50"
+              onClick={() => { setOpen(false); }}
+              data-testid="btn-opprett-lokasjon-cancel"
+            >Avbryt</button>
+            <button
+              type="submit"
+              className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
+              disabled={!canSubmit}
+              data-testid="btn-opprett-lokasjon-submit"
+            >{createMut.isPending ? "Lagrer…" : "Lagre"}</button>
+          </div>
+          {createMut.isError && (
+            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1.5" data-testid="error-create-warehouse">
+              {(createMut.error as Error).message}
+            </div>
+          )}
+        </form>
+      )}
+    </div>
   );
 }
 
