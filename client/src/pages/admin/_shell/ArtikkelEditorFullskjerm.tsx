@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadArticleDraft, saveArticleDraft, loadJSON, saveJSON, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiMutation } from "@/lib/useMockApi";
-import { useArticle, useArticleQuality, type ArticleQuality } from "@/hooks/useAdminApi";
+import { useArticle, useArticleQuality, useArticleSuggestions, type ArticleQuality, type ArticleSuggestionField } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
 
 import { useTranslation } from "react-i18next";
@@ -105,6 +105,134 @@ function EmptyState({ onClose }: { onClose: () => void }) {
   );
 }
 
+type AiPanelProps = {
+  articleId: string;
+  currentTittel: string;
+  onClose: () => void;
+  onApplyHeadline: (text: string) => void;
+  onApplyParagraph: (text: string) => void;
+  onApplySeo: (text: string) => void;
+};
+
+function AiSuggestPanel({ articleId, currentTittel, onClose, onApplyHeadline, onApplyParagraph, onApplySeo }: AiPanelProps) {
+  const [field, setField] = useState<ArticleSuggestionField>("paragraph");
+  const [prompt, setPrompt] = useState<string>("");
+  const sug = useArticleSuggestions(articleId);
+
+  useEffect(() => {
+    if (!prompt && currentTittel) setPrompt(currentTittel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const isBusy = sug.status === "loading" || sug.status === "streaming";
+  const tabs: { id: ArticleSuggestionField; label: string }[] = [
+    { id: "headline", label: "Tittel" },
+    { id: "seo", label: "SEO" },
+    { id: "paragraph", label: "Avsnitt" },
+  ];
+
+  const apply = () => {
+    if (!sug.text) return;
+    if (field === "headline") onApplyHeadline(sug.text);
+    else if (field === "seo") onApplySeo(sug.text);
+    else onApplyParagraph(sug.text);
+  };
+
+  return (
+    <aside
+      className="w-[320px] bg-white border-r border-slate-200 overflow-auto p-4 space-y-3"
+      data-testid="panel-ai-suggest"
+    >
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase">AI-skriv</div>
+        <button
+          onClick={onClose}
+          className="text-[11px] text-slate-500 hover:text-slate-900"
+          data-testid="btn-ai-lukk"
+        >
+          Lukk
+        </button>
+      </div>
+
+      <div className="flex gap-1" data-testid="ai-tabs">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setField(tab.id)}
+            className={`flex-1 text-[12px] rounded px-2 py-1 border ${field === tab.id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}
+            data-testid={`btn-ai-tab-${tab.id}`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <textarea
+        value={prompt}
+        onChange={(e) => setPrompt(e.target.value)}
+        rows={3}
+        placeholder="Beskriv hva du vil ha …"
+        className="w-full text-[13px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-slate-300"
+        data-testid="input-ai-prompt"
+      />
+
+      <div className="flex gap-2">
+        <button
+          onClick={() => sug.request({ field, prompt }).catch(() => {})}
+          disabled={!prompt.trim() || isBusy}
+          className="flex-1 text-[12px] bg-slate-900 text-white rounded px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
+          data-testid="btn-ai-generer"
+        >
+          {isBusy ? "Genererer …" : "Generer forslag"}
+        </button>
+        {sug.status !== "idle" && (
+          <button
+            onClick={() => sug.reset()}
+            className="text-[12px] border border-slate-200 rounded px-2 py-1.5 hover:bg-slate-50"
+            data-testid="btn-ai-nullstill"
+          >
+            Nullstill
+          </button>
+        )}
+      </div>
+
+      {sug.status === "error" && (
+        <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5" data-testid="text-ai-feil">
+          {sug.error ?? "AI-feil"}
+        </div>
+      )}
+
+      {(sug.status === "streaming" || sug.status === "done" || (sug.status === "loading" && sug.text)) && (
+        <div className="space-y-2" data-testid="ai-resultat">
+          <div className="text-[13px] text-slate-800 whitespace-pre-wrap border border-slate-200 rounded p-2 bg-slate-50 min-h-[60px]" data-testid="text-ai-forslag">
+            {sug.text || "…"}
+            {sug.status === "streaming" && <span className="text-slate-400">▍</span>}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span data-testid="text-ai-meta">
+              {sug.cached
+                ? "Cache-treff"
+                : sug.ttftMs != null
+                ? `Første tegn ${sug.ttftMs} ms${sug.latencyMs != null ? ` • ferdig ${sug.latencyMs} ms` : ""}`
+                : sug.latencyMs != null
+                ? `${sug.latencyMs} ms`
+                : ""}
+            </span>
+            <button
+              onClick={apply}
+              disabled={!sug.text || isBusy}
+              className="text-[12px] bg-emerald-600 text-white rounded px-2 py-1 hover:bg-emerald-700 disabled:opacity-50"
+              data-testid="btn-ai-bruk"
+            >
+              Bruk
+            </button>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
+
 function EditorBody({ onClose, record }: { onClose: () => void; record: ArtikkelRecord }) {
   const { t } = useTranslation();
   useEscClose(onClose);
@@ -138,6 +266,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record: Artikkel
 
   const [tittel, setTittel] = useState<string>(r.tittel);
   const [avsnitt, setAvsnitt] = useState<string[]>([]);
+  const [aiPanelOpen, setAiPanelOpen] = useState<boolean>(false);
   const [sistLagret, setSistLagret] = useState<string>(formatLastSaved(quality?.lastSavedAt ?? null));
   const [dirty, setDirty] = useState<boolean>(false);
   const [hasLocalDraft, setHasLocalDraft] = useState<boolean>(false);
@@ -307,6 +436,9 @@ function EditorBody({ onClose, record }: { onClose: () => void; record: Artikkel
             <button
               key={v.id}
               title={v.navn}
+              onClick={() => {
+                if (v.id === "ai") setAiPanelOpen((o) => !o);
+              }}
               className="w-8 h-8 grid place-items-center rounded text-[12px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               data-testid={`btn-tool-${v.id}`}
             >
@@ -314,6 +446,28 @@ function EditorBody({ onClose, record }: { onClose: () => void; record: Artikkel
             </button>
           ))}
         </aside>
+
+        {aiPanelOpen && (
+          <AiSuggestPanel
+            articleId={r.id}
+            currentTittel={tittel}
+            onClose={() => setAiPanelOpen(false)}
+            onApplyHeadline={(text) => {
+              oppdaterTittel(text);
+              setAiPanelOpen(false);
+            }}
+            onApplyParagraph={(text) => {
+              setAvsnitt((prev) => [...prev, text]);
+              setDirty(true);
+              setAiPanelOpen(false);
+            }}
+            onApplySeo={(text) => {
+              setAvsnitt((prev) => [text, ...prev]);
+              setDirty(true);
+              setAiPanelOpen(false);
+            }}
+          />
+        )}
 
         <main className="flex-1 overflow-auto bg-slate-50">
           <div className="max-w-3xl mx-auto py-12 px-12 bg-white min-h-full shadow-sm border-x border-slate-200">

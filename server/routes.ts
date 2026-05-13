@@ -21,6 +21,7 @@ import { getGoogleIndexingHistory, pushAllArticlesToGoogleIndexing } from "./goo
 import { runFullAudit, fixCheck } from "./seo-audit";
 import { registerContentCategoryRoutes } from "./routes/content-categories";
 import { registerContentArticleRoutes } from "./routes/content-articles";
+import { registerAdminArticleSuggestionsRoutes } from "./routes/admin-articles-suggestions";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerSubscriptionAdminRoutes } from "./routes/subscriptions-admin";
 import { registerSubscriptionAnalyticsRoutes } from "./routes/subscriptions-analytics";
@@ -1065,6 +1066,7 @@ export async function registerRoutes(
   registerAdminReorderInvitationsRoutes(app);
   registerContentCategoryRoutes(app);
   registerContentArticleRoutes(app);
+  registerAdminArticleSuggestionsRoutes(app);
   registerAnalyticsRoutes(app);
   registerTrackingRoutes(app);
   registerOrderRoutes(app);
