@@ -469,22 +469,71 @@ function PortalAuthForm({ portalCustomMessage, portalCustomDescription }: { port
 // Task #746 — abonnement-panel med oppsigelses-flyt der "Pause i stedet"
 // er primær-CTA og "Si opp" er sekundær. Pause-API finnes allerede
 // (POST /api/admin/internal-subscriptions/:id/pause), her viser vi den
-// kunde-vendte UI-flyten. Mockup bruker en hardkodet eksempel-abo siden
-// portal-API-et fortsatt er 501 i v1; når portal-token kommer, byttes
-// den hardkodede staten ut med live data.
+// kunde-vendte UI-flyten. Lister abonnement via
+// GET /api/customer-portal/subscriptions; viser tom-state når listen er
+// tom eller endepunktet ikke er tilgjengelig (HTTP 404/501).
 type FlowState = "idle" | "choosing" | "pausing" | "paused" | "cancelling" | "cancelled" | "error";
+type PortalSubscription = {
+  id: string;
+  name: string;
+  nextBilling: string | null;
+  price: string | null;
+};
 function SubscriptionPanel() {
   const [state, setState] = useState<FlowState>("idle");
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  // Eksempel-abonnement i påvente av at /portal/subscriptions-listen
-  // returnerer ekte data for innlogget kunde. ID-en peker mot et reelt
-  // mønster slik at API-kall hit treffer riktig route i full integrasjon.
-  const sample = {
-    id: "sub_demo_royal_tan",
-    name: "Royal Tan Betakaroten+",
-    nextBilling: "23. mai 2026",
-    price: "228 kr / mnd",
-  };
+  const [loading, setLoading] = useState(true);
+  const [subscription, setSubscription] = useState<PortalSubscription | null>(null);
+  const [available, setAvailable] = useState<boolean>(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await portalFetch("/api/customer-portal/subscriptions");
+        if (cancelled) return;
+        if (res.status === 404 || res.status === 501) {
+          setAvailable(false);
+          return;
+        }
+        if (!res.ok) {
+          setErrMsg(`Kunne ikke hente abonnement (HTTP ${res.status}).`);
+          return;
+        }
+        const data = (await res.json().catch(() => null)) as { subscriptions?: PortalSubscription[] } | null;
+        const first = data?.subscriptions?.[0] ?? null;
+        setSubscription(first);
+      } catch (e) {
+        if (cancelled) return;
+        setAvailable(false);
+        setErrMsg(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div data-testid="state-sub-loading" style={{ marginTop: 16, padding: "12px 14px", fontSize: 13, color: "#666" }}>
+        Henter abonnement…
+      </div>
+    );
+  }
+  if (!available || !subscription) {
+    return (
+      <div
+        data-testid="state-sub-empty"
+        style={{ marginTop: 16, padding: "12px 14px", border: "1px solid #e5e5e5", borderRadius: 8, background: "#fafaf8", fontSize: 13, color: "#666" }}
+      >
+        Du har ingen aktive abonnement.
+      </div>
+    );
+  }
+  const sample = subscription;
   async function callPortalAction(path: string): Promise<boolean> {
     try {
       const res = await portalFetch(path, {

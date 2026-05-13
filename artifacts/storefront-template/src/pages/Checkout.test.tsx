@@ -82,6 +82,7 @@ describe("<Checkout /> — feature_disabled-banner", () => {
       new FeatureDisabledError("checkout", "demo-front", "Av"),
     );
 
+    seedSubscriptionCart();
     renderAt("/kasse");
     await clickStart();
 
@@ -100,6 +101,7 @@ describe("<Checkout /> — feature_disabled-banner", () => {
       message: "Av",
     });
 
+    seedSubscriptionCart();
     renderAt("/kasse");
     await clickStart();
 
@@ -113,6 +115,7 @@ describe("<Checkout /> — feature_disabled-banner", () => {
       new FeatureDisabledError("reviews", "demo-front"),
     );
 
+    seedSubscriptionCart();
     renderAt("/kasse");
     await clickStart();
 
@@ -133,6 +136,7 @@ describe("<Checkout /> — feature_disabled-banner", () => {
       expiresAt: "2026-12-31T23:59:59Z",
     });
 
+    seedSubscriptionCart();
     renderAt("/kasse");
     await clickStart();
 
@@ -220,6 +224,7 @@ describe("<Checkout /> — rabattkode", () => {
       jsonResponse({ ok: true, code: "VELKOMMEN10", discountAmount: 1990, freeShipping: false }),
     );
 
+    seedSubscriptionCart();
     renderAt("/kasse");
     fireEvent.change(await screen.findByTestId("input-discount-code"), { target: { value: "VELKOMMEN10" } });
     fireEvent.click(screen.getByTestId("button-apply-discount"));
@@ -618,6 +623,7 @@ describe("<Checkout /> — valuta-velger lagres på ordren", () => {
       expiresAt: "2026-12-31T23:59:59Z",
     });
 
+    seedSubscriptionCart();
     renderWithI18n("/kasse");
 
     // Vent til I18nProvider har lastet konfig — picker rendres først da.
