@@ -37,6 +37,13 @@ import {
   processAiSuggestionLatencyPrune,
   aiSuggestionLatencyRetentionInputSchema,
 } from "../scheduler/ai-suggestion-latency-prune";
+import {
+  getVideoReviewUploadsCleanupLastRun,
+  getVideoReviewUploadsCleanupLastSuccessAt,
+  VIDEO_REVIEW_UPLOADS_CLEANUP_STALE_THRESHOLD_MS,
+  VIDEO_REVIEW_UPLOADS_CLEANUP_DEFAULT_AGE_HOURS,
+  processVideoReviewUploadsCleanup,
+} from "../scheduler/video-review-uploads-cleanup";
 import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
@@ -1375,6 +1382,57 @@ export function registerCampaignPageRoutes(app: Express) {
       });
     } catch (error) {
       logger.error("CampaignPages", "ai-suggestion-latency-retention run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Task #2227 — Last-run-status + stale-watch for den nattlige
+  // `video_review_uploads_cleanup`-jobben (Task #2222). Jobben har ingen
+  // bruker-justerbar retention (kun env-overstyring av `ageHours`), så
+  // dette endepunktet er kun lese-status. Manuell trigger er begrenset
+  // til superadmin (frontId IS NULL).
+  // ---------------------------------------------------------------------
+  app.get("/api/admin/video-review-uploads-cleanup", requireAdmin, async (_req, res) => {
+    try {
+      const lastRun = await getVideoReviewUploadsCleanupLastRun();
+      const lastSuccessAt = await getVideoReviewUploadsCleanupLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > VIDEO_REVIEW_UPLOADS_CLEANUP_STALE_THRESHOLD_MS;
+      res.json({
+        defaultAgeHours: VIDEO_REVIEW_UPLOADS_CLEANUP_DEFAULT_AGE_HOURS,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(VIDEO_REVIEW_UPLOADS_CLEANUP_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente video-review-uploads-cleanup feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente status" });
+    }
+  });
+
+  app.post("/api/admin/video-review-uploads-cleanup/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre cleanup manuelt" });
+      }
+      const result = await processVideoReviewUploadsCleanup();
+      await logAudit(req, "video_review_uploads_cleanup_run_now", "automation_runs", "video_review_uploads_cleanup", { result });
+      const lastRun = await getVideoReviewUploadsCleanupLastRun();
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Cleanup-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "video-review-uploads-cleanup run-now feilet", { error: String(error) });
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   });

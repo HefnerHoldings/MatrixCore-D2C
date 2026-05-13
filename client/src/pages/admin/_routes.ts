@@ -235,6 +235,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // lenge `ai_suggestion_latency_samples` tas vare på, se siste-
       // kjøring og fanger stale jobb via banner.
       "ai-latency-retensjon": "AiLatencyRetensjon",
+      // Task #2227 — Drifts-flate for den nattlige
+      // `video_review_uploads_cleanup`-jobben (Task #2222). Last-run +
+      // stale-watch + manuell trigger; ingen retention-editor (kun env).
+      "video-cleanup-status": "VideoCleanupStatus",
       // Task #482 — Tema- og blokk-system per front.
       // Task #2098 — Tema-overrides og Hello-Front-håndtering er slått
       // sammen til én flate under MatrixCore → Temaer. Slugen bevares

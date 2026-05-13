@@ -359,6 +359,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // `ai_suggestion_latency_prune` (hvor lenge AI-latency-samples
         // bevares) + last-run/stale-banner.
         { id: "ai-latency-retensjon", label: "AI-latency-retention", icon: <span>⏳</span>, active: isActive("ai-latency-retensjon") },
+        // Task #2227 — Drifts-flate for den nattlige
+        // `video_review_uploads_cleanup`-jobben (Task #2222). Last-run +
+        // stale-watch + manuell trigger.
+        { id: "video-cleanup-status", label: "Video-opprydding", icon: <span>⏳</span>, active: isActive("video-cleanup-status") },
       ],
     },
   ];
