@@ -17,8 +17,8 @@
 import { useEffect, useRef, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
-import { formatCurrency } from "@/hooks/useAdminApi";
 import {
+  formatCurrency,
   usePriceLists,
   usePriceListDetail,
   useCreatePriceList,

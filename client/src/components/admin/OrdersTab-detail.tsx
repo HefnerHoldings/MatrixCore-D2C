@@ -23,7 +23,7 @@ import {
   Download,
   Send,
 } from "lucide-react";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -47,7 +47,6 @@ import {
   getStatusBadge,
   formatDate,
 } from "./OrdersTab-types";
-import { formatKr } from "@/lib/admin-utils";
 import { BehaviorScoreWhyPopover } from "./BehaviorScoreWhyPopover";
 import { TrackingTimeline } from "./TrackingTimeline";
 import { EmailNotificationPill, type EmailNotificationStatus } from "./EmailNotificationPill";

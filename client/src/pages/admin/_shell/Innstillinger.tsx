@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
@@ -50,7 +50,6 @@ import {
   subscribeAdminDisplayPreferences,
   type AdminDateFormat,
 } from "@/lib/admin-display-preferences";
-import { useSyncExternalStore } from "react";
 
 const accent = ACCENTS.cyan;
 

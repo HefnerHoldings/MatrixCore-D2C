@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { AlertTriangle, Loader2, RefreshCw, X, TrendingDown } from "lucide-react";
 
 interface CannibalizationSummary {
@@ -18,7 +18,6 @@ interface CannibalizationSummary {
   }>;
 }
 
-import { formatKr } from "@/lib/admin-utils";
 
 import { useTranslation } from "react-i18next";
 export function CannibalizationPanel() {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -14,7 +14,6 @@ import {
   bulkExportSupportThreadsCsv,
   type SupportThreadRow,
 } from "@/hooks/useAdminApi";
-import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { InboxAltContent } from "./InboxAlt";
 
