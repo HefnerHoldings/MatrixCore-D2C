@@ -6,6 +6,7 @@ import { LexiWorkspace } from "./LexiWorkspace";
 import type { LexiOrbInferResponse, LexiOrbState } from "@shared/lexi-orb/types";
 import { useCoreVoice, type StopRecordingResult } from "./useCoreVoice";
 import { useCoreActions, type CoreAction, isSkillAction, SKILL_ACTIONS } from "./useCoreActions";
+import { useLexiObjectContext } from "./useLexiObjectContext";
 import { useCoreElementRegistry } from "./useCoreElementRegistry";
 import { CoreHighlight } from "./CoreHighlight";
 import { useProactiveAlerts } from "./useProactiveAlerts";
@@ -151,6 +152,7 @@ export function CoreOrbContainer() {
   const { isRecording, amplitude, freqDataRef, startRecording, stopRecording, speak, isSpeaking, stopSpeaking, clearError } =
     useCoreVoice();
   const { executeAction } = useCoreActions();
+  const lexiObjectContext = useLexiObjectContext();
   const { locateElement, findElement, getElementsForAIContext } = useCoreElementRegistry();
   const [location] = useLocation();
   const navContext = useNavigationContext();
@@ -476,6 +478,14 @@ export function CoreOrbContainer() {
         const body: any = {
           messages: history,
         };
+        if (lexiObjectContext.type !== "unknown" && lexiObjectContext.data) {
+          body.objectContext = {
+            type: lexiObjectContext.type,
+            id: lexiObjectContext.id,
+            data: lexiObjectContext.data,
+            routePath: lexiObjectContext.routePath,
+          };
+        }
 
         if (chatOpen) {
           body.workspaceContext = {
@@ -784,6 +794,56 @@ export function CoreOrbContainer() {
   const executeSkillAction = useCallback(
     async (action: CoreAction) => {
       try {
+        if (action.action === "invoke_skill" && action.skillId) {
+          const prep = await fetch("/api/core/skills/prepare", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ skillId: action.skillId, params: action.params ?? {} }),
+          });
+          const prepData = await prep.json();
+          if (!prep.ok || !prepData.ok) {
+            const why = prepData?.error ?? "Kunne ikke forberede handlingen";
+            setMessages((prev) => [...prev, { id: nextId(), role: "assistant", content: why, timestamp: new Date() }]);
+            speak(why);
+            return;
+          }
+          // Eksplisitt bekreftelse: bruker MÅ skrive "bekreft" (eller si det
+          // — voice-loopen sender den transkriberte teksten her). Tom/feil
+          // frase ⇒ avbryt.
+          const phrase = window.prompt(
+            `${prepData.preview}\n\nSkriv "bekreft" for å gjennomføre, eller la være tom for å avbryte.`,
+            ""
+          );
+          const wantsToConfirm = !!phrase && /^bekreft/i.test(phrase.trim());
+          if (!wantsToConfirm) {
+            await fetch("/api/core/skills/cancel", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify({ token: prepData.token }),
+            }).catch(() => {});
+            setMessages((prev) => [...prev, { id: nextId(), role: "assistant", content: "Avbrutt.", timestamp: new Date() }]);
+            return;
+          }
+          const conf = await fetch("/api/core/skills/confirm", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ token: prepData.token, confirmation: phrase!.trim() }),
+          });
+          const confData = await conf.json();
+          const msg = confData?.result?.message ?? confData?.error ?? "Handlingen er utført.";
+          setMessages((prev) => [...prev, { id: nextId(), role: "assistant", content: msg, timestamp: new Date() }]);
+          if (conf.ok && confData.ok) {
+            speak(msg);
+            const nav = confData?.result?.navigatePath;
+            if (nav) setTimeout(() => executeAction({ action: "navigate", path: nav }), 1200);
+          } else {
+            speak(msg);
+          }
+          return;
+        }
         const skillTypeMap: Record<string, string> = {
           create_document: "document",
           create_email_draft: "email",

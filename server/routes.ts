@@ -1036,6 +1036,16 @@ export async function registerRoutes(
   const coreOrbRoutes = (await import("./routes/core-orb")).default;
   app.use("/api/lexi-orb", lexiOrbRoutes);
   app.use("/api/core", coreOrbRoutes);
+  const lexiSkillRoutes = (await import("./routes/lexi-skills")).default;
+  app.use("/api/core/skills", lexiSkillRoutes);
+  const { registerAdminLexiAuditRoutes } = await import("./routes/admin-lexi-audit");
+  registerAdminLexiAuditRoutes(app);
+  // Belt-and-braces: sørg for unique-indekser for ON CONFLICT-upserts (rate-limit + cost-meter)
+  // selv om db:push ikke er kjørt på prod-noden.
+  const { ensureSkillIndexes } = await import("./services/lexi-orb/skill-executor");
+  const { ensureAiCostUniqueIndex } = await import("./services/lexi-orb/cost-tracker");
+  Promise.all([ensureSkillIndexes(), ensureAiCostUniqueIndex()])
+    .catch((err) => console.warn("[lexi/ensure-indexes]", err));
   // SSE-bro: bundlen lytter på /api/notifications/stream
   app.get("/api/notifications/stream", (req, res, next) => {
     (req as any).url = "/__notifications-stream";

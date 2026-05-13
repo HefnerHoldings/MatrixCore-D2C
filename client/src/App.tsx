@@ -45,6 +45,7 @@ const KampanjeHubPage = lazy(() => import("@/pages/admin/KampanjeHubPage"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const FraudProfiles = lazy(() => import("@/pages/admin/_shell/FraudProfiles"));
 const FraudSignatures = lazy(() => import("@/pages/admin/_shell/FraudSignatures"));
+const LexiAuditPage = lazy(() => import("@/pages/admin/LexiAuditPage"));
 
 // Staff-/transaksjons-ruter (ikke storefront-publikum, ikke admin-shell):
 // disse blir i admin-bundlen fordi de er korte tokeniserte stier som
@@ -214,6 +215,15 @@ function Router() {
           )}
         </Route>
         {/* Per-blueprint editor for content-plan items. */}
+        <Route path="/admin/drift/lexi-audit">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<MatrixCoreLoader />}>
+                <LexiAuditPage />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
         <Route path="/admin/blueprint/:planItemId">
           {() => (
             <AdminErrorBoundary>
