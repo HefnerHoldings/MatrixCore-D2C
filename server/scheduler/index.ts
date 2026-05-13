@@ -559,6 +559,14 @@ async function runDailyTasks(): Promise<void> {
     // eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS`). Loggføres i
     // `automation_runs` (kind='ai_suggestion_latency_prune').
     const { processAiSuggestionLatencyPrune } = await import("./ai-suggestion-latency-prune");
+    // Task #2222 — nattlig opprydding av orphan video-objekter under
+    // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
+    // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
+    // Sletter kun objekter med Content-Type `video/*` eldre enn 24 t
+    // (env-overstyrbart via `VIDEO_REVIEW_UPLOADS_CLEANUP_AGE_HOURS`)
+    // som ingen `video_reviews`-rad refererer. Loggføres i
+    // `automation_runs` (kind=`video_review_uploads_cleanup`).
+    const { processVideoReviewUploadsCleanup } = await import("./video-review-uploads-cleanup");
     // Task #1867 — proaktive abo-varsler.
     const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
     // Task #1970 — daglig stykk-forecast (Holt-Winters) per SKU per lager.
@@ -637,6 +645,7 @@ async function runDailyTasks(): Promise<void> {
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
       processAiSuggestionLatencyPrune(),
+      processVideoReviewUploadsCleanup(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
       runDailyDemandForecastJob(),
@@ -682,6 +691,7 @@ async function runDailyTasks(): Promise<void> {
       "LpDailyPrune",
       "StorefrontProductEventsPrune",
       "AiSuggestionLatencyPrune",
+      "VideoReviewUploadsCleanup",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
       "DemandForecast",
