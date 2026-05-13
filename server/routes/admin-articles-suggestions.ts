@@ -325,6 +325,37 @@ function bumpLog(): void {
   logCounter = 0;
 }
 
+export interface SuggestionCacheStats {
+  hitsL1: number;
+  hitsL2: number;
+  misses: number;
+  hitRate: number;
+  l1Size: number;
+  resetAt: string;
+}
+
+let resetAt = new Date();
+
+export function getSuggestionCacheStats(): SuggestionCacheStats {
+  const total = hitsL1 + hitsL2 + misses;
+  return {
+    hitsL1,
+    hitsL2,
+    misses,
+    hitRate: total > 0 ? (hitsL1 + hitsL2) / total : 0,
+    l1Size: l1.size,
+    resetAt: resetAt.toISOString(),
+  };
+}
+
+export function resetSuggestionCacheStats(): void {
+  hitsL1 = 0;
+  hitsL2 = 0;
+  misses = 0;
+  logCounter = 0;
+  resetAt = new Date();
+}
+
 export function _suggestionCacheStatsForTests() {
   const total = hitsL1 + hitsL2 + misses;
   return {
@@ -356,6 +387,7 @@ export async function _resetSuggestionCacheForTests(): Promise<void> {
   hitsL2 = 0;
   misses = 0;
   logCounter = 0;
+  resetAt = new Date();
   try {
     await ensureTable();
     await db
@@ -386,6 +418,16 @@ export function _seedSuggestionCacheForTests(
 
 export function registerAdminArticleSuggestionsRoutes(app: Express) {
   ensureSubscribed();
+
+  // Task #2208 — eksponer cache-stats til admin-dashbordet.
+  app.get("/api/admin/ai/suggestion-cache-stats", requireAdmin, (_req, res) => {
+    res.json(getSuggestionCacheStats());
+  });
+
+  app.post("/api/admin/ai/suggestion-cache-stats/reset", requireAdmin, (_req, res) => {
+    resetSuggestionCacheStats();
+    res.json(getSuggestionCacheStats());
+  });
 
   app.post("/api/admin/articles/:id/suggestions", requireAdmin, async (req: Request, res: Response) => {
     const articleId = String(req.params.id || "").trim();

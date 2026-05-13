@@ -1224,6 +1224,26 @@ export function useContentJobStatus() {
   });
 }
 
+// Task #2208 — AI-forslag-cachen sin treff-rate (server-side L1+L2-cache
+// foran gpt-4o-mini for artikkel-editoren). Vises som widget i innholds-
+// studio så redaktørene ser hvor mye cachen sparer.
+export interface SuggestionCacheStats {
+  hitsL1: number;
+  hitsL2: number;
+  misses: number;
+  hitRate: number;
+  l1Size: number;
+  resetAt: string;
+}
+
+export function useSuggestionCacheStats() {
+  return useQuery<SuggestionCacheStats>({
+    queryKey: ["/api/admin/ai/suggestion-cache-stats"],
+    queryFn: () => fetchJson<SuggestionCacheStats>("/api/admin/ai/suggestion-cache-stats"),
+    refetchInterval: 30_000,
+  });
+}
+
 // Task #2087/#2092 — kvalitets-baserte forslag for Innholds-studio
 // (low_quality_articles, missing_alt_text, dead_internal_links,
 // low_scroll_articles). Backend: server/routes/content-copilot.ts.

@@ -46,6 +46,7 @@ import { EditorialBriefCard } from "./innholds-studio/EditorialBriefCard";
 import { PipelineStages } from "./innholds-studio/PipelineStages";
 import { ChartsWindowSelector, VolumeAndTypesRow } from "./innholds-studio/AnalyticsCharts";
 import { BottomRow } from "./innholds-studio/BottomRow";
+import { AiCacheHitRateCard } from "./innholds-studio/AiCacheHitRateCard";
 import { StudioHeader, UndoToast } from "./innholds-studio/StudioHeader";
 import { useStudioMutations } from "./innholds-studio/use-studio-mutations";
 import { buildAiInsights } from "./innholds-studio/build-ai-insights";
@@ -357,6 +358,8 @@ export default function InnholdsStudio() {
         autoFillRecent={autoFillRecentQ.data}
         goto={goto}
       />
+
+      <AiCacheHitRateCard />
 
       <BottomRow
         accent={accent}
