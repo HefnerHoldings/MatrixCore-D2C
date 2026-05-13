@@ -11632,12 +11632,6 @@
     "forrigeDKunder": "Previous {{repwindowDays}}d: {{prevrepeatCustomers}} of {{prevtotalCustomers}} customers = {{prevPctFormatted}}",
     "kampanje": "{{overBudget}} campaign{{overBudget1__r}}"
   },
-  "_demoRolle": {
-    "adminSerRedigerOgSlett": "Admin sees Edit and Delete on all notes.",
-    "adminRedigerOgSlettVises": "Admin: Edit and Delete are shown on all rows.",
-    "velgDemoRolle": "Select demo role",
-    "laastSkrevet": "Locked — written by"
-  },
   "_shell": {
     "fraud": {
       "tabDiscardedLog": "Discarded (audit)",

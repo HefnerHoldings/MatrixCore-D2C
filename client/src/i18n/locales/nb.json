@@ -11649,12 +11649,6 @@
     "forrigeDKunder": "Forrige {{repwindowDays}}d: {{prevrepeatCustomers}} av {{prevtotalCustomers}} kunder = {{prevPctFormatted}}",
     "kampanje": "{{overBudget}} kampanje{{overBudget1__r}}"
   },
-  "_demoRolle": {
-    "adminSerRedigerOgSlett": "Admin ser Rediger og Slett på alle notater.",
-    "adminRedigerOgSlettVises": "Admin: Rediger og Slett vises på alle rader.",
-    "velgDemoRolle": "Velg demo-rolle",
-    "laastSkrevet": "Låst — skrevet av"
-  },
   "_shell": {
     "fraud": {
       "tabDiscardedLog": "Forkastet (audit)",
