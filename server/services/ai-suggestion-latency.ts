@@ -6,12 +6,15 @@
 // `admin_notifications`) når p95 sklir over 2 s SLO-grensen.
 
 import { sql, and, gte, desc } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "../db";
 import { logger } from "../logger";
 import {
   aiSuggestionLatencySamples,
   adminNotifications,
 } from "@shared/schema";
+import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
+import { storage } from "../storage";
 
 const TAG = "AiSuggestionLatency";
 
@@ -158,6 +161,157 @@ export async function getLatencyStats(windowMinutes = 60): Promise<LatencyStats>
   };
 }
 
+// ---------------------------------------------------------------------------
+// Task #2210 — Push-varsel (e-post / SMS) til drift ved SLO-brudd.
+// Cooldown gjenbrukes fra admin_notifications-raden under: vi sender push
+// kun i samme branch som faktisk insertet en ny admin-feed-rad, så samme
+// 30-min-vindu gjelder automatisk.
+// ---------------------------------------------------------------------------
+
+export const aiSuggestionLatencyAlertSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  email: z.array(z.string().email()).default([]),
+  sms: z.array(z.string().min(4)).default([]),
+});
+
+export type AiSuggestionLatencyAlertSettings = z.infer<
+  typeof aiSuggestionLatencyAlertSettingsSchema
+>;
+
+const DEFAULT_ALERT_SETTINGS: AiSuggestionLatencyAlertSettings = {
+  enabled: true,
+  email: [],
+  sms: [],
+};
+
+export async function getAiSuggestionLatencyAlertSettings(): Promise<AiSuggestionLatencyAlertSettings> {
+  try {
+    const raw = await storage.getSystemSetting<unknown>(
+      SYSTEM_SETTING_KEYS.AI_SUGGESTION_LATENCY_ALERTS,
+    );
+    const parsed = aiSuggestionLatencyAlertSettingsSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      logger.warn(TAG, "Lagrede mottaker-innstillinger er ugyldige — bruker default", {
+        issues: parsed.error.flatten(),
+      });
+      return DEFAULT_ALERT_SETTINGS;
+    }
+    return parsed.data;
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente mottaker-innstillinger", { err: String(err) });
+    return DEFAULT_ALERT_SETTINGS;
+  }
+}
+
+export async function updateAiSuggestionLatencyAlertSettings(
+  patch: Partial<AiSuggestionLatencyAlertSettings>,
+): Promise<AiSuggestionLatencyAlertSettings> {
+  const current = await getAiSuggestionLatencyAlertSettings();
+  const next = aiSuggestionLatencyAlertSettingsSchema.parse({
+    ...current,
+    ...patch,
+  });
+  await storage.setSystemSetting(
+    SYSTEM_SETTING_KEYS.AI_SUGGESTION_LATENCY_ALERTS,
+    next,
+  );
+  return next;
+}
+
+function buildBreachEmailHtml(stats: LatencyStats): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const body =
+    `p95 for AI-forslag er ${stats.p95Ms} ms (SLO ${stats.sloP95Ms} ms) ` +
+    `over siste ${stats.windowMinutes} min — ${stats.count} kall, p50 ${stats.p50Ms} ms ` +
+    `(${stats.cachedCount} cache-hit / ${stats.uncachedCount} miss).`;
+  return `<!doctype html>
+<html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0c0a09;color:#fafaf9;margin:0;padding:24px">
+  <div style="max-width:560px;margin:0 auto;background:#1c1917;border:1px solid #292524;padding:24px">
+    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;margin-bottom:8px">Driftskø-varsel · AI-forslag treg respons</div>
+    <h1 style="margin:0 0 12px 0;font-size:18px;color:#fafaf9">SLO-brudd: AI-forslag p95 over ${stats.sloP95Ms} ms</h1>
+    <p style="margin:0;color:#d6d3d1;line-height:1.5">${esc(body)}</p>
+    <p style="margin-top:16px"><a href="/admin/ai-prompts" style="color:#D4AF37;font-weight:600;text-decoration:none">Åpne AI-prompts →</a></p>
+    <hr style="border:none;border-top:1px solid #292524;margin:20px 0" />
+    <div style="font-size:10px;color:#78716c">MatrixCORE · automatisk varsel. Endre mottakere under Innstillinger → AI-forslag-varsler.</div>
+  </div>
+</body></html>`;
+}
+
+function buildBreachSmsBody(stats: LatencyStats): string {
+  const head = "[MatrixCORE] AI-forslag treg respons";
+  const body =
+    `p95 ${stats.p95Ms} ms over SLO ${stats.sloP95Ms} ms ` +
+    `(${stats.windowMinutes} min, ${stats.count} kall, p50 ${stats.p50Ms} ms).`;
+  const full = `${head}\n${body}`;
+  return full.length > 600 ? `${full.slice(0, 597)}...` : full;
+}
+
+interface PushDispatchResult {
+  emailSent: number;
+  emailFailed: number;
+  smsSent: number;
+  smsFailed: number;
+}
+
+async function dispatchBreachPush(
+  stats: LatencyStats,
+): Promise<PushDispatchResult> {
+  const result: PushDispatchResult = {
+    emailSent: 0,
+    emailFailed: 0,
+    smsSent: 0,
+    smsFailed: 0,
+  };
+  const settings = await getAiSuggestionLatencyAlertSettings();
+  if (!settings.enabled) return result;
+  if (settings.email.length === 0 && settings.sms.length === 0) return result;
+
+  if (settings.email.length > 0) {
+    try {
+      const { sendDriftskoAlertEmail } = await import("../email");
+      const html = buildBreachEmailHtml(stats);
+      const subject = `[Driftskø] AI-forslag p95 ${stats.p95Ms} ms (SLO ${stats.sloP95Ms} ms)`;
+      for (const to of settings.email) {
+        const ok = await sendDriftskoAlertEmail({
+          to,
+          subject,
+          html,
+          metadata: {
+            kind: NOTIFICATION_TYPE,
+            p95Ms: stats.p95Ms,
+            p50Ms: stats.p50Ms,
+            count: stats.count,
+            windowMinutes: stats.windowMinutes,
+          },
+        });
+        if (ok) result.emailSent += 1;
+        else result.emailFailed += 1;
+      }
+    } catch (err) {
+      result.emailFailed += settings.email.length;
+      logger.warn(TAG, "Push-e-post feilet", { err: String(err) });
+    }
+  }
+
+  if (settings.sms.length > 0) {
+    try {
+      const { sendDriftskoAlertSms } = await import("../sms");
+      const body = buildBreachSmsBody(stats);
+      for (const to of settings.sms) {
+        const ok = await sendDriftskoAlertSms(to, body, NOTIFICATION_TYPE);
+        if (ok) result.smsSent += 1;
+        else result.smsFailed += 1;
+      }
+    } catch (err) {
+      result.smsFailed += settings.sms.length;
+      logger.warn(TAG, "Push-SMS feilet", { err: String(err) });
+    }
+  }
+
+  return result;
+}
+
 /**
  * Sjekker p95 over alarm-vinduet og oppretter en `admin_notifications`-
  * rad om SLO er brutt og det ikke er sendt varsel innen cooldown.
@@ -166,6 +320,7 @@ export async function maybeNotifyOnBreach(): Promise<{
   notified: boolean;
   reason?: string;
   stats?: LatencyStats;
+  push?: PushDispatchResult;
 }> {
   const stats = await getLatencyStats(ALERT_WINDOW_MINUTES);
   if (stats.count < ALERT_MIN_SAMPLES) {
@@ -205,7 +360,20 @@ export async function maybeNotifyOnBreach(): Promise<{
       p50Ms: stats.p50Ms,
       count: stats.count,
     });
-    return { notified: true, stats };
+    // Task #2210 — Push e-post/SMS til konfigurerte mottakere. Vi sender
+    // her, inne i samme branch som inserter admin-feed-raden, slik at
+    // 30-min-cooldownen over (recent admin_notifications-sjekken)
+    // automatisk gjelder også for push-varselet.
+    let push: PushDispatchResult | undefined;
+    try {
+      push = await dispatchBreachPush(stats);
+      if (push.emailSent + push.smsSent > 0 || push.emailFailed + push.smsFailed > 0) {
+        logger.info(TAG, "push-varsel sendt", push);
+      }
+    } catch (err) {
+      logger.warn(TAG, "dispatchBreachPush feilet", { err: String(err) });
+    }
+    return { notified: true, stats, push };
   } catch (err) {
     logger.warn(TAG, "kunne ikke opprette admin-varsel", { err: String(err) });
     return { notified: false, reason: "insert_feilet", stats };

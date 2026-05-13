@@ -64,6 +64,12 @@ export const SYSTEM_SETTING_KEYS = {
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
   // terskler og dedup-vindu). Lagres som JSONB i system_settings.
   DRIFTSKO_ALERTS: "driftsko_alerts",
+  // Task #2210 — Mottakere som skal få push-varsel (e-post via Resend / SMS via
+  // Twilio) når p95 for AI-forslag bryter SLO. Skjema:
+  // { enabled: boolean, email: string[], sms: string[] }. Cooldown gjenbrukes
+  // fra `admin_notifications`-raden (samme 30 min) — `maybeNotifyOnBreach`
+  // sender push-en kun når den faktisk oppretter en ny admin-feed-rad.
+  AI_SUGGESTION_LATENCY_ALERTS: "ai_suggestion_latency_alerts",
   // Task #890 — Persisterer siste kjøring av consent-duplikat-vakten
   // (Task #593) slik at admin-konsollen kan vise "sist kjørt" og current-
   // count uten å grave i loggene, og slik at status overlever

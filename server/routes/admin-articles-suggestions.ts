@@ -42,6 +42,9 @@ import {
 import {
   recordLatencySample,
   getLatencyStats,
+  getAiSuggestionLatencyAlertSettings,
+  updateAiSuggestionLatencyAlertSettings,
+  aiSuggestionLatencyAlertSettingsSchema,
 } from "../services/ai-suggestion-latency";
 
 const TAG = "ArticleSuggestions";
@@ -596,6 +599,44 @@ export function registerAdminArticleSuggestionsRoutes(app: Express) {
       });
     }
   });
+
+  // Task #2210 — CRUD for hvilke e-post / SMS-mottakere som får push-varsel
+  // når p95 for AI-forslag bryter SLO. Cooldown deles med admin-feed-varselet
+  // (samme 30 min) — selve push-en sendes fra `maybeNotifyOnBreach`.
+  app.get(
+    "/api/admin/articles/suggestions/latency-alerts",
+    requireAdmin,
+    async (_req: Request, res: Response) => {
+      try {
+        const settings = await getAiSuggestionLatencyAlertSettings();
+        return res.json({ settings });
+      } catch (err) {
+        logger.error(TAG, "GET latency-alerts feilet", { error: String(err) });
+        return res.status(500).json({ error: "Kunne ikke hente innstillinger" });
+      }
+    },
+  );
+
+  app.put(
+    "/api/admin/articles/suggestions/latency-alerts",
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      const parsed = aiSuggestionLatencyAlertSettingsSchema.partial().safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: "Ugyldig payload",
+          details: parsed.error.flatten(),
+        });
+      }
+      try {
+        const next = await updateAiSuggestionLatencyAlertSettings(parsed.data);
+        return res.json({ settings: next });
+      } catch (err) {
+        logger.error(TAG, "PUT latency-alerts feilet", { error: String(err) });
+        return res.status(500).json({ error: "Kunne ikke lagre innstillinger" });
+      }
+    },
+  );
 
   // Task #2203 — Aggregert latency-statistikk for AI-forslag-endepunktet.
   // Brukes av admin-dashbord for å vise p50/p95 og avdekke SLO-brudd.
