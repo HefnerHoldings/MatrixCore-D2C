@@ -99,8 +99,10 @@ export type OrdreDetalj = {
 };
 
 // Task #1865 — kun et minimalt skall for standalone-mockup-siden
-// (`OrdreDetaljDrawer` uten `record`). All annen demo/mock-data er flyttet
-// til `_kvitteringMockData.ts` som brukes av `KvitteringMal.tsx`.
+// (`OrdreDetaljDrawer` uten `record`). Drawer-en henter ekte ordre-data
+// fra /api/admin/orders/:id når `record.dbId` er satt; ellers vises
+// "—"-felter. Kvittering-mockup-en (`KvitteringMal.tsx`) bruker samme
+// query-hook (`useOrderDetail`).
 const STANDARD_RECORD: OrdreRecord = {
   id: "#RT-10847",
   kunde: "—",
