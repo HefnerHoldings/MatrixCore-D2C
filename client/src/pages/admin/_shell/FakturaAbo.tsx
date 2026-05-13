@@ -9,7 +9,6 @@ import { useOrgSettings, useUpdateInvoiceRecipientsMutation, type InvoiceRecipie
 import { MockDataDisclaimer } from "./_states";
 import { usePlatformBilling, usePlatformUsage, useUpdatePlatformUsageLimitsMutation, type PlatformUsageLimits } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
-import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.cyan;
 
