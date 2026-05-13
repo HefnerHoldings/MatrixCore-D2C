@@ -473,6 +473,7 @@ export class DatabaseStorage implements IStorage {
   getStorefrontProductBySlug = storefront.getStorefrontProductBySlug;
   getStorefrontLandingPageBySlug = storefront.getStorefrontLandingPageBySlug;
   getStorefrontReviews = storefront.getStorefrontReviews;
+  getStorefrontVideoReviews = storefront.getStorefrontVideoReviews;
   // Task #621 — produktbilder.
   listProductImages = storefront.listProductImages;
   listProductImagesBySlug = storefront.listProductImagesBySlug;

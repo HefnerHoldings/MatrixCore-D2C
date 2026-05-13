@@ -49,6 +49,7 @@ import {
   videoReviewSubmitRequest,
   videoReviewSubmitResponse,
   type VideoReviewSubmitRequest,
+  videoReviewListResponse,
   referralMyCodeResponse,
   referralSharePayloadResponse,
   consentRequest,
@@ -463,6 +464,18 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         body,
         videoReviewSubmitRequest,
         videoReviewSubmitResponse,
+      ),
+
+    // Task #2204 — Hent godkjente video-anmeldelser for visning på
+    // produktsiden. Klienten kan bruke `limit` for å begrense antall
+    // (default 12). Server gater på `reviews`-featuren — så et
+    // feature_disabled-svar betyr "skjul hele seksjonen".
+    listVideoReviews: (limit?: number) =>
+      get(
+        limit
+          ? `${STOREFRONT_ROUTES.reviewVideoList.path}?limit=${encodeURIComponent(String(limit))}`
+          : STOREFRONT_ROUTES.reviewVideoList.path,
+        videoReviewListResponse,
       ),
 
     // ---- Samtykker ----

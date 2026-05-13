@@ -52,6 +52,7 @@ import {
   reviewListResponse,
   reviewSubmitRequest,
   videoReviewSubmitRequest,
+  videoReviewListResponse,
   reorderLookupResponse,
   reorderConfirmRequest,
   reorderConfirmResponse,
@@ -2829,6 +2830,27 @@ export function registerStorefrontV1Routes(app: Express): void {
           err,
           reason: "video_review_persist_failed",
         });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #2204 — GET /reviews/videos
+  // Returnerer godkjente video-anmeldelser for visning på storefronten.
+  // Gated på `reviews`-featuren (samme gate som tekst-anmeldelser).
+  app.get(
+    `${base}/reviews/videos`,
+    requireFrontFeature("reviews"),
+    async (req, res) => {
+      try {
+        const limitRaw = Number(req.query.limit ?? 12);
+        const limit = Math.max(1, Math.min(50, Number.isFinite(limitRaw) ? limitRaw : 12));
+        const data = await storage.getStorefrontVideoReviews({ limit });
+        res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
+        res.set("Vary", "X-Front-Slug");
+        ok(res, videoReviewListResponse, data);
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /reviews/videos feilet", { error: String(err) });
         res.status(500).json({ error: "internal_error" });
       }
     },

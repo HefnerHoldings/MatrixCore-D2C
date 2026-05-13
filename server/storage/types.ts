@@ -744,4 +744,17 @@ export interface IStorage {
     total: number;
     averageRating: number;
   }>;
+
+  // Task #2204 — Godkjente video-anmeldelser for storefront-visning.
+  getStorefrontVideoReviews(opts?: { limit?: number }): Promise<{
+    reviews: Array<{
+      id: string;
+      customerName: string;
+      videoUrl: string;
+      thumbnailUrl: string | null;
+      durationSec: number | null;
+      publishedAt: string;
+    }>;
+    total: number;
+  }>;
 }

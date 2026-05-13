@@ -11,6 +11,7 @@ import { sdk } from "@/lib/sdk";
 import { portalFetch, portalFetchRaw } from "@/lib/portalFetch";
 import type { Product, CheckoutSubmitRequest } from "@matrixcore/storefront-sdk";
 import { PhoneVerificationPanel, type VerifiedResult } from "@/components/PhoneVerificationPanel";
+import VideoReviews from "../components/VideoReviews";
 
 interface CustomerForm {
   email: string;
@@ -508,6 +509,12 @@ export default function Bestill() {
           {busy ? "Sender …" : `Bekreft bestilling — ${(totalMinor / 100).toFixed(2)} kr`}
         </button>
       </form>
+
+      {/* Task #2204 — Godkjente video-anmeldelser fra kunder, vist
+          som horisontal thumbnail-stripe under bestillings-skjemaet.
+          Komponenten skjuler seg selv hvis det ikke finnes godkjente
+          videoer eller `reviews`-featuren er av. */}
+      <VideoReviews />
     </section>
   );
 }

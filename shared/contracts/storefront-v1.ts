@@ -617,6 +617,29 @@ export const videoReviewSubmitResponse = z.object({
 });
 export type VideoReviewSubmitResponse = z.infer<typeof videoReviewSubmitResponse>;
 
+// Task #2204 — Visning av godkjente video-anmeldelser på storefronten.
+// Server returnerer kun moderert/approved-rader, og kun de feltene som
+// trygt kan vises offentlig (ikke e-post, telefon, kontaktinfo, osv.).
+// `videoUrl` er kanonisk public-URL (resolvet via STOREFRONT_PUBLIC_URL),
+// `thumbnailUrl` er server-generert poster (ffmpeg) og brukes som
+// klikkbar thumbnail. `durationSec` lar UI-en vise lengden uten å laste
+// metadata fra videofila.
+export const videoReviewListItem = z.object({
+  id: uuid,
+  customerName: z.string(),
+  videoUrl: z.string().url(),
+  thumbnailUrl: z.string().url().nullable(),
+  durationSec: z.number().int().nonnegative().nullable(),
+  publishedAt: isoDate,
+});
+export type VideoReviewListItem = z.infer<typeof videoReviewListItem>;
+
+export const videoReviewListResponse = z.object({
+  reviews: z.array(videoReviewListItem),
+  total: z.number().int().nonnegative(),
+});
+export type VideoReviewListResponse = z.infer<typeof videoReviewListResponse>;
+
 // ---------------------------------------------------------------------
 // (e) Samtykker / GDPR
 // ---------------------------------------------------------------------
@@ -1107,6 +1130,9 @@ export const STOREFRONT_ROUTES = {
   // Task #2191 — Video-anmeldelse (mp4/mov, klient-side validering).
   reviewVideoUploadUrl: { method: "POST", path: "/reviews/video/upload-url" },
   reviewVideoSubmit:    { method: "POST", path: "/reviews/video" },
+  // Task #2204 — Liste over godkjente video-anmeldelser for visning på
+  // storefronten (produktsiden / hjemmesiden).
+  reviewVideoList:    { method: "GET",  path: "/reviews/videos" },
 
   // Samtykker (e)
   consentSubmit:      { method: "POST", path: "/consent" },
@@ -1174,6 +1200,7 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   reviewSubmit:       "reviews",
   reviewVideoUploadUrl: "reviews",
   reviewVideoSubmit:    "reviews",
+  reviewVideoList:      "reviews",
   cookieBanner:       "cookie_banner",
   trackingEvent:      "tracking_pixels",
   bundleList:         "bundles",
