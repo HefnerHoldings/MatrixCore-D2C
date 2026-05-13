@@ -355,6 +355,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // `storefront_product_events_prune` (hvor lenge tracking-events
         // bevares). Speiler LP-dag-retention-mønsteret.
         { id: "storefront-events-retensjon", label: "nav.items.storefrontEventsRetention", icon: <span>⏳</span>, active: isActive("storefront-events-retensjon") },
+        // Task #2216 — Admin-flate for retention-konfig til
+        // `ai_suggestion_latency_prune` (hvor lenge AI-latency-samples
+        // bevares) + last-run/stale-banner.
+        { id: "ai-latency-retensjon", label: "AI-latency-retention", icon: <span>⏳</span>, active: isActive("ai-latency-retensjon") },
       ],
     },
   ];

@@ -28,6 +28,15 @@ import {
   processStorefrontProductEventsPrune,
   storefrontProductEventsRetentionInputSchema,
 } from "../scheduler/storefront-product-events-prune";
+import {
+  getAiSuggestionLatencyRetentionSettings,
+  updateAiSuggestionLatencyRetentionSettings,
+  getAiSuggestionLatencyPruneLastRun,
+  getAiSuggestionLatencyPruneLastSuccessAt,
+  AI_SUGGESTION_LATENCY_PRUNE_STALE_THRESHOLD_MS,
+  processAiSuggestionLatencyPrune,
+  aiSuggestionLatencyRetentionInputSchema,
+} from "../scheduler/ai-suggestion-latency-prune";
 import { logAudit } from "../audit";
 import { segmentKey as segmentKeySchema, type SegmentKey } from "@shared/contracts/storefront-v1";
 import type { CampaignPageSection } from "@shared/schema";
@@ -1279,6 +1288,93 @@ export function registerCampaignPageRoutes(app: Express) {
       });
     } catch (error) {
       logger.error("CampaignPages", "storefront-product-events-retention run-now feilet", { error: String(error) });
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Task #2216 — Hent + oppdater retention-konfig for
+  // `ai_suggestion_latency_prune`-jobben (hvor lenge
+  // `ai_suggestion_latency_samples` skal ta vare på rader). Speiler
+  // LP-dag-retention og storefront-events-retention. Lese-endepunktet
+  // er åpent for alle admins (lese-modus uten edit-tilgang); skriving
+  // og manuell trigger er begrenset til superadmin (frontId IS NULL).
+  // Last-run-card hentes fra `automation_runs`
+  // (kind='ai_suggestion_latency_prune').
+  // ---------------------------------------------------------------------
+  app.get("/api/admin/ai-suggestion-latency-retention", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await getAiSuggestionLatencyRetentionSettings();
+      const lastRun = await getAiSuggestionLatencyPruneLastRun();
+      const lastSuccessAt = await getAiSuggestionLatencyPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > AI_SUGGESTION_LATENCY_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(AI_SUGGESTION_LATENCY_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Hente ai-suggestion-latency-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente konfig" });
+    }
+  });
+
+  app.put("/api/admin/ai-suggestion-latency-retention", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId, email: users.email })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan endre retention" });
+      }
+      const parsed = aiSuggestionLatencyRetentionInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig konfig", issues: parsed.error.flatten() });
+      }
+      const next = await updateAiSuggestionLatencyRetentionSettings(parsed.data, u.email ?? userId);
+      await logAudit(req, "ai_suggestion_latency_retention_update", "system_settings", "ai_suggestion_latency_retention", { next });
+      const lastRun = await getAiSuggestionLatencyPruneLastRun();
+      const lastSuccessAt = await getAiSuggestionLatencyPruneLastSuccessAt();
+      const ageMs = lastSuccessAt ? Date.now() - new Date(lastSuccessAt).getTime() : null;
+      const isStale = ageMs === null ? true : ageMs > AI_SUGGESTION_LATENCY_PRUNE_STALE_THRESHOLD_MS;
+      res.json({
+        settings: next,
+        lastRun,
+        lastSuccessAt,
+        isStale,
+        staleThresholdHours: Math.round(AI_SUGGESTION_LATENCY_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "Oppdatere ai-suggestion-latency-retention feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere konfig" });
+    }
+  });
+
+  app.post("/api/admin/ai-suggestion-latency-retention/run-now", requireAdmin, async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) return res.status(401).json({ error: "Ingen sesjon" });
+      const [u] = await db.select({ frontId: users.frontId })
+        .from(users).where(eq(users.id, userId)).limit(1);
+      if (!u || u.frontId !== null) {
+        return res.status(403).json({ error: "Kun superadmin kan kjøre prune manuelt" });
+      }
+      const result = await processAiSuggestionLatencyPrune();
+      await logAudit(req, "ai_suggestion_latency_retention_run_now", "system_settings", "ai_suggestion_latency_retention", { result });
+      const lastRun = await getAiSuggestionLatencyPruneLastRun();
+      const ok = result.status !== "failed";
+      res.json({
+        ok,
+        result,
+        lastRun,
+        ...(ok ? {} : { error: result.reason ?? "Prune-jobben rapporterte feil" }),
+      });
+    } catch (error) {
+      logger.error("CampaignPages", "ai-suggestion-latency-retention run-now feilet", { error: String(error) });
       res.status(500).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
     }
   });

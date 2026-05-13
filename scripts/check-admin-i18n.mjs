@@ -354,6 +354,7 @@ const WHITELIST_NEEDS_I18N = new Set([
   "client/src/pages/admin/_shell/LandingsBygger.tsx",
   "client/src/pages/admin/_shell/LiveShopping.tsx",
   "client/src/pages/admin/_shell/Lojalitetsprogram.tsx",
+  "client/src/pages/admin/_shell/AiLatencyRetensjon.tsx",
   "client/src/pages/admin/_shell/LpDagRetensjon.tsx",
   "client/src/pages/admin/_shell/StorefrontEventsRetensjon.tsx",
   "client/src/pages/admin/_shell/MatrixCorePanelTilgangNektet.tsx",
