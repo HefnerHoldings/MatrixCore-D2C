@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient, useIsFetching } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatKr } from "@/lib/admin-utils";
+import { apiRequest, formatKr, formatKrCompact } from "@/lib/admin-utils";
 import { dashboardQueryOptions, DASHBOARD_STALE_TIME } from "@/lib/queryClient";
 import { format } from "date-fns";
 import { nb } from "date-fns/locale";
@@ -54,7 +54,6 @@ import type {
 import { KPICard, KPIGrid, KPISkeleton } from "./shared/KPICard";
 import { StatusDot } from "./shared/StatusBadge";
 import { fmt } from "./shared/formatters";
-import { formatKrCompact } from "@/lib/admin-utils";
 import { useArticleSummary } from "@/contexts/AdminDataContext";
 import type { AnalyticsOverview, OrderStats, ComparisonStats, SystemHealth, SystemEvent, DashboardGoal, AiGoalSuggestion, AiGoalAnalysis, AiStrategyPlan, AiRecommendation, WidgetId, DashboardLayout, DashboardTabProps } from "./DashboardTab-types";
 import { WIDGET_LABELS, DEFAULT_LAYOUT } from "./DashboardTab-types";

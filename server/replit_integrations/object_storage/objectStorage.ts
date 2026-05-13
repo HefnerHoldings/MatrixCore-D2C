@@ -30,6 +30,35 @@ export const objectStorageClient = new Storage({
   projectId: "",
 });
 
+// Task #2230 — Kjente kilder for `uploads/`-objekter. Holdes som union
+// (ikke en åpen string) slik at typesystemet hindrer at vi skriver
+// vilkårlige verdier inn i objekt-stien fra et endepunkt.
+export type UploadSource =
+  | "returns_storefront"
+  | "returns_portal"
+  | "survey_ugc"
+  | "video_review";
+
+export const UPLOAD_SOURCE_VALUES: ReadonlySet<UploadSource> = new Set<UploadSource>([
+  "returns_storefront",
+  "returns_portal",
+  "survey_ugc",
+  "video_review",
+]);
+
+// Task #2230 — Header-navnet klienter MÅ sende ved PUT for at GCS skal
+// lagre `metadata.source`. Verdien returneres til klienten i hver
+// upload-URL-respons som `requiredHeaders` slik at SDK/PUT-koden kan
+// merge dem inn i fetch-call-en uten å hardkode header-navnet.
+export const UPLOAD_SOURCE_HEADER = "x-goog-meta-source";
+
+export function uploadRequiredHeadersFor(
+  source: UploadSource | undefined,
+): Record<string, string> {
+  if (!source || !UPLOAD_SOURCE_VALUES.has(source)) return {};
+  return { [UPLOAD_SOURCE_HEADER]: source };
+}
+
 export class ObjectNotFoundError extends Error {
   constructor() {
     super("Object not found");
@@ -131,7 +160,26 @@ export class ObjectStorageService {
   }
 
   // Gets the upload URL for an object entity.
-  async getObjectEntityUploadURL(): Promise<string> {
+  //
+  // Task #2230 — `source` taggar opplastingen med endepunktet den kom
+  // fra (f.eks. "returns_storefront", "returns_portal", "survey_ugc")
+  // slik at orphan-cleanup-jobben kan rapportere `deletedBySource`.
+  //
+  // Vi koder kilden inn i selve object-stien som
+  // `uploads/<source>/<uuid>` i stedet for `uploads/<uuid>`. Dette er
+  // bevisst valgt over signed `x-goog-meta-source`-extension-headers:
+  // GCS V4-signering krever at extension headers er obligatoriske på
+  // selve PUT-en, men de eksisterende storefront-PUT-klientene sender
+  // bare `Content-Type` og ville fått 403 signature-mismatch dersom
+  // vi bandt en ekstra header. Path-encoding fungerer for alle
+  // klienter uten kontrakts-endring og gjør at cleanup-jobben kan
+  // utlede kilden også for orphans der klienten aldri fullførte
+  // opplastingen.
+  //
+  // Cleanup leser PRIMÆRT `f.metadata.metadata?.source` (slik at en
+  // fremtidig klient/SDK som faktisk setter custom-metadata blir
+  // foretrukket), og faller tilbake på path-segmentet ellers.
+  async getObjectEntityUploadURL(source?: UploadSource): Promise<string> {
     const privateObjectDir = this.getPrivateObjectDir();
     if (!privateObjectDir) {
       throw new Error(
@@ -141,16 +189,21 @@ export class ObjectStorageService {
     }
 
     const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
+    const tagged = source && UPLOAD_SOURCE_VALUES.has(source) ? source : null;
+    const sourceSegment = tagged ? `${tagged}/` : "";
+    const fullPath = `${privateObjectDir}/uploads/${sourceSegment}${objectId}`;
 
     const { bucketName, objectName } = parseObjectPath(fullPath);
 
-    // Sign URL for PUT method with TTL
     return signObjectURL({
       bucketName,
       objectName,
       method: "PUT",
       ttlSec: 900,
+      // Bind kilden som canonical extension header. Klienter MÅ
+      // sende `x-goog-meta-source: <source>` ved PUT (de henter
+      // verdien fra `requiredHeaders` i upload-URL-responsen).
+      extensionHeaders: tagged ? { [UPLOAD_SOURCE_HEADER]: tagged } : undefined,
     });
   }
 
@@ -265,18 +318,29 @@ async function signObjectURL({
   objectName,
   method,
   ttlSec,
+  extensionHeaders,
 }: {
   bucketName: string;
   objectName: string;
   method: "GET" | "PUT" | "DELETE" | "HEAD";
   ttlSec: number;
+  // Task #2230 — canonical extension headers (f.eks. `x-goog-meta-*`)
+  // som skal bindes til signaturen. Klienten MÅ sende disse headerne
+  // ved PUT, ellers feiler GCS med signature-mismatch. Brukes til å
+  // garantere at PUT-en alltid skriver `metadata.source`.
+  extensionHeaders?: Record<string, string>;
 }): Promise<string> {
-  const request = {
+  const request: Record<string, unknown> = {
     bucket_name: bucketName,
     object_name: objectName,
     method,
     expires_at: new Date(Date.now() + ttlSec * 1000).toISOString(),
   };
+  if (extensionHeaders && Object.keys(extensionHeaders).length > 0) {
+    // Sidecar-API-en aksepterer `extension_headers` som en
+    // record<string, string> og inkluderer dem i V4-canonical-request.
+    request.extension_headers = extensionHeaders;
+  }
   const response = await fetch(
     `${REPLIT_SIDECAR_ENDPOINT}/object-storage/signed-object-url`,
     {

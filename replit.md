@@ -134,6 +134,7 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Rate limits**: Twilio, Resend, Anthropic, OpenAI.
 - **FFmpeg**: Maks 2 parallelle render-jobber for å hindre overbelastning.
 - **Test-DB-guard**: `scripts/run-tests.sh` aborterer (exit 2) hvis `DATABASE_URL`-navnet ikke inneholder `test`/`_test`/`ci`/`vitest`. Integrasjonstester skriver ekte rader. Override (ikke anbefalt): `ALLOW_TEST_AGAINST_NON_TEST_DB=1`.
+- **Retention på telemetri-tabeller**: Nattlig prune-jobb (`processAiSuggestionLatencyPrune`) sletter rader i `ai_suggestion_latency_samples` eldre enn 30 dager (default). Konfigurerbar via `system_settings.ai_suggestion_latency_retention` eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS` (1–365). Tilsvarende: `lp_daily_prune` (default 365 d), `storefront_product_events_prune` (default 365 d).
 
 ## Pointers
 

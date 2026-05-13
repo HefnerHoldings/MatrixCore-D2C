@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Plus, Megaphone, Target, TrendingUp, Sparkles,
   Trash2, ChevronRight,
@@ -14,7 +14,6 @@ import type { Campaign, Variant, FormState, ChatMessage } from "./AdsManagerTab-
 import {
   CTA_OPTIONS, FRAMEWORK_OPTIONS, OBJECTIVE_OPTIONS, TONE_OPTIONS,
 } from "./AdsManagerTab-types";
-import { formatKr } from "@/lib/admin-utils";
 import {
   CopyButton, StatusBadge, KPICard, SectionPanel, TagInput,
   MiniStat, CopyAllButton,

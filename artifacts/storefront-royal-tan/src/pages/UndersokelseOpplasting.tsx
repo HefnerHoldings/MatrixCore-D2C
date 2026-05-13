@@ -73,10 +73,16 @@ export default function UndersokelseOpplasting(): JSX.Element {
       const j1 = await r1.json();
       if (!r1.ok) throw new Error(j1.error ?? `HTTP ${r1.status}`);
       const uploadUrl = j1.uploadUrl as string;
+      // Task #2230 — `requiredHeaders` (typisk `x-goog-meta-source`) er
+      // bundet til signaturen og MÅ med i PUT — ellers svarer GCS 403.
+      const requiredHeaders = (j1.requiredHeaders ?? {}) as Record<string, string>;
 
       const putRes = await fetch(uploadUrl, {
         method: "PUT",
-        headers: { "Content-Type": file.type || "application/octet-stream" },
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          ...requiredHeaders,
+        },
         body: file,
       });
       if (!putRes.ok) throw new Error(`Opplasting feilet (HTTP ${putRes.status})`);

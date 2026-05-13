@@ -14,7 +14,7 @@ import {
   Filter,
   Download,
 } from "lucide-react";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/ui/pagination-controls";
@@ -36,7 +36,6 @@ import {
   formatDate,
   getStatusBadge,
 } from "./OrdersTab-types";
-import { formatKr } from "@/lib/admin-utils";
 import { OrderDetailDialog } from "./OrdersTab-detail";
 import { ChannelQualityDashboard } from "./OrdersTab-channels";
 import { SalesKPISection, UserPatternsSection } from "./OrdersTab-sales";

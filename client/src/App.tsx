@@ -282,7 +282,14 @@ function Router() {
         <Route path="/tilbud/:token" component={PublicOfferPage} />
 
         {/* Fallback for gamle storefront-stier. */}
-        <Route path="/" component={MovedToStorefront} />
+        <Route path="/">
+          {() => {
+            if (typeof window !== "undefined") {
+              window.location.replace("/admin");
+            }
+            return <MatrixCoreLoader />;
+          }}
+        </Route>
         <Route component={NotFound} />
       </Switch>
     </Suspense>

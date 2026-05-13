@@ -85,8 +85,12 @@ export function registerStorefrontSurveyOffersRoutes(app: Express): void {
         return res.status(400).json({ error: "tilbudet_krever_ikke_opplasting" });
       }
       const objectStorage = new ObjectStorageService();
-      const uploadUrl = await objectStorage.getObjectEntityUploadURL();
-      res.json({ uploadUrl });
+      const { uploadRequiredHeadersFor } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
+      const uploadUrl = await objectStorage.getObjectEntityUploadURL("survey_ugc");
+      // Task #2230 — Klienten må sende `x-goog-meta-source` ved PUT.
+      res.json({ uploadUrl, requiredHeaders: uploadRequiredHeadersFor("survey_ugc") });
     } catch (e) {
       logger.error(TAG, "upload-url feilet", { e: String(e) });
       res.status(500).json({ error: "internal_error" });

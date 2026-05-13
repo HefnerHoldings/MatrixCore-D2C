@@ -415,6 +415,12 @@ async function runHourlyTasks(): Promise<void> {
     // vinner. Idempotent: når status flippes til 'ended' plukkes
     // eksperimentet ikke opp i neste tikk.
     const { processSearchAbAutoStop } = await import("./search-ab-autostop");
+    // Task #2207 — sletter utløpte rader fra `ai_suggestion_cache`
+    // (TTL 30 min). Idempotent — andre kjøring i samme time finner
+    // ingen kandidater og er en no-op.
+    const { processAiSuggestionCachePrune } = await import("./ai-suggestion-cache-prune");
+    // Task #2213 — Hourly snapshot av AI-cache-tellerne for sparkline.
+    const { processAiSuggestionCacheSnapshot } = await import("./ai-suggestion-cache-snapshot");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -442,9 +448,11 @@ async function runHourlyTasks(): Promise<void> {
       processReturnAutoDecisionSnoozed(),
       processReturnAutoExpiry(),
       processSearchAbAutoStop(),
+      processAiSuggestionCachePrune(),
+      processAiSuggestionCacheSnapshot(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -545,6 +553,26 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`STOREFRONT_PRODUCT_EVENTS_RETENTION`,
     // default 365 dager) og hver kjøring loggføres i `automation_runs`.
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
+    // Task #2211 — nattlig prune av `ai_suggestion_latency_samples` så
+    // tabellen ikke vokser ubegrenset (default retention 30 dager,
+    // konfigurerbar via system_settings `ai_suggestion_latency_retention`
+    // eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS`). Loggføres i
+    // `automation_runs` (kind='ai_suggestion_latency_prune').
+    const { processAiSuggestionLatencyPrune } = await import("./ai-suggestion-latency-prune");
+    // Task #2222 — nattlig opprydding av orphan video-objekter under
+    // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
+    // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
+    // Sletter kun objekter med Content-Type `video/*` eldre enn 24 t
+    // (env-overstyrbart via `VIDEO_REVIEW_UPLOADS_CLEANUP_AGE_HOURS`)
+    // som ingen `video_reviews`-rad refererer. Loggføres i
+    // `automation_runs` (kind=`video_review_uploads_cleanup`).
+    const { processVideoReviewUploadsCleanup } = await import("./video-review-uploads-cleanup");
+    // Task #2228 — søsterjobb til ovennevnte: rydder orphan bilde-objekter
+    // (Content-Type `image/*`) under `${PRIVATE_OBJECT_DIR}/uploads/`
+    // som ingen `withdrawal_requests.customer_photo_path` eller
+    // `survey_ugc_submissions.object_path` refererer. Loggføres i
+    // `automation_runs` (kind=`upload_image_orphans_cleanup`).
+    const { processUploadImageOrphansCleanup } = await import("./upload-image-orphans-cleanup");
     // Task #1867 — proaktive abo-varsler.
     const { runCardExpiryWatch, runPauseEndingWatch } = await import("../services/subscription-dunning");
     // Task #1970 — daglig stykk-forecast (Holt-Winters) per SKU per lager.
@@ -622,6 +650,9 @@ async function runDailyTasks(): Promise<void> {
       reconcileVippsSenerePayments(),
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
+      processAiSuggestionLatencyPrune(),
+      processVideoReviewUploadsCleanup(),
+      processUploadImageOrphansCleanup(),
       runCardExpiryWatch(),
       runPauseEndingWatch(),
       runDailyDemandForecastJob(),
@@ -666,6 +697,9 @@ async function runDailyTasks(): Promise<void> {
       "VippsSenereReconcile",
       "LpDailyPrune",
       "StorefrontProductEventsPrune",
+      "AiSuggestionLatencyPrune",
+      "VideoReviewUploadsCleanup",
+      "UploadImageOrphansCleanup",
       "DunningCardExpiryWatch",
       "DunningPauseEndingWatch",
       "DemandForecast",

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   NerveShell,
@@ -28,10 +28,14 @@ import {
   formatRelative,
   type ContentUpcomingItem,
   type ContentWindowKey,
+  type TopicGap,
 } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 import { StateNote, ErrorNote } from "./innholds-studio/helpers";
 import { AiTodayStripe } from "./innholds-studio/AiTodayStripe";
+import { LivePulseBand } from "./innholds-studio/LivePulseBand";
 import { Next24Timeline } from "./innholds-studio/Next24Timeline";
 import { KpiStrip } from "./innholds-studio/KpiStrip";
 import { TopicGapsCard } from "./innholds-studio/TopicGapsCard";
@@ -42,6 +46,7 @@ import { EditorialBriefCard } from "./innholds-studio/EditorialBriefCard";
 import { PipelineStages } from "./innholds-studio/PipelineStages";
 import { ChartsWindowSelector, VolumeAndTypesRow } from "./innholds-studio/AnalyticsCharts";
 import { BottomRow } from "./innholds-studio/BottomRow";
+import { AiCacheHitRateCard } from "./innholds-studio/AiCacheHitRateCard";
 import { StudioHeader, UndoToast } from "./innholds-studio/StudioHeader";
 import { useStudioMutations } from "./innholds-studio/use-studio-mutations";
 import { buildAiInsights } from "./innholds-studio/build-ai-insights";
@@ -84,6 +89,90 @@ export default function InnholdsStudio() {
   const aiActivity = aiActivityQ.data?.items ?? [];
   const topicGaps = topicGapsQ.data?.gaps ?? [];
   const anomaly = anomalyQ.data;
+  const upcomingItems = upcomingQ.data?.items ?? [];
+  const { toast } = useToast();
+  const [pendingSeedGapId, setPendingSeedGapId] = useState<string | null>(null);
+
+  // Task #2189 — primær-handling for "Godkjenn topp 3" review-anbefaling.
+  // Bruker per-artikkel-endepunktet (autopilot/review/bulk forventer
+  // autopilot_review_items.id, ikke article-ID — så vi kjører tre parallelle
+  // article-approve-kall isteden).
+  const approveTopMut = useMutation({
+    mutationFn: async (articleIds: string[]) => {
+      const results = await Promise.allSettled(
+        articleIds.map((id) => apiRequest("POST", `/api/admin/review/${id}/approve`)),
+      );
+      const ok = results.filter((r) => r.status === "fulfilled").length;
+      const failed = results.length - ok;
+      return { ok, failed };
+    },
+    onSuccess: ({ ok, failed }) => {
+      if (ok > 0) {
+        toast({
+          title: "Godkjent",
+          description:
+            failed > 0
+              ? `${ok} artikler godkjent, ${failed} feilet.`
+              : `${ok} artikler godkjent og publisert.`,
+          variant: failed > 0 ? "destructive" : "default",
+        });
+      } else {
+        toast({
+          title: "Kunne ikke godkjenne",
+          description: "Ingen artikler ble godkjent. Sjekk review-køen.",
+          variant: "destructive",
+        });
+      }
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/stats"] });
+      // useArticles bruker query-key `/api/articles?...` (ikke `/api/admin/articles`).
+      void queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/articles");
+        },
+      });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/ai-activity"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/upcoming?hours=24"] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke godkjenne", description: err.message, variant: "destructive" });
+    },
+  });
+
+  // Task #2189 — seed ny artikkel fra et tema-hull. Genererer artikkel som
+  // utkast (saveAsDraft=true) og lar redaktøren ta over.
+  const seedFromGapMut = useMutation({
+    mutationFn: async (gap: TopicGap) => {
+      const keyword = gap.suggestedKeyword || gap.categoryName;
+      const res = await apiRequest("POST", "/api/ai/generate-article", {
+        keyword,
+        saveAsDraft: true,
+      });
+      return (await res.json()) as { id?: string };
+    },
+    onMutate: (gap) => setPendingSeedGapId(gap.categoryId),
+    onSettled: () => setPendingSeedGapId(null),
+    onSuccess: () => {
+      toast({ title: "Artikkel-utkast lagt i kø", description: "AI genererer nå utkast for tema-hullet." });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/stats"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/content/topic-gaps"] });
+      void queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/articles");
+        },
+      });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke lage artikkel", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const onApproveTopReview = useMemo(() => {
+    const ids = reviewArticles.slice(0, 3).map((a) => a.id);
+    if (ids.length === 0) return undefined;
+    return () => approveTopMut.mutate(ids);
+  }, [reviewArticles, approveTopMut]);
 
   const {
     upcomingRescheduleMut,
@@ -107,7 +196,17 @@ export default function InnholdsStudio() {
 
   const aiInsights =
     statsQ.isSuccess && reviewQ.isSuccess
-      ? buildAiInsights({ stats, anomaly, goto, t })
+      ? buildAiInsights({
+          stats,
+          anomaly,
+          topicGaps,
+          goto,
+          t,
+          onApproveTopReview,
+          onSeedFromGap: (gap) => seedFromGapMut.mutate(gap),
+          pendingApprove: approveTopMut.isPending,
+          pendingSeedGapId,
+        })
       : [];
 
   return (
@@ -141,6 +240,8 @@ export default function InnholdsStudio() {
         </>
       }
     >
+      <LivePulseBand aiActivity={aiActivity} upcoming={upcomingItems} />
+
       <StudioHeader
         stats={stats}
         isStatsSuccess={statsQ.isSuccess}
@@ -257,6 +358,8 @@ export default function InnholdsStudio() {
         autoFillRecent={autoFillRecentQ.data}
         goto={goto}
       />
+
+      <AiCacheHitRateCard />
 
       <BottomRow
         accent={accent}

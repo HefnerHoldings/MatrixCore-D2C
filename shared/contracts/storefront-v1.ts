@@ -589,6 +589,64 @@ export const reviewSubmitRequest = z.object({
 });
 export type ReviewSubmitRequest = z.infer<typeof reviewSubmitRequest>;
 
+// Task #2191 — Video-anmeldelses-innsending. Kunden laster opp kun
+// videofila (mp4/mov) direkte til objekt-storage via signert PUT, og
+// POSTer deretter objectPath + kontakt-info hit. Server genererer
+// thumbnail (ffmpeg+Sharp), resolverer kanonisk public-URL via
+// STOREFRONT_PUBLIC_URL, og persisterer i `video_reviews` med
+// status="pending" for admin-moderering.
+export const videoReviewSubmitRequest = z.object({
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  email: z.string().email().max(200),
+  phone: z.string().min(3).max(50),
+  // Klienten sender kun objektpath (returnert fra `/upload-url`); server
+  // resolverer kanonisk public-URL og genererer thumbnail med ffmpeg.
+  // Dette unngår at klient antar same-origin mellom storefront og admin/API.
+  videoPath: z.string().min(1).max(2000),
+  // Task #2221 — valgfri klient-supplert thumbnail/fallback-bilde.
+  // upload-url-endepunktet aksepterer image/jpeg|png|webp og er tenkt
+  // brukt for at klienten skal kunne sende inn en ferdig thumbnail
+  // eller et fallback-bilde i tillegg til videoen. Server-side
+  // validerer magic bytes + maks-størrelse + Sharp-dekoding og
+  // overstyrer den ffmpeg-genererte thumbnailen ved suksess.
+  thumbnailPath: z.string().min(1).max(2000).optional(),
+  termsAccepted: z.literal(true),
+  ageConfirmed: z.literal(true),
+  socialMediaLink: z.string().max(500).optional(),
+  orderToken: z.string().max(200).nullable().optional(),
+});
+export type VideoReviewSubmitRequest = z.infer<typeof videoReviewSubmitRequest>;
+
+export const videoReviewSubmitResponse = z.object({
+  ok: z.literal(true),
+  id: z.string(),
+});
+export type VideoReviewSubmitResponse = z.infer<typeof videoReviewSubmitResponse>;
+
+// Task #2204 — Visning av godkjente video-anmeldelser på storefronten.
+// Server returnerer kun moderert/approved-rader, og kun de feltene som
+// trygt kan vises offentlig (ikke e-post, telefon, kontaktinfo, osv.).
+// `videoUrl` er kanonisk public-URL (resolvet via STOREFRONT_PUBLIC_URL),
+// `thumbnailUrl` er server-generert poster (ffmpeg) og brukes som
+// klikkbar thumbnail. `durationSec` lar UI-en vise lengden uten å laste
+// metadata fra videofila.
+export const videoReviewListItem = z.object({
+  id: uuid,
+  customerName: z.string(),
+  videoUrl: z.string().url(),
+  thumbnailUrl: z.string().url().nullable(),
+  durationSec: z.number().int().nonnegative().nullable(),
+  publishedAt: isoDate,
+});
+export type VideoReviewListItem = z.infer<typeof videoReviewListItem>;
+
+export const videoReviewListResponse = z.object({
+  reviews: z.array(videoReviewListItem),
+  total: z.number().int().nonnegative(),
+});
+export type VideoReviewListResponse = z.infer<typeof videoReviewListResponse>;
+
 // ---------------------------------------------------------------------
 // (e) Samtykker / GDPR
 // ---------------------------------------------------------------------
@@ -1076,6 +1134,12 @@ export const STOREFRONT_ROUTES = {
   // Anmeldelser (d)
   reviewList:         { method: "GET",  path: "/reviews" },
   reviewSubmit:       { method: "POST", path: "/reviews" },
+  // Task #2191 — Video-anmeldelse (mp4/mov, klient-side validering).
+  reviewVideoUploadUrl: { method: "POST", path: "/reviews/video/upload-url" },
+  reviewVideoSubmit:    { method: "POST", path: "/reviews/video" },
+  // Task #2204 — Liste over godkjente video-anmeldelser for visning på
+  // storefronten (produktsiden / hjemmesiden).
+  reviewVideoList:    { method: "GET",  path: "/reviews/videos" },
 
   // Samtykker (e)
   consentSubmit:      { method: "POST", path: "/consent" },
@@ -1141,6 +1205,9 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   portalMe:           "customer_portal",
   reviewList:         "reviews",
   reviewSubmit:       "reviews",
+  reviewVideoUploadUrl: "reviews",
+  reviewVideoSubmit:    "reviews",
+  reviewVideoList:      "reviews",
   cookieBanner:       "cookie_banner",
   trackingEvent:      "tracking_pixels",
   bundleList:         "bundles",
@@ -1626,5 +1693,8 @@ export type ReturnUploadUrlRequest = z.infer<typeof returnUploadUrlRequest>;
 export const returnUploadUrlResponse = z.object({
   uploadUrl: z.string(),
   objectPath: z.string(),
+  // Task #2230 — Headere klienten MÅ sende ved PUT for at GCS skal
+  // lagre kilden i `metadata.source` (signed extension headers).
+  requiredHeaders: z.record(z.string()).optional(),
 });
 export type ReturnUploadUrlResponse = z.infer<typeof returnUploadUrlResponse>;

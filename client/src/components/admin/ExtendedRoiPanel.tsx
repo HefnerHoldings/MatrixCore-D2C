@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { TrendingUp, Loader2, BarChart3 } from "lucide-react";
 
 interface CategoryRoi {
@@ -36,7 +36,6 @@ interface ExtendedRoiData {
   };
 }
 
-import { formatKr } from "@/lib/admin-utils";
 
 import { useTranslation } from "react-i18next";
 function getLtvCacColor(ratio: number): string {

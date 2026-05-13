@@ -38,7 +38,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useToast } from "@/hooks/use-toast";
-import { BadgeDollarSign } from "lucide-react";
 // Task #1668 — Admin i18n: språkbytter i utility-baren + oversettelser
 // for de mest synlige strengene (søk-placeholder, system-status,
 // hjelp/varsler/bruker-aria). Resten av nav-etikettene migreres
@@ -48,7 +47,7 @@ import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
-import { FileText } from "lucide-react";
+import { BadgeDollarSign, FileText } from "lucide-react";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -356,6 +355,18 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // `storefront_product_events_prune` (hvor lenge tracking-events
         // bevares). Speiler LP-dag-retention-mønsteret.
         { id: "storefront-events-retensjon", label: "nav.items.storefrontEventsRetention", icon: <span>⏳</span>, active: isActive("storefront-events-retensjon") },
+        // Task #2216 — Admin-flate for retention-konfig til
+        // `ai_suggestion_latency_prune` (hvor lenge AI-latency-samples
+        // bevares) + last-run/stale-banner.
+        { id: "ai-latency-retensjon", label: "AI-latency-retention", icon: <span>⏳</span>, active: isActive("ai-latency-retensjon") },
+        // Task #2227 — Drifts-flate for den nattlige
+        // `video_review_uploads_cleanup`-jobben (Task #2222). Last-run +
+        // stale-watch + manuell trigger.
+        { id: "video-cleanup-status", label: "Video-opprydding", icon: <span>⏳</span>, active: isActive("video-cleanup-status") },
+        // Task #2233 — Drifts-flate for den nattlige
+        // `upload_image_orphans_cleanup`-jobben (Task #2228 / #2230).
+        // Last-run + 30-dagers stacked-bar pr. kilde + anomali-varsel.
+        { id: "upload-image-orphans-cleanup", label: "Bilde-opprydding", icon: <span>⏳</span>, active: isActive("upload-image-orphans-cleanup") },
       ],
     },
   ];
@@ -3241,12 +3252,31 @@ export function AiInsightRow({
     sub?: string;
     onClick?: () => void;
     testId?: string;
+    primaryAction?: {
+      label: string;
+      onClick: () => void;
+      pending?: boolean;
+      tone?: "primary" | "neutral" | "danger";
+      testId?: string;
+    };
+    secondaryAction?: {
+      label: string;
+      onClick: () => void;
+      pending?: boolean;
+      tone?: "primary" | "neutral" | "danger";
+      testId?: string;
+    };
   }[];
 }) {
   const toneCfg = {
     kritisk: { color: "text-rose-600", icon: "!", bg: "bg-rose-50" },
     mulighet: { color: "text-emerald-600", icon: "↗", bg: "bg-emerald-50" },
     advarsel: { color: "text-amber-600", icon: "!", bg: "bg-amber-50" },
+  } as const;
+  const actionToneCls = {
+    primary: "bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-60",
+    neutral: "border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-60",
+    danger: "bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-60",
   } as const;
   return (
     <div className="bg-white rounded-lg border border-slate-200 p-5">
@@ -3259,8 +3289,9 @@ export function AiInsightRow({
       </div>
       <div className="grid grid-cols-3 gap-3">
         {items.map((it, i) => {
-          const interactive = typeof it.onClick === "function";
-          const inner = (
+          const hasActions = !!(it.primaryAction || it.secondaryAction);
+          const interactive = !hasActions && typeof it.onClick === "function";
+          const header = (
             <>
               <div className="flex items-start gap-2 mb-1">
                 <div className={`w-5 h-5 rounded ${toneCfg[it.tone].bg} ${toneCfg[it.tone].color} grid place-items-center text-[11px] shrink-0`}>{toneCfg[it.tone].icon}</div>
@@ -3279,13 +3310,39 @@ export function AiInsightRow({
                 data-testid={it.testId}
                 className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 hover:bg-slate-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
               >
-                {inner}
+                {header}
               </button>
             );
           }
           return (
-            <div key={i} data-testid={it.testId} className="border border-slate-200 rounded-md p-3">
-              {inner}
+            <div key={i} data-testid={it.testId} className="border border-slate-200 rounded-md p-3 flex flex-col">
+              {header}
+              {hasActions && (
+                <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100">
+                  {it.primaryAction && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); it.primaryAction!.onClick(); }}
+                      disabled={it.primaryAction.pending}
+                      data-testid={it.primaryAction.testId}
+                      className={`text-[11px] font-medium rounded-md px-2.5 py-1 transition ${actionToneCls[it.primaryAction.tone ?? "primary"]}`}
+                    >
+                      {it.primaryAction.label}
+                    </button>
+                  )}
+                  {it.secondaryAction && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); it.secondaryAction!.onClick(); }}
+                      disabled={it.secondaryAction.pending}
+                      data-testid={it.secondaryAction.testId}
+                      className={`text-[11px] font-medium rounded-md px-2.5 py-1 transition ${actionToneCls[it.secondaryAction.tone ?? "neutral"]}`}
+                    >
+                      {it.secondaryAction.label}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

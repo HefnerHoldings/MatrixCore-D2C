@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { z } from "zod";
 import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { useExperiments, useCreateExperiment, useActivateExperiment, useProducts, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
+import { useExperiments, useCreateExperiment, useActivateExperiment, useProducts, useDefaultFront, formatRelative, type MarketingExperiment, type CreateExperimentInput } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.violet;
@@ -130,6 +130,10 @@ export function AbTestOppsetterOverlay({
   const { toast } = useToast();
   const createExp = useCreateExperiment();
   const activateExp = useActivateExperiment();
+  // Task #2190 — bygg landings-side-placeholders fra valgt front i stedet
+  // for å hardkode `royaltan.no`. Default-fronten brukes som basis-domene
+  // og produkt-slug appendes når admin har valgt et produkt.
+  const { front: defaultFront } = useDefaultFront();
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -146,6 +150,19 @@ export function AbTestOppsetterOverlay({
   // Task #2095 — la brukeren velge om eksperimentet skal aktiveres umiddelbart
   // eller bare lagres som utkast (planned).
   const [startMode, setStartMode] = useState<"draft" | "now">("now");
+
+  // Task #2190 — bygg URL-prefix fra valgt front. Faller tilbake på
+  // `https://example.com/` om fronten ikke har et eksternt domene satt
+  // (typisk dev-front), så placeholderen aldri lyver om en konkret merkevare.
+  const frontBaseUrl = useMemo(() => {
+    const domain = defaultFront?.domain?.trim();
+    if (!domain) return "https://example.com";
+    if (/^https?:\/\//i.test(domain)) return domain.replace(/\/$/, "");
+    return `https://${domain.replace(/\/$/, "")}`;
+  }, [defaultFront?.domain]);
+  const productSlugForUrl = (form.productSlug.trim() || selectedProduct?.slug || "produkt").toLowerCase();
+  const placeholderA = `${frontBaseUrl}/${productSlugForUrl}?variant=a`;
+  const placeholderB = `${frontBaseUrl}/${productSlugForUrl}?variant=b`;
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((s) => ({ ...s, [key]: value }));
@@ -318,7 +335,7 @@ export function AbTestOppsetterOverlay({
                   type="url"
                   value={form.landingPageA}
                   onChange={(e) => set("landingPageA", e.target.value)}
-                  placeholder="https://royaltan.no/produkt-a"
+                  placeholder={placeholderA}
                   className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono"
                   data-testid="input-landing-a"
                 />
@@ -342,7 +359,7 @@ export function AbTestOppsetterOverlay({
                   type="url"
                   value={form.landingPageB}
                   onChange={(e) => set("landingPageB", e.target.value)}
-                  placeholder="https://royaltan.no/produkt-b"
+                  placeholder={placeholderB}
                   className="mt-1 w-full text-sm border border-emerald-200 rounded-md px-3 py-2 font-mono bg-white"
                   data-testid="input-landing-b"
                 />

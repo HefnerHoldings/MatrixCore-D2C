@@ -1,3 +1,4 @@
+import * as React from "react";
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import { apiRequest, ApiError, queryClient } from "@/lib/queryClient";
@@ -1223,6 +1224,51 @@ export function useContentJobStatus() {
   });
 }
 
+// Task #2208 — AI-forslag-cachen sin treff-rate (server-side L1+L2-cache
+// foran gpt-4o-mini for artikkel-editoren). Vises som widget i innholds-
+// studio så redaktørene ser hvor mye cachen sparer.
+export interface SuggestionCacheStats {
+  hitsL1: number;
+  hitsL2: number;
+  misses: number;
+  hitRate: number;
+  l1Size: number;
+  resetAt: string;
+}
+
+export function useSuggestionCacheStats() {
+  return useQuery<SuggestionCacheStats>({
+    queryKey: ["/api/admin/ai/suggestion-cache-stats"],
+    queryFn: () => fetchJson<SuggestionCacheStats>("/api/admin/ai/suggestion-cache-stats"),
+    refetchInterval: 30_000,
+  });
+}
+
+// Task #2213 — historisk treff-rate for sparkline.
+export interface SuggestionCacheHistoryPoint {
+  t: string;
+  hitsL1: number;
+  hitsL2: number;
+  misses: number;
+  hitRate: number;
+}
+
+export interface SuggestionCacheHistoryResponse {
+  range: "24h" | "7d";
+  points: SuggestionCacheHistoryPoint[];
+}
+
+export function useSuggestionCacheHistory(range: "24h" | "7d" = "24h") {
+  return useQuery<SuggestionCacheHistoryResponse>({
+    queryKey: ["/api/admin/ai/suggestion-cache-stats/history", range],
+    queryFn: () =>
+      fetchJson<SuggestionCacheHistoryResponse>(
+        `/api/admin/ai/suggestion-cache-stats/history?range=${range}`,
+      ),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
 // Task #2087/#2092 — kvalitets-baserte forslag for Innholds-studio
 // (low_quality_articles, missing_alt_text, dead_internal_links,
 // low_scroll_articles). Backend: server/routes/content-copilot.ts.
@@ -2080,6 +2126,142 @@ export function useArticleQuality(id: string | null | undefined) {
     queryFn: () => fetchJson<ArticleQuality>(`/api/admin/articles/${id}/quality`),
     enabled: Boolean(id),
   });
+}
+
+// Task #2192 — Streaming AI-forslag til ArtikkelEditor.
+// Bruker SSE mot /api/admin/articles/:id/suggestions så editoren kan vise
+// tegn etter hvert som de kommer (p50 < 1 s, p95 < 2 s for korte prompts).
+export type ArticleSuggestionField = "headline" | "seo" | "paragraph";
+export interface UseArticleSuggestionsState {
+  text: string;
+  status: "idle" | "loading" | "streaming" | "done" | "error";
+  error: string | null;
+  cached: boolean;
+  latencyMs: number | null;
+  ttftMs: number | null;
+}
+export interface UseArticleSuggestionsResult extends UseArticleSuggestionsState {
+  request: (input: { field: ArticleSuggestionField; prompt: string }) => Promise<string>;
+  reset: () => void;
+}
+export function useArticleSuggestions(articleId: string | null | undefined): UseArticleSuggestionsResult {
+  const [state, setState] = React.useState<UseArticleSuggestionsState>({
+    text: "",
+    status: "idle",
+    error: null,
+    cached: false,
+    latencyMs: null,
+    ttftMs: null,
+  });
+  const abortRef = React.useRef<AbortController | null>(null);
+
+  const reset = React.useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setState({ text: "", status: "idle", error: null, cached: false, latencyMs: null, ttftMs: null });
+  }, []);
+
+  const request = React.useCallback(
+    async ({ field, prompt }: { field: ArticleSuggestionField; prompt: string }): Promise<string> => {
+      if (!articleId) throw new Error("Mangler artikkel-id");
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setState({ text: "", status: "loading", error: null, cached: false, latencyMs: null, ttftMs: null });
+
+      const startedAt = Date.now();
+      let acc = "";
+      try {
+        const res = await fetch(`/api/admin/articles/${articleId}/suggestions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+          credentials: "include",
+          signal: ctrl.signal,
+          body: JSON.stringify({ field, prompt, stream: true }),
+        });
+        if (!res.ok || !res.body) {
+          const msg = `Forslag feilet (${res.status})`;
+          setState((s) => ({ ...s, status: "error", error: msg }));
+          throw new Error(msg);
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let firstChunkAt = 0;
+        let finalText = "";
+        let cached = false;
+        let latencyMs: number | null = null;
+
+        const handleEvent = (event: string, data: string) => {
+          let payload: Record<string, unknown> = {};
+          try {
+            payload = JSON.parse(data);
+          } catch {
+            return;
+          }
+          if (event === "delta" && typeof payload.text === "string") {
+            if (!firstChunkAt) firstChunkAt = Date.now();
+            acc += payload.text;
+            setState((s) => ({
+              ...s,
+              text: acc,
+              status: "streaming",
+              ttftMs: s.ttftMs ?? firstChunkAt - startedAt,
+            }));
+          } else if (event === "done") {
+            finalText = typeof payload.text === "string" && payload.text ? payload.text : acc;
+            cached = Boolean(payload.cached);
+            latencyMs = typeof payload.latencyMs === "number" ? payload.latencyMs : Date.now() - startedAt;
+          } else if (event === "error") {
+            const msg = typeof payload.error === "string" ? payload.error : "AI-feil";
+            setState((s) => ({ ...s, status: "error", error: msg }));
+            throw new Error(msg);
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let sep: number;
+          while ((sep = buf.indexOf("\n\n")) >= 0) {
+            const block = buf.slice(0, sep);
+            buf = buf.slice(sep + 2);
+            let event = "message";
+            const dataLines: string[] = [];
+            for (const line of block.split("\n")) {
+              if (line.startsWith("event:")) event = line.slice(6).trim();
+              else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+            }
+            if (dataLines.length) handleEvent(event, dataLines.join("\n"));
+          }
+        }
+
+        const text = (finalText || acc).trim();
+        setState({
+          text,
+          status: "done",
+          error: null,
+          cached,
+          latencyMs: latencyMs ?? Date.now() - startedAt,
+          ttftMs: firstChunkAt ? firstChunkAt - startedAt : null,
+        });
+        return text;
+      } catch (err) {
+        if ((err as Error).name === "AbortError") {
+          setState({ text: "", status: "idle", error: null, cached: false, latencyMs: null, ttftMs: null });
+          return "";
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        setState((s) => ({ ...s, status: "error", error: msg }));
+        throw err;
+      }
+    },
+    [articleId],
+  );
+
+  React.useEffect(() => () => abortRef.current?.abort(), []);
+  return { ...state, request, reset };
 }
 
 // --- Innhold: media library (Task #160) ---
@@ -7996,7 +8178,7 @@ export interface AffiliatePayoutRow {
 }
 export interface ContentPipelineRow {
   id: string; frontId: string | null; name: string; trigger: string;
-  model: string; autoPublish: boolean; status: string; settings: Record<string, unknown>;
+  model: string; autoPublish: boolean; publishMode: "ai_first" | "human_first"; status: string; settings: Record<string, unknown>;
   runCount7d: number; approvalRate: number; lastRunAt: string | null; createdAt: string; updatedAt: string;
 }
 export interface SmsFlowRow {

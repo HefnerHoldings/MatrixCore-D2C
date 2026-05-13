@@ -2264,6 +2264,17 @@ export function registerCustomerPortalRoutes(app: Express) {
     const owned = await loadOwnedOrder(req, parsed.data.orderId);
     if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
 
+    // Task #2221 — server-side validering av opplastet kundebilde.
+    // Magic bytes (JPEG/PNG/WebP), maks 5 MB, og Sharp må kunne dekode.
+    // Ugyldige objekter slettes fra storage og vi returnerer 400.
+    if (parsed.data.customerPhotoPath) {
+      const { validatePersistedImage } = await import("../services/image-upload-validator");
+      const imgResult = await validatePersistedImage(parsed.data.customerPhotoPath);
+      if (!imgResult.ok) {
+        return res.status(400).json({ error: "invalid_photo", message: imgResult.message });
+      }
+    }
+
     const { withdrawalRequests, termsVersions, customerDocuments } = await import("@shared/schema");
 
     // Idempotent — én aktiv retur per ordre.
@@ -2649,11 +2660,20 @@ export function registerCustomerPortalRoutes(app: Express) {
   // proxer binær-data gjennom Express.
   app.post("/api/customer-portal/uploads/return-photo", requireCustomerSession, async (req, res) => {
     try {
-      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const { ObjectStorageService, uploadRequiredHeadersFor } = await import(
+        "../replit_integrations/object_storage/objectStorage"
+      );
       const svc = new ObjectStorageService();
-      const uploadURL = await svc.getObjectEntityUploadURL();
+      const uploadURL = await svc.getObjectEntityUploadURL("returns_portal");
       const objectPath = svc.normalizeObjectEntityPath(uploadURL);
-      res.json({ uploadURL, objectPath });
+      // Task #2230 — Klienten må sende `x-goog-meta-source` ved PUT for
+      // at GCS skal lagre kilden i `metadata.source` (signed extension
+      // headers binder verdien til signaturen).
+      res.json({
+        uploadURL,
+        objectPath,
+        requiredHeaders: uploadRequiredHeadersFor("returns_portal"),
+      });
     } catch (err) {
       logger.error("CustomerPortal", "return photo upload-url failed", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });

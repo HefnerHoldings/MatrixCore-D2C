@@ -52,6 +52,11 @@ app.use(compression({
     if (req.headers['x-no-compression']) {
       return false;
     }
+    // SSE må aldri komprimeres — buffring forsinker første-tegn drastisk.
+    const accept = req.headers['accept'];
+    if (typeof accept === 'string' && accept.includes('text/event-stream')) {
+      return false;
+    }
     return compression.filter(req, res);
   }
 }));

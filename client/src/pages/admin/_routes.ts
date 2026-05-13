@@ -230,6 +230,20 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // lenge `storefront_product_events`-rader tas vare på + se siste-
       // kjøring.
       "storefront-events-retensjon": "StorefrontEventsRetensjon",
+      // Task #2216 — Admin-flate for retention-konfig til den nattlige
+      // `ai_suggestion_latency_prune`-jobben. Drift kan justere hvor
+      // lenge `ai_suggestion_latency_samples` tas vare på, se siste-
+      // kjøring og fanger stale jobb via banner.
+      "ai-latency-retensjon": "AiLatencyRetensjon",
+      // Task #2227 — Drifts-flate for den nattlige
+      // `video_review_uploads_cleanup`-jobben (Task #2222). Last-run +
+      // stale-watch + manuell trigger; ingen retention-editor (kun env).
+      "video-cleanup-status": "VideoCleanupStatus",
+      // Task #2233 — Drifts-flate for den nattlige
+      // `upload_image_orphans_cleanup`-jobben (Task #2228 / #2230).
+      // Last-run + 30-dagers stacked-bar pr. kilde + anomali-varsel
+      // (3× 7-dagers snitt) + manuell trigger.
+      "upload-image-orphans-cleanup": "UploadImageOrphansCleanup",
       // Task #482 — Tema- og blokk-system per front.
       // Task #2098 — Tema-overrides og Hello-Front-håndtering er slått
       // sammen til én flate under MatrixCore → Temaer. Slugen bevares

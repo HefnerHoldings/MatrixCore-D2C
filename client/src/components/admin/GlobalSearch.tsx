@@ -8,8 +8,8 @@ import {
   CommandItem,
   CommandSeparator,
 } from "@/components/ui/command";
-import { Sparkle } from "lucide-react";
 import {
+  Sparkle,
   LayoutDashboard,
   ShoppingCart,
   FileText,

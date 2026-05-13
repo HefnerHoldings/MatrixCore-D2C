@@ -13,12 +13,11 @@ import {
   Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKrCompact } from "@/lib/admin-utils";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { type PeriodSelection } from "@/components/admin/shared/PeriodSelector";
 import { KPICard, KPIGrid } from "@/components/admin/shared/KPICard";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
-import { formatKrCompact } from "@/lib/admin-utils";
 import { type SalesDashboardData } from "./OrdersTab-types";
 
 function MiniSparkline({ data, color = "#D4AF37" }: { data: number[]; color?: string }) {

@@ -81,7 +81,7 @@ export async function processReturnAutoExpiry(): Promise<{
   // Fall-back til `requestedAt` er kun en backstop hvis ingen av de
   // immutable kildene finnes (legacy-rader fra før RR-4).
   try {
-    const candidates = await db.execute(sql`
+    const candidatesResult = await db.execute(sql`
       WITH approval_ts AS (
         SELECT al.entity_id AS withdrawal_id, MIN(al.created_at) AS approved_at
           FROM audit_logs al
@@ -97,7 +97,10 @@ export async function processReturnAutoExpiry(): Promise<{
        WHERE w.status = 'approved'
          AND COALESCE(w.auto_decision_at, ats.approved_at, w.requested_at) < ${approvedCutoff.toISOString()}
        LIMIT 500
-    `) as unknown as Array<{
+    `);
+    const candidates = (Array.isArray(candidatesResult)
+      ? candidatesResult
+      : (candidatesResult as { rows?: unknown[] })?.rows ?? []) as Array<{
       id: string; orderId: string; status: string;
       autoDecisionAt: Date | null; requestedAt: Date | null; approvalAt: Date;
     }>;
@@ -156,15 +159,18 @@ export async function processReturnAutoExpiry(): Promise<{
         // alert for denne withdrawal-id-en innen samme stale-vindu — så
         // admin ikke får 24 dupliserte alerts for samme sak hvis jobben
         // kjører hver time i et døgn.
-        const [existingAlert] = await db.execute(sql`
+        const existingAlertResult = await db.execute(sql`
           SELECT id FROM audit_logs
            WHERE action = 'return.stale_in_transit_alert'
              AND entity_type = 'withdrawal_request'
              AND entity_id = ${s.id}
              AND created_at > ${inTransitCutoff.toISOString()}
            LIMIT 1
-        `) as unknown as Array<{ id: string }>;
-        if (existingAlert) continue;
+        `);
+        const existingAlertRows = (Array.isArray(existingAlertResult)
+          ? existingAlertResult
+          : (existingAlertResult as { rows?: unknown[] })?.rows ?? []) as Array<{ id: string }>;
+        if (existingAlertRows.length > 0) continue;
         // Bruk audit_logs som "alert"-skinne — Returbehandling-skjermen
         // i admin (RR-5) leser disse for å vise rødt flagg.
         await db.execute(sql`

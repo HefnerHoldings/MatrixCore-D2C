@@ -18,6 +18,12 @@ interface SerpItem {
   domain: string;
 }
 
+interface SerpFeatures {
+  peopleAlsoAsk?: { question: string; answer?: string | null }[] | null;
+  featuredSnippet?: { url?: string | null; title?: string | null; snippet?: string | null; domain?: string | null } | null;
+  relatedSearches?: string[] | null;
+}
+
 interface TrackedKeyword {
   id: string;
   keyword: string;
@@ -34,7 +40,43 @@ interface TrackedKeyword {
   lastCheckedAt: string | null;
   positionHistory: { date: string; position: number }[] | null;
   latestSerp: SerpItem[] | null;
+  serpSnapshot?: (SerpFeatures & { items?: SerpItem[] }) | SerpItem[] | null;
   createdAt: string;
+}
+
+const ALERT_THRESHOLD = 3;
+const DEFAULT_CONVERSION_RATE = 0.025;
+const DEFAULT_AOV_NOK = 690;
+const POSITION_CTR_CURVE: Record<number, number> = {
+  1: 0.316, 2: 0.158, 3: 0.096, 4: 0.072, 5: 0.054,
+  6: 0.043, 7: 0.034, 8: 0.029, 9: 0.025, 10: 0.022,
+};
+
+function ctrForPosition(position: number | null): number {
+  if (position === null || position === undefined) return 0;
+  if (position <= 10) return POSITION_CTR_CURVE[position] ?? 0.022;
+  if (position <= 20) return 0.012;
+  if (position <= 50) return 0.005;
+  return 0.001;
+}
+
+function estimatedMonthlyRevenue(kw: TrackedKeyword): number {
+  const impressions = kw.impressions ?? 0;
+  if (impressions <= 0 && (kw.clicks ?? 0) <= 0) return 0;
+  const expectedClicks = (kw.clicks ?? 0) > 0
+    ? (kw.clicks as number)
+    : Math.round(impressions * ctrForPosition(kw.position));
+  return Math.round(expectedClicks * DEFAULT_CONVERSION_RATE * DEFAULT_AOV_NOK);
+}
+
+function extractSerpFeatures(snapshot: TrackedKeyword["serpSnapshot"]): SerpFeatures {
+  if (!snapshot || Array.isArray(snapshot)) return {};
+  const s = snapshot as SerpFeatures;
+  return {
+    peopleAlsoAsk: Array.isArray(s.peopleAlsoAsk) ? s.peopleAlsoAsk : null,
+    featuredSnippet: s.featuredSnippet ?? null,
+    relatedSearches: Array.isArray(s.relatedSearches) ? s.relatedSearches : null,
+  };
 }
 
 interface AutocompleteSuggestion {
@@ -418,6 +460,7 @@ export function KeywordTracker() {
                 <th className="text-center p-2.5 font-medium text-stone-600 w-16">Klikk</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-20">Visninger</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-16">CTR</th>
+                <th className="text-right p-2.5 font-medium text-stone-600 w-24" title={`Estimert månedlig inntekt (konv. ${(DEFAULT_CONVERSION_RATE*100).toFixed(1)} % × ${DEFAULT_AOV_NOK} kr)`}>Inntekt/mnd</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-20">Trend</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-14">Kilde</th>
                 <th className="w-8"></th>
@@ -430,11 +473,15 @@ export function KeywordTracker() {
                 const sourceBadge = getSourceLabel(kw.source);
                 const history = (kw.positionHistory || []) as { date: string; position: number }[];
                 const serp = (kw.latestSerp || []) as SerpItem[];
+                const features = extractSerpFeatures(kw.serpSnapshot);
+                const delta = (kw.position !== null && kw.previousPosition !== null) ? (kw.previousPosition as number) - (kw.position as number) : null;
+                const isAlert = delta !== null && Math.abs(delta) >= ALERT_THRESHOLD;
+                const revenue = estimatedMonthlyRevenue(kw);
 
                 return (
                   <Fragment key={kw.id}>
                     <tr
-                      className={`border-b border-stone-100 cursor-pointer hover:bg-stone-50 ${isExpanded ? "bg-stone-50" : ""}`}
+                      className={`border-b border-stone-100 cursor-pointer hover:bg-stone-50 ${isExpanded ? "bg-stone-50" : ""} ${isAlert && !isExpanded ? "bg-amber-50/60" : ""}`}
                       onClick={() => toggleExpand(kw.id)}
                       data-testid={`row-tracked-${kw.id}`}
                     >
@@ -460,13 +507,20 @@ export function KeywordTracker() {
                         </span>
                       </td>
                       <td className="p-2.5 text-center">
-                        <span className={`inline-flex items-center gap-0.5 text-xs font-medium ${change.color}`}>
-                          {change.icon} {change.text}
+                        <span
+                          className={`inline-flex items-center gap-0.5 text-xs font-medium ${change.color} ${isAlert ? "px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded" : ""}`}
+                          title={isAlert ? `Posisjons-varsel: bevegelse på ${Math.abs(delta!)} plasser` : undefined}
+                          data-testid={`change-${kw.id}${isAlert ? "-alert" : ""}`}
+                        >
+                          {change.icon} {change.text}{isAlert && <span className="ml-0.5">⚑</span>}
                         </span>
                       </td>
                       <td className="p-2.5 text-center text-xs text-stone-600">{kw.clicks || 0}</td>
                       <td className="p-2.5 text-center text-xs text-stone-600">{kw.impressions?.toLocaleString("nb-NO") || 0}</td>
                       <td className="p-2.5 text-center text-xs text-stone-600">{kw.ctr !== null ? `${kw.ctr}%` : "—"}</td>
+                      <td className="p-2.5 text-right text-xs tabular-nums text-stone-700" data-testid={`revenue-${kw.id}`}>
+                        {revenue > 0 ? `${revenue.toLocaleString("nb-NO")} kr` : <span className="text-stone-300">—</span>}
+                      </td>
                       <td className="p-2.5 text-center">
                         <SparkLine data={history} />
                       </td>
@@ -487,7 +541,15 @@ export function KeywordTracker() {
                     </tr>
                     {isExpanded && (
                       <tr className="border-b border-stone-200 bg-stone-50">
-                        <td colSpan={11} className="px-4 pb-4 pt-2">
+                        <td colSpan={12} className="px-4 pb-4 pt-2">
+                          {isAlert && (
+                            <div className="mb-3 px-3 py-2 bg-amber-50 border border-amber-200 text-xs text-amber-800 rounded flex items-center gap-2" data-testid={`alert-banner-${kw.id}`}>
+                              <span className="text-base">⚑</span>
+                              <span>
+                                <strong>Posisjons-varsel:</strong> Søkeordet har beveget seg <strong>{Math.abs(delta!)} plasser</strong> {delta! > 0 ? "oppover" : "nedover"} siden forrige sjekk (terskel ±{ALERT_THRESHOLD}).
+                              </span>
+                            </div>
+                          )}
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <div className="flex items-center justify-between mb-2">
@@ -501,7 +563,7 @@ export function KeywordTracker() {
                                 <span className={`px-1.5 py-0.5 ${sourceBadge.className}`}>
                                   Kilde: {sourceBadge.fullLabel}
                                 </span>
-                                <span>Sjekker topp 100 Google-resultater (NO)</span>
+                                <span>Estimert inntekt: {revenue > 0 ? `${revenue.toLocaleString("nb-NO")} kr/mnd` : "—"} (konv. {(DEFAULT_CONVERSION_RATE*100).toFixed(1)} % × {DEFAULT_AOV_NOK} kr)</span>
                               </div>
                             </div>
                             <div>
@@ -512,6 +574,56 @@ export function KeywordTracker() {
                                 </span>
                               </div>
                               <SerpList items={serp} keyword={kw.keyword} />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-stone-200">
+                            <div data-testid={`serp-feature-paa-${kw.id}`}>
+                              <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-2">Folk spør også (PAA)</h4>
+                              {features.peopleAlsoAsk && features.peopleAlsoAsk.length > 0 ? (
+                                <ul className="space-y-1.5 text-xs text-stone-700">
+                                  {features.peopleAlsoAsk.slice(0, 5).map((p, i) => (
+                                    <li key={i} className="px-2 py-1.5 bg-white border border-stone-100">
+                                      <div className="font-medium">{p.question}</div>
+                                      {p.answer && <div className="text-[10px] text-stone-500 mt-1 line-clamp-2">{p.answer}</div>}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <div className="text-[11px] text-stone-400 italic">Ingen PAA-data registrert.</div>
+                              )}
+                            </div>
+
+                            <div data-testid={`serp-feature-featured-${kw.id}`}>
+                              <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-2">Fremhevet utdrag</h4>
+                              {features.featuredSnippet ? (
+                                <div className="px-2 py-2 bg-white border border-stone-100 text-xs">
+                                  {features.featuredSnippet.title && (
+                                    <div className="font-medium text-stone-800 truncate">{features.featuredSnippet.title}</div>
+                                  )}
+                                  {features.featuredSnippet.snippet && (
+                                    <div className="text-[11px] text-stone-600 mt-1 line-clamp-3">{features.featuredSnippet.snippet}</div>
+                                  )}
+                                  {features.featuredSnippet.domain && (
+                                    <div className="text-[10px] text-stone-400 mt-1">{features.featuredSnippet.domain}</div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-stone-400 italic">Ingen featured snippet på SERP-en.</div>
+                              )}
+                            </div>
+
+                            <div data-testid={`serp-feature-related-${kw.id}`}>
+                              <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-2">Relaterte søk</h4>
+                              {features.relatedSearches && features.relatedSearches.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {features.relatedSearches.slice(0, 10).map((q, i) => (
+                                    <span key={i} className="text-[11px] px-2 py-0.5 bg-white border border-stone-200 text-stone-700 rounded">{q}</span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-stone-400 italic">Ingen relaterte søk registrert.</div>
+                              )}
                             </div>
                           </div>
                         </td>

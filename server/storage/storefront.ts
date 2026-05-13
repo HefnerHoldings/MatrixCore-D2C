@@ -1084,7 +1084,7 @@ export async function getStorefrontLandingPageBySlug(slug: string): Promise<Stor
 // direkte (ikke via singleton-aggregatoren) for å unngå sirkulær
 // import når `server/storage.ts` aggregerer denne filen.
 
-import { getProductReviews } from "./system";
+import { getProductReviews, getVideoReviews } from "./system";
 
 export interface StorefrontReviewsAggregate {
   reviews: Array<{
@@ -1121,3 +1121,42 @@ export async function getStorefrontReviews(opts?: { limit?: number }): Promise<S
   return { reviews, total, averageRating };
 }
 
+// Task #2204 — Aggregator for video-anmeldelser. Vi mapper kun de
+// feltene som trygt kan vises offentlig (navn = fornavn + initial,
+// ikke etternavn / e-post / telefon). Filtrerer ut rader uten gyldig
+// `videoUrl` så fronten aldri får en død lenke.
+export interface StorefrontVideoReviewsAggregate {
+  reviews: Array<{
+    id: string;
+    customerName: string;
+    videoUrl: string;
+    thumbnailUrl: string | null;
+    durationSec: number | null;
+    publishedAt: string;
+  }>;
+  total: number;
+}
+
+export async function getStorefrontVideoReviews(opts?: { limit?: number }): Promise<StorefrontVideoReviewsAggregate> {
+  const limit = Math.max(1, Math.min(50, opts?.limit ?? 12));
+  const rows = await getVideoReviews({ status: "approved", limit });
+  const reviews = rows
+    .filter((r) => typeof r.videoUrl === "string" && r.videoUrl.length > 0)
+    .map((r) => {
+      // Public-visning: fornavn + første bokstav i etternavn (GDPR-vennlig).
+      const last = (r.lastName ?? "").trim();
+      const lastInitial = last.length > 0 ? `${last.charAt(0).toUpperCase()}.` : "";
+      const customerName = [r.firstName?.trim() || "Anonym", lastInitial]
+        .filter(Boolean)
+        .join(" ");
+      return {
+        id: r.id,
+        customerName,
+        videoUrl: r.videoUrl,
+        thumbnailUrl: r.thumbnailUrl ?? null,
+        durationSec: typeof r.duration === "number" ? r.duration : null,
+        publishedAt: (r.approvedAt ?? r.createdAt).toISOString(),
+      };
+    });
+  return { reviews, total: reviews.length };
+}

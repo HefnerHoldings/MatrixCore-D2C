@@ -30,6 +30,11 @@ export type AnmeldelseRecord = {
   dato: string;
   tekst: string;
   ai: "Ren" | "Sjekk" | "Banneord";
+  // Task #2191 — video-anmeldelse-felt. Når satt rendrer drawer-en
+  // en `<video>`-spiller i stedet for kun teksten.
+  videoUrl?: string;
+  thumbnailUrl?: string;
+  videoKind?: "video";
 };
 
 const standardRecord: AnmeldelseRecord = {
@@ -103,7 +108,18 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.anmeldelseDetalj.sectionReview")}</div>
-            <p className="text-[13px] text-slate-700 leading-relaxed bg-slate-50 border border-slate-100 rounded-md p-3" data-testid="text-anmeldelse">{r.tekst}</p>
+            {r.videoUrl ? (
+              <video
+                src={r.videoUrl}
+                poster={r.thumbnailUrl}
+                controls
+                playsInline
+                className="w-full rounded-md border border-slate-100 bg-black"
+                data-testid="video-anmeldelse"
+              />
+            ) : (
+              <p className="text-[13px] text-slate-700 leading-relaxed bg-slate-50 border border-slate-100 rounded-md p-3" data-testid="text-anmeldelse">{r.tekst}</p>
+            )}
           </section>
 
           <section>

@@ -8,13 +8,12 @@ import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { NerveShell, innholdNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { queryClient } from "@/lib/queryClient";
-import { fetchJson } from "@/hooks/useAdminApi";
+import { fetchJson, useFronts } from "@/hooks/useAdminApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { useFronts } from "@/hooks/useAdminApi";
 import { ConversionConfigEditor } from "./ConversionConfigEditor";
 
 import { useTranslation } from "react-i18next";

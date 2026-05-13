@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Package,
   Banknote,
@@ -24,7 +24,6 @@ import {
 import { Input } from "@/components/ui/input";
 import type { ProductEconomicsData, CpaScalingData, BudgetRecommendationData, HypothesesData } from "./types";
 import { fmt } from "./utils";
-import { formatKr } from "@/lib/admin-utils";
 
 import { useTranslation } from "react-i18next";
 export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
