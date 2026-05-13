@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
-import { useTranslation } from "react-i18next";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("fakturaer");

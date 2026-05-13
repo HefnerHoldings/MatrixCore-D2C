@@ -25,9 +25,11 @@ export interface CoreAction {
   contentType?: string;
   channel?: string;
   publishDate?: string;
+  skillId?: string;
+  params?: Record<string, unknown>;
 }
 
-export const SKILL_ACTIONS = ["create_document", "create_email_draft", "create_task", "create_content"];
+export const SKILL_ACTIONS = ["create_document", "create_email_draft", "create_task", "create_content", "invoke_skill"];
 
 export function isSkillAction(action: CoreAction): boolean {
   return SKILL_ACTIONS.includes(action.action);
@@ -43,6 +45,8 @@ export function getSkillLabel(action: CoreAction): string {
       return "Oppgave";
     case "create_content":
       return "Innhold";
+    case "invoke_skill":
+      return action.skillId ? `Handling: ${action.skillId}` : "Handling";
     default:
       return "Handling";
   }

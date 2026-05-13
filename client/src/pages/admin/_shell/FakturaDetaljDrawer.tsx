@@ -2,7 +2,6 @@ import { Link } from "wouter";
 import { useTranslation } from "react-i18next";
 import { useEscClose } from "./_shell";
 import { formatHendelseTid, useFakturaHendelser } from "./fakturaHendelser";
-import { useTranslation } from "react-i18next";
 
 function FadedParent() {
   return (

@@ -10,6 +10,9 @@ import { lexiProactiveAlerts, lexiAlertMute } from "@shared/schema/lexi-orb";
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { isAuthenticated } from "../replitAuth";
 import { orchestratorRun } from "../services/aiOrchestratorService";
+import { listSkillsForPrompt, SKILLS } from "../services/lexi-orb/skill-catalog";
+import { trackAiCost } from "../services/lexi-orb/cost-tracker";
+import { maskPiiDeep as maskPii } from "../services/lexi-orb/pii-mask";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -43,33 +46,54 @@ Tilgjengelige actions (alle valgfrie):
 - {"action":"create_email_draft","to":"...","subject":"...","body":"...","summary":"..."}
 - {"action":"create_task","taskDescription":"...","assignee":"...","dueDate":"...","priority":"...","summary":"..."}
 - {"action":"create_content","contentType":"...","title":"...","channel":"...","publishDate":"...","summary":"..."}
+- {"action":"invoke_skill","skillId":"<id>","params":{...},"description":"<hva som vil skje>"}
 
-Bruk navigate kun for ekte admin-stier. Ikke gjett.`;
+Bruk navigate kun for ekte admin-stier. Ikke gjett.
+
+For destruktive eller administrative handlinger (refusjoner, pause/aktivere abonnement, sende SMS, godkjenne anmeldelser, opprette innkjøpsordre, osv.), foreslå "invoke_skill" med riktig skillId og parametere. Klienten viser bekreftelses-dialog før utføring — du trenger ikke be brukeren bekrefte i din message.
+
+Tilgjengelige skills (id : params):
+${listSkillsForPrompt().map((s) => `- ${s.id} (${s.danger}) ${s.params}`).join("\n")}`;
 
 const chatBodySchema = z.object({
   messages: z.array(z.object({ role: z.enum(["user","assistant","system"]), content: z.string() })).max(40),
   context: z.any().optional(),
   workspaceContext: z.any().optional(),
+  objectContext: z.any().optional(),
 });
 
 async function runChat(req: Request, res: Response, deep: boolean) {
   const parsed = chatBodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
-  const { messages, context, workspaceContext } = parsed.data;
+  const { messages, context, workspaceContext, objectContext } = parsed.data;
+  const userId = (req as any).user?.claims?.sub as string | undefined;
   const ctx = workspaceContext ?? context ?? {};
   try {
     const sysExtra = `\nKontekst: ${JSON.stringify({ path: ctx.currentPath, hub: ctx.hub, program: ctx.program, programLabel: ctx.programLabel, menuItem: ctx.menuItem }).slice(0,1500)}`;
     const elements = ctx.elementRegistry ? `\nTilgjengelige UI-elementer (id : label): ${JSON.stringify(ctx.elementRegistry).slice(0,2000)}` : "";
+    let objectBlock = "";
+    if (objectContext && typeof objectContext === "object") {
+      const masked = maskPii(objectContext);
+      const json = JSON.stringify(masked);
+      objectBlock = `\nAktivt objekt (PII maskert): ${json.slice(0, 4000)}`;
+    }
+    const model = deep ? "gpt-4o" : "gpt-4o-mini";
     const result = await orchestratorRun({
       purpose: deep ? "lexi-workspace-chat" : "lexi-quick-chat",
       messages: [
-        { role: "system", content: CHAT_SYSTEM_PROMPT + sysExtra + elements },
+        { role: "system", content: CHAT_SYSTEM_PROMPT + sysExtra + elements + objectBlock },
         ...messages.map(m => ({ role: m.role as "user"|"assistant"|"system", content: m.content })),
       ],
       options: { responseFormat: "json", temperature: 0.5, maxTokens: deep ? 1500 : 700 },
     });
     let parsedJson: any = {};
     try { parsedJson = JSON.parse(result.content); } catch { parsedJson = { message: result.content, actions: [] }; }
+    if (userId) {
+      const usage: any = (result as any).usage ?? {};
+      const inTok = Number(usage.promptTokens ?? usage.prompt_tokens ?? 0);
+      const outTok = Number(usage.completionTokens ?? usage.completion_tokens ?? 0);
+      void trackAiCost({ userId, model, inputTokens: inTok, outputTokens: outTok }).catch(() => {});
+    }
     res.json({
       message: parsedJson.message ?? "...",
       actions: Array.isArray(parsedJson.actions) ? parsedJson.actions : [],
@@ -104,11 +128,19 @@ router.post("/transcribe", isAuthenticated, upload.single("audio"), async (req: 
   if (!req.file) return res.status(400).json({ error: "audio file required" });
   try {
     const file = await toFile(req.file.buffer, req.file.originalname || "audio.webm", { type: req.file.mimetype || "audio/webm" });
+    const startedAt = Date.now();
     const result = await openai().audio.transcriptions.create({
       file,
       model: "whisper-1",
       language: "no",
     });
+    // Estimer lengde fra request-tid (Whisper returnerer ikke duration uten verbose-format).
+    // Brukes som grovt anslag for kostmåling — for nøyaktighet bytt til verbose_json + segments.
+    const userId = String(req.user?.claims?.sub ?? req.session?.userId ?? "");
+    if (userId) {
+      const audioSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      trackAiCost({ userId, model: "whisper-1", audioSeconds }).catch(() => undefined);
+    }
     res.json({ text: result.text });
   } catch (err) {
     console.error("[core/transcribe] error:", err);
@@ -117,18 +149,24 @@ router.post("/transcribe", isAuthenticated, upload.single("audio"), async (req: 
 });
 
 // ---------- TTS ------------------------------------------------------
-router.post("/tts", isAuthenticated, async (req: Request, res: Response) => {
+router.post("/tts", isAuthenticated, async (req: any, res: Response) => {
   const text = String(req.body?.text ?? "").slice(0, 2000);
   const voice = String(req.body?.voice ?? "nova");
   if (!text) return res.status(400).json({ error: "text required" });
   try {
     const speech = await openai().audio.speech.create({
       model: "tts-1",
-      voice: voice as any,
+      voice: voice as "nova" | "alloy" | "echo" | "fable" | "onyx" | "shimmer",
       input: text,
       response_format: "mp3",
     });
     const buf = Buffer.from(await speech.arrayBuffer());
+    // TTS prises per tegn — vi logger tegn-antall i outputTokens-feltet
+    // (cost-tracker mapper "tts"-modell og bruker outputTokens som tegn).
+    const userId = String(req.user?.claims?.sub ?? req.session?.userId ?? "");
+    if (userId) {
+      trackAiCost({ userId, model: "tts-1", outputTokens: text.length }).catch(() => undefined);
+    }
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", String(buf.length));
     res.send(buf);
