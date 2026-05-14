@@ -15,6 +15,7 @@ import {
   Download,
 } from "lucide-react";
 import { apiRequest, formatKr } from "@/lib/admin-utils";
+import { useOrderStats } from "@/hooks/useAdminApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/ui/pagination-controls";
@@ -107,7 +108,9 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
       setSelectedOrderIds(new Set());
       setShowBulkConfirm(null);
       queryClient.invalidateQueries({ queryKey: ["orders-list"] });
-      queryClient.invalidateQueries({ queryKey: ["order-stats"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/orders/stats?"),
+      });
     },
     onError: (error: any) => {
       toast({
@@ -128,7 +131,9 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
     onSuccess: () => {
       toast({ title: t("orders.list.toast.wooRetried") });
       queryClient.invalidateQueries({ queryKey: ["orders-list"] });
-      queryClient.invalidateQueries({ queryKey: ["order-stats"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey[0] === "string" && (q.queryKey[0] as string).startsWith("/api/orders/stats?"),
+      });
     },
     onError: (error: any) => {
       toast({
@@ -139,12 +144,9 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
     },
   });
 
-  const { data: orderStats, error } = useQuery<OrderStats>({
-    queryKey: ["order-stats", days],
-    queryFn: async () => {
-      return apiRequest<OrderStats>(`/api/orders/stats?days=${days}`);
-    },
-  });
+  // Deler cache-key med useOrderStats(days) (canonical) for å unngå
+  // duplikat-fetch når flere admin-tabs mountes samtidig.
+  const { data: orderStats, error } = useOrderStats(days);
 
   const { data: orders = [] } = useQuery<Order[]>({
     queryKey: ["orders-list", days],
