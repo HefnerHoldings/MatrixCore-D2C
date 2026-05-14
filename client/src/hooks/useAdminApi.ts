@@ -10783,3 +10783,84 @@ export function useMergeCustomers() {
     },
   });
 }
+
+// ===================================================================
+// Task #2248 — Plattform-fakturering (vi → kunde-firma).
+// ===================================================================
+export interface PlatformInvoiceLineApi {
+  id: string;
+  invoiceId: string;
+  kind: "plan" | "overage" | "adjustment" | "discount";
+  description: string;
+  metric: string | null;
+  quantity: number;
+  unitPriceOre: number;
+  amountOre: number;
+  vatRate: number;
+  sortOrder: number;
+}
+
+export interface PlatformInvoiceApi {
+  id: string;
+  invoiceNumber: string;
+  periodStart: string;
+  periodEnd: string;
+  subtotalOre: number;
+  vatOre: number;
+  totalOre: number;
+  currency: string;
+  status: "draft" | "issued" | "paid" | "overdue" | "void";
+  kid: string | null;
+  dueAt: string | null;
+  paidAt: string | null;
+  paidReference: string | null;
+  meta: Record<string, unknown>;
+}
+
+export function usePlatformInvoices() {
+  return useQuery<{ invoices: PlatformInvoiceApi[] }>({
+    queryKey: ["/api/admin/platform/invoices"],
+    queryFn: () => fetchJson<{ invoices: PlatformInvoiceApi[] }>("/api/admin/platform/invoices"),
+    staleTime: 60_000,
+  });
+}
+
+export function usePlatformInvoice(id: string | null | undefined) {
+  return useQuery<{ invoice: PlatformInvoiceApi; lines: PlatformInvoiceLineApi[] }>({
+    queryKey: ["/api/admin/platform/invoices", id],
+    queryFn: () => fetchJson(`/api/admin/platform/invoices/${encodeURIComponent(id!)}`),
+    enabled: !!id,
+    staleTime: 60_000,
+  });
+}
+
+export function useMarkPlatformInvoicePaidMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; invoice: PlatformInvoiceApi }, Error, { id: string; reference?: string | null }>({
+    mutationFn: async ({ id, reference }) => {
+      const res = await apiRequest("POST", `/api/admin/platform/invoices/${encodeURIComponent(id)}/mark-paid`, { reference: reference ?? null });
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices", vars.id] });
+    },
+  });
+}
+
+export function useGeneratePlatformInvoiceMutation() {
+  const qc = useQueryClient();
+  return useMutation<
+    { ok: boolean; created: boolean; invoice: PlatformInvoiceApi; lines: PlatformInvoiceLineApi[] },
+    Error,
+    { period?: "previous" | "current" }
+  >({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/platform/invoices/run-now`, input ?? {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices"] });
+    },
+  });
+}

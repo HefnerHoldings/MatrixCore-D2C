@@ -8,14 +8,14 @@ import {
   type FakturaHendelse,
 } from "./fakturaHendelser";
 import {
-  fakturaerByNr,
-  fakturaLinjerFor,
-  standardFakturaRecord,
+  apiInvoiceToFakturaRecord,
+  apiLinesToFakturaLinjer,
+  placeholderFakturaRecord,
   useFakturaParts,
   type FakturaLinje,
   type FakturaRecord,
 } from "./FakturaDetaljDrawer";
-import { useOrgSettings, type InvoiceRecipient } from "@/hooks/useAdminApi";
+import { useOrgSettings, usePlatformInvoices, usePlatformInvoice, type InvoiceRecipient } from "@/hooks/useAdminApi";
 
 type FakturaMottaker = { navn: string; epost: string; type: "Faktura" | "Kvittering"; paa: boolean };
 
@@ -23,7 +23,7 @@ function readFakturaNrFromSearch(search: string): string {
   const params = new URLSearchParams(search);
   const raw = params.get("nr");
   if (raw && raw.trim().length > 0) return raw.trim();
-  return standardFakturaRecord.nr;
+  return placeholderFakturaRecord.nr;
 }
 
 function parseBelopTallNok(belop: string): number {
@@ -941,12 +941,19 @@ export default function FakturaPdfMal() {
     };
   }, []);
 
+  const fakturaNrFromUrl = useMemo(() => readFakturaNrFromSearch(search), [search]);
+  const platformInvoicesQuery = usePlatformInvoices();
+  const matchedInvoice = useMemo(
+    () => (platformInvoicesQuery.data?.invoices ?? []).find((i) => i.invoiceNumber === fakturaNrFromUrl) ?? null,
+    [platformInvoicesQuery.data, fakturaNrFromUrl],
+  );
+  const detailQuery = usePlatformInvoice(matchedInvoice?.id ?? null);
   const { record, linjer, fakturaNr } = useMemo(() => {
-    const nr = readFakturaNrFromSearch(search);
-    const r: FakturaRecord = fakturaerByNr[nr] ?? standardFakturaRecord;
-    const l: FakturaLinje[] = fakturaLinjerFor(r);
+    const r: FakturaRecord = matchedInvoice ? apiInvoiceToFakturaRecord(matchedInvoice) : placeholderFakturaRecord;
+    const apiLines = detailQuery.data?.lines ?? [];
+    const l: FakturaLinje[] = apiLines.length > 0 ? apiLinesToFakturaLinjer(apiLines) : [];
     return { record: r, linjer: l, fakturaNr: r.nr };
-  }, [search]);
+  }, [matchedInvoice, detailQuery.data]);
 
   const hendelser = useFakturaHendelser(fakturaNr);
 

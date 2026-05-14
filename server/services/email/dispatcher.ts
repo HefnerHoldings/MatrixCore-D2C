@@ -27,6 +27,7 @@ import {
   type EmailOutbox,
 } from "@shared/schema";
 import { resolveFrontById, resolveDefaultFront, type FrontContext } from "../front-resolver";
+import { FRONT_BRAND_FALLBACK } from "../front-brand";
 import { getDefaultTemplate, interpolateTemplate, type DefaultTemplate } from "../../email-templates-defaults";
 import { objectStorageClient } from "../../replit_integrations/object_storage";
 import { logger } from "../../logger";
@@ -297,7 +298,10 @@ function buildVariableSet(args: {
   const out: Record<string, string> = {};
   const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
   out.baseUrl = baseUrl;
-  out.brandName = args.ctx?.front.name ?? "Royal Tan";
+  // Front-aware: bruk front-navn fra ctx; fallback via resolveFrontBrand
+  // hentes nedenfor om ctx mangler. (Synkron her — vi henter fra
+  // FRONT_BRAND_FALLBACK.brandName for å unngå async i denne hjelperen.)
+  out.brandName = args.ctx?.front.name ?? FRONT_BRAND_FALLBACK.brandName;
   out.companyName = args.ctx?.company?.name ?? "Vita Pura AS";
   out.companyOrgNumber = args.ctx?.company?.orgNumber ?? "";
   out.supportEmail = args.ctx?.emailSender?.replyToEmail ?? args.ctx?.company?.email ?? "support@vitapura.com";

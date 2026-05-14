@@ -1078,6 +1078,8 @@ export async function registerRoutes(
   registerInventoryV2Routes(app);
   registerAdminWarehouseRerouteRoutes(app);
   registerSidebarCountsRoutes(app);
+  const { registerPlatformInvoiceRoutes } = await import("./routes/admin-platform-invoices");
+  registerPlatformInvoiceRoutes(app);
   registerMediaSeoRoutes(app);
   registerReviewRoutes(app);
   registerPipelineProposalRoutes(app);

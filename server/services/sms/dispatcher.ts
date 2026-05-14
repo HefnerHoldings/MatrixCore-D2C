@@ -152,11 +152,11 @@ async function consentBlockReason(
   return null;
 }
 
-function buildSmsVariables(args: {
+async function buildSmsVariables(args: {
   order: Order;
   customer: Customer | null;
   extra?: Record<string, string>;
-}): Record<string, string> {
+}): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   out.orderNumber = args.order.wooOrderId ?? args.order.id;
   out.firstName =
@@ -165,6 +165,18 @@ function buildSmsVariables(args: {
     "kunde";
   // Fjern karakterer som er upassende i SMS (newlines, kontroll-tegn).
   out.firstName = out.firstName.replace(/[\r\n\t]+/g, " ").slice(0, 40);
+  // Task #2248 — front-aware brand-tokens før template-spesifikke vars
+  // slik at {{brandName}} / {{brandUrl}} i sms-templates-defaults.ts
+  // resolverer per-tenant og ikke etterlater literal placeholders.
+  try {
+    const { resolveFrontBrand } = await import("../front-brand");
+    const brand = await resolveFrontBrand(args.order.frontId ?? null);
+    out.brandName = brand.brandName;
+    out.brandUrl = brand.brandUrl;
+    out.brandFromEmail = brand.brandFromEmail;
+  } catch {
+    // best-effort — interpolatoren erstatter manglende variabler med tomt
+  }
   if (args.extra) {
     for (const [k, v] of Object.entries(args.extra)) out[k] = v;
   }
@@ -336,7 +348,7 @@ export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchR
     }
   }
 
-  const variables = buildSmsVariables({ order, customer, extra: args.variables });
+  const variables = await buildSmsVariables({ order, customer, extra: args.variables });
   const body = interpolateSmsTemplate(tpl.body, variables);
 
   // Reservér outbox-rad med UNIQUE-constraint som backstop mot races.

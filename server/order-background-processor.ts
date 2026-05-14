@@ -191,12 +191,24 @@ async function handleFraudHeldBackground(ctx: BackgroundOrderContext): Promise<v
       const { sendOrderPendingEmail } = await import("./email");
       const { loadOrderDisplayContext } = await import("./services/order-currency-format");
       const ccyCtx = await loadOrderDisplayContext(localOrderId);
+      // Task #2248 — slå opp ordrens front for branding av pending-mail.
+      let orderFrontId: string | null = null;
+      try {
+        const { db: _db } = await import("./db");
+        const { sql: _sql } = await import("drizzle-orm");
+        const r = await _db.execute<{ front_id: string | null }>(
+          _sql`SELECT front_id FROM orders WHERE id = ${localOrderId} LIMIT 1`,
+        );
+        const arr = (r as unknown as { rows?: { front_id: string | null }[] }).rows
+          ?? (r as unknown as { front_id: string | null }[]);
+        orderFrontId = arr?.[0]?.front_id ?? null;
+      } catch { /* best-effort */ }
       await sendOrderPendingEmail(orderData.email, orderData.firstName, {
         totalPrice: orderValue,
         displayCurrency: ccyCtx.displayCurrency,
         displayLocale: ccyCtx.displayLocale,
         currencyRates: ccyCtx.currencyRates,
-      });
+      }, orderFrontId);
     }
   } catch (pendingEmailErr) {
     logger.error("BackgroundOrder", `Failed to send order pending email for ${localOrderId}`, {

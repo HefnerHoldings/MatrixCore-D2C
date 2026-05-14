@@ -39,13 +39,16 @@ async function sendReminderEmail(args: {
   offerType: string;
   rewardOre: number;
   daysLeft: number;
+  frontId: string | null;
 }): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return false;
   try {
     const { makeResend } = await import("../lib/outbound-guard");
+    const { resolveFrontBrand } = await import("../services/front-brand");
+    const brand = await resolveFrontBrand(args.frontId);
     const resend = makeResend(apiKey);
-    const from = process.env.RESEND_FROM || "no-reply@matrixcore.no";
+    const from = process.env.RESEND_FROM || brand.brandFromEmail;
     const offerLabel =
       args.offerType === "image" ? "et bilde" : args.offerType === "video" ? "en video" : "intervju";
     const reward = args.rewardOre > 0 ? ` (gavekort ${Math.round(args.rewardOre / 100)} kr)` : "";
@@ -103,13 +106,17 @@ export async function processSurveyOfferReminders(options: { force?: boolean } =
       const [survey] = await db.select().from(surveys).where(eq(surveys.id, offer.surveyId)).limit(1);
       const link = buildResumeUrl(offer.tokenId);
       const daysLeft = Math.max(0, 30 - ageDays);
+      const offerFrontId = offer.frontId ?? null;
+      const { resolveFrontBrand } = await import("../services/front-brand");
+      const brand = await resolveFrontBrand(offerFrontId);
       const ok = await sendReminderEmail({
         email: offer.customerEmail,
         link,
-        surveyTitle: survey?.title ?? "Royal Tan-undersøkelse",
+        surveyTitle: survey?.title ?? `${brand.brandName}-undersøkelse`,
         offerType: offer.offerType,
         rewardOre: offer.rewardOre,
         daysLeft,
+        frontId: offerFrontId,
       });
       reminders[String(dueDay)] = now.toISOString();
       await db

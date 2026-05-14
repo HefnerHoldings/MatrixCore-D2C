@@ -326,6 +326,7 @@ async function hydrateExpressOrderFromVippsUserInfo(
             customerPhone: orderRow.phone,
             displayCurrency: orderRow.displayCurrency,
             displayLocale: orderRow.displayLocale,
+            frontId: orderRow.frontId ?? null,
           }).catch((err) => {
             logger.error(TAG, `express bekreftelses-e-post feilet`, { orderId, error: String(err) });
           });

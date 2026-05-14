@@ -22,12 +22,12 @@ const HEADER = `<div style="background:#1C1C1C;padding:32px 40px 24px;text-align
 </div>`;
 
 const FOOTER_CUSTOMER = `<div style="background:#1C1C1C;padding:20px 40px 24px;text-align:center">
-  <p style="color:#555;font-size:11px;margin:0 0 6px">Royal Tan — Betakaroten for en naturlig, gylden glød</p>
-  <p style="color:#444;font-size:10px;margin:0">&copy; 2026 Royal Tan — Vita Pura AS</p>
+  <p style="color:#555;font-size:11px;margin:0 0 6px">{{brandName}} — Betakaroten for en naturlig, gylden glød</p>
+  <p style="color:#444;font-size:10px;margin:0">&copy; 2026 {{brandName}} — Vita Pura AS</p>
 </div>`;
 
 const FOOTER_ADMIN = `<div style="background:#1C1C1C;padding:18px 40px 22px;text-align:center">
-  <p style="color:#555;font-size:10px;margin:0;letter-spacing:0.05em">MatrixCORE Admin · Royal Tan</p>
+  <p style="color:#555;font-size:10px;margin:0;letter-spacing:0.05em">MatrixCORE Admin · {{brandName}}</p>
 </div>`;
 
 const wrap = (inner: string, footer = FOOTER_CUSTOMER) =>
@@ -37,7 +37,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "order_pending",
     name: "Ordre mottatt",
-    subject: "Vi har mottatt bestillingen din — Royal Tan",
+    subject: "Vi har mottatt bestillingen din — {{brandName}}",
     // Task #950 — `totalPriceFormatted` flettes inn av sendOrderPendingEmail
     // og inneholder beløpet i kundens valgte valuta + NOK i parantes
     // (eller tom streng for kallere uten pris-kontekst).
@@ -138,7 +138,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     </div>
   </div>
   <div style="background:#FAF8F5;padding:24px 40px;text-align:center;border-top:1px solid #e8e4de">
-    <p style="color:#999;font-size:10px;margin:0">&copy; 2026 Royal Tan — Vita Pura AS</p>
+    <p style="color:#999;font-size:10px;margin:0">&copy; 2026 {{brandName}} — Vita Pura AS</p>
   </div>
 </div>`,
   },
@@ -148,7 +148,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // i `server/email.ts`; denne malen er bare følgebrev-en.
     type: "gift_card_receipt",
     name: "Gavekort-kvittering",
-    subject: "Kvittering for gavekort {{maskedCode}} — Royal Tan",
+    subject: "Kvittering for gavekort {{maskedCode}} — {{brandName}}",
     variables: ["firstName", "maskedCode", "currentBalanceFormatted", "initialBalanceFormatted", "txCount", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -197,16 +197,16 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "abandoned_cart",
     name: "Forlatt handlekurv",
-    subject: "Fullfør din Royal Tan-bestilling",
+    subject: "Fullfør din {{brandName}}-bestilling",
     variables: ["firstName", "recoveryLink"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 24px;font-size:14px">
-    Vi la merke til at du ikke fullførte bestillingen din. Royal Tan venter fortsatt på deg — fortsett der du slapp.
+    Vi la merke til at du ikke fullførte bestillingen din. {{brandName}} venter fortsatt på deg — fortsett der du slapp.
   </p>
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:12px;padding:28px 24px;text-align:center;margin-bottom:20px">
     <p style="color:#D4AF37;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Din handlekurv</p>
-    <h3 style="color:#1C1C1C;margin:0 0 18px;font-size:18px;font-weight:600;font-family:Georgia,serif">Royal Tan — Beta-karoten</h3>
+    <h3 style="color:#1C1C1C;margin:0 0 18px;font-size:18px;font-weight:600;font-family:Georgia,serif">{{brandName}} — Beta-karoten</h3>
     <a href="{{recoveryLink}}" style="display:inline-block;background:linear-gradient(135deg,#D4AF37,#E5C76B,#D4AF37);color:#1C1C1C;padding:14px 36px;border-radius:50px;text-decoration:none;font-weight:700;font-size:14px;letter-spacing:0.05em">Fullfør bestillingen →</a>
   </div>
   <p style="color:#999;font-size:12px;margin:0;text-align:center">Hvis du ikke startet en bestilling hos oss, kan du se bort fra denne e-posten.</p>
@@ -220,7 +220,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:28px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}}!</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
-    Du har brukt Royal Tan i fire uker — vi er nysgjerrige på hva du synes. Velg formatet som passer deg, så takker vi med kreditt du kan bruke ved neste kjøp.
+    Du har brukt {{brandName}} i fire uker — vi er nysgjerrige på hva du synes. Velg formatet som passer deg, så takker vi med kreditt du kan bruke ved neste kjøp.
   </p>
   <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:10px;padding:22px 24px;margin-bottom:14px">
     <p style="margin:0 0 4px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Skriv anmeldelse — 100 kr i kreditt</p>
@@ -287,7 +287,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     subject: "[{{alertLabel}}] {{kpiType}} {{operatorLabel}} terskel — {{campaignName}}",
     variables: ["campaignName", "kpiType", "actualValue", "threshold", "operatorLabel", "alertLabel", "alertColor"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:28px 40px">
-  <p style="color:#D4AF37;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Royal Tan Portal</p>
+  <p style="color:#D4AF37;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">{{brandName}} Portal</p>
   <h2 style="color:#1C1C1C;margin:0 0 18px;font-size:22px;font-weight:400;font-family:Georgia,serif">KPI-varsel</h2>
   <div style="background:#fff;border:1px solid #e8e4de;border-left:4px solid {{alertColor}};border-radius:8px;padding:20px 24px;margin-bottom:16px">
     <p style="color:{{alertColor}};margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase">{{alertLabel}}</p>
@@ -343,7 +343,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     name: "Forlatt handlekurv (SMS)",
     subject: "SMS-melding",
     variables: ["firstName", "recoveryUrl"],
-    htmlContent: `Hei {{firstName}}! Din Royal Tan-bestilling venter. Fullfør her: {{recoveryUrl}}`,
+    htmlContent: `Hei {{firstName}}! Din {{brandName}}-bestilling venter. Fullfør her: {{recoveryUrl}}`,
   },
   {
     type: "portal_login_code",
@@ -363,7 +363,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_date_changed",
     name: "Min side: Neste leveranse flyttet",
-    subject: "Vi har flyttet neste leveranse — Royal Tan",
+    subject: "Vi har flyttet neste leveranse — {{brandName}}",
     variables: ["firstName", "newDate"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -374,7 +374,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_skip_next",
     name: "Min side: Hoppet over neste leveranse",
-    subject: "Vi hopper over neste leveranse — Royal Tan",
+    subject: "Vi hopper over neste leveranse — {{brandName}}",
     variables: ["firstName", "newDate"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -385,7 +385,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_paused",
     name: "Min side: Abonnement pauset",
-    subject: "Abonnementet ditt er pauset — Royal Tan",
+    subject: "Abonnementet ditt er pauset — {{brandName}}",
     variables: ["firstName", "untilLine"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -396,7 +396,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_resumed",
     name: "Min side: Abonnement gjenstartet",
-    subject: "Abonnementet ditt er aktivt igjen — Royal Tan",
+    subject: "Abonnementet ditt er aktivt igjen — {{brandName}}",
     variables: ["firstName", "newDate"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Velkommen tilbake, {{firstName}}!</h2>
@@ -406,7 +406,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_swapped",
     name: "Min side: Plan byttet",
-    subject: "Vi har byttet abonnements-planen din — Royal Tan",
+    subject: "Vi har byttet abonnements-planen din — {{brandName}}",
     variables: ["firstName", "newPlanName", "timingLine", "newDate"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -421,7 +421,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_cancelled",
     name: "Min side: Abonnement sagt opp",
-    subject: "Abonnementet ditt er sagt opp — Royal Tan",
+    subject: "Abonnementet ditt er sagt opp — {{brandName}}",
     variables: ["firstName", "endingLine"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -433,7 +433,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_payment_failed_1",
     name: "Min side: Mislykket betaling — forsøk 1",
-    subject: "Vi fikk ikke trukket betaling — Royal Tan",
+    subject: "Vi fikk ikke trukket betaling — {{brandName}}",
     variables: ["firstName", "newDate", "failureReason"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -449,7 +449,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_payment_failed_2",
     name: "Min side: Mislykket betaling — forsøk 2",
-    subject: "Andre forsøk på betaling feilet — Royal Tan",
+    subject: "Andre forsøk på betaling feilet — {{brandName}}",
     variables: ["firstName", "newDate", "failureReason"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -461,7 +461,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_payment_failed_3",
     name: "Min side: Mislykket betaling — siste forsøk",
-    subject: "Siste forsøk før kansellering — Royal Tan",
+    subject: "Siste forsøk før kansellering — {{brandName}}",
     variables: ["firstName", "newDate", "failureReason"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -476,7 +476,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_payment_recovered",
     name: "Min side: Betaling gjenopprettet",
-    subject: "Betalingen gikk i orden — Royal Tan",
+    subject: "Betalingen gikk i orden — {{brandName}}",
     variables: ["firstName", "newDate"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Takk, {{firstName}}!</h2>
@@ -491,7 +491,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_card_expiring_30d",
     name: "Min side: Kort utløper snart",
-    subject: "Kortet ditt utløper snart — Royal Tan",
+    subject: "Kortet ditt utløper snart — {{brandName}}",
     variables: ["firstName", "expiryMonth", "expiryYear"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -503,7 +503,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "subscription_pause_ending_7d",
     name: "Min side: Pause snart over",
-    subject: "Pausen din er snart over — Royal Tan",
+    subject: "Pausen din er snart over — {{brandName}}",
     variables: ["firstName", "newDate"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -514,7 +514,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "shipping_confirmation",
     name: "Pakken er sendt",
-    subject: "Pakken din er på vei — Royal Tan",
+    subject: "Pakken din er på vei — {{brandName}}",
     variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "withdrawalDeadline"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -540,7 +540,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "shipping_label_ready",
     name: "Fraktlapp klar (utgående)",
-    subject: "Fraktlappen er klar — Royal Tan ordre {{orderNumber}}",
+    subject: "Fraktlappen er klar — {{brandName}} ordre {{orderNumber}}",
     variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -565,7 +565,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "return_label_ready",
     name: "Returlapp klar",
-    subject: "Returlappen er klar — Royal Tan ordre {{orderNumber}}",
+    subject: "Returlappen er klar — {{brandName}} ordre {{orderNumber}}",
     variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -592,7 +592,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "invoice_issued",
     name: "Faktura utstedt",
-    subject: "Faktura {{invoiceNumber}} — Royal Tan",
+    subject: "Faktura {{invoiceNumber}} — {{brandName}}",
     // Task #935 — `invoiceTotalFormatted` rendrer beløpet i ordrens
     // displayCurrency med NOK i parens (samme mønster som
     // order_confirmation). Beholder `invoiceTotal` for bakoverkompat
@@ -618,7 +618,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "withdrawal_received",
     name: "Angrerett mottatt",
-    subject: "Vi har mottatt din angremelding — Royal Tan",
+    subject: "Vi har mottatt din angremelding — {{brandName}}",
     variables: ["firstName", "orderNumber", "minSideUrl", "trackingSection"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -643,7 +643,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // 'received_inspecting' (pakken er ankommet, blir vurdert).
     type: "withdrawal_received_inspecting",
     name: "Retur under inspeksjon",
-    subject: "Vi inspiserer returen din — Royal Tan",
+    subject: "Vi inspiserer returen din — {{brandName}}",
     variables: ["firstName", "orderNumber", "statusUrl", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -660,7 +660,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // support.
     type: "withdrawal_expired",
     name: "Returfrist utløpt",
-    subject: "Returfristen for ordre {{orderNumber}} har utløpt — Royal Tan",
+    subject: "Returfristen for ordre {{orderNumber}} har utløpt — {{brandName}}",
     variables: ["firstName", "orderNumber", "approvedAt", "supportEmail", "statusUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -679,7 +679,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // Task #2006 (RR-4) — printable PDF-fraktlapp.
     type: "withdrawal_method_printable_label",
     name: "Retur-metode: printbar fraktlapp",
-    subject: "Slik returnerer du ordre {{orderNumber}} — Royal Tan",
+    subject: "Slik returnerer du ordre {{orderNumber}} — {{brandName}}",
     variables: ["firstName", "orderNumber", "statusUrl", "deadlineDate", "carrierName", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -699,7 +699,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // Task #2006 (RR-4) — QR-kode på utleveringssted, ingen utskrift.
     type: "withdrawal_method_dropoff_qr",
     name: "Retur-metode: QR-kode på utlevering",
-    subject: "Returnér ordre {{orderNumber}} med QR-kode — Royal Tan",
+    subject: "Returnér ordre {{orderNumber}} med QR-kode — {{brandName}}",
     variables: ["firstName", "orderNumber", "statusUrl", "deadlineDate", "carrierName", "qrUrl", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -739,7 +739,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // Task #2006 (RR-4) — kunde sender selv via vanlig post.
     type: "withdrawal_method_mail_to_address",
     name: "Retur-metode: send til vår adresse",
-    subject: "Slik returnerer du ordre {{orderNumber}} — Royal Tan",
+    subject: "Slik returnerer du ordre {{orderNumber}} — {{brandName}}",
     variables: ["firstName", "orderNumber", "statusUrl", "deadlineDate", "returnAddressBlock", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -760,7 +760,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "withdrawal_approved",
     name: "Angrerett godkjent",
-    subject: "Din angremelding er godkjent — Royal Tan",
+    subject: "Din angremelding er godkjent — {{brandName}}",
     // Task #935 — `refundAmountFormatted` rendrer beløpet i ordrens
     // displayCurrency med NOK i parens. `refundAmount` beholdes for
     // bakoverkompat med admin-redigerte maler.
@@ -778,7 +778,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "withdrawal_rejected",
     name: "Angrerett avslått",
-    subject: "Oppdatering på din angremelding — Royal Tan",
+    subject: "Oppdatering på din angremelding — {{brandName}}",
     variables: ["firstName", "orderNumber", "rejectionReason", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -795,7 +795,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "refund_receipt",
     name: "Refusjons-kvittering",
-    subject: "Refusjon utført — Royal Tan",
+    subject: "Refusjon utført — {{brandName}}",
     // Task #935 — `refundAmountFormatted` rendrer beløpet i ordrens
     // displayCurrency med NOK i parens. `refundAmount` beholdes for
     // bakoverkompat med admin-redigerte maler.
@@ -827,7 +827,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     // reject. `refund_receipt` over gjenbrukes for `mark_done`.
     type: "refund_approved",
     name: "Refusjon godkjent",
-    subject: "Refusjonen din er godkjent — Royal Tan",
+    subject: "Refusjonen din er godkjent — {{brandName}}",
     variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -842,7 +842,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "refund_rejected",
     name: "Refusjon avslått",
-    subject: "Oppdatering på din refusjonssak — Royal Tan",
+    subject: "Oppdatering på din refusjonssak — {{brandName}}",
     variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "rejectionReason", "supportEmail"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -859,7 +859,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "refund_received",
     name: "Returvare mottatt",
-    subject: "Vi har mottatt returen din — Royal Tan",
+    subject: "Vi har mottatt returen din — {{brandName}}",
     variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -873,7 +873,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "customer_address_changed",
     name: "Min side: Leveringsadresse oppdatert",
-    subject: "Vi har oppdatert leveringsadressen din — Royal Tan",
+    subject: "Vi har oppdatert leveringsadressen din — {{brandName}}",
     variables: ["firstName", "address", "zipCode", "city", "fullAddress"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -925,7 +925,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     Vi har også oppgradert formelen og pakker nå pakkene i mørkere kapsler som beskytter virkestoffene bedre.
   </p>
   <div style="text-align:center;margin:18px 0">
-    <a href="{{reactivateUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Prøv igjen — nye Royal Tan</a>
+    <a href="{{reactivateUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Prøv igjen — nye {{brandName}}</a>
   </div>
   <p style="color:#999;font-size:12px;margin:0;text-align:center">Du finner oss alltid på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
 </div>`),
@@ -1240,7 +1240,7 @@ DEFAULT_TEMPLATES.push({
 DEFAULT_TEMPLATES.push({
   type: "shipment_out_for_delivery",
   name: "Pakken er ute for levering",
-  subject: "Pakken din er ute for levering i dag — Royal Tan",
+  subject: "Pakken din er ute for levering i dag — {{brandName}}",
   variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -1264,12 +1264,12 @@ DEFAULT_TEMPLATES.push({
 DEFAULT_TEMPLATES.push({
   type: "shipment_delivered",
   name: "Pakken er levert",
-  subject: "Pakken din er levert — Royal Tan",
+  subject: "Pakken din er levert — {{brandName}}",
   variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
-    Pakken din for ordre <strong>{{orderNumber}}</strong> er levert. Vi håper du blir fornøyd med Royal Tan!
+    Pakken din for ordre <strong>{{orderNumber}}</strong> er levert. Vi håper du blir fornøyd med {{brandName}}!
   </p>
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
     <p style="color:#999;margin:0 0 6px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Leveransedetaljer</p>
@@ -1293,7 +1293,7 @@ DEFAULT_TEMPLATES.push({
 DEFAULT_TEMPLATES.push({
   type: "withdrawal_returned_at_warehouse",
   name: "Returpakken er mottatt på lager",
-  subject: "Vi har mottatt returen din — Royal Tan",
+  subject: "Vi har mottatt returen din — {{brandName}}",
   variables: ["firstName", "orderNumber", "supportEmail", "minSideUrl"],
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
@@ -1359,7 +1359,7 @@ DEFAULT_TEMPLATES.push({
 DEFAULT_TEMPLATES.push({
   type: "offer_sent",
   name: "Tilbud sendt",
-  subject: "Tilbud fra Royal Tan — {{totalKr}}",
+  subject: "Tilbud fra {{brandName}} — {{totalKr}}",
   variables: ["customerName", "totalKr", "expiresAt", "publicUrl", "notes"],
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{customerName}},</h2>
@@ -1394,7 +1394,7 @@ DEFAULT_TEMPLATES.push({
   htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
-    Du sa nylig opp Royal Tan-abonnementet ditt. Vi setter pris på tiden du har vært kunde — og vi vil veldig gjerne ha deg tilbake.
+    Du sa nylig opp {{brandName}}-abonnementet ditt. Vi setter pris på tiden du har vært kunde — og vi vil veldig gjerne ha deg tilbake.
   </p>
   <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
     Som takk får du <strong>{{discountPct}}% rabatt</strong> på din neste leveranse hvis du aktiverer abonnementet på nytt.
@@ -1521,7 +1521,7 @@ export function interpolateTemplate(template: string, variables: Record<string, 
 // `SAMPLE_AMOUNT_MAP_MINOR` i samme rute-fil.
 export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   order_pending: { firstName: "Ola", totalPriceFormatted: "" },
-  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", productPriceFormatted: "kr 399", shippingPriceFormatted: "kr 0", totalPriceFormatted: "kr 399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side", referralCode: "OLA-7K2P", referralUrl: "https://betakaroten.plus/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Royal Tan Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
+  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "{{brandName}} 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", productPriceFormatted: "kr 399", shippingPriceFormatted: "kr 0", totalPriceFormatted: "kr 399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side", referralCode: "OLA-7K2P", referralUrl: "https://betakaroten.plus/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• {{brandName}} Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
   fraud_alert: { orderId: "RT-9999", firstName: "Test", lastName: "Bruker", phone: "+47 123 45 678", email: "test@example.com", orderValue: "1599", fraudScore: "85", fraudFlags: "<li style='color:#ccc;margin:4px 0'>Mismatch mellom IP og leveringsadresse</li><li style='color:#ccc;margin:4px 0'>Nylig opprettet e-postadresse</li>" },
   abandoned_cart: { firstName: "Kari", recoveryLink: "https://betakaroten.plus/bestill?recover=abc123" },
   review_request: { firstName: "Ola", reviewUrl: "https://betakaroten.plus/anmeldelse?token=abc123", videoReviewUrl: "https://betakaroten.plus/videoanmeldelse?token=abc123" },
@@ -1540,7 +1540,7 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   subscription_paused: { firstName: "Ola", untilLine: "Vi starter den igjen 1. juli 2026." },
   subscription_resumed: { firstName: "Ola", newDate: "5. juli 2026" },
   subscription_cancelled: { firstName: "Ola", endingLine: "Vi sender én siste leveranse 5. mai før vi avslutter." },
-  subscription_swapped: { firstName: "Ola", newPlanName: "Royal Tan 90 kapsler", timingLine: "Endringen trer i kraft umiddelbart.", newDate: "5. juni 2026" },
+  subscription_swapped: { firstName: "Ola", newPlanName: "{{brandName}} 90 kapsler", timingLine: "Endringen trer i kraft umiddelbart.", newDate: "5. juni 2026" },
   subscription_payment_failed_1: { firstName: "Ola", newDate: "10. mai 2026", failureReason: "card_declined" },
   subscription_payment_failed_2: { firstName: "Ola", newDate: "13. mai 2026", failureReason: "insufficient_funds" },
   subscription_payment_failed_3: { firstName: "Ola", newDate: "20. mai 2026", failureReason: "expired_card" },
@@ -1566,12 +1566,12 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   refund_rejected: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", rejectionReason: "Returen kom utenfor 14-dagers fristen.", supportEmail: "support@vitapura.com" },
   refund_received: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://betakaroten.plus/rebestill/abc123def456" },
-  replenishment_prediction: { firstName: "Ola", productName: "Royal Tan 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://betakaroten.plus/forhandsfyll/abc123def456" },
+  replenishment_prediction: { firstName: "Ola", productName: "{{brandName}} 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://betakaroten.plus/forhandsfyll/abc123def456" },
   shipment_out_for_delivery: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   shipment_delivered: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_returned_at_warehouse: { firstName: "Ola", orderNumber: "RT-1234", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   gift_card_receipt: { firstName: "Ola", maskedCode: "GC-1234-••••-••••", currentBalanceFormatted: "kr 350,00", initialBalanceFormatted: "kr 500,00", txCount: "3", minSideUrl: "https://betakaroten.plus/min-side" },
-  order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "Royal Tan Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  order_addition: { firstName: "Ola", orderNumber: "RT-1234", addedProductName: "{{brandName}} Gold (90 kapsler)", addedQuantity: "1", addedLineTotalFormatted: "kr 549", previousTotalFormatted: "kr 399", newTotalFormatted: "kr 948", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   subscription_winback: { firstName: "Ola", discountPct: "15", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1", minSideUrl: "https://betakaroten.plus/min-side" },
   reminder_1: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. april 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "", invoicePdfDownloadBlock: "" },
   inkasso_notice: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "644,00", invoiceTotalFormatted: "kr 644,00", dueDate: "20. april 2026", noticeDeadline: "19. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side", invoicePdfUrl: "https://example.com/signed/F-2026-000123.pdf", invoicePdfDownloadBlock: `<div style="text-align:center;margin:0 0 18px"><a href="https://example.com/signed/F-2026-000123.pdf" style="display:inline-block;background:#fff;color:#1C1C1C;border:1px solid #1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Last ned faktura (PDF)</a></div>` },

@@ -1,0 +1,161 @@
+// Task #2248 — API for plattform-fakturering. Brukes av FakturaAbo +
+// FakturaDetaljDrawer + FakturaPdfMal.
+//
+// Auth: superadmin-only (mark-paid, run-now, PDF — sensitive financial actions).
+
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { requireSuperAdmin } from "../auth";
+import { logger } from "../logger";
+import {
+  ensurePlatformBillingTables,
+  listInvoices,
+  getInvoiceWithLines,
+  markInvoicePaid,
+  createInvoiceForPeriod,
+  previousMonthRange,
+  monthStartUtc,
+  renderInvoicePdf,
+  PLATFORM_BILLING_ALL_TENANTS,
+} from "../services/platform-billing";
+import { resolveFrontBrand } from "../services/front-brand";
+
+const TAG = "PlatformInvoices";
+
+function serializeInvoice(invoice: Awaited<ReturnType<typeof listInvoices>>[number]) {
+  return {
+    id: invoice.id,
+    tenantId: invoice.tenantId,
+    invoiceNumber: invoice.invoiceNumber,
+    periodStart: invoice.periodStart instanceof Date ? invoice.periodStart.toISOString() : invoice.periodStart,
+    periodEnd: invoice.periodEnd instanceof Date ? invoice.periodEnd.toISOString() : invoice.periodEnd,
+    subtotalOre: Number(invoice.subtotalOre),
+    vatOre: Number(invoice.vatOre),
+    totalOre: Number(invoice.totalOre),
+    currency: invoice.currency,
+    status: invoice.status,
+    kid: invoice.kid,
+    dueAt: invoice.dueAt instanceof Date ? invoice.dueAt.toISOString() : invoice.dueAt,
+    paidAt: invoice.paidAt instanceof Date ? invoice.paidAt.toISOString() : invoice.paidAt,
+    paidReference: invoice.paidReference,
+    notifiedAt: invoice.notifiedAt instanceof Date ? invoice.notifiedAt.toISOString() : invoice.notifiedAt,
+    meta: invoice.meta ?? {},
+  };
+}
+
+function serializeLine(line: NonNullable<Awaited<ReturnType<typeof getInvoiceWithLines>>>["lines"][number]) {
+  return {
+    id: line.id,
+    invoiceId: line.invoiceId,
+    kind: line.kind,
+    description: line.description,
+    metric: line.metric,
+    quantity: line.quantity,
+    unitPriceOre: Number(line.unitPriceOre),
+    amountOre: Number(line.amountOre),
+    vatRate: line.vatRate,
+    sortOrder: line.sortOrder,
+  };
+}
+
+function serializeEvent(event: NonNullable<Awaited<ReturnType<typeof getInvoiceWithLines>>>["events"][number]) {
+  return {
+    id: event.id,
+    kind: event.kind,
+    message: event.message,
+    meta: event.meta ?? {},
+    at: event.createdAt instanceof Date ? event.createdAt.toISOString() : event.createdAt,
+  };
+}
+
+export function registerPlatformInvoiceRoutes(app: Express): void {
+  app.get("/api/admin/platform/invoices", requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensurePlatformBillingTables();
+      // ?allTenants=true ⇒ superadmin-tvers-tenant visning.
+      // ?tenantId=<id> ⇒ filtrer til én tenant. Default = "default".
+      const allTenants = String(req.query.allTenants ?? "").toLowerCase() === "true";
+      const tenantParam = typeof req.query.tenantId === "string" ? req.query.tenantId.trim() : "";
+      const tid = allTenants ? PLATFORM_BILLING_ALL_TENANTS : (tenantParam || undefined);
+      const list = await listInvoices(tid);
+      return res.json({ invoices: list.map(serializeInvoice) });
+    } catch (err) {
+      logger.error(TAG, "list failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke hente plattform-fakturaer" });
+    }
+  });
+
+  app.get("/api/admin/platform/invoices/:id", requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      const result = await getInvoiceWithLines(req.params.id);
+      if (!result) return res.status(404).json({ error: "Faktura finnes ikke" });
+      return res.json({
+        invoice: serializeInvoice(result.invoice),
+        lines: result.lines.map(serializeLine),
+        events: result.events.map(serializeEvent),
+      });
+    } catch (err) {
+      logger.error(TAG, "get failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke hente faktura" });
+    }
+  });
+
+  app.get("/api/admin/platform/invoices/:id/pdf", requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      const result = await getInvoiceWithLines(req.params.id);
+      if (!result) return res.status(404).json({ error: "Faktura finnes ikke" });
+      const brand = await resolveFrontBrand();
+      const pdf = await renderInvoicePdf(result.invoice, result.lines, brand.brandName, brand.brandUrl);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="${result.invoice.invoiceNumber}.pdf"`);
+      res.setHeader("Content-Length", String(pdf.length));
+      return res.end(pdf);
+    } catch (err) {
+      logger.error(TAG, "pdf failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke generere PDF" });
+    }
+  });
+
+  const markPaidSchema = z.object({
+    reference: z.string().trim().min(1).max(120).nullable().optional(),
+  });
+
+  app.post("/api/admin/platform/invoices/:id/mark-paid", requireSuperAdmin, async (req: Request, res: Response) => {
+    const parsed = markPaidSchema.safeParse(req.body ?? {});
+    const reference = parsed.success ? (parsed.data.reference ?? null) : null;
+    try {
+      const updated = await markInvoicePaid(req.params.id, reference);
+      if (!updated) return res.status(404).json({ error: "Faktura finnes ikke" });
+      return res.json({ ok: true, invoice: serializeInvoice(updated) });
+    } catch (err) {
+      logger.error(TAG, "mark-paid failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke markere faktura betalt" });
+    }
+  });
+
+  const runNowSchema = z.object({
+    period: z.enum(["previous", "current"]).default("previous"),
+    tenantId: z.string().trim().min(1).max(64).optional(),
+  });
+
+  app.post("/api/admin/platform/invoices/run-now", requireSuperAdmin, async (req: Request, res: Response) => {
+    const parsed = runNowSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "invalid_payload" });
+    try {
+      const now = new Date();
+      const range = parsed.data.period === "current"
+        ? { start: monthStartUtc(now.getUTCFullYear(), now.getUTCMonth()), end: monthStartUtc(now.getUTCFullYear(), now.getUTCMonth() + 1) }
+        : previousMonthRange(now);
+      const result = await createInvoiceForPeriod(range.start, range.end, { now, tenantId: parsed.data.tenantId });
+      return res.json({
+        ok: true,
+        created: result.created,
+        invoice: serializeInvoice(result.invoice),
+        lines: result.lines.map(serializeLine),
+      });
+    } catch (err) {
+      logger.error(TAG, "run-now failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke generere faktura" });
+    }
+  });
+}

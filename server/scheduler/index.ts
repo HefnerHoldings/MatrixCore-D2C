@@ -479,6 +479,23 @@ async function runDailyTasks(): Promise<void> {
   try {
     logger.info("Scheduler", `Running daily tasks for ${today}`);
 
+    // Task #2248 — månedlig plattform-fakturering (gated til 1.–3. mot forrige periode).
+    try {
+      const { processPlatformBillingMonthly } = await import("./platform-billing-monthly");
+      const r = await processPlatformBillingMonthly();
+      const created = r.tenants.filter((t) => t.created);
+      if (created.length > 0) {
+        for (const t of created) {
+          logger.info(
+            "Scheduler",
+            `PlatformBilling[${t.tenantId}]: opprettet ${t.invoiceNumber ?? "?"} (${t.totalOre ?? 0} øre)`,
+          );
+        }
+      }
+    } catch (err: unknown) {
+      logger.warn("Scheduler", "PlatformBillingMonthly feilet", { err: String(err) });
+    }
+
     const { flagOverdueInvoices } = await import("../services/billing/invoice-service");
     const { runInkassoTick } = await import("../services/billing/inkasso");
     const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");

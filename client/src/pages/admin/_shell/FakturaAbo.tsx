@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HubTabs, ORG_HUB_TABS } from "./HubTabs";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } from "./FakturaDetaljDrawer";
+import { FakturaDetaljDrawerOverlay, FakturaRecord, apiInvoiceToFakturaRecord } from "./FakturaDetaljDrawer";
+import { usePlatformInvoices } from "@/hooks/useAdminApi";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
 import {
@@ -14,7 +15,6 @@ import {
   type InvoiceRecipient,
   type PlatformUsageLimits,
 } from "@/hooks/useAdminApi";
-import { MockDataDisclaimer } from "./_states";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.cyan;
@@ -379,9 +379,18 @@ function MottakerModal({
 
 export default function FakturaAbo() {
   const { t } = useTranslation();
+  const platformInvoicesQuery = usePlatformInvoices();
+  const fakturaer = useMemo<FakturaRecord[]>(
+    () => (platformInvoicesQuery.data?.invoices ?? []).map(apiInvoiceToFakturaRecord),
+    [platformInvoicesQuery.data],
+  );
+  const fakturaerByNr = useMemo<Record<string, FakturaRecord>>(
+    () => fakturaer.reduce<Record<string, FakturaRecord>>((acc, f) => { acc[f.nr] = f; return acc; }, {}),
+    [fakturaer],
+  );
   const resolveFaktura = useCallback((id: string): FakturaRecord | null => {
     return fakturaerByNr[id] ?? null;
-  }, []);
+  }, [fakturaerByNr]);
   const [valgtFaktura, setValgtFaktura] = useOverlayParam<FakturaRecord>("faktura", resolveFaktura);
   const alleHendelser = useAlleFakturaHendelser();
   const { data: org } = useOrgSettings();
@@ -536,9 +545,6 @@ export default function FakturaAbo() {
       }
     >
       <HubTabs activeId="fakt-abo" tabs={ORG_HUB_TABS} />
-      <MockDataDisclaimer accent={accent}>
-        {t("invoices.subscription.disclaimer")}
-      </MockDataDisclaimer>
 
       <div>
         <div className="text-[22px] font-semibold text-slate-900">{t("invoices.subscription.title")}</div>
