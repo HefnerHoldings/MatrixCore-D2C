@@ -41,6 +41,7 @@ import { EscalationPanel } from "./storefront-deploy/EscalationPanel";
 import { ConfigPanel } from "./storefront-deploy/ConfigPanel";
 import { TimelinePanel } from "./storefront-deploy/TimelinePanel";
 import { LegacyForwardsPanel } from "./storefront-deploy/LegacyForwardsPanel";
+import { LegacyForwardsRetentionPanel } from "./storefront-deploy/LegacyForwardsRetentionPanel";
 
 const accent = ACCENTS.cyan;
 
@@ -342,6 +343,8 @@ function StorefrontDeployPanel() {
       <ProbePanel data={data} refetch={refetch} isFetching={isFetching} />
 
       <LegacyForwardsPanel />
+
+      <LegacyForwardsRetentionPanel />
 
       <HealthSettingsPanel
         data={data}

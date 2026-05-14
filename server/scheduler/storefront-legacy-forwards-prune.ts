@@ -9,7 +9,11 @@
 // eller env `STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS` (range 7–365).
 // Hver kjøring loggføres i `automation_runs`
 // (kind=`storefront_legacy_forwards_prune`).
+//
+// Task #2270 — Eksponert som GET/PUT/run-now for admin (mønster speiler
+// `ai-suggestion-latency-prune` og `storefront-product-events-prune`).
 
+import { z } from "zod";
 import { sql, and, desc, eq, lt } from "drizzle-orm";
 import { logger } from "../logger";
 import { storage } from "../storage";
@@ -27,6 +31,33 @@ export const STOREFRONT_LEGACY_FORWARDS_RETENTION_DEFAULT_DAYS = 30;
 export const STOREFRONT_LEGACY_FORWARDS_RETENTION_MIN_DAYS = 7;
 export const STOREFRONT_LEGACY_FORWARDS_RETENTION_MAX_DAYS = 365;
 
+export const storefrontLegacyForwardsRetentionSchema = z.object({
+  retentionDays: z
+    .number()
+    .int()
+    .min(STOREFRONT_LEGACY_FORWARDS_RETENTION_MIN_DAYS)
+    .max(STOREFRONT_LEGACY_FORWARDS_RETENTION_MAX_DAYS)
+    .default(STOREFRONT_LEGACY_FORWARDS_RETENTION_DEFAULT_DAYS),
+  updatedAt: z.string().optional(),
+  updatedBy: z.string().nullable().optional(),
+});
+export type StorefrontLegacyForwardsRetentionSettings = z.infer<
+  typeof storefrontLegacyForwardsRetentionSchema
+>;
+
+// Task #2270 — Input-skjema for PUT-endepunktet. Drift setter aldri
+// `updatedAt`/`updatedBy` direkte; serveren stempler dem.
+export const storefrontLegacyForwardsRetentionInputSchema = z.object({
+  retentionDays: z
+    .number()
+    .int()
+    .min(STOREFRONT_LEGACY_FORWARDS_RETENTION_MIN_DAYS)
+    .max(STOREFRONT_LEGACY_FORWARDS_RETENTION_MAX_DAYS),
+});
+export type StorefrontLegacyForwardsRetentionInput = z.infer<
+  typeof storefrontLegacyForwardsRetentionInputSchema
+>;
+
 function envRetentionOverride(): number | null {
   const raw = process.env.STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS;
   if (!raw) return null;
@@ -37,24 +68,46 @@ function envRetentionOverride(): number | null {
   return parsed;
 }
 
-async function getRetentionDays(): Promise<number> {
+export async function getStorefrontLegacyForwardsRetentionSettings(): Promise<StorefrontLegacyForwardsRetentionSettings> {
   try {
     const raw = await storage.getSystemSetting<unknown>(
       SYSTEM_SETTING_KEYS.STOREFRONT_LEGACY_FORWARDS_RETENTION,
     );
-    if (raw && typeof (raw as { retentionDays?: unknown }).retentionDays === "number") {
-      const v = Math.floor((raw as { retentionDays: number }).retentionDays);
-      if (
-        v >= STOREFRONT_LEGACY_FORWARDS_RETENTION_MIN_DAYS &&
-        v <= STOREFRONT_LEGACY_FORWARDS_RETENTION_MAX_DAYS
-      ) {
-        return v;
-      }
+    if (raw) {
+      const parsed = storefrontLegacyForwardsRetentionSchema.safeParse(raw);
+      if (parsed.success) return parsed.data;
+      logger.warn(TAG, "Lagret konfig validerte ikke — bruker default", {
+        issues: parsed.error.flatten(),
+      });
     }
   } catch (err) {
     logger.warn(TAG, "Kunne ikke hente retention fra system_settings", { error: String(err) });
   }
-  return envRetentionOverride() ?? STOREFRONT_LEGACY_FORWARDS_RETENTION_DEFAULT_DAYS;
+  const envOverride = envRetentionOverride();
+  return {
+    retentionDays: envOverride ?? STOREFRONT_LEGACY_FORWARDS_RETENTION_DEFAULT_DAYS,
+  };
+}
+
+export async function updateStorefrontLegacyForwardsRetentionSettings(
+  patch: StorefrontLegacyForwardsRetentionInput,
+  updatedBy: string | null = null,
+): Promise<StorefrontLegacyForwardsRetentionSettings> {
+  const next: StorefrontLegacyForwardsRetentionSettings = {
+    retentionDays: patch.retentionDays,
+    updatedAt: new Date().toISOString(),
+    updatedBy,
+  };
+  await storage.setSystemSetting(
+    SYSTEM_SETTING_KEYS.STOREFRONT_LEGACY_FORWARDS_RETENTION,
+    next,
+  );
+  return next;
+}
+
+async function getRetentionDays(): Promise<number> {
+  const settings = await getStorefrontLegacyForwardsRetentionSettings();
+  return settings.retentionDays;
 }
 
 export interface StorefrontLegacyForwardsPruneResult {
@@ -206,5 +259,88 @@ async function persistRunRow(row: {
     `);
   } catch (err) {
     logger.warn(TAG, "Kunne ikke lagre automation_runs-rad", { error: String(err) });
+  }
+}
+
+// ---------------------------------------------------------------------
+// Task #2270 — Last-run-status + stale-watch til admin-UI. Speiler
+// `storefront-product-events-prune.ts`.
+// ---------------------------------------------------------------------
+export interface StorefrontLegacyForwardsPruneLastRun {
+  startedAt: string | null;
+  finishedAt: string | null;
+  status: "completed" | "failed" | "running" | null;
+  errorMessage: string | null;
+  retentionDays: number | null;
+  cutoffAt: string | null;
+  deleted: number | null;
+}
+
+export const STOREFRONT_LEGACY_FORWARDS_PRUNE_STALE_THRESHOLD_MS =
+  26 * 60 * 60 * 1000;
+
+export async function getStorefrontLegacyForwardsPruneLastSuccessAt(): Promise<string | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const [row] = await db
+      .select({ finishedAt: automationRuns.finishedAt, startedAt: automationRuns.startedAt })
+      .from(automationRuns)
+      .where(and(
+        eq(automationRuns.kind, RUN_KIND),
+        eq(automationRuns.referenceId, RUN_REFERENCE),
+        eq(automationRuns.status, "completed"),
+      ))
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const ts = row.finishedAt ?? row.startedAt;
+    if (!ts) return null;
+    return ts instanceof Date ? ts.toISOString() : String(ts);
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-success", { error: String(err) });
+    return null;
+  }
+}
+
+export async function getStorefrontLegacyForwardsPruneLastRun(): Promise<StorefrontLegacyForwardsPruneLastRun | null> {
+  try {
+    const { db } = await import("../db");
+    const { automationRuns } = await import("@shared/schema/admin-modules");
+    const [row] = await db
+      .select()
+      .from(automationRuns)
+      .where(and(
+        eq(automationRuns.kind, RUN_KIND),
+        eq(automationRuns.referenceId, RUN_REFERENCE),
+      ))
+      .orderBy(desc(automationRuns.startedAt))
+      .limit(1);
+    if (!row) return null;
+    const d = (row.details ?? {}) as Record<string, unknown>;
+    const num = (k: string): number | null => {
+      const v = d[k];
+      return typeof v === "number" ? v : null;
+    };
+    const str = (k: string): string | null => {
+      const v = d[k];
+      return typeof v === "string" ? v : null;
+    };
+    return {
+      startedAt: row.startedAt instanceof Date
+        ? row.startedAt.toISOString()
+        : (row.startedAt ? String(row.startedAt) : null),
+      finishedAt: row.finishedAt instanceof Date
+        ? row.finishedAt.toISOString()
+        : (row.finishedAt ? String(row.finishedAt) : null),
+      status: row.status as StorefrontLegacyForwardsPruneLastRun["status"],
+      errorMessage: row.errorMessage ?? null,
+      retentionDays: num("retentionDays"),
+      cutoffAt: str("cutoffAt"),
+      deleted: num("deleted"),
+    };
+  } catch (err) {
+    logger.warn(TAG, "Kunne ikke hente last-run", { error: String(err) });
+    return null;
   }
 }
