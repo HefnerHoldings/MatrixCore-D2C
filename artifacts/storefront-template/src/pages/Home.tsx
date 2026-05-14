@@ -89,11 +89,15 @@ export default function Home() {
   if (error) return <div role="alert">Klarte ikke å laste fronten: {error}</div>;
   if (!theme) return <div>Laster …</div>;
 
+  const normalizeVariant = (v: { title: string; body: string; ctaLabel: string; ctaHref: string; trust: string | null }) => ({
+    ...v,
+    trust: v.trust ?? undefined,
+  });
   const variants: SegmentHeroVariants = segmentHero.data
     ? {
-        anonymous: segmentHero.data.variants.anonymous,
-        ...(segmentHero.data.variants.returning ? { returning: segmentHero.data.variants.returning } : {}),
-        ...(segmentHero.data.variants.subscriber ? { subscriber: segmentHero.data.variants.subscriber } : {}),
+        anonymous: normalizeVariant(segmentHero.data.variants.anonymous),
+        ...(segmentHero.data.variants.returning ? { returning: normalizeVariant(segmentHero.data.variants.returning) } : {}),
+        ...(segmentHero.data.variants.subscriber ? { subscriber: normalizeVariant(segmentHero.data.variants.subscriber) } : {}),
       }
     : DEFAULT_HERO_VARIANTS;
   const forceSegment = segmentHero.data?.enabled === false ? "anonymous" : segmentHero.data?.segment;

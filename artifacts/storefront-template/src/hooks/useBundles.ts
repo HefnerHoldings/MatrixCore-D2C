@@ -57,19 +57,9 @@ function toViewModel(
       // dynamic-flagg og varianter (radio-valg). Default-feltene serial-
       // iseres som strict-undefined når kontrakten ikke leverer dem
       // (eldre admin-data uten varianter).
-      bundleComponentId: c.bundleComponentId ?? undefined,
       isOptional: c.isOptional ?? undefined,
       minQuantity: c.minQuantity ?? undefined,
       maxQuantity: c.maxQuantity ?? undefined,
-      variants: c.variants?.map((v) => ({
-        id: v.id,
-        variantSku: v.variantSku,
-        label: v.label,
-        productId: v.productId ?? null,
-        priceAdjustmentMinor: v.priceAdjustmentMinor ?? null,
-        isDefault: v.isDefault ?? false,
-        sortOrder: v.sortOrder ?? 0,
-      })),
     })),
   };
 }

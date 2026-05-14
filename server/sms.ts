@@ -269,7 +269,9 @@ async function logSms(data: { type: string; recipientAddress: string; recipientN
 export async function sendLoginCodeSMS(phone: string, code: string): Promise<boolean> {
   const toNumber = formatNorwegianPhone(phone);
   const sanitizedCode = code.replace(/[^0-9]/g, "");
-  const body = `Din innloggingskode til Min side hos Royal Tan: ${sanitizedCode}. Koden er gyldig i 10 minutter.`;
+  const { resolveFrontBrand } = await import("./services/front-brand");
+  const brand = await resolveFrontBrand();
+  const body = `Din innloggingskode til Min side hos ${brand.brandName}: ${sanitizedCode}. Koden er gyldig i 10 minutter.`;
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
@@ -362,7 +364,7 @@ export async function sendAbandonedCartSMS(phone: string, firstName: string, rec
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
     const toNumber = formatNorwegianPhone(phone);
-    const body = `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`;
+    const body = `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din ${(await (await import('./services/front-brand')).resolveFrontBrand()).brandName}-bestilling venter. Fullfør her: ${recoveryUrl}`;
     
     const sent = await sendTwilioMessageWithLog({
       client, body, from: fromNumber, to: toNumber,
@@ -374,7 +376,7 @@ export async function sendAbandonedCartSMS(phone: string, firstName: string, rec
     return true;
   } catch (error) {
     const toNumber = formatNorwegianPhone(phone);
-    const body = `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`;
+    const body = `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din ${(await (await import('./services/front-brand')).resolveFrontBrand()).brandName}-bestilling venter. Fullfør her: ${recoveryUrl}`;
     await logSms({ type: "abandoned_cart_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: "unknown", textContent: body, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "abandoned_cart" });
     console.error('[SMS] Failed to send abandoned cart SMS:', error);
     return false;

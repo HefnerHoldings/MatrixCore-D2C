@@ -3,7 +3,13 @@ import { Link } from "wouter";
 import { useTranslation } from "react-i18next";
 import { useEscClose } from "./_shell";
 import { formatHendelseTid, useFakturaHendelser } from "./fakturaHendelser";
-import { useCompanyProfiles, type CompanyProfile } from "@/hooks/useAdminApi";
+import {
+  useCompanyProfiles,
+  usePlatformInvoice,
+  type CompanyProfile,
+  type PlatformInvoiceApi,
+  type PlatformInvoiceLineApi,
+} from "@/hooks/useAdminApi";
 
 function FadedParent() {
   return (
@@ -122,77 +128,107 @@ export function useFakturaParts(): {
   }, [profiles]);
 }
 
-// Faktura-historikken for Royal Tan AS sitt MatrixCore-abonnement.
-// Eksponert slik at både listen i FakturaAbo, drawer og PDF-mockupen leser fra
-// samme kilde i stedet for å duplisere rader.
-export const fakturaer: FakturaRecord[] = [
-  { id: "FAK-2026-04", nr: "FAK-2026-04", periode: "Apr 2026", belop: "kr 19 240", status: "warn", statusLabel: "Skyldig",  forfall: "01.05.2026" },
-  { id: "FAK-2026-03", nr: "FAK-2026-03", periode: "Mar 2026", belop: "kr 18 820", status: "ok",   statusLabel: "Betalt",   forfall: "01.04.2026" },
-  { id: "FAK-2026-02", nr: "FAK-2026-02", periode: "Feb 2026", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.03.2026" },
-  { id: "FAK-2026-01", nr: "FAK-2026-01", periode: "Jan 2026", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.02.2026" },
-  { id: "FAK-2025-12", nr: "FAK-2025-12", periode: "Des 2025", belop: "kr 18 980", status: "ok",   statusLabel: "Betalt",   forfall: "01.01.2026" },
-  { id: "FAK-2025-11", nr: "FAK-2025-11", periode: "Nov 2025", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.12.2025" },
-  { id: "FAK-2025-10", nr: "FAK-2025-10", periode: "Okt 2025", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.11.2025" },
-  { id: "FAK-2025-09", nr: "FAK-2025-09", periode: "Sep 2025", belop: "kr 17 940", status: "crit", statusLabel: "Forfalt",  forfall: "01.10.2025" },
-];
+// Task #2248 — mock-arrays fjernet. FakturaAbo, drawer og PDF leser nå fra
+// `/api/admin/platform/invoices` via `usePlatformInvoices`/`usePlatformInvoice`
+// (se `client/src/hooks/useAdminApi.ts`). `fakturaLinjerFor` og adapter-
+// helpers nedenfor mapper API-data → eksisterende `FakturaRecord`/`FakturaLinje`-
+// shape så UI-komponentene kan beholde samme markup.
 
-export const fakturaerByNr: Record<string, FakturaRecord> = fakturaer.reduce(
-  (akk, f) => {
-    akk[f.nr] = f;
-    return akk;
-  },
-  {} as Record<string, FakturaRecord>,
-);
+const monthsNb = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
 
-export const standardFakturaRecord: FakturaRecord = fakturaer[0];
+function formatNorskDatoKort(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  return `${dd}.${mm}.${d.getUTCFullYear()}`;
+}
 
-const standardRecord = standardFakturaRecord;
+function formatPeriodeLabel(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${monthsNb[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
 
-// Henter enhets-pris fra et "kr 18 400"-streng-format.
+function formatOreSomKr(oer: number): string {
+  // Task #2248 — bevar øre-presisjon: pricing for API-/e-post-overage
+  // bruker 1–5 øre per enhet, så avrunding til hele kroner skjuler
+  // faktiske beløp. Vis to desimaler når øre-restleddet er > 0.
+  const kr = oer / 100;
+  const harDesimaler = oer % 100 !== 0;
+  const formatted = kr.toLocaleString("nb-NO", {
+    minimumFractionDigits: harDesimaler ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+  return `kr ${formatted}`;
+}
+
+const STATUS_TO_TONE: Record<PlatformInvoiceApi["status"], { tone: FakturaRecord["status"]; label: string }> = {
+  draft: { tone: "warn", label: "Utkast" },
+  issued: { tone: "warn", label: "Skyldig" },
+  paid: { tone: "ok", label: "Betalt" },
+  overdue: { tone: "crit", label: "Forfalt" },
+  void: { tone: "ok", label: "Annullert" },
+};
+
+export function apiInvoiceToFakturaRecord(invoice: PlatformInvoiceApi): FakturaRecord {
+  const tone = STATUS_TO_TONE[invoice.status] ?? STATUS_TO_TONE.issued;
+  return {
+    id: invoice.id,
+    nr: invoice.invoiceNumber,
+    periode: formatPeriodeLabel(invoice.periodStart),
+    belop: formatOreSomKr(invoice.totalOre),
+    status: tone.tone,
+    statusLabel: tone.label,
+    forfall: formatNorskDatoKort(invoice.dueAt ?? invoice.periodEnd),
+  };
+}
+
+export function apiLinesToFakturaLinjer(lines: PlatformInvoiceLineApi[]): FakturaLinje[] {
+  return lines.map((l) => ({
+    beskrivelse: l.description,
+    antall: l.quantity,
+    pris: formatOreSomKr(l.unitPriceOre),
+    mva: `${l.vatRate} %`,
+    sum: formatOreSomKr(l.amountOre),
+  }));
+}
+
+// Rene utility-funksjoner brukt av PDF-rendereren. parseBelopTallNok må
+// fortsatt jobbe på "kr 18 400"-strengen vi bygger via `apiInvoiceToFakturaRecord`.
 function parseBelopTallNok(belop: string): number {
   const tall = belop.replace(/[^\d]/g, "");
   return tall ? parseInt(tall, 10) : 0;
 }
 
-function formatNokBeloep(verdi: number): string {
-  return `kr ${verdi.toLocaleString("nb-NO").replace(/,/g, " ")}`;
-}
-
-// Bryter månedsbeløpet ned i basis-plan + AI-overforbruk når totalsummen er
-// høyere enn standard mnd.pris (kr 18 400). For perioder under standardprisen
-// (f.eks. proratert siste måned) viser vi i stedet plan-linjen + en
-// kredit-linje slik at radene alltid summerer til record.belop.
+// Beholdt for bakoverkompatibilitet — bygger en plan-linje fra record når
+// faktiske API-linjer ikke er tilgjengelige (placeholder-rendering).
 export function fakturaLinjerFor(r: FakturaRecord): FakturaLinje[] {
   const total = parseBelopTallNok(r.belop);
-  const basis = 18400;
-  const linjer: FakturaLinje[] = [
+  return [
     {
-      beskrivelse: `MatrixCore Enterprise-plan ${r.periode}`,
+      beskrivelse: `MatrixCore-plan ${r.periode}`,
       antall: 1,
-      pris: formatNokBeloep(basis),
+      pris: `kr ${total.toLocaleString("nb-NO").replace(/,/g, " ")}`,
       mva: "25 %",
-      sum: formatNokBeloep(basis),
+      sum: `kr ${total.toLocaleString("nb-NO").replace(/,/g, " ")}`,
     },
   ];
-  if (total > basis) {
-    linjer.push({
-      beskrivelse: "AI-forbruk over plan",
-      antall: 1,
-      pris: formatNokBeloep(total - basis),
-      mva: "25 %",
-      sum: formatNokBeloep(total - basis),
-    });
-  } else if (total < basis) {
-    linjer.push({
-      beskrivelse: "Justering — proratert plan",
-      antall: 1,
-      pris: `-${formatNokBeloep(basis - total)}`,
-      mva: "25 %",
-      sum: `-${formatNokBeloep(basis - total)}`,
-    });
-  }
-  return linjer;
 }
+
+// Tom placeholder-record brukt av standalone-mockup-previewen og som fallback
+// når URL refererer en ukjent faktura.
+export const placeholderFakturaRecord: FakturaRecord = {
+  id: "",
+  nr: "—",
+  periode: "—",
+  belop: "kr 0",
+  status: "warn",
+  statusLabel: "Mangler",
+  forfall: "—",
+};
 
 const statusTone: Record<FakturaRecord["status"], string> = {
   ok: "text-emerald-600",
@@ -200,10 +236,24 @@ const statusTone: Record<FakturaRecord["status"], string> = {
   crit: "text-rose-600",
 };
 
-export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: FakturaRecord }) {
+export function FakturaDetaljDrawerOverlay({
+  onClose,
+  record,
+  lines,
+}: {
+  onClose: () => void;
+  record?: FakturaRecord;
+  lines?: FakturaLinje[];
+}) {
   useEscClose(onClose);
   const { t } = useTranslation();
-  const r = record ?? standardRecord;
+  const r = record ?? placeholderFakturaRecord;
+  // Hent linjer fra API hvis vi har en faktura-id og kalleren ikke har sendt
+  // dem inn allerede. Faller tilbake på `fakturaLinjerFor(r)` for placeholder.
+  const detailQuery = usePlatformInvoice(lines ? null : r.id || null);
+  const apiLines = detailQuery.data?.lines;
+  const linjer = lines
+    ?? (apiLines && apiLines.length > 0 ? apiLinesToFakturaLinjer(apiLines) : fakturaLinjerFor(r));
   const hendelser = useFakturaHendelser(r.nr);
   const translatedStatus = t(`invoices.dataLabel.${r.statusLabel}`, r.statusLabel);
   return (
@@ -238,7 +288,7 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.fakturaDetalj.sectionLines")}</div>
             <ul className="text-[12px] divide-y divide-slate-100 border border-slate-100 rounded-md">
-              {fakturaLinjerFor(r).map((l, i) => (
+              {linjer.map((l, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2" data-testid={`row-fakturalinje-${i}`}>
                   <span className="text-slate-600">{l.beskrivelse}</span>
                   <span className="font-semibold tabular-nums text-slate-800">{l.sum}</span>
@@ -273,13 +323,25 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
-          <Link
-            href={`/admin/p/FakturaPdfMal?nr=${encodeURIComponent(r.nr)}`}
-            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700"
-            data-testid="btn-last-pdf-drawer"
-          >
-            {t("invoices.drawer.pdfButton")}
-          </Link>
+          {r.id ? (
+            <a
+              href={`/api/admin/platform/invoices/${encodeURIComponent(r.id)}/pdf`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700"
+              data-testid="btn-last-pdf-drawer"
+            >
+              {t("invoices.drawer.pdfButton")}
+            </a>
+          ) : (
+            <Link
+              href={`/admin/p/FakturaPdfMal?nr=${encodeURIComponent(r.nr)}`}
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700"
+              data-testid="btn-last-pdf-drawer"
+            >
+              {t("invoices.drawer.pdfButton")}
+            </Link>
+          )}
           <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-betal-faktura">{t("adminPages.fakturaDetalj.payNow")}</button>
         </div>
       </div>

@@ -23,7 +23,7 @@ export const SMS_DEFAULT_TEMPLATES: DefaultSmsTemplate[] = [
     name: "Fraktlapp klar (utgående) — SMS",
     variables: ["firstName", "orderNumber", "carrierName", "carrier", "trackingNumber", "trackingUrl"],
     body:
-      "Hei {{firstName}}! Pakken din (ordre {{orderNumber}}) fra Royal Tan er på vei med {{carrierName}}. Spor: {{trackingUrl}}",
+      "Hei {{firstName}}! Pakken din (ordre {{orderNumber}}) fra {{brandName}} er på vei med {{carrierName}}. Spor: {{trackingUrl}}",
   },
   {
     type: "return_label_ready_sms",
@@ -50,21 +50,21 @@ export const SMS_DEFAULT_TEMPLATES: DefaultSmsTemplate[] = [
     name: "Pakke ute for levering — SMS",
     variables: ["firstName", "carrierName", "trackingUrl"],
     body:
-      "Royal Tan: Pakken din er ute for levering i dag med {{carrierName}}. Spor: {{trackingUrl}}",
+      "{{brandName}}: Pakken din er ute for levering i dag med {{carrierName}}. Spor: {{trackingUrl}}",
   },
   {
     type: "shipment_delivered_sms",
     name: "Pakke levert — SMS",
     variables: ["firstName", "trackingUrl"],
     body:
-      "Royal Tan: Pakken din er levert. Hilsen oss.",
+      "{{brandName}}: Pakken din er levert. Hilsen oss.",
   },
   {
     type: "withdrawal_returned_at_warehouse_sms",
     name: "Returpakke ankommet — SMS",
     variables: ["firstName", "orderNumber"],
     body:
-      "Royal Tan: Vi har mottatt returpakken din (ordre {{orderNumber}}). Refusjon behandles snart.",
+      "{{brandName}}: Vi har mottatt returpakken din (ordre {{orderNumber}}). Refusjon behandles snart.",
   },
   {
     type: "replenishment_prediction",
@@ -130,7 +130,7 @@ export const SMS_SAMPLE_DATA: Record<string, Record<string, string>> = {
   reorder_invitation: {
     firstName: "Anna",
     intervalDays: "45",
-    reorderUrl: "https://royaltan.no/r/abc123",
+    reorderUrl: "{{brandUrl}}/r/abc123",
   },
   shipment_out_for_delivery_sms: {
     firstName: "Anna",
@@ -147,9 +147,9 @@ export const SMS_SAMPLE_DATA: Record<string, Record<string, string>> = {
   },
   replenishment_prediction: {
     firstName: "Anna",
-    productName: "Royal Tan Mousse 200ml",
+    productName: "{{brandName}} Mousse 200ml",
     daysUntilRunout: "7",
-    prefillUrl: "https://royaltan.no/cart?prefill=abc",
+    prefillUrl: "{{brandUrl}}/cart?prefill=abc",
   },
 };
 

@@ -1542,7 +1542,7 @@ export function registerStorefrontV1Routes(app: Express): void {
   // (b) Checkout / ordre — proxy til eksisterende endepunkter
   // -----------------------------------------------------------------
 
-  app.post(`${base}/checkout/drafts`, async (req, res) => {
+  app.post(`${base}/checkout/drafts`, requireFrontFeature("checkout"), async (req, res) => {
     const parsed = checkoutDraftRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig checkout-draft", parsed.error.issues);
     const draftId = `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -1758,7 +1758,7 @@ export function registerStorefrontV1Routes(app: Express): void {
     });
   });
 
-  app.post(`${base}/checkout/submit`, async (req, res) => {
+  app.post(`${base}/checkout/submit`, requireFrontFeature("checkout"), async (req, res) => {
     const parsed = checkoutSubmitRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig checkout-submit", parsed.error.issues);
     // Task #570 — Vi kaller `handleStorefrontOrderCreate` (eks-`/api/order/create`-
@@ -1982,7 +1982,7 @@ export function registerStorefrontV1Routes(app: Express): void {
   // som klienten skal navigere til. SuccessUrl bygges av Origin + path
   // klienten oppga, slik at Vipps redirecter brukeren tilbake til
   // /takk/:orderId på samme storefront-domene.
-  app.post(`${base}/checkout/express-start`, async (req, res) => {
+  app.post(`${base}/checkout/express-start`, requireFrontFeature("checkout"), async (req, res) => {
     const parsed = expressCheckoutStartRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig express-start", parsed.error.issues);
     const v = parsed.data;

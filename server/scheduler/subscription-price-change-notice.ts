@@ -34,6 +34,7 @@ interface CandidateRow {
   new_base_price_ore: number;
   email: string | null;
   first_name: string | null;
+  front_id: string | null;
 }
 
 export async function processSubscriptionPriceChangeNotice(): Promise<{ scanned: number; notified: number }> {
@@ -59,6 +60,7 @@ export async function processSubscriptionPriceChangeNotice(): Promise<{ scanned:
           s.customer_id,
           s.next_billing_at,
           s.plan_id,
+          s.front_id,
           p.name AS plan_name,
           me.to_version_id AS notify_version_id,
           me.old_price AS old_base_price_ore,
@@ -81,6 +83,7 @@ export async function processSubscriptionPriceChangeNotice(): Promise<{ scanned:
           s.customer_id,
           s.next_billing_at,
           s.plan_id,
+          s.front_id,
           p.name AS plan_name,
           s.plan_version_id AS notify_version_id,
           v.base_price_ore AS old_base_price_ore,
@@ -100,6 +103,7 @@ export async function processSubscriptionPriceChangeNotice(): Promise<{ scanned:
         c.customer_id,
         c.next_billing_at,
         c.plan_id,
+        c.front_id,
         c.plan_name,
         c.notify_version_id AS plan_version_id,
         c.old_base_price_ore,
@@ -128,8 +132,10 @@ export async function processSubscriptionPriceChangeNotice(): Promise<{ scanned:
         if (row.email) {
           try {
             const { client, fromEmail } = await getResendClient();
+            const { resolveFrontBrand } = await import("../services/front-brand");
+            const brand = await resolveFrontBrand(row.front_id ?? null);
             await client.emails.send({
-              from: fromEmail,
+              from: fromEmail || brand.brandFromEmail,
               to: row.email,
               subject: `Prisendring på abonnementet ditt fra ${dateStr}`,
               html: `
@@ -137,7 +143,7 @@ export async function processSubscriptionPriceChangeNotice(): Promise<{ scanned:
                 <p>Prisen på <strong>${row.plan_name}</strong> oppdateres ved din neste fornying ${dateStr}.</p>
                 <p>Gammel pris: <strong>${oldKr} kr</strong><br/>Ny pris: <strong>${newKr} kr</strong></p>
                 <p>Du kan pause, bytte plan eller si opp når som helst i Min side. Endringen trer i kraft automatisk ved neste fornying.</p>
-                <p>Vennlig hilsen,<br/>Royal Tan</p>
+                <p>Vennlig hilsen,<br/>${brand.brandName}</p>
               `,
             });
           } catch (err) {

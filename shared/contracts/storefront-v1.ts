@@ -1200,6 +1200,9 @@ export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
 // Hvilke ruter er gated av hvilke feature-flags. Brukes både av server-
 // middleware og av SDK-en når den bygger `getCapabilities()`-svaret.
 export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> = {
+  checkoutDraft:        "checkout",
+  checkoutSubmit:       "checkout",
+  checkoutExpressStart: "checkout",
   portalAuthRequest:  "customer_portal",
   portalAuthVerify:   "customer_portal",
   portalMe:           "customer_portal",

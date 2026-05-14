@@ -114,8 +114,8 @@ export default function Quiz() {
     let cancelled = false;
     if (!submitted?.recommendation) return;
     const slug = submitted.recommendation.productSlug;
-    sdk.getProductBySlug(slug)
-      .then((p) => {
+    sdk.getProduct(slug)
+      .then((p: { id: string; name: string; priceMinor: number | null; sku?: string | null }) => {
         if (cancelled) return;
         setRecProduct({
           id: p.id,

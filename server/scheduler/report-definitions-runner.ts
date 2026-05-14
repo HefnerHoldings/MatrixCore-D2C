@@ -49,7 +49,7 @@ async function getResend(): Promise<{ client: Resend; fromEmail: string } | null
     if (!settings?.api_key) return null;
     cachedResend = {
       client: (await import("../lib/outbound-guard")).makeResend(settings.api_key),
-      fromEmail: settings.from_email || "Royal Tan <noreply@betakaroten.plus>",
+      fromEmail: settings.from_email || (await (await import("../services/front-brand")).resolveFrontBrand()).brandFromEmail,
     };
     return cachedResend;
   } catch {

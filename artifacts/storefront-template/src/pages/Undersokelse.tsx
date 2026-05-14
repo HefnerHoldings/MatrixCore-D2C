@@ -82,7 +82,7 @@ function firstQuestion(graph: SurveyData["graph"]): string | null {
   return null;
 }
 
-export default function Undersokelse(): JSX.Element {
+export default function Undersokelse(): React.ReactElement {
   const [, params] = useRoute("/undersokelse/:token");
   const token = params?.token ?? "";
   const [data, setData] = useState<SurveyData | null>(null);

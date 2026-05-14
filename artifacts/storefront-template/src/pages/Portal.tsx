@@ -612,7 +612,6 @@ function SubscriptionPanel() {
             <button
               type="button"
               onClick={pause}
-              disabled={state === "pausing"}
               data-testid="button-sub-pause-primary"
               style={{
                 background: "#1c4f3a",
@@ -630,7 +629,6 @@ function SubscriptionPanel() {
             <button
               type="button"
               onClick={cancel}
-              disabled={state === "cancelling"}
               data-testid="button-sub-cancel-confirm"
               style={{
                 background: "white",

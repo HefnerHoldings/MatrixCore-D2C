@@ -166,6 +166,7 @@ async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<s
         await recordUsage(options.frontId, "emails", 1);
       } catch { /* ignore */ }
     }
+    return providerMessageId;
   } catch (error) {
     await logCommunication({
       channel: "email",
@@ -230,19 +231,28 @@ function resolveTemplate(type: string, variables: Record<string, string>): { sub
   };
 }
 
-async function resolveTemplateWithDb(type: string, variables: Record<string, string>): Promise<{ subject: string; html: string } | null> {
+async function resolveTemplateWithDb(
+  type: string,
+  variables: Record<string, string>,
+  opts?: { frontId?: string | null },
+): Promise<{ subject: string; html: string } | null> {
   const state = await loadTemplateState(type);
   if (state.exists && !state.isActive) {
     console.log(`[Email] Skipping ${type} — template deactivated by admin`);
     return null;
   }
+  // Task #2248 — auto-inject brand-tokens fra front. Brukerleverte variables
+  // overstyrer hvis kalleren allerede har satt en brand-verdi (sjelden).
+  const { resolveFrontBrand, brandTokens } = await import("./services/front-brand");
+  const brand = await resolveFrontBrand(opts?.frontId ?? null);
+  const merged: Record<string, string> = { ...brandTokens(brand), ...variables };
   if (state.exists && state.subject && state.htmlContent) {
     return {
-      subject: interpolateTemplate(state.subject, variables),
-      html: interpolateTemplate(state.htmlContent, variables),
+      subject: interpolateTemplate(state.subject, merged),
+      html: interpolateTemplate(state.htmlContent, merged),
     };
   }
-  return resolveTemplate(type, variables);
+  return resolveTemplate(type, merged);
 }
 
 export async function sendFraudAlert(order: {
@@ -260,7 +270,7 @@ export async function sendFraudAlert(order: {
     const { client, fromEmail } = await getResendClient();
     const flags = order.fraudFlags ? JSON.parse(order.fraudFlags) : [];
     const flagsList = flags.map((f: string) => `<li style="color:#dc2626;margin:4px 0">${escapeHtml(f)}</li>`).join('');
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
     const __tpl = await resolveTemplateWithDb("fraud_alert", {
       orderId: order.id,
@@ -297,10 +307,14 @@ export async function sendOrderPendingEmail(
     displayLocale?: string | null;
     currencyRates?: RatesTable;
   },
+  // Task #2248 — front-aware brand resolution.
+  frontId?: string | null,
 ): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const { resolveFrontBrand } = await import('./services/front-brand');
+    const brand = await resolveFrontBrand(frontId ?? null);
+    const from = fromEmail || brand.brandFromEmail;
 
     let totalPriceFormatted = "";
     if (priceCtx) {
@@ -323,11 +337,11 @@ export async function sendOrderPendingEmail(
       // Tom streng ⇒ malen viser ingen beløpslinje (bakoverkompatibel
       // for kallere som ikke sender pris-kontekst).
       totalPriceFormatted: escapeHtml(totalPriceFormatted),
-    });
+    }, { frontId: frontId ?? null });
     if (!__tpl) return false;
     const { subject, html } = __tpl;
 
-    await logAndSend(client, { type: "order_pending", to: customerEmail, recipientName: firstName, from, subject, html });
+    await logAndSend(client, { type: "order_pending", to: customerEmail, recipientName: firstName, from, subject, html, frontId: frontId ?? null });
     console.log(`[Email] Order pending email sent to ${customerEmail}`);
     return true;
   } catch (error) {
@@ -346,7 +360,7 @@ export async function sendReviewEmail(params: {
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
     const __tpl = await resolveTemplateWithDb("article_review", {
       articleTitle: escapeHtml(params.articleTitle),
@@ -378,7 +392,7 @@ export async function sendContentPlanReadyEmail(params: {
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
     const __tpl = await resolveTemplateWithDb("content_plan", {
       monthName: escapeHtml(params.monthName),
@@ -405,6 +419,8 @@ export async function sendAbandonedCartEmail(cart: {
   firstName: string;
   phone: string;
   recoveryToken: string;
+  // Task #2248 — front-id fra abandoned_carts.front_id (eller orders.front_id).
+  frontId?: string | null;
 }, baseUrl: string): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
@@ -413,16 +429,17 @@ export async function sendAbandonedCartEmail(cart: {
     const { emailBindingHash } = await import("./security/lookup-token");
     const eh = emailBindingHash(cart.email);
     const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}&eh=${eh}`;
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const brand = await (await import('./services/front-brand')).resolveFrontBrand(cart.frontId ?? null);
+    const from = fromEmail || brand.brandFromEmail;
 
     const __tpl = await resolveTemplateWithDb("abandoned_cart", {
       firstName: escapeHtml(cart.firstName),
       recoveryLink,
-    });
+    }, { frontId: cart.frontId ?? null });
     if (!__tpl) return false;
     const { subject, html } = __tpl;
 
-    await logAndSend(client, { type: "abandoned_cart", to: cart.email, recipientName: cart.firstName, from, subject, html, relatedEntityType: "abandoned_cart" });
+    await logAndSend(client, { type: "abandoned_cart", to: cart.email, recipientName: cart.firstName, from, subject, html, relatedEntityType: "abandoned_cart", frontId: cart.frontId ?? null });
     console.log(`[Email] Abandoned cart email sent to ${cart.email}`);
     return true;
   } catch (error) {
@@ -435,7 +452,7 @@ export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, c
   try {
     const { client, fromEmail } = await getResendClient();
     const adminEmail = process.env.ADMIN_EMAIL || 'andre@hefnerholdings.com';
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
     const __tpl = await resolveTemplateWithDb("ad_sync_error", {
       platform: escapeHtml(platform),
@@ -480,7 +497,7 @@ export async function sendPortalAlertEmail(params: {
     const color = levelColors[params.alertLevel] || "#3b82f6";
     const label = levelLabels[params.alertLevel] || "INFO";
     const operatorLabel = params.operator === "over" ? "over" : "under";
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
     const __tpl = await resolveTemplateWithDb("portal_alert", {
       campaignName: escapeHtml(params.campaignName),
@@ -511,7 +528,7 @@ export async function sendReviewRequestEmail(params: {
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
     const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
     const videoReviewUrl = params.videoReviewUrl || params.reviewUrl.replace("/anmeldelse", "/videoanmeldelse") || `${baseUrl}/videoanmeldelse`;
@@ -569,10 +586,14 @@ export async function sendOrderConfirmationEmail(params: {
   // buildRatesTable(currency_rates). Brukes av formatOrderEmailPrice
   // for å konvertere base→display.
   currencyRates?: RatesTable;
+  // Task #2248 — front-id fra orders.front_id slik at brand-tokens og
+  // avsender-adresse hentes fra riktig tenant.
+  frontId?: string | null;
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const brand = await (await import('./services/front-brand')).resolveFrontBrand(params.frontId ?? null);
+    const from = fromEmail || brand.brandFromEmail;
 
     const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
     const minSideUrl = params.customerPhone
@@ -638,11 +659,11 @@ export async function sendOrderConfirmationEmail(params: {
       referralCode: params.referralCode ? escapeHtml(params.referralCode) : "",
       referralUrl: params.referralUrl || `${baseUrl}/verv`,
       recommendedProducts: recommendedHtml || `<p style="margin:0;color:#999;font-size:13px">Se hele utvalget på <a href="${baseUrl}" style="color:#C9A432;text-decoration:none">betakaroten.plus</a></p>`,
-    });
+    }, { frontId: params.frontId ?? null });
     if (!__tpl) return false;
     const { subject, html } = __tpl;
 
-    await logAndSend(client, { type: "order_confirmation", to: params.customerEmail, recipientName: params.firstName, from, subject, html, relatedEntityType: "order", relatedEntityId: params.orderNumber });
+    await logAndSend(client, { type: "order_confirmation", to: params.customerEmail, recipientName: params.firstName, from, subject, html, relatedEntityType: "order", relatedEntityId: params.orderNumber, frontId: params.frontId ?? null });
     console.log(`[Email] Order confirmation email sent to ${params.customerEmail}`);
     return true;
   } catch (error) {
@@ -664,7 +685,7 @@ export async function sendWinbackEmail(params: {
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
     const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
     const reactivateUrl = params.reactivateUrl || `${baseUrl}/min-side/abonnement?reaktiver=1`;
 
@@ -698,7 +719,7 @@ export async function sendVideoApprovedEmail(params: {
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
     const __tpl = await resolveTemplateWithDb("video_approved", {
       firstName: escapeHtml(params.firstName),
@@ -720,6 +741,7 @@ export async function sendCustomerPortalEmail(params: {
   to: string;
   templateType: string;
   variables: Record<string, string>;
+  frontId?: string | null;
 }): Promise<boolean> {
   const r = await sendCustomerPortalEmailWithMessageId(params);
   return r.ok;
@@ -736,17 +758,20 @@ export async function sendCustomerPortalEmailWithMessageId(params: {
   templateType: string;
   variables: Record<string, string>;
   subjectOverride?: string;
+  // Task #2248 — front-id (kunde- eller ordre-kontekst) for tenant-aware brand.
+  frontId?: string | null;
 }): Promise<{ ok: boolean; messageId: string | null }> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const brand = await (await import('./services/front-brand')).resolveFrontBrand(params.frontId ?? null);
+    const from = fromEmail || brand.brandFromEmail;
 
     const escaped: Record<string, string> = {};
     for (const [k, v] of Object.entries(params.variables)) {
       escaped[k] = escapeHtml(String(v ?? ''));
     }
 
-    const __tpl = await resolveTemplateWithDb(params.templateType, escaped);
+    const __tpl = await resolveTemplateWithDb(params.templateType, escaped, { frontId: params.frontId ?? null });
     if (!__tpl) return { ok: false, messageId: null };
     const { subject, html } = __tpl;
     const finalSubject = params.subjectOverride && params.subjectOverride.trim().length > 0
@@ -777,19 +802,20 @@ export async function sendUserInviteEmail(params: {
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const from = fromEmail || (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
-    const inviter = params.inviterName ? escapeHtml(params.inviterName) : 'Royal Tan-teamet';
+    const brand = await (await import('./services/front-brand')).resolveFrontBrand();
+    const inviter = params.inviterName ? escapeHtml(params.inviterName) : `${brand.brandName}-teamet`;
     const expires = params.expiresAt.toLocaleDateString('nb-NO', {
       day: '2-digit', month: 'long', year: 'numeric',
     });
 
-    const subject = `Du er invitert til Royal Tan admin (${params.role})`;
+    const subject = `Du er invitert til ${brand.brandName} admin (${params.role})`;
     const html = `
 <!doctype html><html lang="nb"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;padding:32px;color:#0f172a">
   <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;border:1px solid #e2e8f0;padding:32px">
     <tr><td>
-      <h1 style="margin:0 0 8px;font-size:20px;color:#0f172a">Velkommen til Royal Tan admin</h1>
+      <h1 style="margin:0 0 8px;font-size:20px;color:#0f172a">Velkommen til ${brand.brandName} admin</h1>
       <p style="margin:0 0 16px;color:#475569;line-height:1.5">${inviter} har invitert deg til admin-panelet med rollen <strong>${escapeHtml(params.role)}</strong>.</p>
       <p style="margin:0 0 24px;color:#475569;line-height:1.5">Klikk knappen under for å sette passord og fullføre kontoen din. Lenken er gyldig til <strong>${expires}</strong>.</p>
       <p style="margin:0 0 24px"><a href="${params.acceptUrl}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600">Aksepter invitasjon</a></p>
@@ -833,7 +859,10 @@ export async function sendGenericEmail(params: {
 }): Promise<{ ok: boolean; error?: string }> {
   const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
   const type = params.type ?? "marketing_generic";
-  const from = "MatrixCORE <noreply@betakaroten.plus>";
+  // Front-aware from-adresse: hvis kalleren oppgir frontId bruker vi
+  // brand-resolveren slik at f.eks. Vita Pura sender med Vita Pura-avsender.
+  const brand = await (await import('./services/front-brand')).resolveFrontBrand(params.frontId ?? null);
+  const from = brand.brandFromEmail;
   // Task #905 — sendGenericEmail er kontrakt-mässig "logger alltid": kallere
   // (f.eks. /reply-fritekst-grenen) hopper bevisst over å skrive en ekstra
   // communication_logs-rad fordi vi lover å logge selv. Tidligere bailet vi
@@ -921,7 +950,7 @@ export async function sendGiftCardReceiptEmail(params: {
     return { ok: false, error: "Mal deaktivert" };
   }
   const { subject, html } = tpl;
-  const fallbackFrom = "Royal Tan <noreply@betakaroten.plus>";
+  const fallbackFrom = (await (await import('./services/front-brand')).resolveFrontBrand()).brandFromEmail;
 
   // Dev-block (samme semantikk som logAndSend) — logg som blocked_dev,
   // ikke send.

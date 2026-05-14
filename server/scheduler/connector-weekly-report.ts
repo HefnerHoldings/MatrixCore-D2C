@@ -337,7 +337,8 @@ async function sendWeeklyReportEmail(args: {
   // Direkte bruk av Resend-klienten; sendGenericEmail støtter ikke vedlegg.
   const { getResendClient } = await import("../email");
   const { client, fromEmail } = await getResendClient();
-  const from = fromEmail || "Royal Tan <noreply@betakaroten.plus>";
+  const { resolveFrontBrand } = await import("../services/front-brand");
+  const from = fromEmail || (await resolveFrontBrand()).brandFromEmail;
   const filename = `ukerapport-mapping-toppliste-${args.weekKey}.csv`;
   const attachmentBase64 = Buffer.from("\uFEFF" + args.csv, "utf-8").toString("base64");
 

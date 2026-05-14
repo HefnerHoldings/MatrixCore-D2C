@@ -18,7 +18,7 @@ vi.mock("@/lib/sdk", () => ({
     getQuiz: (...args: unknown[]) => getQuizMock(...args),
     startQuiz: (...args: unknown[]) => startQuizMock(...args),
     submitQuizAnswers: (...args: unknown[]) => submitQuizAnswersMock(...args),
-    getProductBySlug: (...args: unknown[]) => getProductBySlugMock(...args),
+    getProduct: (...args: unknown[]) => getProductBySlugMock(...args),
     trackEvent: (...args: unknown[]) => trackEventMock(...args),
   },
 }));

@@ -401,9 +401,15 @@ function ProductGallery({
   onSelectIdx: (idx: number) => void;
 }) {
   const gallery = product.gallery ?? [];
-  const fallbackImage =
+  const fallbackImage: Array<{
+    url: string;
+    alt: string | null;
+    kind?: "image" | "video" | "spin360";
+    posterUrl?: string | null;
+    frameCount?: number | null;
+  }> =
     gallery.length === 0 && product.imageUrl
-      ? [{ url: product.imageUrl, alt: product.imageAlt ?? null }]
+      ? [{ url: product.imageUrl, alt: product.imageAlt ?? null, kind: "image" }]
       : gallery;
   const safeIdx = Math.min(Math.max(activeIdx, 0), Math.max(fallbackImage.length - 1, 0));
   const active = fallbackImage[safeIdx] ?? null;
