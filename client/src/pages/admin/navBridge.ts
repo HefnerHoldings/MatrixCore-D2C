@@ -196,12 +196,14 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     meta: { kind: "hub", hub: "koblinger", params: { hub: "marked", source: "meta" } },
     google: { kind: "hub", hub: "koblinger", params: { hub: "marked", source: "google" } },
     tiktok: { kind: "hub", hub: "koblinger", params: { hub: "marked", source: "tiktok" } },
-    epost: { kind: "hubPage", hub: "marked", page: "epost" },
-    sms: { kind: "hubPage", hub: "marked", page: "sms" },
     mal: { kind: "hubPage", hub: "marked", page: "mal" },
     // Task #730 — sidebar-lenker som tidligere ikke navigerte.
     "studio-ko": { kind: "hubPage", hub: "marked", page: "studio-ko" },
-    push: { kind: "hubPage", hub: "marked", page: "push" },
+    // Task #2274 — `epost`/`sms`/`push` ble fjernet fra `markedNav` da
+    // Task #2114 konsoliderte e-post/SMS/push-flytene til ett menyvalg
+    // (`meldinger`). Eldre URL-er som `/admin/marked/{epost,sms,push}`
+    // blir nå redirected til `/admin/marked/meldinger?channel=…` av
+    // `_routes.ts`, så bridge-mappingen for id-ene trengs ikke lenger.
     kryss: { kind: "hubPage", hub: "marked", page: "kryss" },
     utboks: { kind: "hubPage", hub: "marked", page: "utboks" },
     affiliates: { kind: "hubPage", hub: "marked", page: "affiliates" },
