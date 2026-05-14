@@ -64,6 +64,10 @@ export const SYSTEM_SETTING_KEYS = {
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
   // terskler og dedup-vindu). Lagres som JSONB i system_settings.
   DRIFTSKO_ALERTS: "driftsko_alerts",
+  // Task #2260 — Retention (dager) for `driftsko_alert_snooze_history`.
+  // Default 90 d, konsistent med øvrige drifts-telemetri-tabeller.
+  // Skjema: { retentionDays: number, updatedAt?: iso, updatedBy?: string }.
+  DRIFTSKO_SNOOZE_HISTORY_RETENTION: "driftsko_snooze_history_retention",
   // Task #2210 — Mottakere som skal få push-varsel (e-post via Resend / SMS via
   // Twilio) når p95 for AI-forslag bryter SLO. Skjema:
   // { enabled: boolean, email: string[], sms: string[] }. Cooldown gjenbrukes

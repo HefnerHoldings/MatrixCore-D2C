@@ -582,6 +582,13 @@ async function runDailyTasks(): Promise<void> {
     // eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS`). Loggføres i
     // `automation_runs` (kind='ai_suggestion_latency_prune').
     const { processAiSuggestionLatencyPrune } = await import("./ai-suggestion-latency-prune");
+    // Task #2260 — nattlig prune av `driftsko_alert_snooze_history` så
+    // append-only-loggen for snooze-handlinger ikke vokser ubegrenset.
+    // Default retention 90 dager, konsistent med øvrige drifts-telemetri-
+    // tabeller. Konfigurerbar via system_settings
+    // (`driftsko_snooze_history_retention`) eller env
+    // (`DRIFTSKO_SNOOZE_HISTORY_RETENTION_DAYS`).
+    const { processDriftskoSnoozeHistoryPrune } = await import("../services/notifications/driftsko-alerts");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -674,6 +681,7 @@ async function runDailyTasks(): Promise<void> {
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
       processAiSuggestionLatencyPrune(),
+      processDriftskoSnoozeHistoryPrune(),
       processVideoReviewUploadsCleanup(),
       processUploadImageOrphansCleanup(),
       runCardExpiryWatch(),
@@ -721,6 +729,7 @@ async function runDailyTasks(): Promise<void> {
       "LpDailyPrune",
       "StorefrontProductEventsPrune",
       "AiSuggestionLatencyPrune",
+      "DriftskoSnoozeHistoryPrune",
       "VideoReviewUploadsCleanup",
       "UploadImageOrphansCleanup",
       "DunningCardExpiryWatch",

@@ -17,6 +17,7 @@ import {
   getDriftskoAlertSettings,
   listAlertSnoozes,
   listRecentDispatches,
+  listSnoozeHistory,
   processDriftskoAlerts,
   sendTestDriftskoAlert,
   snoozeAlert,
@@ -118,12 +119,36 @@ export function registerDriftskoAlertRoutes(app: Express): void {
     const kind = typeof req.query.kind === "string" && req.query.kind.length > 0
       ? req.query.kind
       : undefined;
+    // Task #2260 — `include_expired=true` returnerer historikk-rader (alle
+    // tidligere snoozes med status=active|expired|cancelled) i stedet for
+    // bare aktive snoozes. Brukes av drifts-konsollens Snooze-logg-tab.
+    const includeExpired = String(req.query.include_expired ?? "").toLowerCase() === "true";
     try {
-      const rows = await listAlertSnoozes(kind);
+      const rows = await listAlertSnoozes(kind, { includeExpired });
       res.json({ rows });
     } catch (err) {
       logger.error("DriftskoAlerts", "GET snoozes feilet", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke hente snoozes" });
+    }
+  });
+
+  // Task #2260 — Egen historikk-endepunkt med rikere felter (action,
+  // computed status). UI-en bruker dette til Snooze-logg-tab'en.
+  app.get("/api/admin/driftsko-alerts/snooze-history", requireAdmin, async (req, res) => {
+    const kind = typeof req.query.kind === "string" && req.query.kind.length > 0
+      ? req.query.kind
+      : undefined;
+    const entityKey = typeof req.query.entityKey === "string" && req.query.entityKey.length > 0
+      ? req.query.entityKey
+      : undefined;
+    const limitRaw = Number.parseInt(String(req.query.limit ?? ""), 10);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : 100;
+    try {
+      const rows = await listSnoozeHistory({ kind, entityKey, limit });
+      res.json({ rows });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "GET snooze-history feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente snooze-historikk" });
     }
   });
 
@@ -150,7 +175,8 @@ export function registerDriftskoAlertRoutes(app: Express): void {
       return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
     }
     try {
-      await unsnoozeAlert(parsed.data.kind, parsed.data.entityKey);
+      const actor = (req.session as { userId?: string | null } | undefined)?.userId ?? null;
+      await unsnoozeAlert(parsed.data.kind, parsed.data.entityKey, actor);
       res.json({ ok: true });
     } catch (err) {
       logger.error("DriftskoAlerts", "DELETE snooze feilet", { error: String(err) });

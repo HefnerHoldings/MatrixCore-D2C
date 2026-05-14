@@ -1290,6 +1290,19 @@ interface FrontBrandSnoozeRow {
   snoozedAt: string;
 }
 
+// Task #2260 — Historikk-rad fra `/api/admin/driftsko-alerts/snooze-history`.
+interface SnoozeHistoryRow {
+  id: string;
+  kind: string;
+  entityKey: string;
+  action: "snoozed" | "unsnoozed";
+  status: "active" | "expired" | "cancelled";
+  expiresAt: string | null;
+  reason: string | null;
+  actor: string | null;
+  snoozedAt: string;
+}
+
 const SNOOZE_DAY_OPTIONS = [3, 7, 14, 30] as const;
 
 function formatSnoozeDate(iso: string): string {
@@ -1298,6 +1311,32 @@ function formatSnoozeDate(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+function formatSnoozeDateTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("nb-NO", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function snoozeStatusLabel(status: SnoozeHistoryRow["status"]): string {
+  if (status === "active") return "Aktiv";
+  if (status === "expired") return "Utløpt";
+  return "Avbrutt";
+}
+
+function snoozeStatusClass(status: SnoozeHistoryRow["status"]): string {
+  if (status === "active") return "bg-emerald-100 text-emerald-700 border-emerald-200";
+  if (status === "expired") return "bg-slate-100 text-slate-600 border-slate-200";
+  return "bg-amber-100 text-amber-700 border-amber-200";
 }
 
 function FrontBrandHealthCard(props: {
@@ -1317,6 +1356,17 @@ function FrontBrandHealthCard(props: {
   const [snoozeDays, setSnoozeDays] = useState<number>(7);
   const [snoozeReason, setSnoozeReason] = useState<string>("");
   const [snoozeError, setSnoozeError] = useState<string | null>(null);
+  // Task #2260 — Snooze-logg-tab. Skjult som standard så drift må klikke
+  // for å se historikken (unngår støy i den primære advarsels-listen).
+  const [showHistory, setShowHistory] = useState<boolean>(false);
+
+  const history = useQuery<{ rows: SnoozeHistoryRow[] }>({
+    queryKey: ["/api/admin/driftsko-alerts/snooze-history", "front_brand_fallback"],
+    queryFn: () => fetchJson<{ rows: SnoozeHistoryRow[] }>(
+      "/api/admin/driftsko-alerts/snooze-history?kind=front_brand_fallback&limit=100",
+    ),
+    enabled: showHistory,
+  });
 
   const snoozes = useQuery<{ rows: FrontBrandSnoozeRow[] }>({
     queryKey: ["/api/admin/driftsko-alerts/snoozes", "front_brand_fallback"],
@@ -1342,6 +1392,9 @@ function FrontBrandHealthCard(props: {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/driftsko-alerts/snoozes", "front_brand_fallback"] });
+      // Task #2260 — sørg for at snooze-loggen oppdateres umiddelbart
+      // hvis drift har historikk-tab'en åpen.
+      qc.invalidateQueries({ queryKey: ["/api/admin/driftsko-alerts/snooze-history", "front_brand_fallback"] });
       setSnoozingFrontId(null);
       setSnoozeReason("");
       setSnoozeDays(7);
@@ -1360,6 +1413,7 @@ function FrontBrandHealthCard(props: {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/driftsko-alerts/snoozes", "front_brand_fallback"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/driftsko-alerts/snooze-history", "front_brand_fallback"] });
     },
   });
 
@@ -1409,12 +1463,88 @@ function FrontBrandHealthCard(props: {
   // og ekskludert fra advarsels-banneret.
   const activeMissing = missing.filter((r) => !snoozeByFrontId.has(r.frontId));
 
+  // Task #2260 — bygger en lookup fra frontId → name så historikken kan
+  // vise et menneskelig navn i stedet for en uuid.
+  const frontNameByEntityKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of data.fronts) map.set(r.frontId, r.name);
+    return map;
+  }, [data.fronts]);
+
+  const historySection = (
+    <div className="mt-4 pt-3 border-t border-slate-100" data-testid="snooze-history-section">
+      <button
+        type="button"
+        onClick={() => setShowHistory((v) => !v)}
+        className="text-[11px] text-slate-500 hover:text-slate-700 underline underline-offset-2"
+        data-testid="btn-toggle-snooze-history"
+      >
+        {showHistory ? "Skjul snooze-logg" : "Vis snooze-logg"}
+      </button>
+      {showHistory && (
+        <div className="mt-2" data-testid="snooze-history-list">
+          {history.isLoading ? (
+            <div className="text-[11px] text-slate-500">Laster historikk …</div>
+          ) : (history.data?.rows ?? []).length === 0 ? (
+            <div className="text-[11px] text-slate-500" data-testid="text-snooze-history-empty">
+              Ingen snooze-historikk ennå.
+            </div>
+          ) : (
+            <ul className="space-y-1.5">
+              {(history.data?.rows ?? []).map((h) => {
+                const frontName = frontNameByEntityKey.get(h.entityKey) ?? h.entityKey;
+                return (
+                  <li
+                    key={h.id}
+                    className="border border-slate-200 rounded p-2 text-[11px] flex items-start justify-between gap-3"
+                    data-testid={`snooze-history-row-${h.id}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-800 truncate">
+                        {frontName}
+                        <span
+                          className={`ml-2 inline-flex items-center text-[10px] uppercase tracking-wider rounded px-1.5 py-0.5 border ${snoozeStatusClass(h.status)}`}
+                          data-testid={`badge-snooze-history-status-${h.id}`}
+                        >
+                          {snoozeStatusLabel(h.status)}
+                        </span>
+                      </div>
+                      <div className="text-slate-500 mt-0.5">
+                        {h.action === "snoozed" ? "Snoozet" : "Avbrutt"} {formatSnoozeDateTime(h.snoozedAt)}
+                        {h.expiresAt && (
+                          <>
+                            {" "}· {h.action === "unsnoozed" ? "var planlagt til" : "utløp"} {formatSnoozeDateTime(h.expiresAt)}
+                          </>
+                        )}
+                      </div>
+                      {h.actor && (
+                        <div className="text-slate-500 mt-0.5">
+                          Av: <span className="font-mono">{h.actor}</span>
+                        </div>
+                      )}
+                      {h.reason && (
+                        <div className="text-slate-500 mt-0.5" data-testid={`text-snooze-history-reason-${h.id}`}>
+                          Begrunnelse: {h.reason}
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   if (missing.length === 0) {
     return (
       <Card title="Avsenderprofil per front" subtitle="Alle aktive fronter har egen e-postavsender">
         <div className="text-[12px] text-emerald-700" data-testid="text-brand-health-ok">
           Ingen fronter faller tilbake til Royal Tan-avsenderen.
         </div>
+        {historySection}
       </Card>
     );
   }
@@ -1509,6 +1639,7 @@ function FrontBrandHealthCard(props: {
             );
           })}
         </ul>
+        {historySection}
       </Card>
       {snoozingRow && (
         <div
