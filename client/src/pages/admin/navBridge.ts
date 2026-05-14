@@ -82,6 +82,13 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     "temaer-overrides": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "overrides" } },
     "temaer-hello": { kind: "hubPage", hub: "matrixcore", page: "temaer", params: { tab: "hello" } },
     funksjoner: { kind: "hubPage", hub: "matrixcore", page: "funksjoner" },
+    // Sidebar-rader under MULTI-FRONT som tidligere ikke navigerte: ruten
+    // finnes i `_routes.ts` (StorefrontDeploy/DesignerOversikt/
+    // DesignSlotInnhold) og siden i `_shell/`, men HUB_NAV_MAPS manglet
+    // bridge-entry — så `useAdminNavSelect` returnerte uten setLocation.
+    "storefront-deploy": { kind: "hubPage", hub: "matrixcore", page: "storefront-deploy" },
+    "designer-oversikt": { kind: "hubPage", hub: "matrixcore", page: "designer-oversikt" },
+    "design-slot-innhold": { kind: "hubPage", hub: "matrixcore", page: "design-slot-innhold" },
   },
   nettbutikk: {
     puls: { kind: "hub", hub: "nettbutikk" },

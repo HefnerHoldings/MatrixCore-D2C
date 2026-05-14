@@ -262,6 +262,31 @@ export async function ensureDriftskoSnoozeTable(): Promise<void> {
       CREATE INDEX IF NOT EXISTS driftsko_alert_snoozes_expires_idx
         ON driftsko_alert_snoozes(kind, expires_at)
     `);
+    // Task #2260 — append-only logg for snooze-handlinger. Hver snooze
+    // (og hver eksplisitt unsnooze) skriver én rad slik at drift kan se
+    // hvem som snoozet hva, og når en snooze utløp / ble tatt av.
+    // PK på (kind, entity_key) i `driftsko_alert_snoozes` gjør at
+    // re-snoozing overskriver aktiv-raden, så historikk MÅ ligge separat.
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS driftsko_alert_snooze_history (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        kind TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        action TEXT NOT NULL,
+        expires_at TIMESTAMP,
+        reason TEXT,
+        actor TEXT,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS driftsko_alert_snooze_history_lookup_idx
+        ON driftsko_alert_snooze_history(kind, entity_key, created_at DESC)
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS driftsko_alert_snooze_history_created_idx
+        ON driftsko_alert_snooze_history(created_at)
+    `);
   })();
   ensureSnoozeTablePromise = promise.catch((err) => {
     logger.error("DriftskoAlerts", "ensureDriftskoSnoozeTable feilet", { error: String(err) });
@@ -269,6 +294,36 @@ export async function ensureDriftskoSnoozeTable(): Promise<void> {
     throw err;
   });
   return ensureSnoozeTablePromise.catch(() => undefined);
+}
+
+async function recordSnoozeHistory(params: {
+  kind: string;
+  entityKey: string;
+  action: "snoozed" | "unsnoozed";
+  expiresAt: Date | null;
+  reason: string | null;
+  actor: string | null;
+}): Promise<void> {
+  try {
+    await db.execute(sql`
+      INSERT INTO driftsko_alert_snooze_history
+        (kind, entity_key, action, expires_at, reason, actor)
+      VALUES (
+        ${params.kind},
+        ${params.entityKey},
+        ${params.action},
+        ${params.expiresAt},
+        ${params.reason},
+        ${params.actor}
+      )
+    `);
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "Klarte ikke logge snooze-historikk", {
+      error: String(err),
+      kind: params.kind,
+      action: params.action,
+    });
+  }
 }
 
 export interface DriftskoAlertSnoozeRow {
@@ -321,6 +376,15 @@ export async function snoozeAlert(params: {
       snoozed_by = EXCLUDED.snoozed_by,
       snoozed_at = NOW()
   `);
+  // Task #2260 — log every snooze action so drift can audit who/when/why.
+  await recordSnoozeHistory({
+    kind: params.kind,
+    entityKey: params.entityKey,
+    action: "snoozed",
+    expiresAt: params.expiresAt,
+    reason: params.reason ?? null,
+    actor: params.snoozedBy ?? null,
+  });
   return {
     kind: params.kind,
     entityKey: params.entityKey,
@@ -331,16 +395,65 @@ export async function snoozeAlert(params: {
   };
 }
 
-export async function unsnoozeAlert(kind: string, entityKey: string): Promise<void> {
+export async function unsnoozeAlert(
+  kind: string,
+  entityKey: string,
+  actor: string | null = null,
+): Promise<void> {
   await ensureDriftskoSnoozeTable();
+  // Snapshot eksisterende snooze (om noen) før vi sletter den, så historikken
+  // beholder reason/expiresAt selv om operatøren tar varselet av tidlig.
+  let existing: { expires_at: string | Date; reason: string | null } | null = null;
+  try {
+    const rows = (await db.execute(sql`
+      SELECT expires_at, reason
+      FROM driftsko_alert_snoozes
+      WHERE kind = ${kind} AND entity_key = ${entityKey}
+      LIMIT 1
+    `)).rows as Array<{ expires_at: string | Date; reason: string | null }>;
+    existing = rows[0] ?? null;
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "unsnoozeAlert: kunne ikke lese eksisterende rad", {
+      error: String(err),
+    });
+  }
   await db.execute(sql`
     DELETE FROM driftsko_alert_snoozes
     WHERE kind = ${kind} AND entity_key = ${entityKey}
   `);
+  if (existing) {
+    await recordSnoozeHistory({
+      kind,
+      entityKey,
+      action: "unsnoozed",
+      expiresAt: existing.expires_at instanceof Date
+        ? existing.expires_at
+        : new Date(existing.expires_at),
+      reason: existing.reason,
+      actor,
+    });
+  }
 }
 
-export async function listAlertSnoozes(kind?: string): Promise<DriftskoAlertSnoozeRow[]> {
+export async function listAlertSnoozes(
+  kind?: string,
+  options: { includeExpired?: boolean } = {},
+): Promise<DriftskoAlertSnoozeRow[]> {
   await ensureDriftskoSnoozeTable();
+  if (options.includeExpired) {
+    // Task #2260 — historikk-modus: returnerer alle snooze-events fra
+    // append-only-loggen (både aktive og utløpte/avbrutte). Brukes av
+    // drifts-konsollens "Snooze-logg"-tab.
+    const history = await listSnoozeHistory({ kind, limit: 200 });
+    return history.map((h) => ({
+      kind: h.kind,
+      entityKey: h.entityKey,
+      expiresAt: h.expiresAt ?? h.snoozedAt,
+      reason: h.reason,
+      snoozedBy: h.actor,
+      snoozedAt: h.snoozedAt,
+    }));
+  }
   try {
     const rows = (kind
       ? await db.execute(sql`
@@ -377,6 +490,145 @@ export async function listAlertSnoozes(kind?: string): Promise<DriftskoAlertSnoo
   }
 }
 
+// Task #2260 — Snooze-historikk for drifts-konsollen.
+export interface DriftskoAlertSnoozeHistoryRow {
+  id: string;
+  kind: string;
+  entityKey: string;
+  action: "snoozed" | "unsnoozed";
+  // Computed status:
+  //   - "active": rad med action='snoozed' og (expiresAt > NOW())
+  //   - "expired": rad med action='snoozed' og (expiresAt <= NOW())
+  //   - "cancelled": rad med action='unsnoozed' (drift tok varselet av tidlig)
+  status: "active" | "expired" | "cancelled";
+  expiresAt: string | null;
+  reason: string | null;
+  actor: string | null;
+  snoozedAt: string;
+}
+
+export async function listSnoozeHistory(
+  options: { kind?: string; entityKey?: string; limit?: number } = {},
+): Promise<DriftskoAlertSnoozeHistoryRow[]> {
+  await ensureDriftskoSnoozeTable();
+  const limit = Math.max(1, Math.min(options.limit ?? 100, 500));
+  try {
+    const rows = (await db.execute(sql`
+      SELECT id, kind, entity_key, action, expires_at, reason, actor, created_at
+      FROM driftsko_alert_snooze_history
+      WHERE 1=1
+        ${options.kind ? sql`AND kind = ${options.kind}` : sql``}
+        ${options.entityKey ? sql`AND entity_key = ${options.entityKey}` : sql``}
+      ORDER BY created_at DESC
+      LIMIT ${limit}
+    `)).rows as Array<{
+      id: string;
+      kind: string;
+      entity_key: string;
+      action: string;
+      expires_at: string | Date | null;
+      reason: string | null;
+      actor: string | null;
+      created_at: string | Date;
+    }>;
+    const now = Date.now();
+    return rows.map((r) => {
+      const action = r.action === "unsnoozed" ? "unsnoozed" : "snoozed";
+      const expiresIso = r.expires_at == null
+        ? null
+        : (r.expires_at instanceof Date
+          ? r.expires_at.toISOString()
+          : new Date(r.expires_at).toISOString());
+      let status: DriftskoAlertSnoozeHistoryRow["status"];
+      if (action === "unsnoozed") status = "cancelled";
+      else if (expiresIso && new Date(expiresIso).getTime() > now) status = "active";
+      else status = "expired";
+      return {
+        id: r.id,
+        kind: r.kind,
+        entityKey: r.entity_key,
+        action,
+        status,
+        expiresAt: expiresIso,
+        reason: r.reason,
+        actor: r.actor,
+        snoozedAt: r.created_at instanceof Date
+          ? r.created_at.toISOString()
+          : new Date(r.created_at).toISOString(),
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "listSnoozeHistory feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// Task #2260 — Prune-jobb for `driftsko_alert_snooze_history`. Default 90d
+// retention, konsistent med andre drifts-telemetri-tabeller.
+export interface DriftskoSnoozeHistoryPruneResult {
+  status: "completed" | "failed";
+  retentionDays: number;
+  cutoffAt: string;
+  deleted: number;
+  reason?: string;
+}
+
+export const DRIFTSKO_SNOOZE_HISTORY_RETENTION_DEFAULT_DAYS = 90;
+export const DRIFTSKO_SNOOZE_HISTORY_RETENTION_MIN_DAYS = 7;
+export const DRIFTSKO_SNOOZE_HISTORY_RETENTION_MAX_DAYS = 365;
+
+function envSnoozeHistoryRetentionOverride(): number | null {
+  const raw = process.env.DRIFTSKO_SNOOZE_HISTORY_RETENTION_DAYS;
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return null;
+  if (parsed < DRIFTSKO_SNOOZE_HISTORY_RETENTION_MIN_DAYS) return DRIFTSKO_SNOOZE_HISTORY_RETENTION_MIN_DAYS;
+  if (parsed > DRIFTSKO_SNOOZE_HISTORY_RETENTION_MAX_DAYS) return DRIFTSKO_SNOOZE_HISTORY_RETENTION_MAX_DAYS;
+  return parsed;
+}
+
+async function getSnoozeHistoryRetentionDays(): Promise<number> {
+  try {
+    const raw = await storage.getSystemSetting<unknown>(
+      SYSTEM_SETTING_KEYS.DRIFTSKO_SNOOZE_HISTORY_RETENTION,
+    );
+    if (raw && typeof (raw as { retentionDays?: unknown }).retentionDays === "number") {
+      const v = Math.floor((raw as { retentionDays: number }).retentionDays);
+      if (v >= DRIFTSKO_SNOOZE_HISTORY_RETENTION_MIN_DAYS && v <= DRIFTSKO_SNOOZE_HISTORY_RETENTION_MAX_DAYS) {
+        return v;
+      }
+    }
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "Kunne ikke hente snooze-history-retention", { error: String(err) });
+  }
+  return envSnoozeHistoryRetentionOverride() ?? DRIFTSKO_SNOOZE_HISTORY_RETENTION_DEFAULT_DAYS;
+}
+
+export async function processDriftskoSnoozeHistoryPrune(
+  opts: { now?: Date } = {},
+): Promise<DriftskoSnoozeHistoryPruneResult> {
+  const now = opts.now ?? new Date();
+  const retentionDays = await getSnoozeHistoryRetentionDays();
+  const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
+  const cutoffAt = cutoff.toISOString();
+  try {
+    await ensureDriftskoSnoozeTable();
+    const result = (await db.execute(sql`
+      DELETE FROM driftsko_alert_snooze_history
+      WHERE created_at < ${cutoff}
+    `)) as unknown as { rowCount?: number | null };
+    const deleted = Number(result.rowCount ?? 0);
+    if (deleted > 0) {
+      logger.info("DriftskoAlerts", `Snooze-historikk prune: slettet ${deleted} rader eldre enn ${cutoffAt}`);
+    }
+    return { status: "completed", retentionDays, cutoffAt, deleted };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error("DriftskoAlerts", "processDriftskoSnoozeHistoryPrune feilet", { error: msg });
+    return { status: "failed", retentionDays, cutoffAt, deleted: 0, reason: msg };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Alert-dispatcher
 // ---------------------------------------------------------------------------
@@ -409,7 +661,25 @@ export type AlertKind =
   // feil avsender.
   | "front_brand_fallback";
 
-const KIND_LABELS: Record<AlertKind, string> = {
+// Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
+// kinds. Hold synkronisert med AlertKind-unionen over.
+export const ALERT_KINDS = [
+  "schedule_run_failed",
+  "source_health_critical",
+  "woo_sync_stuck",
+  "payout_missing",
+  "dispute_deadline_near",
+  "forecast_band_breach",
+  "survey_approval_backlog",
+  "consent_log_duplicate_current",
+  "store_import_failed",
+  "front_checkout_stale",
+  "dns_provision_failed",
+  "dns_provision_mismatch",
+  "front_brand_fallback",
+] as const satisfies readonly AlertKind[];
+
+export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
   source_health_critical: "Kilde nede (kritisk)",
   woo_sync_stuck: "Woo-sync står fast",
@@ -453,7 +723,7 @@ function buildEmailHtml(alert: AlertCandidate): string {
   return `<!doctype html>
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0c0a09;color:#fafaf9;margin:0;padding:24px">
   <div style="max-width:560px;margin:0 auto;background:#1c1917;border:1px solid #292524;padding:24px">
-    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;margin-bottom:8px">Driftskø-varsel · ${escapeHtml(KIND_LABELS[alert.kind as AlertKind] ?? alert.kind)}</div>
+    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;margin-bottom:8px">Driftskø-varsel · ${escapeHtml(ALERT_KIND_LABELS[alert.kind as AlertKind] ?? alert.kind)}</div>
     <h1 style="margin:0 0 12px 0;font-size:18px;color:#fafaf9">${escapeHtml(alert.title)}</h1>
     <p style="margin:0;color:#d6d3d1;line-height:1.5;white-space:pre-wrap">${escapeHtml(alert.message)}</p>
     ${link}
@@ -464,7 +734,7 @@ function buildEmailHtml(alert: AlertCandidate): string {
 }
 
 function buildSmsBody(alert: AlertCandidate): string {
-  const head = `[MatrixCORE] ${KIND_LABELS[alert.kind] ?? alert.kind}`;
+  const head = `[MatrixCORE] ${ALERT_KIND_LABELS[alert.kind] ?? alert.kind}`;
   const body = `${alert.title}\n${alert.message}`;
   const full = `${head}\n${body}`;
   return full.length > 600 ? `${full.slice(0, 597)}...` : full;
@@ -1208,6 +1478,16 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
   let failed = 0;
 
   for (const candidate of candidates) {
+    // Task #2261 — drift kan kvittere ut et kjent vedvarende varsel for
+    // N dager via snooze-tabellen. Dette respekteres nå for alle scan-
+    // funksjoner (tidligere kun `front_brand_fallback` via watch'en) slik
+    // at woo-sync-stuck, dispute-deadline-near osv. også kan dempes uten
+    // å skru av varsel-typen helt.
+    const snoozed = await isAlertSnoozed(candidate.kind, candidate.entityKey);
+    if (snoozed) {
+      skipped += 1;
+      continue;
+    }
     const already = await isAlreadyDispatched(
       candidate.kind,
       candidate.entityKey,
