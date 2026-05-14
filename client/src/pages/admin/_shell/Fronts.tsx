@@ -792,12 +792,56 @@ function FrontEditorModal(props: EditorProps) {
                 onChange={(v) => setForm((f) => ({ ...f, companyProfileId: v }))} testId="select-front-company" />
               <ProfileSelect label="Tracking-profil" value={form.trackingProfileId} options={trackings}
                 onChange={(v) => setForm((f) => ({ ...f, trackingProfileId: v }))} testId="select-front-tracking" />
-              <ProfileSelect label="E-post-avsender" value={form.emailSenderProfileId} options={senders}
-                onChange={(v) => setForm((f) => ({ ...f, emailSenderProfileId: v }))} testId="select-front-email" />
+              <div id="front-email-sender-field">
+                <ProfileSelect label="E-post-avsender" value={form.emailSenderProfileId} options={senders}
+                  onChange={(v) => setForm((f) => ({ ...f, emailSenderProfileId: v }))} testId="select-front-email" />
+              </div>
               <ProfileSelect label="SMS-avsender" value={form.smsSenderProfileId} options={[]}
                 onChange={(v) => setForm((f) => ({ ...f, smsSenderProfileId: v }))} testId="select-front-sms"
                 emptyHint="Ingen SMS-avsendere konfigurert ennå." />
             </div>
+            {/* Task #2258 — Inline-varsel når aktiv ikke-default front mangler egen
+                e-post-avsender. Speiler drifts-varselet fra task #2254 så redaktøren
+                ikke blir overrasket etter lagring. */}
+            {form.isActive && !form.isDefault && !form.emailSenderProfileId && (
+              <div
+                className="mt-2 text-[12px] rounded border border-amber-300 bg-amber-50 text-amber-900 p-2 flex items-start gap-2"
+                data-testid="banner-front-missing-email-sender"
+              >
+                <span aria-hidden className="font-semibold">!</span>
+                <div className="flex-1">
+                  <div className="font-medium">Drifts-varsel vil utløses ved lagring</div>
+                  <div className="mt-0.5">
+                    Denne fronten vil sende e-post som Royal Tan til en avsender er valgt.{" "}
+                    <a
+                      href="#front-email-sender-field"
+                      className="underline font-medium"
+                      data-testid="link-front-pick-email-sender"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        const el = document.getElementById("front-email-sender-field");
+                        if (el) {
+                          el.scrollIntoView({ behavior: "smooth", block: "center" });
+                          const select = el.querySelector<HTMLSelectElement>("select");
+                          if (select) select.focus();
+                        }
+                      }}
+                    >
+                      Velg e-post-avsender
+                    </a>
+                    {" eller "}
+                    <a
+                      href="/admin/matrixcore/setup/email"
+                      className="underline font-medium"
+                      data-testid="link-front-create-email-sender"
+                    >
+                      opprett en ny profil
+                    </a>
+                    {"."}
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* ----- Betaling + Checkout ----- */}
