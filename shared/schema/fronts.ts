@@ -179,6 +179,16 @@ export const SYSTEM_SETTING_KEYS = {
   // p50/p95-aggregering treg. Skjema: aiSuggestionLatencyRetentionSchema
   // (`server/scheduler/ai-suggestion-latency-prune.ts`).
   AI_SUGGESTION_LATENCY_RETENTION: "ai_suggestion_latency_retention",
+  // Task #2267 — Retention-konfig for `storefront_legacy_forward_buckets`.
+  // En lett scheduler-jobb (`processStorefrontLegacyForwardsPrune` under
+  // `server/scheduler/storefront-legacy-forwards-prune.ts`) sletter rader
+  // eldre enn `retentionDays` (default 30) hver natt. Tabellen får én rad
+  // pr (kind, time-bøtte) for v1-endepunkter som fortsatt round-tripper
+  // gjennom `callLegacy`. Skjema:
+  //   { retentionDays: number, updatedAt?: iso, updatedBy?: string }
+  // Konfigurerbar via env `STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS`
+  // (range 7–365).
+  STOREFRONT_LEGACY_FORWARDS_RETENTION: "storefront_legacy_forwards_retention",
   // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
   // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
   // (`shared/schema/customer-extras.ts`). Leses av

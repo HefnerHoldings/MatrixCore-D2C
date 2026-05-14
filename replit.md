@@ -134,13 +134,14 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Rate limits**: Twilio, Resend, Anthropic, OpenAI.
 - **FFmpeg**: Maks 2 parallelle render-jobber for å hindre overbelastning.
 - **Test-DB-guard**: `scripts/run-tests.sh` aborterer (exit 2) hvis `DATABASE_URL`-navnet ikke inneholder `test`/`_test`/`ci`/`vitest`. Integrasjonstester skriver ekte rader. Override (ikke anbefalt): `ALLOW_TEST_AGAINST_NON_TEST_DB=1`.
-- **Retention på telemetri-tabeller**: Nattlig prune-jobb (`processAiSuggestionLatencyPrune`) sletter rader i `ai_suggestion_latency_samples` eldre enn 30 dager (default). Konfigurerbar via `system_settings.ai_suggestion_latency_retention` eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS` (1–365). Tilsvarende: `lp_daily_prune` (default 365 d), `storefront_product_events_prune` (default 365 d), `processDriftskoSnoozeHistoryPrune` på `driftsko_alert_snooze_history` (default 90 d, env `DRIFTSKO_SNOOZE_HISTORY_RETENTION_DAYS`, range 7–365).
+- **Retention på telemetri-tabeller**: Nattlig prune-jobb (`processAiSuggestionLatencyPrune`) sletter rader i `ai_suggestion_latency_samples` eldre enn 30 dager (default). Konfigurerbar via `system_settings.ai_suggestion_latency_retention` eller env `AI_SUGGESTION_LATENCY_RETENTION_DAYS` (1–365). Tilsvarende: `lp_daily_prune` (default 365 d), `storefront_product_events_prune` (default 365 d), `processDriftskoSnoozeHistoryPrune` på `driftsko_alert_snooze_history` (default 90 d, env `DRIFTSKO_SNOOZE_HISTORY_RETENTION_DAYS`, range 7–365), `processStorefrontLegacyForwardsPrune` på `storefront_legacy_forward_buckets` (default 30 d, env `STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS`, system_settings `storefront_legacy_forwards_retention`, range 7–365).
 
 ## Pointers
 
 - **AI-prompts**: `server/services/ai-prompts-store.ts`
 - **Multi-Front**: `docs/architecture/00-overview.md`, `01-multi-front.md`, `02-data-model.md`
 - **Ny-front-runbook (drift)**: `docs/architecture/16-new-front-runbook.md` — sjekkliste fra "opprett i admin" til "live + rollback"
+- **Front-til-backend-integrasjon (utvikler)**: `docs/architecture/18-front-backend-integration.md` — hva fronten må gjøre for at backend-funksjoner virker (SDK, runtime-config, feature-gates)
 - **Checkout-pipeline**: `docs/architecture/03-checkout-pipeline.md`, `07-fraud-and-identity.md`
 - **E-post & angrerett**: `docs/architecture/03b-email-and-withdrawal.md`
 - **Faktura-livssyklus**: `docs/architecture/04-invoice-lifecycle.md`

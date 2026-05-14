@@ -124,6 +124,26 @@ describe("navBridge — døde nav-snarveier", () => {
     }
   });
 
+  // Task #2268 — Positiv regresjon: storefront-deploy-snarveien (og dens
+  // designer-naboer) må forbli registrert i `HUB_NAV_MAPS.matrixcore` slik
+  // at sidebaren faktisk router videre til riktig admin-side. Hvis noen
+  // sletter entry-ene mens de fortsatt emittes av `matrixcoreNav` ville
+  // orphaned-testen over ikke fanget det — derfor denne eksplisitte sjekken.
+  it("storefront-deploy + designer-snarveiene står i HUB_NAV_MAPS.matrixcore", () => {
+    const requiredIds = [
+      "storefront-deploy",
+      "designer-oversikt",
+      "design-slot-innhold",
+    ];
+    for (const id of requiredIds) {
+      expect(
+        HUB_NAV_MAPS.matrixcore,
+        `Forventet "${id}" i HUB_NAV_MAPS.matrixcore — fjern ikke uten å oppdatere matrixcoreNav også.`,
+      ).toHaveProperty(id);
+      expect(NAV_BUILDER_IDS.matrixcore.has(id)).toBe(true);
+    }
+  });
+
   it("alle whitelist-entries finnes faktisk i HUB_NAV_MAPS (ingen stale whitelist)", () => {
     const stale: { hub: string; id: string }[] = [];
 
