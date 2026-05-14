@@ -533,7 +533,7 @@ function SubscriptionPanel() {
       </div>
     );
   }
-  const sample = subscription;
+  const sub = subscription;
   async function callPortalAction(path: string): Promise<boolean> {
     try {
       const res = await portalFetch(path, {
@@ -553,13 +553,13 @@ function SubscriptionPanel() {
   async function pause() {
     setState("pausing");
     setErrMsg(null);
-    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sample.id}/pause`);
+    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sub.id}/pause`);
     setState(ok ? "paused" : "error");
   }
   async function cancel() {
     setState("cancelling");
     setErrMsg(null);
-    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sample.id}/cancel`);
+    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sub.id}/cancel`);
     setState(ok ? "cancelled" : "error");
   }
   return (
@@ -575,9 +575,9 @@ function SubscriptionPanel() {
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
-          <div style={{ fontWeight: 600 }} data-testid="text-sub-name">{sample.name}</div>
+          <div style={{ fontWeight: 600 }} data-testid="text-sub-name">{sub.name}</div>
           <div style={{ fontSize: 12, color: "#666" }} data-testid="text-sub-meta">
-            {sample.price} · neste fornying {sample.nextBilling}
+            {sub.price} · neste fornying {sub.nextBilling}
           </div>
         </div>
         {state === "idle" && (
