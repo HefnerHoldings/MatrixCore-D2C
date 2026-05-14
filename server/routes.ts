@@ -56,6 +56,7 @@ import { registerAdminWarehouseRerouteRoutes } from "./routes/admin-warehouse-re
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
+import { registerAdminActivityRoutes } from "./routes/admin-activity";
 import { registerWooConnectionRoutes } from "./routes/woo-connection";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
@@ -1065,6 +1066,7 @@ export async function registerRoutes(
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
+  registerAdminActivityRoutes(app);
   registerWooConnectionRoutes(app);
   registerStoreImportRoutes(app);
   registerAdminOrgLookupRoutes(app);

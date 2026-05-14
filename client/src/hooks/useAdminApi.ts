@@ -835,6 +835,92 @@ export interface ActivityEvent {
   link: string;
 }
 
+// Task #2280 — Samlet aktivitetslogg ("Innsikt → Aktivitet").
+export type ActivitySource =
+  | "audit_logs"
+  | "admin_audit_log"
+  | "connector_audit_log"
+  | "bundle_audit_log"
+  | "ai_audit_logs"
+  | "order_events";
+
+export interface UnifiedActivityEvent {
+  id: string;
+  source: ActivitySource;
+  occurredAt: string;
+  actorType: "admin" | "system" | "ai" | "customer" | "connector" | "unknown";
+  actorId: string | null;
+  actorLabel: string | null;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  entityLabel: string | null;
+  frontId: string | null;
+  ipAddress: string | null;
+  summary: string;
+  details: Record<string, unknown> | null;
+}
+
+export interface UnifiedActivityResponse {
+  events: UnifiedActivityEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface UnifiedActivityFilters {
+  sources?: ActivitySource[];
+  actorType?: string;
+  actorId?: string;
+  action?: string;
+  entityType?: string;
+  entityId?: string;
+  frontId?: string;
+  search?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function useUnifiedActivity(filters: UnifiedActivityFilters = {}) {
+  const params = new URLSearchParams();
+  if (filters.sources && filters.sources.length > 0) params.set("sources", filters.sources.join(","));
+  if (filters.actorType) params.set("actorType", filters.actorType);
+  if (filters.actorId) params.set("actorId", filters.actorId);
+  if (filters.action) params.set("action", filters.action);
+  if (filters.entityType) params.set("entityType", filters.entityType);
+  if (filters.entityId) params.set("entityId", filters.entityId);
+  if (filters.frontId) params.set("frontId", filters.frontId);
+  if (filters.search) params.set("search", filters.search);
+  if (filters.startDate) params.set("startDate", filters.startDate);
+  if (filters.endDate) params.set("endDate", filters.endDate);
+  if (typeof filters.limit === "number") params.set("limit", String(filters.limit));
+  if (typeof filters.offset === "number") params.set("offset", String(filters.offset));
+  const qs = params.toString();
+  const url = `/api/admin/activity${qs ? `?${qs}` : ""}`;
+  return useQuery<UnifiedActivityResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<UnifiedActivityResponse>(url),
+  });
+}
+
+export function buildUnifiedActivityCsvUrl(filters: UnifiedActivityFilters = {}): string {
+  const params = new URLSearchParams();
+  params.set("format", "csv");
+  if (filters.sources && filters.sources.length > 0) params.set("sources", filters.sources.join(","));
+  if (filters.actorType) params.set("actorType", filters.actorType);
+  if (filters.actorId) params.set("actorId", filters.actorId);
+  if (filters.action) params.set("action", filters.action);
+  if (filters.entityType) params.set("entityType", filters.entityType);
+  if (filters.entityId) params.set("entityId", filters.entityId);
+  if (filters.frontId) params.set("frontId", filters.frontId);
+  if (filters.search) params.set("search", filters.search);
+  if (filters.startDate) params.set("startDate", filters.startDate);
+  if (filters.endDate) params.set("endDate", filters.endDate);
+  return `/api/admin/activity?${params.toString()}`;
+}
+
 export function useActivityStream(limit = 20) {
   const url = `/api/admin/activity-stream?limit=${limit}`;
   return useQuery<ActivityEvent[]>({

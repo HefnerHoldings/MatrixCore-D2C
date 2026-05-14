@@ -595,6 +595,11 @@ async function runDailyTasks(): Promise<void> {
     // konfigurerbar via system_settings (`storefront_legacy_forwards_retention`)
     // eller env (`STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS`, range 7–365).
     const { processStorefrontLegacyForwardsPrune } = await import("./storefront-legacy-forwards-prune");
+    // Task #2280 — nattlig prune av `audit_logs` så den samlede aktivitets-
+    // loggen ikke vokser ubegrenset. Default 365 d, konfigurerbar via
+    // system_settings (`activity_log_retention`) eller env
+    // (`ACTIVITY_LOG_RETENTION_DAYS`, range 30-1825).
+    const { processActivityLogPrune } = await import("./activity-log-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -689,6 +694,7 @@ async function runDailyTasks(): Promise<void> {
       processAiSuggestionLatencyPrune(),
       processDriftskoSnoozeHistoryPrune(),
       processStorefrontLegacyForwardsPrune(),
+      processActivityLogPrune(),
       processVideoReviewUploadsCleanup(),
       processUploadImageOrphansCleanup(),
       runCardExpiryWatch(),
@@ -738,6 +744,7 @@ async function runDailyTasks(): Promise<void> {
       "AiSuggestionLatencyPrune",
       "DriftskoSnoozeHistoryPrune",
       "StorefrontLegacyForwardsPrune",
+      "ActivityLogPrune",
       "VideoReviewUploadsCleanup",
       "UploadImageOrphansCleanup",
       "DunningCardExpiryWatch",

@@ -1,119 +1,154 @@
+// Task #2280 — Samlet aktivitetslogg ("Innsikt → Aktivitet").
+// Aggregert kronologisk strøm fra audit_logs, admin_audit_log,
+// connector_audit_log, bundle_audit_log, ai_audit_logs og order_events.
 import { useMemo, useState } from "react";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
-import { formatTimeNb, useActivityStream, useSystemStats, type ActivityEvent } from "@/hooks/useAdminApi";
+import {
+  buildUnifiedActivityCsvUrl,
+  formatDateTimeNb,
+  useUnifiedActivity,
+  type ActivitySource,
+  type UnifiedActivityEvent,
+  type UnifiedActivityFilters,
+} from "@/hooks/useAdminApi";
 
-import { useTranslation } from "react-i18next";
 const accent = ACCENTS.cyan;
 
-type EventTone = "ok" | "info" | "warn";
-
-const TONE_PILL: Record<EventTone, "ok" | "warn" | "info"> = {
-  ok: "ok",
-  info: "info",
-  warn: "warn",
+const SOURCE_LABEL: Record<ActivitySource, string> = {
+  audit_logs: "Admin",
+  admin_audit_log: "Tilgang",
+  connector_audit_log: "Connector",
+  bundle_audit_log: "Bundle",
+  ai_audit_logs: "AI",
+  order_events: "Ordre",
 };
 
-const TONE_LABEL: Record<EventTone, string> = {
-  ok: "Fullført",
-  info: "Informasjon",
-  warn: "Varsel",
+const SOURCE_COLOR: Record<ActivitySource, string> = {
+  audit_logs: "#0891B2",
+  admin_audit_log: "#2563EB",
+  connector_audit_log: "#7C3AED",
+  bundle_audit_log: "#059669",
+  ai_audit_logs: "#DB2777",
+  order_events: "#F59E0B",
 };
 
-const TONE_DOT: Record<EventTone, string> = {
-  ok: "bg-emerald-500",
-  info: "bg-blue-500",
-  warn: "bg-amber-500",
+const ACTOR_TONE: Record<string, "ok" | "info" | "warn"> = {
+  admin: "info",
+  system: "ok",
+  ai: "warn",
+  customer: "info",
+  connector: "info",
+  unknown: "info",
 };
 
-const TONE_ICON: Record<EventTone, string> = {
-  ok: "✓",
-  info: "⊕",
-  warn: "!",
+const ACTOR_LABEL: Record<string, string> = {
+  admin: "Admin",
+  system: "System",
+  ai: "AI",
+  customer: "Kunde",
+  connector: "Connector",
+  unknown: "Ukjent",
 };
 
-type HubLabel = "Nettbutikk" | "Innhold";
-type HubFilter = "alle" | HubLabel;
-type ToneFilter = "alle" | EventTone;
+const ALL_SOURCES: ActivitySource[] = [
+  "audit_logs",
+  "admin_audit_log",
+  "connector_audit_log",
+  "bundle_audit_log",
+  "ai_audit_logs",
+  "order_events",
+];
 
-const HUB_META: Record<HubLabel, { color: string }> = {
-  Nettbutikk: { color: "#3B82F6" },
-  Innhold: { color: "#8B5CF6" },
-};
+const TIME_RANGES: { id: string; label: string; days: number | null }[] = [
+  { id: "24h", label: "Siste 24 timer", days: 1 },
+  { id: "7d", label: "Siste 7 dager", days: 7 },
+  { id: "30d", label: "Siste 30 dager", days: 30 },
+  { id: "all", label: "Hele perioden", days: null },
+];
 
-function classifyEvent(e: ActivityEvent): { tone: EventTone; hub: HubLabel } {
-  const hub: HubLabel = e.hub === "innhold" ? "Innhold" : "Nettbutikk";
-  if (e.kind === "review") {
-    const m = e.label.match(/(\d+(?:[.,]\d+)?)/);
-    const score = m ? parseFloat(m[1].replace(",", ".")) : 5;
-    return { tone: score < 4 ? "warn" : "ok", hub };
-  }
-  if (e.kind === "customer") return { tone: "info", hub };
-  return { tone: "ok", hub };
+function initialsFor(s: string | null): string {
+  if (!s) return "?";
+  const parts = s.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function colorFor(s: string | null): string {
+  if (!s) return "#94A3B8";
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  const palette = ["#7C3AED", "#DB2777", "#059669", "#F59E0B", "#0891B2", "#2563EB"];
+  return palette[hash % palette.length];
 }
 
 export default function Aktivitet() {
-  const { t } = useTranslation();
-  const [hubFilter, setHubFilter] = useState<HubFilter>("alle");
-  const [toneFilter, setToneFilter] = useState<ToneFilter>("alle");
+  const [search, setSearch] = useState("");
+  const [activeSources, setActiveSources] = useState<Set<ActivitySource>>(new Set(ALL_SOURCES));
+  const [actorType, setActorType] = useState<string>("");
+  const [timeRange, setTimeRange] = useState<string>("7d");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const stream = useActivityStream(50);
-  const sysStats = useSystemStats();
+  const filters: UnifiedActivityFilters = useMemo(() => {
+    const f: UnifiedActivityFilters = {
+      limit: 200,
+      sources: activeSources.size === ALL_SOURCES.length ? undefined : Array.from(activeSources),
+      search: search.trim() || undefined,
+      actorType: actorType || undefined,
+    };
+    const range = TIME_RANGES.find((t) => t.id === timeRange);
+    if (range && range.days != null) {
+      const start = new Date(Date.now() - range.days * 24 * 60 * 60 * 1000);
+      f.startDate = start.toISOString();
+    }
+    return f;
+  }, [activeSources, search, actorType, timeRange]);
 
-  const events = stream.data ?? [];
-
-  const enriched = useMemo(
-    () => events.map((e) => ({ event: e, ...classifyEvent(e) })),
-    [events],
-  );
-
-  const filtered = useMemo(() => {
-    return enriched.filter(({ event, tone, hub }) => {
-      if (hubFilter !== "alle" && hub !== hubFilter) return false;
-      if (toneFilter !== "alle" && tone !== toneFilter) return false;
-      return true;
-    });
-  }, [enriched, hubFilter, toneFilter]);
+  const query = useUnifiedActivity(filters);
+  const events = query.data?.events ?? [];
+  const total = query.data?.total ?? 0;
 
   const counts = useMemo(() => {
+    const bySource = new Map<ActivitySource, number>();
+    for (const e of events) bySource.set(e.source, (bySource.get(e.source) ?? 0) + 1);
     return {
-      total: enriched.length,
-      ok: enriched.filter((x) => x.tone === "ok").length,
-      warn: enriched.filter((x) => x.tone === "warn").length,
-      info: enriched.filter((x) => x.tone === "info").length,
+      total: events.length,
+      admin: events.filter((e) => e.actorType === "admin").length,
+      ai: events.filter((e) => e.actorType === "ai").length,
+      system: events.filter((e) => e.actorType === "system").length,
+      bySource,
     };
-  }, [enriched]);
+  }, [events]);
 
-  const hubFilters: { id: HubFilter; label: string; color?: string }[] = [
-    { id: "alle", label: "Alle hubs" },
-    { id: "Nettbutikk", label: "Nettbutikk", color: HUB_META.Nettbutikk.color },
-    { id: "Innhold", label: "Innhold", color: HUB_META.Innhold.color },
-  ];
+  const selected = useMemo(
+    () => (selectedId ? events.find((e) => e.id === selectedId) ?? null : null),
+    [selectedId, events],
+  );
 
-  const toneFilters: { id: ToneFilter; label: string }[] = [
-    { id: "alle", label: "Alle typer" },
-    { id: "ok", label: "Fullført" },
-    { id: "warn", label: "Varsler" },
-    { id: "info", label: "Informasjon" },
-  ];
-
-  const aktivBrukere = sysStats.data?.unreadNotifications ?? 0;
-
-  const aiInsights: { tone: "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
-  if (counts.warn > 0) {
-    aiInsights.push({
-      tone: "advarsel",
-      label: "ADVARSEL",
-      text: `${counts.warn} hendelser krever oppmerksomhet`,
-      sub: "Se hendelser merket «Varsel» i listen under.",
+  const toggleSource = (src: ActivitySource) => {
+    setActiveSources((prev) => {
+      const next = new Set(prev);
+      if (next.has(src)) next.delete(src);
+      else next.add(src);
+      return next;
     });
-  }
-  if (counts.total > 0) {
+  };
+
+  const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
+  if (counts.ai > 0) {
     aiInsights.push({
       tone: "mulighet",
-      label: "OPPSUMMERING",
-      text: t("aktivitet.fullfoerteInformasjonsHendelserVarsler", { countsok: counts.ok, countsinfo: counts.info, countswarn: counts.warn }),
-      sub: `Viser ${enriched.length} siste hendelser fra Nettbutikk- og Innhold-hub.`,
+      label: "AI-AKTIVITET",
+      text: `${counts.ai} AI-handlinger i utvalget`,
+      sub: "Inkluderer AI-forslag, model-kall og policy-endringer.",
+    });
+  }
+  if (counts.admin > 0) {
+    aiInsights.push({
+      tone: "advarsel",
+      label: "ADMIN-ENDRINGER",
+      text: `${counts.admin} admin-handlinger i utvalget`,
+      sub: "Bruk filtre og søk for å zoome inn på spesifikke aktører eller entiteter.",
     });
   }
 
@@ -122,116 +157,242 @@ export default function Aktivitet() {
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["MatrixCore", "Aktivitets-strøm"]}
-      pageTitle={"Aktivitets-strøm"}
-      pageSubtitle="Sanntids-hendelser fra Nettbutikk- og Innhold-hub"
+      pageCrumbs={["MatrixCore", "Innsikt", "Aktivitet"]}
+      pageTitle="Samlet aktivitetslogg"
+      pageSubtitle="Aggregert hendelses-strøm på tvers av admin, AI, connectors, bundles og ordre"
       nav={matrixcoreNav("aktivitet")}
       accent={accent}
+      headerActions={
+        <a
+          href={buildUnifiedActivityCsvUrl(filters)}
+          className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+          data-testid="btn-export-activity-csv"
+        >
+          ↧ Eksporter (CSV)
+        </a>
+      }
     >
-      {stream.error && (
+      {query.error && (
         <ErrorBanner
-          title={"Kunne ikke hente aktivitets-strøm"}
-          detail={describeError(stream.error)}
-          onRetry={() => stream.refetch()}
+          title="Kunne ikke hente aktivitets-loggen"
+          detail={describeError(query.error)}
+          onRetry={() => query.refetch()}
         />
       )}
 
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
-        <KpiCard accent={accent} label="HENDELSER" value={stream.isLoading ? "…" : String(counts.total)} sub={"siste hentet strøm"} icon="≡" />
-        <KpiCard accent={accent} label={"FULLFØRTE"} value={stream.isLoading ? "…" : String(counts.ok)} sub="ordre, publiseringer" icon="✓" />
-        <KpiCard accent={accent} label="VARSLER" value={stream.isLoading ? "…" : String(counts.warn)} sub="krever oppmerksomhet" deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="ULESTE VARSLER" value={sysStats.isLoading ? "…" : String(aktivBrukere)} sub="totalt i systemet" icon="◐" />
+        <KpiCard accent={accent} label="HENDELSER" value={query.isLoading ? "…" : String(counts.total)} sub={`${total} totalt i utvalg`} icon="≡" />
+        <KpiCard accent={accent} label="ADMIN" value={query.isLoading ? "…" : String(counts.admin)} sub="manuelle handlinger" icon="◉" />
+        <KpiCard accent={accent} label="AI" value={query.isLoading ? "…" : String(counts.ai)} sub="model + forslag" icon="◇" />
+        <KpiCard accent={accent} label="SYSTEM" value={query.isLoading ? "…" : String(counts.system)} sub="automatikk" icon="↻" />
       </div>
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
-      <Card title="Filtre">
-        <div className="flex flex-wrap gap-2 mb-3" data-testid="filter-hub-row">
-          {hubFilters.map((f) => (
-            <button
-              key={f.id}
-              onClick={() => setHubFilter(f.id)}
-              data-testid={`filter-hub-${f.id}`}
-              className={`text-[12px] px-3 py-1.5 rounded-md border transition-colors ${
-                hubFilter === f.id
-                  ? `${accent.bg} text-white border-transparent`
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-              }`}
-              style={hubFilter !== f.id && f.color ? { borderLeftWidth: 3, borderLeftColor: f.color } : {}}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2" data-testid="filter-tone-row">
-          {toneFilters.map((f) => (
-            <button
-              key={f.id}
-              onClick={() => setToneFilter(f.id)}
-              data-testid={`filter-tone-${f.id}`}
-              className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors ${
-                toneFilter === f.id
-                  ? "bg-slate-900 text-white border-transparent"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-      </Card>
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Filtre" subtitle="Begrens hendelsesstrømmen" className="col-span-3">
+          <div className="space-y-4 text-sm">
+            <div>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block" htmlFor="activity-search">Søk</label>
+              <input
+                id="activity-search"
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Handling, entitet, person…"
+                className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                data-testid="input-activity-search"
+              />
+            </div>
 
-      <Card
-        title={`Hendelser (${filtered.length})`}
-        action={
-          <button
-            className={`text-[11px] ${accent.text} font-mono tracking-wider`}
-            data-testid="btn-eksporter-csv"
-          >
-            → EKSPORTER CSV
-          </button>
-        }
-      >
-        {stream.isLoading && <LoadingPanel label={"Laster aktivitets-strøm …"} />}
-        {!stream.isLoading && filtered.length === 0 && (
-          <AdminEmptyState />
-        )}
-        {!stream.isLoading && filtered.length > 0 && (
-          <div className="divide-y divide-slate-100" data-testid="list-events">
-            {filtered.map(({ event: e, tone, hub }) => (
-              <div
-                key={e.id}
-                className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"
-                data-testid={`row-event-${e.id}`}
-              >
-                <div className="text-[11px] text-slate-500 font-mono w-12 shrink-0 pt-1" data-testid={`text-tid-${e.id}`}>
-                  {formatTimeNb(e.ts)}
-                </div>
-                <div className={`w-7 h-7 rounded-full ${TONE_DOT[tone]} text-white grid place-items-center text-[12px] shrink-0`}>
-                  {TONE_ICON[tone]}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[13px] font-medium text-slate-900" data-testid={`text-event-${e.id}`}>{e.label}</span>
-                    <span
-                      className="text-[10px] px-1.5 py-0.5 rounded text-white font-medium"
-                      style={{ background: HUB_META[hub].color }}
-                      data-testid={`badge-hub-${e.id}`}
-                    >
-                      {hub}
-                    </span>
-                    <StatusPill tone={TONE_PILL[tone]}>{TONE_LABEL[tone]}</StatusPill>
-                  </div>
-                  {e.sub && <div className="text-[12px] text-slate-500 mt-0.5" data-testid={`text-sub-${e.id}`}>{e.sub}</div>}
-                </div>
-                <div className="text-[11px] text-slate-500 shrink-0 pt-1 font-mono" data-testid={`text-kind-${e.id}`}>
-                  {e.kind}
-                </div>
+            <div>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Periode</label>
+              <div className="space-y-1">
+                {TIME_RANGES.map((t) => (
+                  <label key={t.id} className="flex items-center gap-2 text-[12px] text-slate-700">
+                    <input
+                      type="radio"
+                      name="time-range"
+                      checked={timeRange === t.id}
+                      onChange={() => setTimeRange(t.id)}
+                      data-testid={`radio-time-${t.id}`}
+                    />
+                    <span>{t.label}</span>
+                  </label>
+                ))}
               </div>
-            ))}
+            </div>
+
+            <div>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Kilde</label>
+              <div className="space-y-1">
+                {ALL_SOURCES.map((src) => (
+                  <label key={src} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-source-${src}`}>
+                    <input
+                      type="checkbox"
+                      checked={activeSources.has(src)}
+                      onChange={() => toggleSource(src)}
+                      className="rounded border-slate-300"
+                      data-testid={`checkbox-source-${src}`}
+                    />
+                    <span
+                      className="inline-block w-2.5 h-2.5 rounded-sm shrink-0"
+                      style={{ background: SOURCE_COLOR[src] }}
+                      aria-hidden
+                    />
+                    <span>{SOURCE_LABEL[src]}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block" htmlFor="activity-actor-type">Aktør-type</label>
+              <select
+                id="activity-actor-type"
+                value={actorType}
+                onChange={(e) => setActorType(e.target.value)}
+                className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+                data-testid="select-actor-type"
+              >
+                <option value="">Alle</option>
+                <option value="admin">Admin</option>
+                <option value="system">System</option>
+                <option value="ai">AI</option>
+                <option value="connector">Connector</option>
+                <option value="customer">Kunde</option>
+              </select>
+            </div>
           </div>
+        </Card>
+
+        <Card
+          title="Hendelser"
+          subtitle={query.isLoading ? "Laster …" : `${counts.total} av ${total} viste`}
+          className={selected ? "col-span-5" : "col-span-9"}
+        >
+          {query.isLoading && <LoadingPanel label="Laster aktivitets-loggen …" />}
+          {!query.isLoading && events.length === 0 && <AdminEmptyState />}
+          {!query.isLoading && events.length > 0 && (
+            <ul className="divide-y divide-slate-100" data-testid="list-activity">
+              {events.map((e) => {
+                const isSelected = e.id === selectedId;
+                const farge = colorFor(e.actorLabel);
+                const initialer = initialsFor(e.actorLabel);
+                return (
+                  <li
+                    key={`${e.source}-${e.id}`}
+                    className={`py-3 flex items-start gap-3 cursor-pointer hover:bg-slate-50 px-2 -mx-2 rounded ${isSelected ? "bg-cyan-50" : ""}`}
+                    onClick={() => setSelectedId(isSelected ? null : e.id)}
+                    data-testid={`row-activity-${e.id}`}
+                  >
+                    <div className="text-[11px] text-slate-500 font-mono whitespace-nowrap w-32 mt-1">
+                      {formatDateTimeNb(e.occurredAt)}
+                    </div>
+                    <div
+                      className="w-7 h-7 rounded-full grid place-items-center text-white text-[10px] font-semibold shrink-0"
+                      style={{ background: farge }}
+                      aria-label={e.actorLabel ?? ""}
+                    >
+                      {initialer}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <span className="text-sm font-medium text-slate-800 truncate">{e.actorLabel ?? "—"}</span>
+                        <span
+                          className="text-[10px] px-1.5 py-0.5 rounded text-white font-medium"
+                          style={{ background: SOURCE_COLOR[e.source] }}
+                          data-testid={`badge-source-${e.id}`}
+                        >
+                          {SOURCE_LABEL[e.source]}
+                        </span>
+                        <StatusPill tone={ACTOR_TONE[e.actorType] ?? "info"}>
+                          {ACTOR_LABEL[e.actorType] ?? e.actorType}
+                        </StatusPill>
+                      </div>
+                      <div className="text-[12px] text-slate-700 truncate">
+                        <span className="font-mono text-slate-600">{e.action}</span>
+                        {e.entityType && <span className="text-slate-500"> · {e.entityType}</span>}
+                        {e.entityId && <span className="text-slate-400 font-mono"> #{e.entityId.slice(0, 8)}</span>}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                      <span className="text-[10px] font-mono text-slate-400">{e.ipAddress ?? "—"}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        {selected && (
+          <Card
+            title="Hendelses-detaljer"
+            subtitle={SOURCE_LABEL[selected.source]}
+            className="col-span-4"
+            action={
+              <button
+                className="text-[11px] text-slate-500 hover:text-slate-800"
+                onClick={() => setSelectedId(null)}
+                data-testid="btn-close-detail"
+              >
+                Lukk
+              </button>
+            }
+          >
+            <div className="space-y-3 text-[12px]">
+              <DetailRow label="Tidspunkt" value={formatDateTimeNb(selected.occurredAt)} />
+              <DetailRow label="Aktør" value={`${selected.actorLabel ?? "—"} (${ACTOR_LABEL[selected.actorType] ?? selected.actorType})`} />
+              <DetailRow label="Handling" value={selected.action} mono />
+              {selected.entityType && (
+                <DetailRow
+                  label="Entitet"
+                  value={`${selected.entityType}${selected.entityId ? ` · ${selected.entityId}` : ""}${selected.entityLabel ? ` (${selected.entityLabel})` : ""}`}
+                  mono
+                />
+              )}
+              {selected.frontId && <DetailRow label="Front" value={selected.frontId} mono />}
+              {selected.ipAddress && <DetailRow label="IP" value={selected.ipAddress} mono />}
+              <DetailRow label="Sammendrag" value={selected.summary} />
+              {selected.details && Object.keys(selected.details).length > 0 && (
+                <div>
+                  <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Detaljer</div>
+                  <pre
+                    className="text-[11px] bg-slate-50 border border-slate-200 rounded p-2 overflow-auto max-h-80 font-mono whitespace-pre-wrap break-all"
+                    data-testid="text-activity-details"
+                  >
+                    {JSON.stringify(selected.details, null, 2)}
+                  </pre>
+                </div>
+              )}
+              {selected.entityType && selected.entityId && (
+                <div className="pt-2 border-t border-slate-100">
+                  <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Per-entitet historikk</div>
+                  <a
+                    href={`/admin/matrixcore/aktivitet?entityType=${encodeURIComponent(selected.entityType)}&entityId=${encodeURIComponent(selected.entityId)}`}
+                    className="text-[11px] text-cyan-700 hover:text-cyan-900 underline"
+                    data-testid="link-entity-history"
+                  >
+                    Vis alle hendelser for denne entiteten →
+                  </a>
+                </div>
+              )}
+            </div>
+          </Card>
         )}
-      </Card>
+      </div>
     </NerveShell>
+  );
+}
+
+function DetailRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-0.5">{label}</div>
+      <div className={`text-slate-800 ${mono ? "font-mono text-[11px]" : ""}`} data-testid={`detail-${label.toLowerCase()}`}>
+        {value}
+      </div>
+    </div>
   );
 }

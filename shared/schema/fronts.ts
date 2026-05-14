@@ -189,6 +189,13 @@ export const SYSTEM_SETTING_KEYS = {
   // Konfigurerbar via env `STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS`
   // (range 7–365).
   STOREFRONT_LEGACY_FORWARDS_RETENTION: "storefront_legacy_forwards_retention",
+  // Task #2280 — Retention-konfig for samlet aktivitetslogg.
+  // En nattlig prune-jobb (`processActivityLogPrune` under
+  // `server/scheduler/activity-log-prune.ts`) sletter rader i `audit_logs`
+  // eldre enn `retentionDays` (default 365). Konfigurerbar via env
+  // `ACTIVITY_LOG_RETENTION_DAYS` (range 30–1825). Skjema:
+  //   { retentionDays: number, updatedAt?: iso, updatedBy?: string }
+  ACTIVITY_LOG_RETENTION: "activity_log_retention",
   // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
   // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
   // (`shared/schema/customer-extras.ts`). Leses av
