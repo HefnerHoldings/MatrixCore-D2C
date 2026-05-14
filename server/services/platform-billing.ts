@@ -185,6 +185,44 @@ const DEFAULT_CONFIG: PlatformBillingConfig = {
   paymentDueDays: 14,
 };
 
+// Task #2249 — UPSERT av hele plattform-billing-konfigurasjonen via admin-UI.
+// Slår sammen med eksisterende verdier (cardBrand/cardLast4/nextInvoiceAt
+// settes andre steder) slik at vi ikke nuller dem ut når operatør lagrer
+// plan-pris/forbruks-tak.
+export async function setPlatformBillingConfig(
+  next: PlatformBillingConfig,
+): Promise<PlatformBillingConfig> {
+  const { setSystemSetting } = await import("../storage/fronts");
+  const [row] = await db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.key, "platform_billing"))
+    .limit(1);
+  const previous = (row?.value ?? {}) as Record<string, unknown>;
+  // Behold ukjente felter (f.eks. cardBrand, cardLast4, nextInvoiceAt) som
+  // settes av andre flyter, og synk legacy-felt `monthlyAmountOre`/`plan`
+  // slik at det eksisterende /api/admin/platform-billing-endepunktet
+  // fortsatt returnerer riktig pris/plan-navn.
+  const merged = {
+    ...previous,
+    basePlanCode: next.basePlanCode,
+    basePlanName: next.basePlanName,
+    basePlanPriceOre: next.basePlanPriceOre,
+    monthlyAmountOre: next.basePlanPriceOre,
+    plan: next.basePlanName,
+    vatRate: next.vatRate,
+    aiOveragePerUnitOre: next.aiOveragePerUnitOre,
+    apiOveragePerUnitOre: next.apiOveragePerUnitOre,
+    smsOveragePerUnitOre: next.smsOveragePerUnitOre,
+    emailOveragePerUnitOre: next.emailOveragePerUnitOre,
+    storageOveragePerGbOre: next.storageOveragePerGbOre,
+    paymentDueDays: next.paymentDueDays,
+    usageLimits: next.usageLimits,
+  };
+  await setSystemSetting("platform_billing", merged);
+  return next;
+}
+
 export async function getPlatformBillingConfig(): Promise<PlatformBillingConfig> {
   try {
     const [row] = await db

@@ -7380,6 +7380,53 @@ export function usePlatformUsage() {
   });
 }
 
+// Task #2249 — full plattform-billing-config (plan-pris, MVA, overforbruks-
+// priser, forbruks-tak). Lagres i `system_settings.platform_billing` og
+// brukes av månedsfaktura-jobben.
+export interface PlatformBillingConfig {
+  basePlanCode: string;
+  basePlanName: string;
+  basePlanPriceOre: number;
+  vatRate: number;
+  aiOveragePerUnitOre: number;
+  apiOveragePerUnitOre: number;
+  smsOveragePerUnitOre: number;
+  emailOveragePerUnitOre: number;
+  storageOveragePerGbOre: number;
+  paymentDueDays: number;
+  usageLimits: {
+    aiGenerations: number | null;
+    apiCalls: number | null;
+    smsSent: number | null;
+    emailsSent: number | null;
+    storageGb: number | null;
+    users: number | null;
+  };
+}
+
+export function usePlatformBillingConfig() {
+  return useQuery<{ config: PlatformBillingConfig }>({
+    queryKey: ["/api/admin/platform/billing-config"],
+    queryFn: () => fetchJson<{ config: PlatformBillingConfig }>("/api/admin/platform/billing-config"),
+    staleTime: 60_000,
+  });
+}
+
+export function useUpdatePlatformBillingConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; config: PlatformBillingConfig }, Error, PlatformBillingConfig>({
+    mutationFn: async (config) => {
+      const res = await apiRequest("POST", "/api/admin/platform/billing-config", config);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/billing-config"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform-billing"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform-usage"] });
+    },
+  });
+}
+
 export interface OrderMargin {
   orderId: string | null;
   orderNumber: string | null;

@@ -12,8 +12,11 @@ import {
   usePlatformBilling,
   usePlatformUsage,
   useUpdatePlatformUsageLimitsMutation,
+  usePlatformBillingConfig,
+  useUpdatePlatformBillingConfigMutation,
   type InvoiceRecipient,
   type PlatformUsageLimits,
+  type PlatformBillingConfig,
 } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
@@ -244,6 +247,263 @@ function ForbrukstakModal({
   );
 }
 
+// Task #2249 — full plan-pris + MVA + overforbruks-pris + forbruks-tak.
+type BillingConfigFormState = {
+  basePlanCode: string;
+  basePlanName: string;
+  basePlanPriceOre: string;
+  vatRate: string;
+  paymentDueDays: string;
+  aiOveragePerUnitOre: string;
+  apiOveragePerUnitOre: string;
+  smsOveragePerUnitOre: string;
+  emailOveragePerUnitOre: string;
+  storageOveragePerGbOre: string;
+  limitAi: string;
+  limitApi: string;
+  limitSms: string;
+  limitEmail: string;
+  limitStorage: string;
+  limitUsers: string;
+};
+
+function configToForm(cfg: PlatformBillingConfig | undefined): BillingConfigFormState {
+  return {
+    basePlanCode: cfg?.basePlanCode ?? "",
+    basePlanName: cfg?.basePlanName ?? "",
+    basePlanPriceOre: cfg ? String(cfg.basePlanPriceOre) : "",
+    vatRate: cfg ? String(cfg.vatRate) : "",
+    paymentDueDays: cfg ? String(cfg.paymentDueDays) : "",
+    aiOveragePerUnitOre: cfg ? String(cfg.aiOveragePerUnitOre) : "",
+    apiOveragePerUnitOre: cfg ? String(cfg.apiOveragePerUnitOre) : "",
+    smsOveragePerUnitOre: cfg ? String(cfg.smsOveragePerUnitOre) : "",
+    emailOveragePerUnitOre: cfg ? String(cfg.emailOveragePerUnitOre) : "",
+    storageOveragePerGbOre: cfg ? String(cfg.storageOveragePerGbOre) : "",
+    limitAi: cfg?.usageLimits.aiGenerations != null ? String(cfg.usageLimits.aiGenerations) : "",
+    limitApi: cfg?.usageLimits.apiCalls != null ? String(cfg.usageLimits.apiCalls) : "",
+    limitSms: cfg?.usageLimits.smsSent != null ? String(cfg.usageLimits.smsSent) : "",
+    limitEmail: cfg?.usageLimits.emailsSent != null ? String(cfg.usageLimits.emailsSent) : "",
+    limitStorage: cfg?.usageLimits.storageGb != null ? String(cfg.usageLimits.storageGb) : "",
+    limitUsers: cfg?.usageLimits.users != null ? String(cfg.usageLimits.users) : "",
+  };
+}
+
+function BillingConfigModal({
+  initial,
+  onClose,
+  onSubmit,
+  saving,
+}: {
+  initial: PlatformBillingConfig | undefined;
+  onClose: () => void;
+  onSubmit: (cfg: PlatformBillingConfig) => void;
+  saving: boolean;
+}) {
+  const { t } = useTranslation();
+  const [form, setForm] = useState<BillingConfigFormState>(() => configToForm(initial));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setForm(configToForm(initial));
+    setError(null);
+  }, [initial]);
+
+  const parseInt0 = (raw: string, label: string): { value: number | null; error?: string } => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return { value: null, error: t("invoices.billingConfigModal.errorRequired", { label }) };
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) return { value: null, error: t("invoices.billingConfigModal.errorPositive", { label }) };
+    if (!Number.isInteger(num)) return { value: null, error: t("invoices.billingConfigModal.errorInteger", { label }) };
+    return { value: num };
+  };
+
+  const parseLimit = (raw: string, label: string, integer: boolean): { value: number | null; error?: string } => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return { value: null };
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) return { value: null, error: t("invoices.billingConfigModal.errorPositive", { label }) };
+    if (integer && !Number.isInteger(num)) return { value: null, error: t("invoices.billingConfigModal.errorInteger", { label }) };
+    return { value: num };
+  };
+
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = form.basePlanCode.trim();
+    const name = form.basePlanName.trim();
+    if (!code) return setError(t("invoices.billingConfigModal.errorRequired", { label: t("invoices.billingConfigModal.fieldPlanCode") }));
+    if (!name) return setError(t("invoices.billingConfigModal.errorRequired", { label: t("invoices.billingConfigModal.fieldPlanName") }));
+    const priceOre = parseInt0(form.basePlanPriceOre, t("invoices.billingConfigModal.fieldPlanPriceOre"));
+    const vat = parseInt0(form.vatRate, t("invoices.billingConfigModal.fieldVatRate"));
+    const due = parseInt0(form.paymentDueDays, t("invoices.billingConfigModal.fieldPaymentDueDays"));
+    const ai = parseInt0(form.aiOveragePerUnitOre, t("invoices.billingConfigModal.fieldOverageAi"));
+    const api = parseInt0(form.apiOveragePerUnitOre, t("invoices.billingConfigModal.fieldOverageApi"));
+    const sms = parseInt0(form.smsOveragePerUnitOre, t("invoices.billingConfigModal.fieldOverageSms"));
+    const email = parseInt0(form.emailOveragePerUnitOre, t("invoices.billingConfigModal.fieldOverageEmail"));
+    const storage = parseInt0(form.storageOveragePerGbOre, t("invoices.billingConfigModal.fieldOverageStorage"));
+    const limAi = parseLimit(form.limitAi, t("invoices.billingConfigModal.fieldLimitAi"), true);
+    const limApi = parseLimit(form.limitApi, t("invoices.billingConfigModal.fieldLimitApi"), true);
+    const limSms = parseLimit(form.limitSms, t("invoices.billingConfigModal.fieldLimitSms"), true);
+    const limEmail = parseLimit(form.limitEmail, t("invoices.billingConfigModal.fieldLimitEmail"), true);
+    const limStorage = parseLimit(form.limitStorage, t("invoices.billingConfigModal.fieldLimitStorage"), false);
+    const limUsers = parseLimit(form.limitUsers, t("invoices.billingConfigModal.fieldLimitUsers"), true);
+    const firstError = priceOre.error ?? vat.error ?? due.error ?? ai.error ?? api.error ?? sms.error ?? email.error ?? storage.error
+      ?? limAi.error ?? limApi.error ?? limSms.error ?? limEmail.error ?? limStorage.error ?? limUsers.error;
+    if (firstError) return setError(firstError);
+    if (vat.value != null && vat.value > 100) return setError(t("invoices.billingConfigModal.errorPositive", { label: t("invoices.billingConfigModal.fieldVatRate") }));
+    setError(null);
+    onSubmit({
+      basePlanCode: code,
+      basePlanName: name,
+      basePlanPriceOre: priceOre.value!,
+      vatRate: vat.value!,
+      paymentDueDays: due.value!,
+      aiOveragePerUnitOre: ai.value!,
+      apiOveragePerUnitOre: api.value!,
+      smsOveragePerUnitOre: sms.value!,
+      emailOveragePerUnitOre: email.value!,
+      storageOveragePerGbOre: storage.value!,
+      usageLimits: {
+        aiGenerations: limAi.value,
+        apiCalls: limApi.value,
+        smsSent: limSms.value,
+        emailsSent: limEmail.value,
+        storageGb: limStorage.value,
+        users: limUsers.value,
+      },
+    });
+  };
+
+  const inputCls = "w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500";
+  const labelCls = "text-[11px] tracking-wider text-slate-500 uppercase block mb-1";
+
+  const setField = <K extends keyof BillingConfigFormState>(k: K, v: string) =>
+    setForm((p) => ({ ...p, [k]: v }));
+
+  const planFields: Array<[keyof BillingConfigFormState, string, string]> = [
+    ["basePlanCode", "fieldPlanCode", "text"],
+    ["basePlanName", "fieldPlanName", "text"],
+    ["basePlanPriceOre", "fieldPlanPriceOre", "number"],
+    ["vatRate", "fieldVatRate", "number"],
+    ["paymentDueDays", "fieldPaymentDueDays", "number"],
+  ];
+  const overageFields: Array<[keyof BillingConfigFormState, string]> = [
+    ["aiOveragePerUnitOre", "fieldOverageAi"],
+    ["apiOveragePerUnitOre", "fieldOverageApi"],
+    ["smsOveragePerUnitOre", "fieldOverageSms"],
+    ["emailOveragePerUnitOre", "fieldOverageEmail"],
+    ["storageOveragePerGbOre", "fieldOverageStorage"],
+  ];
+  const limitFields: Array<[keyof BillingConfigFormState, string]> = [
+    ["limitAi", "fieldLimitAi"],
+    ["limitApi", "fieldLimitApi"],
+    ["limitSms", "fieldLimitSms"],
+    ["limitEmail", "fieldLimitEmail"],
+    ["limitStorage", "fieldLimitStorage"],
+    ["limitUsers", "fieldLimitUsers"],
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 overflow-y-auto" data-testid="modal-billing-config">
+      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-xl w-full max-w-2xl p-5 space-y-4 my-8">
+        <div>
+          <div className="text-[16px] font-semibold text-slate-900">{t("invoices.billingConfigModal.title")}</div>
+          <div className="text-[12px] text-slate-500 mt-0.5">{t("invoices.billingConfigModal.description")}</div>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-semibold tracking-wider text-slate-700 uppercase mb-2">{t("invoices.billingConfigModal.sectionPlan")}</div>
+          <div className="grid grid-cols-2 gap-3">
+            {planFields.map(([key, labelKey, type]) => (
+              <div key={key} className={key === "basePlanName" ? "col-span-2" : ""}>
+                <label className={labelCls} htmlFor={`input-cfg-${key}`}>{t(`invoices.billingConfigModal.${labelKey}`)}</label>
+                <input
+                  id={`input-cfg-${key}`}
+                  type={type}
+                  min={type === "number" ? "0" : undefined}
+                  step={type === "number" ? "1" : undefined}
+                  value={form[key]}
+                  onChange={(e) => setField(key, e.target.value)}
+                  className={inputCls}
+                  data-testid={`input-cfg-${key}`}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-semibold tracking-wider text-slate-700 uppercase mb-2">{t("invoices.billingConfigModal.sectionOverage")}</div>
+          <div className="grid grid-cols-2 gap-3">
+            {overageFields.map(([key, labelKey]) => (
+              <div key={key}>
+                <label className={labelCls} htmlFor={`input-cfg-${key}`}>{t(`invoices.billingConfigModal.${labelKey}`)}</label>
+                <input
+                  id={`input-cfg-${key}`}
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form[key]}
+                  onChange={(e) => setField(key, e.target.value)}
+                  className={inputCls}
+                  data-testid={`input-cfg-${key}`}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-semibold tracking-wider text-slate-700 uppercase mb-2">{t("invoices.billingConfigModal.sectionLimits")}</div>
+          <div className="grid grid-cols-2 gap-3">
+            {limitFields.map(([key, labelKey]) => (
+              <div key={key}>
+                <label className={labelCls} htmlFor={`input-cfg-${key}`}>{t(`invoices.billingConfigModal.${labelKey}`)}</label>
+                <input
+                  id={`input-cfg-${key}`}
+                  type="number"
+                  min="0"
+                  step={key === "limitStorage" ? "0.1" : "1"}
+                  value={form[key]}
+                  onChange={(e) => setField(key, e.target.value)}
+                  className={inputCls}
+                  data-testid={`input-cfg-${key}`}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {error && (
+          <div className="text-[12px] text-rose-600 bg-rose-50 border border-rose-100 rounded px-2 py-1.5" data-testid="error-billing-config">
+            {error}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-cancel-billing-config"
+          >
+            {t("invoices.billingConfigModal.cancel")}
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+            data-testid="btn-save-billing-config"
+          >
+            {saving ? t("invoices.billingConfigModal.saving") : t("invoices.billingConfigModal.save")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function MottakerModal({
   initial,
   isEdit,
@@ -443,6 +703,8 @@ export default function FakturaAbo() {
 
   const updateRecipientsMut = useUpdateInvoiceRecipientsMutation();
   const updateLimitsMut = useUpdatePlatformUsageLimitsMutation();
+  const billingConfigQuery = usePlatformBillingConfig();
+  const updateConfigMut = useUpdatePlatformBillingConfigMutation();
   const { toast } = useToast();
   const [modalState, setModalState] = useState<
     | { mode: "closed" }
@@ -450,6 +712,23 @@ export default function FakturaAbo() {
     | { mode: "edit"; index: number }
   >({ mode: "closed" });
   const [limitsModalOpen, setLimitsModalOpen] = useState(false);
+  const [configModalOpen, setConfigModalOpen] = useState(false);
+
+  const handleSaveConfig = (cfg: PlatformBillingConfig) => {
+    updateConfigMut.mutate(cfg, {
+      onSuccess: () => {
+        toast({ title: t("invoices.billingConfigModal.toastSaved") });
+        setConfigModalOpen(false);
+      },
+      onError: (err) => {
+        toast({
+          title: t("invoices.billingConfigModal.toastError"),
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        });
+      },
+    });
+  };
 
   const handleSaveLimits = (limits: PlatformUsageLimits) => {
     updateLimitsMut.mutate(limits, {
@@ -649,15 +928,26 @@ export default function FakturaAbo() {
 
         <Card title={t("invoices.subscription.plan.title")} subtitle={usagePeriodLabel} className="col-span-5"
           action={
-            <button
-              type="button"
-              onClick={() => setLimitsModalOpen(true)}
-              disabled={billingLoading || updateLimitsMut.isPending}
-              className={`text-[11px] ${accent.text} disabled:opacity-50`}
-              data-testid="btn-edit-forbrukstak"
-            >
-              {t("invoices.subscription.plan.editLimits")}
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setConfigModalOpen(true)}
+                disabled={billingConfigQuery.isLoading || updateConfigMut.isPending}
+                className={`text-[11px] ${accent.text} disabled:opacity-50`}
+                data-testid="btn-edit-billing-config"
+              >
+                {t("invoices.billingConfigModal.editConfig")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLimitsModalOpen(true)}
+                disabled={billingLoading || updateLimitsMut.isPending}
+                className={`text-[11px] ${accent.text} disabled:opacity-50`}
+                data-testid="btn-edit-forbrukstak"
+              >
+                {t("invoices.subscription.plan.editLimits")}
+              </button>
+            </div>
           }
         >
           <div className="border border-slate-200 rounded-md p-4 mb-4 bg-slate-50">
@@ -812,6 +1102,14 @@ export default function FakturaAbo() {
         onClose={() => setLimitsModalOpen(false)}
         onSubmit={handleSaveLimits}
         saving={updateLimitsMut.isPending}
+      />
+    )}
+    {configModalOpen && (
+      <BillingConfigModal
+        initial={billingConfigQuery.data?.config}
+        onClose={() => setConfigModalOpen(false)}
+        onSubmit={handleSaveConfig}
+        saving={updateConfigMut.isPending}
       />
     )}
     {modalState.mode !== "closed" && (
