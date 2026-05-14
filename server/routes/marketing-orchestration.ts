@@ -23,6 +23,7 @@ import {
   adPlatformConnections,
   audienceSegments,
   customers,
+  fronts,
 } from "@shared/schema";
 import { z } from "zod";
 
@@ -48,7 +49,7 @@ function ensureWebPushConfigured(): { ok: boolean; reason?: string } {
   if (webPushConfigured) return { ok: true };
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || "mailto:noreply@royaltan.no";
+  const subject = process.env.VAPID_SUBJECT || "mailto:noreply@example.com";
   if (!publicKey || !privateKey) {
     return { ok: false, reason: "VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY mangler i miljøvariabler." };
   }
@@ -326,14 +327,17 @@ async function callTikTokApi(opts: {
   return { ok: false, externalId: null, summary: `TikTok: ukjent handling ${action}`, response: null, error: "unknown_action" };
 }
 
+type FrontContext = { domain: string | null; name: string } | null;
+
 async function callGoogleAdsApi(opts: {
   action: PublishAction;
   conn: { accessToken: string | null; refreshToken: string | null; accountId: string | null; accountName: string | null };
   campaign: { id: string; name: string; objective: string | null };
   budget?: number;
   externalIdHint?: string | null;
+  front?: FrontContext;
 }): Promise<{ ok: boolean; skipped: boolean; externalId: string | null; summary: string; response: unknown; error: string | null }> {
-  const { action, conn, campaign, budget, externalIdHint } = opts;
+  const { action, conn, campaign, budget, externalIdHint, front } = opts;
   const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
   const clientId = process.env.GOOGLE_ADS_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET;
@@ -434,23 +438,31 @@ async function callGoogleAdsApi(opts: {
     }
 
     // Trinn 4: Responsive Search Ad (best-effort uten ekte tekster).
+    // Krever at fronten har et domene + navn — uten det kan vi ikke
+    // bygge en lovlig finalUrls/headlines, så vi hopper over ad-trinnet
+    // og lar campaign+ad-group eksistere uten en placeholder-annonse.
     let adResource: string | null = null;
-    if (adGroupResource) {
+    let adSkippedReason: string | null = null;
+    const brand = front?.name ?? null;
+    const landingUrl = front?.domain
+      ? (front.domain.startsWith("http") ? front.domain : `https://${front.domain}`)
+      : null;
+    if (adGroupResource && brand && landingUrl) {
       const adRes = await safeFetchJson(`${baseUrl}/adGroupAds:mutate`, {
         method: "POST", headers, body: JSON.stringify({
           operations: [{ create: {
             adGroup: adGroupResource,
             status: "PAUSED",
             ad: {
-              finalUrls: ["https://royaltan.no"],
+              finalUrls: [landingUrl],
               responsiveSearchAd: {
                 headlines: [
-                  { text: campaign.name.slice(0, 30) || "Royal Tan" },
-                  { text: "Solbriller og solkrem" },
+                  { text: campaign.name.slice(0, 30) || brand.slice(0, 30) },
+                  { text: brand.slice(0, 30) },
                   { text: "Bestill nå" },
                 ],
                 descriptions: [
-                  { text: "Velg din favoritt fra Royal Tan." },
+                  { text: `Velg din favoritt fra ${brand}.`.slice(0, 90) },
                   { text: "Rask levering i hele Norge." },
                 ],
               },
@@ -459,17 +471,24 @@ async function callGoogleAdsApi(opts: {
         }),
       });
       adResource = (adRes.body as { results?: Array<{ resourceName: string }> } | null)?.results?.[0]?.resourceName ?? null;
+    } else if (adGroupResource) {
+      adSkippedReason = !brand
+        ? "front_name_missing"
+        : "front_domain_missing";
     }
 
     const allOk = campaignOk && !!adGroupResource && !!adResource;
+    const partialOk = campaignOk && !!adGroupResource && !adResource && adSkippedReason !== null;
     return {
-      ok: allOk, skipped: false,
+      ok: allOk, skipped: partialOk,
       externalId: campaignResource,
       summary: allOk
         ? `Google Ads: kampanje + ad-group + responsive search-ad opprettet.`
-        : `Google Ads: kampanje opprettet (${campaignResource ?? "n/a"}), men ad-group/ad feilet — sjekk Google Ads-policy/billing.`,
-      response: { budget: budgetData, campaign: campaignData, adGroup: adGroupResource, ad: adResource },
-      error: allOk ? null : "google_ads_partial_failure",
+        : partialOk
+          ? `Google Ads: kampanje + ad-group opprettet, men annonse hoppet over (${adSkippedReason}). Legg inn front-domene/-navn for å publisere annonsen.`
+          : `Google Ads: kampanje opprettet (${campaignResource ?? "n/a"}), men ad-group/ad feilet — sjekk Google Ads-policy/billing.`,
+      response: { budget: budgetData, campaign: campaignData, adGroup: adGroupResource, ad: adResource, adSkippedReason },
+      error: allOk ? null : (partialOk ? null : "google_ads_partial_failure"),
     };
   }
 
@@ -510,9 +529,22 @@ async function dispatchPlatformAction(opts: {
   payload?: Record<string, unknown>;
   externalIdHint?: string | null;
   userId: string | null;
-  campaign: { id: string; name: string; objective: string | null };
+  campaign: { id: string; name: string; objective: string | null; frontId?: string | null };
 }): Promise<{ status: string; externalId: string | null; summary: string; error: string | null }> {
   const { campaignId, platform, action, budget, payload, externalIdHint, userId, campaign } = opts;
+
+  // Slå opp front-kontekst (domene + navn) for plattformer som trenger
+  // landings-URL og merkevare-tekst (Google Ads). Faller tilbake til null
+  // når kampanjen ikke er knyttet til en spesifikk front.
+  let frontCtx: FrontContext = null;
+  if (campaign.frontId) {
+    const [frontRow] = await db
+      .select({ name: fronts.name, domain: fronts.domain })
+      .from(fronts)
+      .where(eq(fronts.id, campaign.frontId))
+      .limit(1);
+    if (frontRow) frontCtx = { name: frontRow.name, domain: frontRow.domain };
+  }
 
   const [conn] = await db
     .select()
@@ -551,6 +583,7 @@ async function dispatchPlatformAction(opts: {
       campaign,
       budget,
       externalIdHint,
+      front: frontCtx,
     });
     status = r.ok ? "sent" : (r.skipped ? "skipped" : "failed");
     externalId = r.externalId;
@@ -712,7 +745,7 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
             action: "publish",
             budget: parsed.data.budget ?? campaign.budget ?? undefined,
             payload: { name: campaign.name, objective: campaign.objective, notes: parsed.data.notes ?? null },
-            campaign: { id: campaign.id, name: campaign.name, objective: campaign.objective ?? null },
+            campaign: { id: campaign.id, name: campaign.name, objective: campaign.objective ?? null, frontId: campaign.frontId ?? null },
             userId,
           }),
         ),
@@ -771,7 +804,7 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
             budget: parsed.data.budget,
             payload: { previousBudget: campaign.budget ?? null },
             externalIdHint: externalIdByPlatform.get(platform) ?? null,
-            campaign: { id: campaign.id, name: campaign.name, objective: campaign.objective ?? null },
+            campaign: { id: campaign.id, name: campaign.name, objective: campaign.objective ?? null, frontId: campaign.frontId ?? null },
             userId,
           }),
         ),
