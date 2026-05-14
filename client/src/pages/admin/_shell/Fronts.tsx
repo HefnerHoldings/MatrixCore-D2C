@@ -1280,6 +1280,26 @@ interface FrontBrandHealth {
   fronts: FrontBrandHealthRow[];
 }
 
+// Task #2259 — Snooze-rad fra `/api/admin/driftsko-alerts/snoozes?kind=front_brand_fallback`.
+interface FrontBrandSnoozeRow {
+  kind: string;
+  entityKey: string;
+  expiresAt: string;
+  reason: string | null;
+  snoozedBy: string | null;
+  snoozedAt: string;
+}
+
+const SNOOZE_DAY_OPTIONS = [3, 7, 14, 30] as const;
+
+function formatSnoozeDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString("nb-NO", { day: "2-digit", month: "short", year: "numeric" });
+  } catch {
+    return iso;
+  }
+}
+
 function FrontBrandHealthCard(props: {
   data: FrontBrandHealth;
   senders: ProfileLite[];
@@ -1292,6 +1312,63 @@ function FrontBrandHealthCard(props: {
   const [bindingFrontId, setBindingFrontId] = useState<string | null>(null);
   const [pickedSenderId, setPickedSenderId] = useState<string>("");
   const [bindError, setBindError] = useState<string | null>(null);
+  // Task #2259 — Snooze-popover for "kvitter ut midlertidig".
+  const [snoozingFrontId, setSnoozingFrontId] = useState<string | null>(null);
+  const [snoozeDays, setSnoozeDays] = useState<number>(7);
+  const [snoozeReason, setSnoozeReason] = useState<string>("");
+  const [snoozeError, setSnoozeError] = useState<string | null>(null);
+
+  const snoozes = useQuery<{ rows: FrontBrandSnoozeRow[] }>({
+    queryKey: ["/api/admin/driftsko-alerts/snoozes", "front_brand_fallback"],
+    queryFn: () => fetchJson<{ rows: FrontBrandSnoozeRow[] }>(
+      "/api/admin/driftsko-alerts/snoozes?kind=front_brand_fallback",
+    ),
+  });
+  const snoozeByFrontId = useMemo(() => {
+    const map = new Map<string, FrontBrandSnoozeRow>();
+    for (const r of snoozes.data?.rows ?? []) map.set(r.entityKey, r);
+    return map;
+  }, [snoozes.data]);
+
+  const snoozeMut = useMutation({
+    mutationFn: async (args: { frontId: string; days: number; reason: string }) => {
+      const res = await apiRequest("POST", "/api/admin/driftsko-alerts/snooze", {
+        kind: "front_brand_fallback",
+        entityKey: args.frontId,
+        days: args.days,
+        reason: args.reason.trim() ? args.reason.trim() : null,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/driftsko-alerts/snoozes", "front_brand_fallback"] });
+      setSnoozingFrontId(null);
+      setSnoozeReason("");
+      setSnoozeDays(7);
+      setSnoozeError(null);
+    },
+    onError: (e: unknown) => setSnoozeError(describeError(e as Error)),
+  });
+
+  const unsnoozeMut = useMutation({
+    mutationFn: async (frontId: string) => {
+      const res = await apiRequest("DELETE", "/api/admin/driftsko-alerts/snooze", {
+        kind: "front_brand_fallback",
+        entityKey: frontId,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/driftsko-alerts/snoozes", "front_brand_fallback"] });
+    },
+  });
+
+  function openSnoozer(frontId: string) {
+    setSnoozingFrontId(frontId);
+    setSnoozeDays(7);
+    setSnoozeReason("");
+    setSnoozeError(null);
+  }
 
   const bindMut = useMutation({
     mutationFn: async (args: { frontId: string; emailSenderProfileId: string }) => {
@@ -1326,6 +1403,11 @@ function FrontBrandHealthCard(props: {
   // er per definisjon Royal Tan-avsenderen.
   const missing = data.fronts.filter((r) => r.isActive && !r.isDefault && !r.hasOwnSender);
   const bindingRow = bindingFrontId ? missing.find((r) => r.frontId === bindingFrontId) ?? null : null;
+  const snoozingRow = snoozingFrontId ? missing.find((r) => r.frontId === snoozingFrontId) ?? null : null;
+  // Task #2259 — Snoozede fronter teller ikke som "aktiv advarsel"; drift
+  // har bevisst kvittert dem ut. De vises fortsatt i listen, men markert
+  // og ekskludert fra advarsels-banneret.
+  const activeMissing = missing.filter((r) => !snoozeByFrontId.has(r.frontId));
 
   if (missing.length === 0) {
     return (
@@ -1339,48 +1421,180 @@ function FrontBrandHealthCard(props: {
   return (
     <>
       <Card title="Avsenderprofil per front" subtitle="Fronter som faller tilbake til Royal Tan-avsenderen">
-        <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-3" data-testid="text-brand-health-warning">
-          {missing.length} aktive front(er) mangler egen avsenderprofil og sender e-post som Royal Tan. Koble en avsenderprofil til hver front for å unngå at kunder mottar feil avsender-navn.
-        </div>
+        {activeMissing.length === 0 ? (
+          <div className="text-[12px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded p-2 mb-3" data-testid="text-brand-health-all-snoozed">
+            Alle {missing.length} fallback-front(er) er snoozet av drift. Drifts-varselet er undertrykt til snoozen utløper.
+          </div>
+        ) : (
+          <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-3" data-testid="text-brand-health-warning">
+            {activeMissing.length} aktive front(er) mangler egen avsenderprofil og sender e-post som Royal Tan. Koble en avsenderprofil til hver front for å unngå at kunder mottar feil avsender-navn.
+          </div>
+        )}
         <ul className="space-y-2" data-testid="list-brand-health-missing">
-          {missing.map((r) => (
-            <li
-              key={r.frontId}
-              className="flex items-center justify-between border border-slate-200 rounded p-2"
-              data-testid={`brand-health-row-${r.frontId}`}
-            >
-              <div className="text-[12px]">
-                <div className="font-medium text-slate-800">
-                  {r.name}
-                  <span className="ml-2 font-mono text-[11px] text-slate-500">{r.slug}</span>
+          {missing.map((r) => {
+            const snooze = snoozeByFrontId.get(r.frontId) ?? null;
+            const isSnoozed = snooze !== null;
+            return (
+              <li
+                key={r.frontId}
+                className={`flex items-center justify-between border rounded p-2 ${
+                  isSnoozed ? "border-slate-200 bg-slate-50" : "border-slate-200"
+                }`}
+                data-testid={`brand-health-row-${r.frontId}`}
+                data-snoozed={isSnoozed ? "true" : "false"}
+              >
+                <div className="text-[12px]">
+                  <div className="font-medium text-slate-800">
+                    {r.name}
+                    <span className="ml-2 font-mono text-[11px] text-slate-500">{r.slug}</span>
+                    {isSnoozed && (
+                      <span
+                        className="ml-2 inline-flex items-center gap-1 text-[10px] uppercase tracking-wider bg-slate-200 text-slate-700 rounded px-1.5 py-0.5"
+                        data-testid={`badge-snoozed-${r.frontId}`}
+                      >
+                        Snoozet til {formatSnoozeDate(snooze.expiresAt)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Sender nå som: <span className="font-mono">{r.brandFromEmail}</span>
+                  </div>
+                  {isSnoozed && snooze.reason && (
+                    <div className="text-[11px] text-slate-500 mt-0.5" data-testid={`text-snooze-reason-${r.frontId}`}>
+                      Begrunnelse: {snooze.reason}
+                    </div>
+                  )}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  Sender nå som: <span className="font-mono">{r.brandFromEmail}</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openBinder(r.frontId)}
+                    className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50"
+                    data-testid={`btn-bind-sender-${r.frontId}`}
+                  >
+                    Koble avsender
+                  </button>
+                  {isSnoozed ? (
+                    <button
+                      type="button"
+                      onClick={() => unsnoozeMut.mutate(r.frontId)}
+                      disabled={unsnoozeMut.isPending}
+                      className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50 disabled:opacity-50"
+                      data-testid={`btn-unsnooze-${r.frontId}`}
+                    >
+                      Aktiver varsel
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openSnoozer(r.frontId)}
+                      className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50"
+                      data-testid={`btn-snooze-${r.frontId}`}
+                      title="Undertrykk drifts-varselet midlertidig (f.eks. ved white-label-pilot)"
+                    >
+                      Snooze
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onEdit(r.frontId)}
+                    className="text-[11px] text-slate-500 underline-offset-2 hover:underline px-1"
+                    data-testid={`btn-open-front-editor-${r.frontId}`}
+                    title="Åpne hele front-redigeringen"
+                  >
+                    Rediger front
+                  </button>
                 </div>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openBinder(r.frontId)}
-                  className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50"
-                  data-testid={`btn-bind-sender-${r.frontId}`}
-                >
-                  Koble avsender
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onEdit(r.frontId)}
-                  className="text-[11px] text-slate-500 underline-offset-2 hover:underline px-1"
-                  data-testid={`btn-open-front-editor-${r.frontId}`}
-                  title="Åpne hele front-redigeringen"
-                >
-                  Rediger front
-                </button>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       </Card>
+      {snoozingRow && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-6"
+          onClick={() => !snoozeMut.isPending && setSnoozingFrontId(null)}
+          data-testid="modal-snooze-front-brand"
+        >
+          <div
+            className="bg-white rounded-lg max-w-sm w-full shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between p-4 border-b border-slate-100">
+              <h2 className="text-base font-semibold text-slate-900" data-testid="text-snooze-title">
+                Snooze drifts-varsel: {snoozingRow.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSnoozingFrontId(null)}
+                className="text-slate-400 hover:text-slate-700"
+                data-testid="btn-close-snooze"
+                disabled={snoozeMut.isPending}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="text-[12px] text-slate-600">
+                Drift slipper hourly-varselet for <span className="font-mono">{snoozingRow.slug}</span> i valgt periode.
+                Selve fallbacken til Royal Tan-avsenderen fortsetter — bruk dette kun når fronten bevisst skal sende uten egen avsender.
+              </div>
+              <label className="block text-[12px] text-slate-700">
+                <span className="block mb-1">Varighet</span>
+                <select
+                  value={snoozeDays}
+                  onChange={(e) => setSnoozeDays(Number(e.target.value))}
+                  className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
+                  data-testid="select-snooze-days"
+                  disabled={snoozeMut.isPending}
+                >
+                  {SNOOZE_DAY_OPTIONS.map((d) => (
+                    <option key={d} value={d}>{d} dager</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-[12px] text-slate-700">
+                <span className="block mb-1">Begrunnelse (valgfri)</span>
+                <textarea
+                  value={snoozeReason}
+                  onChange={(e) => setSnoozeReason(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  placeholder="F.eks. white-label-pilot — sender bevisst som Royal Tan."
+                  className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
+                  data-testid="input-snooze-reason"
+                  disabled={snoozeMut.isPending}
+                />
+              </label>
+              {snoozeError && (
+                <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-2" data-testid="text-snooze-error">
+                  {snoozeError}
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 p-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setSnoozingFrontId(null)}
+                className="text-sm border border-slate-200 rounded-md px-3 py-1.5"
+                data-testid="btn-cancel-snooze"
+                disabled={snoozeMut.isPending}
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={() => snoozeMut.mutate({ frontId: snoozingRow.frontId, days: snoozeDays, reason: snoozeReason })}
+                disabled={snoozeMut.isPending}
+                className="text-sm bg-cyan-600 hover:bg-cyan-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+                data-testid="btn-confirm-snooze"
+              >
+                {snoozeMut.isPending ? "Snoozer …" : "Snooze"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {bindingRow && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-6"

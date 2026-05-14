@@ -14,13 +14,31 @@ import {
   driftskoAlertSettingsSchema,
   getConsentDuplicateGuardStatus,
   getDriftskoAlertSettings,
+  listAlertSnoozes,
   listRecentDispatches,
   processDriftskoAlerts,
   sendTestDriftskoAlert,
+  snoozeAlert,
+  unsnoozeAlert,
   updateDriftskoAlertSettings,
 } from "../services/notifications/driftsko-alerts";
 
 const updateSchema = driftskoAlertSettingsSchema.deepPartial();
+
+// Task #2259 — Snooze-payload. Vi tillater bare `front_brand_fallback` i
+// første omgang siden det er den eneste kind'en som har UI-støtte og en
+// dedikert respekt-sjekk i scheduleren. Andre kinds kan legges til senere.
+const snoozeBodySchema = z.object({
+  kind: z.enum(["front_brand_fallback"]),
+  entityKey: z.string().min(1).max(200),
+  days: z.number().int().min(1).max(90),
+  reason: z.string().max(500).optional().nullable(),
+});
+
+const unsnoozeBodySchema = z.object({
+  kind: z.enum(["front_brand_fallback"]),
+  entityKey: z.string().min(1).max(200),
+});
 
 export function registerDriftskoAlertRoutes(app: Express): void {
   app.get("/api/admin/driftsko-alerts/settings", requireAdmin, async (_req, res) => {
@@ -88,6 +106,53 @@ export function registerDriftskoAlertRoutes(app: Express): void {
     } catch (err) {
       logger.error("DriftskoAlerts", "GET consent-duplicate-status feilet", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke hente vakt-status" });
+    }
+  });
+
+  // Task #2259 — Snooze-API for å midlertidig undertrykke et alert
+  // (kind, entityKey). Brukes i dag av front-brand-fallback-watch'en
+  // når drift bevisst lar en front sende uten egen avsender.
+  app.get("/api/admin/driftsko-alerts/snoozes", requireAdmin, async (req, res) => {
+    const kind = typeof req.query.kind === "string" && req.query.kind.length > 0
+      ? req.query.kind
+      : undefined;
+    try {
+      const rows = await listAlertSnoozes(kind);
+      res.json({ rows });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "GET snoozes feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente snoozes" });
+    }
+  });
+
+  app.post("/api/admin/driftsko-alerts/snooze", requireAdmin, async (req, res) => {
+    const parsed = snoozeBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
+    }
+    const { kind, entityKey, days, reason } = parsed.data;
+    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    try {
+      const snoozedBy = (req.session as { userId?: string | null } | undefined)?.userId ?? null;
+      const row = await snoozeAlert({ kind, entityKey, expiresAt, reason: reason ?? null, snoozedBy });
+      res.json({ snooze: row });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "POST snooze feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke snooze varselet" });
+    }
+  });
+
+  app.delete("/api/admin/driftsko-alerts/snooze", requireAdmin, async (req, res) => {
+    const parsed = unsnoozeBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
+    }
+    try {
+      await unsnoozeAlert(parsed.data.kind, parsed.data.entityKey);
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error("DriftskoAlerts", "DELETE snooze feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke aktivere varselet igjen" });
     }
   });
 

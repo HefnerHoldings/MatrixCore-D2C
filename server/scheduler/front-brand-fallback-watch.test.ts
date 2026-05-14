@@ -154,6 +154,44 @@ describe("processFrontBrandFallbackWatch", () => {
     assert.deepEqual(result.skipped, ["no-sender"]);
   });
 
+  it("hopper over fronter som er snoozet av drift (Task #2259)", async () => {
+    const fronts = [
+      makeFront({ id: "snoozed" }),
+      makeFront({ id: "active" }),
+    ];
+    const dispatch = async (params: DispatchCall) => {
+      dispatchCalls.push(params);
+      return { status: "sent" as const, channels: ["email"], errors: [] };
+    };
+
+    const result = await processFrontBrandFallbackWatch({
+      getFronts: async () => fronts,
+      dispatch,
+      isSnoozed: async (kind, entityKey) => kind === "front_brand_fallback" && entityKey === "snoozed",
+    });
+
+    assert.equal(result.scanned, 2);
+    assert.deepEqual(result.snoozed, ["snoozed"]);
+    assert.deepEqual(result.dispatched, ["active"]);
+    assert.equal(dispatchCalls.length, 1);
+    assert.equal(dispatchCalls[0].entityKey, "active");
+  });
+
+  it("snooze-feil skal ikke blokkere dispatch", async () => {
+    const result = await processFrontBrandFallbackWatch({
+      getFronts: async () => [makeFront({ id: "f1" })],
+      dispatch: async (params) => {
+        dispatchCalls.push(params);
+        return { status: "sent" as const, channels: ["email"], errors: [] };
+      },
+      isSnoozed: async () => {
+        throw new Error("snooze-tabell nede");
+      },
+    });
+    assert.deepEqual(result.dispatched, ["f1"]);
+    assert.deepEqual(result.snoozed, []);
+  });
+
   it("kaster ikke når getFronts feiler", async () => {
     const result = await processFrontBrandFallbackWatch({
       getFronts: async () => {
