@@ -11,6 +11,7 @@ import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import {
+  ALERT_KINDS,
   driftskoAlertSettingsSchema,
   getConsentDuplicateGuardStatus,
   getDriftskoAlertSettings,
@@ -25,18 +26,19 @@ import {
 
 const updateSchema = driftskoAlertSettingsSchema.deepPartial();
 
-// Task #2259 — Snooze-payload. Vi tillater bare `front_brand_fallback` i
-// første omgang siden det er den eneste kind'en som har UI-støtte og en
-// dedikert respekt-sjekk i scheduleren. Andre kinds kan legges til senere.
+// Task #2261 — Snooze-payload. Tidligere låst til `front_brand_fallback`,
+// men `processDriftskoAlerts` respekterer nå snoozes for alle kinds, så
+// vi åpner validatoren tilsvarende. Selve snooze-tabellen
+// (`driftsko_alert_snoozes`) har alltid vært kind-agnostisk.
 const snoozeBodySchema = z.object({
-  kind: z.enum(["front_brand_fallback"]),
+  kind: z.enum(ALERT_KINDS),
   entityKey: z.string().min(1).max(200),
   days: z.number().int().min(1).max(90),
   reason: z.string().max(500).optional().nullable(),
 });
 
 const unsnoozeBodySchema = z.object({
-  kind: z.enum(["front_brand_fallback"]),
+  kind: z.enum(ALERT_KINDS),
   entityKey: z.string().min(1).max(200),
 });
 

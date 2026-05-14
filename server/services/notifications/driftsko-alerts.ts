@@ -409,7 +409,25 @@ export type AlertKind =
   // feil avsender.
   | "front_brand_fallback";
 
-const KIND_LABELS: Record<AlertKind, string> = {
+// Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
+// kinds. Hold synkronisert med AlertKind-unionen over.
+export const ALERT_KINDS = [
+  "schedule_run_failed",
+  "source_health_critical",
+  "woo_sync_stuck",
+  "payout_missing",
+  "dispute_deadline_near",
+  "forecast_band_breach",
+  "survey_approval_backlog",
+  "consent_log_duplicate_current",
+  "store_import_failed",
+  "front_checkout_stale",
+  "dns_provision_failed",
+  "dns_provision_mismatch",
+  "front_brand_fallback",
+] as const satisfies readonly AlertKind[];
+
+export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
   source_health_critical: "Kilde nede (kritisk)",
   woo_sync_stuck: "Woo-sync står fast",
@@ -453,7 +471,7 @@ function buildEmailHtml(alert: AlertCandidate): string {
   return `<!doctype html>
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0c0a09;color:#fafaf9;margin:0;padding:24px">
   <div style="max-width:560px;margin:0 auto;background:#1c1917;border:1px solid #292524;padding:24px">
-    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;margin-bottom:8px">Driftskø-varsel · ${escapeHtml(KIND_LABELS[alert.kind as AlertKind] ?? alert.kind)}</div>
+    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;margin-bottom:8px">Driftskø-varsel · ${escapeHtml(ALERT_KIND_LABELS[alert.kind as AlertKind] ?? alert.kind)}</div>
     <h1 style="margin:0 0 12px 0;font-size:18px;color:#fafaf9">${escapeHtml(alert.title)}</h1>
     <p style="margin:0;color:#d6d3d1;line-height:1.5;white-space:pre-wrap">${escapeHtml(alert.message)}</p>
     ${link}
@@ -464,7 +482,7 @@ function buildEmailHtml(alert: AlertCandidate): string {
 }
 
 function buildSmsBody(alert: AlertCandidate): string {
-  const head = `[MatrixCORE] ${KIND_LABELS[alert.kind] ?? alert.kind}`;
+  const head = `[MatrixCORE] ${ALERT_KIND_LABELS[alert.kind] ?? alert.kind}`;
   const body = `${alert.title}\n${alert.message}`;
   const full = `${head}\n${body}`;
   return full.length > 600 ? `${full.slice(0, 597)}...` : full;
@@ -1208,6 +1226,16 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
   let failed = 0;
 
   for (const candidate of candidates) {
+    // Task #2261 — drift kan kvittere ut et kjent vedvarende varsel for
+    // N dager via snooze-tabellen. Dette respekteres nå for alle scan-
+    // funksjoner (tidligere kun `front_brand_fallback` via watch'en) slik
+    // at woo-sync-stuck, dispute-deadline-near osv. også kan dempes uten
+    // å skru av varsel-typen helt.
+    const snoozed = await isAlertSnoozed(candidate.kind, candidate.entityKey);
+    if (snoozed) {
+      skipped += 1;
+      continue;
+    }
     const already = await isAlreadyDispatched(
       candidate.kind,
       candidate.entityKey,

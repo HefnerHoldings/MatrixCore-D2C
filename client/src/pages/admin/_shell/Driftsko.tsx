@@ -71,6 +71,7 @@ import {
   type DriftSelection,
 } from "@/components/admin/DriftsKoTabell";
 import { AdminEmptyState } from "./_states";
+import { apiRequest } from "@/lib/queryClient";
 
 import { useTranslation } from "react-i18next";
 const GOLD = "#D4AF37";
@@ -840,6 +841,12 @@ export default function Driftsko() {
             skannen manuelt hvis de vil bekrefte status nå. */}
         <ConsentDuplicateGuardWidget />
 
+        {/* Task #2261 — Sentral drifts-varsel-innboks. Speiler
+            `listRecentDispatches` og lar drift snooze gjentakende varsler
+            (dispute-deadline-near, woo-sync-stuck, payout-missing osv.) i
+            N dager uten å skru av varselet helt. */}
+        <DriftsAlertInboxPanel />
+
         {/* TABS */}
         <div className="flex items-end justify-between border-b border-stone-200">
           <div className="flex">
@@ -1495,6 +1502,330 @@ function ConsentDuplicateGuardWidget() {
           {runMut.isPending ? "Kjører…" : "Kjør skann nå"}
         </button>
       </div>
+    </div>
+  );
+}
+
+// ---------- Task #2261 — Sentral drifts-varsel-innboks med snooze ----------
+// Speiler `listRecentDispatches` og lar drift snooze gjentakende varsler i
+// N dager. Snooze-tabellen (`driftsko_alert_snoozes`) er kind-agnostisk og
+// `processDriftskoAlerts` respekterer den nå for alle scan-funksjoner.
+
+interface AlertDispatchDto {
+  id: string;
+  kind: string;
+  entityKey: string;
+  channels: string[];
+  status: string;
+  title: string;
+  message: string;
+  errorMessage: string | null;
+  dispatchedAt: string;
+}
+
+interface AlertSnoozeDto {
+  kind: string;
+  entityKey: string;
+  expiresAt: string;
+  reason: string | null;
+  snoozedBy: string | null;
+  snoozedAt: string;
+}
+
+const DRIFTS_ALERT_KIND_LABELS: Record<string, string> = {
+  schedule_run_failed: "Schedule-kjøring feilet",
+  source_health_critical: "Kilde nede (kritisk)",
+  woo_sync_stuck: "Woo-sync står fast",
+  payout_missing: "PSP-utbetaling savnet",
+  dispute_deadline_near: "Tviste-frist nærmer seg",
+  forecast_band_breach: "Inntekts-prognose bommer",
+  survey_approval_backlog: "Survey-godkjennings-kø",
+  consent_log_duplicate_current: "Dobbelt gjeldende samtykke",
+  store_import_failed: "Butikk-import feilet",
+  front_checkout_stale: "Front uten vellykket checkout",
+  dns_provision_failed: "Auto-DNS feilet",
+  dns_provision_mismatch: "Auto-DNS peker feil",
+  front_brand_fallback: "Front uten egen avsender",
+};
+
+function DriftsAlertInboxPanel() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const DISPATCH_KEY = ["/api/admin/driftsko-alerts/dispatches"] as const;
+  const SNOOZE_KEY = ["/api/admin/driftsko-alerts/snoozes"] as const;
+
+  const dispatchesQ = useQuery<{ rows: AlertDispatchDto[] }>({
+    queryKey: DISPATCH_KEY,
+    queryFn: () => fetchJson<{ rows: AlertDispatchDto[] }>("/api/admin/driftsko-alerts/dispatches?limit=50"),
+    refetchInterval: 60_000,
+  });
+  const snoozesQ = useQuery<{ rows: AlertSnoozeDto[] }>({
+    queryKey: SNOOZE_KEY,
+    queryFn: () => fetchJson<{ rows: AlertSnoozeDto[] }>("/api/admin/driftsko-alerts/snoozes"),
+    refetchInterval: 60_000,
+  });
+
+  const [snoozingAlert, setSnoozingAlert] = useState<{ kind: string; entityKey: string; title: string } | null>(null);
+  const [snoozeDays, setSnoozeDays] = useState<number>(7);
+  const [snoozeReason, setSnoozeReason] = useState<string>("");
+
+  const snoozeMut = useMutation({
+    mutationFn: async (args: { kind: string; entityKey: string; days: number; reason: string }) => {
+      const res = await apiRequest("POST", "/api/admin/driftsko-alerts/snooze", {
+        kind: args.kind,
+        entityKey: args.entityKey,
+        days: args.days,
+        reason: args.reason || undefined,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: SNOOZE_KEY });
+      toast({ title: "Varselet er snoozet" });
+      setSnoozingAlert(null);
+      setSnoozeReason("");
+      setSnoozeDays(7);
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Klarte ikke snooze",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const unsnoozeMut = useMutation({
+    mutationFn: async (args: { kind: string; entityKey: string }) => {
+      const res = await apiRequest("DELETE", "/api/admin/driftsko-alerts/snooze", {
+        kind: args.kind,
+        entityKey: args.entityKey,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: SNOOZE_KEY });
+      toast({ title: "Varselet er aktivert igjen" });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Klarte ikke fjerne snooze",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  const dispatches = dispatchesQ.data?.rows ?? [];
+  const snoozes = snoozesQ.data?.rows ?? [];
+  const snoozeMap = useMemo(() => {
+    const m = new Map<string, AlertSnoozeDto>();
+    for (const s of snoozes) m.set(`${s.kind}::${s.entityKey}`, s);
+    return m;
+  }, [snoozes]);
+
+  // De-dupliser dispatches per (kind, entityKey) — vis nyeste først.
+  const grouped = useMemo(() => {
+    const seen = new Set<string>();
+    const out: AlertDispatchDto[] = [];
+    for (const r of dispatches) {
+      const key = `${r.kind}::${r.entityKey}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(r);
+    }
+    return out;
+  }, [dispatches]);
+
+  return (
+    <div
+      className="border border-stone-200 bg-white"
+      data-testid="panel-drifts-alert-inbox"
+    >
+      <div className="px-3 py-2 border-b border-stone-200 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-stone-500" strokeWidth={1.5} />
+          <div>
+            <div className="text-[11px] font-semibold text-stone-900">Drifts-varsler</div>
+            <div className="text-[10px] text-stone-500">
+              Siste varsler fra driftskø-overvåkeren. Snooze midlertidig kjente, vedvarende feil.
+            </div>
+          </div>
+        </div>
+        <div className="text-[10px] text-stone-500" data-testid="text-active-snoozes">
+          {snoozes.length} aktive snooze{snoozes.length === 1 ? "" : "r"}
+        </div>
+      </div>
+
+      {grouped.length === 0 ? (
+        <div className="px-3 py-4 text-[11px] text-stone-500" data-testid="text-no-alerts">
+          Ingen varsler i historikken enda.
+        </div>
+      ) : (
+        <ul className="divide-y divide-stone-100">
+          {grouped.slice(0, 20).map((r) => {
+            const key = `${r.kind}::${r.entityKey}`;
+            const snooze = snoozeMap.get(key) ?? null;
+            const label = DRIFTS_ALERT_KIND_LABELS[r.kind] ?? r.kind;
+            return (
+              <li
+                key={r.id}
+                className="px-3 py-2 flex items-start justify-between gap-3"
+                data-testid={`row-alert-${r.kind}-${r.entityKey}`}
+                data-snoozed={snooze ? "true" : "false"}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] uppercase tracking-wider text-stone-500">{label}</span>
+                    {snooze && (
+                      <span
+                        className="text-[10px] px-1.5 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 inline-flex items-center gap-1"
+                        data-testid={`badge-snoozed-${r.kind}-${r.entityKey}`}
+                      >
+                        Snoozet til {formatRelative(snooze.expiresAt)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[12px] text-stone-900 mt-0.5 truncate" data-testid={`text-alert-title-${r.id}`}>
+                    {r.title}
+                  </div>
+                  <div className="text-[10px] text-stone-500 mt-0.5">
+                    Sist sendt {formatRelative(r.dispatchedAt)} · status: {r.status}
+                  </div>
+                  {snooze?.reason && (
+                    <div className="text-[10px] text-stone-500 mt-0.5" data-testid={`text-snooze-reason-${r.kind}-${r.entityKey}`}>
+                      Begrunnelse: {snooze.reason}
+                    </div>
+                  )}
+                </div>
+                <div className="shrink-0">
+                  {snooze ? (
+                    <button
+                      type="button"
+                      onClick={() => unsnoozeMut.mutate({ kind: r.kind, entityKey: r.entityKey })}
+                      disabled={unsnoozeMut.isPending}
+                      className="px-2 py-1 border border-stone-200 hover:bg-stone-50 text-[11px] text-stone-700 disabled:opacity-50"
+                      data-testid={`btn-unsnooze-${r.kind}-${r.entityKey}`}
+                    >
+                      Fjern snooze
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSnoozingAlert({ kind: r.kind, entityKey: r.entityKey, title: r.title });
+                        setSnoozeDays(7);
+                        setSnoozeReason("");
+                      }}
+                      className="px-2 py-1 border border-stone-200 hover:bg-stone-50 text-[11px] text-stone-700"
+                      data-testid={`btn-snooze-${r.kind}-${r.entityKey}`}
+                    >
+                      Snooze
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {snoozingAlert && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => !snoozeMut.isPending && setSnoozingAlert(null)}
+          data-testid="modal-snooze-alert"
+        >
+          <div
+            className="bg-white border border-stone-200 max-w-md w-full p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between mb-3">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-stone-500">
+                  {DRIFTS_ALERT_KIND_LABELS[snoozingAlert.kind] ?? snoozingAlert.kind}
+                </div>
+                <h2 className="text-base font-semibold text-stone-900" data-testid="text-snooze-alert-title">
+                  Snooze varsel
+                </h2>
+                <div className="text-[11px] text-stone-600 mt-1">{snoozingAlert.title}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSnoozingAlert(null)}
+                disabled={snoozeMut.isPending}
+                className="text-stone-400 hover:text-stone-700"
+                data-testid="btn-close-snooze-alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-[11px] text-stone-700 block mb-1">Antall dager</label>
+                <select
+                  value={snoozeDays}
+                  onChange={(e) => setSnoozeDays(Number(e.target.value))}
+                  className="w-full border border-stone-200 px-2 py-1.5 text-[12px]"
+                  data-testid="select-snooze-alert-days"
+                  disabled={snoozeMut.isPending}
+                >
+                  <option value={1}>1 dag</option>
+                  <option value={3}>3 dager</option>
+                  <option value={7}>7 dager</option>
+                  <option value={14}>14 dager</option>
+                  <option value={30}>30 dager</option>
+                  <option value={90}>90 dager</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] text-stone-700 block mb-1">
+                  Begrunnelse (valgfritt)
+                </label>
+                <textarea
+                  value={snoozeReason}
+                  onChange={(e) => setSnoozeReason(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  placeholder="Hvorfor undertrykker vi varselet?"
+                  className="w-full border border-stone-200 px-2 py-1.5 text-[12px]"
+                  data-testid="input-snooze-alert-reason"
+                  disabled={snoozeMut.isPending}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setSnoozingAlert(null)}
+                disabled={snoozeMut.isPending}
+                className="px-3 py-1.5 border border-stone-200 text-[12px] text-stone-700 disabled:opacity-50"
+                data-testid="btn-cancel-snooze-alert"
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  snoozeMut.mutate({
+                    kind: snoozingAlert.kind,
+                    entityKey: snoozingAlert.entityKey,
+                    days: snoozeDays,
+                    reason: snoozeReason,
+                  })
+                }
+                disabled={snoozeMut.isPending}
+                className="px-3 py-1.5 bg-stone-900 text-white text-[12px] disabled:opacity-50"
+                data-testid="btn-confirm-snooze-alert"
+              >
+                {snoozeMut.isPending ? "Snoozer …" : "Snooze"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
