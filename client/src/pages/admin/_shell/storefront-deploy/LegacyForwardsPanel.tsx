@@ -1,0 +1,168 @@
+// Task #2266 — LegacyForwardsPanel: viser hvilke v1-endepunkter som fortsatt
+// round-tripper gjennom legacy-koden, med rullerende sparkline + trend.
+import { useQuery } from "@tanstack/react-query";
+import { Info, Loader2, RefreshCw } from "lucide-react";
+import { apiRequest } from "@/lib/admin-utils";
+import { Button } from "@/components/ui/button";
+import { Card } from "../_shell";
+import { formatTime } from "./helpers";
+
+interface LegacyForwardEndpoint {
+  endpoint: string;
+  lastHour: number;
+  last24h: number;
+  total: number;
+  hourly: number[];
+}
+
+interface LegacyForwardSnapshot {
+  startedAt: string;
+  hours: number;
+  endpoints: LegacyForwardEndpoint[];
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  const w = 96;
+  const h = 22;
+  const max = Math.max(1, ...values);
+  const step = values.length > 1 ? w / (values.length - 1) : w;
+  const points = values
+    .map((v, i) => `${(i * step).toFixed(2)},${(h - (v / max) * (h - 2) - 1).toFixed(2)}`)
+    .join(" ");
+  return (
+    <svg width={w} height={h} className="block" aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={points}
+      />
+    </svg>
+  );
+}
+
+function trendIndicator(hourly: number[]): { label: string; tone: "down" | "up" | "flat" } {
+  if (hourly.length < 4) return { label: "—", tone: "flat" };
+  const half = Math.floor(hourly.length / 2);
+  const first = hourly.slice(0, half).reduce((a, b) => a + b, 0);
+  const second = hourly.slice(half).reduce((a, b) => a + b, 0);
+  if (first === 0 && second === 0) return { label: "ingen trafikk", tone: "flat" };
+  if (second < first) return { label: "trender ned ↓", tone: "down" };
+  if (second > first) return { label: "trender opp ↑", tone: "up" };
+  return { label: "stabil →", tone: "flat" };
+}
+
+export function LegacyForwardsPanel() {
+  const { data, isLoading, error, refetch, isFetching } = useQuery<LegacyForwardSnapshot>({
+    queryKey: ["/api/admin/storefront-legacy-forwards"],
+    queryFn: () => apiRequest<LegacyForwardSnapshot>("/api/admin/storefront-legacy-forwards"),
+    refetchInterval: 30_000,
+  });
+
+  return (
+    <Card
+      title="V1-endepunkter som fortsatt bruker legacy-kode"
+      subtitle={
+        data
+          ? `Tellere siden ${formatTime(data.startedAt)} (in-memory, nullstilles ved restart). Rullerende ${data.hours}t-vindu.`
+          : "Telemetri for callLegacy-forwarding."
+      }
+      action={
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          data-testid="button-refresh-legacy-forwards"
+        >
+          {isFetching ? (
+            <Loader2 size={14} className="animate-spin mr-2" />
+          ) : (
+            <RefreshCw size={14} className="mr-2" />
+          )}
+          Oppdater
+        </Button>
+      }
+    >
+      {isLoading ? (
+        <div className="text-xs text-stone-500" data-testid="text-legacy-forwards-loading">
+          Laster…
+        </div>
+      ) : error ? (
+        <div className="text-xs text-red-700" data-testid="text-legacy-forwards-error">
+          Kunne ikke hente telemetri: {error instanceof Error ? error.message : "ukjent feil"}
+        </div>
+      ) : !data || data.endpoints.length === 0 ? (
+        <div
+          className="flex items-start gap-2 text-xs text-stone-500"
+          data-testid="text-legacy-forwards-empty"
+        >
+          <Info size={14} className="text-stone-400 mt-0.5" />
+          <div>
+            Ingen v1-kall har gått gjennom legacy-koden siden prosess-start. Det er et godt
+            tegn — sunset av legacy-stien kan vurderes.
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-x-auto" data-testid="block-legacy-forwards">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-stone-500 border-b border-stone-200">
+                <th className="py-2 pr-3 font-medium">V1-endepunkt</th>
+                <th className="py-2 px-3 font-medium text-right">Siste time</th>
+                <th className="py-2 px-3 font-medium text-right">Siste 24t</th>
+                <th className="py-2 px-3 font-medium text-right">Totalt</th>
+                <th className="py-2 px-3 font-medium">Trend (24t)</th>
+                <th className="py-2 pl-3 font-medium">Indikator</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.endpoints.map((ep) => {
+                const trend = trendIndicator(ep.hourly);
+                const toneClass =
+                  trend.tone === "down"
+                    ? "text-emerald-700"
+                    : trend.tone === "up"
+                      ? "text-red-700"
+                      : "text-stone-500";
+                return (
+                  <tr
+                    key={ep.endpoint}
+                    className="border-b border-stone-100 last:border-b-0"
+                    data-testid={`row-legacy-forward-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                  >
+                    <td className="py-2 pr-3 font-mono text-stone-800">{ep.endpoint}</td>
+                    <td
+                      className="py-2 px-3 text-right font-mono"
+                      data-testid={`text-legacy-last-hour-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                    >
+                      {ep.lastHour}
+                    </td>
+                    <td
+                      className="py-2 px-3 text-right font-mono"
+                      data-testid={`text-legacy-last-24h-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                    >
+                      {ep.last24h}
+                    </td>
+                    <td
+                      className="py-2 px-3 text-right font-mono"
+                      data-testid={`text-legacy-total-${ep.endpoint.replace(/[^a-z0-9]+/gi, "_")}`}
+                    >
+                      {ep.total}
+                    </td>
+                    <td className={`py-2 px-3 ${toneClass}`}>
+                      <Sparkline values={ep.hourly} />
+                    </td>
+                    <td className={`py-2 pl-3 ${toneClass}`}>{trend.label}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}

@@ -48,8 +48,12 @@ import {
   setSystemSetting,
   listStorefrontHealthProbes,
   computeStorefrontHealthUptime,
+  getEmailSenderProfiles,
 } from "../storage/fronts";
 import { createAuditLog, getAuditLogs } from "../storage/system";
+import { db } from "../db";
+import { auditLogs } from "@shared/schema";
+import { eq } from "drizzle-orm";
 import {
   SYSTEM_SETTING_KEYS,
   storefrontDeployConfigSchema,
@@ -74,6 +78,8 @@ const ACTIONS = {
   RESTART_TRIGGERED: "storefront_deploy.restart_triggered",
   RESTART_COMPLETED: "storefront_deploy.restart_completed",
   RESTART_FAILED: "storefront_deploy.restart_failed",
+  // Task #2266 — drift ruller tilbake til en tidligere konfig fra tidslinjen.
+  ROLLBACK: "storefront_deploy.rollback",
 } as const;
 
 // SSRF-guard. Samme idé som woo-credentials: krev https, blokker
@@ -147,8 +153,8 @@ function mergedHealth(cfg: StorefrontDeployConfig): StorefrontHealthConfig {
   return { ...EMPTY_STOREFRONT_HEALTH_CONFIG, ...(cfg.health ?? {}) };
 }
 
-function adminUserLabel(req: { user?: unknown }): string {
-  const u = req.user as { id?: string; username?: string; email?: string } | undefined;
+function adminUserLabel(req: unknown): string {
+  const u = (req as { user?: { id?: string; username?: string; email?: string } } | undefined)?.user;
   return u?.username ?? u?.email ?? u?.id ?? "ukjent-admin";
 }
 
@@ -1017,6 +1023,100 @@ export function registerAdminStorefrontDeployRoutes(app: Express): void {
     });
     logger.info(TAG, "Storefront restart bekreftet", { adminUser, adminBaseUrl: cfg.adminBaseUrl });
     res.json({ config: next });
+  }));
+
+  // Task #2266 — POST /rollback. Drift trykker "Rull tilbake" på en konfig-
+  // endrings-rad i den konsoliderte tidslinjen. Vi henter audit-eventet,
+  // leser snapshot fra `details.from`, validerer, og PUT-er det som
+  // gjeldende config (sett restartPending=true). Audit-loggen får en ny
+  // ROLLBACK-event som peker tilbake til kilde-eventet.
+  app.post("/api/admin/storefront-deploy/rollback", requireAdmin, asyncHandler(async (req, res) => {
+    const schema = z.object({ eventId: z.string().trim().min(1).max(80) });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: "invalid_payload", details: parsed.error.issues });
+      return;
+    }
+    const [src] = await db.select().from(auditLogs).where(eq(auditLogs.id, parsed.data.eventId));
+    if (!src || src.entityType !== AUDIT_ENTITY) {
+      res.status(404).json({ error: "event_not_found" });
+      return;
+    }
+    if (src.action !== ACTIONS.UPDATE && src.action !== ACTIONS.ROLLBACK) {
+      res.status(400).json({
+        error: "not_a_config_change",
+        message: "Bare konfig-endringer kan rulles tilbake.",
+      });
+      return;
+    }
+    const details = (src.details ?? {}) as Record<string, unknown>;
+    const from = details.from as { adminBaseUrl?: string; frontSlug?: string; distDir?: string } | undefined;
+    if (!from || typeof from.adminBaseUrl !== "string" || typeof from.frontSlug !== "string") {
+      res.status(400).json({ error: "missing_snapshot", message: "Audit-eventet mangler snapshot å rulle tilbake til." });
+      return;
+    }
+    try {
+      assertSafeUrl(from.adminBaseUrl);
+    } catch (err) {
+      res.status(400).json({ error: "unsafe_url", message: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    const previous = await loadConfig();
+    const adminUser = adminUserLabel(req);
+    const now = new Date().toISOString();
+    const next: StorefrontDeployConfig = {
+      ...previous,
+      adminBaseUrl: trimSlash(from.adminBaseUrl),
+      frontSlug: from.frontSlug,
+      distDir: (from.distDir ?? "").trim(),
+      restartPending: true,
+      updatedAt: now,
+      updatedBy: adminUser,
+    };
+    await setSystemSetting(SYSTEM_SETTING_KEYS.STOREFRONT_DEPLOY_CONFIG, next);
+    await createAuditLog({
+      adminUser,
+      action: ACTIONS.ROLLBACK,
+      entityType: AUDIT_ENTITY,
+      entityId: next.frontSlug,
+      details: {
+        sourceEventId: src.id,
+        from: {
+          adminBaseUrl: previous.adminBaseUrl,
+          frontSlug: previous.frontSlug,
+          distDir: previous.distDir,
+        },
+        to: {
+          adminBaseUrl: next.adminBaseUrl,
+          frontSlug: next.frontSlug,
+          distDir: next.distDir,
+        },
+      },
+      ipAddress: clientIp(req),
+    });
+    logger.info(TAG, "Storefront deploy-config rullet tilbake", {
+      adminUser,
+      sourceEventId: src.id,
+      to: next.adminBaseUrl,
+    });
+    res.json({ config: next });
+  }));
+
+  // Task #2266 — GET /sender-domains. Eskalerings-mottakere skal valideres
+  // mot domener for verifiserte Resend-avsendere. Returnerer normaliserte
+  // (lowercase) domener fra `email_sender_profiles` der `domainVerified=true`.
+  app.get("/api/admin/storefront-deploy/sender-domains", requireAdmin, asyncHandler(async (_req, res) => {
+    const profiles = await getEmailSenderProfiles();
+    const domains = new Set<string>();
+    for (const p of profiles) {
+      if (!p.domainVerified) continue;
+      const email = (p.fromEmail ?? "").trim();
+      const at = email.lastIndexOf("@");
+      if (at < 0) continue;
+      const dom = email.slice(at + 1).toLowerCase().trim();
+      if (dom) domains.add(dom);
+    }
+    res.json({ domains: Array.from(domains).sort() });
   }));
 }
 
