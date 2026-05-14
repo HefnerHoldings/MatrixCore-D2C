@@ -1,0 +1,253 @@
+Du skal lage en brutal, teknisk kontrollrapport om kanonisk publish-modell i Asteon / Builder / Portal.
+
+Målet er ikke å beskrive alt.
+Målet er å avgjøre:
+
+hvilken publish-modell som faktisk bør være source of truth
+hvordan Studio → Publish → Portal faktisk flyter i dag
+hvor de to modellene overlapper, drifter eller motsier hverandre
+hva som må fases ut, hva som må avledes, og hva som må være kanonisk
+hvilken migrasjonsretning som gir størst verdi for builderen og spillutviklerne
+Regler
+Ikke gjett.
+Ikke generaliser.
+Ikke pynt på noe.
+Ikke si “kanonisk” uten å begrunne det konkret.
+Hvis noe er uklart: skriv UKLART.
+Hvis tidligere antakelser er feil: skriv FEIL.
+Hvis noe bare delvis stemmer: skriv PARTIAL.
+Skill tydelig mellom:
+hva som er source of truth
+hva som er derived/read model
+hva som er side-effekt
+hva som er legacy/gjeld
+Vurder ikke bare teknisk renhet, men også:
+builder-verdi
+spillutvikler-verdi
+driftsrisiko
+fremtidig distribusjonsverdi
+
+Bruk disse statusene eksplisitt:
+
+VERIFIED
+PARTIAL
+FALSE
+BROKEN
+UKLART
+CANONICAL
+DERIVED
+LEGACY
+DUPLICATED
+DRIFT RISK
+Del 1 — De to publish-modellene
+
+Kartlegg de to modellene eksplisitt:
+
+Modell A — Heavyweight publish
+published_games
+published_builds
+eventuelle relaterte tabeller
+statusflyt
+build-statusflyt
+API-ruter
+review/moderasjon
+deploy-flyt
+CDN-livssyklus
+snapshot-koblinger
+Modell B — Studio publish
+studio_published_games
+studio_game_listings
+relaterte tabeller
+visibility
+storefront-ruter
+kjøp / library
+snapshot-koblinger
+portal/listing-adferd
+
+For hver modell:
+
+hva den faktisk gjør
+hvilke filer som eier logikken
+hvilke routes som bruker den
+hvilke tabeller som er sentrale
+hva som er styrken
+hva som er svakheten
+
+Lag tabell:
+
+| Modell | Tabeller | Routes | Hva den gjør | Styrke | Svakhet | Status |
+
+Del 2 — Faktisk source of truth i dag
+
+Svar eksplisitt på:
+
+Hvilken modell skriver Builderen til først?
+Hvilken modell leser Portalen fra først?
+Hvilken modell bestemmer:
+publisert / ikke publisert
+visibility
+current version
+unlisted / blocked
+storefront metadata
+restore target
+snapshot lineage
+Hva er ren side-effekt?
+Hva er dobbeltlagret?
+Hva kan drifte?
+Hva kan bli inkonsistent hvis én oppdateres og den andre ikke gjør det?
+
+Lag tabell:
+
+| Ansvar | Heavyweight model | Studio model | Faktisk source of truth | Risiko |
+
+Del 3 — Drift og dobbeltlagring
+
+Kartlegg eksplisitt hvor de to modellene overlapper.
+
+Jeg vil ha svar på:
+
+hvilke felter finnes i begge modeller
+hvilke tilstander kan havne i konflikt
+hva skjer hvis metadata oppdateres i bare én modell
+hva skjer hvis listing unlistes i den ene, men ikke den andre
+hva skjer hvis build deployes i A men listing lever i B
+hvordan autoCreatePortalListing faktisk kobler modellene
+om denne koblingen er:
+CANONICAL sync
+engangs sideeffekt
+skjør bro
+teknisk gjeld
+
+Lag tabell:
+
+| Overlapp | Hvor det skjer | Hva som kan drifte | Alvorlighet | Kommentar |
+
+Del 4 — Builder-verdi vs spillutvikler-verdi
+
+Vurder de to modellene strategisk.
+
+For builderen
+
+Hvilken modell er best egnet som source of truth for:
+
+genererte builds fra Studio
+slice/version lineage
+revisjoner
+playtest/share/publish
+videreutvikling av builderen
+For spillutviklere
+
+Hvilken modell er best egnet for:
+
+tydelig publiseringsflyt
+forståelig versjonering
+gjenfinning av builds
+deling
+senere distribusjon
+
+Lag tabell:
+
+| Kriterium | Heavyweight model | Studio model | Vinner | Begrunnelse |
+
+Del 5 — Konklusjon om kanonisk modell
+
+Du må tvinge frem en konklusjon.
+
+Velg én av disse og begrunn den:
+
+A. Heavyweight-modellen bør være CANONICAL
+
+og Studio-modellen bør være DERIVED / forenklet UI-lag
+
+B. Studio-modellen bør være CANONICAL
+
+og Heavyweight-modellen bør være DERIVED / deploy-lag
+
+C. Begge må bestå, men med tydelig delt ansvar
+
+og ansvarsmatrisen må defineres eksplisitt
+
+D. Nåværende situasjon er BROKEN
+
+og må redesignes før videre arbeid
+
+Jeg vil ha:
+
+tydelig valg
+tydelig begrunnelse
+tydelig risiko hvis vi ikke velger
+Del 6 — Migrasjonsretning
+
+Hvis én modell bør være kanonisk:
+
+hva må skje med den andre?
+skal den fases ut?
+bli read-model?
+bli projection?
+bli deploy-sideeffekt?
+bli storefront-view?
+
+Gi en konkret migrasjonsretning:
+
+kortsiktig steg
+mellomlangt steg
+sluttstate
+
+Svar på:
+
+hvilke routes bør skrives om først
+hvilke tabeller bør slutte å være source of truth først
+hva som kan mappes automatisk
+hva som krever eksplisitt migrasjon
+hvordan vi unngår datadrift under overgang
+Del 7 — Hva vi IKKE bør gjøre før dette er avklart
+
+List eksplisitt hvilke ting som er feil å bygge videre på før publish-modellen er avgjort.
+
+Eksempler:
+
+hosted playtest output
+share links
+publish til asteon.ai
+build artifacts
+moderation
+storefront features
+billing hooks
+ownership / library flow
+
+For hver:
+
+hvorfor det er farlig å bygge nå
+hvilken av de to modellene som gjør det uklart
+Del 8 — Strategisk anbefaling
+
+Avslutt med:
+
+1. Primær anbefaling
+
+Hva er det ene viktigste neste arkitektursteget?
+
+2. Sekundær anbefaling
+
+Hva kommer rett etter?
+
+3. Hvilken modell bør være kanonisk?
+
+Svar eksplisitt med ett ord:
+
+Heavyweight
+Studio
+Shared
+Broken
+4. Hva betyr det for builderen?
+5. Hva betyr det for spillutviklerne?
+6. Hva er største risiko hvis vi lar begge leve videre som i dag?
+Formatkrav
+Norsk
+Stramt språk
+Ingen hype
+Ingen generelle arkitekturfloskler
+Bruk konkrete filnavn, tabellnavn, routes og tilstander
+Bruk tabeller der det hjelper
+Hver del må ende med en eksplisitt konklusjon
+Hvis du ikke kan bevise noe fra kode eller skjema: skriv UKLART
