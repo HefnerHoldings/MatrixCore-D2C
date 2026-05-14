@@ -16,7 +16,7 @@
 
 import type { Express } from "express";
 import { eq } from "drizzle-orm";
-import { requireAdmin } from "../auth";
+import { requireAdmin, requireSuperAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import { db } from "../db";
 import { users } from "@shared/schema";
@@ -61,6 +61,41 @@ export function registerAdminLegacyForwardsRoutes(app: Express): void {
         isStale,
         staleThresholdHours: Math.round(STOREFRONT_LEGACY_FORWARDS_PRUNE_STALE_THRESHOLD_MS / 3_600_000),
       });
+    }),
+  );
+
+  // Task #2272 — La drift trigge legacy-forwards-prunen manuelt fra admin
+  // (uten å vente på den nattlige scheduleren) under prune-status-stien
+  // som klienten (LegacyForwardsPruneStatusBlock) bruker. Speiler
+  // `/api/admin/storefront-product-events-retention/run-now`. Superadmin-only.
+  app.post(
+    "/api/admin/storefront-legacy-forwards/prune-status/run-now",
+    requireSuperAdmin,
+    asyncHandler(async (req, res) => {
+      try {
+        const result = await processStorefrontLegacyForwardsPrune();
+        await logAudit(
+          req,
+          "storefront_legacy_forwards_prune_run_now",
+          "system_settings",
+          "storefront_legacy_forwards_retention",
+          { result },
+        );
+        const lastRun = await getStorefrontLegacyForwardsPruneLastRun();
+        const ok = result.status !== "failed";
+        res.json({
+          ok,
+          result,
+          lastRun,
+          ...(ok ? {} : { error: result.reason ?? "Prune-jobben rapporterte feil" }),
+        });
+      } catch (error) {
+        logger.error("AdminLegacyForwards", "prune run-now feilet", { error: String(error) });
+        res.status(500).json({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }),
   );
 

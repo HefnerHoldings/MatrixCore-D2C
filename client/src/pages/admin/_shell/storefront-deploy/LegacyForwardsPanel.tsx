@@ -1,9 +1,10 @@
 // Task #2266 — LegacyForwardsPanel: viser hvilke v1-endepunkter som fortsatt
 // round-tripper gjennom legacy-koden, med rullerende sparkline + trend.
-import { useQuery } from "@tanstack/react-query";
-import { Info, Loader2, RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Info, Loader2, Play, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { Button } from "@/components/ui/button";
+import { useAdminMe } from "@/hooks/useAdminMe";
 import { Card } from "../_shell";
 import { formatTime } from "./helpers";
 
@@ -112,7 +113,7 @@ export function LegacyForwardsPanel() {
         </Button>
       }
     >
-      <LegacyForwardsPruneStatusBlock query={pruneStatusQuery} />
+      <LegacyForwardsPruneStatusBlock query={pruneStatusQuery} pruneQueryKey={["/api/admin/storefront-legacy-forwards/prune-status"]} />
       {isLoading ? (
         <div className="text-xs text-stone-500" data-testid="text-legacy-forwards-loading">
           Laster…
@@ -196,10 +197,31 @@ export function LegacyForwardsPanel() {
 
 function LegacyForwardsPruneStatusBlock({
   query,
+  pruneQueryKey,
 }: {
   query: ReturnType<typeof useQuery<LegacyForwardsPruneStatus>>;
+  pruneQueryKey: readonly unknown[];
 }) {
   const { data, isLoading, error } = query;
+  const qc = useQueryClient();
+  const adminMe = useAdminMe();
+  // Task #2272 — Kun superadmin (frontId === null) kan trigge prunen manuelt;
+  // serveren håndhever det samme via requireSuperAdmin.
+  const isSuperadmin = adminMe.user?.frontId === null;
+  const runNowMutation = useMutation<
+    { ok: boolean; error?: string },
+    Error,
+    void
+  >({
+    mutationFn: () =>
+      apiRequest<{ ok: boolean; error?: string }>(
+        "/api/admin/storefront-legacy-forwards/prune-status/run-now",
+        { method: "POST", body: JSON.stringify({}) },
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: pruneQueryKey });
+    },
+  });
   if (isLoading) {
     return (
       <div
@@ -279,6 +301,42 @@ function LegacyForwardsPruneStatusBlock({
             data-testid="text-legacy-prune-error-message"
           >
             {lastRun.errorMessage}
+          </span>
+        )}
+        {isSuperadmin && (
+          <span className="ml-auto flex items-center gap-2">
+            {runNowMutation.isError && (
+              <span
+                className="text-rose-700"
+                data-testid="text-legacy-prune-run-now-error"
+              >
+                {runNowMutation.error instanceof Error
+                  ? runNowMutation.error.message
+                  : "Kunne ikke kjøre prune"}
+              </span>
+            )}
+            {runNowMutation.isSuccess && !runNowMutation.isPending && (
+              <span
+                className="text-emerald-700"
+                data-testid="text-legacy-prune-run-now-success"
+              >
+                Prune kjørt.
+              </span>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => runNowMutation.mutate()}
+              disabled={runNowMutation.isPending}
+              data-testid="button-legacy-prune-run-now"
+            >
+              {runNowMutation.isPending ? (
+                <Loader2 size={12} className="animate-spin mr-1.5" />
+              ) : (
+                <Play size={12} className="mr-1.5" />
+              )}
+              {runNowMutation.isPending ? "Kjører…" : "Kjør prune nå"}
+            </Button>
           </span>
         )}
       </div>
