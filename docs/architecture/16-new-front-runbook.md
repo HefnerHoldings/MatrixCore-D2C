@@ -1,10 +1,12 @@
 # 16 — Runbook: Sett opp en ny front
 
 > Status: operasjonell sjekkliste for drift. Komplementerer
-> `01-multi-front.md` (modell) og `14-front-vs-admin.md` (kontrakt +
-> deployment-arkitektur). Hvis noe i denne runbooken motsier de andre to,
-> er **denne** sannhetskilden for *driftsflyten*; modellbeslutningene
-> ligger fortsatt i `01-multi-front.md`.
+> `01-multi-front.md` (modell), `14-front-vs-admin.md` (kontrakt +
+> deployment-arkitektur) og `18-front-backend-integration.md`
+> (utvikler-perspektiv: SDK, runtime-config, feature-gates). Hvis noe i
+> denne runbooken motsier de andre, er **denne** sannhetskilden for
+> *driftsflyten*; modellbeslutningene ligger fortsatt i
+> `01-multi-front.md`.
 
 Denne filen er en ende-til-ende oppskrift for å ta opp en helt ny front
 (f.eks. `vita-pura`, `winter-glow`, `storefront-demo-merke`) i

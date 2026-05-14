@@ -141,6 +141,7 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **AI-prompts**: `server/services/ai-prompts-store.ts`
 - **Multi-Front**: `docs/architecture/00-overview.md`, `01-multi-front.md`, `02-data-model.md`
 - **Ny-front-runbook (drift)**: `docs/architecture/16-new-front-runbook.md` — sjekkliste fra "opprett i admin" til "live + rollback"
+- **Front-til-backend-integrasjon (utvikler)**: `docs/architecture/18-front-backend-integration.md` — hva fronten må gjøre for at backend-funksjoner virker (SDK, runtime-config, feature-gates)
 - **Checkout-pipeline**: `docs/architecture/03-checkout-pipeline.md`, `07-fraud-and-identity.md`
 - **E-post & angrerett**: `docs/architecture/03b-email-and-withdrawal.md`
 - **Faktura-livssyklus**: `docs/architecture/04-invoice-lifecycle.md`
