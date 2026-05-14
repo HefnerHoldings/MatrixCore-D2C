@@ -361,6 +361,7 @@ const AUDIENCE_SYNC_CHANNELS: Array<{ key: keyof Pick<AudienceSyncCpm, "meta" | 
 ];
 
 function MalgruppeSyncCpmCard() {
+  const { i18n } = useTranslation();
   const cpmQ = useAudienceSyncCpm();
   const updateMut = useUpdateAudienceSyncCpm();
   const { toast } = useToast();
