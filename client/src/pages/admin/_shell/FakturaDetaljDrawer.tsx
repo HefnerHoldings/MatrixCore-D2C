@@ -1,7 +1,9 @@
+import { useMemo } from "react";
 import { Link } from "wouter";
 import { useTranslation } from "react-i18next";
 import { useEscClose } from "./_shell";
 import { formatHendelseTid, useFakturaHendelser } from "./fakturaHendelser";
+import { useCompanyProfiles, type CompanyProfile } from "@/hooks/useAdminApi";
 
 function FadedParent() {
   return (
@@ -52,10 +54,11 @@ export type FakturaBetalingsInfo = {
   bank: string;
 };
 
-// Avsender (MatrixCore som SaaS-leverandør) og mottaker (Royal Tan AS som
-// kunde) er felles for hele faktura-historikken i denne mocken — Royal Tan
-// har ett MatrixCore-abonnement. Eksponeres som data slik at PDF-mockupen
-// leser fra samme kilde i stedet for å hardkode tekst i UI.
+// Avsender = MatrixCore som SaaS-leverandør. Plattform-info — ikke kunde-
+// konfigurerbart, så holdes som konstant. Mottaker (kunde-firmaet) og
+// betalings-info hentes fra `company_profiles` via `useFakturaParts()` slik at
+// vi ikke hardkoder Royal Tan-data — fallback brukes hvis ingen
+// company-profile finnes.
 export const fakturaAvsender: FakturaPart = {
   navn: "MATRIXCORE AS",
   adresse1: "Akersgata 24",
@@ -63,17 +66,61 @@ export const fakturaAvsender: FakturaPart = {
   orgnr: "Org.nr 918 332 410 MVA",
 };
 
-export const fakturaMottaker: FakturaPart = {
-  navn: "Royal Tan AS",
-  adresse1: "Storgata 1",
-  adresse2: "0184 Oslo",
-  orgnr: "Org.nr 923 456 789 MVA",
+export const fakturaMottakerFallback: FakturaPart = {
+  navn: "Kunde-firma",
+  adresse1: "—",
+  adresse2: "—",
+  orgnr: "Org.nr —",
 };
 
-export const fakturaBetaling: FakturaBetalingsInfo = {
-  konto: "1234.56.78901",
-  bank: "Sparebank 1",
+export const fakturaBetalingFallback: FakturaBetalingsInfo = {
+  konto: "—",
+  bank: "—",
 };
+
+function mapCompanyProfileToMottaker(p: CompanyProfile | null | undefined): FakturaPart {
+  if (!p) return fakturaMottakerFallback;
+  const navn = p.legalName?.trim() || p.name?.trim() || fakturaMottakerFallback.navn;
+  const adresse1 = p.address?.trim() || fakturaMottakerFallback.adresse1;
+  const postalParts = [p.postalCode?.trim(), p.city?.trim()].filter(Boolean).join(" ");
+  const country = p.country?.trim();
+  const adresse2 = postalParts
+    ? country && country.toUpperCase() !== "NO"
+      ? `${postalParts}, ${country.toUpperCase()}`
+      : postalParts
+    : fakturaMottakerFallback.adresse2;
+  const orgRaw = p.orgNumber?.trim();
+  const orgnr = orgRaw
+    ? p.vatRegistered === false
+      ? `Org.nr ${orgRaw}`
+      : `Org.nr ${orgRaw} MVA`
+    : fakturaMottakerFallback.orgnr;
+  return { navn, adresse1, adresse2, orgnr };
+}
+
+function mapCompanyProfileToBetaling(p: CompanyProfile | null | undefined): FakturaBetalingsInfo {
+  if (!p) return fakturaBetalingFallback;
+  const konto = p.bankAccount?.trim() || p.iban?.trim() || fakturaBetalingFallback.konto;
+  const bank = p.bic?.trim() || fakturaBetalingFallback.bank;
+  return { konto, bank };
+}
+
+export function useFakturaParts(): {
+  avsender: FakturaPart;
+  mottaker: FakturaPart;
+  betaling: FakturaBetalingsInfo;
+} {
+  const { data: profiles } = useCompanyProfiles();
+  return useMemo(() => {
+    const list = profiles ?? [];
+    const def = list.find((p) => p.isDefault) ?? list[0] ?? null;
+    return {
+      avsender: fakturaAvsender,
+      mottaker: mapCompanyProfileToMottaker(def),
+      betaling: mapCompanyProfileToBetaling(def),
+    };
+  }, [profiles]);
+}
 
 // Faktura-historikken for Royal Tan AS sitt MatrixCore-abonnement.
 // Eksponert slik at både listen i FakturaAbo, drawer og PDF-mockupen leser fra

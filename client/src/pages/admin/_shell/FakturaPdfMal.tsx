@@ -8,12 +8,10 @@ import {
   type FakturaHendelse,
 } from "./fakturaHendelser";
 import {
-  fakturaAvsender,
-  fakturaBetaling,
   fakturaerByNr,
   fakturaLinjerFor,
-  fakturaMottaker,
   standardFakturaRecord,
+  useFakturaParts,
   type FakturaLinje,
   type FakturaRecord,
 } from "./FakturaDetaljDrawer";
@@ -896,6 +894,7 @@ export default function FakturaPdfMal() {
   const [modalApen, setModalApen] = useState(false);
   const [toast, setToast] = useState<SekvensResultat | null>(null);
   const { data: org } = useOrgSettings();
+  const { avsender: fakturaAvsender, mottaker: fakturaMottaker, betaling: fakturaBetaling } = useFakturaParts();
   const interneFakturaMottakere = useMemo<FakturaMottaker[]>(
     () =>
       (org?.invoiceRecipients ?? [])

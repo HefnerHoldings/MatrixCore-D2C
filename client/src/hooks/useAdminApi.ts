@@ -3596,6 +3596,33 @@ export function useOrgSettings() {
   });
 }
 
+export type CompanyProfile = {
+  id: string;
+  name: string;
+  legalName: string | null;
+  orgNumber: string | null;
+  vatNumber: string | null;
+  vatRegistered: boolean | null;
+  address: string | null;
+  postalCode: string | null;
+  city: string | null;
+  country: string | null;
+  phone: string | null;
+  email: string | null;
+  bankAccount: string | null;
+  iban: string | null;
+  bic: string | null;
+  isDefault: boolean | null;
+};
+
+export function useCompanyProfiles() {
+  return useQuery<CompanyProfile[]>({
+    queryKey: ["/api/admin/company-profiles"],
+    queryFn: () => fetchJson<CompanyProfile[]>("/api/admin/company-profiles"),
+    staleTime: 60_000,
+  });
+}
+
 export function useUpdateInvoiceRecipientsMutation() {
   const qc = useQueryClient();
   return useMutation<{ ok: boolean; invoiceRecipients: InvoiceRecipient[] }, Error, InvoiceRecipient[]>({
