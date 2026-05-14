@@ -7,6 +7,7 @@ import { users } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { type UserRole, type Section, hasSection, canDelete as canDeleteRole } from "@shared/permissions";
 import { logger } from "./logger";
+import { randomBytes } from "crypto";
 
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing_safe_dummy_value", 12);
@@ -300,6 +301,106 @@ export async function adminLogin(req: Request, res: Response) {
   } catch (error) {
     logger.error("Auth", "Login error", { error: error instanceof Error ? error.message : String(error) });
     return res.status(500).json({ error: "Innloggingsfeil" });
+  }
+}
+
+// Task #2275 — Test-bot-login: stabil bypass for testing-skillen i ikke-prod-
+// miljøer. Seeder en dedikert `test-bot@royaltan.test` superadmin om den
+// mangler og logger inn uten passord. Fail-closed i produksjon (returnerer
+// 404 så endepunktet er usynlig).
+//
+// Aktiveres KUN ved `NODE_ENV` i {"development","test"} ELLER eksplisitt
+// `ENABLE_TEST_BOT_LOGIN=1`. I sistnevnte tilfelle (typisk CI/staging) MÅ
+// `TEST_BOT_SECRET` settes — fall-back-secreten `local-dev` aksepteres kun
+// i ren `development`/`test`. Ellers fail-closed med 404 så endepunktet
+// er usynlig i prod og prod-look-alike.
+export const TEST_BOT_EMAIL = "test-bot@royaltan.test";
+export const TEST_BOT_DEFAULT_SECRET = "local-dev";
+
+function isTestBotEnabled(): boolean {
+  const env = process.env.NODE_ENV;
+  if (env === "development" || env === "test") return true;
+  return process.env.ENABLE_TEST_BOT_LOGIN === "1";
+}
+
+function resolveTestBotSecret(): string | null {
+  const env = process.env.NODE_ENV;
+  const explicit = process.env.TEST_BOT_SECRET;
+  if (explicit && explicit.length > 0) return explicit;
+  // Default-secret er kun trygg i ren dev/test der serveren ikke er
+  // internett-eksponert. I alle andre miljøer kreves eksplisitt secret.
+  if (env === "development" || env === "test") return TEST_BOT_DEFAULT_SECRET;
+  return null;
+}
+
+export async function adminTestLogin(req: Request, res: Response) {
+  if (!isTestBotEnabled()) {
+    return res.status(404).json({ error: "Not found" });
+  }
+  const expected = resolveTestBotSecret();
+  if (!expected) {
+    logger.warn("Auth", "Test-bot-login aktiv uten TEST_BOT_SECRET satt — avviser");
+    return res.status(503).json({ error: "TEST_BOT_SECRET må settes" });
+  }
+  const provided = req.header("x-test-bot-secret") || (req.body && req.body.secret);
+  if (!provided || provided !== expected) {
+    return res.status(401).json({ error: "Ugyldig test-bot-secret" });
+  }
+  try {
+    let [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, TEST_BOT_EMAIL))
+      .limit(1);
+    if (!user) {
+      const hashedPassword = await bcrypt.hash(
+        randomBytes(16).toString("hex"),
+        12,
+      );
+      const [created] = await db
+        .insert(users)
+        .values({
+          username: TEST_BOT_EMAIL,
+          email: TEST_BOT_EMAIL,
+          password: hashedPassword,
+          role: "superadmin",
+          displayName: "Test Bot",
+          active: true,
+        })
+        .returning();
+      user = created;
+      logger.info("Auth", `Test-bot opprettet: ${TEST_BOT_EMAIL}`);
+    } else if (!user.active || user.role !== "superadmin") {
+      await db
+        .update(users)
+        .set({ active: true, role: "superadmin" })
+        .where(eq(users.id, user.id));
+      user.active = true;
+      user.role = "superadmin";
+    }
+    req.session.regenerate((err) => {
+      if (err) {
+        logger.error("Auth", "Test-bot session regen feilet", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return res.status(500).json({ error: "Kunne ikke logge inn test-bot" });
+      }
+      req.session.userId = user!.id;
+      req.session.isAdmin = true;
+      req.session.role = user!.role;
+      req.session.frontId = user!.frontId ?? null;
+      return res.json({
+        success: true,
+        role: user!.role,
+        displayName: user!.displayName || user!.email,
+        email: user!.email,
+      });
+    });
+  } catch (error) {
+    logger.error("Auth", "Test-bot-login feilet", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return res.status(500).json({ error: "Kunne ikke logge inn test-bot" });
   }
 }
 

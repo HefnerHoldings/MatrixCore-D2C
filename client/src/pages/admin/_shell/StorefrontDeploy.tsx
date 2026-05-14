@@ -340,43 +340,57 @@ function StorefrontDeployPanel() {
         onProbe={() => probeMutation.mutate()}
       />
 
-      <ProbePanel data={data} refetch={refetch} isFetching={isFetching} />
+      <div data-testid="panel-probe">
+        <ProbePanel data={data} refetch={refetch} isFetching={isFetching} />
+      </div>
 
-      <LegacyForwardsPanel />
+      <div data-testid="panel-legacy-forwards">
+        <LegacyForwardsPanel />
+      </div>
 
-      <LegacyForwardsRetentionPanel />
+      <div data-testid="panel-legacy-forwards-retention">
+        <LegacyForwardsRetentionPanel />
+      </div>
 
-      <HealthSettingsPanel
-        data={data}
-        onSave={(payload) => saveHealthMutation.mutate(payload)}
-        savePending={saveHealthMutation.isPending}
-        onRunNow={() => runHealthNowMutation.mutate()}
-        runNowPending={runHealthNowMutation.isPending}
-      />
+      <div data-testid="panel-health-settings">
+        <HealthSettingsPanel
+          data={data}
+          onSave={(payload) => saveHealthMutation.mutate(payload)}
+          savePending={saveHealthMutation.isPending}
+          onRunNow={() => runHealthNowMutation.mutate()}
+          runNowPending={runHealthNowMutation.isPending}
+        />
+      </div>
 
-      <EscalationPanel
-        contacts={health.escalationContacts ?? []}
-        onSave={(contacts) => saveHealthMutation.mutate({ escalationContacts: contacts })}
-        savePending={saveHealthMutation.isPending}
-        verifiedDomains={verifiedDomains}
-      />
+      <div data-testid="panel-escalation">
+        <EscalationPanel
+          contacts={health.escalationContacts ?? []}
+          onSave={(contacts) => saveHealthMutation.mutate({ escalationContacts: contacts })}
+          savePending={saveHealthMutation.isPending}
+          verifiedDomains={verifiedDomains}
+        />
+      </div>
 
-      <ConfigPanel
-        data={data}
-        testResult={testResult}
-        testPending={testMutation.isPending}
-        savePending={saveMutation.isPending}
-        onTest={(payload) => testMutation.mutate(payload)}
-        onSave={(payload) => saveMutation.mutate(payload)}
-        onResetTestResult={() => setTestResult(null)}
-      />
+      <div data-testid="panel-config">
+        <ConfigPanel
+          data={data}
+          testResult={testResult}
+          testPending={testMutation.isPending}
+          savePending={saveMutation.isPending}
+          onTest={(payload) => testMutation.mutate(payload)}
+          onSave={(payload) => saveMutation.mutate(payload)}
+          onResetTestResult={() => setTestResult(null)}
+        />
+      </div>
 
-      <TimelinePanel
-        events={data.events}
-        restartEvents={data.restartEvents}
-        onRollback={(id) => rollbackMutation.mutate(id)}
-        rollbackPending={rollbackMutation.isPending}
-      />
+      <div data-testid="panel-timeline">
+        <TimelinePanel
+          events={data.events}
+          restartEvents={data.restartEvents}
+          onRollback={(id) => rollbackMutation.mutate(id)}
+          rollbackPending={rollbackMutation.isPending}
+        />
+      </div>
 
       {showRestartConfirm && (
         <div

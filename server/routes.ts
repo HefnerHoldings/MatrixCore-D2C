@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, setupCustomerPortalSession, setupPartnerPortalSession, adminLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
+import { setupAuth, setupCustomerPortalSession, setupPartnerPortalSession, adminLogin, adminTestLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
@@ -1027,6 +1027,10 @@ export async function registerRoutes(
   app.post("/api/woo/webhook", handleWooWebhook);
 
   app.post("/api/admin/login", loginLimiter, adminLogin);
+  // Task #2275 — Test-bot-bypass for testing-skillen. Endepunktet er
+  // gated på `NODE_ENV !== "production"` ELLER `ENABLE_TEST_BOT_LOGIN=1` +
+  // `x-test-bot-secret`-header. Se `docs/architecture/17-admin-e2e-testing.md`.
+  app.post("/api/admin/test-login", adminTestLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
