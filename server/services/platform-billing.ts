@@ -873,6 +873,47 @@ function escapeHtml(s: string): string {
 }
 
 // ===================================================================
+// Task #2250 — PDF-rendering via Puppeteer som rendrer den samme
+// FakturaPdfMal-HTML-en som /api/admin/platform/invoices/:id/pdf
+// genererer i nettleseren. Brukes av scheduler-utsendingen så
+// PDF-vedlegget i e-posten ser identisk ut med admin-forhåndsvisningen.
+// Faller tilbake til jsPDF-rendreren under hvis Puppeteer ikke kan
+// starte (f.eks. manglende Chromium-binær i test-env).
+// ===================================================================
+export async function renderInvoicePdfViaPuppeteer(
+  invoice: PlatformInvoice,
+  lines: PlatformInvoiceLine[],
+  brandName: string,
+  brandUrl: string,
+): Promise<Buffer> {
+  const html = renderInvoiceHtml(invoice, lines, brandName, brandUrl);
+  const puppeteer = await import("puppeteer");
+  const browser = await puppeteer.default.launch({
+    headless: true,
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--single-process",
+    ],
+    timeout: 30000,
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: "networkidle0", timeout: 30000 });
+    const pdf = await page.pdf({
+      format: "A4",
+      printBackground: true,
+      margin: { top: "16mm", right: "16mm", bottom: "16mm", left: "16mm" },
+    });
+    return Buffer.from(pdf);
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+// ===================================================================
 // Reell PDF-rendering via jspdf — brukes av /pdf-endepunktet.
 // ===================================================================
 export async function renderInvoicePdf(

@@ -1,8 +1,14 @@
 // Task #2248 — Månedlig generering + utsending av plattform-faktura.
+// Task #2250 — Når en NY faktura er laget, sendes PDF-vedlegget automatisk
+// til alle aktive mottakere i `site_settings.invoiceRecipients` (type=Faktura)
+// via `sendGenericEmail`-pipen (token-basert, front-aware brand). PDF-en
+// rendres med Puppeteer fra samme HTML-mal som FakturaPdfMal i admin, så
+// vedlegget ser identisk ut med admin-forhåndsvisningen. Sende-status
+// skrives til `communication_logs` via samme pipe slik at vi kan se i
+// Kommunikasjon-tidslinjen om mottakerne fikk fakturaen.
 //
 // Kjøres som del av runDailyTasks; idempotent via UNIQUE
-// (tenant_id, period_start, period_end). Etter at en NY faktura er laget,
-// varsler vi mottakerne i `site_settings.invoiceRecipients` (type=Faktura).
+// (tenant_id, period_start, period_end).
 
 import { logger } from "../logger";
 import {
@@ -12,8 +18,12 @@ import {
   markInvoiceNotified,
   recordInvoiceEvent,
   listKnownTenantIds,
+  getInvoiceWithLines,
+  renderInvoicePdfViaPuppeteer,
+  renderInvoicePdf,
 } from "../services/platform-billing";
 import { resolveFrontBrand } from "../services/front-brand";
+import { sendGenericEmail } from "../email";
 import { db } from "../db";
 import { siteSettings } from "@shared/schema/system";
 import { eq } from "drizzle-orm";
@@ -60,6 +70,38 @@ async function loadInvoiceRecipients(): Promise<InvoiceRecipient[]> {
   }
 }
 
+// Token-basert mal — samme stil som andre system-mailer i pipen.
+// Tokens (`{{brandName}}`, `{{invoiceNumber}}`, `{{totalKr}}`, `{{kid}}`,
+// `{{brandUrl}}`) interpoleres her i stedet for via DB-malen fordi
+// platform-faktura-mailen er en fast system-mail uten admin-redigering.
+function renderInvoiceEmailHtml(tokens: Record<string, string>): string {
+  return `<p>Hei,</p>
+<p>Ny plattform-faktura er klar:</p>
+<ul>
+  <li><strong>Faktura:</strong> ${tokens.invoiceNumber}</li>
+  <li><strong>Beløp:</strong> ${tokens.totalKr}</li>
+  <li><strong>KID:</strong> ${tokens.kid}</li>
+</ul>
+<p>Fakturaen ligger som PDF-vedlegg. Åpne admin → Faktura &amp; abonnement for full historikk.</p>
+<p>Mvh<br>${tokens.brandName}<br><a href="${tokens.brandUrl}">${tokens.brandUrl}</a></p>`;
+}
+
+function renderInvoiceEmailText(tokens: Record<string, string>): string {
+  return `Hei,
+
+Ny plattform-faktura er klar:
+
+  Faktura:  ${tokens.invoiceNumber}
+  Beløp:    ${tokens.totalKr}
+  KID:      ${tokens.kid}
+
+Fakturaen ligger som PDF-vedlegg. Åpne admin → Faktura & abonnement for full historikk.
+
+Mvh
+${tokens.brandName}
+${tokens.brandUrl}`;
+}
+
 async function notifyRecipients(
   invoiceNumber: string,
   totalOre: number,
@@ -71,33 +113,79 @@ async function notifyRecipients(
     await recordInvoiceEvent(invoiceId, "notify_skipped", "Ingen aktive faktura-mottakere konfigurert");
     return 0;
   }
+
   const brand = await resolveFrontBrand();
   const totalKr = (totalOre / 100).toLocaleString("nb-NO", { style: "currency", currency: "NOK" });
+  const tokens: Record<string, string> = {
+    brandName: brand.brandName,
+    brandUrl: brand.brandUrl,
+    invoiceNumber,
+    totalKr,
+    kid: kid ?? "—",
+  };
   const subject = `${brand.brandName} — Plattform-faktura ${invoiceNumber}`;
-  const text = `Hei,\n\nNy plattform-faktura er klar:\n\n  Faktura:  ${invoiceNumber}\n  Beløp:    ${totalKr}\n  KID:      ${kid ?? "—"}\n\nÅpne admin → Faktura & abonnement for detaljer.\n\nMvh\n${brand.brandName}\n${brand.brandUrl}`;
-  let sent = 0;
+  const html = renderInvoiceEmailHtml(tokens);
+  const text = renderInvoiceEmailText(tokens);
+
+  // Hent linjer + render PDF én gang for hele mottaker-batchen. Bruker
+  // Puppeteer mot FakturaPdfMal-HTML-en, med jsPDF-fallback hvis
+  // headless-Chrome ikke kan starte (f.eks. test-env uten Chromium).
+  let pdf: Buffer;
+  let renderedVia: "puppeteer" | "jspdf" = "puppeteer";
   try {
-    const { sendGenericEmail } = await import("../email");
-    for (const r of recipients) {
-      try {
-        const result = await sendGenericEmail({
-          to: r.email,
-          subject,
-          text,
-        });
-        if (result.ok) sent++;
-        else logger.warn(TAG, `Sending feilet for ${r.email}`, { error: result.error });
-      } catch (err) {
-        logger.warn(TAG, `Sending kastet for ${r.email}`, { err: String(err) });
-      }
+    const detail = await getInvoiceWithLines(invoiceId);
+    if (!detail) {
+      logger.warn(TAG, `Faktura ${invoiceId} forsvant før PDF-rendering`);
+      await recordInvoiceEvent(invoiceId, "notify_failed", "Faktura forsvant før PDF-rendering");
+      return 0;
+    }
+    try {
+      pdf = await renderInvoicePdfViaPuppeteer(detail.invoice, detail.lines, brand.brandName, brand.brandUrl);
+    } catch (puppeteerErr) {
+      logger.warn(TAG, "Puppeteer-rendering feilet, fallback til jsPDF", { err: String(puppeteerErr) });
+      renderedVia = "jspdf";
+      pdf = await renderInvoicePdf(detail.invoice, detail.lines, brand.brandName, brand.brandUrl);
     }
   } catch (err) {
-    logger.warn(TAG, "Klarte ikke laste e-post-modul", { err: String(err) });
+    logger.error(TAG, "Klarte ikke generere PDF for plattform-faktura", { err: String(err), invoiceId });
+    await recordInvoiceEvent(invoiceId, "notify_failed", `PDF-rendering feilet: ${String(err)}`);
+    return 0;
   }
-  if (sent > 0) {
-    await markInvoiceNotified(invoiceId, recipients.slice(0, sent).map((r) => r.email));
+  const pdfFilename = `${invoiceNumber}.pdf`;
+  const sentEmails: string[] = [];
+
+  for (const r of recipients) {
+    const result = await sendGenericEmail({
+      to: r.email,
+      recipientName: r.name,
+      subject,
+      html,
+      text,
+      type: "platform_invoice",
+      relatedEntityType: "platform_invoice",
+      relatedEntityId: invoiceId,
+      metadata: {
+        invoiceNumber,
+        invoiceId,
+        kid: kid ?? null,
+        totalOre,
+        renderedVia,
+      },
+      attachments: [{ filename: pdfFilename, content: pdf }],
+    });
+    if (result.ok) {
+      sentEmails.push(r.email);
+    } else {
+      logger.warn(TAG, `Sending feilet for ${r.email}`, { error: result.error });
+    }
   }
-  return sent;
+
+  if (sentEmails.length > 0) {
+    await markInvoiceNotified(invoiceId, sentEmails);
+  } else {
+    await recordInvoiceEvent(invoiceId, "notify_failed", "Ingen mottakere fikk fakturaen");
+  }
+  return sentEmails.length;
 }
 
 export async function processPlatformBillingMonthly(now: Date = new Date()): Promise<MonthlyInvoiceRunResult> {
