@@ -32,6 +32,7 @@ export * from "./schema/admin-i18n-cache";
 export * from "./schema/ai-suggestion-cache";
 export * from "./schema/mockup-hub";
 export * from "./schema/storefront-v1-failures";
+export * from "./schema/storefront-legacy-forwards";
 export * from "./schema/subscription-dunning";
 export * from "./schema/subscription-metadata";
 export * from "./schema/support-threads";

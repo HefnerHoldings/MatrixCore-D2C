@@ -18,7 +18,7 @@ export function registerAdminLegacyForwardsRoutes(app: Express): void {
     "/api/admin/storefront-legacy-forwards",
     requireAdmin,
     asyncHandler(async (_req, res) => {
-      res.json(snapshotLegacyForwards());
+      res.json(await snapshotLegacyForwards());
     }),
   );
 }

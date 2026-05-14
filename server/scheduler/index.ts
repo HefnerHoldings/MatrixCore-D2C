@@ -589,6 +589,12 @@ async function runDailyTasks(): Promise<void> {
     // (`driftsko_snooze_history_retention`) eller env
     // (`DRIFTSKO_SNOOZE_HISTORY_RETENTION_DAYS`).
     const { processDriftskoSnoozeHistoryPrune } = await import("../services/notifications/driftsko-alerts");
+    // Task #2267 — nattlig prune av `storefront_legacy_forward_buckets` så
+    // historikken for v1-endepunkter som fortsatt round-tripper gjennom
+    // legacy-koden ikke vokser ubegrenset. Default retention 30 dager,
+    // konfigurerbar via system_settings (`storefront_legacy_forwards_retention`)
+    // eller env (`STOREFRONT_LEGACY_FORWARDS_RETENTION_DAYS`, range 7–365).
+    const { processStorefrontLegacyForwardsPrune } = await import("./storefront-legacy-forwards-prune");
     // Task #2222 — nattlig opprydding av orphan video-objekter under
     // `${PRIVATE_OBJECT_DIR}/uploads/`. Slipper å betale for video-blobs
     // som ble lastet opp men aldri innsendt via `POST /reviews/video`.
@@ -682,6 +688,7 @@ async function runDailyTasks(): Promise<void> {
       processStorefrontProductEventsPrune(),
       processAiSuggestionLatencyPrune(),
       processDriftskoSnoozeHistoryPrune(),
+      processStorefrontLegacyForwardsPrune(),
       processVideoReviewUploadsCleanup(),
       processUploadImageOrphansCleanup(),
       runCardExpiryWatch(),
@@ -730,6 +737,7 @@ async function runDailyTasks(): Promise<void> {
       "StorefrontProductEventsPrune",
       "AiSuggestionLatencyPrune",
       "DriftskoSnoozeHistoryPrune",
+      "StorefrontLegacyForwardsPrune",
       "VideoReviewUploadsCleanup",
       "UploadImageOrphansCleanup",
       "DunningCardExpiryWatch",

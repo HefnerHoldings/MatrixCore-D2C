@@ -1824,7 +1824,7 @@ function LegacyForwardsPanel() {
       title="V1-endepunkter som fortsatt bruker legacy-kode"
       subtitle={
         data
-          ? `Tellere siden ${formatTime(data.startedAt)} (in-memory, nullstilles ved restart). Rullerende ${data.hours}t-vindu.`
+          ? `Tellere siden ${formatTime(data.startedAt)} (lagret i DB, overlever restart). Rullerende ${data.hours}t-vindu.`
           : "Telemetri for callLegacy-forwarding."
       }
       action={
