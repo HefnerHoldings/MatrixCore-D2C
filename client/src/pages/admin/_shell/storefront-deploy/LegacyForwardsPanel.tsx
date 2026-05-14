@@ -21,6 +21,23 @@ interface LegacyForwardSnapshot {
   endpoints: LegacyForwardEndpoint[];
 }
 
+// Task #2269 — Prune-status (siste kjøring + stale-watch) fra
+// `automation_runs` (kind=`storefront_legacy_forwards_prune`).
+interface LegacyForwardsPruneStatus {
+  lastRun: {
+    startedAt: string | null;
+    finishedAt: string | null;
+    status: "completed" | "failed" | "running" | null;
+    errorMessage: string | null;
+    retentionDays: number | null;
+    cutoffAt: string | null;
+    deleted: number | null;
+  } | null;
+  lastSuccessAt: string | null;
+  isStale: boolean;
+  staleThresholdHours: number;
+}
+
 function Sparkline({ values }: { values: number[] }) {
   const w = 96;
   const h = 22;
@@ -61,6 +78,15 @@ export function LegacyForwardsPanel() {
     refetchInterval: 30_000,
   });
 
+  // Task #2269 — Vis prune-status (sist kjørt + antall slettet) og en
+  // stale-banner hvis siste vellykkede kjøring er > 26 t gammel.
+  const pruneStatusQuery = useQuery<LegacyForwardsPruneStatus>({
+    queryKey: ["/api/admin/storefront-legacy-forwards/prune-status"],
+    queryFn: () =>
+      apiRequest<LegacyForwardsPruneStatus>("/api/admin/storefront-legacy-forwards/prune-status"),
+    refetchInterval: 60_000,
+  });
+
   return (
     <Card
       title="V1-endepunkter som fortsatt bruker legacy-kode"
@@ -86,6 +112,7 @@ export function LegacyForwardsPanel() {
         </Button>
       }
     >
+      <LegacyForwardsPruneStatusBlock query={pruneStatusQuery} />
       {isLoading ? (
         <div className="text-xs text-stone-500" data-testid="text-legacy-forwards-loading">
           Laster…
@@ -164,5 +191,97 @@ export function LegacyForwardsPanel() {
         </div>
       )}
     </Card>
+  );
+}
+
+function LegacyForwardsPruneStatusBlock({
+  query,
+}: {
+  query: ReturnType<typeof useQuery<LegacyForwardsPruneStatus>>;
+}) {
+  const { data, isLoading, error } = query;
+  if (isLoading) {
+    return (
+      <div
+        className="mb-3 text-[11px] text-stone-500"
+        data-testid="text-legacy-prune-loading"
+      >
+        Laster prune-status…
+      </div>
+    );
+  }
+  if (error || !data) {
+    return (
+      <div
+        className="mb-3 text-[11px] text-stone-500"
+        data-testid="text-legacy-prune-error"
+      >
+        Kunne ikke hente prune-status.
+      </div>
+    );
+  }
+
+  const { lastRun, lastSuccessAt, isStale, staleThresholdHours } = data;
+  const lastTs = lastRun?.finishedAt ?? lastRun?.startedAt ?? null;
+  const failed = lastRun?.status === "failed";
+
+  return (
+    <div className="mb-3 space-y-2" data-testid="block-legacy-prune-status">
+      {isStale && (
+        <div
+          className="flex items-start gap-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1.5"
+          data-testid="banner-legacy-prune-stale"
+        >
+          <Info size={13} className="text-amber-700 mt-0.5" />
+          <div>
+            <span className="font-medium">Prune-jobben virker stille.</span>{" "}
+            {lastSuccessAt
+              ? `Siste vellykkede kjøring var ${formatTime(lastSuccessAt)} — eldre enn ${staleThresholdHours} t.`
+              : "Ingen vellykkede kjøringer er registrert ennå."}
+            {" "}Sjekk scheduler-helsen.
+          </div>
+        </div>
+      )}
+      <div
+        className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] rounded px-2 py-1.5 border ${
+          failed
+            ? "text-rose-800 bg-rose-50 border-rose-200"
+            : "text-stone-600 bg-stone-50 border-stone-200"
+        }`}
+      >
+        <span>
+          <span className="text-stone-500">Sist kjørt:</span>{" "}
+          <span className="font-mono" data-testid="text-legacy-prune-last-run">
+            {lastTs ? formatTime(lastTs) : "—"}
+          </span>
+        </span>
+        <span>
+          <span className="text-stone-500">Status:</span>{" "}
+          <span className="font-mono" data-testid="text-legacy-prune-status">
+            {lastRun?.status ?? "—"}
+          </span>
+        </span>
+        <span>
+          <span className="text-stone-500">Slettet:</span>{" "}
+          <span className="font-mono" data-testid="text-legacy-prune-deleted">
+            {lastRun?.deleted ?? 0}
+          </span>
+        </span>
+        {lastRun?.retentionDays !== null && lastRun?.retentionDays !== undefined && (
+          <span>
+            <span className="text-stone-500">Retention:</span>{" "}
+            <span className="font-mono">{lastRun.retentionDays} d</span>
+          </span>
+        )}
+        {failed && lastRun?.errorMessage && (
+          <span
+            className="basis-full text-rose-700"
+            data-testid="text-legacy-prune-error-message"
+          >
+            {lastRun.errorMessage}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
