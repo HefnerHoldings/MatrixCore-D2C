@@ -16,7 +16,10 @@ import {
   previousMonthRange,
   monthStartUtc,
   renderInvoicePdf,
+  getPlatformBillingConfig,
+  setPlatformBillingConfig,
   PLATFORM_BILLING_ALL_TENANTS,
+  type PlatformBillingConfig,
 } from "../services/platform-billing";
 import { resolveFrontBrand } from "../services/front-brand";
 
@@ -136,6 +139,58 @@ export function registerPlatformInvoiceRoutes(app: Express): void {
   const runNowSchema = z.object({
     period: z.enum(["previous", "current"]).default("previous"),
     tenantId: z.string().trim().min(1).max(64).optional(),
+  });
+
+  // Task #2249 — full plattform-billing-config (plan-pris, MVA, overforbruks-
+  // priser, forbruks-tak). Brukes av FakturaAbo-skjemaet. Leser fra
+  // `system_settings.platform_billing` med default-fallback.
+  app.get("/api/admin/platform/billing-config", requireSuperAdmin, async (_req: Request, res: Response) => {
+    try {
+      const config = await getPlatformBillingConfig();
+      return res.json({ config });
+    } catch (err) {
+      logger.error(TAG, "billing-config get failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke hente plattform-billing-config" });
+    }
+  });
+
+  // Task #2249 — UPSERT av plan-pris og forbruks-tak. Trer i kraft for neste
+  // månedsfaktura uten redeploy (planlagt scheduler-jobb leser konfig på run).
+  const intLimitField = z.union([z.number().int().nonnegative(), z.null()]);
+  const numberLimitField = z.union([z.number().nonnegative(), z.null()]);
+  const billingConfigSchema = z.object({
+    basePlanCode: z.string().trim().min(1).max(64),
+    basePlanName: z.string().trim().min(1).max(120),
+    basePlanPriceOre: z.number().int().nonnegative(),
+    vatRate: z.number().int().min(0).max(100),
+    aiOveragePerUnitOre: z.number().int().nonnegative(),
+    apiOveragePerUnitOre: z.number().int().nonnegative(),
+    smsOveragePerUnitOre: z.number().int().nonnegative(),
+    emailOveragePerUnitOre: z.number().int().nonnegative(),
+    storageOveragePerGbOre: z.number().int().nonnegative(),
+    paymentDueDays: z.number().int().min(0).max(180),
+    usageLimits: z.object({
+      aiGenerations: intLimitField,
+      apiCalls: intLimitField,
+      smsSent: intLimitField,
+      emailsSent: intLimitField,
+      storageGb: numberLimitField,
+      users: intLimitField,
+    }),
+  });
+
+  app.post("/api/admin/platform/billing-config", requireSuperAdmin, async (req: Request, res: Response) => {
+    const parsed = billingConfigSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "invalid_payload", details: parsed.error.issues });
+    }
+    try {
+      const config = await setPlatformBillingConfig(parsed.data as PlatformBillingConfig);
+      return res.json({ ok: true, config });
+    } catch (err) {
+      logger.error(TAG, "billing-config save failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke lagre plattform-billing-config" });
+    }
   });
 
   app.post("/api/admin/platform/invoices/run-now", requireSuperAdmin, async (req: Request, res: Response) => {

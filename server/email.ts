@@ -856,6 +856,11 @@ export async function sendGenericEmail(params: {
   metadata?: Record<string, unknown>;
   // Task #486 — front-id for tenant-billing-måling.
   frontId?: string | null;
+  // Task #2250 — valgfrie PDF/binær-vedlegg. Når satt sender vi via
+  // Resend SDK direkte (logAndSend støtter ikke attachments) men beholder
+  // samme communication_logs-kontrakt: én rad pr utsending med status
+  // sent/failed/blocked_dev og samme metadata-form.
+  attachments?: Array<{ filename: string; content: Buffer }>;
 }): Promise<{ ok: boolean; error?: string }> {
   const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
   const type = params.type ?? "marketing_generic";
@@ -895,6 +900,109 @@ export async function sendGenericEmail(params: {
     });
     return { ok: false, error: msg };
   }
+  // Task #2250 — attachments-grenen: Resend krever attachments i selve
+  // emails.send-kallet, så vi må forbi logAndSend og logge selv. Vi
+  // beholder logAndSend-kontrakten (status sent/failed/blocked_dev,
+  // providerMessageId i metadata, frontId-måling).
+  if (params.attachments && params.attachments.length > 0) {
+    const attMeta = params.attachments.map((a) => a.filename);
+    if (process.env.BLOCK_OUTBOUND_COMMS === "true") {
+      console.warn(`[OUTBOUND BLOCKED] E-post med vedlegg ikke sendt → ${params.to} | ${params.subject}`);
+      await logCommunication({
+        channel: "email",
+        type,
+        recipientAddress: params.to,
+        recipientName: params.recipientName ?? null,
+        senderAddress: fromEmail,
+        subject: params.subject,
+        htmlContent: html,
+        status: "blocked_dev",
+        relatedEntityType: params.relatedEntityType ?? null,
+        relatedEntityId: params.relatedEntityId ?? null,
+        metadata: { ...(params.metadata ?? {}), attachmentFilenames: attMeta },
+      });
+      return { ok: true };
+    }
+    try {
+      const sendResult = await client.emails.send({
+        from: fromEmail,
+        to: params.to,
+        subject: params.subject,
+        html,
+        ...(params.text ? { text: params.text } : {}),
+        attachments: params.attachments.map((a) => ({
+          filename: a.filename,
+          content: a.content.toString("base64"),
+        })),
+      });
+      const apiError = (sendResult as { error?: { message?: string } } | undefined)?.error;
+      if (apiError) {
+        const msg = apiError.message ?? "Resend-feil";
+        await logCommunication({
+          channel: "email",
+          type,
+          recipientAddress: params.to,
+          recipientName: params.recipientName ?? null,
+          senderAddress: fromEmail,
+          subject: params.subject,
+          htmlContent: html,
+          status: "failed",
+          errorMessage: msg,
+          relatedEntityType: params.relatedEntityType ?? null,
+          relatedEntityId: params.relatedEntityId ?? null,
+          metadata: { ...(params.metadata ?? {}), attachmentFilenames: attMeta },
+        });
+        return { ok: false, error: msg };
+      }
+      const providerMessageId = (sendResult as { data?: { id?: string } } | undefined)?.data?.id ?? null;
+      const metaWithId: Record<string, unknown> = {
+        ...(params.metadata ?? {}),
+        attachmentFilenames: attMeta,
+      };
+      if (providerMessageId) {
+        metaWithId.provider = "resend";
+        metaWithId.providerMessageId = providerMessageId;
+      }
+      await logCommunication({
+        channel: "email",
+        type,
+        recipientAddress: params.to,
+        recipientName: params.recipientName ?? null,
+        senderAddress: fromEmail,
+        subject: params.subject,
+        htmlContent: html,
+        status: "sent",
+        relatedEntityType: params.relatedEntityType ?? null,
+        relatedEntityId: params.relatedEntityId ?? null,
+        metadata: metaWithId,
+      });
+      if (params.frontId) {
+        try {
+          const { recordUsage } = await import("./services/tenant-billing/meters");
+          await recordUsage(params.frontId, "emails", 1);
+        } catch { /* ignore */ }
+      }
+      return { ok: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      await logCommunication({
+        channel: "email",
+        type,
+        recipientAddress: params.to,
+        recipientName: params.recipientName ?? null,
+        senderAddress: fromEmail,
+        subject: params.subject,
+        htmlContent: html,
+        status: "failed",
+        errorMessage: msg,
+        relatedEntityType: params.relatedEntityType ?? null,
+        relatedEntityId: params.relatedEntityId ?? null,
+        metadata: { ...(params.metadata ?? {}), attachmentFilenames: attMeta },
+      });
+      return { ok: false, error: msg };
+    }
+  }
+
   try {
     await logAndSend(client, {
       type,

@@ -696,6 +696,12 @@ export const productInventory = pgTable("product_inventory", {
   // stil; ved mismatch returnerer serveren 409 INVENTORY_VERSION_
   // MISMATCH istedenfor å overskrive en parallell endring.
   version: integer("version").default(0).notNull(),
+  // Task #2249-followup — ABC/XYZ-klassifisering eies av Drizzle-skjemaet slik
+  // at `db:push --force` ikke dropper kolonnene. Påfylles av
+  // `runWeeklyAbcXyzClassification` (server/services/demand-forecast.ts).
+  abcClass: text("abc_class"),
+  xyzClass: text("xyz_class"),
+  abcXyzClassifiedAt: timestamp("abc_xyz_classified_at"),
   lastSyncedAt: timestamp("last_synced_at").defaultNow().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

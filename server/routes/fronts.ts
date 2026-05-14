@@ -130,6 +130,30 @@ export function registerFrontsRoutes(app: Express): void {
     res.json(summary);
   }));
 
+  // Task #2251 — Helse-sjekk for front-spesifikk avsenderprofil. Når en
+  // ikke-default-front mangler `emailSenderProfileId` faller `resolveFrontBrand()`
+  // stille tilbake til Royal Tan-avsender. Endepunktet eksponerer per-front
+  // status så admin ser hvilke fronter som trenger egen avsender-binding.
+  app.get("/api/admin/health/front-brand", requireAdmin, asyncHandler(async (_req, res) => {
+    const { resolveFrontBrand } = await import("../services/front-brand");
+    const allFronts = await store.getFronts();
+    const items = await Promise.all(
+      allFronts.map(async (f) => {
+        const brand = await resolveFrontBrand(f.id);
+        return {
+          frontId: f.id,
+          slug: f.slug,
+          name: f.name,
+          isDefault: f.isDefault === true,
+          isActive: f.isActive === true,
+          hasOwnSender: Boolean(f.emailSenderProfileId),
+          brandFromEmail: brand.brandFromEmail,
+        };
+      }),
+    );
+    res.json({ fronts: items });
+  }));
+
   app.post("/api/admin/fronts/cleanup-feature-overrides", requireAdmin, asyncHandler(async (_req, res) => {
     const result = await store.pruneRedundantFrontFeatureFlags();
     try {

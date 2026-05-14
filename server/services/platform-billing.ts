@@ -185,6 +185,44 @@ const DEFAULT_CONFIG: PlatformBillingConfig = {
   paymentDueDays: 14,
 };
 
+// Task #2249 — UPSERT av hele plattform-billing-konfigurasjonen via admin-UI.
+// Slår sammen med eksisterende verdier (cardBrand/cardLast4/nextInvoiceAt
+// settes andre steder) slik at vi ikke nuller dem ut når operatør lagrer
+// plan-pris/forbruks-tak.
+export async function setPlatformBillingConfig(
+  next: PlatformBillingConfig,
+): Promise<PlatformBillingConfig> {
+  const { setSystemSetting } = await import("../storage/fronts");
+  const [row] = await db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.key, "platform_billing"))
+    .limit(1);
+  const previous = (row?.value ?? {}) as Record<string, unknown>;
+  // Behold ukjente felter (f.eks. cardBrand, cardLast4, nextInvoiceAt) som
+  // settes av andre flyter, og synk legacy-felt `monthlyAmountOre`/`plan`
+  // slik at det eksisterende /api/admin/platform-billing-endepunktet
+  // fortsatt returnerer riktig pris/plan-navn.
+  const merged = {
+    ...previous,
+    basePlanCode: next.basePlanCode,
+    basePlanName: next.basePlanName,
+    basePlanPriceOre: next.basePlanPriceOre,
+    monthlyAmountOre: next.basePlanPriceOre,
+    plan: next.basePlanName,
+    vatRate: next.vatRate,
+    aiOveragePerUnitOre: next.aiOveragePerUnitOre,
+    apiOveragePerUnitOre: next.apiOveragePerUnitOre,
+    smsOveragePerUnitOre: next.smsOveragePerUnitOre,
+    emailOveragePerUnitOre: next.emailOveragePerUnitOre,
+    storageOveragePerGbOre: next.storageOveragePerGbOre,
+    paymentDueDays: next.paymentDueDays,
+    usageLimits: next.usageLimits,
+  };
+  await setSystemSetting("platform_billing", merged);
+  return next;
+}
+
 export async function getPlatformBillingConfig(): Promise<PlatformBillingConfig> {
   try {
     const [row] = await db
@@ -832,6 +870,47 @@ export function renderInvoiceHtml(
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
+// ===================================================================
+// Task #2250 — PDF-rendering via Puppeteer som rendrer den samme
+// FakturaPdfMal-HTML-en som /api/admin/platform/invoices/:id/pdf
+// genererer i nettleseren. Brukes av scheduler-utsendingen så
+// PDF-vedlegget i e-posten ser identisk ut med admin-forhåndsvisningen.
+// Faller tilbake til jsPDF-rendreren under hvis Puppeteer ikke kan
+// starte (f.eks. manglende Chromium-binær i test-env).
+// ===================================================================
+export async function renderInvoicePdfViaPuppeteer(
+  invoice: PlatformInvoice,
+  lines: PlatformInvoiceLine[],
+  brandName: string,
+  brandUrl: string,
+): Promise<Buffer> {
+  const html = renderInvoiceHtml(invoice, lines, brandName, brandUrl);
+  const puppeteer = await import("puppeteer");
+  const browser = await puppeteer.default.launch({
+    headless: true,
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--single-process",
+    ],
+    timeout: 30000,
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: "networkidle0", timeout: 30000 });
+    const pdf = await page.pdf({
+      format: "A4",
+      printBackground: true,
+      margin: { top: "16mm", right: "16mm", bottom: "16mm", left: "16mm" },
+    });
+    return Buffer.from(pdf);
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
 }
 
 // ===================================================================
