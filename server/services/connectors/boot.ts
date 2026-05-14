@@ -13,6 +13,7 @@ import { processRetryQueue } from "./webhook-runner";
 import { migrateExistingSecrets } from "./migrate-existing-secrets";
 import { runMappingHealthMonitor } from "./mapping-health-monitor";
 import { ensureCriticalConnectorIndexes } from "./schema-self-heal";
+import { subscribePlatformEvent } from "./platform-event-bus";
 
 const TAG = "ConnectorBoot";
 
@@ -40,10 +41,10 @@ export function bootConnectorRegistry(): void {
   // i sin egen provider-init når de aktiveres pr. tenant. Default-
   // subscriberen sørger for at admin uansett ser dispatch-logg.
   try {
-    // Lazy-require for å unngå sirkulær avhengighet ved boot.
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const bus = require("./platform-event-bus") as typeof import("./platform-event-bus");
-    bus.subscribePlatformEvent("discount_code_redeemed", "audit-log", (payload) => {
+    // Static ESM-import (server kjører ESM via tsx; require() er ikke definert).
+    // Verifisert at platform-event-bus ikke importerer tilbake til boot, så
+    // tidligere "lazy-require for å unngå sirkulær avhengighet" var unødvendig.
+    subscribePlatformEvent("discount_code_redeemed", "audit-log", (payload) => {
       logger.info(TAG, "discount_code_redeemed", {
         code: payload.code,
         orderId: payload.orderId,
