@@ -627,7 +627,7 @@ export default function Checkout() {
             {discount === null ? (
               <button
                 type="button"
-                onClick={applyDiscount}
+                onClick={() => { void applyDiscount(); }}
                 disabled={discountBusy || discountInput.trim().length === 0}
                 data-testid="button-apply-discount"
               >

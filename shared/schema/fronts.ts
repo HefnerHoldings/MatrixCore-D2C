@@ -1233,6 +1233,7 @@ export type BlockVariant = typeof blockVariants.$inferSelect;
 // =====================================================================
 
 export const STOREFRONT_FEATURE_KEYS = [
+  "checkout",             // hele checkout-flyten (handlekurv → ordre)
   "subscriptions",        // abonnementer + auto-fornyelse
   "loyalty",              // poeng/rabatt-stiger
   "reviews",              // produktanmeldelser (les + skriv)
@@ -1291,6 +1292,7 @@ export interface StorefrontFeatureMeta {
 }
 
 export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = [
+  { key: "checkout",              label: "Kasse",               description: "Aktiverer hele checkout-flyten (handlekurv → ordre). Slå av kun ved katalog-/showroom-fronter uten salg.", defaultEnabled: true,  severity: "required" },
   { key: "subscriptions",         label: "Abonnementer",        description: "Aktiverer abonnement-API: opprette, fornye, pause og avslutte.", defaultEnabled: true,  severity: "required" },
   { key: "loyalty",               label: "Lojalitet",           description: "Poeng, ranger og lojalitets-belønninger.",                       defaultEnabled: false, severity: "optional" },
   { key: "reviews",               label: "Anmeldelser",         description: "Lesing og innsending av produktanmeldelser.",                   defaultEnabled: true,  severity: "recommended" },

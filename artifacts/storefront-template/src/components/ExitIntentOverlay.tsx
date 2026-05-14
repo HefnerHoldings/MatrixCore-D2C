@@ -80,6 +80,7 @@ export function ExitIntentOverlay({ config: configProp, forceOpen, submitEmail, 
 
   async function onAccept() {
     setError(null);
+    if (!config) return;
     if (config.kind === "ai" && config.aiHandlerUrl) {
       setAccepted("Tar deg til AI-assistenten …");
       try { window.location.assign(config.aiHandlerUrl); } catch { /* test-env */ }
