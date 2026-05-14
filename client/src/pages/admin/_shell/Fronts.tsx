@@ -241,6 +241,12 @@ export default function Fronts() {
     queryKey: ["/api/admin/fronts/health-summary"],
     queryFn: () => fetchJson<FrontHealthSummary>("/api/admin/fronts/health-summary"),
   });
+  // Task #2251 — Avsenderprofil-helse per front (advarer når en
+  // ikke-default-front faller tilbake til Royal Tan-avsender).
+  const brandHealth = useQuery<FrontBrandHealth>({
+    queryKey: ["/api/admin/health/front-brand"],
+    queryFn: () => fetchJson<FrontBrandHealth>("/api/admin/health/front-brand"),
+  });
   const cleanupOverridesMut = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/admin/fronts/cleanup-feature-overrides", {});
@@ -275,6 +281,7 @@ export default function Fronts() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/health/front-brand"] });
       setEditingId(null);
     },
   });
@@ -287,6 +294,7 @@ export default function Fronts() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/health/front-brand"] });
     },
   });
 
@@ -299,6 +307,7 @@ export default function Fronts() {
       qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/fronts/health-summary"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/health/front-brand"] });
       setDeletingFront(null);
     },
   });
@@ -349,6 +358,14 @@ export default function Fronts() {
           onCleanupOverrides={() => cleanupOverridesMut.mutate()}
           cleanupPending={cleanupOverridesMut.isPending}
           cleanupResult={cleanupOverridesMut.data ?? null}
+        />
+      )}
+
+      {/* Task #2251 — Advarsel for fronter uten egen avsenderprofil. */}
+      {brandHealth.data && (
+        <FrontBrandHealthCard
+          data={brandHealth.data}
+          onEdit={(id) => setEditingId(id)}
         />
       )}
 
@@ -1240,6 +1257,75 @@ function FrontHealthCard(props: {
           </button>
         </div>
       </div>
+    </Card>
+  );
+}
+
+// =====================================================================
+// Task #2251 — Helse-widget for front-spesifikk avsenderprofil.
+// =====================================================================
+interface FrontBrandHealthRow {
+  frontId: string;
+  slug: string;
+  name: string;
+  isDefault: boolean;
+  isActive: boolean;
+  hasOwnSender: boolean;
+  brandFromEmail: string;
+}
+interface FrontBrandHealth {
+  fronts: FrontBrandHealthRow[];
+}
+
+function FrontBrandHealthCard(props: {
+  data: FrontBrandHealth;
+  onEdit: (frontId: string) => void;
+}) {
+  const { data, onEdit } = props;
+  // Bare aktive ikke-default-fronter trigger advarsel — default-fronten
+  // er per definisjon Royal Tan-avsenderen.
+  const missing = data.fronts.filter((r) => r.isActive && !r.isDefault && !r.hasOwnSender);
+  if (missing.length === 0) {
+    return (
+      <Card title="Avsenderprofil per front" subtitle="Alle aktive fronter har egen e-postavsender">
+        <div className="text-[12px] text-emerald-700" data-testid="text-brand-health-ok">
+          Ingen fronter faller tilbake til Royal Tan-avsenderen.
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Card title="Avsenderprofil per front" subtitle="Fronter som faller tilbake til Royal Tan-avsenderen">
+      <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-3" data-testid="text-brand-health-warning">
+        {missing.length} aktive front(er) mangler egen avsenderprofil og sender e-post som Royal Tan. Koble en avsenderprofil til hver front for å unngå at kunder mottar feil avsender-navn.
+      </div>
+      <ul className="space-y-2" data-testid="list-brand-health-missing">
+        {missing.map((r) => (
+          <li
+            key={r.frontId}
+            className="flex items-center justify-between border border-slate-200 rounded p-2"
+            data-testid={`brand-health-row-${r.frontId}`}
+          >
+            <div className="text-[12px]">
+              <div className="font-medium text-slate-800">
+                {r.name}
+                <span className="ml-2 font-mono text-[11px] text-slate-500">{r.slug}</span>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Sender nå som: <span className="font-mono">{r.brandFromEmail}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onEdit(r.frontId)}
+              className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50"
+              data-testid={`btn-bind-sender-${r.frontId}`}
+            >
+              Koble avsender
+            </button>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
