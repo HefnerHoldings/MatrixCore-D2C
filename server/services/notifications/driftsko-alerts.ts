@@ -252,7 +252,12 @@ export type AlertKind =
   // front-opprettelse / re-trigger. Drift må gripe inn (rette CNAME,
   // sjekke API-token e.l.) før wizarden kan fullføres.
   | "dns_provision_failed"
-  | "dns_provision_mismatch";
+  | "dns_provision_mismatch"
+  // Task #2254 — aktiv front uten egen email-sender-profil. `resolveFrontBrand`
+  // faller stille tilbake til Royal Tan-avsender, så fronten begynner å sende
+  // som "Royal Tan". Drift må koble en sender før utgående e-post går ut med
+  // feil avsender.
+  | "front_brand_fallback";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -267,6 +272,7 @@ const KIND_LABELS: Record<AlertKind, string> = {
   front_checkout_stale: "Front uten vellykket checkout",
   dns_provision_failed: "Auto-DNS feilet",
   dns_provision_mismatch: "Auto-DNS peker feil",
+  front_brand_fallback: "Front uten egen avsender (faller til Royal Tan)",
 };
 
 interface AlertCandidate {

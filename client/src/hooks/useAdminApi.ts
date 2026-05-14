@@ -307,10 +307,11 @@ export function useExportCustomersCsv() {
 
 // Task #1985 (K-3) — Segment-triggers per audience-segment.
 
-export function useOrderStats(days = 30) {
+export function useOrderStats(days = 30, options?: { retry?: number | boolean }) {
   return useQuery<OrderStats>({
     queryKey: [`/api/orders/stats?days=${days}`],
     queryFn: () => fetchJson<OrderStats>(`/api/orders/stats?days=${days}`),
+    ...(options?.retry !== undefined ? { retry: options.retry } : {}),
   });
 }
 

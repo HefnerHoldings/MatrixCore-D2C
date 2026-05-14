@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
+import { useOrderStats } from "@/hooks/useAdminApi";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 import { fmtCompact, fmtPercent, fmtTime } from "@/components/admin/shared/formatters";
@@ -36,11 +37,11 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
     queryFn: () => apiRequest<any>("/api/analytics/overview?days=30"),
     retry: 1,
   });
-  const orderStatsQ = useQuery({
-    queryKey: ["order-stats-dashboard"],
-    queryFn: () => apiRequest<any>("/api/orders/stats"),
-    retry: 1,
-  });
+  // Bruker delt useOrderStats(30) (canonical key) — samme data som server-default,
+  // men deler cache med EcomKommandoSentral/SSE-invalideringer så vi unngår
+  // duplikat-fetch ved admin-load (logg 2026-05-14: 4-5 calls innen 1 sek).
+  // Beholder retry:1 fra opprinnelig dashboard-policy (transient 5xx-resilience).
+  const orderStatsQ = useOrderStats(30, { retry: 1 });
   const visitorStatsQ = useQuery({
     queryKey: ["admin-visitor-profiles-count"],
     queryFn: () => apiRequest<{ visitors: any[]; total: number }>("/api/admin/visitor-profiles?limit=1&offset=0"),

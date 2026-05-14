@@ -361,10 +361,13 @@ export default function Fronts() {
         />
       )}
 
-      {/* Task #2251 — Advarsel for fronter uten egen avsenderprofil. */}
+      {/* Task #2251 — Advarsel for fronter uten egen avsenderprofil.
+           Task #2255 — "Koble avsender" åpner en inline-velger (kun
+           emailSenderProfileId) i stedet for hele front-redigeringsmodalen. */}
       {brandHealth.data && (
         <FrontBrandHealthCard
           data={brandHealth.data}
+          senders={senders.data ?? []}
           onEdit={(id) => setEditingId(id)}
         />
       )}
@@ -1279,12 +1282,51 @@ interface FrontBrandHealth {
 
 function FrontBrandHealthCard(props: {
   data: FrontBrandHealth;
+  senders: ProfileLite[];
   onEdit: (frontId: string) => void;
 }) {
-  const { data, onEdit } = props;
+  const { data, senders, onEdit } = props;
+  const qc = useQueryClient();
+  // Task #2255 — Inline-velger: når satt åpner vi en liten popover med kun
+  // emailSenderProfileId-feltet i stedet for hele front-editoren.
+  const [bindingFrontId, setBindingFrontId] = useState<string | null>(null);
+  const [pickedSenderId, setPickedSenderId] = useState<string>("");
+  const [bindError, setBindError] = useState<string | null>(null);
+
+  const bindMut = useMutation({
+    mutationFn: async (args: { frontId: string; emailSenderProfileId: string }) => {
+      // Sender BARE emailSenderProfileId — server gjør partial update så
+      // ingen andre felt på fronten røres.
+      const res = await apiRequest("PATCH", `/api/admin/fronts/${args.frontId}`, {
+        emailSenderProfileId: args.emailSenderProfileId,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/health/front-brand"] });
+      setBindingFrontId(null);
+      setPickedSenderId("");
+      setBindError(null);
+    },
+    onError: (e: unknown) => {
+      setBindError(describeError(e as Error));
+    },
+  });
+
+  function openBinder(frontId: string) {
+    setBindingFrontId(frontId);
+    // Velg default-avsender hvis tilgjengelig, ellers første i lista.
+    const def = senders.find((s) => s.isDefault) ?? senders[0];
+    setPickedSenderId(def?.id ?? "");
+    setBindError(null);
+  }
+
   // Bare aktive ikke-default-fronter trigger advarsel — default-fronten
   // er per definisjon Royal Tan-avsenderen.
   const missing = data.fronts.filter((r) => r.isActive && !r.isDefault && !r.hasOwnSender);
+  const bindingRow = bindingFrontId ? missing.find((r) => r.frontId === bindingFrontId) ?? null : null;
+
   if (missing.length === 0) {
     return (
       <Card title="Avsenderprofil per front" subtitle="Alle aktive fronter har egen e-postavsender">
@@ -1295,38 +1337,133 @@ function FrontBrandHealthCard(props: {
     );
   }
   return (
-    <Card title="Avsenderprofil per front" subtitle="Fronter som faller tilbake til Royal Tan-avsenderen">
-      <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-3" data-testid="text-brand-health-warning">
-        {missing.length} aktive front(er) mangler egen avsenderprofil og sender e-post som Royal Tan. Koble en avsenderprofil til hver front for å unngå at kunder mottar feil avsender-navn.
-      </div>
-      <ul className="space-y-2" data-testid="list-brand-health-missing">
-        {missing.map((r) => (
-          <li
-            key={r.frontId}
-            className="flex items-center justify-between border border-slate-200 rounded p-2"
-            data-testid={`brand-health-row-${r.frontId}`}
-          >
-            <div className="text-[12px]">
-              <div className="font-medium text-slate-800">
-                {r.name}
-                <span className="ml-2 font-mono text-[11px] text-slate-500">{r.slug}</span>
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                Sender nå som: <span className="font-mono">{r.brandFromEmail}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onEdit(r.frontId)}
-              className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50"
-              data-testid={`btn-bind-sender-${r.frontId}`}
+    <>
+      <Card title="Avsenderprofil per front" subtitle="Fronter som faller tilbake til Royal Tan-avsenderen">
+        <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-3" data-testid="text-brand-health-warning">
+          {missing.length} aktive front(er) mangler egen avsenderprofil og sender e-post som Royal Tan. Koble en avsenderprofil til hver front for å unngå at kunder mottar feil avsender-navn.
+        </div>
+        <ul className="space-y-2" data-testid="list-brand-health-missing">
+          {missing.map((r) => (
+            <li
+              key={r.frontId}
+              className="flex items-center justify-between border border-slate-200 rounded p-2"
+              data-testid={`brand-health-row-${r.frontId}`}
             >
-              Koble avsender
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Card>
+              <div className="text-[12px]">
+                <div className="font-medium text-slate-800">
+                  {r.name}
+                  <span className="ml-2 font-mono text-[11px] text-slate-500">{r.slug}</span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Sender nå som: <span className="font-mono">{r.brandFromEmail}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => openBinder(r.frontId)}
+                  className="text-[11px] border border-slate-300 text-slate-700 rounded px-2 py-1 hover:bg-slate-50"
+                  data-testid={`btn-bind-sender-${r.frontId}`}
+                >
+                  Koble avsender
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onEdit(r.frontId)}
+                  className="text-[11px] text-slate-500 underline-offset-2 hover:underline px-1"
+                  data-testid={`btn-open-front-editor-${r.frontId}`}
+                  title="Åpne hele front-redigeringen"
+                >
+                  Rediger front
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      {bindingRow && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-6"
+          onClick={() => !bindMut.isPending && setBindingFrontId(null)}
+          data-testid="modal-bind-sender"
+        >
+          <div
+            className="bg-white rounded-lg max-w-sm w-full shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between p-4 border-b border-slate-100">
+              <h2 className="text-base font-semibold text-slate-900" data-testid="text-bind-sender-title">
+                Koble avsender til {bindingRow.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setBindingFrontId(null)}
+                className="text-slate-400 hover:text-slate-700"
+                data-testid="btn-close-bind-sender"
+                disabled={bindMut.isPending}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="text-[12px] text-slate-600">
+                Velg hvilken avsenderprofil <span className="font-mono">{bindingRow.slug}</span> skal sende e-post fra. Ingen andre felt på fronten endres.
+              </div>
+              {senders.length === 0 ? (
+                <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2" data-testid="text-bind-sender-empty">
+                  Ingen avsenderprofiler tilgjengelig. Opprett en under MatrixCore → Avsenderprofiler først.
+                </div>
+              ) : (
+                <label className="block text-[12px] text-slate-700">
+                  <span className="block mb-1">Avsenderprofil</span>
+                  <select
+                    value={pickedSenderId}
+                    onChange={(e) => setPickedSenderId(e.target.value)}
+                    className="w-full border border-slate-300 rounded px-2 py-1.5 text-sm"
+                    data-testid="select-bind-sender"
+                    disabled={bindMut.isPending}
+                  >
+                    {senders.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}{s.isDefault ? " (default)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {bindError && (
+                <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-2" data-testid="text-bind-sender-error">
+                  {bindError}
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 p-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setBindingFrontId(null)}
+                className="text-sm border border-slate-200 rounded-md px-3 py-1.5"
+                data-testid="btn-cancel-bind-sender"
+                disabled={bindMut.isPending}
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!pickedSenderId) return;
+                  bindMut.mutate({ frontId: bindingRow.frontId, emailSenderProfileId: pickedSenderId });
+                }}
+                disabled={bindMut.isPending || !pickedSenderId || senders.length === 0}
+                className="text-sm bg-cyan-600 hover:bg-cyan-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+                data-testid="btn-confirm-bind-sender"
+              >
+                {bindMut.isPending ? "Lagrer …" : "Lagre"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -421,6 +421,11 @@ async function runHourlyTasks(): Promise<void> {
     const { processAiSuggestionCachePrune } = await import("./ai-suggestion-cache-prune");
     // Task #2213 — Hourly snapshot av AI-cache-tellerne for sparkline.
     const { processAiSuggestionCacheSnapshot } = await import("./ai-suggestion-cache-snapshot");
+    // Task #2254 — varsler drift når en aktiv front mangler egen email-sender
+    // og dermed faller stille tilbake til Royal Tan-avsender. Dispatcher-en
+    // dedup'er per (kind, entityKey=frontId) innen `dedupWindowMinutes`, så
+    // hourly cadence gir én varsling per front per ~time uten spam.
+    const { processFrontBrandFallbackWatch } = await import("./front-brand-fallback-watch");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -450,9 +455,10 @@ async function runHourlyTasks(): Promise<void> {
       processSearchAbAutoStop(),
       processAiSuggestionCachePrune(),
       processAiSuggestionCacheSnapshot(),
+      processFrontBrandFallbackWatch(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
