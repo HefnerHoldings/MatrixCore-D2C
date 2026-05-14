@@ -26,12 +26,30 @@ let cachedCreds: ResendCreds | null = null;
 
 async function getResendCreds(): Promise<ResendCreds> {
   if (cachedCreds) return cachedCreds;
-  const { requireConnectorSettings } = await import("../lib/replit-connector");
-  const settings = await requireConnectorSettings("resend");
-  if (!settings.api_key) throw new Error("Resend not connected");
+  // Task #2249-followup — connector-API er primær for å bevare verifisert
+  // `from_email` (operativt satt). Env (`RESEND_API_KEY` + valgfri
+  // `RESEND_FROM_EMAIL`) er fallback ved connector-feil/timeout slik at
+  // scheduler-jobben (53/53 feilet 2026-05-14) ikke krasjer hele runden.
+  try {
+    const { requireConnectorSettings } = await import("../lib/replit-connector");
+    const settings = await requireConnectorSettings("resend");
+    if (settings.api_key) {
+      cachedCreds = {
+        apiKey: settings.api_key,
+        fromEmail: settings.from_email ?? process.env.RESEND_FROM_EMAIL ?? "noreply@betakaroten.plus",
+      };
+      return cachedCreds;
+    }
+  } catch (err) {
+    logger.warn(TAG, "connector-lookup feilet, prøver RESEND_API_KEY env-fallback", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  const envKey = process.env.RESEND_API_KEY;
+  if (!envKey) throw new Error("Resend not connected");
   cachedCreds = {
-    apiKey: settings.api_key,
-    fromEmail: settings.from_email ?? "noreply@betakaroten.plus",
+    apiKey: envKey,
+    fromEmail: process.env.RESEND_FROM_EMAIL ?? "noreply@betakaroten.plus",
   };
   return cachedCreds;
 }
