@@ -22,7 +22,7 @@
 
 import { logger } from "../logger";
 import { storage } from "../storage";
-import { dispatchAdHocAlert } from "../services/notifications/driftsko-alerts";
+import { dispatchAdHocAlert, isAlertSnoozed } from "../services/notifications/driftsko-alerts";
 import type { Front } from "@shared/schema/fronts";
 
 const TAG = "FrontBrandFallbackWatch";
@@ -40,12 +40,14 @@ export interface FrontBrandFallbackWatchResult {
   dispatched: string[];
   skipped: string[];
   throttled: string[];
+  snoozed: string[];
   failed: string[];
 }
 
 export interface FrontBrandFallbackWatchDeps {
   getFronts?: () => Promise<Front[]>;
   dispatch?: typeof dispatchAdHocAlert;
+  isSnoozed?: (kind: "front_brand_fallback", entityKey: string) => Promise<boolean>;
   now?: () => number;
   throttleMs?: number;
 }
@@ -55,6 +57,7 @@ export async function processFrontBrandFallbackWatch(
 ): Promise<FrontBrandFallbackWatchResult> {
   const getFronts = deps.getFronts ?? (() => storage.getFronts());
   const dispatch = deps.dispatch ?? dispatchAdHocAlert;
+  const isSnoozed = deps.isSnoozed ?? ((kind, entityKey) => isAlertSnoozed(kind, entityKey));
   const now = (deps.now ?? Date.now)();
   const throttleMs = deps.throttleMs ?? ALERT_REPEAT_MS;
   const result: FrontBrandFallbackWatchResult = {
@@ -62,6 +65,7 @@ export async function processFrontBrandFallbackWatch(
     dispatched: [],
     skipped: [],
     throttled: [],
+    snoozed: [],
     failed: [],
   };
 
@@ -95,6 +99,21 @@ export async function processFrontBrandFallbackWatch(
     if (previous !== undefined && now - previous < throttleMs) {
       result.throttled.push(front.id);
       continue;
+    }
+    // Task #2259 — drift kan kvittere ut varselet midlertidig (white-label-
+    // pilot e.l.). Sjekk snooze før vi går til dispatcher.
+    try {
+      const snoozed = await isSnoozed("front_brand_fallback", front.id);
+      if (snoozed) {
+        result.snoozed.push(front.id);
+        continue;
+      }
+    } catch (err) {
+      // Snooze-sjekk skal ikke blokkere varsling — logg og fortsett.
+      logger.warn(TAG, "isSnoozed feilet — fortsetter med dispatch", {
+        frontId: front.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
     try {
       const title = `Front uten egen avsender: ${front.name}`;
@@ -142,7 +161,7 @@ export async function processFrontBrandFallbackWatch(
   if (result.scanned > 0) {
     logger.info(
       TAG,
-      `Skannet ${result.scanned} kandidat(er) — dispatched:${result.dispatched.length} throttled:${result.throttled.length} skipped:${result.skipped.length} failed:${result.failed.length}`,
+      `Skannet ${result.scanned} kandidat(er) — dispatched:${result.dispatched.length} throttled:${result.throttled.length} snoozed:${result.snoozed.length} skipped:${result.skipped.length} failed:${result.failed.length}`,
     );
   }
 

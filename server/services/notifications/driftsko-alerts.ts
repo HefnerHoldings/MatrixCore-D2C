@@ -228,6 +228,156 @@ async function recordDispatch(params: {
 }
 
 // ---------------------------------------------------------------------------
+// Snooze-tabell — Task #2259
+//
+// Drift kan midlertidig undertrykke et alert per (kind, entityKey) når en
+// front bevisst sender uten egen avsender (f.eks. white-label-pilot). Uten
+// snooze ville `processFrontBrandFallbackWatch` repetere varselet hver 24t
+// så lenge fronten lever.
+//
+// Tabellen er bevisst delt på tvers av alle AlertKind selv om den i dag
+// kun forbrukes av front-brand-fallback-watch'en — samme mønster (admin
+// kvitterer ut et kjent vedvarende varsel for N dager) er åpenbart nyttig
+// for andre kinds (dispute_deadline, payout_missing osv.) i fremtiden, og
+// PK-en (kind, entity_key) gir naturlig isolasjon.
+// ---------------------------------------------------------------------------
+
+let ensureSnoozeTablePromise: Promise<void> | null = null;
+
+export async function ensureDriftskoSnoozeTable(): Promise<void> {
+  if (ensureSnoozeTablePromise) return ensureSnoozeTablePromise;
+  const promise = (async () => {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS driftsko_alert_snoozes (
+        kind TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        expires_at TIMESTAMP NOT NULL,
+        reason TEXT,
+        snoozed_by TEXT,
+        snoozed_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (kind, entity_key)
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS driftsko_alert_snoozes_expires_idx
+        ON driftsko_alert_snoozes(kind, expires_at)
+    `);
+  })();
+  ensureSnoozeTablePromise = promise.catch((err) => {
+    logger.error("DriftskoAlerts", "ensureDriftskoSnoozeTable feilet", { error: String(err) });
+    ensureSnoozeTablePromise = null;
+    throw err;
+  });
+  return ensureSnoozeTablePromise.catch(() => undefined);
+}
+
+export interface DriftskoAlertSnoozeRow {
+  kind: string;
+  entityKey: string;
+  expiresAt: string;
+  reason: string | null;
+  snoozedBy: string | null;
+  snoozedAt: string;
+}
+
+export async function isAlertSnoozed(
+  kind: string,
+  entityKey: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  await ensureDriftskoSnoozeTable();
+  try {
+    const rows = (await db.execute(sql`
+      SELECT 1
+      FROM driftsko_alert_snoozes
+      WHERE kind = ${kind}
+        AND entity_key = ${entityKey}
+        AND expires_at > ${now}
+      LIMIT 1
+    `)).rows as Array<unknown>;
+    return rows.length > 0;
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "isAlertSnoozed feilet — antar ikke-snoozet", {
+      error: String(err),
+    });
+    return false;
+  }
+}
+
+export async function snoozeAlert(params: {
+  kind: AlertKind;
+  entityKey: string;
+  expiresAt: Date;
+  reason?: string | null;
+  snoozedBy?: string | null;
+}): Promise<DriftskoAlertSnoozeRow> {
+  await ensureDriftskoSnoozeTable();
+  await db.execute(sql`
+    INSERT INTO driftsko_alert_snoozes (kind, entity_key, expires_at, reason, snoozed_by, snoozed_at)
+    VALUES (${params.kind}, ${params.entityKey}, ${params.expiresAt}, ${params.reason ?? null}, ${params.snoozedBy ?? null}, NOW())
+    ON CONFLICT (kind, entity_key) DO UPDATE SET
+      expires_at = EXCLUDED.expires_at,
+      reason = EXCLUDED.reason,
+      snoozed_by = EXCLUDED.snoozed_by,
+      snoozed_at = NOW()
+  `);
+  return {
+    kind: params.kind,
+    entityKey: params.entityKey,
+    expiresAt: params.expiresAt.toISOString(),
+    reason: params.reason ?? null,
+    snoozedBy: params.snoozedBy ?? null,
+    snoozedAt: new Date().toISOString(),
+  };
+}
+
+export async function unsnoozeAlert(kind: string, entityKey: string): Promise<void> {
+  await ensureDriftskoSnoozeTable();
+  await db.execute(sql`
+    DELETE FROM driftsko_alert_snoozes
+    WHERE kind = ${kind} AND entity_key = ${entityKey}
+  `);
+}
+
+export async function listAlertSnoozes(kind?: string): Promise<DriftskoAlertSnoozeRow[]> {
+  await ensureDriftskoSnoozeTable();
+  try {
+    const rows = (kind
+      ? await db.execute(sql`
+          SELECT kind, entity_key, expires_at, reason, snoozed_by, snoozed_at
+          FROM driftsko_alert_snoozes
+          WHERE kind = ${kind} AND expires_at > NOW()
+          ORDER BY expires_at ASC
+        `)
+      : await db.execute(sql`
+          SELECT kind, entity_key, expires_at, reason, snoozed_by, snoozed_at
+          FROM driftsko_alert_snoozes
+          WHERE expires_at > NOW()
+          ORDER BY expires_at ASC
+        `)
+    ).rows as Array<{
+      kind: string;
+      entity_key: string;
+      expires_at: string | Date;
+      reason: string | null;
+      snoozed_by: string | null;
+      snoozed_at: string | Date;
+    }>;
+    return rows.map((r) => ({
+      kind: r.kind,
+      entityKey: r.entity_key,
+      expiresAt: r.expires_at instanceof Date ? r.expires_at.toISOString() : new Date(r.expires_at).toISOString(),
+      reason: r.reason,
+      snoozedBy: r.snoozed_by,
+      snoozedAt: r.snoozed_at instanceof Date ? r.snoozed_at.toISOString() : new Date(r.snoozed_at).toISOString(),
+    }));
+  } catch (err) {
+    logger.error("DriftskoAlerts", "listAlertSnoozes feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Alert-dispatcher
 // ---------------------------------------------------------------------------
 
