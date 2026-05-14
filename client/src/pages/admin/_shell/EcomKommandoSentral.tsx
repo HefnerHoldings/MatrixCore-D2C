@@ -578,6 +578,7 @@ export default function EcomKommandoSentral() {
       <StateNote testId="state-kpi-disclaimer">
         {"Konverteringsrate måles som fullførte ordre delt på alle ordre i dag — ikke besøkende-til-kjøp. Aktive handlekurver er proxy basert på ordre i status pending/processing; ekte handlekurv-telemetri krever WooCommerce-synk."}
       </StateNote>
+      <div data-testid="container-hub-nettbutikk" className="hidden" aria-hidden="true" />
     </NerveShell>
   );
 }

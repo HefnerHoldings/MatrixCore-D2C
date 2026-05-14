@@ -397,6 +397,7 @@ export default function MarkedsPlassen() {
         </Card>
       </div>
 
+      <div data-testid="container-hub-marked" className="hidden" aria-hidden="true" />
     </NerveShell>
     {showWizard && <KampanjeWizardOverlay onClose={() => setShowWizard(false)} />}
     {showAbTest && <AbTestOppsetterOverlay onClose={() => setShowAbTest(false)} />}

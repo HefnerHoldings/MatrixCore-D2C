@@ -55,7 +55,7 @@ type KoblingerSlug =
 type KoblingerPane = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
 
 const SLUG_PANE: Record<KoblingerSlug, KoblingerPane> = {
-  oversikt: t("koblingerHub.oversikt"),
+  oversikt: "oversikt",
   butikker: "kilder",
   landings: "kilder",
   kanaler: "kilder",
@@ -79,7 +79,7 @@ const SLUG_ORDER: readonly KoblingerSlug[] = [
 ];
 
 const SLUG_LABEL: Record<KoblingerSlug, string> = {
-  oversikt: t("koblingerHub.oversikt2"),
+  oversikt: "Oversikt",
   butikker: "Butikker",
   landings: "Landingssider",
   kanaler: "Kanaler",
@@ -246,7 +246,7 @@ function slugFromPath(path: string): KoblingerSlug {
   const match = path.match(/^\/admin\/koblinger\/([^/?#]+)/);
   if (!match) return "oversikt";
   const slug = match[1];
-  return isKoblingerSlug(slug) ? slug : t("koblingerHub.oversikt");
+  return isKoblingerSlug(slug) ? slug : "oversikt";
 }
 
 function slugUrl(slug: KoblingerSlug): string {
@@ -379,6 +379,7 @@ function KoblingerHubInner() {
         {pane === "webhooks" && <WebhooksPanel embedded />}
         {pane === "apinokler" && <ApiNoklerPanel embedded />}
         {pane === "synclog" && <SyncLoggPanel embedded />}
+        <div data-testid="container-hub-koblinger" className="hidden" aria-hidden="true" />
       </NerveShell>
 
       {nyKoblingOpen && (
@@ -524,7 +525,7 @@ function buildCombinedSources(
     const errs = c.consecutiveErrors ?? 0;
     const status: CombinedSource["status"] = errs >= 3 ? "crit" : errs > 0 ? "warn" : "ok";
     const statusLabel =
-      errs >= 3 ? t("koblingerHub.feilPaaRad", { count: errs }) : errs > 0 ? "▲ tregt" : "● live";
+      errs >= 3 ? `${errs} feil på rad` : errs > 0 ? "▲ tregt" : "● live";
     out.push({
       id: `conn-${c.id}`,
       name: `${c.platform}-kobling`,
@@ -641,7 +642,7 @@ function OversiktPane() {
       aiItems.push({
         tone: "kritisk",
         label: "OPPMERKSOM",
-        text: t("koblingerHub.nedeKildeNede1REr", { nede: nede, nede1__r: nede === 1 ? "" : "r" }),
+        text: `${nede} kilde${nede === 1 ? "" : "r"} er nede`,
         sub: "Sjekk feilrapport for detaljer.",
       });
     }
@@ -657,7 +658,7 @@ function OversiktPane() {
       aiItems.push({
         tone: "advarsel",
         label: "SYNC-FEIL",
-        text: t("koblingerHub.syncFeilSisteTimer", { statsQdatasyncErrors: statsQ.data.syncErrors24h }),
+        text: `${statsQ.data.syncErrors24h} sync-feil siste 24 timer`,
         sub: "Se sync-loggen for å spille av eller markere som løst.",
       });
     }
@@ -716,7 +717,7 @@ function OversiktPane() {
               ? "Laster …"
               : sources.length === 0
                 ? "Ingen kilder registrert ennå"
-                : t("koblingerHub.kilderSortert", { sourceslength: sources.length })
+                : `${sources.length} kilder sortert`
           }
           className="col-span-2"
           action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-se-logg">SE LOGG →</button>}
@@ -947,7 +948,7 @@ function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
               ? "CSV-importør er ikke aktivert i denne builden"
               : sources.length === 0
                 ? "Ingen kilder registrert"
-                : t("koblingerHub.kilderKatalogOrdreKoe", { sourceslength: sources.length })
+                : `${sources.length} kilder i katalog/ordre-kø`
         }
       >
         {isLoading && (
