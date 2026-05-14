@@ -4,7 +4,7 @@ import connectPgSimple from "connect-pg-simple";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { users } from "@shared/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { type UserRole, type Section, hasSection, canDelete as canDeleteRole } from "@shared/permissions";
 import { logger } from "./logger";
 import { randomBytes } from "crypto";
@@ -344,6 +344,29 @@ export async function adminTestLogin(req: Request, res: Response) {
   }
   const provided = req.header("x-test-bot-secret") || (req.body && req.body.secret);
   if (!provided || provided !== expected) {
+    // Task #2277 — logg avviste secret-forsøk i audit_logs slik at brute-
+    // force mot endepunktet (særlig når ENABLE_TEST_BOT_LOGIN=1 er på i
+    // staging/prod-look-alike) blir synlig i ettertid. Skrives best-effort
+    // — feil her skal ikke blokkere 401-responsen.
+    const ip = req.ip ?? null;
+    const userAgent = req.header("user-agent") ?? null;
+    const reason = provided ? "invalid_secret" : "missing_secret";
+    const detailsJson = JSON.stringify({ reason, userAgent });
+    db.execute(sql`
+      INSERT INTO audit_logs (action, entity_type, entity_id, admin_user, details, ip_address)
+      VALUES (
+        'admin.test_login.rejected',
+        'auth',
+        ${TEST_BOT_EMAIL},
+        'test-bot',
+        ${detailsJson}::jsonb,
+        ${ip}
+      )
+    `).catch((err) => {
+      logger.warn("Auth", "Kunne ikke skrive audit-log for avvist test-bot-login", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
     return res.status(401).json({ error: "Ugyldig test-bot-secret" });
   }
   try {

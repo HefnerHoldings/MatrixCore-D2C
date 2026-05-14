@@ -1030,7 +1030,11 @@ export async function registerRoutes(
   // Task #2275 — Test-bot-bypass for testing-skillen. Endepunktet er
   // gated på `NODE_ENV !== "production"` ELLER `ENABLE_TEST_BOT_LOGIN=1` +
   // `x-test-bot-secret`-header. Se `docs/architecture/17-admin-e2e-testing.md`.
-  app.post("/api/admin/test-login", adminTestLogin);
+  // Task #2277 — samme rate-limit som vanlig admin-login (5/15min) slik
+  // at endepunktet ikke kan brute-forces når `ENABLE_TEST_BOT_LOGIN=1` er
+  // skrudd på i staging/prod-look-alike. Avviste secret-forsøk skrives
+  // til `audit_logs` i `adminTestLogin`.
+  app.post("/api/admin/test-login", loginLimiter, adminTestLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
