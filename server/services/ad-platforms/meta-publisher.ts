@@ -153,6 +153,25 @@ export const metaAdPublisher: AdPlatformPublisher = {
       );
     }
 
+    // Task #2374 — Pricing-rules gate FØR vi laster opp til Meta. Hvis
+    // creative annonserer en pris som bryter en `severity=block`-regel,
+    // avslå publisering. Modul-import er lazy så vi unngår sykliske
+    // import i tester.
+    try {
+      const mod = await import("../profit-engine/pricing-rules");
+      const verdict = await mod.evaluatePricingRulesForCreative(creative.id, "meta");
+      if (verdict.block) {
+        throw new AdPublishError(
+          "invalid_input",
+          `Pricing-regler blokkerte publisering: ${verdict.reason || "ukjent grunn"}`,
+          "meta",
+        );
+      }
+    } catch (err) {
+      if (err instanceof AdPublishError) throw err;
+      console.warn(`[meta-publisher] Pricing-rules-evaluering feilet: ${err instanceof Error ? err.message : err}`);
+    }
+
     // Steg 1: opprett adcreative under ad-kontoen.
     const creativeBody: Record<string, unknown> = {
       name: creative.name,

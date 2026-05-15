@@ -31,6 +31,16 @@ export interface ResolvedPrice {
   priceListId?: string;
   contractId?: string;
   minQuantity?: number;
+  // Task #2374 — Fase 3: pricing-rules-evaluering på resolvert pris.
+  // `mustBlock=true` ⇒ pris bryter en `severity=block`-regel og bør ikke
+  // brukes (UI viser rød ramme + krever override). `warn` populeres av
+  // `severity=warn`-regler.
+  pricingRules?: {
+    mustBlock: boolean;
+    hasWarn: boolean;
+    blockReasons: string[];
+    warnReasons: string[];
+  };
 }
 
 export interface ResolvePriceInput {
@@ -83,13 +93,13 @@ export async function resolvePrice(input: ResolvePriceInput): Promise<ResolvedPr
       if (c.validTo && c.validTo < now) continue;
       const tier = pickContractTier((c.tiers as ContractTier[]) ?? [], input.quantity);
       if (tier) {
-        return {
+        return await attachPricingRules({
           priceOre: tier.priceOre,
           currency,
           source: "contract",
           contractId: c.id,
           minQuantity: tier.minVolume,
-        };
+        }, input.productId);
       }
     }
   }
@@ -156,14 +166,29 @@ export async function resolvePrice(input: ResolvePriceInput): Promise<ResolvedPr
       });
     const best = candidates[0];
     if (best) {
-      return {
+      const resolved: ResolvedPrice = {
         priceOre: best.priceOre,
         currency,
         source: "price_list",
         priceListId: a.priceListId,
         minQuantity: best.minQuantity,
       };
+      return await attachPricingRules(resolved, input.productId);
     }
   }
   return null;
+}
+
+// Task #2374 — Hekt pricing-rules-evaluering på en resolvert pris så
+// admin-UI kan vise rød/gul ramme i tilbud-bygger uten å måtte gjøre
+// ekstra API-kall. Importeres dynamisk for å unngå sirkulære imports.
+async function attachPricingRules(resolved: ResolvedPrice, productId: string): Promise<ResolvedPrice> {
+  try {
+    const mod = await import("../profit-engine");
+    const evaluations = await mod.evaluatePricingRules(productId, { channel: "b2b", fulfillmentMethod: "all" }, resolved.priceOre);
+    const summary = mod.summarizePricingRules(evaluations);
+    return { ...resolved, pricingRules: summary };
+  } catch {
+    return resolved;
+  }
 }

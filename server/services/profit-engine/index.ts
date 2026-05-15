@@ -440,6 +440,29 @@ export interface PricingRuleEvaluation {
   reason: string;
 }
 
+// Aggregerer en liste av evaluations til boolske flagg som kallere
+// (kampanje-publisering, B2B-quote-lagring) bruker for å gate.
+export function summarizePricingRules(evaluations: PricingRuleEvaluation[]): {
+  mustBlock: boolean;
+  hasWarn: boolean;
+  blockReasons: string[];
+  warnReasons: string[];
+} {
+  const blockReasons: string[] = [];
+  const warnReasons: string[] = [];
+  for (const e of evaluations) {
+    if (!e.violated) continue;
+    if (e.rule.severity === "block") blockReasons.push(e.reason);
+    else warnReasons.push(e.reason);
+  }
+  return {
+    mustBlock: blockReasons.length > 0,
+    hasWarn: warnReasons.length > 0,
+    blockReasons,
+    warnReasons,
+  };
+}
+
 export async function evaluatePricingRules(
   productId: string,
   scenario: ProfitScenario,
@@ -487,4 +510,71 @@ export async function evaluatePricingRules(
     out.push({ rule, violated, reason: reasons.join("; ") || "OK" });
   }
   return out;
+}
+
+// Task #2374 — Validering av kampanje-rabatt før publisering. Henter alle
+// produkter som annonseres av kampanjen, og kjører pricing-rules pr.
+// (produkt, kanal). Returnerer per-produkt-status så UI kan vise
+// "ekskluder ulønnsomme"-knapp.
+export interface CampaignDiscountValidation {
+  campaignId: string;
+  perProduct: Array<{
+    productId: string;
+    priceOre: number;
+    marginOre: number;
+    marginPct: number;
+    evaluations: PricingRuleEvaluation[];
+    mustBlock: boolean;
+    hasWarn: boolean;
+  }>;
+  mustBlock: boolean;
+  hasWarn: boolean;
+}
+
+export async function validateCampaignDiscount(
+  campaignId: string,
+  channel: ProfitChannel = "b2c",
+): Promise<CampaignDiscountValidation> {
+  // Hent alle creatives knyttet til kampanjen. Produkt utledes via
+  // generation_context.productId eller landing_page_url ↔ products.slug.
+  const rows = await db.execute(sql`
+    SELECT ac.id, p.id as product_id, p.base_price_ore
+    FROM ad_creatives ac
+    LEFT JOIN products p ON (
+      (ac.generation_context->>'productId') = p.id
+      OR (ac.landing_page_url IS NOT NULL AND ac.landing_page_url ILIKE '%' || p.slug || '%')
+    )
+    WHERE ac.campaign_id = ${campaignId}
+  `);
+  type Row = {
+    id: string;
+    product_id: string | null;
+    base_price_ore: number | null;
+  };
+  const list = ((rows as { rows?: Row[] }).rows ?? (rows as unknown as Row[])) || [];
+  const perProduct: CampaignDiscountValidation["perProduct"] = [];
+  for (const r of list) {
+    if (!r.product_id || !r.base_price_ore) continue;
+    const priceOre = r.base_price_ore;
+    const stack = await resolveCostStack(r.product_id, { channel, fulfillmentMethod: "all" }, { priceForPctOre: priceOre });
+    const marginOre = priceOre - stack.totalCostOre;
+    const marginPct = priceOre > 0 ? (marginOre / priceOre) * 100 : 0;
+    const evaluations = await evaluatePricingRules(r.product_id, { channel, fulfillmentMethod: "all" }, priceOre);
+    const summary = summarizePricingRules(evaluations);
+    perProduct.push({
+      productId: r.product_id,
+      priceOre,
+      marginOre,
+      marginPct,
+      evaluations,
+      mustBlock: summary.mustBlock,
+      hasWarn: summary.hasWarn,
+    });
+  }
+  return {
+    campaignId,
+    perProduct,
+    mustBlock: perProduct.some((p) => p.mustBlock),
+    hasWarn: perProduct.some((p) => p.hasWarn),
+  };
 }

@@ -103,6 +103,36 @@ export async function ensureProfitEngineTables(): Promise<void> {
   `);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS pr_scope_idx ON pricing_rules (tenant_id, scope, scope_id)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS pr_active_idx ON pricing_rules (active)`);
+
+  // Task #2374 — Fase 3: LTV-segmenter + product overrides.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS ltv_segments (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      segment_key text NOT NULL,
+      avg_orders_per_lifetime numeric NOT NULL DEFAULT 0,
+      avg_order_value_ore integer NOT NULL DEFAULT 0,
+      observed_retention_months numeric NOT NULL DEFAULT 0,
+      churn_rate numeric NOT NULL DEFAULT 0,
+      cohort_size integer NOT NULL DEFAULT 0,
+      confidence numeric NOT NULL DEFAULT 0,
+      computed_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS ltv_segments_tenant_key_uq ON ltv_segments (tenant_id, segment_key)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS ltv_segments_computed_idx ON ltv_segments (computed_at)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS product_segment_overrides (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      product_id varchar NOT NULL,
+      segment_key text NOT NULL,
+      notes text,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS pso_tenant_product_uq ON product_segment_overrides (tenant_id, product_id)`);
 }
 
 // Backfill: seed cogs-rader fra products.cost_price_ore + abo-rader fra

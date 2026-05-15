@@ -33,8 +33,18 @@ import {
   computeMarginAtPrice,
   previewSubscriptionLifecycle,
   evaluatePricingRules,
+  validateCampaignDiscount,
   type ProfitScenario,
 } from "../services/profit-engine";
+import {
+  computeLtvAdjustedCac,
+  validateSubscriptionPrice,
+  listLtvSegments,
+  recomputeLtvSegments,
+  setProductSegmentOverride,
+  deleteProductSegmentOverride,
+  DEFAULT_LTV_SEGMENTS,
+} from "../services/profit-engine/ltv";
 
 const scenarioSchema = z.object({
   channel: z.enum(PROFIT_CHANNELS),
@@ -311,6 +321,120 @@ async function deletePricingRule(req: Request, res: Response) {
 }
 
 // ---------------------------------------------------------------------------
+// Task #2374 — Fase 3: LTV-segmenter, abo-pris-validering og kampanje-gate.
+// ---------------------------------------------------------------------------
+const ltvAdjustedSchema = z.object({
+  productId: z.string().min(1),
+  segmentKey: z.string().min(1),
+  scenario: scenarioSchema,
+  targetMarginPct: z.number().min(0).max(99).optional(),
+});
+async function postLtvAdjustedCac(req: Request, res: Response) {
+  try {
+    const parsed = ltvAdjustedSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.errors[0]?.message });
+    const result = await computeLtvAdjustedCac(
+      parsed.data.productId,
+      parsed.data.segmentKey,
+      parsed.data.scenario,
+      parsed.data.targetMarginPct ?? 50,
+    );
+    res.json(result);
+  } catch (err) {
+    logger.error("ProfitEngine", "ltvAdjustedCac failed", { error: String(err) });
+    res.status(500).json({ error: "Kunne ikke beregne LTV-justert CAC" });
+  }
+}
+
+const validateSubscriptionSchema = z.object({
+  productId: z.string().min(1),
+  priceOre: z.number().int().min(0),
+  segmentKey: z.string().min(1),
+  estimatedCacOre: z.number().int().min(0).optional(),
+});
+async function postValidateSubscription(req: Request, res: Response) {
+  try {
+    const parsed = validateSubscriptionSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.errors[0]?.message });
+    const result = await validateSubscriptionPrice(
+      parsed.data.productId,
+      parsed.data.priceOre,
+      parsed.data.segmentKey,
+      parsed.data.estimatedCacOre ?? 0,
+    );
+    res.json(result);
+  } catch (err) {
+    logger.error("ProfitEngine", "validateSubscription failed", { error: String(err) });
+    res.status(500).json({ error: "Kunne ikke validere abo-pris" });
+  }
+}
+
+const validateCampaignSchema = z.object({
+  campaignId: z.string().min(1),
+  channel: z.enum(PROFIT_CHANNELS).optional(),
+});
+async function postValidateCampaign(req: Request, res: Response) {
+  try {
+    const parsed = validateCampaignSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.errors[0]?.message });
+    const result = await validateCampaignDiscount(parsed.data.campaignId, parsed.data.channel ?? "b2c");
+    res.json(result);
+  } catch (err) {
+    logger.error("ProfitEngine", "validateCampaign failed", { error: String(err) });
+    res.status(500).json({ error: "Kunne ikke validere kampanje" });
+  }
+}
+
+async function getLtvSegments(req: Request, res: Response) {
+  try {
+    const tenantId = req.tenantContext?.tenantId ?? null;
+    const segments = await listLtvSegments(tenantId);
+    res.json({ segments, defaults: DEFAULT_LTV_SEGMENTS });
+  } catch (err) {
+    logger.error("ProfitEngine", "listLtvSegments failed", { error: String(err) });
+    res.status(500).json({ error: "Kunne ikke hente LTV-segmenter" });
+  }
+}
+
+async function postRecomputeLtvSegments(req: Request, res: Response) {
+  try {
+    const tenantId = req.tenantContext?.tenantId ?? null;
+    const result = await recomputeLtvSegments(tenantId);
+    logAudit(req, "recompute", "ltv_segments", tenantId ?? "all", { upserted: result.upserted });
+    res.json(result);
+  } catch (err) {
+    logger.error("ProfitEngine", "recomputeLtvSegments failed", { error: String(err) });
+    res.status(500).json({ error: "Kunne ikke recompute LTV-segmenter" });
+  }
+}
+
+const overrideSchema = z.object({
+  productId: z.string().min(1),
+  segmentKey: z.string().min(1),
+  notes: z.string().optional(),
+});
+async function postSegmentOverride(req: Request, res: Response) {
+  try {
+    const parsed = overrideSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.errors[0]?.message });
+    const tenantId = req.tenantContext?.tenantId ?? null;
+    await setProductSegmentOverride(tenantId, parsed.data.productId, parsed.data.segmentKey, parsed.data.notes);
+    logAudit(req, "upsert", "product_segment_override", parsed.data.productId, { segmentKey: parsed.data.segmentKey });
+    res.json({ ok: true });
+  } catch (err) {
+    logger.error("ProfitEngine", "setSegmentOverride failed", { error: String(err) });
+    res.status(500).json({ error: "Kunne ikke lagre override" });
+  }
+}
+
+async function deleteSegmentOverride(req: Request, res: Response) {
+  const tenantId = req.tenantContext?.tenantId ?? null;
+  await deleteProductSegmentOverride(tenantId, req.params.productId);
+  logAudit(req, "delete", "product_segment_override", req.params.productId, {});
+  res.json({ ok: true });
+}
+
+// ---------------------------------------------------------------------------
 // Registrering.
 // ---------------------------------------------------------------------------
 export function registerAdminProfitEngineRoutes(app: Express) {
@@ -337,4 +461,13 @@ export function registerAdminProfitEngineRoutes(app: Express) {
   app.get("/api/admin/profit-engine/pricing-rules", requireAdmin, listPricingRules);
   app.post("/api/admin/profit-engine/pricing-rules", requireAdmin, createPricingRule);
   app.delete("/api/admin/profit-engine/pricing-rules/:id", requireAdmin, deletePricingRule);
+
+  // Task #2374 — Fase 3.
+  app.post("/api/admin/profit-engine/ltv-adjusted-cac", requireAdmin, postLtvAdjustedCac);
+  app.post("/api/admin/profit-engine/validate-subscription", requireAdmin, postValidateSubscription);
+  app.post("/api/admin/profit-engine/validate-campaign", requireAdmin, postValidateCampaign);
+  app.get("/api/admin/profit-engine/ltv-segments", requireAdmin, getLtvSegments);
+  app.post("/api/admin/profit-engine/ltv-segments/recompute", requireAdmin, postRecomputeLtvSegments);
+  app.post("/api/admin/profit-engine/product-segment-overrides", requireAdmin, postSegmentOverride);
+  app.delete("/api/admin/profit-engine/product-segment-overrides/:productId", requireAdmin, deleteSegmentOverride);
 }

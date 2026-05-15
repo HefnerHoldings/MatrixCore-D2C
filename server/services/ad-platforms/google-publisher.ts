@@ -179,6 +179,22 @@ export const googleAdPublisher: AdPlatformPublisher = {
       ? externalAdsetId
       : `customers/${creds.customerId}/adGroups/${externalAdsetId}`;
 
+    // Task #2374 — Pricing-rules gate.
+    try {
+      const mod = await import("../profit-engine/pricing-rules");
+      const verdict = await mod.evaluatePricingRulesForCreative(creative.id, "google");
+      if (verdict.block) {
+        throw new AdPublishError(
+          "invalid_input",
+          `Pricing-regler blokkerte publisering: ${verdict.reason || "ukjent grunn"}`,
+          "google",
+        );
+      }
+    } catch (err) {
+      if (err instanceof AdPublishError) throw err;
+      console.warn(`[google-publisher] Pricing-rules-evaluering feilet: ${err instanceof Error ? err.message : err}`);
+    }
+
     const url = `${GOOGLE_ADS_BASE_URL}/customers/${creds.customerId}/adGroupAds:mutate`;
     const body = {
       operations: [

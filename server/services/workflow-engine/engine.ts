@@ -74,7 +74,7 @@ export function pickPath(source: unknown, path: string | undefined | null): unkn
  *   { path: "email", op: "exists" }
  *   { path: "items.length", op: "gte", value: 1 }
  */
-export type ConditionOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "contains" | "exists" | "truthy";
+export type ConditionOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "contains" | "exists" | "truthy" | "product_margin_below";
 
 export interface ConditionExpr {
   path: string;
@@ -94,6 +94,26 @@ export function readExpression(data: Record<string, unknown>): ConditionExpr | n
   const operator = (data as { operator?: ConditionOp }).operator;
   if (!field || !operator) return null;
   return { path: field, op: operator, value: (data as { value?: unknown }).value };
+}
+
+export async function evalConditionAsync(input: unknown, expr: ConditionExpr | null | undefined): Promise<boolean> {
+  if (!expr || !expr.op) return false;
+  if (expr.op === "product_margin_below") {
+    // Task #2374 — produkt-margin-condition. Forventer at expr.path peker
+    // på en produkt-id i input (f.eks. "order.productId" eller bare "productId"),
+    // og expr.value er prosent-terskelen (0-100).
+    const productId = pickPath(input, expr.path);
+    const threshold = Number(expr.value);
+    if (typeof productId !== "string" || !Number.isFinite(threshold)) return false;
+    try {
+      const mod = await import("../profit-engine");
+      const result = await mod.computeMarginAtPrice(productId, { channel: "b2c", fulfillmentMethod: "all" });
+      return result.marginPct < threshold;
+    } catch {
+      return false;
+    }
+  }
+  return evalCondition(input, expr);
 }
 
 export function evalCondition(input: unknown, expr: ConditionExpr | null | undefined): boolean {

@@ -148,6 +148,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "pe-regler": "PeRegler",
       // Task #2373 — Lønnsomhetsmotor Fase 2: faktisk margin per ordre.
       "lonnsomhet-rapport": "LonnsomhetRapport",
+      // Task #2374 — Lønnsomhetsmotor Fase 3: LTV-segmenter.
+      "ltv-segmenter": "LtvSegments",
       b2b: "B2B",
       "mva-land": "MvaLand",
       ref: "Refusjoner",

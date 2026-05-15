@@ -253,3 +253,51 @@ export const ordersActualEconomics = pgTable("orders_actual_economics", {
   index("oae_computed_idx").on(table.computedAt),
 ]);
 export type OrdersActualEconomics = typeof ordersActualEconomics.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Task #2374 — Lønnsomhetsmotor Fase 3: LTV-segmenter + product overrides.
+//
+// `segment_key` er en stabil tekst-nøkkel (f.eks. `b2c-active`, `b2b-vip`,
+// `subscription-cycle3plus`, `b2c-churned`). Recompute-jobben oppdaterer alle
+// segmenter pr. tenant nattlig basert på rolling 6 mnd ordre-historikk.
+// Konvensjon: alle aggregater i ØRE.
+// ---------------------------------------------------------------------------
+export const ltvSegments = pgTable("ltv_segments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  segmentKey: text("segment_key").notNull(),
+  avgOrdersPerLifetime: numeric("avg_orders_per_lifetime").notNull().default("0"),
+  avgOrderValueOre: integer("avg_order_value_ore").notNull().default(0),
+  observedRetentionMonths: numeric("observed_retention_months").notNull().default("0"),
+  churnRate: numeric("churn_rate").notNull().default("0"),
+  cohortSize: integer("cohort_size").notNull().default(0),
+  confidence: numeric("confidence").notNull().default("0"),
+  computedAt: timestamp("computed_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("ltv_segments_tenant_key_uq").on(table.tenantId, table.segmentKey),
+  index("ltv_segments_computed_idx").on(table.computedAt),
+]);
+export type LtvSegment = typeof ltvSegments.$inferSelect;
+export const insertLtvSegmentSchema = createInsertSchema(ltvSegments).omit({
+  id: true,
+  computedAt: true,
+});
+export type InsertLtvSegment = z.infer<typeof insertLtvSegmentSchema>;
+
+// product_segment_overrides — bind et produkt til et annet segment enn default.
+export const productSegmentOverrides = pgTable("product_segment_overrides", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  productId: varchar("product_id").notNull(),
+  segmentKey: text("segment_key").notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("pso_tenant_product_uq").on(table.tenantId, table.productId),
+]);
+export type ProductSegmentOverride = typeof productSegmentOverrides.$inferSelect;
+export const insertProductSegmentOverrideSchema = createInsertSchema(productSegmentOverrides).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductSegmentOverride = z.infer<typeof insertProductSegmentOverrideSchema>;

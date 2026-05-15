@@ -3,9 +3,92 @@
 // Velg produkt + scenario (kanal/fulfillment/syklus), se kost-stack live,
 // foreslå pris fra mål-margin eller margin fra ønsket pris, og 12-mnd abo-
 // forhåndsvisning. Alle øre-felter formatteres som kr.
+//
+// Task #2374 — Fase 3: LTV-panel under hovedoppslaget viser observert
+// LTV pr. segment, max-CAC og status (no_data/low_confidence/ok).
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+
+interface LtvAdjusted {
+  segmentKey: string;
+  ltvOre: number;
+  avgOrdersPerLifetime: number;
+  avgOrderValueOre: number;
+  totalCogsOre: number;
+  maxAllowedCacOre: number;
+  confidence: number;
+  status: "ok" | "no_data" | "low_confidence";
+}
+
+interface ScenarioObj {
+  channel: string;
+  fulfillmentMethod: string;
+  cycleIndex: number | null;
+  shippingZone?: string;
+  paymentMethod?: { provider: string; scheme: string; currency: string };
+}
+
+function LtvPanel({ productId, scenarioObj }: { productId: string; scenarioObj: ScenarioObj }) {
+  const [segmentKey, setSegmentKey] = useState("b2c-active");
+  const [targetMargin, setTargetMargin] = useState("50");
+  const SEGMENTS = ["b2c-active", "b2c-churned", "b2b-vip", "b2b-standard", "subscription-cycle1", "subscription-cycle3plus"];
+  const ltvQ = useQuery({
+    queryKey: ["pe-ltv-cac", productId, segmentKey, targetMargin, JSON.stringify(scenarioObj)],
+    queryFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/profit-engine/ltv-adjusted-cac", {
+        productId,
+        segmentKey,
+        scenario: scenarioObj,
+        targetMarginPct: Number(targetMargin),
+      });
+      return (await res.json()) as LtvAdjusted;
+    },
+    enabled: !!productId,
+  });
+  const inputStyle: React.CSSProperties = {
+    background: "#111", color: "#eee", border: "1px solid #444", padding: "6px 8px", borderRadius: 4, width: "100%",
+  };
+  return (
+    <section style={{ marginTop: 24 }} data-testid="panel-ltv">
+      <h2 style={{ fontSize: 16, color: "#d4af37", marginBottom: 8 }}>LTV-justert CAC-tak</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: 12 }}>
+        <label style={{ fontSize: 12 }}>
+          Segment
+          <select data-testid="select-ltv-segment" value={segmentKey} onChange={(e) => setSegmentKey(e.target.value)} style={inputStyle}>
+            {SEGMENTS.map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </label>
+        <label style={{ fontSize: 12 }}>
+          Mål-margin (%)
+          <input data-testid="input-ltv-margin" value={targetMargin} onChange={(e) => setTargetMargin(e.target.value)} style={inputStyle} />
+        </label>
+      </div>
+      {ltvQ.data && (
+        <div style={{ background: "#0e0e0e", border: "1px solid #2a2a2a", padding: 12, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+          <div>
+            <div style={{ fontSize: 11, color: "#888" }}>LTV (forventet inntekt)</div>
+            <div data-testid="text-ltv-value" style={{ fontSize: 18 }}>{(ltvQ.data.ltvOre / 100).toFixed(0)} kr</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: "#888" }}>Snitt ordre/livsløp</div>
+            <div data-testid="text-ltv-orders" style={{ fontSize: 18 }}>{ltvQ.data.avgOrdersPerLifetime.toFixed(2)}</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: "#888" }}>Maks tillatt CAC</div>
+            <div data-testid="text-ltv-max-cac" style={{ fontSize: 18, color: "#d4af37" }}>{(ltvQ.data.maxAllowedCacOre / 100).toFixed(0)} kr</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: "#888" }}>Konfidens / status</div>
+            <div data-testid="text-ltv-status" style={{ fontSize: 14, color: ltvQ.data.status === "no_data" ? "#a01a3a" : ltvQ.data.status === "low_confidence" ? "#eab308" : "#10b981" }}>
+              {(ltvQ.data.confidence * 100).toFixed(0)} % — {ltvQ.data.status}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 interface ProductRow {
   id: string;
@@ -267,6 +350,10 @@ export default function PrisKalkulator() {
             </div>
           </section>
         </div>
+      )}
+
+      {productId && (
+        <LtvPanel productId={productId} scenarioObj={scenarioObj} />
       )}
 
       {productId && channel === "subscription" && (
