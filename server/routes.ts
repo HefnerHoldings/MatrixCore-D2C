@@ -122,6 +122,7 @@ import { registerAdminSearchContentRoutes } from "./routes/admin-search-content"
 import { registerAdminSearchMerchandisingRoutes } from "./routes/admin-search-merchandising";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
+import { registerMarketplaceWebhookRoutes } from "./routes/marketplace-webhooks";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerAdminCacheStatsRoutes } from "./routes/admin-cache-stats";
@@ -1330,6 +1331,7 @@ export async function registerRoutes(
   registerAdminSearchMerchandisingRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
+  registerMarketplaceWebhookRoutes(app);
   registerAdminModulesRoutes(app);
   registerAdminLiveShoppingRoutes(app);
   // Task #2117 — Public postback-mottaker for affiliate-konverteringer.

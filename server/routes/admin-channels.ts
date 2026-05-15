@@ -19,6 +19,8 @@ import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { getChannelAdapter, SUPPORTED_CHANNEL_TYPES, buildGoogleShoppingFeed } from "../services/channels";
 import { runChannelSync, listRecentSyncJobs } from "../scheduler/channel-sync";
+import { channelConnectorId } from "../services/channels/marketplace-base";
+import { setSecret, deleteSecret, deleteAllSecretsFor, listSecretsForConnector } from "../services/connectors/secret-store";
 
 const TAG = "AdminChannels";
 
@@ -87,7 +89,39 @@ async function updateChannel(req: Request, res: Response) {
 
 async function deleteChannel(req: Request, res: Response) {
   const tenantId = tenantOrFail(req, res); if (!tenantId) return;
-  await db.delete(channels).where(and(eq(channels.id, req.params.id), eq(channels.tenantId, tenantId)));
+  const result = await db.delete(channels)
+    .where(and(eq(channels.id, req.params.id), eq(channels.tenantId, tenantId)))
+    .returning({ id: channels.id });
+  if (result.length) {
+    await deleteAllSecretsFor(channelConnectorId(req.params.id));
+  }
+  res.json({ ok: true });
+}
+
+// Task #2327 — secrets-administrasjon pr. kanal. Verdier krypteres i
+// `connector_secrets` med `connectorId = "channel:<id>"`. Klartekst
+// returneres aldri etter lagring.
+async function listChannelSecrets(req: Request, res: Response) {
+  const channel = await loadChannel(req, res); if (!channel) return;
+  const items = await listSecretsForConnector(channelConnectorId(channel.id));
+  res.json({ secrets: items });
+}
+
+async function setChannelSecret(req: Request, res: Response) {
+  const channel = await loadChannel(req, res); if (!channel) return;
+  try {
+    const schema = z.object({ key: z.string().min(1).max(64).regex(/^[a-z0-9_]+$/), value: z.string().min(1).max(8192) });
+    const { key, value } = schema.parse(req.body);
+    await setSecret(channelConnectorId(channel.id), key, value);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+}
+
+async function deleteChannelSecret(req: Request, res: Response) {
+  const channel = await loadChannel(req, res); if (!channel) return;
+  await deleteSecret(channelConnectorId(channel.id), req.params.key);
   res.json({ ok: true });
 }
 
@@ -246,6 +280,11 @@ export function registerAdminChannelRoutes(app: Express) {
   app.get("/api/admin/channels/:id/assignments", requireAdmin, listAssignments);
   app.post("/api/admin/channels/:id/assignments", requireAdmin, upsertAssignment);
   app.delete("/api/admin/channels/:id/assignments/:productId", requireAdmin, removeAssignment);
+
+  // Task #2327 — secrets pr. kanal (kryptert via SecretStore).
+  app.get("/api/admin/channels/:id/secrets", requireAdmin, listChannelSecrets);
+  app.post("/api/admin/channels/:id/secrets", requireAdmin, setChannelSecret);
+  app.delete("/api/admin/channels/:id/secrets/:key", requireAdmin, deleteChannelSecret);
 
   // Public signed feed endpoint (Google Merchant Center).
   app.get("/feeds/channels/:slug.xml", publicFeedXml);

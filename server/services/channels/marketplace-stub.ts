@@ -1,19 +1,9 @@
-// Task #2302 — Felles "marketplace stub"-adapter.
+// Task #2302 / Task #2327 — Stub-adapter for kanaler som ennå ikke har
+// ekte API-implementasjon.
 //
-// Marketplace-konnektorer (Amazon SP-API, eBay Sell, Etsy v3, TikTok
-// Business Shop, Pinterest Catalog, Meta Commerce) krever credentials,
-// rate-limit-håndtering, kategori-mapping (Browse Node, Etsy taxonomy,
-// …) og signerte signaturer som tar uker å implementere ferdig pr.
-// kanal. Denne stubben gir et reelt rammeverk:
-//
-//   - admin kan opprette kanalen og lagre credentials i `connector_secrets`
-//   - dispatcher routes kall til stubben uten å krasje
-//   - sync-jobber registreres i `channel_sync_jobs` med status="pending_setup"
-//   - "Test kobling" returnerer en tydelig norsk feilmelding når
-//     credentials mangler
-//
-// Hver konkret SP-API/Etsy-implementasjon kan senere ta over factory-en
-// uten å endre dispatcher-en eller admin-UI-et.
+// Etter Task #2327 er Meta, Amazon, eBay, Etsy, TikTok Shop og Pinterest
+// flyttet til egne ekte adapter-filer. Det som blir igjen her er
+// `bambuserAdapter` (live shopping — egen task).
 
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
@@ -54,38 +44,28 @@ export function createMarketplaceStub(opts: StubOptions): ChannelAdapter {
 
   return {
     type: opts.type,
-
     async syncProducts(channel: Channel): Promise<SyncResult> {
       await guardConfigured(channel);
-      // TODO: ekte implementasjon (Amazon Listings API / eBay Inventory /
-      // Etsy listings / TikTok Catalog). Stub returnerer 0 prosessert
-      // slik at scheduler-loggen viser at kanalen er aktiv men "tomt".
       return { itemsProcessed: 0, itemsFailed: 0, message: `${opts.displayName}-stub: ingen produkter sendt (implementasjon mangler).` };
     },
-
     async syncInventory(channel: Channel): Promise<SyncResult> {
       await guardConfigured(channel);
       return { itemsProcessed: 0, itemsFailed: 0, message: `${opts.displayName}-stub: ingen lager-oppdatering sendt.` };
     },
-
     async syncPrices(channel: Channel): Promise<SyncResult> {
       await guardConfigured(channel);
       return { itemsProcessed: 0, itemsFailed: 0, message: `${opts.displayName}-stub: ingen pris-oppdatering sendt.` };
     },
-
     async pullOrders(channel: Channel): Promise<PullOrdersResult> {
       await guardConfigured(channel);
       return { ordersReceived: 0, ordersFailed: 0, message: `${opts.displayName}-stub: ingen ordre å hente.` };
     },
-
     async acknowledgeOrder(channel: Channel): Promise<void> {
       await guardConfigured(channel);
     },
-
     async updateFulfillment(channel: Channel): Promise<void> {
       await guardConfigured(channel);
     },
-
     async testConnection(channel: Channel): Promise<{ ok: boolean; message: string }> {
       if (!isConfigured(channel, opts.requiredSettings)) {
         return { ok: false, message: `Mangler: ${opts.requiredSettings.join(", ")}` };
@@ -94,46 +74,6 @@ export function createMarketplaceStub(opts: StubOptions): ChannelAdapter {
     },
   };
 }
-
-// Konkrete adapter-instanser for hver marketplace. Hver kan i fremtiden
-// erstattes med en ekte implementasjon i sin egen fil uten at admin-UI
-// eller dispatcher trenger endring.
-
-export const metaCommerceAdapter = createMarketplaceStub({
-  type: "meta_commerce",
-  displayName: "Meta Commerce",
-  requiredSettings: ["catalog_id", "business_id"],
-});
-
-export const amazonAdapter = createMarketplaceStub({
-  type: "amazon",
-  displayName: "Amazon SP-API",
-  requiredSettings: ["seller_id", "marketplace_id", "region"],
-});
-
-export const ebayAdapter = createMarketplaceStub({
-  type: "ebay",
-  displayName: "eBay",
-  requiredSettings: ["seller_account", "site_id"],
-});
-
-export const etsyAdapter = createMarketplaceStub({
-  type: "etsy",
-  displayName: "Etsy",
-  requiredSettings: ["shop_id"],
-});
-
-export const tiktokShopAdapter = createMarketplaceStub({
-  type: "tiktok_shop",
-  displayName: "TikTok Shop",
-  requiredSettings: ["shop_id", "region"],
-});
-
-export const pinterestAdapter = createMarketplaceStub({
-  type: "pinterest",
-  displayName: "Pinterest",
-  requiredSettings: ["merchant_id"],
-});
 
 export const bambuserAdapter = createMarketplaceStub({
   type: "bambuser",
