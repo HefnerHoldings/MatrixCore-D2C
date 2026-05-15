@@ -72,6 +72,77 @@ function formatDate(iso: string | null): string {
   return new Date(iso).toLocaleString("nb-NO");
 }
 
+interface SyncSummaryRow {
+  kind: string;
+  lastSyncedAt: string | null;
+  externalId: string | null;
+  status: string | null;
+  ref: string | null;
+  errorRate7d: number;
+  totalRuns7d: number;
+  failedRuns7d: number;
+}
+
+const SYNC_KIND_LABELS: Record<string, string> = {
+  voucher: "Bilag",
+  customer: "Kunde",
+  attachment: "PDF-vedlegg",
+  period_close: "Periode-lukking",
+  payments_pull: "Betalings-pull",
+};
+
+function TripletexSyncStatus({ connectorRowId }: { connectorRowId: string }) {
+  const [rows, setRows] = useState<SyncSummaryRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/admin/accounting/connectors/${connectorRowId}/sync-summary`,
+          { credentials: "include" },
+        );
+        if (!res.ok) { if (!cancelled) setLoaded(true); return; }
+        const data = await res.json() as { syncSummary?: SyncSummaryRow[] };
+        if (!cancelled) {
+          setRows(data.syncSummary ?? []);
+          setLoaded(true);
+        }
+      } catch { if (!cancelled) setLoaded(true); }
+    })();
+    return () => { cancelled = true; };
+  }, [connectorRowId]);
+  if (!loaded) return null;
+  return (
+    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-slate-600 border-t border-slate-100 pt-2"
+         data-testid={`sync-summary-${connectorRowId}`}>
+      {rows.map((r) => {
+        const ratePct = Math.round((r.errorRate7d ?? 0) * 100);
+        const rateColor = ratePct === 0 ? "text-emerald-700"
+          : ratePct < 25 ? "text-amber-700"
+          : "text-rose-700";
+        return (
+          <div key={r.kind} className="flex justify-between gap-2" data-testid={`sync-row-${r.kind}-${connectorRowId}`}>
+            <span className="text-slate-500">{SYNC_KIND_LABELS[r.kind] ?? r.kind}</span>
+            <span className="flex items-center gap-2">
+              <span className="font-mono text-slate-700">
+                {r.lastSyncedAt ? formatDate(r.lastSyncedAt) : "aldri"}
+              </span>
+              {r.totalRuns7d > 0 && (
+                <span className={`font-mono ${rateColor}`}
+                      data-testid={`sync-error-rate-${r.kind}-${connectorRowId}`}
+                      title={`${r.failedRuns7d} av ${r.totalRuns7d} kjøringer feilet siste 7 døgn`}>
+                  {ratePct}%
+                </span>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function RegnskapsKonnektor() {
   const { t } = useTranslation();
   const [available, setAvailable] = useState<AvailableConnector[]>([]);
@@ -260,11 +331,15 @@ export default function RegnskapsKonnektor() {
                         >{"Slett"}</button>
                       </div>
                     </div>
-                    <div className="mt-2 text-[11px] text-slate-600 flex gap-3">
+                    <div className="mt-2 text-[11px] text-slate-600 flex gap-3 flex-wrap items-center">
+                      <StatusPill tone={c.lastTestOk === true ? "ok" : c.lastTestOk === false ? "crit" : "neutral"}>
+                        {c.lastTestOk === true ? "Tilkoblet" : c.lastTestOk === false ? "Ikke tilkoblet" : "Ukjent status"}
+                      </StatusPill>
                       <span>Sist testet: {formatDate(c.lastTestAt)}</span>
                       <StatusPill tone={lastTone}>{c.lastTestOk === null ? "ukjent" : c.lastTestOk ? "ok" : "feil"}</StatusPill>
                       {c.lastTestMessage && <span className="text-slate-500 italic">{c.lastTestMessage}</span>}
                     </div>
+                    {c.connectorId === "tripletex" && <TripletexSyncStatus connectorRowId={c.id} />}
                     <div className="mt-3 flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                       <input
                         type="text"

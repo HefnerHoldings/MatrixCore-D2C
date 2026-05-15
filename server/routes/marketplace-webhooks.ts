@@ -19,6 +19,7 @@ import { channels, type Channel } from "@shared/schema";
 import { logger } from "../logger";
 import { getSecret } from "../services/connectors/secret-store";
 import { channelConnectorId, persistChannelOrder } from "../services/channels/marketplace-base";
+import { createBambuserOrderFromEvent, hasBambuserOrderBeenMaterialized } from "../services/channels/bambuser-order-service";
 
 const TAG = "MarketplaceWebhook";
 
@@ -31,7 +32,8 @@ function safeEqual(a: string, b: string): boolean {
   } catch { return false; }
 }
 
-async function verifySignature(channel: Channel, raw: Buffer, headers: Record<string, string | string[] | undefined>): Promise<{ ok: boolean; reason?: string }> {
+// Eksportert for tester (Task #2379-regresjon på fail-closed HMAC).
+export async function verifySignature(channel: Channel, raw: Buffer, headers: Record<string, string | string[] | undefined>): Promise<{ ok: boolean; reason?: string }> {
   const cid = channelConnectorId(channel.id);
   const headerVal = (k: string) => {
     const v = headers[k.toLowerCase()];
@@ -69,6 +71,19 @@ async function verifySignature(channel: Channel, raw: Buffer, headers: Record<st
       if (!sig) return { ok: false, reason: "mangler x-ebay-signature" };
       return { ok: true, reason: "eBay JWS-validering ikke fullt implementert (signatur-header funnet)" };
     }
+    case "bambuser": {
+      // Task #2379 — Bambuser sender HMAC-SHA256 av rå body i
+      // `x-bambuser-signature` (`sha256=...`). webhook_secret er det
+      // som er konfigurert i Bambuser Workspace → Webhooks.
+      // Fail-CLOSED: uten konfigurert secret kan en angriper opprette
+      // ordre og dekrementere lager — vi avviser i stedet.
+      const sharedSecret = await getSecret(cid, "webhook_secret");
+      if (!sharedSecret) return { ok: false, reason: "Bambuser webhook_secret er ikke konfigurert (fail-closed)" };
+      const provided = String(headerVal("x-bambuser-signature") || "").replace(/^sha256=/, "");
+      if (!provided) return { ok: false, reason: "mangler x-bambuser-signature" };
+      const expected = createHmac("sha256", sharedSecret).update(raw).digest("hex");
+      return { ok: safeEqual(provided, expected), reason: "Bambuser x-bambuser-signature" };
+    }
     case "amazon": {
       // Amazon SQS Notification Bridge sender signed SNS-payloads. Full
       // verifisering krever å hente sertifikatet fra `SigningCertURL` og
@@ -90,6 +105,12 @@ interface ExtractedOrder {
   amountOre?: number | null;
   currency?: string | null;
   customerEmail?: string | null;
+  // Task #2379 — Bambuser-spesifikke felter for å bygge ekte ordre.
+  customerFirstName?: string | null;
+  customerLastName?: string | null;
+  customerPhone?: string | null;
+  bambuserShowId?: string | null;
+  items?: Array<{ ref: string; quantity: number; unitPriceOre: number; title?: string | null }>;
 }
 
 function num(v: unknown): number | null {
@@ -98,9 +119,49 @@ function num(v: unknown): number | null {
   return null;
 }
 
-function extractOrders(channel: Channel, payload: unknown): ExtractedOrder[] {
+// Eksportert for tester (Task #2379 — bambuser purchase.completed → items med sku=ref).
+export function extractOrders(channel: Channel, payload: unknown): ExtractedOrder[] {
   if (!payload || typeof payload !== "object") return [];
   const p = payload as Record<string, unknown>;
+
+  // Task #2379 — Bambuser sender event-shape:
+  //   { event: "purchase.completed",
+  //     data: { order: { id, total, currency, show_id,
+  //                      customer: { email, first_name, last_name, phone },
+  //                      products: [{ ref, quantity, price, title }] } } }
+  // `price` er enhetspris i hovedvaluta (NOK/USD/...).
+  if (channel.type === "bambuser") {
+    const data = (p.data ?? p) as Record<string, unknown>;
+    const o = (data.order ?? data) as Record<string, unknown>;
+    const orderId = String(o.id ?? o.order_id ?? "");
+    if (!orderId) return [];
+    const totalAmt = num(o.total ?? o.amount);
+    const currency = (o.currency as string | undefined) ?? null;
+    const cust = (o.customer ?? {}) as Record<string, unknown>;
+    const productsRaw = Array.isArray(o.products) ? (o.products as Array<Record<string, unknown>>) : [];
+    const items = productsRaw.map((it) => {
+      const ref = String(it.ref ?? it.sku ?? it.id ?? "");
+      const qty = Math.max(1, Math.round(num(it.quantity) ?? 1));
+      const unitPrice = num(it.price ?? it.unit_price) ?? 0;
+      return {
+        ref,
+        quantity: qty,
+        unitPriceOre: Math.round(unitPrice * 100),
+        title: (it.title as string | undefined) ?? null,
+      };
+    }).filter((it) => it.ref);
+    return [{
+      channelOrderId: orderId,
+      amountOre: totalAmt !== null ? Math.round(totalAmt * 100) : null,
+      currency,
+      customerEmail: (cust.email as string | undefined) ?? null,
+      customerFirstName: (cust.first_name as string | undefined) ?? null,
+      customerLastName: (cust.last_name as string | undefined) ?? null,
+      customerPhone: (cust.phone as string | undefined) ?? null,
+      bambuserShowId: (o.show_id as string | undefined) ?? (data.show_id as string | undefined) ?? null,
+      items,
+    }];
+  }
 
   // Meta sender entry[].changes[].value med commerce-events
   if (channel.type === "meta_commerce" && Array.isArray(p.entry)) {
@@ -169,14 +230,49 @@ export function registerMarketplaceWebhookRoutes(app: Express): void {
         return res.status(401).json({ ok: false, error: `Ugyldig signatur: ${verify.reason ?? "mismatch"}` });
       }
 
-      const orders = extractOrders(channel, req.body);
+      const extracted = extractOrders(channel, req.body);
       let inserted = 0;
-      for (const o of orders) {
-        const r = await persistChannelOrder(channel, { ...o, raw: req.body });
+      let realOrdersCreated = 0;
+      for (const o of extracted) {
+        const r = await persistChannelOrder(channel, {
+          channelOrderId: o.channelOrderId,
+          amountOre: o.amountOre,
+          currency: o.currency,
+          customerEmail: o.customerEmail,
+          raw: req.body,
+        });
         if (r.inserted) inserted++;
+
+        // Task #2379 — Bambuser-salg: delegér til ordre-servicen som
+        // inserter `orders` + `order_items` og dekrementerer lager. Vi
+        // sjekker idempotens her i tillegg til onConflict på
+        // channel_orders, slik at en webhook-replay ikke kan duplisere
+        // ekte ordre selv om channel_orders-raden ble slettet.
+        if (channel.type === "bambuser" && o.items && o.items.length > 0) {
+          try {
+            if (await hasBambuserOrderBeenMaterialized(o.channelOrderId)) {
+              logger.info(TAG, "Bambuser ordre allerede materialisert (dedup)", { channelOrderId: o.channelOrderId });
+            } else {
+              const result = await createBambuserOrderFromEvent(channel, {
+                channelOrderId: o.channelOrderId,
+                amountOre: o.amountOre,
+                currency: o.currency,
+                customerEmail: o.customerEmail,
+                customerFirstName: o.customerFirstName,
+                customerLastName: o.customerLastName,
+                customerPhone: o.customerPhone,
+                bambuserShowId: o.bambuserShowId,
+                items: o.items,
+              });
+              if (result.orderId) realOrdersCreated++;
+            }
+          } catch (innerErr) {
+            logger.error(TAG, "Bambuser ordre-opprettelse feilet", { channelOrderId: o.channelOrderId, error: String(innerErr) });
+          }
+        }
       }
-      logger.info(TAG, "Webhook mottatt", { type, channelId, ordersExtracted: orders.length, inserted });
-      return res.status(202).json({ ok: true, ordersExtracted: orders.length, inserted });
+      logger.info(TAG, "Webhook mottatt", { type, channelId, ordersExtracted: extracted.length, inserted, realOrdersCreated });
+      return res.status(202).json({ ok: true, ordersExtracted: extracted.length, inserted, realOrdersCreated });
     } catch (err) {
       logger.error(TAG, "ingest feilet", { type, channelId, error: String(err) });
       return res.status(500).json({ ok: false, error: "intern feil" });

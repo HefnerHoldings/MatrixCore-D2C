@@ -588,6 +588,17 @@ Returner KUN HTML, ingen markdown eller ekstra tekst.`;
         status: "draft",
         reviewStatus: "pending_review",
       });
+      // Task #2414 — logg human-pass-diff for tilbakestilling fra historikken.
+      if (fullArticle.humanPassDiff) {
+        try {
+          const { logHumanPassAudit } = await import("../services/content-human-pass");
+          await logHumanPassAudit({
+            articleId: article.id,
+            diff: fullArticle.humanPassDiff,
+            source: "generate_from_outline",
+          });
+        } catch (e: unknown) { logger.warn("ArticleOptimize", "Human-pass audit log failed", { error: String(e) }); }
+      }
       let seoScore = 0;
       try {
         const { scoreArticle } = await import("../seo-scorer");

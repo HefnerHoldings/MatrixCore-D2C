@@ -2,6 +2,13 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ArrowLeft, X, Layers, ShoppingCart, FileText, Megaphone, Activity } from "lucide-react";
+import {
+  sankey as d3Sankey,
+  sankeyLinkHorizontal,
+  type SankeyNode as D3SankeyNode,
+  type SankeyLink as D3SankeyLink,
+  type SankeyGraph,
+} from "d3-sankey";
 import { apiRequest } from "@/lib/queryClient";
 
 import { useTranslation } from "react-i18next";
@@ -162,85 +169,189 @@ function Stat({ icon, label, value, sub, testId }: { icon: React.ReactNode; labe
   );
 }
 
+// Task #2388 — Bytte ut hjemmesnekret SVG-layout med d3-sankey.
+// d3-sankey skalerer til større datasett (typisk 50–200 noder) og håndterer
+// node-overlapp, link-stacking og "justify"-aligment mye bedre enn vår forrige
+// algoritme. Vi beholder samme datakontrakt (`SankeyData` med nodes/links/totals)
+// og bruker fortsatt vår egen 4-kolonne-paletten + interaksjon (klikk = drilldown).
+// Egne node/link-typer for d3-sankey. Vi utvider med våre felter (id, label,
+// type, _origIndex) så vi kan unngå `any`-cast både ved oppsett og rendering.
+type SankeyNodeExtra = {
+  id: string;
+  label: string;
+  type: SankeyNode["type"];
+  _origIndex: number;
+};
+type SankeyLinkExtra = { sourceId: string; targetId: string };
+type LaidOutNode = D3SankeyNode<SankeyNodeExtra, SankeyLinkExtra> & SankeyNodeExtra;
+type LaidOutLink = D3SankeyLink<SankeyNodeExtra, SankeyLinkExtra> & SankeyLinkExtra;
+
 function SankeyDiagram({ data, onNodeClick, selectedId }: { data: SankeyData; onNodeClick: (n: SankeyNode) => void; selectedId: string | null }) {
-  const layout = useMemo(() => computeLayout(data), [data]);
-  const width = 900;
-  const height = layout.height;
+  // Skaler høyden ut fra antall noder per kolonne så store datasett ikke
+  // klemmer rektanglene flate (d3-sankey trenger plass for å få plassert
+  // alle nodene uten overlapp).
+  const layout = useMemo<{ sNodes: LaidOutNode[]; sLinks: LaidOutLink[]; width: number; height: number }>(() => {
+    if (!data.nodes.length || !data.links.length) {
+      return { sNodes: [], sLinks: [], width: 900, height: 320 };
+    }
+
+    // Tell hvor mange noder den tyngste kolonnen har
+    const perCol = COLUMN_TYPES.map(
+      (t) => data.nodes.filter((n) => n.type === t).length,
+    );
+    const maxPerCol = Math.max(...perCol, 4);
+
+    const width = 900;
+    // ~22px per node + buffer; minst 320, makskutt 1400 så vi ikke får et
+    // stupbratt diagram for ekstreme datasett.
+    const height = Math.min(1400, Math.max(320, maxPerCol * 22 + 80));
+
+    // Bygg noder/lenker i d3-sankey-format. d3-sankey muterer node-objektene
+    // (legger til x0/x1/y0/y1) så vi lager kopier.
+    const sNodes: SankeyNodeExtra[] = data.nodes.map((n, idx) => ({
+      id: n.id,
+      label: n.label,
+      type: n.type,
+      _origIndex: idx,
+    }));
+    const sLinks: Array<{ source: number; target: number; value: number } & SankeyLinkExtra> =
+      data.links.map((l) => ({
+        source: l.source,
+        target: l.target,
+        // d3-sankey krever positive verdier; sub-pixel-min hindrer NaN i layout.
+        value: Math.max(l.value, 0.0001),
+        sourceId: l.sourceId,
+        targetId: l.targetId,
+      }));
+
+    const generator = d3Sankey<SankeyNodeExtra, SankeyLinkExtra>()
+      .nodeWidth(14)
+      .nodePadding(8)
+      // Lås kolonner basert på node-type istedenfor topologi — uten dette
+      // ender ordre/article opp i feil kolonne hvis de mangler inn-lenker.
+      .nodeAlign((n) => COLUMN_TYPES.indexOf((n as SankeyNodeExtra).type))
+      .nodeId((n) => n._origIndex)
+      .nodeSort((a, b) => ((b.value ?? 0) - (a.value ?? 0)))
+      .extent([
+        [16, 24],
+        [width - 16, height - 16],
+      ]);
+
+    const result: SankeyGraph<SankeyNodeExtra, SankeyLinkExtra> = generator({
+      nodes: sNodes,
+      links: sLinks,
+    });
+    return {
+      sNodes: result.nodes as LaidOutNode[],
+      sLinks: result.links as LaidOutLink[],
+      width,
+      height,
+    };
+  }, [data]);
+
+  const linkPath = sankeyLinkHorizontal<SankeyNodeExtra, SankeyLinkExtra>();
 
   return (
     <div className="overflow-x-auto" data-testid="sankey-container">
-      <svg viewBox={`0 0 ${width} ${height}`} width="100%" style={{ minWidth: 600 }} role="img" aria-label="Flytdiagram">
+      <svg
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        width="100%"
+        style={{ minWidth: 600 }}
+        role="img"
+        aria-label="Flytdiagram"
+      >
         {/* Column headers */}
-        {COLUMN_TYPES.map((t, i) => (
-          <text
-            key={t}
-            x={layout.columnX[i] + layout.nodeWidth / 2}
-            y={14}
-            textAnchor="middle"
-            className="fill-stone-400"
-            style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.05em" }}
-          >
-            {COLUMN_LABELS[t]}
-          </text>
-        ))}
+        {COLUMN_TYPES.map((t) => {
+          const colNodes = layout.sNodes.filter((n) => n.type === t);
+          if (!colNodes.length) return null;
+          const first = colNodes[0];
+          const x0 = first.x0 ?? 0;
+          const x1 = first.x1 ?? x0;
+          const x = x0 + (x1 - x0) / 2;
+          return (
+            <text
+              key={t}
+              x={x}
+              y={14}
+              textAnchor="middle"
+              className="fill-stone-400"
+              style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.05em" }}
+            >
+              {COLUMN_LABELS[t]}
+            </text>
+          );
+        })}
 
         {/* Links */}
         <g>
-          {layout.linkPaths.map((lp, i) => (
-            <path
-              key={i}
-              d={lp.path}
-              fill="none"
-              stroke={lp.color}
-              strokeOpacity={selectedId && (lp.sourceId !== selectedId && lp.targetId !== selectedId) ? 0.08 : 0.35}
-              strokeWidth={lp.width}
-              data-testid={`link-${lp.sourceId}-${lp.targetId}`}
-            >
-              <title>{`${lp.sourceLabel} → ${lp.targetLabel}: ${fmtNum(lp.value)}`}</title>
-            </path>
-          ))}
+          {layout.sLinks.map((l, i) => {
+            const srcNode = l.source as LaidOutNode;
+            const tgtNode = l.target as LaidOutNode;
+            const dimmed = selectedId && srcNode.id !== selectedId && tgtNode.id !== selectedId;
+            return (
+              <path
+                key={i}
+                d={linkPath(l) || ""}
+                fill="none"
+                stroke={NODE_COLORS[srcNode.type]}
+                strokeOpacity={dimmed ? 0.08 : 0.35}
+                strokeWidth={Math.max(1, l.width ?? 1)}
+                data-testid={`link-${srcNode.id}-${tgtNode.id}`}
+              >
+                <title>{`${srcNode.label} → ${tgtNode.label}: ${fmtNum(l.value)}`}</title>
+              </path>
+            );
+          })}
         </g>
 
         {/* Nodes */}
         <g>
-          {layout.nodePositions.map((np, i) => {
-            const node = data.nodes[i];
-            const isSelected = selectedId === node.id;
+          {layout.sNodes.map((n) => {
+            const isSelected = selectedId === n.id;
+            const colIndex = COLUMN_TYPES.indexOf(n.type);
+            const labelOnRight = colIndex < 2;
+            const x0 = n.x0 ?? 0;
+            const x1 = n.x1 ?? x0;
+            const y0 = n.y0 ?? 0;
+            const y1 = n.y1 ?? y0;
+            const nodeHeight = Math.max(1, y1 - y0);
+            const nodeWidthPx = x1 - x0;
+            const origNode: SankeyNode = { id: n.id, label: n.label, type: n.type };
             return (
-              <g key={node.id} data-testid={`node-${node.id}`}>
+              <g key={n.id} data-testid={`node-${n.id}`}>
                 <rect
-                  x={np.x}
-                  y={np.y}
-                  width={layout.nodeWidth}
-                  height={np.height}
-                  fill={NODE_COLORS[node.type]}
+                  x={x0}
+                  y={y0}
+                  width={nodeWidthPx}
+                  height={nodeHeight}
+                  fill={NODE_COLORS[n.type]}
                   fillOpacity={isSelected ? 1 : 0.85}
                   stroke={isSelected ? "#1c1917" : "transparent"}
                   strokeWidth={1.5}
                   style={{ cursor: "pointer" }}
-                  onClick={() => onNodeClick(node)}
+                  onClick={() => onNodeClick(origNode)}
                 >
-                  <title>{`${node.label}: ${fmtNum(np.totalValue)}`}</title>
+                  <title>{`${n.label}: ${fmtNum(n.value ?? 0)}`}</title>
                 </rect>
                 <text
-                  x={np.x + (np.colIndex < 2 ? layout.nodeWidth + 4 : -4)}
-                  y={np.y + np.height / 2}
-                  textAnchor={np.colIndex < 2 ? "start" : "end"}
+                  x={n.x0 + (labelOnRight ? nodeWidthPx + 4 : -4)}
+                  y={n.y0 + nodeHeight / 2}
+                  textAnchor={labelOnRight ? "start" : "end"}
                   dominantBaseline="middle"
                   className="fill-stone-700 pointer-events-none"
                   style={{ fontSize: 10 }}
                 >
-                  {truncate(node.label)}
+                  {truncate(n.label)}
                 </text>
                 <text
-                  x={np.x + (np.colIndex < 2 ? layout.nodeWidth + 4 : -4)}
-                  y={np.y + np.height / 2 + 11}
-                  textAnchor={np.colIndex < 2 ? "start" : "end"}
+                  x={n.x0 + (labelOnRight ? nodeWidthPx + 4 : -4)}
+                  y={n.y0 + nodeHeight / 2 + 11}
+                  textAnchor={labelOnRight ? "start" : "end"}
                   dominantBaseline="middle"
                   className="fill-stone-400 pointer-events-none"
                   style={{ fontSize: 9 }}
                 >
-                  {fmtNum(np.totalValue)}
+                  {fmtNum(n.value)}
                 </text>
               </g>
             );
@@ -249,125 +360,6 @@ function SankeyDiagram({ data, onNodeClick, selectedId }: { data: SankeyData; on
       </svg>
     </div>
   );
-}
-
-function computeLayout(data: SankeyData) {
-  const width = 900;
-  const padding = { top: 24, bottom: 16, left: 16, right: 16 };
-  const nodeWidth = 14;
-  const nodeGap = 8;
-  const numCols = COLUMN_TYPES.length;
-  const colSpacing = (width - padding.left - padding.right - nodeWidth) / (numCols - 1);
-  const columnX = COLUMN_TYPES.map((_, i) => padding.left + i * colSpacing);
-
-  // Compute total flow per node from links (sum of either incoming or outgoing — use max)
-  const totals = data.nodes.map(() => ({ inSum: 0, outSum: 0 }));
-  for (const link of data.links) {
-    totals[link.source].outSum += link.value;
-    totals[link.target].inSum += link.value;
-  }
-  const nodeTotals = totals.map((t) => Math.max(t.inSum, t.outSum, 1));
-
-  // Group nodes by column type
-  const indicesByCol: number[][] = COLUMN_TYPES.map(() => []);
-  data.nodes.forEach((n, idx) => {
-    const ci = COLUMN_TYPES.indexOf(n.type);
-    if (ci >= 0) indicesByCol[ci].push(idx);
-  });
-
-  // Sort within column by total value desc
-  indicesByCol.forEach((indices) => indices.sort((a, b) => nodeTotals[b] - nodeTotals[a]));
-
-  // Compute column total to derive scale
-  const columnTotals = indicesByCol.map((indices) => indices.reduce((s, i) => s + nodeTotals[i], 0));
-  const maxColTotal = Math.max(...columnTotals, 1);
-  const targetUsable = 480; // pixels for the largest column
-  const valueScale = targetUsable / maxColTotal;
-
-  const minNodeHeight = 6;
-  // Compute heights
-  const heights: number[] = data.nodes.map((_, i) => Math.max(minNodeHeight, nodeTotals[i] * valueScale));
-
-  // Compute column heights
-  const computedColHeights = indicesByCol.map((indices) =>
-    indices.reduce((s, i) => s + heights[i], 0) + Math.max(0, indices.length - 1) * nodeGap
-  );
-  const totalHeight = Math.max(...computedColHeights) + padding.top + padding.bottom;
-
-  // Position nodes
-  type NodePos = { x: number; y: number; height: number; totalValue: number; colIndex: number };
-  const nodePositions: NodePos[] = data.nodes.map(() => ({ x: 0, y: 0, height: 0, totalValue: 0, colIndex: 0 }));
-  indicesByCol.forEach((indices, ci) => {
-    const colHeight = computedColHeights[ci];
-    let y = padding.top + (totalHeight - padding.top - padding.bottom - colHeight) / 2;
-    for (const i of indices) {
-      nodePositions[i] = {
-        x: columnX[ci],
-        y,
-        height: heights[i],
-        totalValue: nodeTotals[i],
-        colIndex: ci,
-      };
-      y += heights[i] + nodeGap;
-    }
-  });
-
-  // Track running offsets at source (right edge) and target (left edge) for stacked links
-  const sourceOffsets = data.nodes.map(() => 0);
-  const targetOffsets = data.nodes.map(() => 0);
-
-  // Sort links so larger flows render under smaller
-  const sortedLinks = [...data.links]
-    .map((l, i) => ({ ...l, originalIndex: i }))
-    .sort((a, b) => b.value - a.value);
-
-  const linkPaths = sortedLinks.map((link) => {
-    const sNode = nodePositions[link.source];
-    const tNode = nodePositions[link.target];
-    const sScale = sNode.height / Math.max(1, totals[link.source].outSum);
-    const tScale = tNode.height / Math.max(1, totals[link.target].inSum);
-    const linkSrcHeight = link.value * sScale;
-    const linkTgtHeight = link.value * tScale;
-
-    const sy0 = sNode.y + sourceOffsets[link.source];
-    const sy1 = sy0 + linkSrcHeight;
-    sourceOffsets[link.source] += linkSrcHeight;
-
-    const ty0 = tNode.y + targetOffsets[link.target];
-    const ty1 = ty0 + linkTgtHeight;
-    targetOffsets[link.target] += linkTgtHeight;
-
-    const x0 = sNode.x + nodeWidth;
-    const x1 = tNode.x;
-    const xMid = (x0 + x1) / 2;
-
-    const path = [
-      `M${x0},${sy0}`,
-      `C${xMid},${sy0} ${xMid},${ty0} ${x1},${ty0}`,
-      `L${x1},${ty1}`,
-      `C${xMid},${ty1} ${xMid},${sy1} ${x0},${sy1}`,
-      "Z",
-    ].join(" ");
-
-    return {
-      path,
-      width: Math.max(linkSrcHeight, linkTgtHeight, 1),
-      color: NODE_COLORS[data.nodes[link.source].type],
-      value: link.value,
-      sourceId: link.sourceId,
-      targetId: link.targetId,
-      sourceLabel: data.nodes[link.source].label,
-      targetLabel: data.nodes[link.target].label,
-    };
-  });
-
-  return {
-    nodePositions,
-    linkPaths,
-    columnX,
-    nodeWidth,
-    height: totalHeight,
-  };
 }
 
 function DrilldownPanel({ node, days, onClose, navigate }: { node: SankeyNode; days: number; onClose: () => void; navigate: (path: string) => void }) {

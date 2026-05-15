@@ -27,11 +27,17 @@ import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
 export const driftskoAlertChannelSchema = z.object({
   email: z.boolean().default(true),
   sms: z.boolean().default(false),
+  // Task #2384 — Slack-webhook som varsel-kanal. URL ligger i recipients.slack.
+  slack: z.boolean().default(false),
 });
 
 export const driftskoAlertRecipientsSchema = z.object({
   email: z.array(z.string().email()).default([]),
   sms: z.array(z.string().min(4)).default([]),
+  // Task #2384 — Slack incoming webhook URL-er. Vi støtter standard
+  // `https://hooks.slack.com/services/...` (eller andre incoming-webhook-
+  // tjenester) — ingen OAuth, kun POST {text, blocks} til URL-en.
+  slack: z.array(z.string().url()).default([]),
 });
 
 export const driftskoAlertThresholdsSchema = z.object({
@@ -56,6 +62,14 @@ export const driftskoAlertThresholdsSchema = z.object({
   // operatøren. Vi krever minst én betalt ordre i dette vinduet for at
   // stale-varselet skal fyre. Default 24t.
   frontCheckoutTrafficLookbackHours: z.number().int().min(1).max(168).default(24),
+  // Task #2384 — Sync-feilrate-monitor. Sjekker channel_sync_jobs og
+  // woo_sync_log over rullerende vindu og varsler om andelen feilede
+  // overstiger terskel. `minSamples` hindrer falske varsler ved lav
+  // trafikk (1 av 1 = 100% feil er ikke meningsfullt).
+  syncFailureRateEnabled: z.boolean().default(true),
+  syncFailureRatePercent: z.number().min(1).max(100).default(20),
+  syncFailureRateWindowMinutes: z.number().int().min(5).max(1440).default(60),
+  syncFailureRateMinSamples: z.number().int().min(2).max(500).default(10),
 });
 
 export const driftskoAlertSettingsSchema = z.object({
@@ -78,8 +92,8 @@ export type DriftskoAlertSettings = z.infer<typeof driftskoAlertSettingsSchema>;
 
 const DEFAULT_SETTINGS: DriftskoAlertSettings = {
   enabled: true,
-  channels: { email: true, sms: false },
-  recipients: { email: [], sms: [] },
+  channels: { email: true, sms: false, slack: false },
+  recipients: { email: [], sms: [], slack: [] },
   thresholds: {
     scheduleRunLookbackMinutes: 60,
     sourceHealthCriticalEnabled: true,
@@ -88,6 +102,10 @@ const DEFAULT_SETTINGS: DriftskoAlertSettings = {
     disputeDeadlineLeadHours: 72,
     frontCheckoutStaleHours: 2,
     frontCheckoutTrafficLookbackHours: 24,
+    syncFailureRateEnabled: true,
+    syncFailureRatePercent: 20,
+    syncFailureRateWindowMinutes: 60,
+    syncFailureRateMinSamples: 10,
   },
   dedupWindowMinutes: 30,
 };
@@ -151,6 +169,14 @@ export async function ensureDriftskoAlertTable(): Promise<void> {
     await db.execute(sql`
       CREATE INDEX IF NOT EXISTS driftsko_alert_dispatches_lookup_idx
         ON driftsko_alert_dispatches(kind, entity_key, dispatched_at DESC)
+    `);
+    // Task #2384 — Bekreftelses-kolonner. Idempotent ALTER så eldre miljø
+    // får dem uten manuell migrering.
+    await db.execute(sql`
+      ALTER TABLE driftsko_alert_dispatches
+        ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP,
+        ADD COLUMN IF NOT EXISTS acknowledged_by TEXT,
+        ADD COLUMN IF NOT EXISTS acknowledgment_note TEXT
     `);
   })();
   ensureTablePromise = promise.catch((err) => {
@@ -659,7 +685,11 @@ export type AlertKind =
   // faller stille tilbake til Royal Tan-avsender, så fronten begynner å sende
   // som "Royal Tan". Drift må koble en sender før utgående e-post går ut med
   // feil avsender.
-  | "front_brand_fallback";
+  | "front_brand_fallback"
+  // Task #2384 — andelen feilede synker (channel_sync_jobs + woo_sync_log)
+  // over rullerende vindu har oversteget terskel. Trenger min antall
+  // samples for å unngå false positives ved lav trafikk.
+  | "sync_failure_rate_high";
 
 // Task #2261 — Brukes av snooze-route-validatoren for å akseptere alle
 // kinds. Hold synkronisert med AlertKind-unionen over.
@@ -677,6 +707,7 @@ export const ALERT_KINDS = [
   "dns_provision_failed",
   "dns_provision_mismatch",
   "front_brand_fallback",
+  "sync_failure_rate_high",
 ] as const satisfies readonly AlertKind[];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -693,6 +724,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   dns_provision_failed: "Auto-DNS feilet",
   dns_provision_mismatch: "Auto-DNS peker feil",
   front_brand_fallback: "Front uten egen avsender (faller til Royal Tan)",
+  sync_failure_rate_high: "Sync-feilrate over terskel",
 };
 
 interface AlertCandidate {
@@ -738,6 +770,65 @@ function buildSmsBody(alert: AlertCandidate): string {
   const body = `${alert.title}\n${alert.message}`;
   const full = `${head}\n${body}`;
   return full.length > 600 ? `${full.slice(0, 597)}...` : full;
+}
+
+// Task #2384 — Slack incoming-webhook poster. Sender en tekst+blocks-payload
+// til en hvilken som helst Slack-kompatibel webhook. Vi bruker block kit så
+// alarmen rendres pent (header + section), og inkluderer en knapp som
+// peker til Driftskø-konsollen om alarmen har en `link`.
+async function postToSlackWebhook(
+  webhookUrl: string,
+  alert: AlertCandidate,
+): Promise<boolean> {
+  const label = ALERT_KIND_LABELS[alert.kind] ?? alert.kind;
+  const blocks: Array<Record<string, unknown>> = [
+    {
+      type: "header",
+      text: { type: "plain_text", text: `Driftskø-varsel · ${label}`.slice(0, 150) },
+    },
+    {
+      type: "section",
+      text: { type: "mrkdwn", text: `*${alert.title}*\n${alert.message}`.slice(0, 2900) },
+    },
+  ];
+  if (alert.link) {
+    blocks.push({
+      type: "actions",
+      elements: [
+        {
+          type: "button",
+          text: { type: "plain_text", text: "Åpne i Driftskø" },
+          url: alert.link.startsWith("http") ? alert.link : `https://matrixcore.local${alert.link}`,
+        },
+      ],
+    });
+  }
+  const text = `[Driftskø] ${label}: ${alert.title}`;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, blocks }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!res.ok) {
+      logger.warn("DriftskoAlerts", "Slack webhook svarte ikke 2xx", {
+        status: res.status,
+        kind: alert.kind,
+      });
+      return false;
+    }
+    return true;
+  } catch (err) {
+    logger.error("DriftskoAlerts", "Slack webhook feilet", {
+      error: err instanceof Error ? err.message : String(err),
+      kind: alert.kind,
+    });
+    return false;
+  }
 }
 
 interface DispatchResult {
@@ -788,6 +879,25 @@ async function dispatchAlert(
       else errors.push("sms: minst én mottaker feilet");
     } catch (err) {
       errors.push(`sms: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  // Task #2384 — Slack incoming-webhook. Vi POST-er JSON direkte til hver
+  // konfigurerte webhook-URL. Slack svarer med "ok" og 200 ved suksess.
+  if (settings.channels.slack && settings.recipients.slack.length > 0) {
+    let allOk = true;
+    for (const url of settings.recipients.slack) {
+      try {
+        const ok = await postToSlackWebhook(url, alert);
+        if (!ok) allOk = false;
+      } catch (err) {
+        allOk = false;
+        errors.push(`slack: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (allOk) channels.push("slack");
+    else if (!errors.some((e) => e.startsWith("slack:"))) {
+      errors.push("slack: minst én webhook feilet");
     }
   }
 
@@ -1422,7 +1532,9 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
 
   const hasRecipients =
     (settings.channels.email && settings.recipients.email.length > 0) ||
-    (settings.channels.sms && settings.recipients.sms.length > 0);
+    (settings.channels.sms && settings.recipients.sms.length > 0) ||
+    // Task #2384 — Slack-webhook teller som mottaker.
+    (settings.channels.slack && settings.recipients.slack.length > 0);
   if (!hasRecipients) {
     return { scanned: 0, dispatched: 0, skipped: 0, failed: 0 };
   }
@@ -1441,6 +1553,15 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
     settings.thresholds.frontCheckoutStaleHours,
     settings.thresholds.frontCheckoutTrafficLookbackHours,
   )));
+  // Task #2384 — sync-feilrate over rullerende vindu (channel_sync_jobs +
+  // woo_sync_log).
+  if (settings.thresholds.syncFailureRateEnabled) {
+    candidates.push(...(await findHighSyncFailureRate(
+      settings.thresholds.syncFailureRatePercent,
+      settings.thresholds.syncFailureRateWindowMinutes,
+      settings.thresholds.syncFailureRateMinSamples,
+    )));
+  }
 
   // Task #593 — Consent-duplikat-vakt. Kjører maks én gang i timen, eller
   // umiddelbart hvis force er satt (admin trykker "Kjør skann nå"). Vi
@@ -1539,7 +1660,8 @@ export async function dispatchAdHocAlert(params: {
   if (!settings.enabled) return { status: "disabled", channels: [], errors: [] };
   const hasRecipients =
     (settings.channels.email && settings.recipients.email.length > 0) ||
-    (settings.channels.sms && settings.recipients.sms.length > 0);
+    (settings.channels.sms && settings.recipients.sms.length > 0) ||
+    (settings.channels.slack && settings.recipients.slack.length > 0);
   if (!hasRecipients) return { status: "disabled", channels: [], errors: [] };
 
   const candidate: AlertCandidate = {
@@ -1613,13 +1735,18 @@ export interface DriftskoAlertDispatchRow {
   message: string;
   errorMessage: string | null;
   dispatchedAt: string;
+  // Task #2384 — bekreftelses-felter, null hvis ikke kvittert.
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  acknowledgmentNote: string | null;
 }
 
 export async function listRecentDispatches(limit = 50): Promise<DriftskoAlertDispatchRow[]> {
   await ensureDriftskoAlertTable();
   try {
     const rows = (await db.execute(sql`
-      SELECT id, kind, entity_key, channels, status, title, message, error_message, dispatched_at
+      SELECT id, kind, entity_key, channels, status, title, message, error_message, dispatched_at,
+             acknowledged_at, acknowledged_by, acknowledgment_note
       FROM driftsko_alert_dispatches
       ORDER BY dispatched_at DESC
       LIMIT ${Math.max(1, Math.min(limit, 200))}
@@ -1633,6 +1760,9 @@ export async function listRecentDispatches(limit = 50): Promise<DriftskoAlertDis
       message: string;
       error_message: string | null;
       dispatched_at: string | Date;
+      acknowledged_at: string | Date | null;
+      acknowledged_by: string | null;
+      acknowledgment_note: string | null;
     }>;
     return rows.map((r) => ({
       id: r.id,
@@ -1647,9 +1777,241 @@ export async function listRecentDispatches(limit = 50): Promise<DriftskoAlertDis
         r.dispatched_at instanceof Date
           ? r.dispatched_at.toISOString()
           : new Date(r.dispatched_at).toISOString(),
+      acknowledgedAt: r.acknowledged_at
+        ? (r.acknowledged_at instanceof Date
+            ? r.acknowledged_at.toISOString()
+            : new Date(r.acknowledged_at).toISOString())
+        : null,
+      acknowledgedBy: r.acknowledged_by,
+      acknowledgmentNote: r.acknowledgment_note,
     }));
   } catch (err) {
     logger.error("DriftskoAlerts", "listRecentDispatches feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// Task #2384 — Bekreft ut en alarm. Markerer raden som håndtert; UI viser
+// hvem og når. Idempotent — gjenbruker første ack om kalt flere ganger.
+export async function acknowledgeAlertDispatch(params: {
+  id: string;
+  actor: string;
+  note?: string | null;
+}): Promise<{ ok: boolean; alreadyAcked: boolean }> {
+  await ensureDriftskoAlertTable();
+  try {
+    const result = await db.execute(sql`
+      UPDATE driftsko_alert_dispatches
+      SET acknowledged_at = NOW(),
+          acknowledged_by = ${params.actor},
+          acknowledgment_note = ${params.note ?? null}
+      WHERE id = ${params.id}
+        AND acknowledged_at IS NULL
+      RETURNING id
+    `);
+    if (result.rowCount && result.rowCount > 0) {
+      return { ok: true, alreadyAcked: false };
+    }
+    // Sjekk om raden eksisterer og allerede er ack-et
+    const existing = await db.execute(sql`
+      SELECT acknowledged_at FROM driftsko_alert_dispatches WHERE id = ${params.id}
+    `);
+    if (existing.rowCount && existing.rowCount > 0) {
+      return { ok: true, alreadyAcked: true };
+    }
+    return { ok: false, alreadyAcked: false };
+  } catch (err) {
+    logger.error("DriftskoAlerts", "acknowledgeAlertDispatch feilet", { error: String(err) });
+    return { ok: false, alreadyAcked: false };
+  }
+}
+
+// Task #2384 — Drilldown-rad for sync-feilrate-grafen. Forenes på tvers av
+// channel_sync_jobs (multi-channel adapter) og woo_sync_log (legacy Woo).
+export interface FailedSyncRow {
+  source: "channel" | "woo";
+  id: string;
+  type: string;
+  channelId: string | null;
+  status: string;
+  message: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export async function listFailedSyncsInWindow(params: {
+  fromIso: string;
+  toIso: string;
+  limit?: number;
+}): Promise<FailedSyncRow[]> {
+  const limit = Math.max(1, Math.min(params.limit ?? 200, 500));
+  try {
+    const channelRows = (await db.execute(sql`
+      SELECT id, channel_id, type, status, message, started_at, finished_at
+      FROM channel_sync_jobs
+      WHERE status = 'failed'
+        AND started_at >= ${params.fromIso}::timestamptz
+        AND started_at <= ${params.toIso}::timestamptz
+      ORDER BY started_at DESC
+      LIMIT ${limit}
+    `)).rows as Array<{
+      id: string;
+      channel_id: string;
+      type: string;
+      status: string;
+      message: string | null;
+      started_at: string | Date;
+      finished_at: string | Date | null;
+    }>;
+    const wooRows = (await db.execute(sql`
+      SELECT id, sync_type, status, errors, started_at, completed_at
+      FROM woo_sync_log
+      WHERE status = 'failed'
+        AND started_at >= ${params.fromIso}::timestamptz
+        AND started_at <= ${params.toIso}::timestamptz
+      ORDER BY started_at DESC
+      LIMIT ${limit}
+    `)).rows as Array<{
+      id: string;
+      sync_type: string;
+      status: string;
+      errors: string | null;
+      started_at: string | Date;
+      completed_at: string | Date | null;
+    }>;
+    const toIso = (v: string | Date) => v instanceof Date ? v.toISOString() : new Date(v).toISOString();
+    const merged: FailedSyncRow[] = [
+      ...channelRows.map((r) => ({
+        source: "channel" as const,
+        id: r.id,
+        type: r.type,
+        channelId: r.channel_id,
+        status: r.status,
+        message: r.message,
+        startedAt: toIso(r.started_at),
+        finishedAt: r.finished_at ? toIso(r.finished_at) : null,
+      })),
+      ...wooRows.map((r) => ({
+        source: "woo" as const,
+        id: r.id,
+        type: r.sync_type,
+        channelId: null,
+        status: r.status,
+        message: r.errors,
+        startedAt: toIso(r.started_at),
+        finishedAt: r.completed_at ? toIso(r.completed_at) : null,
+      })),
+    ];
+    merged.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    return merged.slice(0, limit);
+  } catch (err) {
+    logger.error("DriftskoAlerts", "listFailedSyncsInWindow feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// Task #2384 — Bucket-aggregat for sync-feilrate-trend (UI-graf). Returnerer
+// total + failed pr. tidsbøtte over et vindu, slik at admin kan se trend
+// uten å hente hver enkelt sync-rad.
+export interface SyncFailureTrendBucket {
+  bucketStart: string;
+  total: number;
+  failed: number;
+  failureRatePercent: number;
+}
+
+export async function getSyncFailureTrend(params: {
+  windowMinutes: number;
+  bucketMinutes: number;
+}): Promise<SyncFailureTrendBucket[]> {
+  const windowMinutes = Math.max(5, Math.min(params.windowMinutes, 1440 * 7));
+  const bucketMinutes = Math.max(1, Math.min(params.bucketMinutes, windowMinutes));
+  try {
+    const rows = (await db.execute(sql`
+      WITH bucket_size AS (SELECT (${bucketMinutes} || ' minutes')::interval AS span),
+      attempts AS (
+        SELECT started_at, status FROM channel_sync_jobs
+          WHERE started_at > NOW() - (${windowMinutes} || ' minutes')::interval
+            AND status IN ('failed','completed')
+        UNION ALL
+        SELECT started_at, status FROM woo_sync_log
+          WHERE started_at > NOW() - (${windowMinutes} || ' minutes')::interval
+            AND status IN ('failed','completed','success')
+      )
+      SELECT
+        to_timestamp(floor(extract(epoch FROM started_at) / EXTRACT(EPOCH FROM (SELECT span FROM bucket_size))) * EXTRACT(EPOCH FROM (SELECT span FROM bucket_size))) AS bucket_start,
+        COUNT(*)::int AS total,
+        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END)::int AS failed
+      FROM attempts
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `)).rows as Array<{
+      bucket_start: string | Date;
+      total: number;
+      failed: number;
+    }>;
+    return rows.map((r) => {
+      const total = Number(r.total) || 0;
+      const failed = Number(r.failed) || 0;
+      return {
+        bucketStart: r.bucket_start instanceof Date
+          ? r.bucket_start.toISOString()
+          : new Date(r.bucket_start).toISOString(),
+        total,
+        failed,
+        failureRatePercent: total > 0 ? Math.round((failed / total) * 1000) / 10 : 0,
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "getSyncFailureTrend feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// Task #2384 — Sync-feilrate-skann. Aggregerer failed/total i vinduet og
+// emitterer alarm når raten overstiger terskel og vi har minst N samples.
+async function findHighSyncFailureRate(
+  thresholdPercent: number,
+  windowMinutes: number,
+  minSamples: number,
+): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      WITH attempts AS (
+        SELECT status FROM channel_sync_jobs
+          WHERE started_at > NOW() - (${windowMinutes} || ' minutes')::interval
+            AND status IN ('failed','completed')
+        UNION ALL
+        SELECT status FROM woo_sync_log
+          WHERE started_at > NOW() - (${windowMinutes} || ' minutes')::interval
+            AND status IN ('failed','completed','success')
+      )
+      SELECT
+        COUNT(*)::int AS total,
+        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END)::int AS failed
+      FROM attempts
+    `)).rows as Array<{ total: number; failed: number }>;
+    const total = Number(rows[0]?.total ?? 0);
+    const failed = Number(rows[0]?.failed ?? 0);
+    if (total < minSamples) return [];
+    const ratePct = total > 0 ? (failed / total) * 100 : 0;
+    if (ratePct < thresholdPercent) return [];
+    const ratePctRounded = Math.round(ratePct * 10) / 10;
+    // Bucket entityKey pr. time + terskel slik at dedup-vinduet treffer:
+    // samme bøtte i samme time = samme alert; ny time = nytt alert.
+    const hourBucket = new Date(Math.floor(Date.now() / (60 * 60_000)) * 60 * 60_000)
+      .toISOString();
+    return [{
+      kind: "sync_failure_rate_high" as const,
+      entityKey: `pct${thresholdPercent}|win${windowMinutes}|${hourBucket}`,
+      title: `Sync-feilrate ${ratePctRounded}% over siste ${windowMinutes} min`,
+      message:
+        `${failed} av ${total} sync-jobber har feilet siste ${windowMinutes} minutter ` +
+        `(terskel ${thresholdPercent}%). Åpne Driftskø → Sync-trend for å se hvilke kanaler/typer som feiler.`,
+      link: "/admin/_shell/driftsko",
+    }];
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findHighSyncFailureRate feilet", { error: String(err) });
     return [];
   }
 }

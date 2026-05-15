@@ -3,7 +3,7 @@ import { useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill } from "./_shell";
 import { useKoblingerNav } from "./useKoblingerNav";
-import { useSourceHealth, adminModulesApi, type SourceHealthCheckRow, type SourceHealthTestResult } from "@/hooks/useAdminApi";
+import { useSourceHealth, adminModulesApi, useSourceConnectionDetail, type SourceHealthCheckRow, type SourceHealthTestResult } from "@/hooks/useAdminApi";
 
 import { useTranslation } from "react-i18next";
 const accent = ACCENTS.emerald;
@@ -11,6 +11,24 @@ const accent = ACCENTS.emerald;
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
+
+function ConnRow({ label, value, mono, testId }: { label: string; value: string; mono?: boolean; testId: string }) {
+  return (
+    <div className="contents">
+      <dt className="text-[11px] tracking-wider uppercase text-slate-500 self-center">{label}</dt>
+      <dd className={`text-slate-800 ${mono ? "font-mono break-all" : ""}`} data-testid={testId}>{value}</dd>
+    </div>
+  );
+}
+
+function fmtDate(iso?: string | null): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("nb-NO");
+  } catch {
+    return String(iso);
+  }
 }
 
 function HealthDot({ tone }: { tone: "ok" | "warn" | "crit" }) {
@@ -82,6 +100,8 @@ export default function KildeDetalj() {
 
   const healthQ = useSourceHealth(sourceId);
   const checks = useMemo<SourceHealthCheckRow[]>(() => healthQ.data?.rows ?? [], [healthQ.data]);
+  // Task #2390 — Ekte tilkoblings-detaljer (sites / ad_platform_connections).
+  const detailQ = useSourceConnectionDetail(sourceId);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Task #393 — synkron "Test kobling nå" trigger jobb-funksjon for én kilde
   // og refresher både helse-listen og hub-sammendraget.
@@ -180,6 +200,57 @@ export default function KildeDetalj() {
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <div className="grid grid-cols-12 gap-4">
+        <Card
+          className="col-span-12"
+          title="Tilkoblings-detaljer"
+          subtitle={detailQ.data?.kind === "site" ? "Butikk-kilde (sites)" : detailQ.data?.kind === "connection" ? "Markedsførings-kobling (ad_platform_connections)" : "Metadata fra kilde-registeret"}
+        >
+          {detailQ.isLoading && <StateNote testId="state-detail-loading">Henter tilkoblings-detaljer …</StateNote>}
+          {detailQ.isError && (
+            <StateNote testId="state-detail-error" tone="warn">
+              Klarte ikke hente tilkoblings-detaljer: {(detailQ.error as Error).message}
+            </StateNote>
+          )}
+          {detailQ.isSuccess && detailQ.data && (
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]" data-testid="dl-connection-detail">
+              {detailQ.data.kind === "site" && (
+                <>
+                  <ConnRow label="Navn" value={detailQ.data.name ?? "—"} testId="detail-name" />
+                  <ConnRow label="Type" value={detailQ.data.siteType ?? "—"} testId="detail-site-type" />
+                  <ConnRow label="Base-URL" value={detailQ.data.baseUrl ?? "—"} mono testId="detail-base-url" />
+                  <ConnRow label="Aktiv" value={detailQ.data.isActive ? "Ja" : "Nei"} testId="detail-active" />
+                  <ConnRow label="Stripe" value={detailQ.data.stripeEnabled ? "På" : "Av"} testId="detail-stripe" />
+                  <ConnRow label="Woo-credentials" value={detailQ.data.hasWooCredentials ? "Konfigurert" : "Mangler"} testId="detail-woo-creds" />
+                  <ConnRow label="Opprettet" value={fmtDate(detailQ.data.createdAt)} testId="detail-created" />
+                  <ConnRow label="Sist endret" value={fmtDate(detailQ.data.updatedAt)} testId="detail-updated" />
+                </>
+              )}
+              {detailQ.data.kind === "connection" && (
+                <>
+                  <ConnRow label="Plattform" value={detailQ.data.platform ?? "—"} testId="detail-platform" />
+                  <ConnRow label="Konto" value={detailQ.data.accountName ?? detailQ.data.accountId ?? "—"} testId="detail-account" />
+                  <ConnRow label="Status" value={detailQ.data.status ?? "—"} testId="detail-status" />
+                  <ConnRow label="Sync-frekvens" value={detailQ.data.syncFrequency ?? "—"} testId="detail-sync-freq" />
+                  <ConnRow label="Sist synkronisert" value={fmtDate(detailQ.data.lastSyncAt)} testId="detail-last-sync" />
+                  <ConnRow label="Sist vellykket" value={fmtDate(detailQ.data.lastSuccessfulSync)} testId="detail-last-success" />
+                  <ConnRow label="Påfølgende feil" value={String(detailQ.data.consecutiveErrors ?? 0)} testId="detail-consecutive-errors" />
+                  <ConnRow label="Token utløper" value={fmtDate(detailQ.data.tokenExpiresAt)} testId="detail-token-expires" />
+                  <ConnRow label="Access-token" value={detailQ.data.hasAccessToken ? "Lagret" : "Mangler"} testId="detail-access-token" />
+                  <ConnRow label="Refresh-token" value={detailQ.data.hasRefreshToken ? "Lagret" : "Mangler"} testId="detail-refresh-token" />
+                  {detailQ.data.syncError && (
+                    <div className="col-span-2 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5" data-testid="detail-sync-error">
+                      Siste feil: {detailQ.data.syncError}
+                    </div>
+                  )}
+                </>
+              )}
+            </dl>
+          )}
+          {detailQ.isSuccess && !detailQ.data && (
+            <StateNote testId="state-detail-unknown">Ukjent kilde — ingen detaljer tilgjengelig.</StateNote>
+          )}
+        </Card>
+
         <Card
           className="col-span-12"
           title="Helsestatus"

@@ -84,13 +84,16 @@ export async function apiRequest<T = unknown>(
     },
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({} as { error?: string; message?: string; code?: string }));
-    const err = new Error(errorData.error || errorData.message || `Feil (${res.status})`) as Error & {
+    const errorData = await res.json().catch(() => ({} as Record<string, unknown>));
+    const ed = errorData as { error?: string; message?: string; code?: string };
+    const err = new Error(ed.error || ed.message || `Feil (${res.status})`) as Error & {
       status?: number;
       code?: string;
+      details?: Record<string, unknown>;
     };
     err.status = res.status;
-    if (typeof errorData.code === "string") err.code = errorData.code;
+    if (typeof ed.code === "string") err.code = ed.code;
+    err.details = errorData as Record<string, unknown>;
     throw err;
   }
   return res.json();

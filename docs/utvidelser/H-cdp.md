@@ -1,5 +1,27 @@
 # H. Customer Data Platform (CDP)
 
+## Status pr. mai 2026
+
+**Levert:**
+- Identity-graph + RFM/segmenter (eksisterende, urørt).
+- **Customer-Hub utvidet kraftig** i mai 2026:
+  - Sammenslåing av duplikat-kunder med to-stegs bekreftelse + Vitest-lås (#2386, #2421)
+  - Notater med edit-locks og "endret av X"-konflikt-banner (#2419)
+  - Inline-tidslinje-kommentarer med trådede svar + @-mention-varsler via `admin_notifications` (#2420)
+  - Edit-locks + konflikt-banner også for tidslinje-kommentarer (#2429)
+  - IDOR-vern: forfatter/superadmin krav på PATCH/DELETE av kommentar
+  - "Redigert av X"-pille på kommentarer
+- Kunde-aktivitetslog + tidslinje (eksisterende, utvidet).
+
+**Gjenstår:**
+- H1 Probabilistisk identity resolution (kun deterministisk merge i dag)
+- H2 Formell event-stream med Track/Identify/Page/Group + JS-SDK + schema-registry
+- H3 Predictive scoring utover RFM (churn, CLV, neste kjøp, beste kanal/tid)
+- H4 Reverse-ETL utgående til Meta Custom Audiences, Google Customer Match, TikTok Custom Audiences, Klaviyo, Mailchimp, Brevo
+- H5 Drag-drop segment-builder med live count
+- H6 Personalization-API (entitlements + segments + predict)
+- Event-explorer + replay til staging
+
 ## Mål + verdi
 Vi har segmenter, RFM, identity-graph og noen prediksjoner i dag — men det er spredt. En formalisert CDP samler alt: én identitet på tvers av kanaler, alle hendelser i én strøm, predictive scoring som API, og toveis sync med marketing-verktøy. Dette er fundamentet for personalisering, retargeting og smartere automasjon.
 

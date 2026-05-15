@@ -139,7 +139,18 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ordre: "Ordre",
       // Task #451 — salgsmotor
       tilbud: "Tilbud",
-      prislister: "Prislister",
+      // Task #2412 — Prislister-siden er fjernet (legacy `price_lists`-
+      // tabellene er droppet). Bruk unified-pricing-flyten i stedet.
+      // Task #2372 — Lønnsomhetsmotor Fase 1.
+      "pris-kalkulator": "PrisKalkulator",
+      "pe-kost-komponenter": "PeKostKomponenter",
+      "pe-frakt": "PeFrakt",
+      "pe-psp": "PePsp",
+      "pe-regler": "PeRegler",
+      // Task #2373 — Lønnsomhetsmotor Fase 2: faktisk margin per ordre.
+      "lonnsomhet-rapport": "LonnsomhetRapport",
+      // Task #2374 — Lønnsomhetsmotor Fase 3: LTV-segmenter.
+      "ltv-segmenter": "LtvSegments",
       b2b: "B2B",
       "mva-land": "MvaLand",
       ref: "Refusjoner",

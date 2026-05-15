@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, index, jsonb, real, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, index, uniqueIndex, jsonb, real, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { productEconomics } from "./marketing";
@@ -49,6 +49,12 @@ export const products = pgTable("products", {
   currentVersionId: varchar("current_version_id"),
   attributes: jsonb("attributes").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`),
   category: text("category"),
+  // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
+  // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
+  // `db:push` ikke dropper dem mellom store-import-jobber.
+  sourcePlatform: text("source_platform"),
+  sourceId: text("source_id"),
+  sourceFrontId: varchar("source_front_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -57,6 +63,9 @@ export const products = pgTable("products", {
   index("products_tenant_idx").on(table.tenantId),
   index("products_organization_idx").on(table.organizationId),
   index("products_master_status_idx").on(table.masterStatus),
+  uniqueIndex("products_source_per_front_uq")
+    .on(table.sourceFrontId, table.sourcePlatform, table.sourceId)
+    .where(sql`source_platform IS NOT NULL AND source_id IS NOT NULL AND source_front_id IS NOT NULL`),
 ]);
 
 // Task #1882 — Pris-historikk. Insertes ved hver pris-mutasjon

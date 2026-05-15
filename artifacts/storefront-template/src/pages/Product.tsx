@@ -245,7 +245,7 @@ export default function Product() {
           {product.priceSource?.kind === "price_list" && (
             <span
               data-testid="badge-product-price-list"
-              title={`Prisliste: ${product.priceSource.priceListName}`}
+              title={`Pris: ${product.priceSource.priceListName ?? ""}`}
               style={{
                 fontSize: "0.78em",
                 fontWeight: 600,

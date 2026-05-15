@@ -42,7 +42,6 @@ type KundeFane =
 interface B2bHierarki {
   root: { id: string; company_name: string | null; org_number: string | null; customer_type: string | null; total_revenue: number | null; total_orders: number | null } | null;
   related: Array<{ id: string; company_name: string | null; org_number: string | null; total_revenue: number | null; total_orders: number | null }>;
-  priceList: { id: string; name: string; currency: string | null; default_discount_pct: number | null; is_active: boolean } | null;
 }
 interface ArAging {
   totalOutstandingOre: number;
@@ -1585,9 +1584,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                       )}
                     </>
                   )}
-                  {b2bHierarki.priceList && (
-                    <> · {t("customers.drawer.b2b.priceList")}: <span className="font-medium text-slate-800">{b2bHierarki.priceList.name}</span></>
-                  )}
+                  {/* Task #2412 — priceList-snippet fjernet sammen med legacy-tabellene. */}
                 </div>
               </div>
               {arAging && arAging.totalOutstandingOre > 0 && (

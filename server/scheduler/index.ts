@@ -596,6 +596,13 @@ async function runDailyTasks(): Promise<void> {
     // system_settings (`STOREFRONT_PRODUCT_EVENTS_RETENTION`,
     // default 365 dager) og hver kjøring loggføres i `automation_runs`.
     const { processStorefrontProductEventsPrune } = await import("./storefront-product-events-prune");
+    // Task #2373 — nattlig backfill av snapshot for terminal-status ordre
+    // som mangler rad i `orders_actual_economics` (eller hvor snapshot er
+    // > 7 dager gammelt og uten recompute). Loggføres i `automation_runs`
+    // (kind='order_economics_backfill').
+    const { processOrderEconomicsBackfill } = await import("../services/profit-engine/order-economics");
+    // Task #2374 — Fase 3: nattlig recompute av LTV-segmenter pr. tenant.
+    const { recomputeLtvSegments } = await import("../services/profit-engine/ltv");
     // Task #2211 — nattlig prune av `ai_suggestion_latency_samples` så
     // tabellen ikke vokser ubegrenset (default retention 30 dager,
     // konfigurerbar via system_settings `ai_suggestion_latency_retention`
@@ -728,6 +735,14 @@ async function runDailyTasks(): Promise<void> {
       reconcileVippsSenerePayments(),
       processLpDailyPrune(),
       processStorefrontProductEventsPrune(),
+      processOrderEconomicsBackfill().catch((err: unknown) => {
+        logger.warn("OrderEconomics", "Backfill feilet", { error: err instanceof Error ? err.message : String(err) });
+        return { processed: 0, failed: 0 };
+      }),
+      recomputeLtvSegments(null).catch((err: unknown) => {
+        logger.warn("LtvSegments", "Recompute feilet", { error: err instanceof Error ? err.message : String(err) });
+        return { tenantId: null, segments: [], upserted: 0 };
+      }),
       processAiSuggestionLatencyPrune(),
       processDriftskoSnoozeHistoryPrune(),
       processStorefrontLegacyForwardsPrune(),
@@ -969,6 +984,8 @@ let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
+let emailOutboxInterval: NodeJS.Timeout | null = null;
+let isEmailOutboxRunning = false;
 // Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
 // fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
 // trigger fra admin-knapp.
@@ -1037,6 +1054,22 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isSchedulerRunning = false;
     }
   }, intervalMinutes * 60 * 1000);
+
+  // Task #2387 — Email outbox queue worker. Hver 60s plukker vi
+  // queued/failed-rader fra email_outbox og prosesserer dem med
+  // eksponentiell backoff og dead-letter etter MAX_OUTBOX_ATTEMPTS forsøk.
+  emailOutboxInterval = setInterval(async () => {
+    if (isEmailOutboxRunning) return;
+    isEmailOutboxRunning = true;
+    try {
+      const { processEmailOutbox } = await import("./email-outbox-processor");
+      await processEmailOutbox(25);
+    } catch (e: unknown) {
+      logger.warn("Scheduler", "Email outbox worker failed", { error: String(e) });
+    } finally {
+      isEmailOutboxRunning = false;
+    }
+  }, 60 * 1000);
 
   // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
   // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
@@ -1107,6 +1140,10 @@ export function stopScheduler(): void {
   if (trackingFlushInterval) {
     clearInterval(trackingFlushInterval);
     trackingFlushInterval = null;
+  }
+  if (emailOutboxInterval) {
+    clearInterval(emailOutboxInterval);
+    emailOutboxInterval = null;
   }
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);

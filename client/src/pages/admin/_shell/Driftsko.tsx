@@ -841,6 +841,10 @@ export default function Driftsko() {
             skannen manuelt hvis de vil bekrefte status nå. */}
         <ConsentDuplicateGuardWidget />
 
+        {/* Task #2384 — Sync-feilrate-trend. Klikkbar mini-graf som åpner
+            drilldown med faktiske feilede sync-rader for det valgte vinduet. */}
+        <SyncFailureTrendCard />
+
         {/* Task #2261 — Sentral drifts-varsel-innboks. Speiler
             `listRecentDispatches` og lar drift snooze gjentakende varsler
             (dispute-deadline-near, woo-sync-stuck, payout-missing osv.) i
@@ -1521,6 +1525,10 @@ interface AlertDispatchDto {
   message: string;
   errorMessage: string | null;
   dispatchedAt: string;
+  // Task #2384 — bekreftelses-felter
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  acknowledgmentNote: string | null;
 }
 
 interface AlertSnoozeDto {
@@ -1546,6 +1554,7 @@ const DRIFTS_ALERT_KIND_LABELS: Record<string, string> = {
   dns_provision_failed: "Auto-DNS feilet",
   dns_provision_mismatch: "Auto-DNS peker feil",
   front_brand_fallback: "Front uten egen avsender",
+  sync_failure_rate_high: "Sync-feilrate over terskel",
 };
 
 function DriftsAlertInboxPanel() {
@@ -1590,6 +1599,31 @@ function DriftsAlertInboxPanel() {
     onError: (err: unknown) => {
       toast({
         title: "Klarte ikke snooze",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Task #2384 — Bekreft (ack) en alarm. Speiler snooze-mønsteret men
+  // markerer raden som håndtert i stedet for å undertrykke nye varsler.
+  const ackMut = useMutation({
+    mutationFn: async (args: { id: string; note?: string }) => {
+      const res = await apiRequest("POST", `/api/admin/driftsko-alerts/dispatches/${encodeURIComponent(args.id)}/ack`, {
+        note: args.note ?? null,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: (data: { alreadyAcked?: boolean }) => {
+      qc.invalidateQueries({ queryKey: DISPATCH_KEY });
+      toast({
+        title: data?.alreadyAcked ? "Allerede bekreftet" : "Varselet er bekreftet",
+      });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Klarte ikke bekrefte",
         description: err instanceof Error ? err.message : String(err),
         variant: "destructive",
       });
@@ -1699,8 +1733,30 @@ function DriftsAlertInboxPanel() {
                       Begrunnelse: {snooze.reason}
                     </div>
                   )}
+                  {/* Task #2384 — vis hvem som har bekreftet alarmen og når. */}
+                  {r.acknowledgedAt && (
+                    <div
+                      className="text-[10px] text-emerald-700 mt-0.5"
+                      data-testid={`text-alert-ack-${r.id}`}
+                    >
+                      Bekreftet av {r.acknowledgedBy ?? "ukjent"} · {formatRelative(r.acknowledgedAt)}
+                      {r.acknowledgmentNote ? ` · "${r.acknowledgmentNote}"` : ""}
+                    </div>
+                  )}
                 </div>
-                <div className="shrink-0">
+                <div className="shrink-0 flex items-center gap-2">
+                  {/* Task #2384 — Ack-knapp. Skjules når raden allerede er kvittert. */}
+                  {!r.acknowledgedAt && (
+                    <button
+                      type="button"
+                      onClick={() => ackMut.mutate({ id: r.id })}
+                      disabled={ackMut.isPending}
+                      className="px-2 py-1 border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] text-emerald-800 disabled:opacity-50"
+                      data-testid={`btn-ack-${r.id}`}
+                    >
+                      Bekreft
+                    </button>
+                  )}
                   {snooze ? (
                     <button
                       type="button"
@@ -1822,6 +1878,236 @@ function DriftsAlertInboxPanel() {
               >
                 {snoozeMut.isPending ? "Snoozer …" : "Snooze"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Task #2384 — Sync-feilrate-trend + drilldown ----------
+// Mini-graf som viser failure-rate per tidsbøtte for de siste N timene
+// (channel_sync_jobs + woo_sync_log forenet). Klikk på en bøtte åpner et
+// drawer som lister de faktiske feilede sync-radene i det vinduet, slik
+// at drift kommer rett til kanal/type/feilmelding uten å lete i loggen.
+
+interface SyncFailureBucketDto {
+  bucketStart: string;
+  total: number;
+  failed: number;
+  failureRatePercent: number;
+}
+
+interface FailedSyncDto {
+  source: "channel" | "woo";
+  id: string;
+  type: string;
+  channelId: string | null;
+  status: string;
+  message: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+function SyncFailureTrendCard() {
+  const [windowMinutes, setWindowMinutes] = useState<number>(360);
+  const bucketMinutes = windowMinutes <= 60 ? 5 : windowMinutes <= 360 ? 15 : 60;
+  const TREND_KEY = ["/api/admin/driftsko-alerts/sync-failure-trend", windowMinutes, bucketMinutes] as const;
+  const trendQ = useQuery<{ buckets: SyncFailureBucketDto[]; bucketMinutes: number }>({
+    queryKey: TREND_KEY,
+    queryFn: () =>
+      fetchJson<{ buckets: SyncFailureBucketDto[]; bucketMinutes: number }>(
+        `/api/admin/driftsko-alerts/sync-failure-trend?windowMinutes=${windowMinutes}&bucketMinutes=${bucketMinutes}`,
+      ),
+    refetchInterval: 60_000,
+  });
+
+  const buckets = trendQ.data?.buckets ?? [];
+  const totals = useMemo(() => {
+    const total = buckets.reduce((s, b) => s + b.total, 0);
+    const failed = buckets.reduce((s, b) => s + b.failed, 0);
+    const rate = total > 0 ? Math.round((failed / total) * 1000) / 10 : 0;
+    return { total, failed, rate };
+  }, [buckets]);
+  const peakRate = buckets.reduce((m, b) => Math.max(m, b.failureRatePercent), 0);
+  const cardHealthCls = totals.rate >= 20
+    ? "text-red-700"
+    : totals.rate >= 5
+      ? "text-amber-700"
+      : "text-emerald-700";
+  const dotCls = totals.rate >= 20
+    ? "bg-red-500"
+    : totals.rate >= 5
+      ? "bg-amber-500"
+      : totals.total === 0
+        ? "bg-stone-400"
+        : "bg-emerald-500";
+
+  const [drilldown, setDrilldown] = useState<{ from: string; to: string } | null>(null);
+  const FAILED_KEY = ["/api/admin/driftsko-alerts/failed-syncs", drilldown?.from, drilldown?.to] as const;
+  const failedQ = useQuery<{ rows: FailedSyncDto[] }>({
+    queryKey: FAILED_KEY,
+    queryFn: () =>
+      fetchJson<{ rows: FailedSyncDto[] }>(
+        `/api/admin/driftsko-alerts/failed-syncs?from=${encodeURIComponent(drilldown!.from)}&to=${encodeURIComponent(drilldown!.to)}&limit=200`,
+      ),
+    enabled: drilldown !== null,
+  });
+
+  return (
+    <div
+      className="border border-stone-200 bg-white"
+      data-testid="card-sync-failure-trend"
+    >
+      <div className="px-3 py-2 border-b border-stone-200 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <BarChart3 className="w-4 h-4 text-stone-500 shrink-0" strokeWidth={1.5} />
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-stone-900">Sync-feilrate</div>
+            <div className="text-[10px] text-stone-500">
+              Klikk en søyle for å se hvilke synker feilet i det vinduet.
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="text-right">
+            <div className="text-[9px] uppercase tracking-wider text-stone-500">Snitt feil</div>
+            <div className={`text-sm font-semibold tabular-nums ${cardHealthCls}`} data-testid="text-sync-failure-rate-avg">
+              <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle ${dotCls}`} />
+              {totals.rate.toFixed(1)}%
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-[9px] uppercase tracking-wider text-stone-500">Peak</div>
+            <div className="text-sm font-semibold tabular-nums text-stone-900" data-testid="text-sync-failure-rate-peak">
+              {peakRate.toFixed(1)}%
+            </div>
+          </div>
+          <select
+            value={windowMinutes}
+            onChange={(e) => setWindowMinutes(Number(e.target.value))}
+            className="border border-stone-200 px-2 py-1 text-[11px] text-stone-700"
+            data-testid="select-sync-failure-window"
+          >
+            <option value={60}>Siste 1t</option>
+            <option value={360}>Siste 6t</option>
+            <option value={1440}>Siste 24t</option>
+            <option value={4320}>Siste 3d</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="px-3 py-3">
+        {trendQ.isLoading ? (
+          <div className="text-[11px] text-stone-500" data-testid="text-sync-trend-loading">Laster trend …</div>
+        ) : buckets.length === 0 ? (
+          <div className="text-[11px] text-stone-500" data-testid="text-sync-trend-empty">
+            Ingen sync-jobber registrert i vinduet.
+          </div>
+        ) : (
+          <div className="flex items-end gap-0.5 h-16" data-testid="chart-sync-failure-trend">
+            {buckets.map((b) => {
+              const heightPct = Math.max(2, b.failureRatePercent);
+              const barColor = b.failureRatePercent >= 20
+                ? "bg-red-500 hover:bg-red-600"
+                : b.failureRatePercent >= 5
+                  ? "bg-amber-500 hover:bg-amber-600"
+                  : b.total === 0
+                    ? "bg-stone-200 hover:bg-stone-300"
+                    : "bg-emerald-500 hover:bg-emerald-600";
+              const to = new Date(new Date(b.bucketStart).getTime() + bucketMinutes * 60_000).toISOString();
+              return (
+                <button
+                  key={b.bucketStart}
+                  type="button"
+                  onClick={() => setDrilldown({ from: b.bucketStart, to })}
+                  className={`flex-1 ${barColor} cursor-pointer transition-colors`}
+                  style={{ height: `${heightPct}%`, minHeight: "2px" }}
+                  title={`${new Date(b.bucketStart).toLocaleString("nb-NO")} · ${b.failed}/${b.total} feilet (${b.failureRatePercent}%)`}
+                  data-testid={`bar-sync-failure-${b.bucketStart}`}
+                  aria-label={`${b.failed} av ${b.total} sync-jobber feilet ${new Date(b.bucketStart).toLocaleString("nb-NO")}`}
+                />
+              );
+            })}
+          </div>
+        )}
+        <div className="mt-2 text-[10px] text-stone-500 flex items-center justify-between">
+          <span data-testid="text-sync-trend-totals">
+            {totals.total} sync-jobber · {totals.failed} feilet · bøtte {bucketMinutes} min
+          </span>
+          <span>
+            {buckets.length > 0
+              ? `${new Date(buckets[0].bucketStart).toLocaleString("nb-NO")} → nå`
+              : ""}
+          </span>
+        </div>
+      </div>
+
+      {drilldown && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => setDrilldown(null)}
+          data-testid="modal-sync-failure-drilldown"
+        >
+          <div
+            className="bg-white border border-stone-200 max-w-2xl w-full max-h-[80vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-stone-200 flex items-start justify-between gap-3 sticky top-0 bg-white">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-stone-500">Drilldown</div>
+                <h2 className="text-base font-semibold text-stone-900">Feilede sync-jobber</h2>
+                <div className="text-[11px] text-stone-600 mt-1" data-testid="text-drilldown-window">
+                  {new Date(drilldown.from).toLocaleString("nb-NO")} → {new Date(drilldown.to).toLocaleString("nb-NO")}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrilldown(null)}
+                className="text-stone-400 hover:text-stone-700"
+                data-testid="btn-close-drilldown"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="px-4 py-3">
+              {failedQ.isLoading ? (
+                <div className="text-[11px] text-stone-500">Laster …</div>
+              ) : (failedQ.data?.rows ?? []).length === 0 ? (
+                <div className="text-[11px] text-stone-500" data-testid="text-drilldown-empty">
+                  Ingen feilede sync-jobber i det valgte vinduet.
+                </div>
+              ) : (
+                <ul className="divide-y divide-stone-100">
+                  {(failedQ.data?.rows ?? []).map((r) => (
+                    <li
+                      key={`${r.source}-${r.id}`}
+                      className="py-2"
+                      data-testid={`row-failed-sync-${r.source}-${r.id}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11px] font-semibold text-stone-900">
+                          {r.source === "woo" ? "WooCommerce" : "Kanal"} · {r.type}
+                          {r.channelId && (
+                            <span className="ml-2 text-[10px] text-stone-500 font-normal">
+                              {r.channelId.slice(0, 8)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-stone-500">
+                          {formatRelative(r.startedAt)}
+                        </span>
+                      </div>
+                      {r.message && (
+                        <div className="text-[10px] text-red-700 mt-0.5 break-words">
+                          {r.message.slice(0, 400)}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </div>

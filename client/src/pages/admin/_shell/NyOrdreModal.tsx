@@ -25,7 +25,6 @@ interface Customer {
   orgNumber: string | null;
   countryCode: string | null;
   defaultDueDays: number | null;
-  priceListId: string | null;
 }
 
 interface Line {

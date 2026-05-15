@@ -54,6 +54,11 @@ export const liveShows = pgTable("live_shows", {
   // Task #2345 — id-en til live_show_events-raden (kind=host_chat) som
   // for tiden er pinnet over chat-strømmen. NULL = ingen pinnet melding.
   pinnedHostMessageId: varchar("pinned_host_message_id"),
+  // Task #2379 — kobling til Bambuser Live show. Når satt kan admin
+  // pushe show-produkter til Bambuser One-to-Many via "Synk til
+  // Bambuser"-knappen, og webhook-mottakeren kan attribuere innkomne
+  // salgsevents til riktig MatrixCORE-show.
+  bambuserShowId: text("bambuser_show_id"),
   createdBy: varchar("created_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

@@ -9,6 +9,24 @@ import { runReadOnlyAnalysis } from "./analysis-engine";
 import { generateStrategyBrief, buildStrategyContext } from "./strategy-engine";
 import { generateTargetingRecommendation, getSegmentInsightsForBrief } from "./targeting-engine";
 import { getAllPlaybooks } from "./playbook-engine";
+import { runTemplate as defaultRunTemplate } from "../services/ai-prompts-store";
+
+// Task #2380 — gjør runTemplate-avhengigheten injiserbar slik at
+// `autopilot-llm.test.ts` kan stubbe LLM-kallene uten å mocke moduler.
+type RunTemplateFn = typeof defaultRunTemplate;
+let runTemplateImpl: RunTemplateFn = defaultRunTemplate;
+export function _setRunTemplateForTest(fn: RunTemplateFn | null): void {
+  runTemplateImpl = fn ?? defaultRunTemplate;
+}
+
+// Task #2380 — Cost-control for autopilot-LLM-kall.
+const AUTOPILOT_LLM_TIMEOUT_MS = 20_000;
+const AUTOPILOT_LLM_MAX_RETRIES = 1;
+// Per produksjons-kjøring kapper vi total LLM-kost (i øre) for autopilot
+// tekst-generering + critique. Ved overskridelse fall-backer vi til
+// regel-basert score med `fallback_score=true` flagg, slik at en feil-
+// konfigurert prompt eller pris-spike ikke tømmer AI-budsjettet.
+const AUTOPILOT_LLM_BUDGET_ORE_PER_RUN = 50_000; // 500 kr
 
 export async function getAutopilotConfig(): Promise<AutopilotConfig> {
   const [config] = await db.select().from(autopilotConfig).limit(1);
@@ -194,6 +212,11 @@ export async function runAutopilotProduction(triggeredBy: string = "scheduler"):
     const ctaTypes = ["soft", "hard"];
     const platforms = ["meta", "google", "tiktok"];
 
+    // Task #2380 — felles LLM-budsjett for tekst-generering + critique innen
+    // denne kjøringen. Når budsjettet er brukt opp faller vi tilbake til
+    // regel-basert variant + score, markert med fallback_score=true.
+    const llmBudget = newLlmBudget();
+
     for (let i = 0; i < config.textsPerRun; i++) {
       const hookCategory = hookTypes[i % hookTypes.length];
       const tone = tones[i % tones.length];
@@ -205,9 +228,17 @@ export async function runAutopilotProduction(triggeredBy: string = "scheduler"):
         hookCategory, tone, ctaType, funnelStage, platform,
       });
 
-      const textVariants = generateTextVariant(hookCategory, tone, ctaType, funnelStage, primaryPlaybook, i);
-      const qualityScore = scoreTextQuality(textVariants.primaryText, textVariants.headline);
+      const textVariants = await generateTextVariant(
+        hookCategory, tone, ctaType, funnelStage, platform, primaryPlaybook, briefSummary, i, llmBudget,
+      );
+      const quality = await scoreTextQuality(
+        textVariants.primaryText, textVariants.headline, textVariants.cta,
+        hookCategory, tone, ctaType, llmBudget,
+      );
+      const qualityScore = quality.score;
       const passed = qualityScore >= config.qualityGateThreshold;
+      const isFallbackScore = quality.detail.fallback_score === true;
+      const isFallbackText = textVariants.fallback === true;
 
       reviewItems.push({
         runId: run.id,
@@ -220,6 +251,10 @@ export async function runAutopilotProduction(triggeredBy: string = "scheduler"):
           strengths: qualityScore >= 70 ? ["God hook-relevans", "Klar CTA"] : ["Har grunnleggende struktur"],
           weaknesses: qualityScore < 70 ? ["Kan forbedre hook-styrke", "Tone kan spisses"] : [],
           suggestions: qualityScore < 80 ? ["Vurder sterkere emosjonell trigger"] : [],
+          // Task #2380 — bevar LLM-detaljer + fallback-flagg for admin.
+          llmDetail: quality.detail,
+          fallback_score: isFallbackScore,
+          fallback_text: isFallbackText,
         },
         targetingRecommendation: targeting,
         creativeDnaSnapshot: { hookCategory, tone, ctaType, funnelStage, platform },
@@ -397,77 +432,247 @@ export async function runAutopilotProduction(triggeredBy: string = "scheduler"):
   }
 }
 
-function generateTextVariant(
+// Task #2380 — Style-hints flyttet hit fra hardkodede mal-arrays. Brukes som
+// inspirasjon i prompt-input til `autopilot_text_variant`-templaten — ikke
+// returnert direkte. Beholdes også som fallback når LLM-kall feiler eller
+// budsjett er brukt opp.
+const HOOK_STYLE_HINTS: Record<string, string[]> = {
+  social_proof: [
+    "Over 10 000 nordmenn har allerede oppdaget hemmeligheten bak naturlig glød.",
+    "Se hva kundene våre sier om sin forvandling.",
+    "97% av våre kunder anbefaler produktet videre.",
+  ],
+  education: [
+    "Visste du at betakaroten er kroppens naturlige solbeskyttelse?",
+    "Forskning viser: antioksidanter er nøkkelen til sunn hud.",
+    "Slik fungerer naturlig pigmentering innenfra.",
+  ],
+  aspiration: [
+    "Forestill deg en naturlig glød — uten sol, uten selvbruning.",
+    "Din beste hud starter innenfra.",
+    "Opplev forskjellen premium ingredienser gjør.",
+  ],
+  problem_solution: [
+    "Sliter med blek hud om vinteren? Det finnes en naturlig løsning.",
+    "Tørr og livløs hud? Kroppen din mangler kanskje dette.",
+    "Trøtt av selvbruning som flasser? Prøv noe helt annerledes.",
+  ],
+  ugc: [
+    "Jeg var skeptisk, men etter 3 uker så jeg virkelig forskjell.",
+    "Min favoritt morgenrutine — og resultatene taler for seg selv.",
+    "Ekte resultater fra ekte mennesker.",
+  ],
+};
+
+const HEADLINE_STYLE_HINTS: Record<string, string[]> = {
+  social_proof: ["Anbefalt av tusenvis", "Se resultatene selv", "Norges mest populære"],
+  education: ["Vitenskapelig bevist", "Naturens kraft", "Slik virker det"],
+  aspiration: ["Din naturlige glød", "Premium kvalitet", "Innenfra og ut"],
+  problem_solution: ["Løsningen finnes", "Endelig en løsning", "Slutt på problemer"],
+  ugc: ["Ekte resultater", "Min erfaring", "Før og etter"],
+};
+
+const CTA_STYLE_HINTS: Record<string, string[]> = {
+  soft: ["Les mer", "Oppdag mer", "Se vårt utvalg"],
+  hard: ["Bestill nå", "Kjøp i dag", "Start din reise"],
+};
+
+interface TextVariantResult {
+  primaryText: string;
+  headline: string;
+  cta: string;
+  fallback?: boolean;
+}
+
+interface QualityScoreResult {
+  score: number;
+  detail: {
+    clarity?: number;
+    hook?: number;
+    brandVoice?: number;
+    length?: number;
+    cta?: number;
+    reasoning?: string;
+    fallback_score?: boolean;
+  };
+}
+
+interface LlmBudget {
+  spentOre: number;
+  limitOre: number;
+}
+
+function newLlmBudget(): LlmBudget {
+  return { spentOre: 0, limitOre: AUTOPILOT_LLM_BUDGET_ORE_PER_RUN };
+}
+
+function ruleBasedVariant(
   hookCategory: string,
-  tone: string,
   ctaType: string,
-  funnelStage: string,
-  playbook: any,
-  index: number
-): { primaryText: string; headline: string; cta: string } {
-  const hookTemplates: Record<string, string[]> = {
-    social_proof: [
-      "Over 10 000 nordmenn har allerede oppdaget hemmeligheten bak naturlig glød.",
-      "Se hva kundene våre sier om sin forvandling.",
-      "97% av våre kunder anbefaler produktet videre.",
-    ],
-    education: [
-      "Visste du at betakaroten er kroppens naturlige solbeskyttelse?",
-      "Forskning viser: antioksidanter er nøkkelen til sunn hud.",
-      "Slik fungerer naturlig pigmentering innenfra.",
-    ],
-    aspiration: [
-      "Forestill deg en naturlig glød — uten sol, uten selvbruning.",
-      "Din beste hud starter innenfra.",
-      "Opplev forskjellen premium ingredienser gjør.",
-    ],
-    problem_solution: [
-      "Sliter med blek hud om vinteren? Det finnes en naturlig løsning.",
-      "Tørr og livløs hud? Kroppen din mangler kanskje dette.",
-      "Trøtt av selvbruning som flasser? Prøv noe helt annerledes.",
-    ],
-    ugc: [
-      "Jeg var skeptisk, men etter 3 uker så jeg virkelig forskjell! ✨",
-      "Min favoritt morgenrutine — og resultatene taler for seg selv.",
-      "Ekte resultater fra ekte mennesker.",
-    ],
-  };
-
-  const headlines: Record<string, string[]> = {
-    social_proof: ["Anbefalt av tusenvis", "Se resultatene selv", "Norges mest populære"],
-    education: ["Vitenskapelig bevist", "Naturens kraft", "Slik virker det"],
-    aspiration: ["Din naturlige glød", "Premium kvalitet", "Innenfra og ut"],
-    problem_solution: ["Løsningen finnes", "Endelig en løsning", "Slutt på problemer"],
-    ugc: ["Ekte resultater", "Min erfaring", "Før og etter"],
-  };
-
-  const ctas: Record<string, string[]> = {
-    soft: ["Les mer", "Oppdag mer", "Se vårt utvalg"],
-    hard: ["Bestill nå", "Kjøp i dag", "Start din reise"],
-  };
-
-  const hookList = hookTemplates[hookCategory] || hookTemplates.education;
-  const headlineList = headlines[hookCategory] || headlines.education;
-  const ctaList = ctas[ctaType] || ctas.soft;
-
+  index: number,
+): TextVariantResult {
+  const hookList = HOOK_STYLE_HINTS[hookCategory] || HOOK_STYLE_HINTS.education;
+  const headlineList = HEADLINE_STYLE_HINTS[hookCategory] || HEADLINE_STYLE_HINTS.education;
+  const ctaList = CTA_STYLE_HINTS[ctaType] || CTA_STYLE_HINTS.soft;
   return {
     primaryText: hookList[index % hookList.length],
     headline: headlineList[index % headlineList.length],
     cta: ctaList[index % ctaList.length],
+    fallback: true,
   };
 }
 
-function scoreTextQuality(primaryText: string, headline: string): number {
+function ruleBasedScore(primaryText: string, headline: string): QualityScoreResult {
+  // Deterministisk fallback uten random — brukes når LLM-budsjett brukt
+  // opp eller LLM feiler. Markert med fallback_score=true så admin ser
+  // hvilke items som ikke ble vurdert av LLM.
   let score = 50;
   if (primaryText.length > 30) score += 10;
   if (primaryText.length > 60) score += 5;
   if (headline.length > 5 && headline.length < 40) score += 10;
-  if (/[!?✨]/.test(primaryText)) score += 5;
-  if (/[A-ZÆØÅ]/.test(headline[0])) score += 5;
+  if (/[!?]/.test(primaryText)) score += 5;
+  if (/[A-ZÆØÅ]/.test(headline[0] ?? "")) score += 5;
   if (primaryText.includes("du") || primaryText.includes("din") || primaryText.includes("deg")) score += 5;
-  score += Math.floor(Math.random() * 10);
-  return Math.min(100, score);
+  return {
+    score: Math.min(100, score),
+    detail: { fallback_score: true },
+  };
 }
+
+async function withTimeoutAndRetry<T>(
+  fn: () => Promise<T>,
+  timeoutMs: number,
+  maxRetries: number,
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`autopilot LLM timeout etter ${timeoutMs}ms`)), timeoutMs);
+        fn().then((v) => { clearTimeout(timer); resolve(v); })
+          .catch((e) => { clearTimeout(timer); reject(e); });
+      });
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+function clampScore(n: unknown): number {
+  const v = typeof n === "number" ? n : Number(n);
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(100, Math.round(v)));
+}
+
+async function generateTextVariant(
+  hookCategory: string,
+  tone: string,
+  ctaType: string,
+  funnelStage: string,
+  platform: string,
+  playbook: any,
+  briefSummary: string,
+  index: number,
+  budget: LlmBudget,
+): Promise<TextVariantResult> {
+  if (budget.spentOre >= budget.limitOre) {
+    return ruleBasedVariant(hookCategory, ctaType, index);
+  }
+  const styleHintsList = [
+    ...(HOOK_STYLE_HINTS[hookCategory] || []),
+    ...(HEADLINE_STYLE_HINTS[hookCategory] || []),
+    ...(CTA_STYLE_HINTS[ctaType] || []),
+  ];
+  const styleHints = styleHintsList.map((s) => `- ${s}`).join("\n");
+  const productName = playbook?.productName || playbook?.productSlug || "produktet";
+  try {
+    const result = await withTimeoutAndRetry(
+      () => runTemplateImpl({
+        key: "autopilot_text_variant",
+        expectJson: true,
+        variables: {
+          hookCategory,
+          tone,
+          ctaType,
+          funnelStage,
+          platform,
+          productName,
+          briefSummary: briefSummary.slice(0, 1500),
+          styleHints,
+        },
+      }),
+      AUTOPILOT_LLM_TIMEOUT_MS,
+      AUTOPILOT_LLM_MAX_RETRIES,
+    );
+    budget.spentOre += result.costOre || 0;
+    const parsed = result.parsed as { primaryText?: unknown; headline?: unknown; cta?: unknown } | null;
+    if (parsed && typeof parsed.primaryText === "string" && typeof parsed.headline === "string" && typeof parsed.cta === "string") {
+      return {
+        primaryText: parsed.primaryText.trim(),
+        headline: parsed.headline.trim(),
+        cta: parsed.cta.trim(),
+      };
+    }
+    console.warn("[Autopilot] LLM ga uventet respons for text-variant — fallback");
+    return ruleBasedVariant(hookCategory, ctaType, index);
+  } catch (err) {
+    console.warn("[Autopilot] generateTextVariant LLM-feil — fallback", err instanceof Error ? err.message : String(err));
+    return ruleBasedVariant(hookCategory, ctaType, index);
+  }
+}
+
+async function scoreTextQuality(
+  primaryText: string,
+  headline: string,
+  cta: string,
+  hookCategory: string,
+  tone: string,
+  ctaType: string,
+  budget: LlmBudget,
+): Promise<QualityScoreResult> {
+  if (budget.spentOre >= budget.limitOre) {
+    return ruleBasedScore(primaryText, headline);
+  }
+  try {
+    const result = await withTimeoutAndRetry(
+      () => runTemplateImpl({
+        key: "autopilot_text_critique",
+        expectJson: true,
+        variables: { hookCategory, tone, ctaType, primaryText, headline, cta },
+      }),
+      AUTOPILOT_LLM_TIMEOUT_MS,
+      AUTOPILOT_LLM_MAX_RETRIES,
+    );
+    budget.spentOre += result.costOre || 0;
+    const parsed = result.parsed as Record<string, unknown> | null;
+    if (parsed && typeof parsed === "object") {
+      return {
+        score: clampScore(parsed.score),
+        detail: {
+          clarity: typeof parsed.clarity !== "undefined" ? clampScore(parsed.clarity) : undefined,
+          hook: typeof parsed.hook !== "undefined" ? clampScore(parsed.hook) : undefined,
+          brandVoice: typeof parsed.brandVoice !== "undefined" ? clampScore(parsed.brandVoice) : undefined,
+          length: typeof parsed.length !== "undefined" ? clampScore(parsed.length) : undefined,
+          cta: typeof parsed.cta !== "undefined" ? clampScore(parsed.cta) : undefined,
+          reasoning: typeof parsed.reasoning === "string" ? parsed.reasoning.slice(0, 240) : undefined,
+        },
+      };
+    }
+    return ruleBasedScore(primaryText, headline);
+  } catch (err) {
+    console.warn("[Autopilot] scoreTextQuality LLM-feil — fallback", err instanceof Error ? err.message : String(err));
+    return ruleBasedScore(primaryText, headline);
+  }
+}
+
+export const _autopilotInternals = {
+  ruleBasedVariant,
+  ruleBasedScore,
+  generateTextVariant,
+  scoreTextQuality,
+  newLlmBudget,
+};
 
 function generateLandingPagePreview(playbook: any): string {
   const hooks = playbook?.winningHooks || ["Premium kvalitet"];

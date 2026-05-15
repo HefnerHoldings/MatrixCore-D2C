@@ -1663,6 +1663,16 @@ export const searchAnalyticsEvents = pgTable("search_analytics_events", {
   // `search_performed` for samme (visitor, query_norm) innen 30 min, slik
   // at admin-rapporten kan beregne CTR og konvertering pr. kilde.
   source: text("source"),
+  // Task #2014 / #2381 — Utvidet event-modell. Ensure-skriptet i
+  // `server/services/search-analytics-events-ensure.ts` opprettet disse
+  // idempotent; nå deklarert i Drizzle slik at `db:push` ikke dropper dem.
+  queryId: varchar("query_id"),
+  tookMs: integer("took_ms"),
+  hadTypoCorrection: boolean("had_typo_correction"),
+  deviceClass: text("device_class"),
+  fromQuery: text("from_query"),
+  sessionId: text("session_id"),
+  visitorId: text("visitor_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("search_analytics_events_query_idx").on(table.queryNorm),
@@ -1673,6 +1683,8 @@ export const searchAnalyticsEvents = pgTable("search_analytics_events", {
   index("search_analytics_events_ab_variant_idx").on(table.abVariant),
   index("search_analytics_events_bot_flagged_idx").on(table.botFlagged),
   index("search_analytics_events_source_idx").on(table.source),
+  index("search_analytics_events_query_id_idx").on(table.queryId),
+  index("search_analytics_events_visitor_created_idx").on(table.visitorHash, table.createdAt),
 ]);
 
 export const SEARCH_ANALYTICS_EVENT_NAMES = [

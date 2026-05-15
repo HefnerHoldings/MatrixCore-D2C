@@ -270,9 +270,33 @@ function PaletteRowInner({
   );
 }
 
+// Task #2385 — Plukk ut nåværende hub fra URL-en så ⌘K kan løfte sider
+// fra samme arbeidsflate øverst når brukeren ikke har skrevet noe.
+function currentHubFromPath(path: string): string | null {
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length >= 2 && parts[0] === "admin") {
+    const hub = parts[1];
+    if (hub === "matrixcore" || hub === "nettbutikk" || hub === "innhold" || hub === "marked" || hub === "koblinger") {
+      return hub;
+    }
+  }
+  return null;
+}
+
+function hubLabelFromSub(sub: string | undefined): string | null {
+  if (!sub) return null;
+  if (sub.startsWith("Nettbutikk")) return "nettbutikk";
+  if (sub.startsWith("Markedsføring")) return "marked";
+  if (sub.startsWith("Innhold")) return "innhold";
+  if (sub.startsWith("MatrixCore")) return "matrixcore";
+  if (sub.startsWith("Koblinger")) return "koblinger";
+  return null;
+}
+
 export default function KommandoPalett() {
   const { t } = useTranslation();
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
+  const activeHub = currentHubFromPath(location);
   const qc = useQueryClient();
   const { toast } = useToast();
   const { user } = useAdminMe();
@@ -391,7 +415,16 @@ export default function KommandoPalett() {
           })),
         });
       }
-      out.push({ label: "SIDER", items: STATIC_PAGES });
+      // Task #2385 — Hub-bevisst SIDER-gruppe: når brukeren står i en hub,
+      // vises sider fra samme hub først, og resten samles i en sekundær gruppe.
+      if (activeHub) {
+        const sameHub = STATIC_PAGES.filter((p) => hubLabelFromSub(p.sub) === activeHub);
+        const otherHubs = STATIC_PAGES.filter((p) => hubLabelFromSub(p.sub) !== activeHub);
+        if (sameHub.length > 0) out.push({ label: `DENNE HUB-EN — ${activeHub.toUpperCase()}`, items: sameHub });
+        if (otherHubs.length > 0) out.push({ label: "ANDRE SIDER", items: otherHubs });
+      } else {
+        out.push({ label: "SIDER", items: STATIC_PAGES });
+      }
       out.push({ label: "DRIFT", items: DRIFT_PAGES });
       out.push({ label: "HURTIGHANDLINGER", items: quickActions });
       return out;
@@ -436,7 +469,7 @@ export default function KommandoPalett() {
     if (matchingDrift.length > 0) dyn.push({ label: "DRIFT", items: matchingDrift });
     if (matchingActions.length > 0) dyn.push({ label: "HURTIGHANDLINGER", items: matchingActions });
     return dyn;
-  }, [debounced, data, favorites, recentRoutes, quickActions, nlAction, contentNlAction]);
+  }, [debounced, data, favorites, recentRoutes, quickActions, nlAction, contentNlAction, activeHub]);
 
   // Flat liste for tastatur-navigasjon.
   const flatItems = useMemo(() => groups.flatMap((g) => g.items.map((it) => ({ ...it, _group: g.label }))), [groups]);

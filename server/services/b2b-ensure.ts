@@ -78,54 +78,9 @@ export async function ensureB2BTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS purchase_approvals_status_idx ON purchase_approvals (status)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS purchase_approvals_requested_idx ON purchase_approvals (requested_at)`);
 
-      await db.execute(sql`
-        CREATE TABLE IF NOT EXISTS b2b_price_lists (
-          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
-          tenant_id VARCHAR NOT NULL,
-          name TEXT NOT NULL,
-          description TEXT,
-          currency TEXT NOT NULL DEFAULT 'NOK',
-          priority INTEGER NOT NULL DEFAULT 100,
-          valid_from TIMESTAMP,
-          valid_to TIMESTAMP,
-          is_active BOOLEAN NOT NULL DEFAULT true,
-          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
-          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
-        )
-      `);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_price_lists_tenant_idx ON b2b_price_lists (tenant_id)`);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_price_lists_active_idx ON b2b_price_lists (is_active)`);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_price_lists_currency_idx ON b2b_price_lists (currency)`);
-
-      await db.execute(sql`
-        CREATE TABLE IF NOT EXISTS b2b_price_list_items (
-          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
-          price_list_id VARCHAR NOT NULL REFERENCES b2b_price_lists(id) ON DELETE CASCADE,
-          product_id VARCHAR NOT NULL,
-          variant_id VARCHAR,
-          min_quantity INTEGER NOT NULL DEFAULT 1,
-          price_ore INTEGER NOT NULL
-        )
-      `);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_price_list_items_list_idx ON b2b_price_list_items (price_list_id)`);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_price_list_items_product_idx ON b2b_price_list_items (product_id)`);
-      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS b2b_price_list_items_uq ON b2b_price_list_items (price_list_id, product_id, variant_id, min_quantity)`);
-
-      await db.execute(sql`
-        CREATE TABLE IF NOT EXISTS b2b_customer_price_list_assignments (
-          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
-          price_list_id VARCHAR NOT NULL REFERENCES b2b_price_lists(id) ON DELETE CASCADE,
-          customer_id VARCHAR,
-          business_account_id VARCHAR,
-          segment_key TEXT,
-          priority INTEGER NOT NULL DEFAULT 100,
-          created_at TIMESTAMP DEFAULT NOW() NOT NULL
-        )
-      `);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_cpla_list_idx ON b2b_customer_price_list_assignments (price_list_id)`);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_cpla_customer_idx ON b2b_customer_price_list_assignments (customer_id)`);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_cpla_account_idx ON b2b_customer_price_list_assignments (business_account_id)`);
-      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_cpla_segment_idx ON b2b_customer_price_list_assignments (segment_key)`);
+      // Task #2412 — `b2b_price_lists`, `b2b_price_list_items` og
+      // `b2b_customer_price_list_assignments` er fjernet. Bruk
+      // `unified_price_lists`-modellen via `resolveUnifiedPrice`.
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS b2b_quotes (
@@ -195,6 +150,31 @@ export async function ensureB2BTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_account_idx ON credit_checks (business_account_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_customer_idx ON credit_checks (customer_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_checked_idx ON credit_checks (checked_at)`);
+      // Task #2377 — felter for cache + audit + normalisert provider-payload.
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS tenant_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS risk_band TEXT`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS payment_history JSONB DEFAULT '{}'::jsonb`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS requested_by_user_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_tenant_idx ON credit_checks (tenant_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_expires_idx ON credit_checks (expires_at)`);
+
+      // Task #2377 — provider-config pr. tenant.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS b2b_credit_provider_config (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id VARCHAR NOT NULL,
+          provider TEXT NOT NULL,
+          is_default BOOLEAN NOT NULL DEFAULT false,
+          credentials_secret_ref TEXT,
+          settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+          cache_ttl_seconds INTEGER NOT NULL DEFAULT 2592000,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS b2b_credit_provider_config_tenant_provider_uq ON b2b_credit_provider_config (tenant_id, provider)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_credit_provider_config_default_idx ON b2b_credit_provider_config (tenant_id, is_default)`);
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS contract_pricing_agreements (

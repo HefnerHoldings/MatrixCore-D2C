@@ -41,6 +41,8 @@ interface LiveShowRow {
   discountCode: string | null;
   postShowSummary: { summary?: string; metrics?: Record<string, number> } | null;
   pinnedHostMessageId?: string | null;
+  // Task #2379 — kobling til Bambuser Live show-id for ekstern synk.
+  bambuserShowId?: string | null;
 }
 
 interface OverlayRow {
@@ -82,6 +84,8 @@ const emptyForm = {
   endAt: "",
   status: "draft" as ShowStatus,
   discountCode: "",
+  // Task #2379 — valgfri kobling til Bambuser-show.
+  bambuserShowId: "",
 };
 
 function fmtNok(minor: number): string {
@@ -474,6 +478,7 @@ export default function LiveShopping() {
         endAt: form.endAt ? new Date(form.endAt).toISOString() : "",
         status: form.status,
         discountCode: form.discountCode || null,
+        bambuserShowId: form.bambuserShowId.trim() || null,
       };
       const res = await fetch("/api/admin/live-shopping", {
         method: "POST",
@@ -498,6 +503,32 @@ export default function LiveShopping() {
       if (selectedId === id) setSelectedId(null);
       await loadShows();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  // Task #2379 — Synker det valgte showets produkter til Bambuser via vår
+  // bambuser-adapter. Backend sjekker at brukeren har tilgang til
+  // showets tenant og at det finnes en konfigurert Bambuser-kanal.
+  async function syncBambuser() {
+    if (!selectedShow) return;
+    const idInput = window.prompt(
+      "Bambuser-show-ID å synke produkter til:",
+      selectedShow.bambuserShowId ?? "",
+    );
+    if (!idInput) return;
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${selectedShow.id}/bambuser-sync`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bambuserShowId: idInput.trim() }),
+      });
+      const txt = await res.text();
+      if (!res.ok) throw new Error(txt);
+      window.alert(`Synket til Bambuser: ${txt}`);
+      await loadShows();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async function setStatus(id: string, status: ShowStatus) {
@@ -652,6 +683,16 @@ export default function LiveShopping() {
                 <input className="w-full border border-slate-200 px-2 py-1.5" value={form.discountCode}
                   onChange={(e) => setForm((f) => ({ ...f, discountCode: e.target.value }))} data-testid="input-discount-code" />
               </label>
+              {/* Task #2379 — Bambuser Live show-id (valgfri). Kobler dette
+                  showet mot et eksternt Bambuser-show og lar oss synke
+                  produkt-katalog + motta salg derfra. */}
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Bambuser-show-ID (valgfri)</div>
+                <input className="w-full border border-slate-200 px-2 py-1.5" value={form.bambuserShowId}
+                  placeholder="f.eks. abc123"
+                  onChange={(e) => setForm((f) => ({ ...f, bambuserShowId: e.target.value }))}
+                  data-testid="input-bambuser-show-id" />
+              </label>
               <label className="block text-sm">
                 <div className="text-slate-500 mb-1">Start *</div>
                 <input type="datetime-local" className="w-full border border-slate-200 px-2 py-1.5" value={form.startAt}
@@ -731,6 +772,20 @@ export default function LiveShopping() {
                 </span>
                 <a href={`/live/${selectedShow.slug}`} target="_blank" rel="noopener noreferrer"
                    className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="link-preview">{"Forhåndsvis"}</a>
+                {/* Task #2379 — manuell trigger for å synke produktene til
+                    Bambuser. Adapter faller tilbake til pending_setup hvis
+                    api_key mangler. */}
+                <button
+                  type="button"
+                  onClick={syncBambuser}
+                  className="text-xs border border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800 px-2 py-1 rounded"
+                  data-testid="button-sync-bambuser"
+                  title={selectedShow.bambuserShowId
+                    ? `Bambuser-show: ${selectedShow.bambuserShowId}`
+                    : "Synk til Bambuser"}
+                >
+                  Synk til Bambuser
+                </button>
               </div>
             </div>
 

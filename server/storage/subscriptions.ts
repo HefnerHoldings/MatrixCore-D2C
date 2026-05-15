@@ -776,11 +776,8 @@ export async function recordRenewalOrder(args: {
   cycleNumber: number;
   nextBillingAt: Date;
   discountBreakdown: Array<{ kind: string; label: string; amount?: number; pct?: number }>;
-  // Task #1944 — snapshot priceListId på fornyelses-ordren slik at audit-
-  // rapporten kan svare på "hvilken liste ga denne fornyelsen denne prisen?".
-  priceListId?: string | null;
 }): Promise<{ order: Order; alreadyExisted: boolean } | null> {
-  const { subscription, parentOrder, unitPrice, quantity, productName, productSlug, productId, cycleNumber, nextBillingAt, discountBreakdown, priceListId } = args;
+  const { subscription, parentOrder, unitPrice, quantity, productName, productSlug, productId, cycleNumber, nextBillingAt, discountBreakdown } = args;
 
   return db.transaction(async (tx) => {
     // Idempotency: insert key first.
@@ -824,7 +821,6 @@ export async function recordRenewalOrder(args: {
       // the parent order so renewal contributions stay grouped with the
       // original sales offer in Kampanje-Hub.
       subscriptionCampaignId: subscription.subscriptionCampaignId ?? parentOrder.subscriptionCampaignId ?? null,
-      priceListId: priceListId ?? null,
     }).returning();
 
     // Task #1977 — Bundle B-4: når subscription.productId peker på en

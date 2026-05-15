@@ -996,6 +996,26 @@ export async function renderInvoicePdf(
   doc.setFontSize(13);
   doc.text(`Totalt: ${fmt(Number(invoice.totalOre))}`, 545, y, { align: "right" });
 
+  // Task #2387 — KID-QR for kvittering. Koder en strukturert
+  // betalings-streng ("KID:..;AMT:..;CUR:..") som kan leses av
+  // betalings-app-er. Plasseres nederst-venstre under totaler.
+  if (invoice.kid) {
+    try {
+      const QRCode = (await import("qrcode")).default;
+      const totalKr = (Number(invoice.totalOre) / 100).toFixed(2);
+      const payload = `KID:${invoice.kid};AMT:${totalKr};CUR:${invoice.currency || "NOK"};REF:${invoice.invoiceNumber}`;
+      const dataUrl = await QRCode.toDataURL(payload, { margin: 1, width: 200 });
+      doc.addImage(dataUrl, "PNG", 40, y - 12, 110, 110);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(120);
+      doc.text("Skann for å betale med KID", 40, y + 108);
+      doc.setTextColor(0);
+    } catch (err) {
+      logger.warn(TAG, "QR render failed", { err: String(err) });
+    }
+  }
+
   const ab = doc.output("arraybuffer");
   return Buffer.from(ab);
 }

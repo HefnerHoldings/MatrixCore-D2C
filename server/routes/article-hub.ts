@@ -15,6 +15,7 @@ import {
   auditLogs,
   users,
   articleBlueprints,
+  articleQualityReports,
   type BlueprintOutlineSection,
 } from "@shared/schema";
 import { isValidId } from "./shared";
@@ -1237,6 +1238,21 @@ export function registerArticleHubRoutes(app: Express): void {
         });
       }
 
+      // Task #2382 (sub-step 1) — Hent siste persisterte kvalitetsrapport
+      // så Hub kan vise scoren uten å re-kalle AI ved hver sideoppdatering.
+      let latestQualityReport: typeof articleQualityReports.$inferSelect | null = null;
+      try {
+        const [latest] = await db
+          .select()
+          .from(articleQualityReports)
+          .where(eq(articleQualityReports.articleId, articleId))
+          .orderBy(desc(articleQualityReports.createdAt))
+          .limit(1);
+        latestQualityReport = latest ?? null;
+      } catch (qErr) {
+        logger.warn("ArticleHub", "Kunne ikke hente kvalitetsrapport", { articleId, error: String(qErr) });
+      }
+
       res.json({
         article,
         planItem,
@@ -1247,6 +1263,7 @@ export function registerArticleHubRoutes(app: Express): void {
         viewCount,
         repushAuditLog,
         blueprintOutline,
+        latestQualityReport,
         defaults: {
           tone: settings?.defaultTone || null,
           targetAudience: settings?.defaultAudience || null,
@@ -1315,6 +1332,23 @@ export function registerArticleHubRoutes(app: Express): void {
 
       const input = buildCriticInput(article);
       const result: CriticResult = await runFullCritic(input);
+
+      // Task #2382 (sub-step 1) — Persistens av kvalitetsrapporten.
+      try {
+        await db.insert(articleQualityReports).values({
+          articleId,
+          overallScore: result.overallScore,
+          hookStrength: result.hookStrength,
+          genericityScore: result.genericityScore,
+          clarityScore: result.clarityScore,
+          funnelFitScore: result.funnelFitScore,
+          verdict: result.verdict,
+          report: result as unknown as Record<string, unknown>,
+          generatedBy: req.session?.userId ?? null,
+        });
+      } catch (qErr) {
+        logger.warn("ArticleHub", "Kunne ikke persistere kvalitetsrapport", { articleId, error: String(qErr) });
+      }
 
       await db.insert(aiAuditLogs).values({
         articleId,
@@ -1411,6 +1445,70 @@ export function registerArticleHubRoutes(app: Express): void {
     } catch (error) {
       logger.error("ArticleHub", "Novelty auto-regen rollback error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke rulle tilbake auto-omskriving" });
+    }
+  });
+
+  // Task #2414 — Rull tilbake en human_pass-kjøring. Setter den AI-genererte
+  // originalen (lagret i metadata.originalHtml) tilbake i artikkelen, slik at
+  // redaktøren kan beholde et fyllord eller en konnektor som ble fjernet
+  // automatisk uten å re-generere hele artikkelen.
+  app.post("/api/admin/article-hub/:articleId/human-pass/:auditId/rollback", requireAdmin, async (req, res) => {
+    try {
+      const { articleId, auditId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      if (!isValidId(auditId)) return res.status(400).json({ error: "Ugyldig audit-ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const [auditRow] = await db.select().from(aiAuditLogs)
+        .where(and(eq(aiAuditLogs.id, auditId), eq(aiAuditLogs.articleId, articleId)))
+        .limit(1);
+      if (!auditRow) return res.status(404).json({ error: "Audit-rad ikke funnet" });
+      if (auditRow.action !== "human_pass") {
+        return res.status(400).json({ error: "Audit-raden er ikke en human_pass-hendelse" });
+      }
+
+      let meta: Record<string, unknown> = {};
+      try { meta = JSON.parse(auditRow.metadata || "{}"); } catch { meta = {}; }
+      const originalHtml = typeof meta.originalHtml === "string" ? meta.originalHtml : null;
+      const polishedHtml = typeof meta.polishedHtml === "string" ? meta.polishedHtml : null;
+
+      if (!originalHtml || !polishedHtml) {
+        return res.status(409).json({
+          error: "Originalversjon ikke tilgjengelig — denne human-pass-kjøringen ble logget før diff-støtte",
+        });
+      }
+
+      const currentContent = article.content || "";
+      // Bytt KUN ut den polerte teksten dersom den fortsatt er i artikkelen.
+      // Hvis redaktøren har endret innholdet etterpå, klarer vi ikke å rulle
+      // tilbake automatisk og må returnere konflikt.
+      if (!currentContent.includes(polishedHtml)) {
+        return res.status(409).json({
+          error: "Den polerte teksten finnes ikke lenger i artikkelen — kan ikke rulle tilbake automatisk",
+        });
+      }
+      const updatedContent = currentContent.replace(polishedHtml, originalHtml);
+
+      await db.update(articles).set({ content: updatedContent, updatedAt: new Date() })
+        .where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "human_pass_rollback",
+        userMessage: null,
+        aiResponse: `Rullet tilbake human-pass (audit ${auditId.slice(0, 8)}…)`,
+        suggestionType: "human_pass",
+        suggestionPreview: `Gjenopprettet AI-originalen for ${(meta.removedPhrases as Array<{ phrase: string }> | undefined)?.length ?? 0} fyllord/konnektorer`.slice(0, 240),
+        wasApplied: true,
+        metadata: JSON.stringify({ rolledBackAuditId: auditId, source: meta.source ?? null }),
+      });
+
+      res.json({ success: true });
+    } catch (error) {
+      logger.error("ArticleHub", "Human-pass rollback error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke rulle tilbake human-pass" });
     }
   });
 

@@ -23,7 +23,9 @@ export type AutomationRunKind =
   | "ai_pulse"
   // Task #1976 — Sesong-scheduler for bundles (auto-flip basert på
   // valid_from/valid_to). Én rad pr. tick som faktisk endret status.
-  | "bundle_season_flip";
+  | "bundle_season_flip"
+  // Task #2373 — nattlig backfill av snapshot for ordre uten faktisk-margin-rad.
+  | "order_economics_backfill";
 
 export type AutomationRunStatus = "running" | "completed" | "failed" | "skipped";
 

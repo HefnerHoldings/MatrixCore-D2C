@@ -73,6 +73,13 @@ export async function handleStripeEvent(
       case "checkout.session.completed":
         await onCheckoutSessionCompleted(event.data.object as Stripe.Checkout.Session);
         break;
+      // Task #2389 — Min side bytter betalingsmetode på et abonnement.
+      // Vi opprettet en SetupIntent off_session med
+      // metadata.subscriptionId; når den lykkes, sett ny default
+      // payment_method på Stripe-subscriptionen.
+      case "setup_intent.succeeded":
+        await onSetupIntentSucceeded(event.data.object as Stripe.SetupIntent);
+        break;
       // Task #447 — disputes-pipeline
       case "charge.dispute.created":
       case "charge.dispute.updated":
@@ -480,6 +487,63 @@ async function onPayout(payout: Stripe.Payout, frontId: string | null): Promise<
     rawPayload: payout as unknown as Record<string, unknown>,
   });
   logger.info(TAG, `payout upserted ${payout.id} (${payout.status})`);
+}
+
+async function onSetupIntentSucceeded(intent: Stripe.SetupIntent): Promise<void> {
+  const internalSubId = intent.metadata?.subscriptionId ?? null;
+  const paymentMethodId = typeof intent.payment_method === "string"
+    ? intent.payment_method
+    : intent.payment_method?.id ?? null;
+  const customerId = typeof intent.customer === "string"
+    ? intent.customer
+    : intent.customer?.id ?? null;
+  if (!internalSubId || !paymentMethodId) {
+    logger.info(TAG, `setup_intent.succeeded uten subscriptionId/payment_method (id=${intent.id})`);
+    return;
+  }
+
+  // Finn Stripe-subscription-id + frontId fra siste payments-rad for vår sub.
+  const lastPayment = await db
+    .select({
+      providerSubscriptionId: payments.providerSubscriptionId,
+      frontId: payments.frontId,
+    })
+    .from(payments)
+    .where(and(eq(payments.provider, "stripe"), eq(payments.subscriptionId, internalSubId)))
+    .orderBy(sql`${payments.createdAt} DESC`)
+    .limit(1);
+  const stripeSubId = lastPayment[0]?.providerSubscriptionId ?? null;
+  if (!stripeSubId) {
+    logger.info(TAG, `setup_intent.succeeded — fant ikke Stripe-sub for ${internalSubId}`);
+    return;
+  }
+
+  try {
+    const { resolveProvider } = await import("./registry");
+    const { StripeAdapter } = await import("./stripe-adapter");
+    const provider = await resolveProvider(lastPayment[0]?.frontId ?? null, "stripe");
+    if (!(provider instanceof StripeAdapter)) {
+      logger.error(TAG, "Stripe-adapter ikke tilgjengelig for setup_intent.succeeded");
+      return;
+    }
+    const stripe = provider.getRawClient();
+    if (customerId) {
+      // Sett default på customer-nivå også (fremtidige fakturaer / nye sub-er).
+      await stripe.customers.update(customerId, {
+        invoice_settings: { default_payment_method: paymentMethodId },
+      });
+    }
+    await stripe.subscriptions.update(stripeSubId, {
+      default_payment_method: paymentMethodId,
+    });
+    logger.info(TAG, `Bytt betalingsmetode på sub ${internalSubId} (stripe=${stripeSubId})`);
+  } catch (err: unknown) {
+    logger.error(TAG, "Kunne ikke sette default_payment_method", {
+      stripeSubId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }
 
 async function onCheckoutSessionCompleted(session: Stripe.Checkout.Session): Promise<void> {

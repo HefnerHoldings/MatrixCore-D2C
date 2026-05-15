@@ -48,6 +48,15 @@ export const SYSTEM_SETTING_KEYS = {
   // og fungerer som single source of truth for `gateStatusForScoreAsync()` og
   // for FINAL_BLOCK_SCORE-grensen i checkout-pipeline.
   FRAUD_THRESHOLDS: "fraud_thresholds",
+  // Task #2380 — Konfigurerbar single-score-terskel for `shouldHold` i
+  // `runFraudCheck`. Skjema: { value: number (0..100), updatedAt, updatedBy }.
+  // Default 31 (matcher tidligere hardkodet konstant). Endring tar effekt
+  // uten restart via 30s-cache i `server/services/auto-tuning-config.ts`.
+  FRAUD_SCORE_THRESHOLD: "fraud_score_threshold",
+  // Task #2380 — Default pakke-vekt (gram) når produkt mangler vekt. Brukes
+  // av frakt-aggregatoren. Fallback-rekkefølge: system_settings →
+  // env SHIPPING_DEFAULT_WEIGHT_GRAMS → 500.
+  SHIPPING_DEFAULT_WEIGHT_GRAMS: "shipping_default_weight_grams",
   // Task #1758 — Admin-styrte regel-toggles vist i Svindel-senter. Skjema:
   // { rules: Array<{ id: string, label: string, sub: string, enabled: boolean,
   //   category: 'core' | 'vipps' | 'klarna' }>, updatedAt: iso, updatedBy: string }.

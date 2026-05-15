@@ -1,7 +1,59 @@
 import { db } from "../db";
-import { scheduleRuns, contentPlanItems, articleBlueprints, type ScheduleRun } from "@shared/schema";
+import { scheduleRuns, contentPlanItems, articleBlueprints, scheduleRunRetries, type ScheduleRun } from "@shared/schema";
 import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { logger } from "../logger";
+
+// Task #2382 (sub-step 7) — Retry-policy for feilede schedule_runs.
+// Maks 3 forsøk med eksponentiell backoff (5/15/45 min). Etter siste
+// forsøk markeres raden som `failed` permanent. Retry-state lever i
+// `schedule_run_retries`-tabellen så vi ikke forurenser hovedtabellen.
+const RETRY_BACKOFF_MS = [5 * 60_000, 15 * 60_000, 45 * 60_000];
+const MAX_ATTEMPTS = 3;
+
+async function scheduleRetry(runId: string, lastError: string): Promise<boolean> {
+  const [existing] = await db
+    .select()
+    .from(scheduleRunRetries)
+    .where(eq(scheduleRunRetries.scheduleRunId, runId))
+    .limit(1);
+
+  const nextAttempt = (existing?.attempt ?? 0) + 1;
+  if (nextAttempt > MAX_ATTEMPTS) {
+    if (existing) {
+      await db
+        .update(scheduleRunRetries)
+        .set({ exhausted: 1, lastError, updatedAt: new Date() })
+        .where(eq(scheduleRunRetries.scheduleRunId, runId));
+    } else {
+      await db.insert(scheduleRunRetries).values({
+        scheduleRunId: runId, attempt: MAX_ATTEMPTS, exhausted: 1, lastError,
+      });
+    }
+    return false;
+  }
+
+  const backoffMs = RETRY_BACKOFF_MS[nextAttempt - 1] ?? RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1];
+  const nextAttemptAt = new Date(Date.now() + backoffMs);
+
+  if (existing) {
+    await db
+      .update(scheduleRunRetries)
+      .set({ attempt: nextAttempt, lastError, nextAttemptAt, updatedAt: new Date() })
+      .where(eq(scheduleRunRetries.scheduleRunId, runId));
+  } else {
+    await db.insert(scheduleRunRetries).values({
+      scheduleRunId: runId, attempt: nextAttempt, lastError, nextAttemptAt,
+    });
+  }
+
+  // Re-åpne hovedraden så processScheduledRuns plukker den opp på nytt.
+  await db
+    .update(scheduleRuns)
+    .set({ status: "scheduled", scheduledFor: nextAttemptAt, errorMessage: lastError })
+    .where(eq(scheduleRuns.id, runId));
+
+  return true;
+}
 
 interface DispatchContext {
   mode?: string;
@@ -215,14 +267,22 @@ export async function processScheduledRuns(now: Date = new Date()): Promise<{ pr
           await markRunStatus(claimed.id, "completed");
           processed += 1;
         } else {
-          await markRunStatus(claimed.id, "failed", result.error ?? "Ukjent feil");
+          const errorMsg = result.error ?? "Ukjent feil";
+          const willRetry = await scheduleRetry(claimed.id, errorMsg);
+          if (!willRetry) {
+            await markRunStatus(claimed.id, "failed", errorMsg);
+          }
           failed += 1;
-          logger.warn("ScheduledRuns", "Dispatch returned not-ok", { id: claimed.id, error: result.error });
+          logger.warn("ScheduledRuns", "Dispatch returned not-ok", { id: claimed.id, error: errorMsg, willRetry });
         }
       } catch (err: unknown) {
-        await markRunStatus(claimed.id, "failed", String(err));
+        const errorMsg = String(err);
+        const willRetry = await scheduleRetry(claimed.id, errorMsg);
+        if (!willRetry) {
+          await markRunStatus(claimed.id, "failed", errorMsg);
+        }
         failed += 1;
-        logger.error("ScheduledRuns", "Dispatch threw", { id: claimed.id, error: String(err) });
+        logger.error("ScheduledRuns", "Dispatch threw", { id: claimed.id, error: errorMsg, willRetry });
       }
     }
 

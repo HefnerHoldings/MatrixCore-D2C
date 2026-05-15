@@ -39,9 +39,48 @@ export const customerNotes = pgTable("customer_notes", {
   body: text("body").notNull(),
   pinned: boolean("pinned").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Task #2386 — sporing av siste redigering: hvilken admin og når.
+  // Begge nullable: gamle rader har ingen edit-historikk, og første
+  // versjon (POST) lar dem være null inntil noen faktisk redigerer.
+  updatedAt: timestamp("updated_at"),
+  updatedBy: varchar("updated_by"),
 }, (table) => [
   index("customer_notes_customer_idx").on(table.customerId, table.pinned, table.createdAt),
 ]);
+
+// =====================================================================
+// Task #2386 — Inline kommentarer på kundens aktivitets-tidslinje.
+// En admin kan kommentere på en spesifikk timeline-rad ved å referere
+// `eventKey` (stable id som klienten bygger fra kind+ts+visitorId/orderId).
+// Brukes til intern koordinering ("ringt opp ang. denne ordren") uten
+// å forurense customer_notes som er fri-form.
+// =====================================================================
+// Task #2420 — `parentCommentId` peker til en annen rad i samme tabell
+// for å gi tråding (svar under en kommentar). NULL = topp-nivå-kommentar.
+// `onDelete: "cascade"` så hele tråden slettes hvis foreldre slettes.
+export const customerActivityComments = pgTable("customer_activity_comments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id")
+    .notNull()
+    .references(() => customers.id, { onDelete: "cascade" }),
+  // Stable nøkkel for timeline-eventet (klient-generert). Kort streng.
+  eventKey: text("event_key").notNull(),
+  adminId: varchar("admin_id"),
+  body: text("body").notNull(),
+  parentCommentId: varchar("parent_comment_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Task #2429 — Edit-spor: hvis kommentaren har blitt redigert, lagrer
+  // vi tidspunkt + redaktør så UI kan vise "redigert av X" og
+  // konflikt-banneren kan vise hvem som overstyrte.
+  updatedAt: timestamp("updated_at"),
+  updatedBy: varchar("updated_by"),
+}, (table) => [
+  index("customer_activity_comments_customer_idx").on(table.customerId, table.createdAt),
+  index("customer_activity_comments_event_idx").on(table.customerId, table.eventKey),
+  index("customer_activity_comments_parent_idx").on(table.parentCommentId),
+]);
+
+export type CustomerActivityComment = typeof customerActivityComments.$inferSelect;
 
 export const insertCustomerNoteSchema = createInsertSchema(customerNotes).omit({
   id: true,

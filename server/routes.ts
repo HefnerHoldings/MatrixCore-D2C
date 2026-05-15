@@ -77,6 +77,7 @@ import { registerMarketingPlatformRoutes } from "./routes/marketing-platform";
 import { registerContentPlanRoutes } from "./routes/content-plans";
 import { registerContentReviewRoutes } from "./routes/content-review";
 import { registerArticleHubRoutes } from "./routes/article-hub";
+import { registerArticleHubExtrasRoutes } from "./routes/article-hub-extras";
 import { registerTopicClusterRoutes } from "./routes/topic-clusters";
 import { registerBlueprintRoutes } from "./routes/blueprints";
 import { registerContentBudgetRoutes } from "./routes/content-budget";
@@ -615,6 +616,30 @@ export async function registerRoutes(
     logger.info("CDP", "Tables ensured");
   } catch (err: unknown) {
     logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2372 — Lønnsomhetsmotor Fase 1. Idempotent CREATE TABLE +
+  // backfill av cogs/abo-rader fra products + product_economics.
+  try {
+    const { ensureProfitEngineTables, backfillProfitEngineFromExisting } = await import(
+      "./services/profit-engine/ensure-tables"
+    );
+    await ensureProfitEngineTables();
+    await backfillProfitEngineFromExisting();
+    // Task #2373 — Fase 2: snapshot-tabell + ekstra ordre-/linje-kolonner.
+    const { ensureOrderEconomicsTables } = await import(
+      "./services/profit-engine/ensure-order-economics-tables"
+    );
+    await ensureOrderEconomicsTables();
+    // Task #2375 — Fase 4: unified prisliste-tabeller. MÅ ligge i Drizzle
+    // (#2381 destruktiv-drift-guard) — speilet i shared/schema/unified-pricing.ts.
+    const { ensureUnifiedPricingTables } = await import(
+      "./services/profit-engine/ensure-unified-pricing"
+    );
+    await ensureUnifiedPricingTables();
+    logger.info("ProfitEngine", "Tables ensured + backfill done");
+  } catch (err: unknown) {
+    logger.error("ProfitEngine", "ensure/backfill failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #2324 — Migrer eksisterende cdp_destinations.credentials JSON
@@ -1186,6 +1211,14 @@ export async function registerRoutes(
   const { registerAdminMultiTenantRoutes } = await import("./routes/admin-multi-tenant");
   registerAdminMultiTenantRoutes(app);
 
+  // Task #2372 — Lønnsomhetsmotor Fase 1: kost-stack, pris-kalkulator,
+  // CRUD for komponenter/rate-cards/PSP-fees/pricing-rules.
+  const { registerAdminProfitEngineRoutes } = await import("./routes/admin-profit-engine");
+  registerAdminProfitEngineRoutes(app);
+  // Task #2373 — Lønnsomhetsmotor Fase 2 rapport-API.
+  const { registerAdminProfitEngineReportRoutes } = await import("./routes/admin-profit-engine-report");
+  registerAdminProfitEngineReportRoutes(app);
+
   // Task #2296 — PIM + DAM + product-feeds + public feeds.
   const { registerAdminPimRoutes } = await import("./routes/admin-pim");
   const { registerAdminDamRoutes } = await import("./routes/admin-dam");
@@ -1240,6 +1273,9 @@ export async function registerRoutes(
   // godkjenninger, kontrakts-priser, forfalls-pipeline).
   const { registerAdminB2BRoutes } = await import("./routes/admin-b2b");
   registerAdminB2BRoutes(app);
+  // Task #2411 — Unified prislister-admin (Steg 6 fra Task #2375).
+  const { registerAdminUnifiedPricingRoutes } = await import("./routes/admin-unified-pricing");
+  registerAdminUnifiedPricingRoutes(app);
   registerAdminReplenishmentRoutes(app);
   registerAdminReorderInvitationsRoutes(app);
   registerContentCategoryRoutes(app);
@@ -1257,6 +1293,9 @@ export async function registerRoutes(
   // Task #2299 — Membership + paid community.
   const { registerAdminMembershipRoutes } = await import("./routes/admin-membership");
   registerAdminMembershipRoutes(app);
+  // Task #2389 — admin SSO IdP-konfig (erstatter mock-data i SsoKonfig).
+  const { registerAdminSsoRoutes } = await import("./routes/admin-sso");
+  registerAdminSsoRoutes(app);
   const { registerStorefrontMembershipRoutes } = await import("./routes/storefront-membership");
   registerStorefrontMembershipRoutes(app);
   registerSubscriptionCampaignRoutes(app);
@@ -1275,6 +1314,7 @@ export async function registerRoutes(
   registerContentPlanRoutes(app);
   registerContentReviewRoutes(app);
   registerArticleHubRoutes(app);
+  registerArticleHubExtrasRoutes(app);
   registerTopicClusterRoutes(app);
   registerBlueprintRoutes(app);
   registerContentBudgetRoutes(app);
@@ -1395,6 +1435,10 @@ export async function registerRoutes(
   registerCreativeIntelligenceRoutes(app);
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
+
+  // Task #2380 — admin-API for konfigurerbare terskler (fraud-score + frakt-vekt).
+  const { registerAutoTuningRoutes } = await import("./routes/admin-auto-tuning");
+  registerAutoTuningRoutes(app);
   registerAutomationSuggestionRoutes(app);
   registerAiPulseRoutes(app);
   registerIncomeForecastRoutes(app);

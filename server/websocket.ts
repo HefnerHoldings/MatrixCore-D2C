@@ -48,7 +48,13 @@ export type WsEventType =
   | "live:host_chat"
   // Task #2345 — Pinne/unpinne en host-melding over chat-strømmen.
   // data: { messageId } eller { messageId: null } for å unpinne.
-  | "live:host_pin";
+  | "live:host_pin"
+  // Task #2386 — Kunde-Hub real-time. `customer:note_changed` fyres ved
+  // create/patch/delete av customer_notes. `customer:activity_changed`
+  // fyres ved create/delete av customer_activity_comments. data:
+  // { customerId, action: "created"|"updated"|"deleted", noteId? }.
+  | "customer:note_changed"
+  | "customer:activity_changed";
 
 export interface WsEvent {
   type: WsEventType;

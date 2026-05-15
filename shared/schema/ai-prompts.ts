@@ -154,5 +154,11 @@ export const SEEDED_PROMPT_KEYS = [
   "search_synonym_suggest",
   // Task #2007 (RR-5) — AI-utkast til kundesvar på retur-saker.
   "return_reply_draft",
+  // Task #2380 — Autopilot: ekte LLM-generert tekst-variant (hook + headline + cta).
+  // Mal-templater er flyttet til "style hints" i prompt-input.
+  "autopilot_text_variant",
+  // Task #2380 — Autopilot: LLM-kritikk av tekst-variant. Returnerer JSON
+  // med score (0-100) + delkategorier, erstatter regex+random-scoring.
+  "autopilot_text_critique",
 ] as const;
 export type SeededPromptKey = typeof SEEDED_PROMPT_KEYS[number];

@@ -103,7 +103,7 @@ export async function processAdPublishStatusSync(force: boolean = false): Promis
         and(
           isNotNull(adCreatives.externalAdId),
           isNotNull(adCreatives.externalPlatform),
-          inArray(adCreatives.externalPlatform, ["meta", "facebook", "instagram", "google"]),
+          inArray(adCreatives.externalPlatform, ["meta", "facebook", "instagram", "google", "tiktok"]),
           sql`(${adCreatives.publishStatus} IS NULL OR ${adCreatives.publishStatus} NOT IN ('removed', 'failed'))`,
         ),
       );
@@ -195,7 +195,7 @@ export async function processAdPublishStatusSync(force: boolean = false): Promis
               ?? (await import("../notifications")).createAdminNotification;
             await createAdminNotification(
               "ad_publish_rejected",
-              `Annonse avvist på ${platformKey === "google" ? "Google Ads" : "Meta"}`,
+              `Annonse avvist på ${platformKey === "google" ? "Google Ads" : platformKey === "tiktok" ? "TikTok Ads" : "Meta"}`,
               `Kreativen "${row.name}" ble avvist ved review. ${status.reviewMessage ? "Årsak: " + status.reviewMessage : "Åpne Ads Manager for detaljer."}`,
               "/admin/marketing/annonser",
             );

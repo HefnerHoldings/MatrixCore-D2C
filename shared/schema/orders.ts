@@ -69,9 +69,8 @@ export const customers = pgTable("customers", {
   // Default forfall i dager (B2B: 14/30/60). Brukes som dueDays-snapshot
   // ved utstedelse hvis satt — ellers globalt default (14).
   defaultDueDays: integer("default_due_days"),
-  // Kobling til prisliste (lat — backend foretrekker priceListAssignments-
-  // tabellen, men dette feltet brukes for raskere admin-UI).
-  priceListId: varchar("price_list_id"),
+  // Task #2412 — `priceListId` (legacy) er fjernet; pris-resolveren
+  // (`resolveUnifiedPrice`) finner aktiv prisliste via assignments.
   // Kunden er fritatt for MVA (NGO, eksport-håndtering).
   vatExempt: boolean("vat_exempt").notNull().default(false),
   // ISO 3166-1 alpha-2 (NO, SE, DK, DE, …). Brukes til OSS/IOSS-håndtering.
@@ -110,10 +109,19 @@ export const customers = pgTable("customers", {
   // (cross-org svindel-graf). Backfilles til Hefner Holdings tenant av
   // `ensureMultiTenantBootstrap()`. NULL inntil bootstrap har kjørt.
   tenantId: varchar("tenant_id"),
+  // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
+  // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
+  // `db:push` ikke dropper dem mellom store-import-jobber.
+  sourcePlatform: text("source_platform"),
+  sourceId: text("source_id"),
+  sourceFrontId: varchar("source_front_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("customers_tenant_idx").on(table.tenantId),
+  uniqueIndex("customers_source_per_front_uq")
+    .on(table.sourceFrontId, table.sourcePlatform, table.sourceId)
+    .where(sql`source_platform IS NOT NULL AND source_id IS NOT NULL AND source_front_id IS NOT NULL`),
   index("customers_email_idx").on(table.email),
   index("customers_fraud_score_idx").on(table.fraudScore),
   index("customers_rfm_segment_idx").on(table.rfmSegment),
@@ -702,12 +710,9 @@ export const orders = pgTable("orders", {
   ossScheme: text("oss_scheme"),
   // Org.nr-snapshot ved B2B-manuell ordre (kan også hentes fra customer).
   orgNumber: text("org_number"),
-  // Task #1944 — Snapshot av prislisten som ble brukt for å prise denne
-  // ordren. Settes av manuell-ordre, checkout-pipelinen (når kunden har
-  // org.nr / customerId med tildelt liste) og subscription-renewals.
-  // Lar admin auditere hvorfor en linje fikk B2B-pris og er kilden for
-  // OSS-rapport-filter "kun ordre fra prisliste X".
-  priceListId: varchar("price_list_id"),
+  // Task #2412 — `priceListId` (legacy snapshot) er fjernet sammen med
+  // legacy `price_lists`-tabellen. `resolveUnifiedPrice` er nå
+  // sannhetskilden ved prising av nye linjer.
   // Lenke tilbake til opprinnelig salgs-tilbud, hvis ordren kommer fra et.
   salesOfferId: varchar("sales_offer_id"),
   // Hvilken admin opprettet ordren manuelt (audit, brukes på kvittering).
@@ -738,9 +743,24 @@ export const orders = pgTable("orders", {
     () => reorderInvitations.id,
     { onDelete: "set null" },
   ),
+  // Task #2373 — Lønnsomhetsmotor Fase 2. Snapshot av faktiske kost-tall.
+  // Settes ved konvertering (CAC fra UTM/ad_spend) og ved fulfillment-event
+  // (frakt-ut + fulfillment-kost). Detalj-stack ligger i
+  // `orders_actual_economics`. NB: orders har INGEN `updated_at` — disse
+  // settes via direkte UPDATE uten å sette en updated_at-kolonne.
+  marketingAcquisitionCostOre: integer("marketing_acquisition_cost_ore"),
+  fulfillmentCostOre: integer("fulfillment_cost_ore"),
+  // Task #741 / #2381 — Eksterne import-kilder. Dedup-nøkkel
+  // (frontId, sourcePlatform, sourceId) per front. Skjemaet eier disse så
+  // `db:push` ikke dropper dem mellom store-import-jobber.
+  sourcePlatform: text("source_platform"),
+  sourceId: text("source_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
+  uniqueIndex("orders_source_per_front_uq")
+    .on(table.frontId, table.sourcePlatform, table.sourceId)
+    .where(sql`source_platform IS NOT NULL AND source_id IS NOT NULL AND front_id IS NOT NULL`),
   index("orders_kind_idx").on(table.kind),
   index("orders_country_idx").on(table.countryCode),
   index("orders_oss_idx").on(table.ossScheme),
@@ -839,6 +859,12 @@ export const orderItems = pgTable("order_items", {
   bundleInstanceId: text("bundle_instance_id"),
   bundleComponentId: varchar("bundle_component_id"),
   variantSku: text("variant_sku"),
+  // Task #2373 — Snapshot av faktisk landed-kost (cogs + frakt-inn) per
+  // linje, samt hvilken fulfillment-metode + lager linja faktisk ble
+  // levert via. Settes av `snapshotOrderEconomics`.
+  landedCostOre: integer("landed_cost_ore"),
+  fulfillmentMethod: text("fulfillment_method"),
+  originWarehouseId: varchar("origin_warehouse_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("order_items_order_idx").on(table.orderId),

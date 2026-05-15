@@ -154,10 +154,22 @@ export async function processContentPipelinesJob(): Promise<void> {
         .where(eq(contentPipelines.id, pipeline.id));
 
       if (result.success) {
+        // Task #2382 (sub-step 7) — kjør auto-forbedring én gang.
+        // Best-effort; pipeline-statusen påvirkes ikke.
+        let autoImprove: { ran: boolean; before?: number; after?: number } | undefined;
+        try {
+          if (result.articleId) {
+            const { runAutoImprovementForArticle } = await import("../services/article-auto-improvement");
+            const r = await runAutoImprovementForArticle(result.articleId);
+            autoImprove = { ran: r.ran, before: r.beforeScore, after: r.afterScore };
+          }
+        } catch (improveErr) {
+          logger.warn(TAG, `Auto-improvement post-step feilet: ${String(improveErr)}`);
+        }
         await finishRun({
           runId,
           status: "completed",
-          details: { planItemId: item.id, articleId: result.articleId, searchPhrase: item.searchPhrase, trigger: pipeline.trigger },
+          details: { planItemId: item.id, articleId: result.articleId, searchPhrase: item.searchPhrase, trigger: pipeline.trigger, autoImprove },
         });
         logger.info(TAG, `Pipeline "${pipeline.name}" generated article ${result.articleId} for "${item.searchPhrase}"`);
       } else {

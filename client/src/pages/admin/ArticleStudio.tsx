@@ -13,6 +13,7 @@ import { StudioToolbar } from "./ArticleStudio-toolbar";
 import { RightPanelContent } from "./ArticleStudio-panels";
 import { ImageModal, VideoModal, ScheduleDialog, KeyboardHelpDialog, DeleteDialog } from "./ArticleStudio-dialogs";
 import { LeftPanel, CenterEditor } from "./ArticleStudio-editor";
+import { EditLockBanner } from "@/components/admin/article-hub/HubExtras";
 
 export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) {
   const { t } = useTranslation();
@@ -215,6 +216,9 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         setShowKeyboardHelp={setShowKeyboardHelp}
         wordCount={wordCount}
       />
+
+      {/* Task #2382 sub-step 2 — varsel hvis Hub redigerer artikkelen samtidig. */}
+      {article?.id && <EditLockBanner articleId={article.id} surface="studio" />}
 
       <div className="flex-1 flex overflow-hidden">
         <LeftPanel

@@ -107,8 +107,19 @@ export interface GeneratedArticle {
   suggestedCategory: string;
 }
 
+export interface HumanPassDiffPayload {
+  originalHtml: string;
+  polishedHtml: string;
+  removedPhrases: Array<{ phrase: string; count: number; category: "filler" | "connector" }>;
+  changed: boolean;
+}
+
 export interface GeneratedArticleWithUsage extends GeneratedArticle {
   usage: TokenUsage;
+  // Task #2414 — diffen fra human-pass for at kall-stedet (som har articleId)
+  // kan logge originalen i ai_audit_logs etter persistering. Settes alltid
+  // når human-pass faktisk endret noe.
+  humanPassDiff?: HumanPassDiffPayload;
 }
 
 export interface ArticleCTA {
@@ -156,6 +167,8 @@ export interface FullArticleGeneration {
   howToSteps: { name: string; text: string }[] | null;
   citations: { title: string; url: string; publisher: string }[];
   usage?: TokenUsage;
+  // Task #2414 — diff for human-pass på generert tekst.
+  humanPassDiff?: HumanPassDiffPayload;
 }
 
 export interface ArticleCompleteResult extends FullArticleGeneration {

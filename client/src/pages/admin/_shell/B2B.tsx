@@ -14,11 +14,12 @@ import { formatCurrency } from "@/hooks/useAdminApi";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("b2b");
 
-type TabId = "kunder" | "prislister" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
+// Task #2412 — "prislister"-fanen er fjernet sammen med legacy
+// `b2b_price_lists*`-tabellene. Bruk unified-pricing-flyten i stedet.
+type TabId = "kunder" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "kunder", label: "Bedriftskunder" },
-  { id: "prislister", label: "Prislister" },
   { id: "tilbud", label: "Tilbud" },
   { id: "godkjenninger", label: "Godkjenninger" },
   { id: "kontrakt", label: "Kontrakt-priser" },
@@ -58,15 +59,6 @@ interface BusinessUser {
 }
 
 const MEMBER_ROLES = ["admin", "purchaser", "viewer"] as const;
-
-interface PriceList {
-  id: string;
-  name: string;
-  currency: string;
-  isActive: boolean;
-  validFrom: string | null;
-  validTo: string | null;
-}
 
 interface Quote {
   id: string;
@@ -269,6 +261,189 @@ function MembersPanel({ accountId, currency }: { accountId: string; currency: st
   );
 }
 
+interface PaymentHistoryDto {
+  source?: string;
+  totalReports?: number;
+  onTime?: number;
+  late?: number;
+  defaults?: number;
+  collections?: number;
+  averagePaymentDays?: number | null;
+  lastReportedAt?: string | null;
+}
+
+interface CreditCheckRow {
+  id: string;
+  provider: string;
+  score: number | null;
+  riskBand: string | null;
+  recommendedLimitOre: number | null;
+  paymentHistory: PaymentHistoryDto | null;
+  status: string;
+  errorMessage: string | null;
+  checkedAt: string;
+  expiresAt: string | null;
+}
+
+interface CreditProviderInfo {
+  key: string;
+  displayName: string;
+  defaultCacheSeconds: number | null;
+}
+
+function riskTone(band: string | null | undefined): "ok" | "warn" | "crit" | "neutral" {
+  if (band === "white") return "ok";
+  if (band === "yellow") return "warn";
+  if (band === "red") return "crit";
+  return "neutral";
+}
+
+function CreditPanel({ accountId, currency }: { accountId: string; currency: string }) {
+  const { toast } = useToast();
+  const [providerOverride, setProviderOverride] = useState<string>("");
+  const historyQ = useQuery({
+    queryKey: ["b2b", "credit-history", accountId],
+    queryFn: () => getJSON<{ items: CreditCheckRow[] }>(`/api/admin/b2b/business-accounts/${accountId}/credit-history?limit=10`),
+  });
+  const providersQ = useQuery({
+    queryKey: ["b2b", "credit-providers"],
+    queryFn: () => getJSON<{ items: CreditProviderInfo[] }>("/api/admin/b2b/credit-providers"),
+  });
+
+  const checkMut = useMutation({
+    mutationFn: (vars: { force: boolean }) =>
+      postJSON(`/api/admin/b2b/business-accounts/${accountId}/credit-check`, {
+        provider: providerOverride || undefined,
+        forceRefresh: vars.force,
+      }),
+    onSuccess: (res: { fromCache?: boolean; status?: string }) => {
+      const cacheTxt = res?.fromCache ? " (cache)" : "";
+      toast({ title: `Kredittsjekk: ${res?.status ?? "ok"}${cacheTxt}` });
+      queryClient.invalidateQueries({ queryKey: ["b2b", "credit-history", accountId] });
+      queryClient.invalidateQueries({ queryKey: ["b2b", "business-accounts"] });
+    },
+    onError: (e: Error) => toast({ title: "Kredittsjekk feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const latest = historyQ.data?.items?.[0];
+
+  return (
+    <div className="bg-slate-50 border-t border-slate-200 px-4 py-3" data-testid={`panel-credit-${accountId}`}>
+      <div className="text-xs text-slate-500 uppercase tracking-wide mb-2">Kreditt-sjekk og historikk</div>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-3">
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Siste score</div>
+          <div className="text-lg font-semibold" data-testid={`text-credit-score-${accountId}`}>
+            {latest?.score ?? "—"}
+          </div>
+          <StatusPill tone={riskTone(latest?.riskBand)}>{latest?.riskBand ?? "ukjent"}</StatusPill>
+        </div>
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Anbefalt grense</div>
+          <div className="text-lg font-semibold" data-testid={`text-credit-recommended-${accountId}`}>
+            {latest?.recommendedLimitOre != null ? formatCurrency(latest.recommendedLimitOre, currency) : "—"}
+          </div>
+        </div>
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Provider</div>
+          <div className="text-sm font-medium" data-testid={`text-credit-provider-${accountId}`}>
+            {latest?.provider ?? "—"}
+          </div>
+          <div className="text-[11px] text-slate-500">{latest ? fmtDate(latest.checkedAt) : "Ingen sjekk enda"}</div>
+        </div>
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Status</div>
+          <div className="text-sm font-medium" data-testid={`text-credit-status-${accountId}`}>{latest?.status ?? "—"}</div>
+          {latest?.errorMessage && <div className="text-[11px] text-rose-600 mt-1">{latest.errorMessage}</div>}
+        </div>
+      </div>
+      {latest?.paymentHistory && (latest.paymentHistory.totalReports ?? 0) > 0 && (
+        <div className="rounded border border-slate-200 bg-white p-2 mb-3 text-xs" data-testid={`text-payment-history-${accountId}`}>
+          <div className="font-medium mb-1">Betalings-historikk ({latest.paymentHistory.source ?? latest.provider})</div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+            <div><span className="text-slate-500">Rapporter:</span> {latest.paymentHistory.totalReports ?? 0}</div>
+            <div><span className="text-slate-500">I tide:</span> {latest.paymentHistory.onTime ?? 0}</div>
+            <div><span className="text-slate-500">Sent:</span> {latest.paymentHistory.late ?? 0}</div>
+            <div><span className="text-slate-500">Mislighold:</span> {latest.paymentHistory.defaults ?? 0}</div>
+            <div><span className="text-slate-500">Inkasso:</span> {latest.paymentHistory.collections ?? 0}</div>
+          </div>
+          {latest.paymentHistory.averagePaymentDays != null && (
+            <div className="mt-1 text-slate-500">
+              Snitt forsinkelse: {latest.paymentHistory.averagePaymentDays} dager
+              {latest.paymentHistory.lastReportedAt && ` · sist rapportert ${fmtDate(latest.paymentHistory.lastReportedAt)}`}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 items-center mb-3">
+        <select
+          className="px-2 py-1.5 rounded border border-slate-300 text-xs"
+          value={providerOverride}
+          onChange={(e) => setProviderOverride(e.target.value)}
+          data-testid={`select-credit-provider-${accountId}`}
+        >
+          <option value="">Bruk tenant-default</option>
+          {providersQ.data?.items?.map((p) => (
+            <option key={p.key} value={p.key}>{p.displayName}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="px-3 py-1.5 rounded bg-slate-900 text-white text-xs disabled:opacity-50"
+          onClick={() => checkMut.mutate({ force: false })}
+          disabled={checkMut.isPending}
+          data-testid={`button-credit-run-${accountId}`}
+        >
+          {checkMut.isPending ? "Kjører..." : "Kjør sjekk"}
+        </button>
+        <button
+          type="button"
+          className="px-3 py-1.5 rounded border border-slate-300 text-xs disabled:opacity-50"
+          onClick={() => checkMut.mutate({ force: true })}
+          disabled={checkMut.isPending}
+          data-testid={`button-credit-refresh-${accountId}`}
+        >
+          Tving fersk
+        </button>
+      </div>
+      {historyQ.isLoading ? (
+        <div className="text-sm text-slate-500 py-3">Laster historikk...</div>
+      ) : !historyQ.data?.items?.length ? (
+        <div className="text-sm text-slate-500 py-3">Ingen tidligere sjekker.</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-slate-500">
+            <tr>
+              <th className="text-left px-2 py-1">Tidspunkt</th>
+              <th className="text-left px-2 py-1">Provider</th>
+              <th className="text-right px-2 py-1">Score</th>
+              <th className="text-left px-2 py-1">Risk</th>
+              <th className="text-right px-2 py-1">Anbefalt grense</th>
+              <th className="text-left px-2 py-1">Status</th>
+              <th className="text-left px-2 py-1">Utløper</th>
+            </tr>
+          </thead>
+          <tbody>
+            {historyQ.data.items.map((row) => (
+              <tr key={row.id} className="border-t border-slate-200" data-testid={`row-credit-history-${row.id}`}>
+                <td className="px-2 py-1 text-xs">{new Date(row.checkedAt).toLocaleString("nb-NO")}</td>
+                <td className="px-2 py-1 text-xs">{row.provider}</td>
+                <td className="px-2 py-1 text-right">{row.score ?? "—"}</td>
+                <td className="px-2 py-1"><StatusPill tone={riskTone(row.riskBand)}>{row.riskBand ?? "—"}</StatusPill></td>
+                <td className="px-2 py-1 text-right">
+                  {row.recommendedLimitOre != null ? formatCurrency(row.recommendedLimitOre, currency) : "—"}
+                </td>
+                <td className="px-2 py-1 text-xs">{row.status}</td>
+                <td className="px-2 py-1 text-xs">{fmtDate(row.expiresAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 function KunderPanel() {
   const { toast } = useToast();
   const { data, isLoading } = useQuery({
@@ -277,6 +452,7 @@ function KunderPanel() {
   });
 
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [creditExpanded, setCreditExpanded] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -306,14 +482,6 @@ function KunderPanel() {
     onError: (e: Error) => toast({ title: "Kunne ikke opprette", description: e.message, variant: "destructive" }),
   });
 
-  const creditMut = useMutation({
-    mutationFn: (id: string) => postJSON(`/api/admin/b2b/business-accounts/${id}/credit-check`),
-    onSuccess: () => {
-      toast({ title: "Kredittsjekk kjørt" });
-      queryClient.invalidateQueries({ queryKey: ["b2b", "business-accounts"] });
-    },
-    onError: (e: Error) => toast({ title: "Kredittsjekk feilet", description: e.message, variant: "destructive" }),
-  });
 
   return (
     <Card
@@ -436,11 +604,10 @@ function KunderPanel() {
                     <button
                       type="button"
                       className="px-2 py-1 rounded border border-slate-300 text-xs"
-                      onClick={() => creditMut.mutate(a.id)}
-                      disabled={creditMut.isPending}
+                      onClick={() => setCreditExpanded(creditExpanded === a.id ? null : a.id)}
                       data-testid={`button-credit-check-${a.id}`}
                     >
-                      Kredittsjekk
+                      {creditExpanded === a.id ? "Skjul kreditt" : "Kreditt"}
                     </button>
                   </td>
                 </tr>
@@ -448,6 +615,13 @@ function KunderPanel() {
                   <tr>
                     <td colSpan={7} className="p-0">
                       <MembersPanel accountId={a.id} currency={a.creditCurrency} />
+                    </td>
+                  </tr>
+                )}
+                {creditExpanded === a.id && (
+                  <tr>
+                    <td colSpan={7} className="p-0">
+                      <CreditPanel accountId={a.id} currency={a.creditCurrency} />
                     </td>
                   </tr>
                 )}
@@ -460,125 +634,342 @@ function KunderPanel() {
   );
 }
 
-function PrislisterPanel() {
-  const { toast } = useToast();
-  const { data, isLoading } = useQuery({
-    queryKey: ["b2b", "price-lists"],
-    queryFn: () => getJSON<{ items: PriceList[] }>("/api/admin/b2b/price-lists"),
-  });
-  const [name, setName] = useState("");
-  const [currency, setCurrency] = useState("NOK");
-  const createMut = useMutation({
-    mutationFn: () => postJSON("/api/admin/b2b/price-lists", { name, currency, isActive: true }),
-    onSuccess: () => {
-      toast({ title: "Prisliste opprettet" });
-      setName("");
-      queryClient.invalidateQueries({ queryKey: ["b2b", "price-lists"] });
-    },
-    onError: (e: Error) => toast({ title: "Feilet", description: e.message, variant: "destructive" }),
-  });
+interface BuilderLine {
+  productId: string;
+  productName: string;
+  quantity: number;
+  priceOre: number;
+  costOre: number;
+  marginOre: number;
+  marginPct: number;
+  mustBlock: boolean;
+  hasWarn: boolean;
+  warnReasons: string[];
+  blockReasons: string[];
+  suggestedPriceOre?: number;
+  volumeLadder?: Array<{ minQty: number; priceOre: number; marginPct: number }>;
+}
 
-  return (
-    <Card title="Prislister">
-      <div className="mb-4 flex gap-2 items-center">
-        <input
-          className="px-2 py-1.5 rounded border border-slate-300 text-sm flex-1"
-          placeholder="Navn på prisliste"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          data-testid="input-price-list-name"
-        />
-        <select
-          className="px-2 py-1.5 rounded border border-slate-300 text-sm"
-          value={currency}
-          onChange={(e) => setCurrency(e.target.value)}
-          data-testid="select-price-list-currency"
-        >
-          <option value="NOK">NOK</option>
-          <option value="EUR">EUR</option>
-          <option value="USD">USD</option>
-          <option value="SEK">SEK</option>
-        </select>
-        <button
-          type="button"
-          className="px-3 py-1.5 rounded bg-slate-900 text-white text-xs disabled:opacity-50"
-          disabled={!name || createMut.isPending}
-          onClick={() => createMut.mutate()}
-          data-testid="button-create-price-list"
-        >
-          + Opprett
-        </button>
-      </div>
-      {isLoading ? (
-        <div className="text-sm text-slate-500 py-6">Laster prislister...</div>
-      ) : !data?.items?.length ? (
-        <div className="text-sm text-slate-500 py-6">Ingen prislister enda.</div>
-      ) : (
-        <table className="w-full text-sm">
-          <thead className="text-xs text-slate-500">
-            <tr>
-              <th className="text-left px-2 py-2">Navn</th>
-              <th className="text-left px-2 py-2">Valuta</th>
-              <th className="text-left px-2 py-2">Status</th>
-              <th className="text-left px-2 py-2">Gyldig fra</th>
-              <th className="text-left px-2 py-2">Gyldig til</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((p) => (
-              <tr key={p.id} className="border-t border-slate-100" data-testid={`row-price-list-${p.id}`}>
-                <td className="px-2 py-2">{p.name}</td>
-                <td className="px-2 py-2">{p.currency}</td>
-                <td className="px-2 py-2">
-                  <StatusPill tone={p.isActive ? "ok" : "neutral"}>{p.isActive ? "aktiv" : "inaktiv"}</StatusPill>
-                </td>
-                <td className="px-2 py-2 text-slate-500">{fmtDate(p.validFrom)}</td>
-                <td className="px-2 py-2 text-slate-500">{fmtDate(p.validTo)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Card>
-  );
+interface CostStackResp {
+  costStack: { totalCostOre: number };
+}
+
+interface MarginAtPriceResp {
+  marginOre: number;
+  marginPct: number;
+  costStack: { totalCostOre: number };
+  warnings: Array<{ rule: { id: string; severity: string }; violated: boolean; reason: string }>;
+}
+
+interface PriceSuggestResp {
+  recommendedPriceOre: number;
 }
 
 function TilbudPanel() {
+  const { toast } = useToast();
   const { data, isLoading } = useQuery({
     queryKey: ["b2b", "quotes"],
     queryFn: () => getJSON<{ items: Quote[] }>("/api/admin/b2b/quotes"),
   });
+  const productsQ = useQuery({
+    queryKey: ["b2b", "products-for-builder"],
+    queryFn: () => getJSON<{ products: Array<{ id: string; name: string; basePriceOre: number | null }> }>("/api/admin/products?limit=500"),
+  });
+
+  // Task #2374 — Tilbud-bygger med live margin pr. linje, rød ramme ved
+  // pricing-rule-brudd, "foreslå pris" og volum-trapp-generator.
+  const [lines, setLines] = useState<BuilderLine[]>([]);
+  const [adding, setAdding] = useState<{ productId: string; quantity: number }>({ productId: "", quantity: 1 });
+
+  async function recomputeLine(idx: number, productId: string, quantity: number, priceOre: number): Promise<BuilderLine> {
+    const scenario = { channel: "b2b" as const, fulfillmentMethod: "all" as const, quantity };
+    const res = await postJSON<MarginAtPriceResp & { warnings: Array<{ rule: { severity: string }; violated: boolean; reason: string }> }>(
+      "/api/admin/profit-engine/margin-at-price",
+      { productId, scenario, priceOre },
+    );
+    const blockReasons = res.warnings.filter((w) => w.violated && w.rule.severity === "block").map((w) => w.reason);
+    const warnReasons = res.warnings.filter((w) => w.violated && w.rule.severity !== "block").map((w) => w.reason);
+    const product = productsQ.data?.products.find((p) => p.id === productId);
+    return {
+      productId,
+      productName: product?.name ?? productId,
+      quantity,
+      priceOre,
+      costOre: res.costStack.totalCostOre,
+      marginOre: res.marginOre,
+      marginPct: res.marginPct,
+      mustBlock: blockReasons.length > 0,
+      hasWarn: warnReasons.length > 0,
+      blockReasons,
+      warnReasons,
+    };
+  }
+
+  async function addLine() {
+    if (!adding.productId) return;
+    const product = productsQ.data?.products.find((p) => p.id === adding.productId);
+    const priceOre = product?.basePriceOre ?? 0;
+    try {
+      const line = await recomputeLine(lines.length, adding.productId, adding.quantity, priceOre);
+      setLines([...lines, line]);
+      setAdding({ productId: "", quantity: 1 });
+    } catch (e) {
+      toast({ title: "Kunne ikke legge til linje", description: (e as Error).message, variant: "destructive" });
+    }
+  }
+
+  async function updateLine(idx: number, patch: Partial<{ quantity: number; priceOre: number }>) {
+    const cur = lines[idx];
+    const next = { ...cur, ...patch };
+    try {
+      const updated = await recomputeLine(idx, next.productId, next.quantity, next.priceOre);
+      setLines(lines.map((l, i) => (i === idx ? updated : l)));
+    } catch (e) {
+      toast({ title: "Kunne ikke oppdatere linje", description: (e as Error).message, variant: "destructive" });
+    }
+  }
+
+  async function suggestPrice(idx: number) {
+    const cur = lines[idx];
+    try {
+      const res = await postJSON<PriceSuggestResp>("/api/admin/profit-engine/price-suggest", {
+        productId: cur.productId,
+        scenario: { channel: "b2b", fulfillmentMethod: "all", quantity: cur.quantity },
+        targetMarginPct: 35,
+      });
+      await updateLine(idx, { priceOre: res.recommendedPriceOre });
+      toast({ title: "Foreslått pris satt", description: `${(res.recommendedPriceOre / 100).toFixed(2)} kr (35 % margin)` });
+    } catch (e) {
+      toast({ title: "Pris-forslag feilet", description: (e as Error).message, variant: "destructive" });
+    }
+  }
+
+  async function generateLadder(idx: number) {
+    const cur = lines[idx];
+    const tiers = [1, 10, 50, 100, 500];
+    const ladder: Array<{ minQty: number; priceOre: number; marginPct: number }> = [];
+    for (const minQty of tiers) {
+      try {
+        const res = await postJSON<PriceSuggestResp>("/api/admin/profit-engine/price-suggest", {
+          productId: cur.productId,
+          scenario: { channel: "b2b", fulfillmentMethod: "all", quantity: minQty },
+          targetMarginPct: Math.max(20, 40 - Math.log10(minQty) * 5),
+        });
+        const margin = await postJSON<MarginAtPriceResp>("/api/admin/profit-engine/margin-at-price", {
+          productId: cur.productId,
+          scenario: { channel: "b2b", fulfillmentMethod: "all", quantity: minQty },
+          priceOre: res.recommendedPriceOre,
+        });
+        ladder.push({ minQty, priceOre: res.recommendedPriceOre, marginPct: margin.marginPct });
+      } catch {
+        // hopp over feil-tier
+      }
+    }
+    setLines(lines.map((l, i) => (i === idx ? { ...l, volumeLadder: ladder } : l)));
+  }
+
+  function removeLine(idx: number) {
+    setLines(lines.filter((_, i) => i !== idx));
+  }
+
+  const totalPriceOre = lines.reduce((s, l) => s + l.priceOre * l.quantity, 0);
+  const totalMarginOre = lines.reduce((s, l) => s + l.marginOre * l.quantity, 0);
+  const hasAnyBlock = lines.some((l) => l.mustBlock);
+
   return (
-    <Card title="B2B-tilbud">
-      {isLoading ? (
-        <div className="text-sm text-slate-500 py-6">Laster tilbud...</div>
-      ) : !data?.items?.length ? (
-        <div className="text-sm text-slate-500 py-6">Ingen tilbud enda. Opprett via API eller fra en kundeprofil.</div>
-      ) : (
-        <table className="w-full text-sm">
-          <thead className="text-xs text-slate-500">
-            <tr>
-              <th className="text-left px-2 py-2">Tilbudsnr</th>
-              <th className="text-left px-2 py-2">Status</th>
-              <th className="text-right px-2 py-2">Sum (inkl. mva)</th>
-              <th className="text-left px-2 py-2">Gyldig til</th>
-              <th className="text-left px-2 py-2">Opprettet</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((q) => (
-              <tr key={q.id} className="border-t border-slate-100" data-testid={`row-quote-${q.id}`}>
-                <td className="px-2 py-2 font-mono">{q.quoteNumber}</td>
-                <td className="px-2 py-2"><StatusPill tone={statusTone(q.status)}>{q.status}</StatusPill></td>
-                <td className="px-2 py-2 text-right">{formatCurrency(q.totalOre, q.currency)}</td>
-                <td className="px-2 py-2 text-slate-500">{fmtDate(q.validUntil)}</td>
-                <td className="px-2 py-2 text-slate-500">{fmtDate(q.createdAt)}</td>
+    <div className="space-y-4">
+      <Card title="B2B-tilbud-bygger">
+        <div className="text-xs text-slate-500 mb-3">
+          Bygg en tilbud-linje pr. produkt med live margin-beregning. Rød ramme ⇒ pricing-regel blokkerer prisen
+          (du må heve den eller overstyre regelen). Gul ramme ⇒ advarsel.
+        </div>
+        <div className="flex gap-2 mb-3 items-end">
+          <label className="text-xs flex-1">
+            Produkt
+            <select
+              data-testid="select-builder-product"
+              value={adding.productId}
+              onChange={(e) => setAdding({ ...adding, productId: e.target.value })}
+              className="block w-full border border-slate-300 rounded px-2 py-1 text-sm"
+            >
+              <option value="">— velg —</option>
+              {productsQ.data?.products?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label className="text-xs">
+            Antall
+            <input
+              type="number"
+              min={1}
+              data-testid="input-builder-qty"
+              value={adding.quantity}
+              onChange={(e) => setAdding({ ...adding, quantity: Math.max(1, Number(e.target.value) || 1) })}
+              className="block w-24 border border-slate-300 rounded px-2 py-1 text-sm"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="button-add-line"
+            onClick={addLine}
+            className="px-3 py-1.5 rounded bg-blue-600 text-white text-sm"
+          >Legg til</button>
+        </div>
+
+        {lines.length === 0 ? (
+          <div className="text-sm text-slate-500 py-3">Ingen linjer ennå. Velg et produkt og legg til.</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-xs text-slate-500">
+              <tr>
+                <th className="text-left px-2 py-2">Produkt</th>
+                <th className="text-right px-2 py-2">Antall</th>
+                <th className="text-right px-2 py-2">Pris (kr)</th>
+                <th className="text-right px-2 py-2">Kost (kr)</th>
+                <th className="text-right px-2 py-2">Margin</th>
+                <th className="text-right px-2 py-2">Margin %</th>
+                <th className="text-right px-2 py-2">Handlinger</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Card>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => {
+                const borderClass = l.mustBlock
+                  ? "border-2 border-red-500"
+                  : l.hasWarn
+                  ? "border-2 border-yellow-400"
+                  : "border-t border-slate-100";
+                return (
+                  <Fragment key={`${l.productId}-${i}`}>
+                    <tr className={borderClass} data-testid={`row-builder-${i}`}>
+                      <td className="px-2 py-2">{l.productName}</td>
+                      <td className="px-2 py-2 text-right">
+                        <input
+                          type="number"
+                          min={1}
+                          value={l.quantity}
+                          onChange={(e) => updateLine(i, { quantity: Math.max(1, Number(e.target.value) || 1) })}
+                          className="w-20 text-right border border-slate-300 rounded px-1"
+                          data-testid={`input-qty-${i}`}
+                        />
+                      </td>
+                      <td className="px-2 py-2 text-right">
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={(l.priceOre / 100).toFixed(2)}
+                          onChange={(e) => updateLine(i, { priceOre: Math.round(Number(e.target.value) * 100) })}
+                          className="w-24 text-right border border-slate-300 rounded px-1"
+                          data-testid={`input-price-${i}`}
+                        />
+                      </td>
+                      <td className="px-2 py-2 text-right text-slate-500">{formatCurrency(l.costOre, "NOK")}</td>
+                      <td className={`px-2 py-2 text-right ${l.marginOre < 0 ? "text-red-600" : ""}`} data-testid={`text-margin-${i}`}>
+                        {formatCurrency(l.marginOre, "NOK")}
+                      </td>
+                      <td className="px-2 py-2 text-right" data-testid={`text-margin-pct-${i}`}>{l.marginPct.toFixed(1)} %</td>
+                      <td className="px-2 py-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => suggestPrice(i)}
+                          className="px-2 py-1 text-xs bg-amber-600 text-white rounded mr-1"
+                          data-testid={`button-suggest-${i}`}
+                        >Foreslå pris</button>
+                        <button
+                          type="button"
+                          onClick={() => generateLadder(i)}
+                          className="px-2 py-1 text-xs bg-slate-600 text-white rounded mr-1"
+                          data-testid={`button-ladder-${i}`}
+                        >Volum-trapp</button>
+                        <button
+                          type="button"
+                          onClick={() => removeLine(i)}
+                          className="px-2 py-1 text-xs bg-slate-200 text-slate-700 rounded"
+                          data-testid={`button-remove-${i}`}
+                        >Fjern</button>
+                      </td>
+                    </tr>
+                    {(l.mustBlock || l.hasWarn) && (
+                      <tr>
+                        <td colSpan={7} className="px-2 pb-2">
+                          {l.blockReasons.map((r, ri) => (
+                            <div key={`b${ri}`} className="text-xs text-red-700">⛔ {r}</div>
+                          ))}
+                          {l.warnReasons.map((r, ri) => (
+                            <div key={`w${ri}`} className="text-xs text-yellow-700">⚠ {r}</div>
+                          ))}
+                        </td>
+                      </tr>
+                    )}
+                    {l.volumeLadder && (
+                      <tr>
+                        <td colSpan={7} className="px-2 pb-2">
+                          <div className="text-xs text-slate-500 mb-1">Volum-trapp:</div>
+                          <table className="text-xs">
+                            <tbody>
+                              {l.volumeLadder.map((t, ti) => (
+                                <tr key={ti} data-testid={`row-ladder-${i}-${ti}`}>
+                                  <td className="pr-3">≥ {t.minQty} stk</td>
+                                  <td className="pr-3 text-right">{(t.priceOre / 100).toFixed(2)} kr</td>
+                                  <td className="text-right text-slate-500">{t.marginPct.toFixed(1)} %</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-slate-300">
+                <td className="px-2 py-2 font-semibold">Sum</td>
+                <td colSpan={3}></td>
+                <td className="px-2 py-2 text-right font-semibold" data-testid="text-total-price">{formatCurrency(totalPriceOre, "NOK")}</td>
+                <td className="px-2 py-2 text-right font-semibold" data-testid="text-total-margin">{formatCurrency(totalMarginOre, "NOK")}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        )}
+        {hasAnyBlock && (
+          <div className="mt-3 p-2 rounded bg-red-50 border border-red-300 text-xs text-red-800" data-testid="text-block-banner">
+            Minst én linje bryter en pricing-regel med severity=block. Lagring av tilbud blokkeres til prisene er hevet.
+          </div>
+        )}
+      </Card>
+
+      <Card title="Eksisterende tilbud">
+        {isLoading ? (
+          <div className="text-sm text-slate-500 py-6">Laster tilbud...</div>
+        ) : !data?.items?.length ? (
+          <div className="text-sm text-slate-500 py-6">Ingen tilbud enda. Opprett via API eller fra en kundeprofil.</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-xs text-slate-500">
+              <tr>
+                <th className="text-left px-2 py-2">Tilbudsnr</th>
+                <th className="text-left px-2 py-2">Status</th>
+                <th className="text-right px-2 py-2">Sum (inkl. mva)</th>
+                <th className="text-left px-2 py-2">Gyldig til</th>
+                <th className="text-left px-2 py-2">Opprettet</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((q) => (
+                <tr key={q.id} className="border-t border-slate-100" data-testid={`row-quote-${q.id}`}>
+                  <td className="px-2 py-2 font-mono">{q.quoteNumber}</td>
+                  <td className="px-2 py-2"><StatusPill tone={statusTone(q.status)}>{q.status}</StatusPill></td>
+                  <td className="px-2 py-2 text-right">{formatCurrency(q.totalOre, q.currency)}</td>
+                  <td className="px-2 py-2 text-slate-500">{fmtDate(q.validUntil)}</td>
+                  <td className="px-2 py-2 text-slate-500">{fmtDate(q.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -774,7 +1165,7 @@ export default function B2B() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "B2B"]}
       pageTitle="B2B"
-      pageSubtitle="Bedriftskunder, prislister, tilbud og kreditt"
+      pageSubtitle="Bedriftskunder, tilbud og kreditt"
       nav={nav}
       accent={accent}
     >
@@ -799,7 +1190,6 @@ export default function B2B() {
       </div>
 
       {tab === "kunder" && <KunderPanel />}
-      {tab === "prislister" && <PrislisterPanel />}
       {tab === "tilbud" && <TilbudPanel />}
       {tab === "godkjenninger" && <GodkjenningerPanel />}
       {tab === "kontrakt" && <KontraktPanel />}

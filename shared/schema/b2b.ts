@@ -132,82 +132,10 @@ export const insertPurchaseApprovalSchema = createInsertSchema(purchaseApprovals
 export type InsertPurchaseApproval = z.infer<typeof insertPurchaseApprovalSchema>;
 export type PurchaseApproval = typeof purchaseApprovals.$inferSelect;
 
-// =====================================================================
-// price_lists — pris-ark per (valuta, tenant, periode).
-// =====================================================================
-export const b2bPriceLists = pgTable("b2b_price_lists", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
-  name: text("name").notNull(),
-  description: text("description"),
-  currency: text("currency").notNull().default("NOK"),
-  // Lavere = vinner ved konflikt (1 = topp-prioritet).
-  priority: integer("priority").notNull().default(100),
-  validFrom: timestamp("valid_from"),
-  validTo: timestamp("valid_to"),
-  isActive: boolean("is_active").notNull().default(true),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-}, (t) => [
-  index("b2b_price_lists_tenant_idx").on(t.tenantId),
-  index("b2b_price_lists_active_idx").on(t.isActive),
-  index("b2b_price_lists_currency_idx").on(t.currency),
-]);
-
-export const insertB2bPriceListSchema = createInsertSchema(b2bPriceLists).omit({
-  id: true, createdAt: true, updatedAt: true,
-});
-export type InsertB2bPriceList = z.infer<typeof insertB2bPriceListSchema>;
-export type B2bPriceList = typeof b2bPriceLists.$inferSelect;
-
-// =====================================================================
-// price_list_items — linjer i et pris-ark, med volum-trapper.
-// (priceListId, productId, variantId, minQuantity) er logisk unik —
-// flere rader for samme produkt med ulike minQuantity = volum-trapp.
-// =====================================================================
-export const b2bPriceListItems = pgTable("b2b_price_list_items", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  priceListId: varchar("price_list_id").notNull().references(() => b2bPriceLists.id, { onDelete: "cascade" }),
-  productId: varchar("product_id").notNull(),
-  variantId: varchar("variant_id"),
-  minQuantity: integer("min_quantity").notNull().default(1),
-  priceOre: integer("price_ore").notNull(),
-}, (t) => [
-  index("b2b_price_list_items_list_idx").on(t.priceListId),
-  index("b2b_price_list_items_product_idx").on(t.productId),
-  uniqueIndex("b2b_price_list_items_uq").on(t.priceListId, t.productId, t.variantId, t.minQuantity),
-]);
-
-export const insertB2bPriceListItemSchema = createInsertSchema(b2bPriceListItems).omit({
-  id: true,
-});
-export type InsertB2bPriceListItem = z.infer<typeof insertB2bPriceListItemSchema>;
-export type B2bPriceListItem = typeof b2bPriceListItems.$inferSelect;
-
-// =====================================================================
-// customer_price_list_assignments — knytter pris-ark til kunde eller
-// bedriftskonto. Én av (customerId, businessAccountId) skal være satt.
-// =====================================================================
-export const customerPriceListAssignments = pgTable("b2b_customer_price_list_assignments", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  priceListId: varchar("price_list_id").notNull().references(() => b2bPriceLists.id, { onDelete: "cascade" }),
-  customerId: varchar("customer_id"),
-  businessAccountId: varchar("business_account_id"),
-  segmentKey: text("segment_key"),
-  priority: integer("priority").notNull().default(100),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (t) => [
-  index("b2b_cpla_list_idx").on(t.priceListId),
-  index("b2b_cpla_customer_idx").on(t.customerId),
-  index("b2b_cpla_account_idx").on(t.businessAccountId),
-  index("b2b_cpla_segment_idx").on(t.segmentKey),
-]);
-
-export const insertCustomerPriceListAssignmentSchema = createInsertSchema(customerPriceListAssignments).omit({
-  id: true, createdAt: true,
-});
-export type InsertCustomerPriceListAssignment = z.infer<typeof insertCustomerPriceListAssignmentSchema>;
-export type CustomerPriceListAssignment = typeof customerPriceListAssignments.$inferSelect;
+// Task #2412 — `b2bPriceLists`, `b2bPriceListItems`,
+// `customerPriceListAssignments` er fjernet. Bruk `unified_price_lists`-
+// modellen i `shared/schema/unified-pricing.ts` via `resolveUnifiedPrice`
+// (`server/services/profit-engine/price-resolver.ts`).
 
 // =====================================================================
 // quotes — RFQ → tilbud → ordre.
@@ -281,27 +209,42 @@ export type InsertB2bQuoteLine = z.infer<typeof insertB2bQuoteLineSchema>;
 export type B2bQuoteLine = typeof b2bQuoteLines.$inferSelect;
 
 // =====================================================================
-// credit_checks — historikk av kreditt-sjekker.
+// credit_checks — historikk + cache av kreditt-sjekker (Task #2377).
+// `expiresAt` brukes som cache-ttl: når en ny check forespørres og siste
+// rad ikke er utløpt, gjenbruker `runCreditCheck` resultatet i stedet
+// for å hamre provider-API-et. `tenantId` lagres for audit/scope.
+// `paymentHistory` er normalisert payment-historikk fra provider
+// (on_time/late/default-tellinger m.m.) — `riskBand` er hvit/gul/rød.
 // =====================================================================
 export const CREDIT_CHECK_PROVIDERS = ["bisnode", "experian", "lindorff", "manual", "stub"] as const;
 export type CreditCheckProvider = (typeof CREDIT_CHECK_PROVIDERS)[number];
 
+export const CREDIT_RISK_BANDS = ["white", "yellow", "red", "unknown"] as const;
+export type CreditRiskBand = (typeof CREDIT_RISK_BANDS)[number];
+
 export const creditChecks = pgTable("credit_checks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
   businessAccountId: varchar("business_account_id").references(() => businessAccounts.id, { onDelete: "cascade" }),
   customerId: varchar("customer_id"),
   provider: text("provider").notNull().default("stub"),
   // 0–100, høyere = bedre kreditt.
   score: integer("score"),
   recommendedLimitOre: integer("recommended_limit_ore"),
+  riskBand: text("risk_band"),
+  paymentHistory: jsonb("payment_history").default(sql`'{}'::jsonb`),
   rawResponse: jsonb("raw_response").default(sql`'{}'::jsonb`),
   status: text("status").notNull().default("ok"),
   errorMessage: text("error_message"),
+  requestedByUserId: varchar("requested_by_user_id"),
   checkedAt: timestamp("checked_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
 }, (t) => [
   index("credit_checks_account_idx").on(t.businessAccountId),
   index("credit_checks_customer_idx").on(t.customerId),
   index("credit_checks_checked_idx").on(t.checkedAt),
+  index("credit_checks_tenant_idx").on(t.tenantId),
+  index("credit_checks_expires_idx").on(t.expiresAt),
 ]);
 
 export const insertCreditCheckSchema = createInsertSchema(creditChecks).omit({
@@ -309,6 +252,37 @@ export const insertCreditCheckSchema = createInsertSchema(creditChecks).omit({
 });
 export type InsertCreditCheck = z.infer<typeof insertCreditCheckSchema>;
 export type CreditCheck = typeof creditChecks.$inferSelect;
+
+// =====================================================================
+// b2b_credit_provider_config — pr. tenant pluggbar provider-config.
+// `credentialsSecretRef` peker (uten å lagre selve nøkkelen) på en
+// sentralisert nøkkel — i praksis en env-var-prefix (f.eks. `BISNODE`).
+// `settings` kan inneholde sandbox-flagg, market-kode etc. som ikke er
+// hemmelig.
+// =====================================================================
+export const b2bCreditProviderConfig = pgTable("b2b_credit_provider_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  provider: text("provider").notNull(),
+  isDefault: boolean("is_default").notNull().default(false),
+  // Pekere — ikke selve hemmelighetene. Tjenesten leser env-vars som
+  // `${credentialsSecretRef}_API_KEY` etc. når feltet er satt.
+  credentialsSecretRef: text("credentials_secret_ref"),
+  settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
+  // Cache-TTL for kredittsjekker (sekunder). Default 30 dager.
+  cacheTtlSeconds: integer("cache_ttl_seconds").notNull().default(60 * 60 * 24 * 30),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("b2b_credit_provider_config_tenant_provider_uq").on(t.tenantId, t.provider),
+  index("b2b_credit_provider_config_default_idx").on(t.tenantId, t.isDefault),
+]);
+
+export const insertB2bCreditProviderConfigSchema = createInsertSchema(b2bCreditProviderConfig).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertB2bCreditProviderConfig = z.infer<typeof insertB2bCreditProviderConfigSchema>;
+export type B2bCreditProviderConfig = typeof b2bCreditProviderConfig.$inferSelect;
 
 // =====================================================================
 // contract_pricing_agreements — volum-trapps-avtaler.

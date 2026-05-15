@@ -10268,62 +10268,6 @@ export async function generateAiDraftStream(
   return { text: full, kbIds };
 }
 
-// =====================================================================
-// Task #1943 — Prislister (B2B). Erstatter rå fetch i Prislister.tsx.
-// =====================================================================
-
-export interface PriceListRow {
-  id: string;
-  name: string;
-  description?: string | null;
-  currency: string;
-  customerType: string;
-  defaultDiscountPct?: number;
-  isActive: boolean;
-  itemCount: number;
-  assignmentCount: number;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface PriceListItemRow {
-  id: string;
-  productSlug: string | null;
-  sku: string | null;
-  productName: string;
-  unitPriceExVat: number;
-  minQty: number;
-}
-
-export interface PriceListAssignmentRow {
-  id: string;
-  customerId: string | null;
-  orgNumber: string | null;
-  customerName: string | null;
-  companyName: string | null;
-}
-
-export interface PriceListDetail {
-  priceList: PriceListRow;
-  items: PriceListItemRow[];
-  assignments: PriceListAssignmentRow[];
-}
-
-export function usePriceLists() {
-  return useQuery<{ priceLists: PriceListRow[] }>({
-    queryKey: ["/api/admin/sales/price-lists"],
-    queryFn: () => fetchJson<{ priceLists: PriceListRow[] }>("/api/admin/sales/price-lists"),
-  });
-}
-
-export function usePriceListDetail(id: string | null) {
-  const url = id ? `/api/admin/sales/price-lists/${id}` : "";
-  return useQuery<PriceListDetail>({
-    queryKey: [url],
-    queryFn: () => fetchJson<PriceListDetail>(url),
-    enabled: !!id,
-  });
-}
 
 // ===========================================================================
 // Task #1941 — Tilbud / Sales offers (NerveShell-side)
@@ -10453,123 +10397,6 @@ export function useSalesOfferDetail(id: string | null | undefined) {
   });
 }
 
-function invalidatePriceLists(qc: ReturnType<typeof useQueryClient>, id?: string | null) {
-  qc.invalidateQueries({ queryKey: ["/api/admin/sales/price-lists"] });
-  if (id) qc.invalidateQueries({ queryKey: [`/api/admin/sales/price-lists/${id}`] });
-}
-
-export function useCreatePriceList() {
-  const qc = useQueryClient();
-  return useMutation<{ priceList: PriceListRow }, Error, { name: string; currency: string; customerType: "b2b" | "b2c" | "wholesale"; isActive?: boolean }>({
-    mutationFn: async (body) => {
-      const res = await apiRequest("POST", "/api/admin/sales/price-lists", body);
-      return res.json();
-    },
-    onSuccess: () => invalidatePriceLists(qc),
-  });
-}
-
-export function useUpdatePriceList() {
-  const qc = useQueryClient();
-  return useMutation<{ priceList: PriceListRow }, Error, { id: string; patch: Partial<{ name: string; currency: string; customerType: "b2b" | "b2c" | "wholesale"; isActive: boolean }> }>({
-    mutationFn: async ({ id, patch }) => {
-      const res = await apiRequest("PATCH", `/api/admin/sales/price-lists/${id}`, patch);
-      return res.json();
-    },
-    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.id),
-  });
-}
-
-export function useDeletePriceList() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, string>({
-    mutationFn: async (id) => {
-      await apiRequest("DELETE", `/api/admin/sales/price-lists/${id}`);
-    },
-    onSuccess: () => invalidatePriceLists(qc),
-  });
-}
-
-export function useCreatePriceListItem() {
-  const qc = useQueryClient();
-  return useMutation<{ item: PriceListItemRow }, Error, { priceListId: string; productName: string; productSlug?: string | null; sku?: string | null; unitPriceExVat: number; minQty?: number }>({
-    mutationFn: async ({ priceListId, ...body }) => {
-      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/items`, body);
-      return res.json();
-    },
-    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
-  });
-}
-
-export function useUpdatePriceListItem() {
-  const qc = useQueryClient();
-  return useMutation<{ item: PriceListItemRow }, Error, { priceListId: string; itemId: string; patch: Partial<{ productName: string; productSlug: string | null; sku: string | null; unitPriceExVat: number; minQty: number }> }>({
-    mutationFn: async ({ itemId, patch }) => {
-      const res = await apiRequest("PATCH", `/api/admin/sales/price-list-items/${itemId}`, patch);
-      return res.json();
-    },
-    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
-  });
-}
-
-export function useDeletePriceListItem() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, { priceListId: string; itemId: string }>({
-    mutationFn: async ({ itemId }) => {
-      await apiRequest("DELETE", `/api/admin/sales/price-list-items/${itemId}`);
-    },
-    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
-  });
-}
-
-export function useCreatePriceListAssignment() {
-  const qc = useQueryClient();
-  return useMutation<{ assignment: PriceListAssignmentRow }, Error, { priceListId: string; customerId?: string | null; orgNumber?: string | null }>({
-    mutationFn: async ({ priceListId, ...body }) => {
-      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/assignments`, body);
-      return res.json();
-    },
-    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
-  });
-}
-
-export function useDeletePriceListAssignment() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, { priceListId: string; assignmentId: string }>({
-    mutationFn: async ({ assignmentId }) => {
-      await apiRequest("DELETE", `/api/admin/sales/price-list-assignments/${assignmentId}`);
-    },
-    onSuccess: (_d, vars) => invalidatePriceLists(qc, vars.priceListId),
-  });
-}
-
-// Task #1957 — Bundles brukt i prisliste-editoren for å la admin velge en
-// aktiv pakke fra dropdown og angi prislistepris (lagrer bundleSku som sku).
-export interface BundleSummary {
-  id: string;
-  bundleSku: string;
-  name: string;
-  status: string;
-  priceOre: number | null;
-}
-export function useBundlesForPriceList() {
-  return useQuery<{ bundles: BundleSummary[] }>({
-    queryKey: ["/api/admin/bundles"],
-    queryFn: () => fetchJson<{ bundles: BundleSummary[] }>("/api/admin/bundles"),
-  });
-}
-
-export interface PriceListBulkResult { inserted: number; skipped: number; total: number; dryRun?: boolean }
-export function useBulkImportPriceListItems() {
-  const qc = useQueryClient();
-  return useMutation<PriceListBulkResult, Error, { priceListId: string; items: Array<{ productName: string; productSlug?: string | null; sku?: string | null; unitPriceExVat: number; minQty?: number }>; dryRun?: boolean }>({
-    mutationFn: async ({ priceListId, items, dryRun }) => {
-      const res = await apiRequest("POST", `/api/admin/sales/price-lists/${priceListId}/items/bulk`, { items, dryRun: !!dryRun });
-      return res.json();
-    },
-    onSuccess: (_d, vars) => { if (!vars.dryRun) invalidatePriceLists(qc, vars.priceListId); },
-  });
-}
 
 // Task #1943 — kunde-autosuggest for prislister (samme endepunkt som NyOrdreModal).
 export interface SalesCustomerSuggestion {
@@ -10670,6 +10497,70 @@ export interface CustomerNote {
   createdAt: string;
   adminId: string | null;
   adminName: string | null;
+  // Task #2386 — Edit-historikk for notater. null før første redigering.
+  updatedAt: string | null;
+  updatedBy: string | null;
+  updatedByName: string | null;
+}
+
+// Task #2386 — Inline kommentarer på en kundes aktivitets-tidslinje.
+export interface CustomerActivityComment {
+  id: string;
+  eventKey: string;
+  body: string;
+  adminId: string | null;
+  adminName: string | null;
+  // Task #2420 — null = topp-nivå-kommentar; ellers id-en til foreldre.
+  parentCommentId: string | null;
+  createdAt: string;
+  // Task #2429 — Edit-spor: null før første redigering. Brukes til å vise
+  // "redigert av X kl Y" og som backing-data for konflikt-banneren.
+  updatedAt: string | null;
+  updatedBy: string | null;
+  updatedByName: string | null;
+}
+
+export function useCustomerActivityComments(customerId: string | null | undefined) {
+  return useQuery<{ comments: CustomerActivityComment[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/activity-comments`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/activity-comments`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCreateActivityComment(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ comment: CustomerActivityComment }, Error, { eventKey: string; body: string; parentCommentId?: string | null }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments`, input);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+  });
+}
+
+// Task #2429 — PATCH for inline-edit av aktivitets-kommentar. Eier samme
+// invaliderings-mønster som create/delete så listen oppdateres etter save.
+export function useUpdateActivityComment(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ comment: CustomerActivityComment }, Error, { commentId: string; body: string }>({
+    mutationFn: async ({ commentId, body }) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId)}`, { body });
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+  });
+}
+
+export function useDeleteActivityComment(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (commentId) => {
+      const res = await apiRequest("DELETE", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId)}`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+  });
 }
 
 export function useCustomerNotes(customerId: string | null | undefined) {
@@ -10969,6 +10860,68 @@ export function usePlatformInvoice(id: string | null | undefined) {
   });
 }
 
+// Task #2387 — send-historikk for en plattform-faktura.
+export interface PlatformInvoiceEmailHistoryRow {
+  id: string;
+  email: string;
+  name: string | null;
+  status: string;
+  attemptCount: number;
+  lastError: string | null;
+  messageId: string | null;
+  sentAt: string | null;
+  updatedAt: string | null;
+  role: "customer" | "internal";
+}
+
+export function usePlatformInvoiceEmailHistory(id: string | null | undefined) {
+  return useQuery<{ history: PlatformInvoiceEmailHistoryRow[] }>({
+    queryKey: ["/api/admin/platform/invoices", id, "email-history"],
+    queryFn: () => fetchJson(`/api/admin/platform/invoices/${encodeURIComponent(id!)}/email-history`),
+    enabled: !!id,
+    staleTime: 15_000,
+  });
+}
+
+export interface SendPlatformInvoiceEmailInput {
+  id: string;
+  recipients: Array<{ email: string; name?: string | null; role?: "customer" | "internal" }>;
+  continueOnError?: boolean;
+  forceResend?: boolean;
+}
+export interface SendPlatformInvoiceEmailResultRow {
+  email: string;
+  ok: boolean;
+  outboxId: string | null;
+  messageId: string | null;
+  error?: string;
+}
+export interface SendPlatformInvoiceEmailResponse {
+  ok: boolean;
+  sent: number;
+  failed: number;
+  results: SendPlatformInvoiceEmailResultRow[];
+}
+
+export function useSendPlatformInvoiceEmailMutation() {
+  const qc = useQueryClient();
+  return useMutation<SendPlatformInvoiceEmailResponse, Error, SendPlatformInvoiceEmailInput>({
+    mutationFn: async ({ id, recipients, continueOnError = true, forceResend = false }) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/platform/invoices/${encodeURIComponent(id)}/send-email`,
+        { recipients, continueOnError, forceResend },
+      );
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices", vars.id, "email-history"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices", vars.id] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices"] });
+    },
+  });
+}
+
 export function useMarkPlatformInvoicePaidMutation() {
   const qc = useQueryClient();
   return useMutation<{ ok: boolean; invoice: PlatformInvoiceApi }, Error, { id: string; reference?: string | null }>({
@@ -10979,6 +10932,61 @@ export function useMarkPlatformInvoicePaidMutation() {
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices", vars.id] });
+    },
+  });
+}
+
+// Task #2390 — Tilkoblings-detaljer for KildeDetalj-siden.
+export interface SourceConnectionDetail {
+  kind: "site" | "connection";
+  id: string;
+  // site-felter
+  name?: string;
+  siteType?: string | null;
+  baseUrl?: string;
+  isActive?: boolean | null;
+  themeColor?: string | null;
+  stripeEnabled?: boolean | null;
+  hasWooCredentials?: boolean;
+  // connection-felter
+  platform?: string;
+  accountId?: string | null;
+  accountName?: string | null;
+  status?: string;
+  syncFrequency?: string | null;
+  lastSyncAt?: string | null;
+  lastSuccessfulSync?: string | null;
+  consecutiveErrors?: number;
+  tokenExpiresAt?: string | null;
+  syncError?: string | null;
+  hasAccessToken?: boolean;
+  hasRefreshToken?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export function useSourceConnectionDetail(sourceId: string | null) {
+  return useQuery<SourceConnectionDetail>({
+    queryKey: [`/api/admin/sources/${sourceId}/connection-detail`],
+    queryFn: () =>
+      fetchJson<SourceConnectionDetail>(
+        `/api/admin/sources/${sourceId}/connection-detail`,
+      ),
+    enabled: !!sourceId && (sourceId.startsWith("site-") || sourceId.startsWith("conn-")),
+    retry: false,
+  });
+}
+
+// Task #2390 — Engangs backfill av WooCommerce-ordrelinjer.
+export function useWooBackfillOrderItemsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ status: string; limit: number }, Error, { limit?: number } | undefined>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/admin/woo/backfill-order-items", input ?? {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/woo/sync-log"] });
     },
   });
 }
@@ -10997,5 +11005,211 @@ export function useGeneratePlatformInvoiceMutation() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices"] });
     },
+  });
+}
+
+// =====================================================================
+// Task #2411 — Unified prislister (Steg 6 fra Task #2375).
+// CRUD-hooks for /api/admin/unified-pricing.
+// =====================================================================
+export type UnifiedPriceListChannel = "b2c" | "b2b" | "subscription" | "campaign" | "wholesale_cross_org" | "all";
+
+export interface UnifiedPriceListRow {
+  id: string;
+  tenantId: string | null;
+  organizationId: string | null;
+  organizationName: string | null;
+  brandId: string | null;
+  brandName: string | null;
+  name: string;
+  description: string | null;
+  currency: string;
+  channel: UnifiedPriceListChannel;
+  priority: number;
+  defaultDiscountPct: number;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  active: boolean;
+  legacySource: string | null;
+  legacySourceId: string | null;
+  itemCount: number;
+  assignmentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnifiedPriceListItemRow {
+  id: string;
+  priceListId: string;
+  productId: string | null;
+  variantId: string | null;
+  productSlug: string | null;
+  sku: string | null;
+  productName: string | null;
+  priceOre: number;
+  minQuantity: number;
+  fulfillmentMethod: string;
+  cycleIndexMin: number | null;
+  cycleIndexMax: number | null;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  pricingRules: { mustBlock: boolean; hasWarn: boolean; blockReasons: string[]; warnReasons: string[] } | null;
+}
+
+export interface UnifiedPriceListAssignmentRow {
+  id: string;
+  priceListId: string;
+  customerId: string | null;
+  customerLabel: string | null;
+  businessAccountId: string | null;
+  businessAccountLabel: string | null;
+  segmentKey: string | null;
+  orgNumber: string | null;
+  priority: number;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  notes: string | null;
+}
+
+export interface UnifiedPriceListDetail {
+  list: UnifiedPriceListRow;
+  items: UnifiedPriceListItemRow[];
+  assignments: UnifiedPriceListAssignmentRow[];
+}
+
+function invalidateUnifiedPricing(qc: ReturnType<typeof useQueryClient>, id?: string | null) {
+  qc.invalidateQueries({ queryKey: ["/api/admin/unified-pricing/lists"] });
+  if (id) qc.invalidateQueries({ queryKey: [`/api/admin/unified-pricing/lists/${id}`] });
+}
+
+export function useUnifiedPriceLists() {
+  return useQuery<{ lists: UnifiedPriceListRow[] }>({
+    queryKey: ["/api/admin/unified-pricing/lists"],
+    queryFn: () => fetchJson<{ lists: UnifiedPriceListRow[] }>("/api/admin/unified-pricing/lists"),
+  });
+}
+
+export function useUnifiedPriceListDetail(id: string | null) {
+  return useQuery<UnifiedPriceListDetail>({
+    queryKey: [`/api/admin/unified-pricing/lists/${id}`],
+    queryFn: () => fetchJson<UnifiedPriceListDetail>(`/api/admin/unified-pricing/lists/${id}`),
+    enabled: !!id,
+  });
+}
+
+export interface UpsertUnifiedPriceListInput {
+  name: string;
+  currency?: string;
+  channel: UnifiedPriceListChannel;
+  priority?: number;
+  defaultDiscountPct?: number;
+  active?: boolean;
+  description?: string | null;
+  organizationId?: string | null;
+  brandId?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+}
+
+export function useCreateUnifiedPriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ list: UnifiedPriceListRow }, Error, UpsertUnifiedPriceListInput>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/unified-pricing/lists", body);
+      return res.json();
+    },
+    onSuccess: () => invalidateUnifiedPricing(qc),
+  });
+}
+
+export function useUpdateUnifiedPriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ list: UnifiedPriceListRow }, Error, { id: string; patch: Partial<UpsertUnifiedPriceListInput> }>({
+    mutationFn: async ({ id, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/unified-pricing/lists/${id}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.id),
+  });
+}
+
+export function useDeleteUnifiedPriceList() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => { await apiRequest("DELETE", `/api/admin/unified-pricing/lists/${id}`); },
+    onSuccess: () => invalidateUnifiedPricing(qc),
+  });
+}
+
+export interface UpsertUnifiedItemInput {
+  productId?: string | null;
+  variantId?: string | null;
+  productSlug?: string | null;
+  sku?: string | null;
+  productName?: string | null;
+  priceOre: number;
+  minQuantity?: number;
+  fulfillmentMethod?: string;
+  cycleIndexMin?: number | null;
+  cycleIndexMax?: number | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+}
+
+export function useCreateUnifiedItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: UnifiedPriceListItemRow }, Error, { priceListId: string; body: UpsertUnifiedItemInput }>({
+    mutationFn: async ({ priceListId, body }) => {
+      const res = await apiRequest("POST", `/api/admin/unified-pricing/lists/${priceListId}/items`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export function useUpdateUnifiedItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: UnifiedPriceListItemRow }, Error, { priceListId: string; itemId: string; patch: Partial<UpsertUnifiedItemInput> }>({
+    mutationFn: async ({ itemId, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/unified-pricing/items/${itemId}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export function useDeleteUnifiedItem() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; itemId: string }>({
+    mutationFn: async ({ itemId }) => { await apiRequest("DELETE", `/api/admin/unified-pricing/items/${itemId}`); },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export interface CreateUnifiedAssignmentInput {
+  customerId?: string | null;
+  businessAccountId?: string | null;
+  segmentKey?: string | null;
+  orgNumber?: string | null;
+  priority?: number;
+  notes?: string | null;
+}
+
+export function useCreateUnifiedAssignment() {
+  const qc = useQueryClient();
+  return useMutation<{ assignment: UnifiedPriceListAssignmentRow }, Error, { priceListId: string; body: CreateUnifiedAssignmentInput }>({
+    mutationFn: async ({ priceListId, body }) => {
+      const res = await apiRequest("POST", `/api/admin/unified-pricing/lists/${priceListId}/assignments`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export function useDeleteUnifiedAssignment() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; assignmentId: string }>({
+    mutationFn: async ({ assignmentId }) => { await apiRequest("DELETE", `/api/admin/unified-pricing/assignments/${assignmentId}`); },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
   });
 }

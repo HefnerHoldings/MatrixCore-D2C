@@ -209,6 +209,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
     engineEnabled: boolean;
     engineSource?: "global" | "article-override";
     engineVariants?: number;
+    similarityThreshold?: number;
     articleOverride?: boolean | null;
     articleVariantsOverride?: number | null;
     sections: Array<{
@@ -248,6 +249,32 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
     },
     onError: () => {
       toast({ title: t("pages.review.toast.imageSwapError", "Kunne ikke bytte bilde"), variant: "destructive" });
+    },
+  });
+
+  const dismissWarningMutation = useMutation({
+    mutationFn: (variantId: string) =>
+      apiRequest(`/api/articles/${articleId}/image-variants/${variantId}/dismiss-warning`, { method: "POST" }),
+    onSuccess: () => {
+      toast({ title: "Advarsel godkjent", description: "Varianten er beholdt selv om similariteten er høy." });
+      refetchVariants();
+    },
+    onError: () => {
+      toast({ title: "Kunne ikke godkjenne advarselen", variant: "destructive" });
+    },
+  });
+
+  const rejectVariantMutation = useMutation({
+    mutationFn: (variantId: string) =>
+      apiRequest(`/api/articles/${articleId}/image-variants/${variantId}/reject`, { method: "POST" }),
+    onSuccess: () => {
+      toast({ title: "Variant forkastet", description: "Varianten er fjernet fra valgmulighetene." });
+      refetchVariants();
+    },
+    onError: (err: unknown) => {
+      const message = err instanceof Error ? err.message : "";
+      const msg = message.includes("selected") ? "Kan ikke forkaste valgt variant. Velg en annen først." : "Kunne ikke forkaste varianten";
+      toast({ title: msg, variant: "destructive" });
     },
   });
 
@@ -1012,6 +1039,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                 {imageVariantsData.sections.map((section) => {
                   const selected = section.variants.find(v => v.isSelected) || section.variants[0];
                   const isHero = section.variants.some(v => v.imageType === 'featured') || section.sectionIndex === -1;
+                  const similarityThreshold = imageVariantsData.similarityThreshold ?? 0.85;
                   return (
                     <div
                       key={section.sectionIndex}
@@ -1059,14 +1087,51 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                                 {variant.qualityScore}
                               </div>
                             )}
-                            {variant.similarityWarning !== null && variant.similarityWarning > 0.85 && (
-                              <div className="absolute top-1 right-1 bg-amber-500 text-white px-1 py-0.5 text-[9px] font-medium flex items-center gap-0.5" title={`Cosine-similaritet: ${variant.similarityWarning.toFixed(2)}`}>
+                            {variant.similarityWarning !== null && variant.similarityWarning > similarityThreshold && (
+                              <div className="absolute top-1 right-1 bg-amber-500 text-white px-1 py-0.5 text-[9px] font-medium flex items-center gap-0.5" title={`Cosine-similaritet: ${variant.similarityWarning.toFixed(2)} (terskel ${similarityThreshold.toFixed(2)})`} data-testid={`badge-similarity-warning-${variant.id}`}>
                                 <AlertTriangle size={8} />
+                                {variant.similarityWarning.toFixed(2)}
                               </div>
                             )}
                           </button>
                         ))}
                       </div>
+                      {section.variants.some(v => v.similarityWarning !== null && v.similarityWarning > similarityThreshold) && (
+                        <div className="mt-2 border border-amber-200 bg-amber-50/50 px-2 py-1.5 space-y-1" data-testid={`similarity-warning-panel-${section.sectionIndex}`}>
+                          {section.variants
+                            .filter(v => v.similarityWarning !== null && v.similarityWarning > similarityThreshold)
+                            .map(v => (
+                              <div key={v.id} className="flex items-center justify-between gap-2 text-[10px]">
+                                <span className="text-amber-800 flex items-center gap-1">
+                                  <AlertTriangle size={9} />
+                                  Variant ligner tidligere bilde ({v.similarityWarning!.toFixed(2)})
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => dismissWarningMutation.mutate(v.id)}
+                                    disabled={dismissWarningMutation.isPending}
+                                    className="px-1.5 py-0.5 bg-white border border-amber-300 text-amber-700 hover:bg-amber-100 disabled:opacity-50 flex items-center gap-0.5"
+                                    data-testid={`button-approve-similarity-${v.id}`}
+                                    title="Behold varianten"
+                                  >
+                                    <Check size={9} /> Godkjenn
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => rejectVariantMutation.mutate(v.id)}
+                                    disabled={rejectVariantMutation.isPending || v.isSelected}
+                                    className="px-1.5 py-0.5 bg-white border border-stone-300 text-stone-600 hover:bg-stone-100 disabled:opacity-30 flex items-center gap-0.5"
+                                    data-testid={`button-reject-similarity-${v.id}`}
+                                    title={v.isSelected ? "Velg en annen variant først" : "Forkast varianten"}
+                                  >
+                                    <X size={9} /> Forkast
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      )}
                       {selected?.criticReason && (
                         <p className="text-[10px] text-stone-500 mt-2 italic leading-snug" data-testid={`critic-reason-${section.sectionIndex}`}>
                           "{selected.criticReason}"

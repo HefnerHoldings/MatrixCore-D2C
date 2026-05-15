@@ -1,132 +1,26 @@
-// Sales Engine — Task #451. Manuelle ordre, B2B-prislister, MVA per land,
-// salgs-tilbud (drafts) med betalingslenke, OSS/IOSS for EU-salg.
+// Sales Engine — Task #451. Manuelle ordre, MVA per land, salgs-tilbud
+// (drafts) med betalingslenke, OSS/IOSS for EU-salg.
 //
 // Sammenheng:
 //   - manuelle ordre = `orders.kind = 'manual'` (knytte til admin-bruker
 //     via auditLog, ikke i denne fila).
 //   - utkast/tilbud = egen `salesOffers`-tabell. Konverteres til
 //     `orders.kind = 'draft'` ved aksept.
-//   - B2B-prislister = `priceLists` + `priceListItems`, knyttet til
-//     kunder via `priceListAssignments` (per kunde-id eller org.nr).
+//   - B2B-prislister = `unified_price_lists` (Task #2375 / #2412). De
+//     gamle `price_lists`/`price_list_items`/`price_list_assignments`
+//     er fjernet i Task #2412.
 //   - MVA per land = `countryVatRates` (lookup). OSS/IOSS-merking
 //     legges på faktura-linja som snapshot ved utstedelse.
 
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, boolean, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, boolean, jsonb, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-// =====================================================================
-// price_lists — B2B-prislister.
-// =====================================================================
-export const priceLists = pgTable("price_lists", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  name: text("name").notNull(),
-  description: text("description"),
-  currency: text("currency").notNull().default("NOK"),
-  customerType: text("customer_type").notNull().default("b2b"), // 'b2b' | 'b2c' | 'wholesale'
-  // Standard-rabatt (i hele prosent) som benyttes når et produkt ikke har
-  // egen prislinje. 0 = bruk standardpris.
-  defaultDiscountPct: integer("default_discount_pct").notNull().default(0),
-  isActive: boolean("is_active").notNull().default(true),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-}, (table) => [
-  index("price_lists_active_idx").on(table.isActive),
-  index("price_lists_type_idx").on(table.customerType),
-]);
-
-export const insertPriceListSchema = createInsertSchema(priceLists).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
-export type InsertPriceList = z.infer<typeof insertPriceListSchema>;
-export type PriceList = typeof priceLists.$inferSelect;
-
-// =====================================================================
-// price_list_items — pris pr. produkt i en prisliste.
-// Identifiserer produkt med SKU eller produkt-slug for å unngå hard ref
-// (produkter kan eksistere på flere fronter).
-// =====================================================================
-export const priceListItems = pgTable("price_list_items", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  priceListId: varchar("price_list_id").notNull().references(() => priceLists.id, { onDelete: "cascade" }),
-  productSlug: text("product_slug"),
-  sku: text("sku"),
-  productName: text("product_name").notNull(),
-  // Pris i øre, eks. mva.
-  unitPriceExVat: integer("unit_price_ex_vat").notNull(),
-  // Min. antall for å få denne prisen.
-  minQty: integer("min_qty").notNull().default(1),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-}, (table) => [
-  index("price_list_items_list_idx").on(table.priceListId),
-  index("price_list_items_slug_idx").on(table.productSlug),
-  index("price_list_items_sku_idx").on(table.sku),
-  // Task #1945 — partielle unique-indekser hindrer at samme SKU eller
-  // produkt-slug legges to ganger på samme prisliste. Begge kolonner er
-  // nullable (et produkt kan identifiseres med enten sku ELLER slug),
-  // derfor partial WHERE-klausul: NULL-er deltar ikke i unique-sjekken
-  // og blokkerer ikke "linje uten sku/slug".
-  uniqueIndex("price_list_items_list_sku_uq")
-    .on(table.priceListId, table.sku)
-    .where(sql`sku IS NOT NULL`),
-  uniqueIndex("price_list_items_list_slug_uq")
-    .on(table.priceListId, table.productSlug)
-    .where(sql`product_slug IS NOT NULL`),
-]);
-
-export const insertPriceListItemSchema = createInsertSchema(priceListItems).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
-export type InsertPriceListItem = z.infer<typeof insertPriceListItemSchema>;
-export type PriceListItem = typeof priceListItems.$inferSelect;
-
-// =====================================================================
-// price_list_assignments — koble prisliste til kunde eller org.nr.
-// (Org.nr-tilknytning brukes for B2B-kunder som ennå ikke er opprettet
-// som customer-rad.)
-// =====================================================================
-export const priceListAssignments = pgTable("price_list_assignments", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  priceListId: varchar("price_list_id").notNull().references(() => priceLists.id, { onDelete: "cascade" }),
-  customerId: varchar("customer_id"),
-  orgNumber: text("org_number"),
-  notes: text("notes"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  // Task #1945 — `updatedAt` brukes som tie-breaker i
-  // `resolvePriceListForCustomer`: ved flere matchende tildelinger av
-  // samme type (kunde eller org.nr) vinner nyeste oppdaterte.
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-}, (table) => [
-  index("price_list_assignments_list_idx").on(table.priceListId),
-  index("price_list_assignments_customer_idx").on(table.customerId),
-  index("price_list_assignments_orgnr_idx").on(table.orgNumber),
-]);
-
-export const insertPriceListAssignmentSchema = createInsertSchema(priceListAssignments).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
-
-// Task #1945 — eksplisitt allow-list for PATCH /price-list-items/:id.
-// Hindrer at klienten kan endre `id`, `priceListId`, tidsstempler, eller
-// hoppe en linje over til en annen prisliste via en latskaps-bug.
-export const updatePriceListItemSchema = z.object({
-  productName: z.string().min(1).optional(),
-  productSlug: z.string().nullable().optional(),
-  sku: z.string().nullable().optional(),
-  unitPriceExVat: z.number().int().nonnegative().optional(),
-  minQty: z.number().int().min(1).optional(),
-}).strict();
-export type UpdatePriceListItem = z.infer<typeof updatePriceListItemSchema>;
-export type InsertPriceListAssignment = z.infer<typeof insertPriceListAssignmentSchema>;
-export type PriceListAssignment = typeof priceListAssignments.$inferSelect;
+// Task #2412 — `priceLists`, `priceListItems`, `priceListAssignments`
+// (legacy Sales-Engine pris-lister) er fjernet. Bruk `unified_price_lists`-
+// modellen i `shared/schema/unified-pricing.ts` via `resolveUnifiedPrice`
+// (`server/services/profit-engine/price-resolver.ts`).
 
 // =====================================================================
 // sales_offers — utkast/tilbud med betalingslenke.

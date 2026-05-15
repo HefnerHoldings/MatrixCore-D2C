@@ -22,6 +22,10 @@ import {
   type PlatformBillingConfig,
 } from "../services/platform-billing";
 import { resolveFrontBrand } from "../services/front-brand";
+import { sendPlatformInvoiceEmail, PLATFORM_INVOICE_EMAIL_KIND } from "../services/email/platform-invoice-email";
+import { db } from "../db";
+import { and, desc, eq } from "drizzle-orm";
+import { emailOutbox } from "@shared/schema";
 
 const TAG = "PlatformInvoices";
 
@@ -190,6 +194,83 @@ export function registerPlatformInvoiceRoutes(app: Express): void {
     } catch (err) {
       logger.error(TAG, "billing-config save failed", { err: String(err) });
       return res.status(500).json({ error: "Klarte ikke lagre plattform-billing-config" });
+    }
+  });
+
+  // Task #2387 — Send faktura-PDF på e-post. Brukes av FakturaPdfMal sin
+  // "Send via e-post"-flyt. Kjører sekvensielt pr. mottaker så caller får
+  // per-mottaker-resultat tilbake (sendt / feilet + outbox-ref).
+  const recipientSchema = z.object({
+    email: z.string().trim().email().max(320),
+    name: z.string().trim().max(200).optional().nullable(),
+    role: z.enum(["customer", "internal"]).optional(),
+  });
+  const sendEmailSchema = z.object({
+    recipients: z.array(recipientSchema).min(1).max(20),
+    continueOnError: z.boolean().optional().default(true),
+    forceResend: z.boolean().optional().default(false),
+  });
+
+  app.post("/api/admin/platform/invoices/:id/send-email", requireSuperAdmin, async (req: Request, res: Response) => {
+    const parsed = sendEmailSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "invalid_payload", details: parsed.error.issues });
+    }
+    const { recipients, continueOnError, forceResend } = parsed.data;
+    const results: Array<{ email: string; ok: boolean; outboxId: string | null; messageId: string | null; error?: string }> = [];
+    for (const r of recipients) {
+      try {
+        const out = await sendPlatformInvoiceEmail({
+          invoiceId: req.params.id,
+          recipient: { email: r.email, name: r.name ?? null, role: r.role ?? "customer" },
+          forceResend,
+        });
+        results.push(out);
+        if (!out.ok && !continueOnError) break;
+      } catch (err) {
+        const error = String(err).slice(0, 500);
+        logger.error(TAG, "send-email crashed", { invoiceId: req.params.id, email: r.email, err: error });
+        results.push({ email: r.email, ok: false, outboxId: null, messageId: null, error });
+        if (!continueOnError) break;
+      }
+    }
+    const sent = results.filter((r) => r.ok).length;
+    const failed = results.filter((r) => !r.ok).length;
+    return res.json({ ok: failed === 0, sent, failed, results });
+  });
+
+  // Task #2387 — Hent send-historikk for en plattform-faktura. Brukes
+  // til "Sist sendt"-statusen + resend-knappen i FakturaPdfMal.
+  app.get("/api/admin/platform/invoices/:id/email-history", requireSuperAdmin, async (req: Request, res: Response) => {
+    try {
+      const rows = await db
+        .select()
+        .from(emailOutbox)
+        .where(and(
+          eq(emailOutbox.kind, PLATFORM_INVOICE_EMAIL_KIND),
+        ))
+        .orderBy(desc(emailOutbox.updatedAt));
+      const filtered = rows.filter((r) => {
+        const meta = (r.metadata ?? {}) as { invoiceId?: string };
+        return meta.invoiceId === req.params.id;
+      });
+      return res.json({
+        history: filtered.map((r) => ({
+          id: r.id,
+          email: r.toEmail,
+          name: r.toName,
+          status: r.status,
+          attemptCount: r.attemptCount ?? 0,
+          lastError: r.lastError,
+          messageId: r.messageId,
+          sentAt: r.sentAt instanceof Date ? r.sentAt.toISOString() : r.sentAt,
+          updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : r.updatedAt,
+          role: ((r.metadata ?? {}) as { recipientRole?: string }).recipientRole ?? "customer",
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "email-history failed", { err: String(err) });
+      return res.status(500).json({ error: "Klarte ikke hente sende-historikk" });
     }
   });
 

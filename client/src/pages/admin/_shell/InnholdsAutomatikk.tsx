@@ -15,6 +15,11 @@ import {
 
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
+import {
+  AcceptedSuggestionsCard,
+  ScheduledRunsQueueCard,
+  ScheduledRunsCalendarCard,
+} from "@/components/admin/autopilot/AutopilotExtras";
 const accent = ACCENTS.violet;
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -383,6 +388,12 @@ export default function InnholdsAutomatikk() {
       </div>
 
       <AutopilotControlCard />
+      {/* Task #2382 (sub-step 6) — kalender + kø + aksepterte forslag. */}
+      <ScheduledRunsCalendarCard />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <ScheduledRunsQueueCard />
+        <AcceptedSuggestionsCard />
+      </div>
 
       {sugQ.isSuccess && queue.length > 0 && (
         <AiInsightRow

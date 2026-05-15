@@ -36,6 +36,38 @@ Refleksjon over hva MatrixCORE er i dag, hvor sammenligningsplattformene står, 
 
 ---
 
+## 1b. Status pr. mai 2026 — hva er gjort vs hva som gjenstår
+
+Denne tabellen oppsummerer leveranser som er MERGED siden planen ble skrevet. For detaljer pr. kategori, se status-blokken øverst i hver fil under `docs/utvidelser/`.
+
+| Kategori | Levert (MERGED) | Gjenstår — neste steg |
+|---|---|---|
+| **Multi-tenant fundament** | Hierarki tenants→orgs→brands→fronter (`shared/schema/multi-tenant.ts`), bootstrap, scope-middleware med roller, sharing-policy, cross-org-grants/log, OrgBrandPicker i NerveShell. Task #2294. | Full RLS / repo-refactor av eksisterende queries. Middleware er attach-context-shim, ikke enforcer. |
+| **A. BaaS** | — Ingenting av public REST/GraphQL/OAuth/webhook-system levert ennå. Intern `/api/storefront/v1` finnes (decoupled storefront), men ikke per-tenant API-nøkler. | Hele kategorien gjenstår. Start på MVP-1 (REST + API-nøkler + idempotency). |
+| **B. Multi-channel salg** | **B4 Live shopping**: Bambuser-adapter (`server/services/channels/bambuser-adapter.ts`), webhook `purchase.completed` → ekte ordre m/ `source_kind='bambuser'`, lager-trekk, admin-sync (#2379). Source-import-kolonner (`source_platform`, `source_id`, `source_front_id`) på `customers`/`orders`/`products` med per-front unique-indeks — fundament for å kunne ta imot ordre/kunder/produkter fra eksterne kanaler. **Annonse-publisering** (ikke salg, men beslektet): TikTok Marketing API-publisher (#2378) ved siden av Meta/Google. | B1 marketplace-konnektorer (Amazon/eBay/Finn/Etsy), B2 social commerce (TikTok Shop/Pinterest/Meta Shop), B3 Google Merchant feed, B5 POS, B6 Kiosk. CommentSold mangler. |
+| **C. PIM + DAM** | `products.brand_id` + `tenant_id` backfilled (multi-tenant bootstrap). Eksisterende variant-data + asset-håndtering uendret. | Hele kategori-strukturen (versjonering, channel-mapping, AI-tagging, feed-generator, approval-workflow) gjenstår. |
+| **D. B2B-funksjonalitet** | **D1+D3 Pris-resolver**: `unified_price_lists` (#2375, #2410–#2412) — én sannhetskilde for B2C/B2B/abo/kampanje/wholesale, bak `UNIFIED_PRICING_ENABLED`-flagg. Legacy `price_lists`/`b2b_price_lists` slettet (#2412). **D4 Kreditt-sjekk**: Bisnode-adapter + Experian/Lindorff-skjelett, cache-TTL, override-policy (stub kun i dev), audit-logg, `evaluateCreditForOrder` strammer admin-grensen (#2377). **Profit Engine fase 1–3**: kost-stack, faktisk margin-snapshot pr. ordre (`orders_actual_economics`), LTV/kampanje-tak/B2B-tilbuds-bygger — leverer økonomisk fundament for B2B-tilbud/kontrakter. | D2 Bedriftskontoer-UI (datamodell finnes), kjøps-godkjenning, D5 RFQ→tilbuds-flyt med PDF-utsending, D6 kontrakts-pris-volum-tracking, multi-currency i pris-listene, forfalls-pipeline (purring + inkasso-eksport). |
+| **E. Booking, events, tjenester** | — Ikke startet. | Hele kategorien gjenstår. |
+| **F. Membership + paid community** | — Ikke startet (eksisterende abo-engine for fysiske produkter er urørt). | Hele kategorien gjenstår. |
+| **G. Søk + anbefalinger** | Utvidet `search_analytics_events` med `query_id`/`took_ms`/`had_typo_correction`/`device_class`/`from_query`/`session_id`/`visitor_id` + indekser — fundament for "no-results"-rapport og A/B-tuning. Ingen Typesense/Meili enda. | Hele G1–G6 gjenstår (Typesense-oppsett, synonym-editor, did-you-mean, recommendations, A/B-rammeverk, merchandising-regler). |
+| **H. CDP** | Customer-Hub er kraftig utvidet: identity-graph (eksisterende), segmenter/RFM (eksisterende), sammenslåing av duplikat-kunder med to-stegs bekreftelse + Vitest-lås (#2386, #2421), notater + tidslinje-kommentarer med tråder/edit-locks/@mentions/conflict-banner (#2419, #2420, #2429), kunde-aktivitetslog, IDOR-vern på kommentar-redigering. | Formell event-stream (Track/Identify/Page), Unified Profile API, drag-drop segment-builder (utover dagens), reverse-ETL til Meta/Google/TikTok/Klaviyo, predictive scoring (utover RFM), event-explorer. |
+| **I. Helpdesk + live chat** | — Orb AI finnes (admin-assistent), men ingen menneske-handoff. | Hele kategorien gjenstår. |
+| **J. Compliance + tilgjengelighet** | Eksisterende `consent_log`, audit-logger på tvers (utvidet med human-pass-rollback, B2B-credit-checks, cross-org-access). | GDPR DSR-flow (eksport/sletting), full cookie-banner-orchestrator, WCAG-skann av storefronts, data-residency-valg, DPA-håndtering. |
+| **K. Mobile + native-app-backend** | — Push-infrastruktur (VAPID) finnes, ikke device-registry. | Hele kategorien gjenstår. |
+| **L. Tax + multi-currency** | — Norsk MVA finnes via Tripletex-konnektor (#2376 — ekte API m/ token-cache, retries, idempotens). | Tax-engine for utland, multi-currency pricing, EU OSS, tolldeklarasjon. |
+| **M. Marketplace / multi-vendor** | — Ikke startet. | Hele kategorien gjenstår. |
+| **N. App marketplace + extensions** | — Ikke startet. | Hele kategorien gjenstår. |
+| **O. Observability for tenanter** | Tenant-roller + audit-logg + cross-org-access-log + automation-runs-logg på plass. Kost-attribution finnes implisitt via `automation_runs` for AI-jobber. | Status-side per tenant, performance-budsjetter (LCP/CLS), Sentry-stil error-tracking, Cost-attribution-dashboard, audit-eksport til kundens DWH. |
+
+### Sideleveranser som ikke ligger direkte i utvidelses-planen, men styrker fundamentet
+
+- **Article Hub + Autopilot innholdsmotor** (#2382): kvalitets-rapporter, edit-locks (artikkel-nivå), auto-improvement (critic→refresh→human-pass→re-critic), schedule-retries med backoff, cluster-suggestions, widget-anbefalinger. Bidrar til G (søk/anbefalinger) og H (CDP) når innhold-events kobles på.
+- **Human-pass på AI-tekst** (#2414, #2430, #2431): diff-visning, audit-rollback pr. generering (8 kall-steder), inline-banner i editor, regresjonstest. Forbereder F (membership content gating) og C (PIM-innhold).
+- **Konfigurerbare terskler** (#2380): fraud-score-terskel, default frakt-vekt, Klaviyo API-versjon, Autopilot LLM-kost-kontroll. Bygger på vei mot O (observability) og K (mobile config).
+- **Destruktiv-drift-guard** (#2381): hindrer at ensure-only-tabeller/-kolonner droppes stille av `db:push --force`. Operasjonell sikkerhet.
+
+---
+
 ## 2. Strategiske utvidelses-kategorier
 
 ### A. Backend-as-a-Service (gjør MatrixCORE til API-først plattform)

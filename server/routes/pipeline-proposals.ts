@@ -239,6 +239,18 @@ export function registerPipelineProposalRoutes(app: Express) {
         publishedAt: asDraft ? null : new Date(),
         authorId: null,
       });
+      // Task #2414 — humanPassDiff er lagret i proposal.generatedContent JSON
+      // (article-objektet). Logg den nå som vi har article.id.
+      if (generated.humanPassDiff) {
+        try {
+          const { logHumanPassAudit } = await import("../services/content-human-pass");
+          await logHumanPassAudit({
+            articleId: newArticle.id,
+            diff: generated.humanPassDiff,
+            source: "pipeline_proposal_publish",
+          });
+        } catch (e: unknown) { logger.warn("ContentPipeline", "Human-pass audit log failed", { error: String(e) }); }
+      }
 
       if (generated.faqSchema && generated.faqSchema.length > 0) {
         try {
@@ -442,6 +454,18 @@ export function registerPipelineProposalRoutes(app: Express) {
           scheduledAt: (!shouldPublish && autoPublish && scheduledDate && scheduledDate > now) ? scheduledDate : null,
           authorId: null,
         });
+        // Task #2414 — logg human-pass-diff for tilbakestilling fra historikken.
+        let humanPassAuditId: string | null = null;
+        if (generated.humanPassDiff) {
+          try {
+            const { logHumanPassAudit } = await import("../services/content-human-pass");
+            humanPassAuditId = await logHumanPassAudit({
+              articleId: newArticle.id,
+              diff: generated.humanPassDiff,
+              source: "pipeline_run_publish",
+            });
+          } catch (e: unknown) { logger.warn("ContentPipeline", "Human-pass audit log failed", { error: String(e) }); }
+        }
 
         let currentContent = generated.content;
 
@@ -481,6 +505,16 @@ export function registerPipelineProposalRoutes(app: Express) {
           }
         } catch (ctxImgErr: unknown) {
           logger.error("ContentPipeline", "[RunFull] Contextual image processing failed", { error: String(ctxImgErr) });
+        }
+
+        // Task #2414 — synk human-pass-audit-rad mot endelig content
+        // (etter image-enrichment + intern-link-injeksjon nedenfor er valgfritt
+        // — vi synker her etter image-enrichment som er den vanligste muteren).
+        if (humanPassAuditId) {
+          try {
+            const { updateHumanPassAuditFinalContent } = await import("../services/content-human-pass");
+            await updateHumanPassAuditFinalContent(humanPassAuditId, currentContent);
+          } catch (e: unknown) { logger.warn("ContentPipeline", "Human-pass audit sync failed", { error: String(e) }); }
         }
 
         try {

@@ -494,6 +494,18 @@ export async function evaluateAndPersist(
     }
   }
 
+  // Task #2373 — Lønnsomhetsmotor Fase 2: re-snapshot ordre-økonomi når
+  // returen er besluttet (godkjent/refundert) så `return_cost_ore` og
+  // `recomputed_at` reflekterer den faktiske tap-summen. Best-effort.
+  if (w.orderId && (updates.status === "approved" || updates.status === "refunded")) {
+    try {
+      const { recomputeOrderEconomics } = await import("./profit-engine/order-economics");
+      await recomputeOrderEconomics(w.orderId);
+    } catch (err) {
+      logger.warn(TAG, "recomputeOrderEconomics feilet", { withdrawalId: w.id, orderId: w.orderId, error: String(err) });
+    }
+  }
+
   return { ...result, supportThreadId };
 }
 

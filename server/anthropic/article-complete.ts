@@ -1,6 +1,7 @@
 import { callAI, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
 import type { ArticleOutline, FullArticleGeneration, ArticleCompleteResult } from './client';
 import { logger } from '../logger';
+import { applyHumanPassWithDiff } from '../services/content-human-pass';
 
 export async function generateFullArticleFromOutline(
   keyword: string,
@@ -237,6 +238,13 @@ Returner kun JSON (ingen markdown):
     inputTokens: aiResult.inputTokens,
     outputTokens: aiResult.outputTokens,
   };
+  // Task #2382 sub-step 8 — human-pass på AI-generert tekst i hovedpipelinen.
+  // Task #2414 — eksponer diffen så kall-stedet kan logge i ai_audit_logs.
+  if (parsed.content) {
+    const diff = applyHumanPassWithDiff(parsed.content);
+    parsed.content = diff.polishedHtml;
+    if (diff.changed) parsed.humanPassDiff = diff;
+  }
   return parsed;
 }
 
@@ -459,5 +467,12 @@ Returner kun JSON (ingen markdown):
     inputTokens: aiResult.inputTokens,
     outputTokens: aiResult.outputTokens,
   };
+  // Task #2382 sub-step 8 — human-pass på AI-generert tekst i hovedpipelinen.
+  // Task #2414 — eksponer diffen så kall-stedet kan logge i ai_audit_logs.
+  if (parsed.content) {
+    const diff = applyHumanPassWithDiff(parsed.content);
+    parsed.content = diff.polishedHtml;
+    if (diff.changed) parsed.humanPassDiff = diff;
+  }
   return parsed;
 }
