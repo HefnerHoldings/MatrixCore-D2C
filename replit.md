@@ -111,6 +111,7 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Vipps recurring**: `agreementId` MÅ ligge i subscription-metadata for fornyelser.
 - **Stripe API versioning**: Ikke pin `apiVersion` — la SDK-en velge default.
 - **WooCommerce config**: env-vars er fallback; primær config er i `sites`-tabellen.
+- **Bambuser Live Shopping (Task #2379)**: Adapter ligger i `server/services/channels/bambuser-adapter.ts`. Konfig per kanal: `workspace_id`/`region`/`currency` i `channels.settings`, `api_key` (Bearer) + `webhook_secret` (HMAC `x-bambuser-signature`) i `connector_secrets`. **Ingen globale env-vars**. Mangler `api_key` ⇒ adapter returnerer no-op og markerer kanalen `pending_setup`. Webhook `POST /api/webhooks/marketplace/bambuser/:channelId` parser `purchase.completed`-events, oppretter ekte ordre med `source_kind='bambuser'`, `engine='internal'`, `utm_source='bambuser'`, `utm_campaign=<bambuser_show_id>`, og dekrementerer lager via `decrementStockForOrder`. Live-show kobles via `live_shows.bambuser_show_id` + admin-endepunktet `POST /api/admin/live-shopping/:id/bambuser-sync`. Se `docs/architecture/bambuser-integration.md`.
 
 ### Orb-widget
 

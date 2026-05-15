@@ -1,9 +1,10 @@
-// Task #2302 / Task #2327 — Stub-adapter for kanaler som ennå ikke har
-// ekte API-implementasjon.
+// Task #2302 / Task #2327 / Task #2379 — Stub-adapter for kanaler som
+// ennå ikke har ekte API-implementasjon.
 //
 // Etter Task #2327 er Meta, Amazon, eBay, Etsy, TikTok Shop og Pinterest
-// flyttet til egne ekte adapter-filer. Det som blir igjen her er
-// `bambuserAdapter` (live shopping — egen task).
+// flyttet til egne ekte adapter-filer. Etter Task #2379 er Bambuser
+// (live shopping) også ekte. Filen beholdes som factory for evt.
+// fremtidige nye kanaler som trenger en mellomperiode med stub-respons.
 
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
@@ -75,8 +76,3 @@ export function createMarketplaceStub(opts: StubOptions): ChannelAdapter {
   };
 }
 
-export const bambuserAdapter = createMarketplaceStub({
-  type: "bambuser",
-  displayName: "Bambuser Live",
-  requiredSettings: ["workspace_id"],
-});

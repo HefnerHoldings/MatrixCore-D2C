@@ -14,7 +14,7 @@ import { ebayAdapter } from "./ebay-adapter";
 import { etsyAdapter } from "./etsy-adapter";
 import { tiktokShopAdapter } from "./tiktok-shop-adapter";
 import { pinterestAdapter } from "./pinterest-adapter";
-import { bambuserAdapter } from "./marketplace-stub";
+import { bambuserAdapter } from "./bambuser-adapter";
 import { posAdapter, liveShoppingAdapter } from "./pos-adapter";
 import { ChannelAdapterError, type ChannelAdapter } from "./types";
 

@@ -20,6 +20,10 @@ import {
 } from "../auth";
 import { logger } from "../logger";
 import { ensureLiveShoppingTables, frontHasLiveShoppingPsp } from "../services/live-shopping-ensure";
+import { channels as channelsTable, fronts as frontsTable } from "@shared/schema";
+import { organizations as organizationsTable } from "@shared/schema/multi-tenant";
+import { syncProductsToBambuserShow } from "../services/channels/bambuser-adapter";
+import { ChannelAdapterError } from "../services/channels";
 import { callAI } from "../ai-provider";
 import { broadcastLive, getLiveSubscriberCount } from "../websocket";
 import { logAuditSystem } from "../audit";
@@ -58,6 +62,8 @@ const showCreateSchema = z.object({
   endAt: z.string().datetime({ offset: true }).or(z.string()),
   status: z.enum(["draft", "scheduled", "live", "ended", "archived"]).default("draft"),
   discountCode: z.string().max(50).nullable().optional(),
+  // Task #2379 — valgfri kobling mot Bambuser-show-id.
+  bambuserShowId: z.string().max(120).nullable().optional(),
 });
 
 const showUpdateSchema = showCreateSchema.partial().extend({
@@ -199,6 +205,7 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           endAt,
           status: parsed.data.status,
           discountCode: parsed.data.discountCode ?? null,
+          bambuserShowId: parsed.data.bambuserShowId ?? null,
           createdBy: userId,
         }).returning();
         res.status(201).json(row);
@@ -257,6 +264,7 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         if (d.posterUrl !== undefined) updates.posterUrl = d.posterUrl;
         if (d.status !== undefined) updates.status = d.status;
         if (d.discountCode !== undefined) updates.discountCode = d.discountCode;
+        if (d.bambuserShowId !== undefined) updates.bambuserShowId = d.bambuserShowId;
         if (d.startAt !== undefined) {
           const v = parseDate(d.startAt); if (!v) return res.status(400).json({ error: "ugyldig_startAt" });
           updates.startAt = v;
@@ -808,6 +816,77 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         res.json({ ok });
       } catch (err) {
         logger.error("AdminLiveShopping", "psp-check failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #2379 — Synk show-produkter til Bambuser. Henter alle produkter
+  // i live_show_products, lokaliserer en Bambuser-kanal scoped til
+  // showets tenant/front, og PUT-er produkt-refs til Bambuser-showet.
+  app.post(
+    "/api/admin/live-shopping/:id/bambuser-sync",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const bambuserShowId = (req.body?.bambuserShowId as string | undefined)?.trim() || show.bambuserShowId;
+        if (!bambuserShowId) {
+          return res.status(400).json({ error: "missing_bambuser_show_id", message: "Sett Bambuser-show-ID på sendingen først." });
+        }
+
+        // Finn Bambuser-kanal scoped til samme tenant som showets front.
+        // Foretrekk front-spesifikk kanal, fall tilbake til tenant-wide
+        // (frontId IS NULL). ALDRI cross-tenant.
+        const ctxTenantId = (req as unknown as { tenantContext?: { tenantId?: string | null } }).tenantContext?.tenantId ?? null;
+        // fronts har ingen direkte tenant_id-kolonne — den arves via
+        // fronts.organization_id → organizations.tenant_id.
+        const showTenantId = ctxTenantId
+          ?? (await db.select({ tenantId: organizationsTable.tenantId })
+                .from(frontsTable)
+                .innerJoin(organizationsTable, eq(organizationsTable.id, frontsTable.organizationId))
+                .where(eq(frontsTable.id, show.frontId))
+                .limit(1))[0]?.tenantId
+          ?? null;
+        if (!showTenantId) {
+          return res.status(412).json({ error: "missing_tenant", message: "Kunne ikke fastslå tenant for showet." });
+        }
+        const candidates = await db.select().from(channelsTable)
+          .where(and(eq(channelsTable.type, "bambuser"), eq(channelsTable.tenantId, showTenantId)));
+        const channel = candidates.find((c) => c.frontId === show.frontId)
+          ?? candidates.find((c) => !c.frontId)
+          ?? null;
+        if (!channel) {
+          return res.status(412).json({ error: "no_bambuser_channel", message: "Ingen Bambuser-kanal er konfigurert for denne tenanten. Opprett en under Salgskanaler først." });
+        }
+
+        const productRows = await db.select().from(liveShowProducts).where(eq(liveShowProducts.showId, show.id));
+        const refs = Array.from(new Set(productRows.map((p) => p.productSlug).filter(Boolean)));
+
+        const result = await syncProductsToBambuserShow(channel, bambuserShowId, refs);
+
+        // Persistér show-id hvis admin sendte ny.
+        if (req.body?.bambuserShowId && req.body.bambuserShowId !== show.bambuserShowId) {
+          await db.update(liveShows).set({ bambuserShowId, updatedAt: new Date() }).where(eq(liveShows.id, show.id));
+        }
+        const auditUserId = (req.user as { id?: string } | undefined)?.id;
+        await logAuditSystem({
+          actor: auditUserId ? `admin:${auditUserId}` : "admin:unknown",
+          action: "live_shopping.bambuser_sync",
+          entityType: "live_show",
+          entityId: show.id,
+          details: { bambuserShowId, channelId: channel.id, ...result },
+        });
+        res.json({ ok: true, bambuserShowId, ...result });
+      } catch (err) {
+        if (err instanceof ChannelAdapterError) {
+          return res.status(400).json({ error: err.code, message: err.userMessage });
+        }
+        logger.error("AdminLiveShopping", "bambuser-sync failed", { err: String(err) });
         res.status(500).json({ error: "internal_error" });
       }
     },
