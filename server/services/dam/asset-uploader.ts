@@ -14,6 +14,7 @@ import { assets, assetVariants, type Asset } from "@shared/schema";
 import { logger } from "../../logger";
 import { objectStorageClient } from "../../replit_integrations/object_storage/objectStorage";
 import { tagAsset } from "./asset-tagger";
+import { enqueueAssetTagJob } from "./asset-tag-worker";
 
 const TAG = "DAM/AssetUploader";
 
@@ -153,8 +154,12 @@ export async function uploadAsset(input: UploadAssetInput): Promise<{ asset: Ass
 
   logger.info(TAG, "Asset uploaded", { id, tenantId: input.tenantId, variants: variantRecords.length });
 
-  // Best-effort: kjør AI-tagging + alt-text automatisk etter opplasting.
-  // Asynkront og fail-silent så opplastingen ikke blokkeres av AI-feil.
+  // Task #2439 — Kø en tag-job (worker plukker den opp og kjører via
+  // pluggbar adapter). Behold også best-effort inline-tagging som
+  // fallback i utviklingsmiljø der workeren ikke er aktivert ennå.
+  void enqueueAssetTagJob({ assetId: id, tenantId: input.tenantId, brandId: input.brandId ?? null }).catch((err) => {
+    logger.warn(TAG, "Kunne ikke kø AI-tag-job", { assetId: id, err: String(err instanceof Error ? err.message : err).slice(0, 200) });
+  });
   void tagAsset({ assetId: id, imageUrl: originalUrl, locale: "nb" }).catch((err) => {
     logger.warn(TAG, "Auto AI-tagging feilet", { assetId: id, err: String(err instanceof Error ? err.message : err).slice(0, 200) });
   });

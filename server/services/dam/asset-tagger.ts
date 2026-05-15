@@ -1,21 +1,17 @@
-// Task #2296 — AI-tagging + alt-text via GPT-4o vision.
+// Task #2296 / #2439 — AI-tagging + alt-text via pluggbar adapter.
 //
-// Best-effort: hvis OPENAI_API_KEY mangler eller kallet feiler returnerer
-// vi `null`. Resultatet skrives til `assets.ai_tags`,
-// `assets.alt_text_translations[locale]` og `assets.ai_tagged_at`.
-import OpenAI from "openai";
+// Tynn fasade rundt dam-tagger-adapter.ts. Beholder samme signatur som
+// før så eksisterende kallsteder (admin-dam-routes, asset-uploader's
+// fire-and-forget) fortsatt fungerer mens den nye worker-pipelinen
+// (asset-tag-worker.ts) overtar i bakgrunnen.
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
-import { assets } from "@shared/schema";
+import { assets, assetEmbeddings } from "@shared/schema";
+import { sql } from "drizzle-orm";
 import { logger } from "../../logger";
+import { getTaggerAdapter } from "./dam-tagger-adapter";
 
 const TAG = "DAM/AssetTagger";
-
-function clientOrNull(): OpenAI | null {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
-  return new OpenAI({ apiKey: key });
-}
 
 export interface TagResult {
   tags: string[];
@@ -24,66 +20,50 @@ export interface TagResult {
 
 export async function tagAsset(args: {
   assetId: string;
-  imageUrl: string; // absolutt URL eller /public-objects/...
+  imageUrl: string;
   locale?: string;
   productContext?: string;
+  adapterName?: string;
 }): Promise<TagResult | null> {
-  const client = clientOrNull();
-  if (!client) {
-    logger.info(TAG, "OPENAI_API_KEY mangler — hopper over AI-tagging");
+  const adapter = getTaggerAdapter(args.adapterName);
+  if (!adapter.isAvailable() && adapter.name !== "clip-stub") {
+    logger.info(TAG, "Ingen tagger-adapter tilgjengelig — hopper over");
     return null;
   }
-
   const locale = args.locale ?? "nb";
-  const langName = locale === "nb" || locale === "no" ? "Norwegian (Bokmål)"
-    : locale === "en" ? "English"
-    : locale === "sv" ? "Swedish"
-    : locale === "da" ? "Danish"
-    : locale;
-
-  const fullUrl = args.imageUrl.startsWith("/")
-    ? `${process.env.STOREFRONT_PUBLIC_URL ?? "http://localhost:5000"}${args.imageUrl}`
-    : args.imageUrl;
-
   try {
-    const resp = await client.chat.completions.create({
-      model: "gpt-4o",
-      max_tokens: 400,
-      temperature: 0.2,
-      messages: [
-        {
-          role: "system",
-          content: `You analyze product photography. Reply with strict JSON: {"tags": string[], "alt_text": string}. tags = up to 12 single-word lowercase descriptors (objects, colors, scene, mood). alt_text in ${langName}, max 140 chars, describes the image for screen readers and SEO.`,
-        },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: args.productContext ? `Product context: ${args.productContext}` : "Analyze this image." },
-            { type: "image_url", image_url: { url: fullUrl } },
-          ],
-        },
-      ],
-      response_format: { type: "json_object" },
-    });
-    const raw = resp.choices[0]?.message?.content ?? "";
-    const parsed = JSON.parse(raw) as { tags?: unknown; alt_text?: unknown };
-    const tags = Array.isArray(parsed.tags) ? parsed.tags.filter((t) => typeof t === "string").slice(0, 12) : [];
-    const altText = typeof parsed.alt_text === "string" ? parsed.alt_text.slice(0, 140) : "";
+    const out = await adapter.tag({ imageUrl: args.imageUrl, locale, productContext: args.productContext });
+    if (out.tags.length === 0 && !out.altText) return null;
 
-    // Persistere.
     const [existing] = await db.select().from(assets).where(eq(assets.id, args.assetId)).limit(1);
     const altMap = (existing?.altTextTranslations ?? {}) as Record<string, string>;
-    altMap[locale] = altText;
+    if (out.altText) altMap[locale] = out.altText;
     await db.update(assets).set({
-      aiTags: tags,
+      aiTags: out.tags,
       altTextTranslations: altMap,
       aiTaggedAt: new Date(),
       updatedAt: new Date(),
     } as Partial<typeof assets.$inferInsert>).where(eq(assets.id, args.assetId));
 
-    return { tags, altText };
+    if (existing && out.embedding.length > 0) {
+      await db.execute(sql`
+        INSERT INTO asset_embeddings (asset_id, tenant_id, brand_id, model, embedding, dim)
+        VALUES (${existing.id}, ${existing.tenantId}, ${existing.brandId ?? null}, ${out.embeddingModel}, ${JSON.stringify(out.embedding)}::jsonb, ${out.embedding.length})
+        ON CONFLICT (asset_id) DO UPDATE SET
+          model = EXCLUDED.model, embedding = EXCLUDED.embedding, dim = EXCLUDED.dim, created_at = now()
+      `);
+    }
+
+    return { tags: out.tags, altText: out.altText };
   } catch (err) {
     logger.warn(TAG, "tagAsset feilet", { err: String(err instanceof Error ? err.message : err).slice(0, 200) });
     return null;
   }
 }
+
+// Re-eksport for tester som vil registrere mock-adaptere.
+export { registerTaggerAdapter, getTaggerAdapter } from "./dam-tagger-adapter";
+// Fjern advarsel om ubrukt import i produksjons-build (assetEmbeddings
+// brukes i raw SQL ovenfor; importen er der så Drizzle-treet inkluderer
+// tabellen i typing-graphen).
+void assetEmbeddings;
