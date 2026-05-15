@@ -1,0 +1,274 @@
+// Task #2305 — Admin API for CDP V2: destinasjoner + prediksjoner.
+//
+// Mountes under /api/admin/cdp og deler tenant-scope-middlewaren med
+// admin-cdp.ts. Credentials returneres ALDRI ut av API-et — kun et
+// boolsk `hasCredentials`-flagg.
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { sql } from "drizzle-orm";
+import { db } from "../db";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import {
+  cdpDestinations,
+  CDP_DESTINATION_TYPES,
+  CDP_SYNC_FREQUENCIES,
+  CDP_PREDICTION_MODELS,
+  type CdpDestination,
+  type CdpPredictionModel,
+} from "@shared/schema";
+import {
+  requireTenantContext,
+  type TenantContext,
+} from "../middleware/tenant-scope";
+import {
+  runDestinationSync,
+  listDestinationSyncs,
+} from "../services/cdp/reverse-etl";
+import {
+  scoreModelForTenant,
+  scoreAllModels,
+  scoreSingleProfile,
+  getPredictionsForProfile,
+  getModelRuns,
+} from "../services/cdp/predictions";
+import { listDestinationTypes } from "../services/cdp/destinations";
+
+interface ScopedAdmin { ctx: TenantContext; isSuperAdmin: boolean }
+
+function scopedAdmin(req: Request, res: Response): ScopedAdmin | null {
+  const ctx = requireTenantContext(req);
+  if (!ctx) { res.status(403).json({ error: "tenant_context_required" }); return null; }
+  if (!ctx.tenantId && !ctx.roles.includes("platform_super_admin")) {
+    res.status(403).json({ error: "tenant_required" }); return null;
+  }
+  return { ctx, isSuperAdmin: ctx.roles.includes("platform_super_admin") };
+}
+
+function destinationBelongsToScope(d: Pick<CdpDestination, "tenantId">, s: ScopedAdmin): boolean {
+  if (s.isSuperAdmin) return true;
+  return (d.tenantId ?? null) === (s.ctx.tenantId ?? null);
+}
+
+function redactCredentials(d: CdpDestination): Omit<CdpDestination, "credentials"> & { hasCredentials: boolean } {
+  const { credentials, ...rest } = d;
+  const hasCredentials = !!credentials && Object.keys(credentials as Record<string, unknown>).length > 0;
+  return { ...rest, hasCredentials };
+}
+
+const destinationCreateSchema = z.object({
+  type: z.enum(CDP_DESTINATION_TYPES),
+  name: z.string().min(1).max(120),
+  segmentId: z.string().min(1).nullable().optional(),
+  syncFrequency: z.enum(CDP_SYNC_FREQUENCIES).default("daily"),
+  status: z.enum(["active", "paused", "error"]).default("active"),
+  settings: z.record(z.string(), z.unknown()).default({}),
+  credentials: z.record(z.string(), z.unknown()).optional(),
+  credentialsRef: z.string().optional().nullable(),
+  respectSuppression: z.boolean().default(true),
+});
+
+const destinationUpdateSchema = destinationCreateSchema.partial();
+
+export function registerAdminCdpV2Routes(app: Express): void {
+  // ---------- destinations ----------
+  app.get("/api/admin/cdp/destination-types", requireAdmin, (_req, res) => {
+    res.json({ types: listDestinationTypes() });
+  });
+
+  app.get("/api/admin/cdp/destinations", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const rows = scope.isSuperAdmin
+        ? await db.select().from(cdpDestinations)
+        : await db.select().from(cdpDestinations).where(sql`${cdpDestinations.tenantId} = ${scope.ctx.tenantId ?? null}`);
+      res.json({ destinations: rows.map(redactCredentials) });
+    } catch (err) {
+      logger.error("AdminCDP", "list destinations failed", { error: String(err) });
+      res.status(500).json({ error: "list_failed" });
+    }
+  });
+
+  app.get("/api/admin/cdp/destinations/:id", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const d = rows[0]; if (!d) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(d, scope)) return res.status(404).json({ error: "not_found" });
+      res.json(redactCredentials(d));
+    } catch (err) {
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  app.post("/api/admin/cdp/destinations", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    const parsed = destinationCreateSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    if (parsed.data.credentials && !parsed.data.credentialsRef) {
+      logger.warn("AdminCDP", "Lagrer credentials direkte i DB — vurder SecretStore-ref", { type: parsed.data.type });
+    }
+    try {
+      const userId = (req.session as { userId?: string } | undefined)?.userId ?? null;
+      const inserted = await db.insert(cdpDestinations).values({
+        tenantId: scope.ctx.tenantId ?? null,
+        type: parsed.data.type,
+        name: parsed.data.name,
+        segmentId: parsed.data.segmentId ?? null,
+        syncFrequency: parsed.data.syncFrequency,
+        status: parsed.data.status,
+        settings: parsed.data.settings,
+        credentials: parsed.data.credentials ?? {},
+        credentialsRef: parsed.data.credentialsRef ?? null,
+        respectSuppression: parsed.data.respectSuppression,
+        createdByUserId: userId,
+      }).returning();
+      res.json(redactCredentials(inserted[0]!));
+    } catch (err) {
+      logger.error("AdminCDP", "create destination failed", { error: String(err) });
+      res.status(500).json({ error: "create_failed" });
+    }
+  });
+
+  app.put("/api/admin/cdp/destinations/:id", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    const parsed = destinationUpdateSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
+      const next: Partial<CdpDestination> = {
+        type: parsed.data.type ?? existing.type,
+        name: parsed.data.name ?? existing.name,
+        segmentId: parsed.data.segmentId === undefined ? existing.segmentId : parsed.data.segmentId,
+        syncFrequency: parsed.data.syncFrequency ?? existing.syncFrequency,
+        status: parsed.data.status ?? existing.status,
+        settings: parsed.data.settings ?? existing.settings,
+        // Bevar credentials hvis ikke eksplisitt erstattet — tom-objekt regnes som "ingen endring".
+        credentials: parsed.data.credentials && Object.keys(parsed.data.credentials).length > 0
+          ? parsed.data.credentials
+          : existing.credentials,
+        credentialsRef: parsed.data.credentialsRef === undefined ? existing.credentialsRef : parsed.data.credentialsRef,
+        respectSuppression: parsed.data.respectSuppression ?? existing.respectSuppression,
+      };
+      await db.execute(sql`
+        UPDATE cdp_destinations SET
+          type = ${next.type}, name = ${next.name}, segment_id = ${next.segmentId ?? null},
+          sync_frequency = ${next.syncFrequency}, status = ${next.status},
+          settings = ${JSON.stringify(next.settings)}::jsonb,
+          credentials = ${JSON.stringify(next.credentials)}::jsonb,
+          credentials_ref = ${next.credentialsRef ?? null},
+          respect_suppression = ${next.respectSuppression},
+          updated_at = now()
+        WHERE id = ${req.params.id}
+      `);
+      const after = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      res.json(redactCredentials(after[0]!));
+    } catch (err) {
+      logger.error("AdminCDP", "update destination failed", { error: String(err) });
+      res.status(500).json({ error: "update_failed" });
+    }
+  });
+
+  app.delete("/api/admin/cdp/destinations/:id", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
+      await db.execute(sql`DELETE FROM cdp_destinations WHERE id = ${req.params.id}`);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: "delete_failed" });
+    }
+  });
+
+  app.post("/api/admin/cdp/destinations/:id/sync", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
+      const result = await runDestinationSync(req.params.id, { trigger: "manual" });
+      res.json(result);
+    } catch (err) {
+      logger.error("AdminCDP", "manual sync failed", { error: String(err) });
+      res.status(500).json({ error: "sync_failed" });
+    }
+  });
+
+  app.get("/api/admin/cdp/destinations/:id/syncs", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(existing, scope)) return res.status(404).json({ error: "not_found" });
+      const limit = Math.min(Number(req.query.limit ?? 50) || 50, 500);
+      const syncs = await listDestinationSyncs(req.params.id, limit);
+      res.json({ syncs });
+    } catch (err) {
+      res.status(500).json({ error: "list_failed" });
+    }
+  });
+
+  // ---------- predictions ----------
+  app.get("/api/admin/cdp/predictions/models", requireAdmin, (_req, res) => {
+    res.json({ models: CDP_PREDICTION_MODELS });
+  });
+
+  app.get("/api/admin/cdp/predictions/profile/:profileId", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const predictions = await getPredictionsForProfile(req.params.profileId);
+      res.json({ predictions });
+    } catch (err) {
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  const scoreBody = z.object({
+    model: z.enum(CDP_PREDICTION_MODELS).optional(),
+    limit: z.number().int().positive().max(50_000).optional(),
+  });
+  app.post("/api/admin/cdp/predictions/score", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    const parsed = scoreBody.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    try {
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId;
+      if (parsed.data.model) {
+        const r = await scoreModelForTenant(parsed.data.model, tenantId, { limit: parsed.data.limit });
+        res.json({ runs: [r] });
+      } else {
+        const runs = await scoreAllModels(tenantId, { limit: parsed.data.limit });
+        res.json({ runs });
+      }
+    } catch (err) {
+      logger.error("AdminCDP", "score failed", { error: String(err) });
+      res.status(500).json({ error: "score_failed" });
+    }
+  });
+
+  app.post("/api/admin/cdp/predictions/score-profile/:profileId", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const out = await scoreSingleProfile(req.params.profileId);
+      res.json({ predictions: out });
+    } catch (err) {
+      res.status(500).json({ error: "score_failed" });
+    }
+  });
+
+  app.get("/api/admin/cdp/predictions/runs", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const model = typeof req.query.model === "string" ? req.query.model as CdpPredictionModel : null;
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId;
+      const runs = await getModelRuns(model, tenantId, 100);
+      res.json({ runs });
+    } catch (err) {
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+}

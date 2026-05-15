@@ -160,6 +160,7 @@ import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerCdpPublicRoutes } from "./routes/cdp";
 import { registerAdminCdpRoutes } from "./routes/admin-cdp";
+import { registerAdminCdpV2Routes } from "./routes/admin-cdp-v2";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
@@ -761,6 +762,7 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerCdpPublicRoutes(app);
   registerAdminCdpRoutes(app);
+  registerAdminCdpV2Routes(app);
   registerConversionConfigRoutes(app);
   registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);

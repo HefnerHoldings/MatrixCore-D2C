@@ -468,9 +468,11 @@ async function runHourlyTasks(): Promise<void> {
       processAiSuggestionCacheSnapshot(),
       processFrontBrandFallbackWatch(),
       processFeedRebuild(),
+      // Task #2305 — CDP V2 hourly reverse-ETL (frequency='hourly').
+      (await import("../services/cdp/reverse-etl")).runAllScheduledSyncs("hourly"),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -663,6 +665,9 @@ async function runDailyTasks(): Promise<void> {
     const { processAudienceAnomalyDaily } = await import("./segment-anomaly");
     // Task #2114 — daglig snapshot/diff-trigger for "Segment-medlemskap endret"-workflows.
     const { processSegmentMembershipWorkflows } = await import("./segment-membership-workflows");
+    // Task #2305 — CDP V2: daglig prediksjons-scoring + reverse-ETL.
+    const { scoreAllModels } = await import("../services/cdp/predictions");
+    const { runAllScheduledSyncs } = await import("../services/cdp/reverse-etl");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -721,6 +726,8 @@ async function runDailyTasks(): Promise<void> {
       processSearchSourceDropAlert(),
       processAudienceAnomalyDaily(),
       processSegmentMembershipWorkflows(),
+      scoreAllModels(null, { limit: 5000 }),
+      runAllScheduledSyncs("daily"),
     ]);
 
     const tasks = [
@@ -771,6 +778,8 @@ async function runDailyTasks(): Promise<void> {
       "SearchSourceDropAlert",
       "AudienceAnomalyDetection",
       "SegmentMembershipWorkflows",
+      "CdpPredictionScoring",
+      "CdpReverseEtlDaily",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

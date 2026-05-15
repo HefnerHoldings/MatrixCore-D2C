@@ -125,4 +125,86 @@ export async function ensureCdpTables(): Promise<void> {
   `);
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_segment_memberships_unique_idx ON cdp_segment_memberships (segment_id, profile_id)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_segment_memberships_profile_idx ON cdp_segment_memberships (profile_id)`);
+
+  // Task #2305 — CDP V2 (Reverse ETL + predictions).
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_destinations (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      type text NOT NULL,
+      name text NOT NULL,
+      settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+      credentials jsonb NOT NULL DEFAULT '{}'::jsonb,
+      credentials_ref text,
+      sync_frequency text NOT NULL DEFAULT 'daily',
+      status text NOT NULL DEFAULT 'active',
+      segment_id varchar,
+      respect_suppression boolean NOT NULL DEFAULT true,
+      last_sync_at timestamp,
+      last_sync_status text,
+      created_by_user_id varchar,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destinations_tenant_idx ON cdp_destinations (tenant_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destinations_segment_idx ON cdp_destinations (segment_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destinations_status_idx ON cdp_destinations (status)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_destination_syncs (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      destination_id varchar NOT NULL,
+      segment_id varchar,
+      trigger text NOT NULL DEFAULT 'scheduled',
+      status text NOT NULL DEFAULT 'running',
+      members_total integer NOT NULL DEFAULT 0,
+      members_sent integer NOT NULL DEFAULT 0,
+      members_suppressed integer NOT NULL DEFAULT 0,
+      members_failed integer NOT NULL DEFAULT 0,
+      error_message text,
+      errors jsonb NOT NULL DEFAULT '[]'::jsonb,
+      started_at timestamp NOT NULL DEFAULT now(),
+      finished_at timestamp
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destination_syncs_dest_idx ON cdp_destination_syncs (destination_id, started_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destination_syncs_segment_idx ON cdp_destination_syncs (segment_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destination_syncs_status_idx ON cdp_destination_syncs (status)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_predictions (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      profile_id varchar NOT NULL,
+      customer_id varchar,
+      model text NOT NULL,
+      score integer NOT NULL DEFAULT 0,
+      outcome jsonb NOT NULL DEFAULT '{}'::jsonb,
+      feature_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
+      model_version text NOT NULL DEFAULT 'v1',
+      computed_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_predictions_unique_idx ON cdp_predictions (profile_id, model)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_predictions_tenant_model_idx ON cdp_predictions (tenant_id, model)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_predictions_customer_idx ON cdp_predictions (customer_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_predictions_score_idx ON cdp_predictions (model, score)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_model_runs (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      model text NOT NULL,
+      model_version text NOT NULL DEFAULT 'v1',
+      scored_count integer NOT NULL DEFAULT 0,
+      accuracy_bp integer,
+      drift_bp integer,
+      duration_ms integer NOT NULL DEFAULT 0,
+      notes text,
+      started_at timestamp NOT NULL DEFAULT now(),
+      finished_at timestamp
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_runs_tenant_model_idx ON cdp_model_runs (tenant_id, model, started_at)`);
 }

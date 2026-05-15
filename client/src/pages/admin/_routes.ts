@@ -362,6 +362,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2300 — CDP MVP: unified profil-søk + segmenter med live-tellere.
       "cdp-profiler": "CdpProfilSok",
       "cdp-segmenter": "CdpSegmenter",
+      // Task #2305 — CDP V2: destinasjoner (reverse-ETL) + prediksjoner (modell-helse).
+      "cdp-destinasjoner": "CdpDestinasjoner",
+      "cdp-prediksjoner": "CdpPrediksjoner",
     },
   },
   koblinger: {
