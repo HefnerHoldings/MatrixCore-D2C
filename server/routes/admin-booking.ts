@@ -494,6 +494,9 @@ export function registerAdminBookingRoutes(app: Express): void {
     autoBlacklistAfterNoShows: z.number().int().min(1).max(50).optional(),
     noShowFeePct: z.number().int().min(0).max(100).optional(),
     autoChargeOnNoShow: z.boolean().optional(),
+    // Task #2490 — per-tenant on/off for reminder-flow.
+    remindersEmailEnabled: z.boolean().optional(),
+    remindersSmsEnabled: z.boolean().optional(),
   });
 
   app.put(

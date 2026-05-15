@@ -9,16 +9,44 @@ import { and, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import {
   bookings,
   bookingRemindersSent,
+  bookingNoShowPolicy,
   services,
   type Booking,
 } from "@shared/schema";
 import { logger } from "../../logger";
 import { cancelBooking } from "./bookings";
 
+// Task #2490 — Per-tenant on/off for reminder-kanaler. Cache pr tick;
+// `processBookingTick` får ny instans av denne funksjonen kjørt fra
+// scratch hver gang, så cache lever bare innenfor ett tick.
+async function loadReminderToggles(): Promise<Map<string, { email: boolean; sms: boolean }>> {
+  const rows = await db
+    .select({
+      tenantId: bookingNoShowPolicy.tenantId,
+      email: bookingNoShowPolicy.remindersEmailEnabled,
+      sms: bookingNoShowPolicy.remindersSmsEnabled,
+    })
+    .from(bookingNoShowPolicy);
+  const map = new Map<string, { email: boolean; sms: boolean }>();
+  for (const r of rows) map.set(r.tenantId, { email: r.email, sms: r.sms });
+  return map;
+}
+
+function isChannelEnabled(
+  toggles: Map<string, { email: boolean; sms: boolean }>,
+  tenantId: string,
+  channel: "email" | "sms",
+): boolean {
+  const t = toggles.get(tenantId);
+  // Ingen policy-rad ⇒ default = på (matcher schema-default).
+  if (!t) return true;
+  return channel === "email" ? t.email : t.sms;
+}
+
 const TAG = "BookingReminders";
 
 const REMINDER_WINDOW_24H_MS = 24 * 3600 * 1000;
-const REMINDER_WINDOW_2H_MS = 2 * 3600 * 1000;
+const REMINDER_WINDOW_1H_MS = 60 * 60 * 1000;
 const AUTO_CANCEL_WINDOW_MS = 60 * 60 * 1000; // 1 time før
 
 function publicBaseUrl(): string {
@@ -101,7 +129,7 @@ async function sendEmailReminder(b: Booking, type: "24h" | "2h", svcName: string
   }
 }
 
-async function sendSmsReminder(b: Booking, type: "24h" | "2h", svcName: string): Promise<boolean> {
+async function sendSmsReminder(b: Booking, type: "24h" | "1h" | "2h", svcName: string): Promise<boolean> {
   if (!b.contactPhone) return false;
   try {
     const { sendDirectSms } = await import("../sms/dispatcher");
@@ -111,7 +139,7 @@ async function sendSmsReminder(b: Booking, type: "24h" | "2h", svcName: string):
       dateStyle: "short",
       timeStyle: "short",
     });
-    const prefix = type === "24h" ? "I morgen" : "Snart";
+    const prefix = type === "24h" ? "I morgen" : type === "1h" ? "Om 1 time" : "Snart";
     const result = await sendDirectSms({
       to: b.contactPhone,
       kind: "booking_reminder",
@@ -152,42 +180,43 @@ async function findBookingsInWindow(
 
 export async function processBookingReminders(): Promise<{
   sent24h: number;
-  sent2h: number;
+  sent1h: number;
   autoCancelled: number;
 }> {
   let sent24h = 0;
-  let sent2h = 0;
+  let sent1h = 0;
   let autoCancelled = 0;
 
+  // Task #2490 — Last per-tenant reminder-toggles én gang pr tick.
+  const toggles = await loadReminderToggles();
+
   // 24-timers reminder (toleranse: ± 30 min så vi treffer selv om
-  // schedulers tikker hvert 5/60 min).
+  // schedulers tikker hvert 5/60 min). Task #2490: e-post 24t før.
   const due24 = await findBookingsInWindow(REMINDER_WINDOW_24H_MS, 30 * 60 * 1000);
   for (const { booking, serviceName } of due24) {
-    if (!(await alreadySent(booking.id, "24h", "email"))) {
+    if (
+      isChannelEnabled(toggles, booking.tenantId, "email") &&
+      !(await alreadySent(booking.id, "24h", "email"))
+    ) {
       if (await sendEmailReminder(booking, "24h", serviceName)) {
         await recordSent(booking.id, "24h", "email");
         sent24h++;
       }
     }
-    if (booking.contactPhone && !(await alreadySent(booking.id, "24h", "sms"))) {
-      if (await sendSmsReminder(booking, "24h", serviceName)) {
-        await recordSent(booking.id, "24h", "sms");
-      }
-    }
   }
 
-  // 2-timers reminder (toleranse: ± 10 min).
-  const due2 = await findBookingsInWindow(REMINDER_WINDOW_2H_MS, 10 * 60 * 1000);
-  for (const { booking, serviceName } of due2) {
-    if (!(await alreadySent(booking.id, "2h", "email"))) {
-      if (await sendEmailReminder(booking, "2h", serviceName)) {
-        await recordSent(booking.id, "2h", "email");
-        sent2h++;
-      }
-    }
-    if (booking.contactPhone && !(await alreadySent(booking.id, "2h", "sms"))) {
-      if (await sendSmsReminder(booking, "2h", serviceName)) {
-        await recordSent(booking.id, "2h", "sms");
+  // Task #2490 — SMS 1 time før (matcher tidligere 2h-vindu, men nå
+  // 1t per MVP-1-spec). Toleranse ± 10 min.
+  const due1h = await findBookingsInWindow(REMINDER_WINDOW_1H_MS, 10 * 60 * 1000);
+  for (const { booking, serviceName } of due1h) {
+    if (
+      booking.contactPhone &&
+      isChannelEnabled(toggles, booking.tenantId, "sms") &&
+      !(await alreadySent(booking.id, "1h", "sms"))
+    ) {
+      if (await sendSmsReminder(booking, "1h", serviceName)) {
+        await recordSent(booking.id, "1h", "sms");
+        sent1h++;
       }
     }
   }
@@ -207,8 +236,8 @@ export async function processBookingReminders(): Promise<{
     }
   }
 
-  if (sent24h || sent2h || autoCancelled) {
-    logger.info(TAG, `Reminders: 24h=${sent24h}, 2h=${sent2h}, auto-cancelled=${autoCancelled}`);
+  if (sent24h || sent1h || autoCancelled) {
+    logger.info(TAG, `Reminders: 24h=${sent24h}, 1h=${sent1h}, auto-cancelled=${autoCancelled}`);
   }
-  return { sent24h, sent2h, autoCancelled };
+  return { sent24h, sent1h, autoCancelled };
 }

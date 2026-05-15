@@ -178,6 +178,7 @@ import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminBookingRoutes } from "./routes/admin-booking";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
 import { registerStorefrontBookingEventsRoutes } from "./routes/storefront-booking-events";
+import { registerAdminUnifiedOrdersRoutes } from "./routes/admin-unified-orders";
 import { registerAdminSurveyReportRoutes } from "./routes/admin-survey-report";
 import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
 import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
@@ -1317,6 +1318,7 @@ export async function registerRoutes(
   registerAdminBookingRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
+  registerAdminUnifiedOrdersRoutes(app);
   // Task #2299 — Membership + paid community.
   const { registerAdminMembershipRoutes } = await import("./routes/admin-membership");
   registerAdminMembershipRoutes(app);

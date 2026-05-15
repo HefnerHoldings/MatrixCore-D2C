@@ -34,6 +34,19 @@ export const products = pgTable("products", {
   // `search_vector` (tsvector GENERATED ALWAYS AS STORED) er DB-only og
   // settes opp via `server/services/storefront-search-ensure.ts`.
   searchTerms: text("search_terms"),
+  // Task #2490 — Booking & events MVP-1. Produkt-typen styrer hvilken
+  // katalog-ressurs raden representerer:
+  //   - "physical" (default) — fysisk vare med lager.
+  //   - "digital"            — digital nedlastning / aktivering.
+  //   - "service"            — tids-booking; refererer til `services.id`
+  //                            via `attributes.serviceId`.
+  //   - "event"              — event-billett-salg; refererer til
+  //                            `events.id` via `attributes.eventId`.
+  // Bookings/events lever i egne tabeller (shared/schema/booking.ts +
+  // events.ts), men en `products`-rad er bindeleddet til den vanlige
+  // katalogen, slik at storefront-listen og admin-ordre-listen kan
+  // behandle alt som "produkter".
+  productType: text("product_type").notNull().default("physical"),
   // Task #2294 — Multi-tenant. Et produkt eies alltid av ett brand (IP-eier).
   // `tenantId` + `organizationId` utledes via brand i write-stien — feltene
   // er denormaliserte for raske scope-queries og settes av bootstrap +
