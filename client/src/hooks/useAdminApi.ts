@@ -11160,3 +11160,209 @@ export function useGeneratePlatformInvoiceMutation() {
     },
   });
 }
+
+// =====================================================================
+// Task #2411 — Unified prislister (Steg 6 fra Task #2375).
+// CRUD-hooks for /api/admin/unified-pricing.
+// =====================================================================
+export type UnifiedPriceListChannel = "b2c" | "b2b" | "subscription" | "campaign" | "wholesale_cross_org" | "all";
+
+export interface UnifiedPriceListRow {
+  id: string;
+  tenantId: string | null;
+  organizationId: string | null;
+  organizationName: string | null;
+  brandId: string | null;
+  brandName: string | null;
+  name: string;
+  description: string | null;
+  currency: string;
+  channel: UnifiedPriceListChannel;
+  priority: number;
+  defaultDiscountPct: number;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  active: boolean;
+  legacySource: string | null;
+  legacySourceId: string | null;
+  itemCount: number;
+  assignmentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UnifiedPriceListItemRow {
+  id: string;
+  priceListId: string;
+  productId: string | null;
+  variantId: string | null;
+  productSlug: string | null;
+  sku: string | null;
+  productName: string | null;
+  priceOre: number;
+  minQuantity: number;
+  fulfillmentMethod: string;
+  cycleIndexMin: number | null;
+  cycleIndexMax: number | null;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  pricingRules: { mustBlock: boolean; hasWarn: boolean; blockReasons: string[]; warnReasons: string[] } | null;
+}
+
+export interface UnifiedPriceListAssignmentRow {
+  id: string;
+  priceListId: string;
+  customerId: string | null;
+  customerLabel: string | null;
+  businessAccountId: string | null;
+  businessAccountLabel: string | null;
+  segmentKey: string | null;
+  orgNumber: string | null;
+  priority: number;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  notes: string | null;
+}
+
+export interface UnifiedPriceListDetail {
+  list: UnifiedPriceListRow;
+  items: UnifiedPriceListItemRow[];
+  assignments: UnifiedPriceListAssignmentRow[];
+}
+
+function invalidateUnifiedPricing(qc: ReturnType<typeof useQueryClient>, id?: string | null) {
+  qc.invalidateQueries({ queryKey: ["/api/admin/unified-pricing/lists"] });
+  if (id) qc.invalidateQueries({ queryKey: [`/api/admin/unified-pricing/lists/${id}`] });
+}
+
+export function useUnifiedPriceLists() {
+  return useQuery<{ lists: UnifiedPriceListRow[] }>({
+    queryKey: ["/api/admin/unified-pricing/lists"],
+    queryFn: () => fetchJson<{ lists: UnifiedPriceListRow[] }>("/api/admin/unified-pricing/lists"),
+  });
+}
+
+export function useUnifiedPriceListDetail(id: string | null) {
+  return useQuery<UnifiedPriceListDetail>({
+    queryKey: [`/api/admin/unified-pricing/lists/${id}`],
+    queryFn: () => fetchJson<UnifiedPriceListDetail>(`/api/admin/unified-pricing/lists/${id}`),
+    enabled: !!id,
+  });
+}
+
+export interface UpsertUnifiedPriceListInput {
+  name: string;
+  currency?: string;
+  channel: UnifiedPriceListChannel;
+  priority?: number;
+  defaultDiscountPct?: number;
+  active?: boolean;
+  description?: string | null;
+  organizationId?: string | null;
+  brandId?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+}
+
+export function useCreateUnifiedPriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ list: UnifiedPriceListRow }, Error, UpsertUnifiedPriceListInput>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/unified-pricing/lists", body);
+      return res.json();
+    },
+    onSuccess: () => invalidateUnifiedPricing(qc),
+  });
+}
+
+export function useUpdateUnifiedPriceList() {
+  const qc = useQueryClient();
+  return useMutation<{ list: UnifiedPriceListRow }, Error, { id: string; patch: Partial<UpsertUnifiedPriceListInput> }>({
+    mutationFn: async ({ id, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/unified-pricing/lists/${id}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.id),
+  });
+}
+
+export function useDeleteUnifiedPriceList() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => { await apiRequest("DELETE", `/api/admin/unified-pricing/lists/${id}`); },
+    onSuccess: () => invalidateUnifiedPricing(qc),
+  });
+}
+
+export interface UpsertUnifiedItemInput {
+  productId?: string | null;
+  variantId?: string | null;
+  productSlug?: string | null;
+  sku?: string | null;
+  productName?: string | null;
+  priceOre: number;
+  minQuantity?: number;
+  fulfillmentMethod?: string;
+  cycleIndexMin?: number | null;
+  cycleIndexMax?: number | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+}
+
+export function useCreateUnifiedItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: UnifiedPriceListItemRow }, Error, { priceListId: string; body: UpsertUnifiedItemInput }>({
+    mutationFn: async ({ priceListId, body }) => {
+      const res = await apiRequest("POST", `/api/admin/unified-pricing/lists/${priceListId}/items`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export function useUpdateUnifiedItem() {
+  const qc = useQueryClient();
+  return useMutation<{ item: UnifiedPriceListItemRow }, Error, { priceListId: string; itemId: string; patch: Partial<UpsertUnifiedItemInput> }>({
+    mutationFn: async ({ itemId, patch }) => {
+      const res = await apiRequest("PATCH", `/api/admin/unified-pricing/items/${itemId}`, patch);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export function useDeleteUnifiedItem() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; itemId: string }>({
+    mutationFn: async ({ itemId }) => { await apiRequest("DELETE", `/api/admin/unified-pricing/items/${itemId}`); },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export interface CreateUnifiedAssignmentInput {
+  customerId?: string | null;
+  businessAccountId?: string | null;
+  segmentKey?: string | null;
+  orgNumber?: string | null;
+  priority?: number;
+  notes?: string | null;
+}
+
+export function useCreateUnifiedAssignment() {
+  const qc = useQueryClient();
+  return useMutation<{ assignment: UnifiedPriceListAssignmentRow }, Error, { priceListId: string; body: CreateUnifiedAssignmentInput }>({
+    mutationFn: async ({ priceListId, body }) => {
+      const res = await apiRequest("POST", `/api/admin/unified-pricing/lists/${priceListId}/assignments`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}
+
+export function useDeleteUnifiedAssignment() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { priceListId: string; assignmentId: string }>({
+    mutationFn: async ({ assignmentId }) => { await apiRequest("DELETE", `/api/admin/unified-pricing/assignments/${assignmentId}`); },
+    onSuccess: (_d, vars) => invalidateUnifiedPricing(qc, vars.priceListId),
+  });
+}

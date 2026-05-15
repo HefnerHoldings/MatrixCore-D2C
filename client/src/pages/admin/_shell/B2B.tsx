@@ -14,11 +14,10 @@ import { formatCurrency } from "@/hooks/useAdminApi";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("b2b");
 
-type TabId = "kunder" | "prislister" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
+type TabId = "kunder" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "kunder", label: "Bedriftskunder" },
-  { id: "prislister", label: "Prislister" },
   { id: "tilbud", label: "Tilbud" },
   { id: "godkjenninger", label: "Godkjenninger" },
   { id: "kontrakt", label: "Kontrakt-priser" },
@@ -58,15 +57,6 @@ interface BusinessUser {
 }
 
 const MEMBER_ROLES = ["admin", "purchaser", "viewer"] as const;
-
-interface PriceList {
-  id: string;
-  name: string;
-  currency: string;
-  isActive: boolean;
-  validFrom: string | null;
-  validTo: string | null;
-}
 
 interface Quote {
   id: string;
@@ -642,88 +632,10 @@ function KunderPanel() {
   );
 }
 
-function PrislisterPanel() {
-  const { toast } = useToast();
-  const { data, isLoading } = useQuery({
-    queryKey: ["b2b", "price-lists"],
-    queryFn: () => getJSON<{ items: PriceList[] }>("/api/admin/b2b/price-lists"),
-  });
-  const [name, setName] = useState("");
-  const [currency, setCurrency] = useState("NOK");
-  const createMut = useMutation({
-    mutationFn: () => postJSON("/api/admin/b2b/price-lists", { name, currency, isActive: true }),
-    onSuccess: () => {
-      toast({ title: "Prisliste opprettet" });
-      setName("");
-      queryClient.invalidateQueries({ queryKey: ["b2b", "price-lists"] });
-    },
-    onError: (e: Error) => toast({ title: "Feilet", description: e.message, variant: "destructive" }),
-  });
-
-  return (
-    <Card title="Prislister">
-      <div className="mb-4 flex gap-2 items-center">
-        <input
-          className="px-2 py-1.5 rounded border border-slate-300 text-sm flex-1"
-          placeholder="Navn på prisliste"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          data-testid="input-price-list-name"
-        />
-        <select
-          className="px-2 py-1.5 rounded border border-slate-300 text-sm"
-          value={currency}
-          onChange={(e) => setCurrency(e.target.value)}
-          data-testid="select-price-list-currency"
-        >
-          <option value="NOK">NOK</option>
-          <option value="EUR">EUR</option>
-          <option value="USD">USD</option>
-          <option value="SEK">SEK</option>
-        </select>
-        <button
-          type="button"
-          className="px-3 py-1.5 rounded bg-slate-900 text-white text-xs disabled:opacity-50"
-          disabled={!name || createMut.isPending}
-          onClick={() => createMut.mutate()}
-          data-testid="button-create-price-list"
-        >
-          + Opprett
-        </button>
-      </div>
-      {isLoading ? (
-        <div className="text-sm text-slate-500 py-6">Laster prislister...</div>
-      ) : !data?.items?.length ? (
-        <div className="text-sm text-slate-500 py-6">Ingen prislister enda.</div>
-      ) : (
-        <table className="w-full text-sm">
-          <thead className="text-xs text-slate-500">
-            <tr>
-              <th className="text-left px-2 py-2">Navn</th>
-              <th className="text-left px-2 py-2">Valuta</th>
-              <th className="text-left px-2 py-2">Status</th>
-              <th className="text-left px-2 py-2">Gyldig fra</th>
-              <th className="text-left px-2 py-2">Gyldig til</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((p) => (
-              <tr key={p.id} className="border-t border-slate-100" data-testid={`row-price-list-${p.id}`}>
-                <td className="px-2 py-2">{p.name}</td>
-                <td className="px-2 py-2">{p.currency}</td>
-                <td className="px-2 py-2">
-                  <StatusPill tone={p.isActive ? "ok" : "neutral"}>{p.isActive ? "aktiv" : "inaktiv"}</StatusPill>
-                </td>
-                <td className="px-2 py-2 text-slate-500">{fmtDate(p.validFrom)}</td>
-                <td className="px-2 py-2 text-slate-500">{fmtDate(p.validTo)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Card>
-  );
-}
+// Task #2411 — PrislisterPanel fjernet. Prislister lever nå i den unified
+// admin-siden /admin/nettbutikk/prislister (B2C, B2B, abo, kampanje,
+// wholesale-cross-org i én oversikt). Den gamle B2B-only-panelen ble
+// erstattet for å unngå to konkurrerende sannhetskilder for samme data.
 
 interface BuilderLine {
   productId: string;
@@ -1281,7 +1193,6 @@ export default function B2B() {
       </div>
 
       {tab === "kunder" && <KunderPanel />}
-      {tab === "prislister" && <PrislisterPanel />}
       {tab === "tilbud" && <TilbudPanel />}
       {tab === "godkjenninger" && <GodkjenningerPanel />}
       {tab === "kontrakt" && <KontraktPanel />}

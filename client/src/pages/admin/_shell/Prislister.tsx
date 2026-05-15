@@ -1,67 +1,36 @@
-// B2B-prislister (Task #451 + UX-løft Task #1943 + Task #1944).
+// Task #2411 — Unified prislister-admin (Steg 6 fra Task #2375).
 //
-// Task #1943 — løft til samme nivå som resten av NerveShell:
-//   - useAdminApi/React Query istedenfor rå fetch
-//   - kunde-autosuggest (skriv navn → få kunde, lagrer UUID under panseret)
-//   - rediger / slett / aktiver-toggle per prisliste
-//   - CSV-import (drag-drop, headers, dry-run, confirm)
-//   - EmptyState når katalogen er tom
-//   - lucide-ikon i navet (se _shell.tsx)
-//   - radio "tildel via kunde / org.nr" + valuta-dropdown på opprett
-//
-// Task #1944 — defaultDiscountPct (standardrabatt for hele lista), minQty
-// per linje, og produktslug-autosuggest mot /api/admin/products?search=.
-// defaultDiscountPct og minQty enforces i checkout / manuell ordre /
-// fornyelse via `lookupPriceListItemPrice`.
+// Erstatter både den gamle Sales-Engine-prisliste-siden og B2B-tabens
+// prisliste-panel. Viser alle unified_price_lists (B2C, B2B, abo,
+// kampanje, wholesale-cross-org) med:
+//   - filter på kanal/organisasjon/brand
+//   - CRUD på lister (navn, kanal, prioritet, default-rabatt, valuta)
+//   - CRUD på items (inkl. cycle-index- og fulfillment-felter)
+//   - CRUD på assignments (kunde/konto/segment/orgnummer)
+//   - pricing-rules-status (mustBlock/hasWarn) pr. linje
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { AdminEmptyState } from "./_states";
 import {
   formatCurrency,
-  usePriceLists,
-  usePriceListDetail,
-  useCreatePriceList,
-  useUpdatePriceList,
-  useDeletePriceList,
-  useCreatePriceListItem,
-  useUpdatePriceListItem,
-  useDeletePriceListItem,
-  useCreatePriceListAssignment,
-  useDeletePriceListAssignment,
-  useBulkImportPriceListItems,
+  useUnifiedPriceLists,
+  useUnifiedPriceListDetail,
+  useCreateUnifiedPriceList,
+  useUpdateUnifiedPriceList,
+  useDeleteUnifiedPriceList,
+  useCreateUnifiedItem,
+  useUpdateUnifiedItem,
+  useDeleteUnifiedItem,
+  useCreateUnifiedAssignment,
+  useDeleteUnifiedAssignment,
   useSearchSalesCustomers,
-  useBundlesForPriceList,
+  type UnifiedPriceListRow,
+  type UnifiedPriceListChannel,
   type SalesCustomerSuggestion,
-  type PriceListRow,
-  type PriceListBulkResult,
-  type BundleSummary,
 } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
-import { useTranslation } from "react-i18next";
-import { Pencil, Trash2, Power, Upload, X, Check } from "lucide-react";
-import { ApiError } from "@/lib/queryClient";
-
-// Task #1959 — backend (Task #1945) returnerer 409 med
-// `{ error: "duplicate_item", field: "sku" | "productSlug", message }`
-// når en SKU/slug allerede finnes i samme prisliste. Vi parser
-// `ApiError.rawBody` slik at UI kan vise inline-feil ved riktig felt
-// uten å miste skjema-verdiene brukeren skrev inn.
-interface DuplicateItemError {
-  field: "sku" | "productSlug";
-  message: string;
-}
-function parseDuplicateItemError(err: unknown): DuplicateItemError | null {
-  if (!(err instanceof ApiError) || err.status !== 409) return null;
-  try {
-    const body = JSON.parse(err.rawBody) as { error?: string; field?: string; message?: string } | null;
-    if (!body || body.error !== "duplicate_item") return null;
-    if (body.field !== "sku" && body.field !== "productSlug") return null;
-    return { field: body.field, message: typeof body.message === "string" ? body.message : "" };
-  } catch {
-    return null;
-  }
-}
+import { Pencil, Trash2, Power, X, Check, AlertTriangle, ShieldAlert } from "lucide-react";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("prislister");
@@ -69,366 +38,240 @@ const nav = nettbutikkNav("prislister");
 const CURRENCIES = ["NOK", "EUR", "SEK", "USD"] as const;
 type Currency = (typeof CURRENCIES)[number];
 
-interface CsvRow {
-  productName: string;
-  productSlug: string | null;
-  sku: string | null;
-  unitPriceExVatOre: number;
-  minQty: number;
+const CHANNELS: Array<{ value: UnifiedPriceListChannel; label: string }> = [
+  { value: "all", label: "Alle kanaler" },
+  { value: "b2c", label: "B2C" },
+  { value: "b2b", label: "B2B" },
+  { value: "subscription", label: "Abonnement" },
+  { value: "campaign", label: "Kampanje" },
+  { value: "wholesale_cross_org", label: "Wholesale (cross-org)" },
+];
+
+const FULFILLMENTS = [
+  { value: "all", label: "Alle" },
+  { value: "own_warehouse", label: "Eget lager" },
+  { value: "threepl", label: "3PL" },
+  { value: "dropship_supplier", label: "Dropship leverandør" },
+  { value: "dropship_production", label: "Dropship produksjon" },
+  { value: "cross_dock", label: "Cross-dock" },
+];
+
+function channelLabel(c: UnifiedPriceListChannel): string {
+  return CHANNELS.find((x) => x.value === c)?.label ?? c;
 }
 
-function parseCsv(text: string): { rows: CsvRow[]; errors: string[] } {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length === 0) return { rows: [], errors: ["CSV-fil er tom"] };
-  const headerLine = lines[0];
-  const sep = headerLine.includes(";") ? ";" : ",";
-  const headers = headerLine.split(sep).map((h) => h.trim());
-  const required = ["productName", "unitPriceExVatOre"];
-  const missing = required.filter((r) => !headers.includes(r));
-  if (missing.length) return { rows: [], errors: [`Mangler kolonne(r): ${missing.join(", ")}`] };
-
-  const idx = (name: string) => headers.indexOf(name);
-  const iName = idx("productName");
-  const iSlug = idx("productSlug");
-  const iSku = idx("sku");
-  const iPrice = idx("unitPriceExVatOre");
-  const iMin = idx("minQty");
-
-  const rows: CsvRow[] = [];
-  const errors: string[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(sep).map((c) => c.trim());
-    const name = cols[iName] ?? "";
-    const priceRaw = cols[iPrice] ?? "";
-    if (!name) { errors.push(`Linje ${i + 1}: mangler productName`); continue; }
-    const price = parseInt(priceRaw, 10);
-    if (!Number.isFinite(price) || price < 0) { errors.push(`Linje ${i + 1}: ugyldig unitPriceExVatOre "${priceRaw}"`); continue; }
-    rows.push({
-      productName: name,
-      productSlug: iSlug >= 0 && cols[iSlug] ? cols[iSlug] : null,
-      sku: iSku >= 0 && cols[iSku] ? cols[iSku] : null,
-      unitPriceExVatOre: price,
-      minQty: iMin >= 0 && cols[iMin] ? Math.max(1, parseInt(cols[iMin], 10) || 1) : 1,
-    });
+function channelTone(c: UnifiedPriceListChannel): string {
+  switch (c) {
+    case "b2c": return "bg-sky-100 text-sky-800 border-sky-200";
+    case "b2b": return "bg-violet-100 text-violet-800 border-violet-200";
+    case "subscription": return "bg-emerald-100 text-emerald-800 border-emerald-200";
+    case "campaign": return "bg-amber-100 text-amber-800 border-amber-200";
+    case "wholesale_cross_org": return "bg-rose-100 text-rose-800 border-rose-200";
+    default: return "bg-slate-100 text-slate-700 border-slate-200";
   }
-  return { rows, errors };
-}
-
-interface ProductSuggestion {
-  id: string;
-  name: string;
-  slug: string;
-  sku?: string | null;
-  basePriceOre?: number | null;
 }
 
 export default function Prislister() {
-  const { t } = useTranslation();
   const { toast } = useToast();
 
-  const listsQ = usePriceLists();
-  const lists = listsQ.data?.priceLists ?? [];
+  const listsQ = useUnifiedPriceLists();
+  const lists = listsQ.data?.lists ?? [];
+
+  const [filterChannel, setFilterChannel] = useState<"all-channels" | UnifiedPriceListChannel>("all-channels");
+  const [filterOrg, setFilterOrg] = useState<string>("all");
+  const [filterBrand, setFilterBrand] = useState<string>("all");
+
+  const orgOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const l of lists) {
+      if (l.organizationId && l.organizationName) seen.set(l.organizationId, l.organizationName);
+    }
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+  }, [lists]);
+
+  const brandOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const l of lists) {
+      if (l.brandId && l.brandName) seen.set(l.brandId, l.brandName);
+    }
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+  }, [lists]);
+
+  const filteredLists = useMemo(() => lists.filter((l) => {
+    if (filterChannel !== "all-channels" && l.channel !== filterChannel) return false;
+    if (filterOrg !== "all" && l.organizationId !== filterOrg) return false;
+    if (filterBrand !== "all" && l.brandId !== filterBrand) return false;
+    return true;
+  }), [lists, filterChannel, filterOrg, filterBrand]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const detailQ = usePriceListDetail(selectedId);
+  useEffect(() => {
+    if (selectedId && !lists.find((l) => l.id === selectedId)) setSelectedId(null);
+    if (!selectedId && filteredLists.length > 0) setSelectedId(filteredLists[0].id);
+  }, [filteredLists, lists, selectedId]);
+
+  const detailQ = useUnifiedPriceListDetail(selectedId);
   const detail = detailQ.data;
   const items = detail?.items ?? [];
   const assignments = detail?.assignments ?? [];
 
-  // Auto-velg første liste når detalj-id ikke lenger eksisterer.
-  useEffect(() => {
-    if (!selectedId && lists.length > 0) setSelectedId(lists[0].id);
-    if (selectedId && lists.length > 0 && !lists.find((l) => l.id === selectedId)) {
-      setSelectedId(lists[0].id);
-    }
-  }, [lists, selectedId]);
+  // ---- Create list form ----
+  const [newName, setNewName] = useState("");
+  const [newChannel, setNewChannel] = useState<UnifiedPriceListChannel>("b2c");
+  const [newCurrency, setNewCurrency] = useState<Currency>("NOK");
+  const [newPriority, setNewPriority] = useState("100");
+  const [newDiscountPct, setNewDiscountPct] = useState("0");
 
-  // Skjema — opprett liste
-  const [newListName, setNewListName] = useState("");
-  const [newListType, setNewListType] = useState<"b2c" | "b2b">("b2b");
-  const [newListCurrency, setNewListCurrency] = useState<Currency>("NOK");
-  // Task #1944 — standardrabatt for hele listen (% av produktets basispris).
-  // Brukes som fallback når en produkt-linje ikke finnes eksplisitt.
-  const [newListDiscountPct, setNewListDiscountPct] = useState("");
+  // ---- Add item form ----
+  const [itemSlug, setItemSlug] = useState("");
+  const [itemSku, setItemSku] = useState("");
+  const [itemName, setItemName] = useState("");
+  const [itemPriceKr, setItemPriceKr] = useState("");
+  const [itemMinQty, setItemMinQty] = useState("1");
+  const [itemFulfillment, setItemFulfillment] = useState("all");
+  const [itemCycleMin, setItemCycleMin] = useState("");
+  const [itemCycleMax, setItemCycleMax] = useState("");
 
-  // Skjema — legg til linje
-  const [newItemName, setNewItemName] = useState("");
-  const [newItemSlug, setNewItemSlug] = useState("");
-  const [newItemSku, setNewItemSku] = useState("");
-  const [newItemPrice, setNewItemPrice] = useState("");
-  // Task #1944 — minQty per linje. Hvis kunden bestiller færre enn dette
-  // i checkout/manuell ordre, faller vi tilbake til standard-pris.
-  const [newItemMinQty, setNewItemMinQty] = useState("1");
-
-  // Task #1957 — pakke vs produkt-fane. Når "pakke" er valgt henter vi en
-  // liste med aktive bundles og lar admin velge én fra dropdown. Lagring
-  // fyller `sku` med pakkens `bundleSku` (oppslagsnøkkel server-side) og
-  // `productName` med pakkens navn — slik at server-siden i Task #1951
-  // gjenkjenner linjen som en pakke-overstyring.
-  const [itemKind, setItemKind] = useState<"product" | "bundle">("product");
-  const [newBundleId, setNewBundleId] = useState<string>("");
-  const bundlesQ = useBundlesForPriceList();
-  const allBundles: BundleSummary[] = bundlesQ.data?.bundles ?? [];
-  const activeBundles = allBundles.filter((b) => b.status === "active");
-  const bundleSkuSet = new Set(allBundles.map((b) => b.bundleSku));
-
-  // Task #1944 — produkt-autosuggest for slug-feltet.
-  const [productSuggestions, setProductSuggestions] = useState<ProductSuggestion[]>([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [productQuery, setProductQuery] = useState("");
-
-  // Task #1959 — inline-feil ved SKU/slug-duplikat (409 fra backend).
-  const [itemFieldError, setItemFieldError] = useState<DuplicateItemError | null>(null);
-
-  // Skjema — tildelinger
-  const [assignMode, setAssignMode] = useState<"customer" | "org">("customer");
-  const [assignCustomer, setAssignCustomer] = useState<SalesCustomerSuggestion | null>(null);
+  // ---- Add assignment form ----
+  const [assignMode, setAssignMode] = useState<"customer" | "org" | "segment">("customer");
   const [customerSearch, setCustomerSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [newAssignOrg, setNewAssignOrg] = useState("");
-
+  const [assignCustomer, setAssignCustomer] = useState<SalesCustomerSuggestion | null>(null);
+  const [assignOrg, setAssignOrg] = useState("");
+  const [assignSegment, setAssignSegment] = useState("");
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(customerSearch), 220);
-    return () => clearTimeout(t);
+    const tm = setTimeout(() => setDebouncedSearch(customerSearch), 220);
+    return () => clearTimeout(tm);
   }, [customerSearch]);
   const customerSuggestQ = useSearchSalesCustomers(debouncedSearch);
   const customerSuggestions = customerSuggestQ.data?.customers ?? [];
 
-  // Edit-drawer
-  const [editingList, setEditingList] = useState<PriceListRow | null>(null);
+  // ---- Edit drawer ----
+  const [editingList, setEditingList] = useState<UnifiedPriceListRow | null>(null);
 
-  // CSV-import
-  const [csvOpen, setCsvOpen] = useState(false);
-
-  // Mutations
-  const createList = useCreatePriceList();
-  const updateList = useUpdatePriceList();
-  const deleteList = useDeletePriceList();
-  const createItem = useCreatePriceListItem();
-  const updateItem = useUpdatePriceListItem();
-  const deleteItem = useDeletePriceListItem();
-
-  // Task #1960 — inline-redigering av eksisterende linjer (pris, min antall,
-  // produktnavn). Pakke-linjer (sku matcher en bundleSku) får ikke endre
-  // navn — det styres av selve pakken — men pris og min antall kan endres.
-  const [editingItemId, setEditingItemId] = useState<string | null>(null);
-  const [editItemName, setEditItemName] = useState("");
+  // ---- Inline item edit ----
+  const [editItemId, setEditItemId] = useState<string | null>(null);
   const [editItemPrice, setEditItemPrice] = useState("");
   const [editItemMinQty, setEditItemMinQty] = useState("1");
+  useEffect(() => { setEditItemId(null); }, [selectedId]);
 
-  // Nullstill inline-edit-state når brukeren bytter prisliste, så vi ikke
-  // havner i en tilstand hvor vi prøver å lagre mot en linje som ikke finnes
-  // i den nye listen.
-  useEffect(() => {
-    setEditingItemId(null);
-    setEditItemName("");
-    setEditItemPrice("");
-    setEditItemMinQty("1");
-  }, [selectedId]);
+  // Mutations
+  const createList = useCreateUnifiedPriceList();
+  const updateList = useUpdateUnifiedPriceList();
+  const deleteList = useDeleteUnifiedPriceList();
+  const createItem = useCreateUnifiedItem();
+  const updateItem = useUpdateUnifiedItem();
+  const deleteItem = useDeleteUnifiedItem();
+  const createAssignment = useCreateUnifiedAssignment();
+  const deleteAssignment = useDeleteUnifiedAssignment();
 
-  const startEditItem = (it: { id: string; productName: string; unitPriceExVat: number; minQty: number }) => {
-    setEditingItemId(it.id);
-    setEditItemName(it.productName);
-    setEditItemPrice((it.unitPriceExVat / 100).toString());
-    setEditItemMinQty(String(it.minQty ?? 1));
-  };
-  const cancelEditItem = () => {
-    setEditingItemId(null);
-    setEditItemName("");
-    setEditItemPrice("");
-    setEditItemMinQty("1");
-  };
-  const saveEditItem = async () => {
-    if (!selectedId || !editingItemId) return;
-    if (!editItemPrice.trim()) {
-      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
-      return;
-    }
-    const ore = Math.round(Number(editItemPrice) * 100);
-    if (!Number.isFinite(ore) || ore < 0) {
-      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
-      return;
-    }
-    const minQty = Math.max(1, parseInt(editItemMinQty, 10) || 1);
-    const trimmedName = editItemName.trim();
-    if (!trimmedName) {
-      toast({ title: t("prislister.toast.itemRequired", "Produktnavn og pris er påkrevd"), variant: "destructive" });
-      return;
-    }
-    try {
-      await updateItem.mutateAsync({
-        priceListId: selectedId,
-        itemId: editingItemId,
-        patch: { productName: trimmedName, unitPriceExVat: ore, minQty },
-      });
-      toast({ title: t("prislister.toast.itemUpdated", "Linjen ble oppdatert") });
-      cancelEditItem();
-    } catch (err) {
-      toast({ title: t("prislister.toast.updateFailed", "Oppdatering feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
-    }
-  };
-  const createAssignment = useCreatePriceListAssignment();
-  const deleteAssignment = useDeletePriceListAssignment();
-
-  // Task #1944 — debouncet søk mot produkter for autosuggest av slug.
-  // Gjenbruker den eksisterende /api/admin/products?search=…-routen.
-  useEffect(() => {
-    const q = productQuery.trim();
-    if (q.length < 2) { setProductSuggestions([]); return; }
-    const timer = setTimeout(async () => {
-      try {
-        const r = await fetch(`/api/admin/products?search=${encodeURIComponent(q)}`, { credentials: "include" });
-        if (r.ok) {
-          const j = await r.json();
-          const list = Array.isArray(j) ? j : (j.products ?? []);
-          setProductSuggestions(list.slice(0, 8));
-        }
-      } catch { /* stilltient */ }
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [productQuery]);
-
-  const onCreate = async () => {
-    if (!newListName.trim()) return;
-    const pct = newListDiscountPct.trim() ? Number(newListDiscountPct) : 0;
-    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-      toast({ title: t("prislister.toast.invalidDiscount", "Ugyldig rabatt-prosent (0–100)"), variant: "destructive" });
+  const onCreateList = async () => {
+    if (!newName.trim()) return;
+    const pct = Number(newDiscountPct) || 0;
+    if (pct < 0 || pct > 100) {
+      toast({ title: "Rabatt må være 0–100", variant: "destructive" });
       return;
     }
     try {
       const r = await createList.mutateAsync({
-        name: newListName.trim(),
-        currency: newListCurrency,
-        customerType: newListType,
-        isActive: true,
-        // defaultDiscountPct sendes med selv om hook-typen ikke kjenner feltet
-        // — backend (Task #1944) tar imot og lagrer det.
-        ...({ defaultDiscountPct: Math.round(pct) } as Record<string, unknown>),
+        name: newName.trim(),
+        channel: newChannel,
+        currency: newCurrency,
+        priority: Math.max(1, Number(newPriority) || 100),
+        defaultDiscountPct: Math.round(pct),
+        active: true,
       });
-      toast({ title: t("prislister.toast.created", "Prisliste opprettet") });
-      setNewListName("");
-      setNewListDiscountPct("");
-      setSelectedId(r.priceList.id);
+      toast({ title: "Prisliste opprettet" });
+      setNewName(""); setNewDiscountPct("0"); setNewPriority("100");
+      setSelectedId(r.list.id);
     } catch (err) {
-      toast({ title: t("prislister.toast.createFailed", "Kunne ikke opprette prisliste"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Kunne ikke opprette", description: (err as Error).message, variant: "destructive" });
     }
   };
 
   const onAddItem = async () => {
     if (!selectedId) return;
-    if (!newItemPrice.trim()) {
-      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
+    if (!itemPriceKr.trim()) {
+      toast({ title: "Pris er påkrevd", variant: "destructive" });
       return;
     }
-    const ore = Math.round(Number(newItemPrice) * 100);
+    const ore = Math.round(Number(itemPriceKr) * 100);
     if (!Number.isFinite(ore) || ore < 0) {
-      toast({ title: t("prislister.toast.invalidPrice", "Ugyldig pris"), variant: "destructive" });
+      toast({ title: "Ugyldig pris", variant: "destructive" });
       return;
     }
-    const minQty = Math.max(1, parseInt(newItemMinQty, 10) || 1);
-    setItemFieldError(null);
-
-    // Task #1957 — pakke-modus: hent bundle, sett sku=bundleSku og produktnavn
-    // automatisk så server-siden (Task #1951) finner pakke-linjen via SKU-oppslag.
-    if (itemKind === "bundle") {
-      const bundle = activeBundles.find((b) => b.id === newBundleId);
-      if (!bundle) {
-        toast({ title: t("prislister.toast.pickBundle", "Velg en pakke fra listen"), variant: "destructive" });
-        return;
-      }
-      try {
-        await createItem.mutateAsync({
-          priceListId: selectedId,
-          productName: bundle.name,
-          productSlug: null,
-          sku: bundle.bundleSku,
-          unitPriceExVat: ore,
-          minQty,
-        });
-        setNewBundleId(""); setNewItemPrice(""); setNewItemMinQty("1");
-      } catch (err) {
-        toast({ title: t("prislister.toast.addItemFailed", "Kunne ikke legge til linje"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
-      }
-      return;
-    }
-
-    if (!newItemName.trim()) {
-      toast({ title: t("prislister.toast.itemRequired", "Produktnavn og pris er påkrevd"), variant: "destructive" });
+    if (!itemSlug.trim() && !itemSku.trim() && !itemName.trim()) {
+      toast({ title: "Oppgi minst slug, sku eller produktnavn", variant: "destructive" });
       return;
     }
     try {
       await createItem.mutateAsync({
         priceListId: selectedId,
-        productName: newItemName.trim(),
-        productSlug: newItemSlug.trim() || null,
-        sku: newItemSku.trim() || null,
-        unitPriceExVat: ore,
-        minQty,
+        body: {
+          productSlug: itemSlug.trim() || null,
+          sku: itemSku.trim() || null,
+          productName: itemName.trim() || null,
+          priceOre: ore,
+          minQuantity: Math.max(1, Number(itemMinQty) || 1),
+          fulfillmentMethod: itemFulfillment,
+          cycleIndexMin: itemCycleMin.trim() ? Number(itemCycleMin) : null,
+          cycleIndexMax: itemCycleMax.trim() ? Number(itemCycleMax) : null,
+        },
       });
-      setNewItemName(""); setNewItemSlug(""); setNewItemSku(""); setNewItemPrice(""); setNewItemMinQty("1");
-      setProductQuery("");
-      setProductSuggestions([]);
+      setItemSlug(""); setItemSku(""); setItemName(""); setItemPriceKr(""); setItemMinQty("1");
+      setItemCycleMin(""); setItemCycleMax(""); setItemFulfillment("all");
     } catch (err) {
-      // Task #1959 — 409 duplicate_item: vis inline-feil ved riktig felt
-      // og behold skjema-verdiene så brukeren kan rette uten å starte på nytt.
-      const dup = parseDuplicateItemError(err);
-      if (dup) {
-        setItemFieldError(dup);
-        toast({ title: dup.message, variant: "destructive" });
-        return;
-      }
-      toast({ title: t("prislister.toast.addItemFailed", "Kunne ikke legge til linje"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Kunne ikke legge til linje", description: (err as Error).message, variant: "destructive" });
     }
   };
 
-  const onPickSuggestion = (p: ProductSuggestion) => {
-    setNewItemName(p.name);
-    setNewItemSlug(p.slug);
-    if (p.sku) setNewItemSku(p.sku);
-    setProductQuery("");
-    setProductSuggestions([]);
-    setShowSuggestions(false);
+  const startEditItem = (id: string, priceOre: number, minQ: number) => {
+    setEditItemId(id);
+    setEditItemPrice((priceOre / 100).toString());
+    setEditItemMinQty(String(minQ));
   };
-
-  const onDeleteItem = async (id: string) => {
-    if (!selectedId) return;
+  const saveEditItem = async () => {
+    if (!selectedId || !editItemId) return;
+    const ore = Math.round(Number(editItemPrice) * 100);
+    if (!Number.isFinite(ore) || ore < 0) {
+      toast({ title: "Ugyldig pris", variant: "destructive" });
+      return;
+    }
     try {
-      await deleteItem.mutateAsync({ priceListId: selectedId, itemId: id });
+      await updateItem.mutateAsync({
+        priceListId: selectedId,
+        itemId: editItemId,
+        patch: { priceOre: ore, minQuantity: Math.max(1, Number(editItemMinQty) || 1) },
+      });
+      setEditItemId(null);
     } catch (err) {
-      toast({ title: t("prislister.toast.deleteItemFailed", "Sletting feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Oppdatering feilet", description: (err as Error).message, variant: "destructive" });
     }
   };
 
   const onAddAssignment = async () => {
     if (!selectedId) return;
-    const body: { customerId?: string; orgNumber?: string } = {};
+    const body: { customerId?: string; orgNumber?: string; segmentKey?: string } = {};
     if (assignMode === "customer") {
       if (!assignCustomer) {
-        toast({ title: t("prislister.toast.pickCustomer", "Velg en kunde fra autosuggest"), variant: "destructive" });
+        toast({ title: "Velg en kunde", variant: "destructive" });
         return;
       }
       body.customerId = assignCustomer.id;
+    } else if (assignMode === "org") {
+      const org = assignOrg.replace(/\D/g, "");
+      if (org.length !== 9) { toast({ title: "Org.nr må være 9 siffer", variant: "destructive" }); return; }
+      body.orgNumber = org;
     } else {
-      const orgClean = newAssignOrg.replace(/\D/g, "");
-      if (orgClean.length !== 9) {
-        toast({ title: t("prislister.toast.invalidOrg", "Org.nr må være 9 siffer"), variant: "destructive" });
-        return;
-      }
-      body.orgNumber = orgClean;
+      if (!assignSegment.trim()) { toast({ title: "Segment-nøkkel påkrevd", variant: "destructive" }); return; }
+      body.segmentKey = assignSegment.trim();
     }
     try {
-      await createAssignment.mutateAsync({ priceListId: selectedId, ...body });
-      setAssignCustomer(null); setCustomerSearch(""); setNewAssignOrg("");
-      toast({ title: t("prislister.toast.assignmentCreated", "Tildeling opprettet") });
+      await createAssignment.mutateAsync({ priceListId: selectedId, body });
+      setAssignCustomer(null); setCustomerSearch(""); setAssignOrg(""); setAssignSegment("");
+      toast({ title: "Tildeling opprettet" });
     } catch (err) {
-      toast({ title: t("prislister.toast.assignFailed", "Tildeling feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
-    }
-  };
-
-  const onDeleteAssignment = async (id: string) => {
-    if (!selectedId) return;
-    try { await deleteAssignment.mutateAsync({ priceListId: selectedId, assignmentId: id }); } catch (err) {
-      toast({ title: t("prislister.toast.removeAssignFailed", "Fjerning feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Tildeling feilet", description: (err as Error).message, variant: "destructive" });
     }
   };
 
@@ -439,38 +282,42 @@ export default function Prislister() {
         id: editingList.id,
         patch: {
           name: editingList.name,
+          channel: editingList.channel,
           currency: editingList.currency,
-          customerType: editingList.customerType as "b2b" | "b2c" | "wholesale",
-          isActive: editingList.isActive,
+          priority: editingList.priority,
+          defaultDiscountPct: editingList.defaultDiscountPct,
+          active: editingList.active,
+          description: editingList.description,
         },
       });
-      toast({ title: t("prislister.toast.updated", "Prislisten ble oppdatert") });
+      toast({ title: "Prisliste oppdatert" });
       setEditingList(null);
     } catch (err) {
-      toast({ title: t("prislister.toast.updateFailed", "Oppdatering feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Oppdatering feilet", description: (err as Error).message, variant: "destructive" });
     }
   };
 
-  const onToggleActive = async (l: PriceListRow) => {
+  const onToggleActive = async (l: UnifiedPriceListRow) => {
     try {
-      await updateList.mutateAsync({ id: l.id, patch: { isActive: !l.isActive } });
-      toast({ title: l.isActive ? t("prislister.toast.deactivated", "Prisliste deaktivert") : t("prislister.toast.activated", "Prisliste aktivert") });
+      await updateList.mutateAsync({ id: l.id, patch: { active: !l.active } });
     } catch (err) {
-      toast({ title: t("prislister.toast.updateFailed", "Oppdatering feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Oppdatering feilet", description: (err as Error).message, variant: "destructive" });
     }
   };
 
-  const onDeleteList = async (l: PriceListRow) => {
-    if (!confirm(t("prislister.confirmDelete", "Slett prisliste \"{{name}}\"? Linjer og tildelinger forsvinner.", { name: l.name }))) return;
+  const onDeleteList = async (l: UnifiedPriceListRow) => {
+    if (!confirm(`Slett prisliste "${l.name}"? Linjer og tildelinger forsvinner.`)) return;
     try {
       await deleteList.mutateAsync(l.id);
-      toast({ title: t("prislister.toast.deleted", "Prisliste slettet") });
       if (selectedId === l.id) setSelectedId(null);
-      setEditingList(null);
+      toast({ title: "Prisliste slettet" });
     } catch (err) {
-      toast({ title: t("prislister.toast.deleteFailed", "Sletting feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+      toast({ title: "Sletting feilet", description: (err as Error).message, variant: "destructive" });
     }
   };
+
+  const totalItems = lists.reduce((s, l) => s + l.itemCount, 0);
+  const totalAssignments = lists.reduce((s, l) => s + l.assignmentCount, 0);
 
   return (
     <NerveShell
@@ -478,390 +325,301 @@ export default function Prislister() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Prislister"]}
-      pageTitle="Prislister (B2B)"
-      pageSubtitle={t("prislister.subtitle", "Egne priser per kunde eller org.nr")}
+      pageTitle="Prislister"
+      pageSubtitle="Felles oversikt for B2C, B2B, abonnement, kampanje og wholesale"
       nav={nav}
       accent={accent}
     >
       <div className="grid grid-cols-3 gap-3 mb-4">
-        <KpiCard label={t("adminPages.prislister.kpiCount")} value={String(lists.length)} accent={accent} testId="kpi-list-count" />
-        <KpiCard label={t("adminPages.prislister.kpiItems")} value={String(lists.reduce((s, l) => s + l.itemCount, 0))} accent={accent} testId="kpi-item-count" />
-        <KpiCard label={t("adminPages.prislister.kpiAssignments")} value={String(lists.reduce((s, l) => s + l.assignmentCount, 0))} accent={accent} testId="kpi-assignment-count" />
+        <KpiCard label="Antall lister" value={String(lists.length)} accent={accent} testId="kpi-list-count" />
+        <KpiCard label="Linjer totalt" value={String(totalItems)} accent={accent} testId="kpi-item-count" />
+        <KpiCard label="Tildelinger totalt" value={String(totalAssignments)} accent={accent} testId="kpi-assignment-count" />
       </div>
+
+      {/* Filtre */}
+      <Card title="Filter" className="mb-3">
+        <div className="flex flex-wrap gap-2 items-end">
+          <label className="text-xs">
+            Kanal
+            <select
+              data-testid="filter-channel"
+              value={filterChannel}
+              onChange={(e) => setFilterChannel(e.target.value as typeof filterChannel)}
+              className="block px-2 py-1 border border-slate-200 rounded text-sm"
+            >
+              <option value="all-channels">Alle kanaler</option>
+              {CHANNELS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </label>
+          <label className="text-xs">
+            Organisasjon
+            <select
+              data-testid="filter-org"
+              value={filterOrg}
+              onChange={(e) => setFilterOrg(e.target.value)}
+              className="block px-2 py-1 border border-slate-200 rounded text-sm"
+            >
+              <option value="all">Alle</option>
+              {orgOptions.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          </label>
+          <label className="text-xs">
+            Brand
+            <select
+              data-testid="filter-brand"
+              value={filterBrand}
+              onChange={(e) => setFilterBrand(e.target.value)}
+              className="block px-2 py-1 border border-slate-200 rounded text-sm"
+            >
+              <option value="all">Alle</option>
+              {brandOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+          <div className="text-xs text-slate-500 ml-auto">
+            Viser {filteredLists.length} av {lists.length}
+          </div>
+        </div>
+      </Card>
 
       {!listsQ.isLoading && lists.length === 0 ? (
         <AdminEmptyState
           pageKey="Prislister"
           primaryAction={{
-            label: t("prislister.empty.cta", "Opprett din første prisliste"),
-            onClick: () => {
-              const el = document.querySelector<HTMLInputElement>("[data-testid=input-new-list-name]");
-              el?.focus();
-            },
+            label: "Opprett din første prisliste",
+            onClick: () => document.querySelector<HTMLInputElement>("[data-testid=input-new-list-name]")?.focus(),
             testId: "button-empty-create",
           }}
         />
       ) : null}
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title={t("adminPages.prislister.listTitle")} subtitle={listsQ.isLoading ? t("common.loading") : t("adminPages.prislister.subtitlePcs", { count: lists.length })} className="col-span-5">
+        {/* List of price lists */}
+        <Card title="Prislister" subtitle={listsQ.isLoading ? "Laster…" : `${filteredLists.length} stk.`} className="col-span-5">
           <div className="flex flex-wrap gap-2 mb-3">
             <input
               data-testid="input-new-list-name"
-              placeholder={t("adminPages.prislister.newListPlaceholder")}
-              value={newListName}
-              onChange={(e) => setNewListName(e.target.value)}
+              placeholder="Navn på prisliste"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
               className="px-3 py-1.5 border border-slate-200 rounded text-sm flex-1 min-w-[160px]"
             />
             <select
-              data-testid="select-new-list-type"
-              value={newListType}
-              onChange={(e) => setNewListType(e.target.value as "b2c" | "b2b")}
+              data-testid="select-new-list-channel"
+              value={newChannel}
+              onChange={(e) => setNewChannel(e.target.value as UnifiedPriceListChannel)}
               className="px-2 py-1.5 border border-slate-200 rounded text-sm"
             >
-              <option value="b2b">B2B</option>
-              <option value="b2c">B2C</option>
+              {CHANNELS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
             <select
               data-testid="select-new-list-currency"
-              value={newListCurrency}
-              onChange={(e) => setNewListCurrency(e.target.value as Currency)}
+              value={newCurrency}
+              onChange={(e) => setNewCurrency(e.target.value as Currency)}
               className="px-2 py-1.5 border border-slate-200 rounded text-sm"
             >
               {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
+            <input
+              data-testid="input-new-list-priority"
+              type="number"
+              min="1"
+              max="999"
+              value={newPriority}
+              onChange={(e) => setNewPriority(e.target.value)}
+              className="w-20 px-2 py-1.5 border border-slate-200 rounded text-sm"
+              title="Lavere = vinner ved konflikt (1=topp, 100=default)"
+            />
             <input
               data-testid="input-new-list-discount-pct"
               type="number"
               min="0"
               max="100"
               placeholder="Rabatt %"
-              value={newListDiscountPct}
-              onChange={(e) => setNewListDiscountPct(e.target.value)}
+              value={newDiscountPct}
+              onChange={(e) => setNewDiscountPct(e.target.value)}
               className="w-24 px-2 py-1.5 border border-slate-200 rounded text-sm"
-              title="Standard rabatt for hele listen — brukes som fallback når en produkt-linje ikke finnes"
+              title="Standard rabatt for hele listen"
             />
             <button
               data-testid="button-create-list"
-              onClick={onCreate}
-              disabled={createList.isPending}
+              onClick={onCreateList}
+              disabled={createList.isPending || !newName.trim()}
               className="text-sm bg-blue-600 text-white rounded px-3 py-1.5 disabled:opacity-50"
             >
-              {t("adminPages.prislister.newBtn")}
+              + Opprett
             </button>
           </div>
 
-          <div className="space-y-1">
-            {lists.map((l) => (
+          <div className="space-y-1 max-h-[600px] overflow-y-auto">
+            {filteredLists.map((l) => (
               <div
                 key={l.id}
                 data-testid={`row-list-${l.id}`}
-                className={`group flex items-center gap-2 text-sm px-3 py-2 rounded border ${selectedId === l.id ? "border-blue-400 bg-blue-50" : "border-slate-200 hover:bg-slate-50"} ${!l.isActive ? "opacity-60" : ""}`}
+                className={`group flex items-center gap-2 text-sm px-3 py-2 rounded border ${selectedId === l.id ? "border-blue-400 bg-blue-50" : "border-slate-200 hover:bg-slate-50"} ${!l.active ? "opacity-60" : ""}`}
               >
                 <button onClick={() => setSelectedId(l.id)} className="flex-1 text-left">
-                  <div className="font-medium text-slate-800 flex items-center gap-2">
+                  <div className="font-medium text-slate-800 flex items-center gap-2 flex-wrap">
                     {l.name}
-                    {!l.isActive && <span className="text-[10px] uppercase tracking-wider text-slate-500 border border-slate-300 px-1.5 rounded">{t("prislister.inactive", "Inaktiv")}</span>}
+                    <span className={`text-[10px] uppercase tracking-wider border px-1.5 rounded ${channelTone(l.channel)}`}>
+                      {channelLabel(l.channel)}
+                    </span>
+                    {!l.active && (
+                      <span className="text-[10px] uppercase tracking-wider text-slate-500 border border-slate-300 px-1.5 rounded">Inaktiv</span>
+                    )}
+                    {l.legacySource && (
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 border border-slate-200 px-1.5 rounded" title={`Migrert fra ${l.legacySource}`}>
+                        {l.legacySource === "sales_engine" ? "B2C-migrert" : l.legacySource === "b2b" ? "B2B-migrert" : l.legacySource}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {l.customerType.toUpperCase()} · {l.currency} · {l.itemCount} {t("prislister.lines", "linjer")} · {l.assignmentCount} {t("prislister.assignmentsShort", "tildelinger")}
-                    {l.defaultDiscountPct && l.defaultDiscountPct > 0 ? ` · −${l.defaultDiscountPct}% standard` : ""}
+                    {l.currency} · prio {l.priority} · {l.itemCount} linjer · {l.assignmentCount} tildelinger
+                    {l.defaultDiscountPct > 0 ? ` · −${l.defaultDiscountPct}% standard` : ""}
+                    {l.organizationName ? ` · ${l.organizationName}` : ""}
+                    {l.brandName ? ` · ${l.brandName}` : ""}
                   </div>
                 </button>
-                <button
-                  data-testid={`button-toggle-active-${l.id}`}
-                  onClick={() => void onToggleActive(l)}
-                  title={l.isActive ? t("prislister.deactivate", "Deaktiver") : t("prislister.activate", "Aktiver")}
-                  className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100"
-                >
+                <button data-testid={`button-toggle-active-${l.id}`} onClick={() => void onToggleActive(l)} title={l.active ? "Deaktiver" : "Aktiver"} className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100">
                   <Power size={14} />
                 </button>
-                <button
-                  data-testid={`button-edit-list-${l.id}`}
-                  onClick={() => setEditingList(l)}
-                  title={t("prislister.edit", "Rediger")}
-                  className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100"
-                >
+                <button data-testid={`button-edit-list-${l.id}`} onClick={() => setEditingList(l)} title="Rediger" className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100">
                   <Pencil size={14} />
                 </button>
-                <button
-                  data-testid={`button-delete-list-${l.id}`}
-                  onClick={() => void onDeleteList(l)}
-                  title={t("prislister.delete", "Slett")}
-                  className="text-red-500 hover:text-red-700 p-1 opacity-0 group-hover:opacity-100"
-                >
+                <button data-testid={`button-delete-list-${l.id}`} onClick={() => void onDeleteList(l)} title="Slett" className="text-red-500 hover:text-red-700 p-1 opacity-0 group-hover:opacity-100">
                   <Trash2 size={14} />
                 </button>
               </div>
             ))}
-            {lists.length === 0 && !listsQ.isLoading && (
-              <div className="text-xs text-slate-400 text-center py-4">{t("adminPages.prislister.noLists")}</div>
+            {filteredLists.length === 0 && !listsQ.isLoading && (
+              <div className="text-xs text-slate-400 text-center py-4">Ingen prislister matcher filter.</div>
             )}
           </div>
         </Card>
 
-        <Card title={t("adminPages.prislister.detailsTitle")} subtitle={selectedId ? t("adminPages.prislister.linesAssignSubtitle") : t("adminPages.prislister.selectListSubtitle")} className="col-span-7">
+        {/* Detail panel */}
+        <Card
+          title="Detaljer"
+          subtitle={selectedId ? "Linjer og tildelinger" : "Velg en prisliste til venstre"}
+          className="col-span-7"
+        >
           {!selectedId ? (
-            <div className="text-sm text-slate-400 text-center py-8">{t("adminPages.prislister.selectHint")}</div>
+            <div className="text-sm text-slate-400 text-center py-8">Velg en prisliste for å se linjer og tildelinger</div>
           ) : (
             <>
+              {/* Items */}
               <div className="mb-4">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">{t("adminPages.prislister.productLines")}</div>
-                  <button
-                    data-testid="button-open-csv-import"
-                    onClick={() => setCsvOpen(true)}
-                    className="text-xs flex items-center gap-1 text-blue-700 hover:text-blue-900"
-                  >
-                    <Upload size={12} /> {t("prislister.csv.openBtn", "Importer CSV")}
-                  </button>
-                </div>
-                {/* Task #1957 — fane: produkt vs pakke. */}
-                <div className="flex gap-1 mb-2">
-                  <button
-                    type="button"
-                    data-testid="tab-item-kind-product"
-                    onClick={() => setItemKind("product")}
-                    className={`text-xs px-3 py-1 rounded-t border-b-2 ${itemKind === "product" ? "border-blue-600 text-blue-700 font-medium" : "border-transparent text-slate-500 hover:text-slate-700"}`}
-                  >
-                    {t("prislister.tab.product", "Produkt")}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="tab-item-kind-bundle"
-                    onClick={() => setItemKind("bundle")}
-                    className={`text-xs px-3 py-1 rounded-t border-b-2 ${itemKind === "bundle" ? "border-blue-600 text-blue-700 font-medium" : "border-transparent text-slate-500 hover:text-slate-700"}`}
-                  >
-                    {t("prislister.tab.bundle", "Pakke")}
-                  </button>
-                </div>
-                {itemKind === "bundle" ? (
-                  <div className="grid grid-cols-12 gap-2 mb-2">
-                    <select
-                      data-testid="select-bundle"
-                      value={newBundleId}
-                      onChange={(e) => setNewBundleId(e.target.value)}
-                      className="col-span-6 px-2 py-1 border border-slate-200 rounded text-xs"
-                    >
-                      <option value="">{bundlesQ.isLoading ? t("common.loading", "Laster…") : t("prislister.bundle.pickPlaceholder", "Velg pakke…")}</option>
-                      {activeBundles.map((b) => (
-                        <option key={b.id} value={b.id} data-testid={`option-bundle-${b.id}`}>
-                          {b.name} · {b.bundleSku}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      data-testid="input-bundle-min-qty"
-                      type="number"
-                      min="1"
-                      placeholder="Min"
-                      value={newItemMinQty}
-                      onChange={(e) => setNewItemMinQty(e.target.value)}
-                      className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs"
-                    />
-                    <input
-                      data-testid="input-bundle-price"
-                      placeholder={t("adminPages.prislister.colPriceExVat")}
-                      value={newItemPrice}
-                      onChange={(e) => setNewItemPrice(e.target.value)}
-                      className="col-span-3 px-2 py-1 border border-slate-200 rounded text-xs"
-                    />
-                    <button
-                      data-testid="button-add-bundle-item"
-                      onClick={onAddItem}
-                      disabled={createItem.isPending}
-                      className="col-span-1 text-xs bg-blue-600 text-white rounded disabled:opacity-50"
-                    >
-                      {t("adminPages.prislister.addItemBtn")}
-                    </button>
-                    {activeBundles.length === 0 && !bundlesQ.isLoading && (
-                      <div className="col-span-12 text-[11px] text-slate-500">
-                        {t("prislister.bundle.noneActive", "Ingen aktive pakker funnet. Opprett en pakke under Lager → Pakker først.")}
-                      </div>
-                    )}
-                  </div>
-                ) : (
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Produkt-linjer</div>
+
                 <div className="grid grid-cols-12 gap-2 mb-2">
-                  <input data-testid="input-item-name" placeholder={t("adminPages.prislister.productNamePlaceholder")} value={newItemName} onChange={(e) => setNewItemName(e.target.value)} className="col-span-3 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <div className="col-span-3 relative">
-                    <input
-                      data-testid="input-item-slug"
-                      placeholder="slug (søk produkt…)"
-                      value={newItemSlug || productQuery}
-                      onChange={(e) => {
-                        setNewItemSlug("");
-                        setProductQuery(e.target.value);
-                        setShowSuggestions(true);
-                        if (itemFieldError?.field === "productSlug") setItemFieldError(null);
-                      }}
-                      onFocus={() => setShowSuggestions(true)}
-                      onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                      aria-invalid={itemFieldError?.field === "productSlug" || undefined}
-                      className={`w-full px-2 py-1 border rounded text-xs ${itemFieldError?.field === "productSlug" ? "border-red-500 bg-red-50" : "border-slate-200"}`}
-                    />
-                    {showSuggestions && productSuggestions.length > 0 && (
-                      <div data-testid="dropdown-product-suggestions" className="absolute top-full left-0 right-0 z-10 mt-0.5 bg-white border border-slate-200 rounded shadow-lg max-h-40 overflow-y-auto">
-                        {productSuggestions.map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            data-testid={`suggestion-product-${p.id}`}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => onPickSuggestion(p)}
-                            className="w-full text-left px-2 py-1 text-xs hover:bg-slate-50 border-b border-slate-50 last:border-b-0"
-                          >
-                            <div className="font-medium text-slate-800">{p.name}</div>
-                            <div className="text-[10px] text-slate-500 font-mono">{p.slug}{p.sku ? ` · ${p.sku}` : ""}</div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <input
-                    data-testid="input-item-sku"
-                    placeholder="SKU"
-                    value={newItemSku}
-                    onChange={(e) => {
-                      setNewItemSku(e.target.value);
-                      if (itemFieldError?.field === "sku") setItemFieldError(null);
-                    }}
-                    aria-invalid={itemFieldError?.field === "sku" || undefined}
-                    className={`col-span-2 px-2 py-1 border rounded text-xs ${itemFieldError?.field === "sku" ? "border-red-500 bg-red-50" : "border-slate-200"}`}
-                  />
-                  <input data-testid="input-item-price" placeholder={t("adminPages.prislister.colPriceExVat")} value={newItemPrice} onChange={(e) => setNewItemPrice(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
-                  <input data-testid="input-item-min-qty" type="number" min="1" placeholder="min antall" value={newItemMinQty} onChange={(e) => setNewItemMinQty(e.target.value)} className="col-span-1 px-2 py-1 border border-slate-200 rounded text-xs" title="Minimumsantall — pris gjelder bare hvis kunden bestiller minst dette" />
-                  <button data-testid="button-add-item" onClick={onAddItem} disabled={createItem.isPending} className="col-span-1 text-xs bg-blue-600 text-white rounded disabled:opacity-50">{t("adminPages.prislister.addItemBtn")}</button>
+                  <input data-testid="input-item-name" placeholder="Produktnavn" value={itemName} onChange={(e) => setItemName(e.target.value)} className="col-span-3 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input data-testid="input-item-slug" placeholder="slug" value={itemSlug} onChange={(e) => setItemSlug(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input data-testid="input-item-sku" placeholder="SKU" value={itemSku} onChange={(e) => setItemSku(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input data-testid="input-item-price" placeholder="Pris (kr)" value={itemPriceKr} onChange={(e) => setItemPriceKr(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
+                  <input data-testid="input-item-min-qty" type="number" min="1" placeholder="Min" value={itemMinQty} onChange={(e) => setItemMinQty(e.target.value)} className="col-span-1 px-2 py-1 border border-slate-200 rounded text-xs" title="Minimumsantall" />
+                  <button data-testid="button-add-item" onClick={onAddItem} disabled={createItem.isPending} className="col-span-2 text-xs bg-blue-600 text-white rounded disabled:opacity-50">+ Linje</button>
+                  <select data-testid="select-item-fulfillment" value={itemFulfillment} onChange={(e) => setItemFulfillment(e.target.value)} className="col-span-3 px-2 py-1 border border-slate-200 rounded text-xs" title="Fulfillment-metode">
+                    {FULFILLMENTS.map((f) => <option key={f.value} value={f.value}>Fulfillment: {f.label}</option>)}
+                  </select>
+                  <input data-testid="input-item-cycle-min" type="number" placeholder="Cycle min" value={itemCycleMin} onChange={(e) => setItemCycleMin(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" title="Abo-cycleIndex (intro=1, recurring=2+)" />
+                  <input data-testid="input-item-cycle-max" type="number" placeholder="Cycle max" value={itemCycleMax} onChange={(e) => setItemCycleMax(e.target.value)} className="col-span-2 px-2 py-1 border border-slate-200 rounded text-xs" />
                 </div>
-                )}
-                {itemFieldError && (
-                  <div
-                    data-testid={`error-item-${itemFieldError.field === "sku" ? "sku" : "slug"}`}
-                    role="alert"
-                    className="mb-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1"
-                  >
-                    {itemFieldError.message}
-                  </div>
-                )}
+
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
-                    <tr><th className="text-left py-1">{t("adminPages.prislister.colProduct")}</th><th className="text-left">{t("adminPages.prislister.colSlug")}</th><th className="text-left">{t("adminPages.prislister.colSku")}</th><th className="text-right">Min</th><th className="text-right">{t("adminPages.prislister.colPriceExVat")}</th><th></th></tr>
+                    <tr>
+                      <th className="text-left py-1">Produkt</th>
+                      <th className="text-left">Slug</th>
+                      <th className="text-left">SKU</th>
+                      <th className="text-left">Fulfillment</th>
+                      <th className="text-left">Cycle</th>
+                      <th className="text-right">Min</th>
+                      <th className="text-right">Pris</th>
+                      <th className="text-center">Regler</th>
+                      <th></th>
+                    </tr>
                   </thead>
                   <tbody>
                     {items.map((it) => {
-                      const isBundle = !!it.sku && bundleSkuSet.has(it.sku);
-                      const isEditing = editingItemId === it.id;
-                      if (isEditing) {
-                        return (
-                          <tr key={it.id} className="border-b border-slate-50 bg-blue-50/40" data-testid={`row-item-${it.id}`}>
-                            <td className="py-1">
-                              {isBundle && (
-                                <span
-                                  data-testid={`badge-bundle-${it.id}`}
-                                  className="inline-block mr-1 text-[9px] uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded align-middle"
-                                >
-                                  {t("prislister.bundle.badge", "Pakke")}
-                                </span>
-                              )}
-                              {isBundle ? (
-                                <span className="text-slate-700">{it.productName}</span>
-                              ) : (
-                                <input
-                                  data-testid={`input-edit-item-name-${it.id}`}
-                                  value={editItemName}
-                                  onChange={(e) => setEditItemName(e.target.value)}
-                                  className="w-full px-1.5 py-0.5 border border-slate-300 rounded text-xs"
-                                />
-                              )}
-                            </td>
-                            <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
-                            <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
-                            <td className="text-right">
-                              <input
-                                data-testid={`input-edit-item-min-qty-${it.id}`}
-                                type="number"
-                                min="1"
-                                value={editItemMinQty}
-                                onChange={(e) => setEditItemMinQty(e.target.value)}
-                                className="w-14 px-1.5 py-0.5 border border-slate-300 rounded text-xs text-right font-mono"
-                              />
-                            </td>
-                            <td className="text-right">
-                              <input
-                                data-testid={`input-edit-item-price-${it.id}`}
-                                value={editItemPrice}
-                                onChange={(e) => setEditItemPrice(e.target.value)}
-                                className="w-20 px-1.5 py-0.5 border border-slate-300 rounded text-xs text-right font-mono"
-                              />
-                            </td>
-                            <td className="text-right whitespace-nowrap">
-                              <button
-                                data-testid={`button-save-edit-item-${it.id}`}
-                                onClick={() => void saveEditItem()}
-                                disabled={updateItem.isPending}
-                                title={t("common.save", "Lagre")}
-                                className="text-green-700 hover:text-green-900 p-1 disabled:opacity-50"
-                              >
-                                <Check size={14} />
-                              </button>
-                              <button
-                                data-testid={`button-cancel-edit-item-${it.id}`}
-                                onClick={cancelEditItem}
-                                title={t("common.cancel", "Avbryt")}
-                                className="text-slate-500 hover:text-slate-800 p-1"
-                              >
-                                <X size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      }
+                      const isEditing = editItemId === it.id;
                       return (
-                      <tr key={it.id} className="group border-b border-slate-50" data-testid={`row-item-${it.id}`}>
-                        <td className="py-1">
-                          {isBundle && (
-                            <span
-                              data-testid={`badge-bundle-${it.id}`}
-                              className="inline-block mr-1 text-[9px] uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded align-middle"
-                            >
-                              {t("prislister.bundle.badge", "Pakke")}
-                            </span>
-                          )}
-                          {it.productName}
-                        </td>
-                        <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
-                        <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
-                        <td className="text-right font-mono text-slate-600" data-testid={`text-min-qty-${it.id}`}>{it.minQty ?? 1}</td>
-                        <td className="text-right font-mono">{formatCurrency(it.unitPriceExVat, lists.find((l) => l.id === selectedId)?.currency ?? "NOK")}</td>
-                        <td className="text-right whitespace-nowrap">
-                          <button
-                            data-testid={`button-edit-item-${it.id}`}
-                            onClick={() => startEditItem(it)}
-                            title={t("prislister.edit", "Rediger")}
-                            className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100"
-                          >
-                            <Pencil size={12} />
-                          </button>
-                          <button data-testid={`button-delete-item-${it.id}`} onClick={() => void onDeleteItem(it.id)} className="text-red-600 text-[11px] ml-1">{t("adminPages.prislister.delete")}</button>
-                        </td>
-                      </tr>
+                        <tr key={it.id} className={`group border-b border-slate-50 ${it.pricingRules?.mustBlock ? "bg-red-50/40" : it.pricingRules?.hasWarn ? "bg-amber-50/40" : ""}`} data-testid={`row-item-${it.id}`}>
+                          <td className="py-1">{it.productName ?? "—"}</td>
+                          <td className="font-mono text-slate-500">{it.productSlug ?? "—"}</td>
+                          <td className="font-mono text-slate-500">{it.sku ?? "—"}</td>
+                          <td className="text-slate-600">{it.fulfillmentMethod}</td>
+                          <td className="text-slate-600">
+                            {it.cycleIndexMin == null && it.cycleIndexMax == null ? "—" :
+                              `${it.cycleIndexMin ?? "?"}–${it.cycleIndexMax ?? "∞"}`}
+                          </td>
+                          <td className="text-right font-mono">
+                            {isEditing ? (
+                              <input data-testid={`input-edit-min-${it.id}`} type="number" min="1" value={editItemMinQty} onChange={(e) => setEditItemMinQty(e.target.value)} className="w-14 px-1 py-0.5 border border-slate-300 rounded text-xs text-right" />
+                            ) : (it.minQuantity)}
+                          </td>
+                          <td className="text-right font-mono">
+                            {isEditing ? (
+                              <input data-testid={`input-edit-price-${it.id}`} value={editItemPrice} onChange={(e) => setEditItemPrice(e.target.value)} className="w-20 px-1 py-0.5 border border-slate-300 rounded text-xs text-right" />
+                            ) : formatCurrency(it.priceOre, detail?.list.currency ?? "NOK")}
+                          </td>
+                          <td className="text-center">
+                            {it.pricingRules?.mustBlock ? (
+                              <span data-testid={`pricing-block-${it.id}`} className="inline-flex items-center gap-1 text-red-700" title={it.pricingRules.blockReasons.join("\n") || "Blokkert av pricing-regel"}>
+                                <ShieldAlert size={12} /> Blokk
+                              </span>
+                            ) : it.pricingRules?.hasWarn ? (
+                              <span data-testid={`pricing-warn-${it.id}`} className="inline-flex items-center gap-1 text-amber-700" title={it.pricingRules.warnReasons.join("\n") || "Advarsel fra pricing-regel"}>
+                                <AlertTriangle size={12} /> Adv.
+                              </span>
+                            ) : it.productId ? (
+                              <span className="text-emerald-600" title="Ingen brudd">OK</span>
+                            ) : (
+                              <span className="text-slate-400" title="Ingen productId — pricing-regler ikke evaluert">—</span>
+                            )}
+                          </td>
+                          <td className="text-right whitespace-nowrap">
+                            {isEditing ? (
+                              <>
+                                <button data-testid={`button-save-edit-${it.id}`} onClick={() => void saveEditItem()} disabled={updateItem.isPending} className="text-green-700 p-1 disabled:opacity-50"><Check size={12} /></button>
+                                <button data-testid={`button-cancel-edit-${it.id}`} onClick={() => setEditItemId(null)} className="text-slate-500 p-1"><X size={12} /></button>
+                              </>
+                            ) : (
+                              <>
+                                <button data-testid={`button-edit-item-${it.id}`} onClick={() => startEditItem(it.id, it.priceOre, it.minQuantity)} className="text-slate-400 hover:text-slate-700 p-1 opacity-0 group-hover:opacity-100"><Pencil size={12} /></button>
+                                <button
+                                  data-testid={`button-delete-item-${it.id}`}
+                                  onClick={() => {
+                                    if (!selectedId) return;
+                                    void deleteItem.mutateAsync({ priceListId: selectedId, itemId: it.id });
+                                  }}
+                                  className="text-red-600 text-[11px] ml-1"
+                                >Slett</button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
                       );
                     })}
-                    {items.length === 0 && <tr><td colSpan={6} className="text-center py-3 text-slate-400">{t("adminPages.prislister.noItems")}</td></tr>}
+                    {items.length === 0 && <tr><td colSpan={9} className="text-center py-3 text-slate-400">Ingen linjer enda.</td></tr>}
                   </tbody>
                 </table>
               </div>
 
+              {/* Assignments */}
               <div>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">{t("adminPages.prislister.assignments")}</div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tildelinger</div>
 
                 <div className="flex gap-3 mb-2 text-xs">
                   <label className="flex items-center gap-1 cursor-pointer">
                     <input type="radio" checked={assignMode === "customer"} onChange={() => setAssignMode("customer")} data-testid="radio-assign-customer" />
-                    <span>{t("prislister.assign.viaCustomer", "Via kunde (søk)")}</span>
+                    <span>Via kunde</span>
                   </label>
                   <label className="flex items-center gap-1 cursor-pointer">
                     <input type="radio" checked={assignMode === "org"} onChange={() => setAssignMode("org")} data-testid="radio-assign-org" />
-                    <span>{t("prislister.assign.viaOrg", "Via org.nr")}</span>
+                    <span>Via org.nr</span>
+                  </label>
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input type="radio" checked={assignMode === "segment"} onChange={() => setAssignMode("segment")} data-testid="radio-assign-segment" />
+                    <span>Via segment</span>
                   </label>
                 </div>
 
@@ -871,18 +629,16 @@ export default function Prislister() {
                       {assignCustomer ? (
                         <div className="flex items-center justify-between border border-slate-300 rounded px-2 py-1.5 text-xs bg-slate-50">
                           <div>
-                            <span className="font-medium">{assignCustomer.companyName ?? (`${assignCustomer.firstName ?? ""} ${assignCustomer.lastName ?? ""}`.trim() || "—")}</span>
-                            <span className="text-slate-500"> · {assignCustomer.phone ?? "—"} · {assignCustomer.email ?? "—"}</span>
+                            <span className="font-medium">{assignCustomer.companyName ?? `${assignCustomer.firstName ?? ""} ${assignCustomer.lastName ?? ""}`.trim() || "—"}</span>
+                            <span className="text-slate-500"> · {assignCustomer.email ?? "—"}</span>
                           </div>
-                          <button data-testid="button-clear-customer" onClick={() => { setAssignCustomer(null); setCustomerSearch(""); }} className="text-slate-400 hover:text-slate-700">
-                            <X size={12} />
-                          </button>
+                          <button data-testid="button-clear-customer" onClick={() => { setAssignCustomer(null); setCustomerSearch(""); }}><X size={12} /></button>
                         </div>
                       ) : (
                         <>
                           <input
                             data-testid="input-customer-autosuggest"
-                            placeholder={t("prislister.assign.searchPlaceholder", "Skriv navn, e-post, telefon eller firma…")}
+                            placeholder="Skriv navn, e-post, telefon eller firma…"
                             value={customerSearch}
                             onChange={(e) => setCustomerSearch(e.target.value)}
                             className="w-full px-2 py-1.5 border border-slate-200 rounded text-xs"
@@ -897,52 +653,60 @@ export default function Prislister() {
                                   onClick={() => { setAssignCustomer(c); setCustomerSearch(""); }}
                                   className="w-full text-left px-2 py-1.5 text-xs hover:bg-slate-50 border-b border-slate-50"
                                 >
-                                  <div className="font-medium">{c.companyName ?? (`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "—")}</div>
+                                  <div className="font-medium">{c.companyName ?? `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "—"}</div>
                                   <div className="text-slate-500">{c.phone ?? "—"} · {c.email ?? "—"} {c.orgNumber ? `· ${c.orgNumber}` : ""}</div>
                                 </button>
                               ))}
                             </div>
                           )}
-                          {debouncedSearch.trim().length >= 2 && !customerSuggestQ.isLoading && customerSuggestions.length === 0 && (
-                            <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-slate-200 rounded shadow text-xs px-2 py-2 text-slate-500">
-                              {t("prislister.assign.noResults", "Ingen treff")}
-                            </div>
-                          )}
                         </>
                       )}
                     </div>
-                  ) : (
+                  ) : assignMode === "org" ? (
                     <input
                       data-testid="input-assign-org"
-                      placeholder={t("adminPages.prislister.orgNrPlaceholder")}
-                      value={newAssignOrg}
-                      onChange={(e) => setNewAssignOrg(e.target.value.replace(/\D/g, "").slice(0, 9))}
+                      placeholder="Org.nr (9 siffer)"
+                      value={assignOrg}
+                      onChange={(e) => setAssignOrg(e.target.value.replace(/\D/g, "").slice(0, 9))}
                       className="col-span-10 px-2 py-1.5 border border-slate-200 rounded text-xs font-mono"
                     />
+                  ) : (
+                    <input
+                      data-testid="input-assign-segment"
+                      placeholder="Segment-nøkkel (f.eks. vip, wholesale_partner)"
+                      value={assignSegment}
+                      onChange={(e) => setAssignSegment(e.target.value)}
+                      className="col-span-10 px-2 py-1.5 border border-slate-200 rounded text-xs"
+                    />
                   )}
-                  <button
-                    data-testid="button-add-assignment"
-                    onClick={onAddAssignment}
-                    disabled={createAssignment.isPending}
-                    className="col-span-2 text-xs bg-blue-600 text-white rounded disabled:opacity-50"
-                  >
-                    {t("adminPages.prislister.assignBtn")}
-                  </button>
+                  <button data-testid="button-add-assignment" onClick={onAddAssignment} disabled={createAssignment.isPending} className="col-span-2 text-xs bg-blue-600 text-white rounded disabled:opacity-50">Tildel</button>
                 </div>
 
                 <table className="w-full text-xs">
                   <thead className="text-[10px] text-slate-500 border-b border-slate-100">
-                    <tr><th className="text-left py-1">{t("adminPages.prislister.colCustomer")}</th><th className="text-left">{t("adminPages.prislister.colOrgNr")}</th><th></th></tr>
+                    <tr><th className="text-left py-1">Kunde / konto</th><th className="text-left">Org.nr / Segment</th><th className="text-right">Prio</th><th></th></tr>
                   </thead>
                   <tbody>
                     {assignments.map((a) => (
                       <tr key={a.id} className="border-b border-slate-50" data-testid={`row-assign-${a.id}`}>
-                        <td className="py-1">{a.companyName ?? a.customerName ?? a.customerId ?? "—"}</td>
-                        <td className="font-mono">{a.orgNumber ?? "—"}</td>
-                        <td className="text-right"><button data-testid={`button-delete-assign-${a.id}`} onClick={() => void onDeleteAssignment(a.id)} className="text-red-600 text-[11px]">{t("adminPages.prislister.removeBtn")}</button></td>
+                        <td className="py-1">{a.customerLabel ?? a.businessAccountLabel ?? "—"}</td>
+                        <td className="font-mono">
+                          {a.orgNumber ?? (a.segmentKey ? `seg:${a.segmentKey}` : "—")}
+                        </td>
+                        <td className="text-right font-mono text-slate-600">{a.priority}</td>
+                        <td className="text-right">
+                          <button
+                            data-testid={`button-delete-assign-${a.id}`}
+                            onClick={() => {
+                              if (!selectedId) return;
+                              void deleteAssignment.mutateAsync({ priceListId: selectedId, assignmentId: a.id });
+                            }}
+                            className="text-red-600 text-[11px]"
+                          >Fjern</button>
+                        </td>
                       </tr>
                     ))}
-                    {assignments.length === 0 && <tr><td colSpan={3} className="text-center py-3 text-slate-400">{t("adminPages.prislister.noAssignments")}</td></tr>}
+                    {assignments.length === 0 && <tr><td colSpan={4} className="text-center py-3 text-slate-400">Ingen tildelinger enda.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -951,276 +715,91 @@ export default function Prislister() {
         </Card>
       </div>
 
+      {/* Edit drawer */}
       {editingList && (
-        <EditDrawer
-          list={editingList}
-          onChange={(l) => setEditingList(l)}
-          onClose={() => setEditingList(null)}
-          onSave={onSaveEdit}
-          onDelete={() => void onDeleteList(editingList)}
-          isSaving={updateList.isPending}
-        />
-      )}
-
-      {csvOpen && selectedId && (
-        <CsvImportModal
-          priceListId={selectedId}
-          onClose={() => setCsvOpen(false)}
-        />
+        <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={() => setEditingList(null)}>
+          <div className="bg-white rounded-lg shadow-lg max-w-md w-full p-4" onClick={(e) => e.stopPropagation()} data-testid="dialog-edit-list">
+            <div className="text-sm font-semibold mb-3">Rediger prisliste</div>
+            <div className="space-y-2">
+              <label className="block text-xs">
+                Navn
+                <input
+                  data-testid="input-edit-list-name"
+                  value={editingList.name}
+                  onChange={(e) => setEditingList({ ...editingList, name: e.target.value })}
+                  className="block w-full px-2 py-1 border border-slate-300 rounded text-sm"
+                />
+              </label>
+              <label className="block text-xs">
+                Beskrivelse
+                <textarea
+                  data-testid="input-edit-list-description"
+                  value={editingList.description ?? ""}
+                  onChange={(e) => setEditingList({ ...editingList, description: e.target.value })}
+                  className="block w-full px-2 py-1 border border-slate-300 rounded text-sm"
+                  rows={2}
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs">
+                  Kanal
+                  <select
+                    data-testid="select-edit-list-channel"
+                    value={editingList.channel}
+                    onChange={(e) => setEditingList({ ...editingList, channel: e.target.value as UnifiedPriceListChannel })}
+                    className="block w-full px-2 py-1 border border-slate-300 rounded text-sm"
+                  >
+                    {CHANNELS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </select>
+                </label>
+                <label className="block text-xs">
+                  Valuta
+                  <select
+                    data-testid="select-edit-list-currency"
+                    value={editingList.currency}
+                    onChange={(e) => setEditingList({ ...editingList, currency: e.target.value })}
+                    className="block w-full px-2 py-1 border border-slate-300 rounded text-sm"
+                  >
+                    {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label className="block text-xs">
+                  Prioritet (1=topp)
+                  <input
+                    data-testid="input-edit-list-priority"
+                    type="number"
+                    min="1"
+                    max="999"
+                    value={editingList.priority}
+                    onChange={(e) => setEditingList({ ...editingList, priority: Number(e.target.value) || 100 })}
+                    className="block w-full px-2 py-1 border border-slate-300 rounded text-sm"
+                  />
+                </label>
+                <label className="block text-xs">
+                  Standard rabatt %
+                  <input
+                    data-testid="input-edit-list-discount"
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={editingList.defaultDiscountPct}
+                    onChange={(e) => setEditingList({ ...editingList, defaultDiscountPct: Number(e.target.value) || 0 })}
+                    className="block w-full px-2 py-1 border border-slate-300 rounded text-sm"
+                  />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={editingList.active} onChange={(e) => setEditingList({ ...editingList, active: e.target.checked })} data-testid="checkbox-edit-list-active" />
+                Aktiv
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 mt-4">
+              <button onClick={() => setEditingList(null)} className="px-3 py-1.5 text-xs rounded border border-slate-300">Avbryt</button>
+              <button data-testid="button-save-edit-list" onClick={() => void onSaveEdit()} disabled={updateList.isPending} className="px-3 py-1.5 text-xs rounded bg-blue-600 text-white disabled:opacity-50">Lagre</button>
+            </div>
+          </div>
+        </div>
       )}
     </NerveShell>
-  );
-}
-
-function EditDrawer({
-  list, onChange, onClose, onSave, onDelete, isSaving,
-}: {
-  list: PriceListRow;
-  onChange: (l: PriceListRow) => void;
-  onClose: () => void;
-  onSave: () => void;
-  onDelete: () => void;
-  isSaving: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose} data-testid="overlay-edit-list">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-          <div className="font-medium text-slate-800">{t("prislister.edit", "Rediger")} — {list.name}</div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
-        </div>
-        <div className="p-4 space-y-3">
-          <div>
-            <label className="text-[11px] uppercase tracking-wider text-slate-500">{t("prislister.edit.name", "Navn")}</label>
-            <input
-              data-testid="input-edit-name"
-              value={list.name}
-              onChange={(e) => onChange({ ...list, name: e.target.value })}
-              className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[11px] uppercase tracking-wider text-slate-500">{t("prislister.edit.currency", "Valuta")}</label>
-              <select
-                data-testid="select-edit-currency"
-                value={list.currency}
-                onChange={(e) => onChange({ ...list, currency: e.target.value })}
-                className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm"
-              >
-                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="text-[11px] uppercase tracking-wider text-slate-500">{t("prislister.edit.type", "Kunde-type")}</label>
-              <select
-                data-testid="select-edit-type"
-                value={list.customerType}
-                onChange={(e) => onChange({ ...list, customerType: e.target.value })}
-                className="w-full px-2 py-1.5 border border-slate-200 rounded text-sm"
-              >
-                <option value="b2b">B2B</option>
-                <option value="b2c">B2C</option>
-                <option value="wholesale">Wholesale</option>
-              </select>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              data-testid="checkbox-edit-active"
-              checked={list.isActive}
-              onChange={(e) => onChange({ ...list, isActive: e.target.checked })}
-            />
-            <span>{t("prislister.edit.active", "Aktiv")}</span>
-          </label>
-        </div>
-        <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between gap-2">
-          <button data-testid="button-edit-delete" onClick={onDelete} className="text-xs text-red-600 hover:text-red-800 flex items-center gap-1">
-            <Trash2 size={12} /> {t("prislister.edit.deletePermanent", "Slett permanent")}
-          </button>
-          <div className="flex gap-2">
-            <button onClick={onClose} className="text-sm px-3 py-1.5 border border-slate-200 rounded">{t("common.cancel", "Avbryt")}</button>
-            <button data-testid="button-edit-save" onClick={onSave} disabled={isSaving} className="text-sm px-3 py-1.5 bg-blue-600 text-white rounded disabled:opacity-50">{t("common.save", "Lagre")}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CsvImportModal({ priceListId, onClose }: { priceListId: string; onClose: () => void }) {
-  const { t } = useTranslation();
-  const { toast } = useToast();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [parsed, setParsed] = useState<{ rows: CsvRow[]; errors: string[] } | null>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState(false);
-  const [dryRun, setDryRun] = useState<PriceListBulkResult | null>(null);
-  const bulkM = useBulkImportPriceListItems();
-  // Task #1961 — gjenkjenne pakke-linjer i CSV-import (samme oppslag som
-  // tabellen bruker) slik at admin ser hvilke importerte linjer som vil
-  // treffe en pakke server-side via `bundleSku`.
-  const bundlesQ = useBundlesForPriceList();
-  const bundleSkuSet = new Set((bundlesQ.data?.bundles ?? []).map((b) => b.bundleSku));
-
-  const handleFile = async (file: File) => {
-    setFileName(file.name);
-    const text = await file.text();
-    const result = parseCsv(text);
-    setParsed(result);
-    setDryRun(null);
-    if (result.errors.length === 0 && result.rows.length > 0) {
-      try {
-        const r = await bulkM.mutateAsync({
-          priceListId,
-          items: result.rows.map((r) => ({ productName: r.productName, productSlug: r.productSlug, sku: r.sku, unitPriceExVat: r.unitPriceExVatOre, minQty: r.minQty })),
-          dryRun: true,
-        });
-        setDryRun(r);
-      } catch (err) {
-        toast({ title: t("prislister.csv.dryRunFailed", "Forhåndsvisning feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
-      }
-    }
-  };
-
-  const onDrop = async (e: React.DragEvent) => {
-    e.preventDefault(); setDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) await handleFile(file);
-  };
-
-  const onConfirm = async () => {
-    if (!parsed || parsed.errors.length > 0) return;
-    try {
-      const r = await bulkM.mutateAsync({
-        priceListId,
-        items: parsed.rows.map((r) => ({ productName: r.productName, productSlug: r.productSlug, sku: r.sku, unitPriceExVat: r.unitPriceExVatOre, minQty: r.minQty })),
-        dryRun: false,
-      });
-      toast({ title: t("prislister.csv.imported", "Importert {{inserted}} linjer ({{skipped}} duplikater hoppet over)", { inserted: r.inserted, skipped: r.skipped }) });
-      onClose();
-    } catch (err) {
-      toast({ title: t("prislister.csv.importFailed", "Import feilet"), description: err instanceof Error ? err.message : String(err), variant: "destructive" });
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose} data-testid="overlay-csv-import">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white">
-          <div className="font-medium text-slate-800 flex items-center gap-2"><Upload size={16} /> {t("prislister.csv.title", "Importer prislinjer fra CSV")}</div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
-        </div>
-        <div className="p-4 space-y-3">
-          <div className="text-xs text-slate-600">
-            {t("prislister.csv.headers", "Forventet header (komma- eller semikolon-separert):")}
-            <code className="block mt-1 p-2 bg-slate-50 rounded font-mono">productName,productSlug,sku,unitPriceExVatOre,minQty</code>
-            <p className="mt-1 text-slate-500">{t("prislister.csv.priceNote", "unitPriceExVatOre er i øre (49900 = 499 kr).")}</p>
-            <p className="mt-1 text-slate-500">
-              {t(
-                "prislister.csv.bundleNote",
-                "For å overstyre prisen på en pakke: skriv pakkens bundleSku i sku-kolonnen — linjen markeres som «Pakke» i forhåndsvisningen.",
-              )}
-            </p>
-          </div>
-
-          <div
-            data-testid="dropzone-csv"
-            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={onDrop}
-            onClick={() => inputRef.current?.click()}
-            className={`border-2 border-dashed rounded p-6 text-center cursor-pointer ${dragOver ? "border-blue-400 bg-blue-50" : "border-slate-200 bg-slate-50"}`}
-          >
-            <Upload size={20} className="mx-auto text-slate-400 mb-2" />
-            <div className="text-sm text-slate-700">
-              {fileName ? fileName : t("prislister.csv.dropHint", "Slipp CSV-fil her, eller klikk for å velge")}
-            </div>
-            <input
-              ref={inputRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              data-testid="input-csv-file"
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); }}
-            />
-          </div>
-
-          {parsed && parsed.errors.length > 0 && (
-            <div className="bg-red-50 border border-red-200 rounded p-3 text-xs text-red-800" data-testid="csv-errors">
-              <div className="font-semibold mb-1">{t("prislister.csv.errors", "Feil i CSV:")}</div>
-              <ul className="list-disc list-inside space-y-0.5">
-                {parsed.errors.slice(0, 8).map((e, i) => <li key={i}>{e}</li>)}
-                {parsed.errors.length > 8 && <li>… {parsed.errors.length - 8} flere</li>}
-              </ul>
-            </div>
-          )}
-
-          {parsed && parsed.errors.length === 0 && parsed.rows.length > 0 && (
-            <div className="space-y-2">
-              <div className="bg-blue-50 border border-blue-200 rounded p-3 text-xs text-blue-900" data-testid="csv-dryrun">
-                {dryRun
-                  ? t("prislister.csv.dryRunSummary", "{{inserted}} nye linjer · {{skipped}} duplikater hoppes over · totalt {{total}} parsed", { inserted: dryRun.inserted, skipped: dryRun.skipped, total: dryRun.total })
-                  : t("prislister.csv.dryRunPending", "Beregner forhåndsvisning…")}
-              </div>
-              <div className="border border-slate-200 rounded max-h-60 overflow-y-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 sticky top-0">
-                    <tr>
-                      <th className="text-left px-2 py-1">productName</th>
-                      <th className="text-left px-2 py-1">slug</th>
-                      <th className="text-left px-2 py-1">sku</th>
-                      <th className="text-right px-2 py-1">øre</th>
-                      <th className="text-right px-2 py-1">min</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {parsed.rows.slice(0, 50).map((r, i) => {
-                      const isBundle = !!r.sku && bundleSkuSet.has(r.sku);
-                      return (
-                      <tr key={i} className="border-b border-slate-50" data-testid={`csv-row-${i}`}>
-                        <td className="px-2 py-1">
-                          {isBundle && (
-                            <span
-                              data-testid={`csv-badge-bundle-${i}`}
-                              className="inline-block mr-1 text-[9px] uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded align-middle"
-                            >
-                              {t("prislister.bundle.badge", "Pakke")}
-                            </span>
-                          )}
-                          {r.productName}
-                        </td>
-                        <td className="px-2 py-1 font-mono text-slate-500">{r.productSlug ?? "—"}</td>
-                        <td className="px-2 py-1 font-mono text-slate-500">{r.sku ?? "—"}</td>
-                        <td className="px-2 py-1 text-right font-mono">{r.unitPriceExVatOre}</td>
-                        <td className="px-2 py-1 text-right">{r.minQty}</td>
-                      </tr>
-                      );
-                    })}
-                    {parsed.rows.length > 50 && (
-                      <tr><td colSpan={5} className="text-center py-2 text-slate-400 text-[11px]">… {parsed.rows.length - 50} flere</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-end gap-2 sticky bottom-0 bg-white">
-          <button onClick={onClose} className="text-sm px-3 py-1.5 border border-slate-200 rounded">{t("common.cancel", "Avbryt")}</button>
-          <button
-            data-testid="button-confirm-csv-import"
-            disabled={!parsed || parsed.errors.length > 0 || parsed.rows.length === 0 || bulkM.isPending}
-            onClick={onConfirm}
-            className="text-sm px-3 py-1.5 bg-blue-600 text-white rounded disabled:opacity-50 flex items-center gap-1"
-          >
-            <Check size={14} /> {t("prislister.csv.confirm", "Importer")}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
