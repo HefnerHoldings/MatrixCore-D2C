@@ -21,10 +21,10 @@ Se `docs/multi-tenant-arkitektur.md` for full arkitektur. Plattform-superadmin: 
 - **Frakt**: `POSTNORD_*`, `BRING_*`, `SHIPPING_FROM_*`, `SHIPPING_DEFAULT_CARRIER`, `SHIPPING_DEFAULT_WEIGHT_GRAMS`
 - **Regnskap**: `TRIPLETEX_CONSUMER_TOKEN`, `TRIPLETEX_EMPLOYEE_TOKEN` (fallback)
 - **Ads**: `TIKTOK_*` (fallback)
-- **WooCommerce**: `WOOCOMMERCE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET` (fallback)
+- **WooCommerce**: `WOOCOMMERCE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET` (fallback — primær config i sites-tabellen)
 - **Admin**: `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`
 
-WooCommerce/Tripletex/TikTok env-vars er KUN fallback — primær config ligger i `sites`/`accounting_connectors.config`/`ad_platform_connections`. Bambuser har ingen globale env-vars (config per kanal i `channels.settings` + `connector_secrets`). Detaljer: archive "Env-vars med config-fallback".
+Tripletex/TikTok env-vars er KUN fallback — primær i `accounting_connectors.config`/`ad_platform_connections`. Bambuser: ingen globale env-vars (config per kanal i `channels.settings` + `connector_secrets`). Detaljer: archive "Env-vars med config-fallback".
 
 ## Stack
 
@@ -70,24 +70,17 @@ WooCommerce/Tripletex/TikTok env-vars er KUN fallback — primær config ligger 
 ## Kritiske konvensjoner (ALDRI glem)
 
 - **`orders` har INGEN `updated_at`** — ikke inkluder i UPDATE-er. Snapshot-tilstand bor i egne tabeller.
-- **Pris-felter er ØRE i DB**: `_ore`-suffiks ⇒ ØRE. Bruk `formatCurrency(amountInOre, currency)` eller `formatOreAsKr()`. `formatNok()` er deprecated. Unntak: `sales_offers.subtotal_ex_vat`/`vat_total`/`total_inc_vat` er ØRE uten suffiks.
-- **`npm run db:push -- --force` er kanonisk**. Ensure-only-objekter (CREATE IF NOT EXISTS i `ensure*`-funksjoner) MÅ ligge i `shared/schema/`, ellers droppes de hver push. `db-push-filter.py` returnerer exit 3 ved DROP — fix er å legge objektet i Drizzle. Bevisst drop / kjent kosmetisk FK-rename + COALESCE-drift: `ALLOW_DESTRUCTIVE_DB_PUSH=1 npm run db:push -- --force`. Kolonne-renames blokkerer push — fall tilbake på direkte `ALTER TABLE`. Detaljer: archive #2381.
-- **`CACHE_TRANSPORT=postgres-notify` i prod/staging** — uten det brytes `paymentEventBus` (MCP long-poll for `tool_checkout_status`) på multi-node. Settes i `.replit` ved å wrappe deploy-`run` med `bash -c "CACHE_TRANSPORT=postgres-notify node ./dist/index.cjs"`.
-- **`STOREFRONT_ALLOWED_ORIGINS` er fail-closed i prod** — kun listede origins får CORS-respons. Restart admin etter env-endring. Dev speiler enhver Origin.
-- **Default-front-fallback**: Host-header uten match i `fronts.domain`/`host_aliases` faller til `system_settings.default_front_id`. "Min nye front viser Royal Tan-content" ⇒ DNS eller `host_aliases` mangler.
-- **`ensureMultiTenantColumns()` MÅ kjøre FØR `ensureDefaultFront`** — ellers krasjer Drizzle-select på de nye kolonnene.
-- **Multi-tenant scope-middleware er kun en attach-context-shim** — ikke en RLS-enforcer. Eksisterende queries er IKKE refactored; route-laget må selv konsultere `req.tenantContext` for scope-filtrering.
-- **Visuelle Orb-reaksjoner går KUN via `orbEventBus.emit()`** — direkte canvas-prop-mutering omgår dedupe, rate-limit og cross-tab-bro. Default-farger bor i `client/src/lib/orbEventBus.ts`. Detaljer: archive "Orb-widget".
-- **Sikkerhet**: SSRF-vern på alle eksterne URL-oppslag (bypass: `WOO_ALLOW_INSECURE_URL=true` / `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` lokalt). `RESEND_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET`/`KLARNA_WEBHOOK_SECRET` er kritiske i prod. Klarna webhooks har ingen signering — bruker delt bearer-token. Twilio DLR fail-closed uten `TWILIO_AUTH_TOKEN` (503 for usignerte requests).
-- **Vipps recurring**: `agreementId` MÅ ligge i subscription-metadata for fornyelser.
-- **Stripe**: ikke pin `apiVersion` — la SDK-en velge default.
-- **Tracking event-typer**: bruk spesifikke kinds (`purchase_pixel`, `purchase_capi`) — ikke generisk `"purchase"`. Cache-invalidering for produkt/bilder/økonomi/lager må treffe `storefront-list-cache`.
-- **Vite HMR isolation**: HMR kjører på `/__vite_hmr` (`clientPort: 443`, `wss`). `hmr: false` ville gitt reload-loop i workspace-preview.
-- **Admin CSS isolation**: Globalt tema i `client/src/index.css`; admin scopet via `.admin-nerve-scope`. `@source`-direktiver må peke til admin-komponentfiler for Tailwind v4.
-- **React deduplisering**: Sandbox-integrasjoner må deduppe React (ellers `useContext`-feil pga. flere instanser).
-- **i18n**: `t("ns:key")` krever `useTranslation()` i scope. Bruk IKKE i `describe`/`it`-callbacks — bare i React-komponenter.
-- **Test-DB-guard**: `scripts/run-tests.sh` aborterer hvis `DATABASE_URL`-navnet ikke inneholder `test`/`_test`/`ci`/`vitest`. Override (ikke anbefalt): `ALLOW_TEST_AGAINST_NON_TEST_DB=1`.
-- **Drift**: GPT-4o kan bli dyrt. FFmpeg maks 2 parallelle render-jobber. Telemetri-tabeller prunes nattlig — retention-defaults pr. tabell i archive "Retention på telemetri-tabeller".
+- **Pris-felter er ØRE i DB**: `_ore`-suffiks ⇒ ØRE. Bruk `formatCurrency(amountInOre, currency)` eller `formatOreAsKr()`. `formatNok()` er deprecated. Unntak: `sales_offers.subtotal_ex_vat`/`vat_total`/`total_inc_vat`.
+- **`npm run db:push -- --force` er kanonisk**. Ensure-only-objekter (`CREATE IF NOT EXISTS` i `ensure*`-funksjoner) MÅ ligge i `shared/schema/`, ellers droppes de hver push. `db-push-filter.py` returnerer exit 3 ved DROP. Bevisst drop / kjent kosmetisk FK-rename + COALESCE-drift: `ALLOW_DESTRUCTIVE_DB_PUSH=1 npm run db:push -- --force`. Kolonne-renames: bruk direkte `ALTER TABLE`. Detaljer: archive #2381.
+- **`CACHE_TRANSPORT=postgres-notify` i prod/staging** — uten det brytes `paymentEventBus` på multi-node. Settes i `.replit` ved å wrappe deploy-`run` med `bash -c "CACHE_TRANSPORT=postgres-notify node ./dist/index.cjs"`.
+- **`STOREFRONT_ALLOWED_ORIGINS` er fail-closed i prod** — kun listede origins får CORS-respons. Restart admin etter env-endring. Dev speiler enhver Origin. Host-header uten match i `fronts.domain`/`host_aliases` faller til `system_settings.default_front_id`.
+- **`ensureMultiTenantColumns()` MÅ kjøre FØR `ensureDefaultFront`** — ellers krasjer Drizzle-select på nye kolonner. Scope-middleware er kun attach-context-shim, ikke RLS — route-laget må selv lese `req.tenantContext` for filtrering.
+- **Visuelle Orb-reaksjoner går KUN via `orbEventBus.emit()`** — direkte canvas-prop-mutering omgår dedupe, rate-limit og cross-tab-bro. Default-farger i `client/src/lib/orbEventBus.ts`. Detaljer: archive "Orb-widget".
+- **Sikkerhet**: SSRF-vern på alle eksterne URL-oppslag (bypass: `WOO_ALLOW_INSECURE_URL=true` / `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` lokalt). `RESEND_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET`/`KLARNA_WEBHOOK_SECRET` kritiske i prod. Klarna har ingen signering — delt bearer-token. Twilio DLR fail-closed uten `TWILIO_AUTH_TOKEN` (503 for usignerte requests).
+- **Betaling**: Vipps recurring krever `agreementId` i subscription-metadata. Stripe: ikke pin `apiVersion` — la SDK velge default.
+- **Tracking event-typer**: spesifikke kinds (`purchase_pixel`, `purchase_capi`) — ikke generisk `"purchase"`. Cache-invalidering for produkt/bilder/økonomi/lager må treffe `storefront-list-cache`.
+- **Frontend**: Vite HMR på `/__vite_hmr` (`clientPort: 443`, `wss`) — `hmr: false` gir reload-loop. Admin scopet via `.admin-nerve-scope`; Tailwind `@source` må peke til admin-komponentfiler. Sandbox-integrasjoner må deduppe React. `t("ns:key")` krever `useTranslation()` — IKKE i `describe`/`it`-callbacks.
+- **Drift**: Test-DB-guard aborterer hvis `DATABASE_URL` mangler `test`/`_test`/`ci`/`vitest` (override: `ALLOW_TEST_AGAINST_NON_TEST_DB=1`). FFmpeg maks 2 parallelle render-jobber. GPT-4o kan bli dyrt. Telemetri prunes nattlig — retention-defaults i archive "Retention på telemetri-tabeller".
 
 ## Pointers
 
