@@ -15,6 +15,25 @@ import { registerGraphqlV1 } from "./graphql";
 import { registerRealtimeV1 } from "./realtime";
 
 export function registerApiPublicV1(app: Express): void {
+  // Task #2438 — eksponer den kanoniske mount-pathen `/api/public/v1/*` ved
+  // siden av legacy `/api/v1/*`. Vi registrerer rewriteren på root-nivå
+  // (ikke `app.use("/api/public/v1", ...)`) for å unngå Express sin
+  // mount-prefix-stripping/restoration som ellers gir
+  // `/api/public/v1/api/v1/orders` og 404. På root-nivå er `req.url`
+  // den fulle pathen, så vi kan trygt erstatte prefikset med `/api/v1`.
+  const PUBLIC_PREFIX = "/api/public/v1";
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    if (req.url === PUBLIC_PREFIX) {
+      req.url = "/api/v1";
+    } else if (
+      req.url.startsWith(`${PUBLIC_PREFIX}/`) ||
+      req.url.startsWith(`${PUBLIC_PREFIX}?`)
+    ) {
+      req.url = `/api/v1${req.url.slice(PUBLIC_PREFIX.length)}`;
+    }
+    next();
+  });
+
   // Audit only for /api/v1/* routes (and not docs/openapi/realtime SSE).
   app.use("/api/v1", (req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith("/docs")) return next();

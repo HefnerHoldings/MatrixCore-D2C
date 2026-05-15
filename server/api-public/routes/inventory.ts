@@ -124,6 +124,9 @@ export function registerInventoryV1(app: Express): void {
         if (!row) throw new ApiProblem({ status: 404, code: "sku_not_found", title: "SKU not found" });
         const shaped = shape(row);
         dispatchWebhookEvent({ tenantId: ctx.tenantId, eventType: "inventory.adjusted", data: shaped }).catch(() => {});
+        // Task #2438 — alias-event så abonnenter på den kanoniske
+        // `inventory.updated` (matcher BaaS-spec) også får leveringen.
+        dispatchWebhookEvent({ tenantId: ctx.tenantId, eventType: "inventory.updated", data: shaped }).catch(() => {});
         const stock = Number(shaped.stock_quantity ?? 0);
         const threshold = Number(shaped.low_stock_threshold ?? 0);
         if (stock <= threshold) {
