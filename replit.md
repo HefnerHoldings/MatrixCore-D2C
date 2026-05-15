@@ -79,6 +79,7 @@ Tripletex/TikTok env-vars er KUN fallback — primær i `accounting_connectors.c
 - **Sikkerhet**: SSRF-vern på alle eksterne URL-oppslag (bypass: `WOO_ALLOW_INSECURE_URL=true` / `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` lokalt). `RESEND_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET`/`KLARNA_WEBHOOK_SECRET` kritiske i prod. Klarna har ingen signering — delt bearer-token. Twilio DLR fail-closed uten `TWILIO_AUTH_TOKEN` (503 for usignerte requests).
 - **Betaling**: Vipps recurring krever `agreementId` i subscription-metadata. Stripe: ikke pin `apiVersion` — la SDK velge default.
 - **Tracking event-typer**: spesifikke kinds (`purchase_pixel`, `purchase_capi`) — ikke generisk `"purchase"`. Cache-invalidering for produkt/bilder/økonomi/lager må treffe `storefront-list-cache`.
+- **Unified pris-resolver bak `UNIFIED_PRICING_ENABLED`** (default OFF). Når på: prøver unified først, faller tilbake til legacy ved null/feil. Detaljer: archive #2375.
 - **Frontend**: Vite HMR på `/__vite_hmr` (`clientPort: 443`, `wss`) — `hmr: false` gir reload-loop. Admin scopet via `.admin-nerve-scope`; Tailwind `@source` må peke til admin-komponentfiler. Sandbox-integrasjoner må deduppe React. `t("ns:key")` krever `useTranslation()` — IKKE i `describe`/`it`-callbacks.
 - **Drift**: Test-DB-guard aborterer hvis `DATABASE_URL` mangler `test`/`_test`/`ci`/`vitest` (override: `ALLOW_TEST_AGAINST_NON_TEST_DB=1`). FFmpeg maks 2 parallelle render-jobber. GPT-4o kan bli dyrt. Telemetri prunes nattlig — retention-defaults i archive "Retention på telemetri-tabeller".
 
