@@ -131,6 +131,8 @@ export function registerCustomerExtrasRoutes(app: Express) {
         customerId: req.params.id,
         noteId: row.id,
         action: "created",
+        actorId: adminUserId(req),
+        actorName: adminUserName(req),
       });
       res.json({ note: row });
     } catch (error: unknown) {
@@ -164,6 +166,8 @@ export function registerCustomerExtrasRoutes(app: Express) {
         customerId: req.params.id,
         noteId: row.id,
         action: "updated",
+        actorId: adminUserId(req),
+        actorName: adminUserName(req),
       });
       res.json({ note: row });
     } catch (error: unknown) {
@@ -183,6 +187,8 @@ export function registerCustomerExtrasRoutes(app: Express) {
         customerId: req.params.id,
         noteId: req.params.noteId,
         action: "deleted",
+        actorId: adminUserId(req),
+        actorName: adminUserName(req),
       });
       res.json({ ok: true });
     } catch (error: unknown) {

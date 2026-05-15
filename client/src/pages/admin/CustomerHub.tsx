@@ -80,6 +80,7 @@ import {
   useSendCustomerSms,
 } from "@/hooks/useAdminApi";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { useWebSocket } from "@/hooks/useWebSocket";
 import { AiMarkdown } from "@/components/admin/AiMarkdown";
 import { OrderDetailDialog } from "@/components/admin/OrdersTab-detail";
 import type { Order } from "@/components/admin/OrdersTab-types";
@@ -2342,15 +2343,50 @@ function NotesTab({ customerId }: { customerId: string }) {
   const create = useCreateCustomerNote(customerId);
   const update = useUpdateCustomerNote(customerId);
   const remove = useDeleteCustomerNote(customerId);
+  const { on } = useWebSocket();
   const [newBody, setNewBody] = useState("");
   const [newPinned, setNewPinned] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingBody, setEditingBody] = useState("");
+  // Task #2419 — Hvis en kollega oppdaterer (eller sletter) notatet jeg
+  // har åpent for redigering, viser vi en banner i stedet for å overskrive
+  // editor-state. Brukeren kan velge å beholde sine endringer eller
+  // forkaste dem og laste inn kollegaens versjon.
+  const [conflict, setConflict] = useState<
+    | { kind: "updated"; noteId: string; actorName: string }
+    | { kind: "deleted"; noteId: string; actorName: string }
+    | null
+  >(null);
   // Et notat som er valgt for sletting og krever AlertDialog-bekreftelse
   // (kun når notatet ikke er ditt eget).
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; authorName: string } | null>(null);
 
   const notes = data?.notes ?? [];
+
+  // Task #2419 — Lytt på real-time-events for å oppdage at noen andre
+  // har endret notatet jeg redigerer akkurat nå. Vi kjenner igjen
+  // selv-endringer via actorId og ignorerer dem.
+  useEffect(() => {
+    const off = on("customer:note_changed", (event) => {
+      const data = event.data as {
+        customerId?: string;
+        noteId?: string;
+        action?: string;
+        actorId?: string | null;
+        actorName?: string | null;
+      };
+      if (data.customerId !== customerId) return;
+      if (!editingId || data.noteId !== editingId) return;
+      if (data.actorId && user && data.actorId === user.id) return;
+      const actorName = data.actorName || t("customers.hub.notes.unknownAuthor");
+      if (data.action === "deleted") {
+        setConflict({ kind: "deleted", noteId: editingId, actorName });
+      } else if (data.action === "updated") {
+        setConflict({ kind: "updated", noteId: editingId, actorName });
+      }
+    });
+    return off;
+  }, [on, customerId, editingId, user, t]);
 
   const handleCreate = async () => {
     const body = newBody.trim();
@@ -2366,6 +2402,28 @@ function NotesTab({ customerId }: { customerId: string }) {
     await update.mutateAsync({ noteId, body });
     setEditingId(null);
     setEditingBody("");
+    setConflict(null);
+  };
+
+  const handleKeepMine = () => {
+    setConflict(null);
+  };
+
+  const handleDiscardMine = () => {
+    if (!conflict) return;
+    if (conflict.kind === "deleted") {
+      setEditingId(null);
+      setEditingBody("");
+    } else {
+      const fresh = notes.find((n) => n.id === conflict.noteId);
+      if (fresh) {
+        setEditingBody(fresh.body);
+      } else {
+        setEditingId(null);
+        setEditingBody("");
+      }
+    }
+    setConflict(null);
   };
 
   return (
@@ -2401,6 +2459,49 @@ function NotesTab({ customerId }: { customerId: string }) {
           </Button>
         </div>
       </div>
+
+      {conflict && (
+        <div
+          className="border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex items-start gap-3"
+          data-testid="banner-note-conflict"
+        >
+          <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-medium" data-testid="text-note-conflict-title">
+              {conflict.kind === "deleted"
+                ? t("customers.hub.notes.conflict.deletedBy", { name: conflict.actorName })
+                : t("customers.hub.notes.conflict.updatedBy", { name: conflict.actorName })}
+            </p>
+            <p className="text-xs text-amber-800 mt-1">
+              {conflict.kind === "deleted"
+                ? t("customers.hub.notes.conflict.deletedHint")
+                : t("customers.hub.notes.conflict.updatedHint")}
+            </p>
+            <div className="flex gap-2 mt-2">
+              {conflict.kind === "updated" && (
+                <button
+                  type="button"
+                  onClick={handleKeepMine}
+                  className="px-3 py-1 border border-amber-400 bg-white text-amber-900 hover:bg-amber-100 text-xs"
+                  data-testid="button-note-conflict-keep"
+                >
+                  {t("customers.hub.notes.conflict.keepMine")}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDiscardMine}
+                className="px-3 py-1 border border-amber-500 bg-amber-600 text-white hover:bg-amber-700 text-xs"
+                data-testid="button-note-conflict-discard"
+              >
+                {conflict.kind === "deleted"
+                  ? t("customers.hub.notes.conflict.closeEditor")
+                  : t("customers.hub.notes.conflict.discardMine")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="border border-stone-200 bg-white" data-testid="panel-notes-list">
         <div className="px-5 py-3 border-b border-stone-200">

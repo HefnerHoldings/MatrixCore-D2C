@@ -1786,7 +1786,16 @@
         "confirmDeleteTitle": "Delete someone else's note?",
         "confirmDeleteBody": "This note was written by {{author}}. Are you sure you want to delete it?",
         "editedBy": "edited by {{name}} {{at}}",
-        "unknownAuthor": "unknown"
+        "unknownAuthor": "unknown",
+        "conflict": {
+          "updatedBy": "{{name}} updated this note while you were editing it",
+          "deletedBy": "{{name}} deleted this note while you were editing it",
+          "updatedHint": "Choose whether to keep your changes or discard them and load the new version.",
+          "deletedHint": "The note no longer exists. Close the editor to discard what you've written.",
+          "keepMine": "Keep my changes",
+          "discardMine": "Discard and load latest",
+          "closeEditor": "Close editor"
+        }
       },
       "email": {
         "title": "Send email to {{name}}",

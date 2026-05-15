@@ -1786,7 +1786,16 @@
         "confirmDeleteTitle": "Slette andres notat?",
         "confirmDeleteBody": "Dette notatet er skrevet av {{author}}. Er du sikker på at du vil slette det?",
         "editedBy": "redigert av {{name}} {{at}}",
-        "unknownAuthor": "ukjent"
+        "unknownAuthor": "ukjent",
+        "conflict": {
+          "updatedBy": "{{name}} oppdaterte dette notatet mens du redigerte det",
+          "deletedBy": "{{name}} slettet dette notatet mens du redigerte det",
+          "updatedHint": "Velg om du vil beholde dine endringer eller forkaste dem og laste inn den nye versjonen.",
+          "deletedHint": "Notatet finnes ikke lenger. Lukk editoren for å forkaste det du har skrevet.",
+          "keepMine": "Behold mine endringer",
+          "discardMine": "Forkast og last inn nytt",
+          "closeEditor": "Lukk editoren"
+        }
       },
       "email": {
         "title": "Send e-post til {{name}}",
