@@ -4877,6 +4877,55 @@ export function registerStorefrontV1Routes(app: Express): void {
           .orderBy(desc(liveShowEventsTable.createdAt))
           .limit(50);
 
+        // Task #2345 — Vertens (admin) chat-meldinger til seerne. Vises
+        // tydelig annerledes enn vanlig seer-chat. Vi henter siste 30 min
+        // slik at sene innloggede seere fortsatt får kontekst, og laster
+        // den evt. pinnede meldingen separat dersom den er eldre enn det.
+        const since30m = new Date(now - 30 * 60_000);
+        const hostRows = await db.select().from(liveShowEventsTable)
+          .where(and(
+            eq(liveShowEventsTable.showId, show.id),
+            eq(liveShowEventsTable.kind, "host_chat"),
+            gte(liveShowEventsTable.createdAt, since30m),
+          ))
+          .orderBy(desc(liveShowEventsTable.createdAt))
+          .limit(50);
+
+        const [showFull] = await db.select({
+          pinnedHostMessageId: liveShowsTable.pinnedHostMessageId,
+        }).from(liveShowsTable).where(eq(liveShowsTable.id, show.id));
+        const pinnedId = showFull?.pinnedHostMessageId ?? null;
+        let pinnedRow: typeof hostRows[number] | null = null;
+        if (pinnedId) {
+          pinnedRow = hostRows.find((r) => r.id === pinnedId) ?? null;
+          if (!pinnedRow) {
+            const [r] = await db.select().from(liveShowEventsTable)
+              .where(and(
+                eq(liveShowEventsTable.showId, show.id),
+                eq(liveShowEventsTable.id, pinnedId),
+              ))
+              .limit(1);
+            pinnedRow = r ?? null;
+          }
+        }
+        const mapHost = (r: typeof hostRows[number]) => {
+          const md = (r.metadata ?? {}) as { text?: unknown; hostName?: unknown };
+          const text = typeof md.text === "string" ? md.text : "";
+          if (!text) return null;
+          return {
+            id: r.id,
+            text,
+            hostName: typeof md.hostName === "string" && md.hostName.length > 0 ? md.hostName : null,
+            pinned: r.id === pinnedId,
+            createdAt: r.createdAt.toISOString(),
+          };
+        };
+        const hostMessages = hostRows
+          .map(mapHost)
+          .filter((x): x is NonNullable<ReturnType<typeof mapHost>> => x !== null)
+          .reverse();
+        const pinnedHostMessage = pinnedRow ? mapHost(pinnedRow) : null;
+
         // Vi eksponerer kun siste 4 tegn av visitorId i den offentlige
         // responsen — UI bruker dette som en kort "navn"-stub. Hele den
         // anonyme identifikatoren skal ikke lekke til andre besøkende
@@ -4921,6 +4970,8 @@ export function registerStorefrontV1Routes(app: Express): void {
           participants,
           messages,
           reactions,
+          hostMessages,
+          pinnedHostMessage,
           serverTime: new Date(now).toISOString(),
         });
       } catch (err) {

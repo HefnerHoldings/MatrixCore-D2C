@@ -40,6 +40,7 @@ interface LiveShowRow {
   status: ShowStatus;
   discountCode: string | null;
   postShowSummary: { summary?: string; metrics?: Record<string, number> } | null;
+  pinnedHostMessageId?: string | null;
 }
 
 interface OverlayRow {
@@ -128,6 +129,23 @@ export default function LiveShopping() {
   }>({ kind: "product_spotlight", productSlug: "", discountCode: "", message: "" });
   const [cueBusy, setCueBusy] = useState(false);
   const [cueLastPublished, setCueLastPublished] = useState<string | null>(null);
+  // Task #2345 — verts-chat. Verten kan sende meldinger som vises
+  // tydelig annerledes enn vanlig seer-chat, og evt. pinne én melding
+  // som forblir synlig over chat-strømmen.
+  const [hostChatForm, setHostChatForm] = useState<{ text: string; hostName: string; pinned: boolean }>({
+    text: "",
+    hostName: "",
+    pinned: false,
+  });
+  const [hostChatBusy, setHostChatBusy] = useState(false);
+  const [hostChatItems, setHostChatItems] = useState<Array<{
+    id: string;
+    text: string;
+    hostName: string | null;
+    pinned: boolean;
+    createdAt: string;
+  }>>([]);
+  const [hostChatPinnedId, setHostChatPinnedId] = useState<string | null>(null);
   // Task #2122 — antall storefront-klienter koblet på /ws/live for valgt show.
   // Oppdateres sammen med events-pollingen i tick() lengre ned.
   const [subscribers, setSubscribers] = useState<number>(0);
@@ -301,6 +319,105 @@ export default function LiveShopping() {
   }, [selectedId]);
 
   const selectedShow = useMemo(() => shows.find((s) => s.id === selectedId) ?? null, [shows, selectedId]);
+
+  // Task #2345 — derive verts-meldinger fra events-feeden (kind="host_chat").
+  // Vi merger inn lokalt sendte meldinger (de som finnes i hostChatItems
+  // men ikke i events ennå pga. polling-vindu) for å unngå at meldingen
+  // forsvinner mellom send-respons og neste tick.
+  useEffect(() => {
+    setHostChatItems((prev) => {
+      const fromEvents = liveEvents
+        .filter((e) => e.kind === "host_chat")
+        .map((e) => {
+          const meta = (e.metadata ?? {}) as Record<string, unknown>;
+          return {
+            id: String(meta.host_message_id ?? e.id),
+            text: String(meta.text ?? ""),
+            hostName: meta.host_name == null ? null : String(meta.host_name),
+            pinned: Boolean(meta.pinned),
+            createdAt: e.createdAt,
+          };
+        })
+        .filter((m) => m.text);
+      const byId = new Map<string, typeof fromEvents[number]>();
+      for (const m of fromEvents) byId.set(m.id, m);
+      for (const m of prev) if (!byId.has(m.id)) byId.set(m.id, m);
+      return Array.from(byId.values()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    });
+  }, [liveEvents]);
+
+  useEffect(() => {
+    setHostChatPinnedId(selectedShow?.pinnedHostMessageId ?? null);
+  }, [selectedShow?.pinnedHostMessageId, selectedId]);
+
+  // Task #2345 — verten sender melding. POST broadcaster `live:host_chat`
+  // (og evt. `live:host_pin`) til /ws/live så storefront viser den uten
+  // reload.
+  async function sendHostChat() {
+    if (!selectedId) return;
+    const text = hostChatForm.text.trim();
+    if (!text) return;
+    setHostChatBusy(true);
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${selectedId}/host-chat`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          hostName: hostChatForm.hostName.trim() || undefined,
+          pinned: hostChatForm.pinned,
+        }),
+      });
+      if (!res.ok) {
+        setError(`Kunne ikke sende vert-melding (${res.status}).`);
+        return;
+      }
+      const data = await res.json().catch(() => ({} as Record<string, unknown>));
+      const msgId = typeof data?.id === "string" ? data.id : null;
+      const nowIso = new Date().toISOString();
+      if (msgId) {
+        setHostChatItems((prev) => {
+          if (prev.some((m) => m.id === msgId)) return prev;
+          return [...prev, {
+            id: msgId,
+            text,
+            hostName: hostChatForm.hostName.trim() || null,
+            pinned: hostChatForm.pinned,
+            createdAt: nowIso,
+          }];
+        });
+        if (hostChatForm.pinned) setHostChatPinnedId(msgId);
+      }
+      setHostChatForm((f) => ({ ...f, text: "", pinned: false }));
+    } catch {
+      setError("Kunne ikke sende vert-melding (nettverksfeil).");
+    } finally {
+      setHostChatBusy(false);
+    }
+  }
+
+  async function pinHostMessage(messageId: string, pinned: boolean) {
+    if (!selectedId) return;
+    try {
+      const res = await fetch(
+        `/api/admin/live-shopping/${selectedId}/host-chat/${messageId}/pin`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pinned }),
+        },
+      );
+      if (!res.ok) {
+        setError(`Kunne ikke ${pinned ? "pinne" : "fjerne pin på"} melding (${res.status}).`);
+        return;
+      }
+      setHostChatPinnedId(pinned ? messageId : null);
+    } catch {
+      setError("Kunne ikke endre pin (nettverksfeil).");
+    }
+  }
 
   async function createShow() {
     setError(null);
@@ -850,6 +967,92 @@ export default function LiveShopping() {
                   Sist publisert: {cueLastPublished}
                 </div>
               )}
+            </div>
+
+            {/* Task #2345 — Verts-chat. Verten kan svare seerne i sanntid;
+                meldinger bredkastes på /ws/live som `live:host_chat`. Én
+                melding kan pinnes (`live:host_pin`) — den vises som
+                banner over chat-strømmen i storefront. */}
+            <div className="border border-amber-200 bg-amber-50/40 p-3 space-y-3" data-testid="panel-host-chat">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-xs font-semibold text-slate-700">Vertens chat</div>
+                  <div className="text-[11px] text-slate-500">
+                    Svar seerne i sanntid. Meldinger vises tydelig annerledes enn vanlig chat. Pin én melding for å holde den synlig.
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-12 gap-2 items-start">
+                <input
+                  className="border border-slate-200 px-2 py-1 text-sm col-span-3"
+                  placeholder="Ditt navn (valgfritt)"
+                  maxLength={60}
+                  value={hostChatForm.hostName}
+                  onChange={(e) => setHostChatForm((f) => ({ ...f, hostName: e.target.value }))}
+                  data-testid="input-host-chat-name"
+                />
+                <input
+                  className="border border-slate-200 px-2 py-1 text-sm col-span-6"
+                  placeholder="Skriv en melding til seerne…"
+                  maxLength={500}
+                  value={hostChatForm.text}
+                  onChange={(e) => setHostChatForm((f) => ({ ...f, text: e.target.value }))}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendHostChat(); } }}
+                  data-testid="input-host-chat-text"
+                />
+                <label className="text-xs flex items-center gap-1 col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={hostChatForm.pinned}
+                    onChange={(e) => setHostChatForm((f) => ({ ...f, pinned: e.target.checked }))}
+                    data-testid="checkbox-host-chat-pin"
+                  />
+                  Pin denne
+                </label>
+                <button
+                  type="button"
+                  onClick={sendHostChat}
+                  disabled={hostChatBusy || !hostChatForm.text.trim()}
+                  className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1 col-span-1 disabled:bg-stone-300`}
+                  data-testid="button-send-host-chat"
+                >
+                  {hostChatBusy ? "Sender…" : "Send"}
+                </button>
+              </div>
+              <div className="border border-slate-100 bg-white max-h-48 overflow-y-auto" data-testid="list-host-chat">
+                {hostChatItems.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-slate-500" data-testid="text-host-chat-empty">
+                    Ingen vert-meldinger sendt ennå.
+                  </div>
+                ) : (
+                  hostChatItems.slice().reverse().map((m) => {
+                    const isPinned = hostChatPinnedId === m.id;
+                    return (
+                      <div
+                        key={m.id}
+                        className={`px-3 py-2 border-t border-slate-100 text-xs flex items-start gap-2 ${isPinned ? "bg-amber-100/60" : ""}`}
+                        data-testid={`row-host-chat-${m.id}`}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[10px] uppercase tracking-wide text-amber-800 font-semibold">
+                            {m.hostName ?? "Vert"} · {new Date(m.createdAt).toLocaleTimeString("no-NO")}
+                            {isPinned && <span className="ml-2 text-amber-900">📌 pinnet</span>}
+                          </div>
+                          <div className="text-slate-800">{m.text}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => pinHostMessage(m.id, !isPinned)}
+                          className="text-[11px] border border-slate-200 px-2 py-0.5 rounded hover:bg-slate-50"
+                          data-testid={`button-toggle-pin-${m.id}`}
+                        >
+                          {isPinned ? "Fjern pin" : "Pin"}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
 
             <div className="text-sm font-semibold">Produkt-overlay (timeline)</div>

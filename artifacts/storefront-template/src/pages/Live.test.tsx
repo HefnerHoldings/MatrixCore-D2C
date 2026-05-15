@@ -36,7 +36,7 @@ describe("<Live /> — disabledMessages-overstyring (Task #1486)", () => {
     sendLiveShowEventMock.mockReset();
     getCapabilitiesMock.mockReset();
     sendLiveShowEventMock.mockResolvedValue(undefined);
-    getLiveShowLiveMock.mockResolvedValue({ participants: 0, messages: [], reactions: [] });
+    getLiveShowLiveMock.mockResolvedValue({ participants: 0, messages: [], reactions: [], hostMessages: [], pinnedHostMessage: null });
     getLiveShowMock.mockRejectedValue(
       new FeatureDisabledError("live_shopping", "demo-front", "Av"),
     );

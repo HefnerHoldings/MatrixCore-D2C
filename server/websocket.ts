@@ -42,7 +42,13 @@ export type WsEventType =
   // rabattkode, status-bytte) som pushes til alle storefront-klienter på
   // riktig show-slug i sanntid. Ankrer mot `/ws/live?slug=<slug>`.
   | "live:cue"
-  | "live:status";
+  | "live:status"
+  // Task #2345 — Verten/admin sender en chat-melding tilbake til seerne
+  // mens sendingen pågår. data: { id, text, hostName, pinned, createdAt }.
+  | "live:host_chat"
+  // Task #2345 — Pinne/unpinne en host-melding over chat-strømmen.
+  // data: { messageId } eller { messageId: null } for å unpinne.
+  | "live:host_pin";
 
 export interface WsEvent {
   type: WsEventType;
