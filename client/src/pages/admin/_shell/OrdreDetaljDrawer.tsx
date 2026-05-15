@@ -8,6 +8,7 @@ import { ProduktDetaljDrawerOverlay, ProduktRecord, buildProduktRecord } from ".
 import { useOverlayParam } from "./useOverlayParam";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { LaastForklaring } from "./_laastForklaring";
+import { EntityActivityHistory } from "@/components/admin/EntityActivityHistory";
 import { useAdminMe, type AdminMe } from "@/hooks/useAdminMe";
 import { useAdminRole } from "@/hooks/useAdminRole";
 import {
@@ -327,7 +328,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
   // Task #1865 — fane-toggle. "Detaljer" beholder den eksisterende drawer-en;
   // "Hendelser" viser audit-loggen fra /api/admin/orders/:id/events.
-  const [aktivFane, setAktivFane] = useState<"detaljer" | "hendelser">("detaljer");
+  const [aktivFane, setAktivFane] = useState<"detaljer" | "hendelser" | "historikk">("detaljer");
   useEffect(() => { setAktivFane("detaljer"); }, [r.id]);
   const eventsQ = useOrderEvents(r.dbId ?? null);
   // Task #2009 — Slå opp lager-navn fra ID for auto-rerute-events i
@@ -784,6 +785,21 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           >
             {t("orders.tabs.events")}
           </button>
+          {/* Task #2285 — innebygd "Historikk"-fane som henter samlet
+              hendelses-strøm fra /api/admin/activity for denne ordren. */}
+          <button
+            type="button"
+            role="tab"
+            id="ordre-tab-historikk"
+            aria-selected={aktivFane === "historikk"}
+            aria-controls="ordre-panel-historikk"
+            tabIndex={aktivFane === "historikk" ? 0 : -1}
+            onClick={() => setAktivFane("historikk")}
+            className={`text-sm px-3 py-1.5 -mb-px border-b-2 ${aktivFane === "historikk" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+            data-testid="tab-historikk"
+          >
+            Historikk
+          </button>
         </div>
 
         {aktivFane === "hendelser" ? (
@@ -823,6 +839,20 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 ))}
               </ul>
             )}
+          </div>
+        ) : aktivFane === "historikk" ? (
+          <div
+            id="ordre-panel-historikk"
+            role="tabpanel"
+            aria-labelledby="ordre-tab-historikk"
+            className="flex-1 overflow-auto px-6 py-5"
+            data-testid="panel-historikk"
+          >
+            <EntityActivityHistory
+              entityType="order"
+              entityId={r.dbId ?? null}
+              testIdPrefix="ordre-historikk"
+            />
           </div>
         ) : (
         <div

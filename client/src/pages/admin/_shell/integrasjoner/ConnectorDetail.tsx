@@ -15,6 +15,7 @@ import {
 import { formatJson } from "./formatters";
 import { ConfigFieldInput } from "./ConfigFieldInput";
 import { MappingEditor } from "./MappingEditor";
+import { EntityActivityHistory } from "@/components/admin/EntityActivityHistory";
 
 import { useTranslation } from "react-i18next";
 export function ConnectorDetail({ connector, schema }: { connector: InstalledConnector; schema: AvailableConnector }) {
@@ -235,6 +236,19 @@ export function ConnectorDetail({ connector, schema }: { connector: InstalledCon
             isFetchingNextPage={inboxQ.isFetchingNextPage}
           />
         ) : null}
+
+        {/* Task #2285 — innebygd "Historikk" som henter samlet
+            hendelses-strøm fra /api/admin/activity for denne connectoren. */}
+        <div style={{ marginTop: 8, paddingTop: 12, borderTop: "1px solid #1f2d3d" }} data-testid="panel-connector-historikk">
+          <h4 style={{ margin: "0 0 8px" }}>Historikk</h4>
+          <div style={{ background: "#fff", color: "#1e293b", borderRadius: 6, padding: 12 }}>
+            <EntityActivityHistory
+              entityType="connector"
+              entityId={connector.id}
+              testIdPrefix="connector-historikk"
+            />
+          </div>
+        </div>
       </div>
     </Card>
   );
