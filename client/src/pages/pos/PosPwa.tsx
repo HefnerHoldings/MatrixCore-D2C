@@ -12,7 +12,17 @@
 //   - Stripe Terminal SDK lastes lazy når kortbetaling velges; Vipps-knapp
 //     viser QR-payload som staff bekrefter manuelt.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { enqueueTx, flushQueue, listQueue, newClientUuid, type QueuedTx } from "./posOffline";
+import {
+  cacheProduct,
+  countCachedProducts,
+  enqueueTx,
+  flushQueue,
+  getCachedProduct,
+  listQueue,
+  newClientUuid,
+  touchCachedProduct,
+  type QueuedTx,
+} from "./posOffline";
 
 const TOKEN_KEY = "matrixcore.pos.authToken";
 const TERMINAL_KEY = "matrixcore.pos.terminal";
@@ -235,6 +245,7 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
   const [method, setMethod] = useState<typeof PAYMENT_METHODS[number]["value"]>("cash");
   const [recent, setRecent] = useState<SoldTx[]>([]);
   const [queue, setQueue] = useState<QueuedTx[]>([]);
+  const [cachedCount, setCachedCount] = useState(0);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -255,6 +266,7 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
       setShift(r.openShift);
     } catch {/* offline-ok */}
     setQueue(await listQueue());
+    try { setCachedCount(await countCachedProducts()); } catch { /* ignore */ }
   }, [token]);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -278,18 +290,44 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
   }, []);
 
   const lookupBarcode = useCallback(async (raw: string) => {
+    // Task #2456 — prøv server først, fall tilbake på lokal cache når vi
+    // er offline eller serveren ikke svarer. Treff caches lokalt så de er
+    // raskt tilgjengelige neste gang nettet faller ut.
     try {
       const r = await fetch(`/api/pos/public/products/lookup?barcode=${encodeURIComponent(raw)}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (r.ok) {
-        const j = await r.json() as { product?: { name?: string }; priceOre?: number };
+        const j = await r.json() as { product?: { id?: string; name?: string }; priceOre?: number };
         if (j.product?.name && typeof j.priceOre === "number") {
           setCart((prev) => [...prev, { sku: raw, name: j.product!.name!, priceOre: j.priceOre!, qty: 1 }]);
+          try {
+            await cacheProduct({
+              barcode: raw,
+              productId: j.product.id,
+              name: j.product.name,
+              priceOre: j.priceOre,
+            });
+            setCachedCount(await countCachedProducts());
+          } catch { /* cache best effort */ }
+          return;
+        }
+        if (r.status === 404) {
+          // Server svarte tydelig "ikke funnet" — ikke bruk cache.
+          setScanInput((s) => ({ ...s, name: raw }));
           return;
         }
       }
-    } catch { /* fall through til manuell input */ }
+    } catch { /* nett nede — prøv cache */ }
+    try {
+      const cached = await getCachedProduct(raw);
+      if (cached) {
+        setCart((prev) => [...prev, { sku: cached.barcode, name: cached.name, priceOre: cached.priceOre, qty: 1 }]);
+        touchCachedProduct(raw).catch(() => null);
+        setMsg(`Brukte lagret pris fra cache (${cached.name})`);
+        return;
+      }
+    } catch { /* fall through */ }
     setScanInput((s) => ({ ...s, name: raw }));
   }, [token]);
 
@@ -494,6 +532,11 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
             className={`px-2 py-0.5 rounded ${online ? "bg-emerald-900 text-emerald-300" : "bg-rose-900 text-rose-200"}`}
             data-testid="status-online"
           >{online ? "Online" : "Offline"}</span>
+          {cachedCount > 0 && (
+            <span className="px-2 py-0.5 rounded bg-stone-800 text-stone-400" data-testid="status-product-cache">
+              Cache {cachedCount}
+            </span>
+          )}
           {queue.length > 0 && (
             <button onClick={manualSync} className="px-2 py-0.5 rounded bg-amber-900 text-amber-200" data-testid="button-sync">
               Synk ({queue.length})
@@ -502,6 +545,19 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
           <button onClick={onLogout} className="px-2 py-0.5 rounded bg-stone-800" data-testid="button-logout">Lås</button>
         </div>
       </header>
+
+      {!online && (
+        <div
+          className="bg-rose-900/90 text-rose-100 text-center text-sm font-medium py-2 px-4 border-b border-rose-700 flex items-center justify-center gap-3"
+          data-testid="banner-offline"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="inline-block h-2 w-2 rounded-full bg-rose-300 animate-pulse" />
+          <span>Offline — salg lagres lokalt og synkes automatisk når nettet er tilbake</span>
+          {queue.length > 0 && <span className="text-rose-200 text-xs">({queue.length} i kø)</span>}
+        </div>
+      )}
 
       {!shift && (
         <div className="flex-1 flex items-center justify-center p-6">
