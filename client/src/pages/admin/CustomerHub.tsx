@@ -2092,7 +2092,7 @@ function SendEmailDialog({
   );
 }
 
-function MergeDuplicatesDialog({
+export function MergeDuplicatesDialog({
   customerId, open, onOpenChange, onMerged,
 }: {
   customerId: string; open: boolean; onOpenChange: (o: boolean) => void; onMerged: () => void;
