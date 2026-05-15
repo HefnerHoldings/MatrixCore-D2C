@@ -483,6 +483,34 @@ export function registerAdminCdpV2Routes(app: Express): void {
           modelVersion: row.model_version ?? null,
         });
       }
+      // Task #2359 — eksponer terskel + per-modell regresjons-status så
+      // admin-UI-en kan vise "OK / I forverring"-badge ved siden av sparkline.
+      try {
+        const {
+          loadRegressionThresholds,
+          evaluateAccuracyRegression,
+        } = await import("../scheduler/cdp-accuracy-regression-alert");
+        const thresholds = await loadRegressionThresholds();
+        const candidates = evaluateAccuracyRegression(series, thresholds, tenantId ?? null);
+        const regressions: Record<string, {
+          regressionPct: number;
+          baselineMetricBp: number;
+          latestMetricBp: number;
+          lowerIsBetter: boolean;
+        }> = {};
+        for (const c of candidates) {
+          regressions[c.model] = {
+            regressionPct: c.regressionPct,
+            baselineMetricBp: c.baselineMetricBp,
+            latestMetricBp: c.latestMetricBp,
+            lowerIsBetter: c.lowerIsBetter,
+          };
+        }
+        res.json({ days, series, thresholds, regressions });
+        return;
+      } catch (err) {
+        logger.warn("AdminCDP", "regression status failed", { error: String(err) });
+      }
       res.json({ days, series });
     } catch (err) {
       logger.error("AdminCDP", "accuracy history failed", { error: String(err) });

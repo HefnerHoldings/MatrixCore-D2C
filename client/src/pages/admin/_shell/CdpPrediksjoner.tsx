@@ -48,9 +48,26 @@ interface AccuracyPoint {
   modelVersion: string | null;
 }
 
+interface RegressionStatus {
+  regressionPct: number;
+  baselineMetricBp: number;
+  latestMetricBp: number;
+  lowerIsBetter: boolean;
+}
+
+interface RegressionThresholds {
+  regressionPct: number;
+  baselineDays: number;
+  minSamples: number;
+  cooldownHours: number;
+  snoozeUntil: string | null;
+}
+
 interface AccuracyHistoryResponse {
   days: number;
   series: Partial<Record<Model, AccuracyPoint[]>>;
+  thresholds?: RegressionThresholds;
+  regressions?: Partial<Record<Model, RegressionStatus>>;
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -167,6 +184,9 @@ export default function CdpPrediksjoner() {
 
   const accuracyByModel: Partial<Record<Model, AccuracyPoint[]>> =
     accuracyHistory.data?.series ?? {};
+  const regressionByModel: Partial<Record<Model, RegressionStatus>> =
+    accuracyHistory.data?.regressions ?? {};
+  const regressionThresholds = accuracyHistory.data?.thresholds;
 
   const latestPerModel = new Map<Model, ModelRun>();
   for (const r of runs.data?.runs ?? []) {
@@ -223,6 +243,16 @@ export default function CdpPrediksjoner() {
           </button>
         ))}
         {accuracyHistory.isLoading && <span style={{ marginLeft: 8 }}>Laster historikk…</span>}
+        {regressionThresholds && (
+          <span data-testid="text-regression-threshold" style={{ marginLeft: "auto", color: "#888" }}>
+            Varsel-terskel: {(regressionThresholds.regressionPct * 100).toFixed(0)}% relativ forverring
+            mot snitt siste {regressionThresholds.baselineDays} d
+            {regressionThresholds.snoozeUntil &&
+              Date.parse(regressionThresholds.snoozeUntil) > Date.now()
+              ? ` · snooze aktiv til ${new Date(regressionThresholds.snoozeUntil).toLocaleString("nb-NO")}`
+              : ""}
+          </span>
+        )}
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginBottom: 24 }}>
@@ -265,6 +295,40 @@ export default function CdpPrediksjoner() {
                 </div>
               )}
               <AccuracySparkline model={m} points={accuracyByModel[m] ?? []} />
+              {(() => {
+                const reg = regressionByModel[m];
+                const hasHistory = (accuracyByModel[m] ?? []).some((p) => p.metricBp != null);
+                if (!hasHistory) return null;
+                if (reg) {
+                  return (
+                    <div
+                      data-testid={`badge-regression-${m}`}
+                      style={{
+                        marginTop: 6, fontSize: 10, fontWeight: 600,
+                        padding: "3px 6px", borderRadius: 3, display: "inline-block",
+                        background: "#3a1a1f", color: "#ff8a99",
+                        border: "1px solid #6a2a3a",
+                      }}
+                      title={`Siste eval ${reg.lowerIsBetter ? "steget" : "falt"} ${(reg.regressionPct * 100).toFixed(1)}% mot baseline (${(reg.baselineMetricBp / 100).toFixed(2)}% → ${(reg.latestMetricBp / 100).toFixed(2)}%)`}
+                    >
+                      ⚠ I forverring · {(reg.regressionPct * 100).toFixed(0)}%
+                    </div>
+                  );
+                }
+                return (
+                  <div
+                    data-testid={`badge-regression-${m}`}
+                    style={{
+                      marginTop: 6, fontSize: 10, fontWeight: 600,
+                      padding: "3px 6px", borderRadius: 3, display: "inline-block",
+                      background: "#1a2f1a", color: "#7fdc7f",
+                      border: "1px solid #2f5a2f",
+                    }}
+                  >
+                    Innenfor terskel
+                  </div>
+                );
+              })()}
               <button
                 data-testid={`button-score-${m}`}
                 onClick={() => score.mutate(m)}

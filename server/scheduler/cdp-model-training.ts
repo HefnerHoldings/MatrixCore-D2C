@@ -43,6 +43,17 @@ export async function processCdpModelTraining(): Promise<{
       logger.warn(TAG, "accuracy eval failed", { error: String(err) });
     }
 
+    // Task #2359 — sjekk om noen modell har falt markant siden baseline.
+    try {
+      const { processCdpModelAccuracyRegressionAlerts } = await import(
+        "./cdp-accuracy-regression-alert"
+      );
+      const alertRes = await processCdpModelAccuracyRegressionAlerts();
+      logger.info(TAG, "regression alerts processed", { ...alertRes });
+    } catch (err) {
+      logger.warn(TAG, "regression alerts failed", { error: String(err) });
+    }
+
     logger.info(TAG, "training complete", {
       durationMs: Date.now() - started,
       trained, skipped, evaluated,

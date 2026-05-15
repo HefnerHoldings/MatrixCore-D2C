@@ -43,7 +43,11 @@ export type NotificationType =
   // Task #2124 — En annonse publisert til Meta/Google har blitt avvist
   // (DISAPPROVED) ved review. Sendes fra `ad-publish-status-sync`-jobben
   // én gang per kreativ-id når statusen overgår til "rejected".
-  | "ad_publish_rejected";
+  | "ad_publish_rejected"
+  // Task #2359 — En CDP-modell har falt markant i treffsikkerhet sammenlignet
+  // med rullerende baseline (default siste 30 d). Sendes fra
+  // `cdp-accuracy-regression-alert`-jobben pr. (tenant, model) med cooldown.
+  | "cdp_model_drift";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down", "tracking_integration_error", "ad_publish_rejected"];
 
