@@ -617,6 +617,19 @@ export async function registerRoutes(
     logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2372 — Lønnsomhetsmotor Fase 1. Idempotent CREATE TABLE +
+  // backfill av cogs/abo-rader fra products + product_economics.
+  try {
+    const { ensureProfitEngineTables, backfillProfitEngineFromExisting } = await import(
+      "./services/profit-engine/ensure-tables"
+    );
+    await ensureProfitEngineTables();
+    await backfillProfitEngineFromExisting();
+    logger.info("ProfitEngine", "Tables ensured + backfill done");
+  } catch (err: unknown) {
+    logger.error("ProfitEngine", "ensure/backfill failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #2324 — Migrer eksisterende cdp_destinations.credentials JSON
   // inn i SecretStore (kryptert), sett credentials_ref. Idempotent og
   // fire-and-forget så boot ikke blokkeres.
@@ -1185,6 +1198,11 @@ export async function registerRoutes(
   // session-baserte endepunkter under /api/admin/me/*.
   const { registerAdminMultiTenantRoutes } = await import("./routes/admin-multi-tenant");
   registerAdminMultiTenantRoutes(app);
+
+  // Task #2372 — Lønnsomhetsmotor Fase 1: kost-stack, pris-kalkulator,
+  // CRUD for komponenter/rate-cards/PSP-fees/pricing-rules.
+  const { registerAdminProfitEngineRoutes } = await import("./routes/admin-profit-engine");
+  registerAdminProfitEngineRoutes(app);
 
   // Task #2296 — PIM + DAM + product-feeds + public feeds.
   const { registerAdminPimRoutes } = await import("./routes/admin-pim");

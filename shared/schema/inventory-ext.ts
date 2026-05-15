@@ -96,6 +96,10 @@ export const warehouses = pgTable("warehouses", {
   //   shipFrom*: overstyrer SHIPPING_FROM_*-env per lager. NULL = arv.
   isThreepl: boolean("is_3pl").default(false).notNull(),
   threeplPartnerId: varchar("threepl_partner_id"),
+  // Task #2372 — Lønnsomhetsmotor: hvilken type fulfillment lageret tilbyr.
+  // Brukes av Profit-Engine til å score frakt/COGS-komponenter etter metode.
+  // Verdier: own_warehouse | third_party_3pl | dropship | cross_dock.
+  fulfillmentKind: text("fulfillment_kind").notNull().default("own_warehouse"),
   servesCountries: text("serves_countries").array(),
   // Task #1971 — Postnummer-prefiks (lengste vinner) som lageret prefereres
   // for. NULL/tom = ingen postnumre-spesialisering. Lager med matchende

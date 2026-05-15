@@ -20,6 +20,34 @@ export const productEconomicsSchema = z.object({
   notes: z.string().max(2000).optional().nullable(),
 });
 
+// Task #2372 — Shim mot ProfitEngine. `computeEconomics` beholdes intakt
+// (returnerer ltv6m/ltv12m/breakEvenCpa fra product_economics som før), men
+// nye kallsteder kan bruke `computeEconomicsViaProfitEngine` for å få
+// kanal/syklus-differensierte kostnader. Engine-en faller tilbake på
+// product_economics-feltene under panseret om ingen cost-components finnes.
+export async function computeEconomicsViaProfitEngine(
+  row: typeof productEconomics.$inferSelect,
+  opts: { productId?: string; cycleIndex?: number } = {},
+): Promise<ReturnType<typeof computeEconomics> & { profitStackTotal?: number; profitStackFellBack?: boolean }> {
+  const base = computeEconomics(row);
+  if (!opts.productId) return base;
+  try {
+    const { resolveCostStack } = await import("./profit-engine");
+    const stack = await resolveCostStack(opts.productId, {
+      channel: "subscription",
+      fulfillmentMethod: "all",
+      cycleIndex: opts.cycleIndex ?? 1,
+    });
+    return {
+      ...base,
+      profitStackTotal: stack.totalCostOre,
+      profitStackFellBack: stack.fellBackToProductEconomics,
+    };
+  } catch {
+    return base;
+  }
+}
+
 export function computeEconomics(row: typeof productEconomics.$inferSelect) {
   const introRevenue = row.introPrice + row.shippingCostIntro;
   const monthlyRevenue = row.monthlyPrice + row.shippingCostRecurring;

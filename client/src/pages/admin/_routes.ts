@@ -140,6 +140,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #451 — salgsmotor
       tilbud: "Tilbud",
       prislister: "Prislister",
+      // Task #2372 — Lønnsomhetsmotor Fase 1.
+      "pris-kalkulator": "PrisKalkulator",
+      "pe-kost-komponenter": "PeKostKomponenter",
+      "pe-frakt": "PeFrakt",
+      "pe-psp": "PePsp",
+      "pe-regler": "PeRegler",
       b2b: "B2B",
       "mva-land": "MvaLand",
       ref: "Refusjoner",
