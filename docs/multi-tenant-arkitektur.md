@@ -20,18 +20,22 @@ Tenant                    ← én SaaS-kunde (vi er én tenant; hver SaaS-kjøpe
 
 ```
 Tenant: Hefner Holdings
-├── Org: Royal Tan AS
-│   └── Brand: Royal Tan
-│       ├── Front: royal-tan-no   (storefront)
-│       └── Front: royal-tan-blog (blogg)
-├── Org: Vita Pura AS
-│   └── Brand: Vita Pura
-│       └── Front: vita-pura-no   (storefront)
-└── Org: Nytt Selskap AS
+├── Org: Vita Pura AS                      (selskap)
+│   ├── Brand: Vita Pura                   (selskapets hoved-brand)
+│   │   └── Front: vita-pura-no            (storefront)
+│   └── Brand: Royal Tan                   (produkt-brand under Vita Pura)
+│       ├── Front: royal-tan-no            (hoved-storefront)
+│       ├── Front: royal-tan-landing-sol   (kampanje-landing)
+│       ├── Front: royal-tan-landing-vinter (kampanje-landing)
+│       └── Front: royal-tan-blog          (blogg)
+└── Org: Nytt Selskap AS                   (fremtidig selskap)
     ├── Brand: Brand A
+    │   └── Front: brand-a-shop
     └── Brand: Brand B
-        └── Front: brand-b-landing (kampanje)
+        └── Front: brand-b-landing
 ```
+
+Merk: ett selskap (org) kan eie flere brands, og ett brand kan ha flere fronter (storefront, blogg, mange landingssider). Royal Tan er et **produkt-brand** under selskapet Vita Pura — ikke et eget selskap.
 
 **SaaS-eksempel — annen kunde:**
 
@@ -52,8 +56,8 @@ Acme Corp ser ingenting til Hefner Holdings. Forskjellige databaser eller row-le
 |---|---|
 | Mellom tenanter | **Aldri**. Hard isolasjon. |
 | Mellom orgs i samme tenant | **Bare på tenant-nivå** (aggregat hos owner). Orgs ser ikke hverandre. |
-| Mellom fronter i samme org | **Ja** — delt kundegraf, fraud-signaler, lager-pool (valgfritt pr capability). |
-| Mellom brands i samme org | **Ja** — som mellom fronter. |
+| Mellom fronter i samme brand | **Ja** — delt kundegraf, fraud-signaler, lager, produktkatalog (Royal Tan deler katalog mellom alle sine landingssider). |
+| Mellom brands i samme org | **Ja, men selektivt** — delt kundegraf og fraud-signaler (samme selskap = samme juridiske kunde). Produktkatalog og lager kan være separat pr brand. |
 
 **Aggregat opp:** Tenant-owner kan se rapport på tvers av alle orgs (totalomsetning, totalkostnad, totale kunder). Men en org-bruker ser bare sin egen org.
 
@@ -152,9 +156,12 @@ Hva de **ikke** får:
 - Front-velger for `org_admin` (eksisterer allerede — utvides).
 - Permissions-aware navigasjon (skjul lenker brukeren ikke har tilgang til).
 
-### Royal Tan og Vita Pura
-- Migreres inn under nye `organizations`/`brands`-rader.
-- Eksisterende `front_id`-referanser består; bare ny FK legges på.
+### Migrering av eksisterende data
+- `Vita Pura AS` opprettes som **organization** under Hefner Holdings tenant.
+- `Vita Pura` og `Royal Tan` opprettes som to **brands** under Vita Pura-orgen.
+- Eksisterende `royal-tan`-front migreres til Royal Tan-brand. Vita-Pura-fronten til Vita-Pura-brand.
+- Royal Tan-landingssider blir nye fronter under Royal Tan-brand.
+- Eksisterende `front_id`-referanser består; bare ny FK (`brand_id`) legges på.
 - Ingen kode-endringer i selve storefront-prosjektene.
 
 ---
@@ -178,7 +185,7 @@ Hva de **ikke** får:
 
 1. **Subdomene vs custom domain for SaaS-kunder:** `acme.matrixcore.app` ut av boksen, custom domain som tilvalg?
 2. **Data-isolasjons-modell:** Start med RLS shared-DB for alle (inkl. oss), eller dedicated DB for Hefner Holdings fra dag én?
-3. **Brand-laget:** Trenger vi `brands` som eget nivå, eller holder det med `org → front` og brand er bare et felt på front? (Forenkler hvis ja.)
+3. ~~**Brand-laget:** Trenger vi `brands` som eget nivå?~~ **Bekreftet ja** — Royal Tan (brand) under Vita Pura (org) har flere landingssider (fronter) som deler katalog og kunder. Brand-laget er nødvendig.
 4. **SaaS-prising:** Per tenant flat, per front, per ordre, eller hybrid? (Påvirker billing-modulen.)
 5. **Plattform-navn utad:** "MatrixCORE" mot SaaS-kunder, eller skal det hvit-merkes så hver kunde ser sitt eget navn?
 6. **Cross-org delt fraud:** Skal Hefner Holdings ha det på (default) for å stoppe svindlere som hopper mellom våre selskaper?
