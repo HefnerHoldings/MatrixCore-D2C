@@ -38,7 +38,15 @@ import {
   deleteDestinationCredentials,
   isSecretStoreRef,
   buildCredentialsRef,
+  CDP_DESTINATION_CREDENTIAL_KEYS,
 } from "../services/cdp/destination-credentials";
+import {
+  listSecretsForConnector,
+  rotateSecret,
+  deleteSecret,
+  ensureSecretStoreSchemaForBoot,
+} from "../services/connectors/secret-store";
+import { recordAudit } from "../services/connectors/audit";
 
 interface ScopedAdmin { ctx: TenantContext; isSuperAdmin: boolean }
 
@@ -218,6 +226,113 @@ export function registerAdminCdpV2Routes(app: Express): void {
       await deleteDestinationCredentials(req.params.id);
       res.json({ ok: true });
     } catch (err) {
+      res.status(500).json({ error: "delete_failed" });
+    }
+  });
+
+  // ---------- per-felt secret-rotasjon (Task #2333) ----------
+  // Lar admin rotere én og én credential-nøkkel uten å lime inn alle
+  // på nytt. Verdier returneres ALDRI — kun metadata + maskert preview.
+  app.get("/api/admin/cdp/destinations/:id/secrets", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(existing, scope)) return res.status(404).json({ error: "not_found" });
+      const knownKeys = CDP_DESTINATION_CREDENTIAL_KEYS[existing.type] ?? [];
+      const stored = await listSecretsForConnector(existing.id);
+      const storedByKey = new Map(stored.map((s) => [s.key, s]));
+      // Slå sammen: kjente felter for typen + eventuelle ekstra som
+      // ligger i SecretStore (f.eks. eldre/utvidede felt).
+      const seen = new Set<string>();
+      const merged: Array<{ key: string; isSet: boolean; lastRotatedAt: string | null; keyVersion: number | null; preview: string | null }>= [];
+      for (const k of knownKeys) {
+        const s = storedByKey.get(k);
+        merged.push({
+          key: k,
+          isSet: !!s,
+          lastRotatedAt: s ? s.lastRotatedAt.toISOString() : null,
+          keyVersion: s ? s.keyVersion : null,
+          preview: s ? s.preview : null,
+        });
+        seen.add(k);
+      }
+      for (const s of stored) {
+        if (seen.has(s.key)) continue;
+        merged.push({
+          key: s.key,
+          isSet: true,
+          lastRotatedAt: s.lastRotatedAt.toISOString(),
+          keyVersion: s.keyVersion,
+          preview: s.preview,
+        });
+      }
+      res.json({ destinationId: existing.id, type: existing.type, secrets: merged });
+    } catch (err) {
+      logger.error("AdminCDP", "list destination secrets failed", { error: String(err) });
+      res.status(500).json({ error: "list_failed" });
+    }
+  });
+
+  const rotateBody = z.object({ value: z.string().min(1) });
+  app.put("/api/admin/cdp/destinations/:id/secrets/:key", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    const parsed = rotateBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
+      const known = CDP_DESTINATION_CREDENTIAL_KEYS[existing.type] ?? [];
+      if (known.length > 0 && !known.includes(req.params.key)) {
+        return res.status(400).json({ error: "unknown_key", allowed: known });
+      }
+      await ensureSecretStoreSchemaForBoot();
+      const { existed } = await rotateSecret(existing.id, req.params.key, parsed.data.value);
+      // Sørg for at credentials_ref peker til SecretStore + nullstill
+      // legacy JSON-felt hvis dette er første nøkkel som lagres.
+      if (!isSecretStoreRef(existing.credentialsRef)) {
+        await db.execute(sql`
+          UPDATE cdp_destinations
+          SET credentials_ref = ${buildCredentialsRef(existing.id)},
+              credentials = '{}'::jsonb,
+              updated_at = now()
+          WHERE id = ${existing.id}
+        `);
+      } else {
+        await db.execute(sql`UPDATE cdp_destinations SET updated_at = now() WHERE id = ${existing.id}`);
+      }
+      const userId = (req.session as { userId?: string } | undefined)?.userId ?? null;
+      await recordAudit({
+        connectorId: existing.id,
+        action: existed ? "secret_rotated" : "secret_set",
+        actorUserId: userId,
+        details: { scope: "cdp_destination", destinationType: existing.type, key: req.params.key },
+      });
+      res.json({ ok: true, rotated: existed });
+    } catch (err) {
+      logger.error("AdminCDP", "rotate destination secret failed", { error: String(err) });
+      res.status(500).json({ error: "rotate_failed" });
+    }
+  });
+
+  app.delete("/api/admin/cdp/destinations/:id/secrets/:key", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
+      const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
+      if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
+      await deleteSecret(existing.id, req.params.key);
+      const userId = (req.session as { userId?: string } | undefined)?.userId ?? null;
+      await recordAudit({
+        connectorId: existing.id,
+        action: "secret_deleted",
+        actorUserId: userId,
+        details: { scope: "cdp_destination", destinationType: existing.type, key: req.params.key },
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error("AdminCDP", "delete destination secret failed", { error: String(err) });
       res.status(500).json({ error: "delete_failed" });
     }
   });
