@@ -33,6 +33,10 @@ export const merchandisingRules = pgTable(
     // pin = løfte til topp; boost = multipliser rank; bury = skyv ned.
     action: text("action").notNull(),
     productIds: text("product_ids").array().notNull().default(sql`ARRAY[]::text[]`),
+    // Task #2499 — kategori-targeting. En regel kan gjelde alle produkter
+    // i en kategori (+ underkategorier hvis service-laget bruker
+    // closure-tabellen). Tomt array = kun produkt-ID-listen styrer.
+    categoryIds: text("category_ids").array().notNull().default(sql`ARRAY[]::text[]`),
     // For boost/bury: multiplier (1.5 boost / 0.3 bury). For pin: ignorert.
     weight: real("weight").notNull().default(1),
     priority: integer("priority").notNull().default(100),
@@ -230,3 +234,29 @@ export const recommendationEvents = pgTable(
 );
 
 export type RecommendationEvent = typeof recommendationEvents.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #2499 — Personalized recs cache.
+// Lagrer ferdig-rangerte hits per (customer | visitor) for kort
+// horisont (30 min) slik at høy-trafikk produkt-sider og e-post-jobber
+// kan slå opp uten å re-rangere via co-purchase + embeddings.
+// `payload` = JSON-array av `{ productId, source, score }` (RecHit).
+// ---------------------------------------------------------------------
+export const recommendationsPersonalizedCache = pgTable(
+  "recommendations_personalized_cache",
+  {
+    cacheKey: text("cache_key").primaryKey(),
+    frontId: varchar("front_id"),
+    customerId: varchar("customer_id"),
+    visitorHash: text("visitor_hash"),
+    payload: jsonb("payload").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => ({
+    expiresIdx: index("recommendations_personalized_cache_expires_idx").on(table.expiresAt),
+    customerIdx: index("recommendations_personalized_cache_customer_idx").on(table.customerId),
+  }),
+);
+
+export type RecommendationsPersonalizedCacheRow = typeof recommendationsPersonalizedCache.$inferSelect;

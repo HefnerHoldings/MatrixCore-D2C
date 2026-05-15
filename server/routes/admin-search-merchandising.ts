@@ -40,6 +40,9 @@ const ruleSchema = z.object({
   queryNorm: z.string().min(1).max(256).transform((s) => s.trim().toLowerCase()),
   action: z.enum(["pin", "boost", "bury"]),
   productIds: z.array(z.string().min(1)).max(100),
+  // Task #2499 — kategori-targeting (regelen gjelder alle produkter i
+  // listede kategorier i tillegg til evt. produkt-IDer).
+  categoryIds: z.array(z.string().min(1)).max(50).optional(),
   weight: z.number().min(0).max(10).optional(),
   priority: z.number().int().min(0).max(1_000_000).optional(),
   validFrom: z.string().datetime().nullable().optional(),
@@ -55,6 +58,7 @@ function parseRuleBody(body: unknown): CreateRuleInput {
     queryNorm: parsed.queryNorm,
     action: parsed.action,
     productIds: parsed.productIds,
+    categoryIds: parsed.categoryIds ?? [],
     weight: parsed.weight,
     priority: parsed.priority,
     validFrom: parsed.validFrom ? new Date(parsed.validFrom) : null,
@@ -67,10 +71,16 @@ export function registerAdminSearchMerchandisingRoutes(app: Express): void {
   // -------- Merchandising rules --------
   app.get("/api/admin/search/merchandising-rules", requireAdmin, async (req: Request, res: Response) => {
     try {
-      const frontId = typeof req.query.frontId === "string" ? req.query.frontId : undefined;
+      const frontIdRaw = typeof req.query.frontId === "string" ? req.query.frontId : undefined;
       const queryNorm = typeof req.query.queryNorm === "string" ? req.query.queryNorm.trim().toLowerCase() : null;
+      // Task #2499 — `frontId="all"` (eller helt utelatt) = ingen filter,
+      // `frontId="null"` = kun globale regler, ellers konkret front-ID.
+      let frontFilter: string | null | undefined;
+      if (frontIdRaw === undefined || frontIdRaw === "all") frontFilter = undefined;
+      else if (frontIdRaw === "" || frontIdRaw === "null") frontFilter = null;
+      else frontFilter = frontIdRaw;
       const rules = await listRules({
-        frontId: frontId === "all" ? undefined : frontId ?? undefined,
+        frontId: frontFilter,
         queryNorm: queryNorm || null,
       });
       res.json({ rules });

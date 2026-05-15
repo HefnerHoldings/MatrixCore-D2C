@@ -15,6 +15,7 @@ import { RatesFreshness } from "@/components/RatesFreshness";
 import { DesignSlot } from "@/components/DesignSlot";
 import { DesignSlotsProvider } from "@/components/DesignSlotsProvider";
 import { ProductStars } from "@/components/ProductStars";
+import { RecommendationBlock } from "@/components/RecommendationBlock";
 import { TryOnModal } from "@/components/TryOnModal";
 import { useAdminPreview } from "@/hooks/useAdminPreview";
 import { useBundles } from "@/hooks/useBundles";
@@ -375,10 +376,19 @@ export default function Product() {
       </DesignSlot>
 
       <DesignSlot id="product-recommendations" label="AI-anbefalinger" hint="Personaliserte produktanbefalinger.">
-        <h2>Anbefalt for deg</h2>
-        {caps && caps.features.ai_recommendations === false
-          ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} description={aiRecsCustomDescription} />
-          : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
+        {caps && caps.features.ai_recommendations === false ? (
+          <>
+            <h2>Anbefalt for deg</h2>
+            <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} description={aiRecsCustomDescription} />
+          </>
+        ) : (
+          <>
+            {/* Task #2499 — bytter ut placeholder med ekte anbefalings-widgets. */}
+            <RecommendationBlock kind="bought-together" productIdOrSlug={product.slug} title="Kjøpt sammen" />
+            <RecommendationBlock kind="similar" productIdOrSlug={product.slug} title="Lignende produkter" />
+            <RecommendationBlock kind="personalized" productIdOrSlug={product.slug} title="Personlig for deg" />
+          </>
+        )}
       </DesignSlot>
     </article>
     </DesignSlotsProvider>

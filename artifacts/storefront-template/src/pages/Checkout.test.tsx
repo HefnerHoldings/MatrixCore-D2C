@@ -236,9 +236,15 @@ describe("<Checkout /> — rabattkode", () => {
     // Klienten må ALDRI sende commit:true — det offentlige /apply skal
     // bare gjøre preview, og atomisk innløsning skjer server-side i
     // /api/checkout/submit-pipelinen.
-    const commitCall = fetchMock.mock.calls.find(
-      (c) => JSON.parse((c[1] as { body: string }).body).commit === true,
-    );
+    const commitCall = fetchMock.mock.calls.find((c) => {
+      const body = (c[1] as { body?: string } | undefined)?.body;
+      if (typeof body !== "string" || body.length === 0) return false;
+      try {
+        return (JSON.parse(body) as { commit?: boolean }).commit === true;
+      } catch {
+        return false;
+      }
+    });
     expect(commitCall).toBeUndefined();
     const draftArg = createCheckoutDraftMock.mock.calls[0][0] as { discountCode?: string };
     expect(draftArg.discountCode).toBe("VELKOMMEN10");
