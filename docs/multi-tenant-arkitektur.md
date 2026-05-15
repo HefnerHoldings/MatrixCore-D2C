@@ -9,33 +9,73 @@ MatrixCORE er en plattform. Royal Tan, Vita Pura og fremtidige sider er bare inn
 
 ## 1. Hierarki
 
+To dimensjoner: **eierskap** (tre) og **presentasjon** (mange-til-mange).
+
+### Eierskaps-tre (hvem eier hva)
+
 ```
-Tenant                    ← én SaaS-kunde (vi er én tenant; hver SaaS-kjøper er en ny)
+Tenant                    ← én SaaS-kunde
 └── Organization          ← ett selskap (juridisk enhet)
-    └── Brand             ← ett merke (visuell identitet, kan dekke flere fronter)
-        └── Front         ← én side (storefront, blogg, landing, tracking-only)
+    ├── Brand             ← ett merke
+    │   └── Product       ← produktet "tilhører" alltid ett brand (IP-eier)
+    └── Front             ← en side (storefront, blogg, landing) eies av en org
+                            (frontens visuelle profil kan låne fra ett primær-brand,
+                            men frontens sortiment kan plukke fra flere brands)
 ```
+
+**Front eies av org, ikke av brand** — fordi en butikk (front) kan selge produkter fra flere brands. Et brand kan likevel ha sine egne dedikerte fronter (f.eks. brand-flagskip-butikk).
+
+### Presentasjon (mange-til-mange)
+
+```
+Front  ◄──── front_brand_assortment ────►  Brand
+                                              │
+                                              └─► Product
+```
+
+- En **front** kan inkludere produkter fra ett eller flere brands den har tilgang til.
+- Et **produkt** kan vises i flere fronter (Royal Tan-solkrem selges i Royal Tan-flagskip + Vita Pura-helsebutikk + en kampanje-landing).
+- Tilgangsregelen: en front kan kun plukke fra brands som tilhører **samme org**. (Cross-org sortiment krever eksplisitt avtale — se §2.)
 
 **Konkret eksempel — Hefner Holdings tenant:**
 
 ```
 Tenant: Hefner Holdings
-├── Org: Vita Pura AS                      (selskap)
-│   ├── Brand: Vita Pura                   (selskapets hoved-brand)
-│   │   └── Front: vita-pura-no            (storefront)
-│   └── Brand: Royal Tan                   (produkt-brand under Vita Pura)
-│       ├── Front: royal-tan-no            (hoved-storefront)
-│       ├── Front: royal-tan-landing-sol   (kampanje-landing)
-│       ├── Front: royal-tan-landing-vinter (kampanje-landing)
-│       └── Front: royal-tan-blog          (blogg)
-└── Org: Nytt Selskap AS                   (fremtidig selskap)
-    ├── Brand: Brand A
-    │   └── Front: brand-a-shop
-    └── Brand: Brand B
-        └── Front: brand-b-landing
+└── Org: Vita Pura AS                              (selskap)
+    │
+    ├── Brands eid av orgen:
+    │   ├── Brand: Vita Pura     ← produkter: helsekost, vitaminer
+    │   └── Brand: Royal Tan     ← produkter: solkrem, beta-karoten-kapsler
+    │
+    └── Fronter eid av orgen (med sortiment fra ett eller flere brands):
+        ├── Front: vita-pura-no              [Vita Pura + Royal Tan]   multi-brand butikk
+        ├── Front: royal-tan-no              [Royal Tan]               brand-flagskip
+        ├── Front: royal-tan-landing-sol     [Royal Tan]               kampanje
+        ├── Front: royal-tan-landing-vinter  [Royal Tan]               kampanje
+        ├── Front: royal-tan-blog            [Royal Tan]               innhold
+        └── Front: vita-pura-blog            [Vita Pura + Royal Tan]   innhold
 ```
 
-Merk: ett selskap (org) kan eie flere brands, og ett brand kan ha flere fronter (storefront, blogg, mange landingssider). Royal Tan er et **produkt-brand** under selskapet Vita Pura — ikke et eget selskap.
+**Fremtid — flere selskaper:**
+
+```
+Tenant: Hefner Holdings
+├── Org: Vita Pura AS
+│   ├── Brands: Vita Pura, Royal Tan, ...
+│   └── Fronter: ...
+└── Org: Nytt Selskap AS
+    ├── Brands: Brand A, Brand B
+    └── Fronter:
+        ├── Front: brand-a-shop      [Brand A]
+        ├── Front: brand-b-landing   [Brand B]
+        └── Front: outlet            [Brand A + Brand B]   multi-brand outlet
+```
+
+**Regler:**
+- Et selskap (org) kan eie mange brands og mange fronter.
+- Et brand kan ha mange fronter (dedikerte) og kan også vises i andre fronter (multi-brand).
+- En front kan vise produkter fra flere brands — men kun brands som tilhører **samme org**.
+- Cross-org sortiment (f.eks. Vita Pura-front skal selge Brand A-produkter) krever eksplisitt **wholesale-avtale** registrert på tenant-nivå (se §2).
 
 **SaaS-eksempel — annen kunde:**
 
@@ -56,8 +96,10 @@ Acme Corp ser ingenting til Hefner Holdings. Forskjellige databaser eller row-le
 |---|---|
 | Mellom tenanter | **Aldri**. Hard isolasjon. |
 | Mellom orgs i samme tenant | **Bare på tenant-nivå** (aggregat hos owner). Orgs ser ikke hverandre. |
-| Mellom fronter i samme brand | **Ja** — delt kundegraf, fraud-signaler, lager, produktkatalog (Royal Tan deler katalog mellom alle sine landingssider). |
-| Mellom brands i samme org | **Ja, men selektivt** — delt kundegraf og fraud-signaler (samme selskap = samme juridiske kunde). Produktkatalog og lager kan være separat pr brand. |
+| Mellom fronter i samme org | **Ja** — delt kundegraf og fraud-signaler (samme juridiske selskap = samme kunde). |
+| Mellom fronter som deler brand-sortiment | **Ja for produkt/lager** — produktet er eid av ett brand, og lagerbeholdning er sentral pr brand. Hvilke fronter som får selge bestemmes pr `front_brand_assortment`-rad. |
+| Mellom brands i samme org | **Selektivt** — kunder/fraud deles automatisk; produkter/lager forblir eid av sitt brand. En front kan blande sortimenter, men eierskap (royalty, IP, kostpris) følger brand. |
+| Cross-org sortiment | **Bare via wholesale-avtale** — registrert som rad i `cross_org_wholesale_agreements` (selger-org, kjøper-org, brand, betingelser). Audit-spor på alt salg. |
 
 **Aggregat opp:** Tenant-owner kan se rapport på tvers av alle orgs (totalomsetning, totalkostnad, totale kunder). Men en org-bruker ser bare sin egen org.
 
@@ -139,9 +181,12 @@ Hva de **ikke** får:
 - Ny tabell `tenants` (id, slug, domain, plan, status, owner_user_id).
 - Ny tabell `organizations` (id, tenant_id, name, juridisk-info).
 - Ny tabell `brands` (id, organization_id, name, brand_tokens).
-- Eksisterende `fronts`: legg til `brand_id` FK (som impliserer org og tenant).
-- Alle data-tabeller (`orders`, `customers`, `products`, `articles`, `ad_campaigns`, ...): legg til `tenant_id` (NOT NULL, indexed).
-- Permissions-tabeller: `user_tenant_roles`, `user_org_roles`, `user_front_roles`.
+- Eksisterende `fronts`: legg til **`organization_id` FK** (front eies av org, ikke brand) + valgfri `primary_brand_id` (visuell hoved-identitet).
+- **Ny tabell `front_brand_assortment`** (front_id, brand_id, status, included_categories[], excluded_product_ids[]) — styrer hvilke brands en front får selge produkter fra.
+- `products`: får `brand_id` FK (eier-brand). `tenant_id` + `organization_id` utledes via brand.
+- **Ny tabell `cross_org_wholesale_agreements`** (seller_org_id, buyer_org_id, brand_id, terms, valid_from, valid_to) — for når et selskap selger en annens produkter.
+- Alle transaksjons-tabeller (`orders`, `customers`, `articles`, `ad_campaigns`, ...): legg til `tenant_id` (NOT NULL, indexed). `organization_id` der det gir mening.
+- Permissions-tabeller: `user_tenant_roles`, `user_org_roles`, `user_brand_roles`, `user_front_roles`.
 - `audit_logs` får `tenant_id` + `acting_as_user_id` (for "logg inn som").
 
 ### Backend
@@ -159,9 +204,11 @@ Hva de **ikke** får:
 ### Migrering av eksisterende data
 - `Vita Pura AS` opprettes som **organization** under Hefner Holdings tenant.
 - `Vita Pura` og `Royal Tan` opprettes som to **brands** under Vita Pura-orgen.
-- Eksisterende `royal-tan`-front migreres til Royal Tan-brand. Vita-Pura-fronten til Vita-Pura-brand.
-- Royal Tan-landingssider blir nye fronter under Royal Tan-brand.
-- Eksisterende `front_id`-referanser består; bare ny FK (`brand_id`) legges på.
+- Eksisterende fronter får `organization_id = Vita Pura AS` og `primary_brand_id` satt:
+  - `royal-tan-no` → primary_brand: Royal Tan, sortiment: [Royal Tan]
+  - `vita-pura-no` → primary_brand: Vita Pura, sortiment: [Vita Pura, Royal Tan]
+- Eksisterende produkter får `brand_id` satt basert på dagens front-tilhørighet.
+- `front_brand_assortment`-rader genereres ut fra hvilke produkter hver front allerede viser.
 - Ingen kode-endringer i selve storefront-prosjektene.
 
 ---
@@ -185,7 +232,9 @@ Hva de **ikke** får:
 
 1. **Subdomene vs custom domain for SaaS-kunder:** `acme.matrixcore.app` ut av boksen, custom domain som tilvalg?
 2. **Data-isolasjons-modell:** Start med RLS shared-DB for alle (inkl. oss), eller dedicated DB for Hefner Holdings fra dag én?
-3. ~~**Brand-laget:** Trenger vi `brands` som eget nivå?~~ **Bekreftet ja** — Royal Tan (brand) under Vita Pura (org) har flere landingssider (fronter) som deler katalog og kunder. Brand-laget er nødvendig.
+3. ~~**Brand-laget:** Trenger vi `brands` som eget nivå?~~ **Bekreftet ja.**
 4. **SaaS-prising:** Per tenant flat, per front, per ordre, eller hybrid? (Påvirker billing-modulen.)
 5. **Plattform-navn utad:** "MatrixCORE" mot SaaS-kunder, eller skal det hvit-merkes så hver kunde ser sitt eget navn?
 6. **Cross-org delt fraud:** Skal Hefner Holdings ha det på (default) for å stoppe svindlere som hopper mellom våre selskaper?
+7. **Cross-brand sortiment-default:** Når en ny front opprettes, skal sortimentet være tomt (admin må eksplisitt velge brands), eller automatisk inkludere `primary_brand`?
+8. **Wholesale-avtaler mellom orgs:** Skal vi bygge dette nå (krever ekstra UI + accounting-flyt) eller utsette til faktisk behov oppstår?
