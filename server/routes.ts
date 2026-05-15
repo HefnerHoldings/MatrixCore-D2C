@@ -101,6 +101,9 @@ import { registerContentCopilotRoutes } from "./routes/content-copilot";
 import { registerContentAutoFillRoutes } from "./routes/content-autofill";
 import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
+import { registerHelpdeskAdminRoutes } from "./routes/helpdesk-admin";
+import { registerHelpdeskWebhookRoutes } from "./routes/webhooks-helpdesk";
+import { registerStorefrontChatRoutes } from "./routes/storefront-chat";
 import { registerAdminSupportThreadsRoutes } from "./routes/admin-support-threads";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
@@ -1345,6 +1348,9 @@ export async function registerRoutes(
   registerContentAutoFillRoutes(app);
   registerContentUpcomingRoutes(app);
   registerInboxAdminRoutes(app);
+  registerHelpdeskAdminRoutes(app);
+  registerHelpdeskWebhookRoutes(app);
+  registerStorefrontChatRoutes(app);
   registerAdminSupportThreadsRoutes(app);
   // Task #1891 — bootstrap support_threads fra communication_logs (kun
   // første gang, idempotent). Kjører i bakgrunnen så boot ikke blokker.

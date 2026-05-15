@@ -28,6 +28,9 @@ vi.mock("./components/ExitIntentOverlay", () => ({
 vi.mock("./components/DesignChecklistOverlay", () => ({
   DesignChecklistOverlay: () => null,
 }));
+vi.mock("./components/ChatBubble", () => ({
+  ChatBubble: () => null,
+}));
 vi.mock("./pages/Home", () => ({ default: () => <div>home</div> }));
 vi.mock("./pages/Product", () => ({ default: () => <div>product</div> }));
 vi.mock("./pages/Category", () => ({ default: () => <div>category</div> }));

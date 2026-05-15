@@ -1,0 +1,375 @@
+// Task #2445 — Helpdesk admin API: tickets, replies, macros, SLA, business
+// hours. Tenant-scoped via req.tenantContext. Auth via requireAdmin.
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { db } from "../db";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import { logAudit } from "../audit";
+import {
+  helpdeskTicketMacros,
+  helpdeskSlaPolicies,
+  helpdeskTicketChannels,
+  businessHolidays,
+  helpdeskTickets,
+} from "@shared/schema";
+import {
+  appendMessage,
+  getTicketWithMessages,
+  listTickets,
+} from "../services/helpdesk/ticket-store";
+import {
+  assignTicket, claimTicket, releaseTicket, setTicketPriority, setTicketStatus,
+} from "../services/helpdesk/queue-service";
+import { applyMacro } from "../services/helpdesk/macros";
+import {
+  ensureDefaultPolicy, evaluateSlaState, DEFAULT_TARGETS,
+} from "../services/helpdesk/sla-clock";
+import {
+  DEFAULT_WEEKLY, getBusinessHours, upsertBusinessHours,
+} from "../services/helpdesk/business-hours";
+
+const TAG = "HelpdeskAdmin";
+
+function tenantId(req: Request): string | null {
+  return req.tenantContext?.tenantId ?? null;
+}
+
+function requireTenant(req: Request, res: Response): string | null {
+  const t = tenantId(req);
+  if (!t) {
+    res.status(403).json({ error: "Mangler tenant-kontekst" });
+    return null;
+  }
+  return t;
+}
+
+const createTicketSchema = z.object({
+  subject: z.string().min(1).max(500),
+  channel: z.enum(["email","sms","web_chat","instagram_dm","tiktok_dm"]).default("email"),
+  contactEmail: z.string().email().optional().nullable(),
+  contactName: z.string().optional().nullable(),
+  contactPhone: z.string().optional().nullable(),
+  priority: z.enum(["low","normal","high","urgent"]).optional(),
+  bodyText: z.string().min(1),
+  customerId: z.string().optional().nullable(),
+});
+
+const replySchema = z.object({
+  bodyText: z.string().min(1),
+  isInternalNote: z.boolean().optional(),
+});
+
+const updateTicketSchema = z.object({
+  status: z.string().optional(),
+  priority: z.string().optional(),
+  assigneeUserId: z.string().nullable().optional(),
+  tags: z.array(z.string()).optional(),
+});
+
+const macroSchema = z.object({
+  name: z.string().min(1).max(120),
+  description: z.string().optional().nullable(),
+  bodyTemplate: z.string().min(1),
+  actions: z.array(z.object({ type: z.string(), value: z.string() })).optional(),
+  isActive: z.boolean().optional(),
+});
+
+const slaSchema = z.object({
+  name: z.string().min(1),
+  isDefault: z.boolean().optional(),
+  pauseOutsideBusinessHours: z.boolean().optional(),
+  targets: z.record(z.object({ firstResponseMin: z.number(), resolutionMin: z.number() })),
+});
+
+const businessHoursSchema = z.object({
+  timezone: z.string().min(1),
+  weekly: z.record(z.array(z.object({ open: z.string(), close: z.string() }))),
+});
+
+const holidaySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  label: z.string().optional().nullable(),
+});
+
+export function registerHelpdeskAdminRoutes(app: Express): void {
+  // ---------- Tickets ----------
+  app.get("/api/admin/helpdesk/tickets", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
+    const assignee = typeof req.query.assignee === "string" ? req.query.assignee : undefined;
+    const channel = typeof req.query.channel === "string" ? req.query.channel : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : 50;
+    const offset = req.query.offset ? Number(req.query.offset) : 0;
+    const data = await listTickets({
+      tenantId: t,
+      status,
+      assigneeUserId: assignee === "unassigned" ? null : assignee,
+      channel, search, limit, offset,
+    });
+    const enriched = data.tickets.map((tk) => ({
+      ...tk,
+      sla: evaluateSlaState(tk),
+    }));
+    res.json({ tickets: enriched, total: data.total });
+  });
+
+  app.get("/api/admin/helpdesk/tickets/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const data = await getTicketWithMessages(t, req.params.id);
+    if (!data) return res.status(404).json({ error: "ikke funnet" });
+    res.json({ ticket: { ...data.ticket, sla: evaluateSlaState(data.ticket) }, messages: data.messages });
+  });
+
+  app.post("/api/admin/helpdesk/tickets", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = createTicketSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    const { createTicket } = await import("../services/helpdesk/ticket-store");
+    const ticket = await createTicket({
+      tenantId: t,
+      subject: parsed.data.subject,
+      channel: parsed.data.channel,
+      contactEmail: parsed.data.contactEmail ?? null,
+      contactName: parsed.data.contactName ?? null,
+      contactPhone: parsed.data.contactPhone ?? null,
+      priority: parsed.data.priority ?? "normal",
+      customerId: parsed.data.customerId ?? null,
+    });
+    await appendMessage({
+      tenantId: t,
+      ticketId: ticket.id,
+      authorKind: "agent",
+      authorUserId: req.session?.userId ?? null,
+      bodyText: parsed.data.bodyText,
+    });
+    await logAudit(req, "helpdesk_ticket_created", "helpdesk_ticket", ticket.id, { manual: true });
+    res.json({ ticket });
+  });
+
+  app.post("/api/admin/helpdesk/tickets/:id/reply", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = replySchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    const data = await getTicketWithMessages(t, req.params.id);
+    if (!data) return res.status(404).json({ error: "ikke funnet" });
+    const msg = await appendMessage({
+      tenantId: t,
+      ticketId: data.ticket.id,
+      authorKind: "agent",
+      authorUserId: req.session?.userId ?? null,
+      bodyText: parsed.data.bodyText,
+      isInternalNote: parsed.data.isInternalNote ?? false,
+    });
+    // TODO: queue outbound delivery via Resend for non-internal replies on
+    // the email channel. For MVP-1 we record the message; outbound dispatch
+    // is wired through the existing communication-logs sender as a follow-up.
+    await logAudit(req, "helpdesk_ticket_reply", "helpdesk_ticket", data.ticket.id, { internal: msg.isInternalNote });
+    res.json({ message: msg });
+  });
+
+  app.patch("/api/admin/helpdesk/tickets/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = updateTicketSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    let updated = null;
+    if (parsed.data.status) updated = await setTicketStatus(t, req.params.id, parsed.data.status);
+    if (parsed.data.priority) updated = await setTicketPriority(t, req.params.id, parsed.data.priority);
+    if (parsed.data.assigneeUserId !== undefined) updated = await assignTicket(t, req.params.id, parsed.data.assigneeUserId);
+    if (parsed.data.tags) {
+      const [row] = await db.update(helpdeskTickets)
+        .set({ tags: parsed.data.tags, updatedAt: new Date() })
+        .where(and(eq(helpdeskTickets.tenantId, t), eq(helpdeskTickets.id, req.params.id)))
+        .returning();
+      updated = row;
+    }
+    if (!updated) return res.status(404).json({ error: "ikke funnet" });
+    await logAudit(req, "helpdesk_ticket_updated", "helpdesk_ticket", req.params.id, parsed.data);
+    res.json({ ticket: updated });
+  });
+
+  app.post("/api/admin/helpdesk/tickets/:id/claim", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const userId = req.session?.userId;
+    if (!userId) return res.status(401).json({ error: "auth" });
+    const row = await claimTicket(t, req.params.id, userId);
+    if (!row) return res.status(404).json({ error: "ikke funnet" });
+    await logAudit(req, "helpdesk_ticket_claimed", "helpdesk_ticket", row.id);
+    res.json({ ticket: row });
+  });
+
+  app.post("/api/admin/helpdesk/tickets/:id/release", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const row = await releaseTicket(t, req.params.id);
+    if (!row) return res.status(404).json({ error: "ikke funnet" });
+    await logAudit(req, "helpdesk_ticket_released", "helpdesk_ticket", row.id);
+    res.json({ ticket: row });
+  });
+
+  app.post("/api/admin/helpdesk/tickets/:id/apply-macro", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const macroId = String(req.body?.macroId ?? "");
+    if (!macroId) return res.status(400).json({ error: "macroId mangler" });
+    try {
+      const result = await applyMacro(req.params.id, macroId, t);
+      await appendMessage({
+        tenantId: t, ticketId: req.params.id, authorKind: "agent",
+        authorUserId: req.session?.userId ?? null, bodyText: result.body,
+      });
+      await logAudit(req, "helpdesk_macro_applied", "helpdesk_ticket", req.params.id, { macroId });
+      res.json({ ok: true, body: result.body, appliedActions: result.appliedActions });
+    } catch (err) {
+      logger.error(TAG, "apply macro failed", { error: String(err) });
+      res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
+    }
+  });
+
+  // ---------- Macros ----------
+  app.get("/api/admin/helpdesk/macros", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const rows = await db.select().from(helpdeskTicketMacros)
+      .where(eq(helpdeskTicketMacros.tenantId, t))
+      .orderBy(desc(helpdeskTicketMacros.usageCount));
+    res.json({ macros: rows });
+  });
+
+  app.post("/api/admin/helpdesk/macros", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = macroSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    const [row] = await db.insert(helpdeskTicketMacros).values({
+      tenantId: t,
+      name: parsed.data.name,
+      description: parsed.data.description ?? null,
+      bodyTemplate: parsed.data.bodyTemplate,
+      actions: parsed.data.actions ?? [],
+      isActive: parsed.data.isActive ?? true,
+      createdBy: req.session?.userId ?? null,
+    }).returning();
+    await logAudit(req, "helpdesk_macro_created", "helpdesk_macro", row.id);
+    res.json({ macro: row });
+  });
+
+  app.patch("/api/admin/helpdesk/macros/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = macroSchema.partial().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    const [row] = await db.update(helpdeskTicketMacros)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(and(eq(helpdeskTicketMacros.tenantId, t), eq(helpdeskTicketMacros.id, req.params.id)))
+      .returning();
+    if (!row) return res.status(404).json({ error: "ikke funnet" });
+    await logAudit(req, "helpdesk_macro_updated", "helpdesk_macro", row.id);
+    res.json({ macro: row });
+  });
+
+  app.delete("/api/admin/helpdesk/macros/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    await db.delete(helpdeskTicketMacros)
+      .where(and(eq(helpdeskTicketMacros.tenantId, t), eq(helpdeskTicketMacros.id, req.params.id)));
+    await logAudit(req, "helpdesk_macro_deleted", "helpdesk_macro", req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- SLA policies ----------
+  app.get("/api/admin/helpdesk/sla", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    await ensureDefaultPolicy(t);
+    const rows = await db.select().from(helpdeskSlaPolicies).where(eq(helpdeskSlaPolicies.tenantId, t));
+    res.json({ policies: rows, defaultTargets: DEFAULT_TARGETS });
+  });
+
+  app.put("/api/admin/helpdesk/sla/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = slaSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    if (parsed.data.isDefault) {
+      await db.update(helpdeskSlaPolicies).set({ isDefault: false }).where(eq(helpdeskSlaPolicies.tenantId, t));
+    }
+    const [row] = await db.update(helpdeskSlaPolicies)
+      .set({
+        name: parsed.data.name,
+        isDefault: parsed.data.isDefault ?? false,
+        pauseOutsideBusinessHours: parsed.data.pauseOutsideBusinessHours ?? true,
+        targets: parsed.data.targets,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(helpdeskSlaPolicies.tenantId, t), eq(helpdeskSlaPolicies.id, req.params.id)))
+      .returning();
+    if (!row) return res.status(404).json({ error: "ikke funnet" });
+    await logAudit(req, "helpdesk_sla_updated", "helpdesk_sla_policy", row.id);
+    res.json({ policy: row });
+  });
+
+  app.post("/api/admin/helpdesk/sla", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = slaSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    if (parsed.data.isDefault) {
+      await db.update(helpdeskSlaPolicies).set({ isDefault: false }).where(eq(helpdeskSlaPolicies.tenantId, t));
+    }
+    const [row] = await db.insert(helpdeskSlaPolicies).values({
+      tenantId: t,
+      name: parsed.data.name,
+      isDefault: parsed.data.isDefault ?? false,
+      pauseOutsideBusinessHours: parsed.data.pauseOutsideBusinessHours ?? true,
+      targets: parsed.data.targets,
+    }).returning();
+    await logAudit(req, "helpdesk_sla_created", "helpdesk_sla_policy", row.id);
+    res.json({ policy: row });
+  });
+
+  // ---------- Business hours ----------
+  app.get("/api/admin/helpdesk/business-hours", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const hours = await getBusinessHours(t);
+    res.json({
+      timezone: hours.timezone,
+      weekly: hours.weekly,
+      defaultWeekly: DEFAULT_WEEKLY,
+      holidays: Array.from(hours.holidays).sort(),
+    });
+  });
+
+  app.put("/api/admin/helpdesk/business-hours", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = businessHoursSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    await upsertBusinessHours(t, parsed.data.weekly, parsed.data.timezone);
+    await logAudit(req, "helpdesk_business_hours_updated", "helpdesk_business_hours");
+    res.json({ ok: true });
+  });
+
+  app.post("/api/admin/helpdesk/business-holidays", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = holidaySchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    try {
+      await db.insert(businessHolidays).values({
+        tenantId: t, date: parsed.data.date, label: parsed.data.label ?? null,
+      });
+    } catch (err) {
+      const msg = String(err instanceof Error ? err.message : err);
+      if (!msg.includes("helpdesk_business_holidays_tenant_date_uq")) throw err;
+    }
+    await logAudit(req, "helpdesk_business_holiday_added", "helpdesk_business_holiday", null, parsed.data);
+    res.json({ ok: true });
+  });
+
+  app.delete("/api/admin/helpdesk/business-holidays/:date", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    await db.delete(businessHolidays)
+      .where(and(eq(businessHolidays.tenantId, t), eq(businessHolidays.date, req.params.date)));
+    await logAudit(req, "helpdesk_business_holiday_removed", "helpdesk_business_holiday", null, { date: req.params.date });
+    res.json({ ok: true });
+  });
+
+  // ---------- Channels (read-only list for MVP) ----------
+  app.get("/api/admin/helpdesk/channels", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const rows = await db.select().from(helpdeskTicketChannels).where(eq(helpdeskTicketChannels.tenantId, t));
+    res.json({ channels: rows });
+  });
+}

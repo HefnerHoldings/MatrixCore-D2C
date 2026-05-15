@@ -243,6 +243,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "booking-no-show": "BookingNoShow",
       events: "Events",
       "event-scan": "EventScan",
+      // Task #2445 — Helpdesk MVP-1.
+      "helpdesk-innboks": "HelpdeskInnboks",
+      "helpdesk-makroer": "HelpdeskMakroer",
+      "helpdesk-sla": "HelpdeskSla",
+      "helpdesk-apningstider": "HelpdeskApningstider",
     },
   },
   innhold: {

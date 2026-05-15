@@ -246,6 +246,11 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       // invitasjoner flyttet til Abonnementer-fanen. Sidebar-rad fjernet.
       items: [
         { id: "innboks",  label: "nav.items.serviceInbox",    icon: <span>✉</span>, active: isActive("innboks") },
+        // Task #2445 — Helpdesk MVP-1.
+        { id: "helpdesk-innboks", label: "Helpdesk", icon: <span>☎</span>, active: isActive("helpdesk-innboks") },
+        { id: "helpdesk-makroer", label: "Helpdesk-makroer", icon: <span>≡</span>, active: isActive("helpdesk-makroer") },
+        { id: "helpdesk-sla", label: "Helpdesk-SLA", icon: <span>⏱</span>, active: isActive("helpdesk-sla") },
+        { id: "helpdesk-apningstider", label: "Åpningstider", icon: <span>◷</span>, active: isActive("helpdesk-apningstider") },
         { id: "rma",      label: "nav.items.returns",         icon: <span>↶</span>, active: isActive("rma") },
       ],
     },

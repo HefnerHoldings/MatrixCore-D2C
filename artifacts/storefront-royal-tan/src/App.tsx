@@ -2,6 +2,7 @@ import { Route, Switch, Link } from "wouter";
 import { Suspense, lazy, useState } from "react";
 import AdminDebugBanner from "./components/AdminDebugBanner";
 import SearchModal from "./components/SearchModal";
+import { ChatBubble } from "./components/ChatBubble";
 
 const Home = lazy(() => import("./pages/Home"));
 const SlikFungererDet = lazy(() => import("./pages/SlikFungererDet"));
@@ -33,6 +34,8 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   return (
     <div className="rt-shell">
+      {/* Task #2445 — Helpdesk MVP-1. */}
+      <ChatBubble />
       <header className="rt-header">
         <Link href="/" className="rt-brand">ROYAL TAN</Link>
         <nav className="rt-nav">
