@@ -158,6 +158,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "produkt-master": "ProduktMaster",
       "produkt-bibliotek": "ProduktBibliotek",
       "produkt-feeds": "ProduktFeeds",
+      // Task #2302 — Multi-channel salg + POS.
+      kanaler: "SalgskanalerHub",
+      kanal: "KanalDetalj",
+      "pos-terminaler": "PosTerminaler",
+      "pos-kasse": "PosKasse",
+      "pos-kiosk": "PosKiosk",
       lager: "Lager",
       // Task #450 — innkjøps-ordrer mot leverandør.
       innkjop: "Innkjopsordrer",

@@ -1179,6 +1179,12 @@ export async function registerRoutes(
   registerAdminProductFeedRoutes(app);
   registerPublicFeedRoutes(app);
 
+  // Task #2302 — Multi-channel salg + POS.
+  const { registerAdminChannelRoutes } = await import("./routes/admin-channels");
+  const { registerAdminPosRoutes } = await import("./routes/admin-pos");
+  registerAdminChannelRoutes(app);
+  registerAdminPosRoutes(app);
+
   // Lexi voice-orb (chat, voice, proaktive varsler)
   const lexiOrbRoutes = (await import("./routes/lexiOrbRoutes")).default;
   const coreOrbRoutes = (await import("./routes/core-orb")).default;

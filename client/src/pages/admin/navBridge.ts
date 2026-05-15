@@ -124,6 +124,11 @@ export const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTar
     // Task #301 — adferdsmotor (også eksponert via /admin/fraud/*-aliasene).
     "fraud-profiles": { kind: "hubPage", hub: "nettbutikk", page: "fraud-profiles" },
     "fraud-signatures": { kind: "hubPage", hub: "nettbutikk", page: "fraud-signatures" },
+    // Task #2302 — Multi-channel salg + POS / retail.
+    salgskanaler: { kind: "hubPage", hub: "nettbutikk", page: "kanaler" },
+    "pos-terminaler": { kind: "hubPage", hub: "nettbutikk", page: "pos-terminaler" },
+    "pos-kasse": { kind: "hubPage", hub: "nettbutikk", page: "pos-kasse" },
+    "pos-kiosk": { kind: "hubPage", hub: "nettbutikk", page: "pos-kiosk" },
     // Task #730 — sidebar-lenker som tidligere ikke navigerte. Sidene finnes
     // alle i HUB_ROUTES.nettbutikk.pages — manglet bare bridge-mapping.
     tilbud: { kind: "hubPage", hub: "nettbutikk", page: "tilbud" },
@@ -322,6 +327,8 @@ export const NAV_BRIDGE_WHITELIST: Record<NerveHubKey | "_global", readonly stri
     "tomt-snart",
     "rebestillings-invitasjoner",
     "avstemming", "tvister", "inkasso", "mva-land", "bnpl",
+    // Task #2302 — Multi-channel salg + POS / retail.
+    "salgskanaler", "pos-terminaler", "pos-kasse", "pos-kiosk",
   ],
   innhold: [
     // `ai` (AI-assistent / Innholds-AI) emittes ikke fra `innholdNav`
