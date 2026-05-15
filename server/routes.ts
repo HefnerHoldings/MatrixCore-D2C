@@ -566,6 +566,13 @@ export async function registerRoutes(
     const { ensureMultiTenantColumns } = await import("./services/multi-tenant-columns");
     await ensureMultiTenantColumns();
     logger.info("MultiTenant", "Schema columns verified");
+    // Task #2301 — Sørg for capability- og checkout-sesjon-tabellene
+    // FØR vi rører front-resolveren / multi-tenant-bootstrap.
+    const { ensureFrontCapabilitiesTable } = await import("./services/front-capabilities");
+    await ensureFrontCapabilitiesTable();
+    const { ensureCheckoutSessionTables } = await import("./services/post-checkout-upsell/service");
+    await ensureCheckoutSessionTables();
+    logger.info("FrontCapabilities", "Capability tables verified");
   } catch (err: unknown) {
     logger.error("MultiTenant", "ensureMultiTenantColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
@@ -605,6 +612,38 @@ export async function registerRoutes(
     logger.info("CDP", "Tables ensured");
   } catch (err: unknown) {
     logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2301 — Backfill capabilities for eksisterende fronter som ikke har
+  // noen rader i `front_capabilities`. Hint = har fronten checkout-feature i
+  // `front_feature_flags`? → "webshop", ellers "website".
+  try {
+    const { backfillFrontCapabilitiesIfMissing } = await import("./services/front-capabilities");
+    const { db } = await import("./db");
+    const { fronts, frontFeatureFlags } = await import("@shared/schema");
+    const { eq, and } = await import("drizzle-orm");
+    const allFronts = await db.select({ id: fronts.id }).from(fronts);
+    let backfilled = 0;
+    for (const f of allFronts) {
+      const checkoutRow = await db
+        .select({ id: frontFeatureFlags.id })
+        .from(frontFeatureFlags)
+        .where(and(eq(frontFeatureFlags.frontId, f.id), eq(frontFeatureFlags.featureKey, "checkout")))
+        .limit(1);
+      const hasCheckoutFeature = checkoutRow.length > 0;
+      try {
+        await backfillFrontCapabilitiesIfMissing(f.id, { hasCheckoutFeature });
+        backfilled += 1;
+      } catch (innerErr) {
+        logger.warn("FrontCapabilities", "Backfill iteration failed", {
+          frontId: f.id,
+          error: innerErr instanceof Error ? innerErr.message : String(innerErr),
+        });
+      }
+    }
+    logger.info("FrontCapabilities", "Backfill scan complete", { fronts: allFronts.length, processed: backfilled });
+  } catch (err: unknown) {
+    logger.error("FrontCapabilities", "Backfill scan failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #2175 — Rydd vekk SSL-/domene-test-fronter (deaktiver, ikke slett —
@@ -725,6 +764,15 @@ export async function registerRoutes(
   registerAdminSurveyApprovalRoutes(app);
   registerAdminSurveyResponseFlagRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
+  // Task #2301 — Per-front capability-mix + post-checkout-upsell.
+  try {
+    const { registerFrontCapabilitiesAdminRoutes } = await import("./routes/front-capabilities-admin");
+    registerFrontCapabilitiesAdminRoutes(app);
+    const { registerPostCheckoutUpsellStorefrontRoutes } = await import("./routes/post-checkout-upsell-storefront");
+    registerPostCheckoutUpsellStorefrontRoutes(app);
+  } catch (err) {
+    logger.error("FrontCapabilities", "Failed to register routes", { error: err instanceof Error ? err.message : String(err) });
+  }
   // Task #575 — Drift kan endre storefront sin admin-base-URL fra UI-en
   // istedenfor å SSH-e inn. Public bootstrap-endepunktet leses av
   // storefront-prosessen ved oppstart hvis env ikke er satt direkte.

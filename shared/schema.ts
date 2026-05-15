@@ -42,3 +42,5 @@ export * from "./schema/multi-tenant";
 export * from "./schema/cdp";
 export * from "./schema/b2b";
 export * from "./schema/baas";
+export * from "./schema/front-capabilities";
+export * from "./schema/checkout-sessions";
