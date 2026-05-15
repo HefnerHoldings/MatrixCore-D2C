@@ -960,13 +960,48 @@ function TimelineTab({ customerId }: { customerId: string }) {
   const deleteComment = useDeleteActivityComment(customerId);
   const [openCommentKey, setOpenCommentKey] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  // Task #2420 — id-en til kommentaren brukeren svarer på (null = ny tråd-kommentar).
+  const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
 
-  const commentsByKey = useMemo(() => {
-    const map = new Map<string, CustomerActivityComment[]>();
-    for (const c of commentsQuery.data?.comments ?? []) {
-      const arr = map.get(c.eventKey) ?? [];
-      arr.push(c);
-      map.set(c.eventKey, arr);
+  // Task #2420 — Bygg tråd-tre pr. eventKey: topp-nivå-kommentarer +
+  // svar gruppert under sin parent. Vi flater ut alle svar uansett
+  // dybde til ett innrykk-nivå (ingen dyp nesting i UI).
+  const threadsByKey = useMemo(() => {
+    const map = new Map<string, Array<{ root: CustomerActivityComment; replies: CustomerActivityComment[] }>>();
+    const all = commentsQuery.data?.comments ?? [];
+    const byId = new Map(all.map((c) => [c.id, c]));
+    // Sorter eldste først så tråden leses naturlig
+    const sorted = [...all].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    const repliesByRoot = new Map<string, CustomerActivityComment[]>();
+    const roots: CustomerActivityComment[] = [];
+    for (const c of sorted) {
+      if (!c.parentCommentId) {
+        roots.push(c);
+        continue;
+      }
+      // Walk opp til topp-nivå-roten (i tilfelle kjedet svar)
+      let cur: CustomerActivityComment | undefined = c;
+      let guard = 0;
+      while (cur?.parentCommentId && guard < 20) {
+        const next = byId.get(cur.parentCommentId);
+        if (!next) break;
+        cur = next;
+        guard += 1;
+      }
+      if (cur && !cur.parentCommentId) {
+        const arr = repliesByRoot.get(cur.id) ?? [];
+        arr.push(c);
+        repliesByRoot.set(cur.id, arr);
+      } else {
+        // Foreldre er borte (slettet) — vis som topp-nivå
+        roots.push(c);
+      }
+    }
+    for (const root of roots) {
+      const arr = map.get(root.eventKey) ?? [];
+      arr.push({ root, replies: repliesByRoot.get(root.id) ?? [] });
+      map.set(root.eventKey, arr);
     }
     return map;
   }, [commentsQuery.data]);
@@ -1008,6 +1043,15 @@ function TimelineTab({ customerId }: { customerId: string }) {
     if (!body) return;
     await createComment.mutateAsync({ eventKey, body });
     setDraft("");
+  };
+
+  // Task #2420 — Send et svar i tråden under en konkret kommentar.
+  const handleSubmitReply = async (eventKey: string, parentCommentId: string) => {
+    const body = replyDraft.trim();
+    if (!body) return;
+    await createComment.mutateAsync({ eventKey, body, parentCommentId });
+    setReplyDraft("");
+    setReplyToId(null);
   };
 
   const handleExportCsv = () => {
@@ -1094,8 +1138,75 @@ function TimelineTab({ customerId }: { customerId: string }) {
         ) : (
           <div className="divide-y divide-stone-100">
             {items.map((item, idx) => {
-              const eventComments = commentsByKey.get(item.key) ?? [];
+              const threads = threadsByKey.get(item.key) ?? [];
+              const eventCommentsCount = threads.reduce((sum, t) => sum + 1 + t.replies.length, 0);
               const isOpen = openCommentKey === item.key;
+
+              const renderComment = (c: CustomerActivityComment, opts: { isReply: boolean }) => {
+                const mine = !!user && c.adminId === user.id;
+                const isReplyTarget = replyToId === c.id;
+                return (
+                  <div key={c.id} className="space-y-1.5" data-testid={`row-comment-${c.id}`}>
+                    <div className="flex items-start justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[10px] text-stone-500">
+                          <span data-testid={`text-comment-author-${c.id}`}>{c.adminName || t("customers.hub.notes.unknownAuthor")}</span>
+                          {" · "}
+                          <span>{formatDateTime(c.createdAt)}</span>
+                        </div>
+                        <p className="text-stone-800 whitespace-pre-wrap" data-testid={`text-comment-body-${c.id}`}>{c.body}</p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!opts.isReply && (
+                          <button
+                            onClick={() => {
+                              setReplyToId(isReplyTarget ? null : c.id);
+                              setReplyDraft("");
+                            }}
+                            className="text-[10px] text-stone-500 hover:text-stone-800 px-1"
+                            title={t("customers.hub.timeline.replyTitle")}
+                            data-testid={`button-reply-comment-${c.id}`}
+                          >
+                            {t("customers.hub.timeline.reply")}
+                          </button>
+                        )}
+                        {mine && (
+                          <button
+                            onClick={() => deleteComment.mutate(c.id)}
+                            className="p-1 text-stone-400 hover:text-red-700"
+                            title={t("customers.hub.timeline.deleteComment")}
+                            data-testid={`button-delete-comment-${c.id}`}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {isReplyTarget && (
+                      <div className="flex items-start gap-2 pt-1 ml-3">
+                        <Textarea
+                          value={replyDraft}
+                          onChange={(e) => setReplyDraft(e.target.value)}
+                          rows={2}
+                          placeholder={t("customers.hub.timeline.replyPlaceholder")}
+                          className="rounded-none text-xs flex-1"
+                          data-testid={`textarea-reply-${c.id}`}
+                        />
+                        <Button
+                          onClick={() => handleSubmitReply(item.key, c.id)}
+                          disabled={!replyDraft.trim() || createComment.isPending}
+                          size="sm"
+                          className="rounded-none bg-stone-900 hover:bg-stone-800 text-white"
+                          data-testid={`button-submit-reply-${c.id}`}
+                        >
+                          {createComment.isPending ? <Loader2 className="animate-spin" size={12} /> : t("customers.hub.timeline.reply")}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              };
+
               return (
               <div key={item.key} className="px-5 py-3 text-sm" data-testid={`row-event-${idx}`}>
                 <div className="flex items-start gap-3">
@@ -1119,38 +1230,23 @@ function TimelineTab({ customerId }: { customerId: string }) {
                     data-testid={`button-toggle-comment-${idx}`}
                   >
                     <MessageCircle size={12} />
-                    {eventComments.length > 0 && <span>{eventComments.length}</span>}
+                    {eventCommentsCount > 0 && <span>{eventCommentsCount}</span>}
                   </button>
                   <div className="text-[11px] text-stone-500">{formatDateTime(item.ts)}</div>
                 </div>
                 </div>
-                {(isOpen || eventComments.length > 0) && (
-                  <div className="mt-2 ml-7 border-l-2 border-stone-200 pl-3 space-y-2" data-testid={`thread-event-${idx}`}>
-                    {eventComments.map((c) => {
-                      const mine = !!user && c.adminId === user.id;
-                      return (
-                        <div key={c.id} className="flex items-start justify-between gap-2 text-xs" data-testid={`row-comment-${c.id}`}>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[10px] text-stone-500">
-                              <span data-testid={`text-comment-author-${c.id}`}>{c.adminName || t("customers.hub.notes.unknownAuthor")}</span>
-                              {" · "}
-                              <span>{formatDateTime(c.createdAt)}</span>
-                            </div>
-                            <p className="text-stone-800 whitespace-pre-wrap" data-testid={`text-comment-body-${c.id}`}>{c.body}</p>
+                {(isOpen || threads.length > 0) && (
+                  <div className="mt-2 ml-7 border-l-2 border-stone-200 pl-3 space-y-3" data-testid={`thread-event-${idx}`}>
+                    {threads.map((thread) => (
+                      <div key={thread.root.id} className="space-y-2">
+                        {renderComment(thread.root, { isReply: false })}
+                        {thread.replies.length > 0 && (
+                          <div className="ml-4 border-l border-stone-200 pl-3 space-y-2" data-testid={`replies-${thread.root.id}`}>
+                            {thread.replies.map((r) => renderComment(r, { isReply: true }))}
                           </div>
-                          {mine && (
-                            <button
-                              onClick={() => deleteComment.mutate(c.id)}
-                              className="p-1 text-stone-400 hover:text-red-700 shrink-0"
-                              title={t("customers.hub.timeline.deleteComment")}
-                              data-testid={`button-delete-comment-${c.id}`}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
+                        )}
+                      </div>
+                    ))}
                     {isOpen && (
                       <div className="flex items-start gap-2 pt-1">
                         <Textarea

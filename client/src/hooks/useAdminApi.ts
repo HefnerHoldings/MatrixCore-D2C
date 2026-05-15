@@ -10510,6 +10510,8 @@ export interface CustomerActivityComment {
   body: string;
   adminId: string | null;
   adminName: string | null;
+  // Task #2420 — null = topp-nivå-kommentar; ellers id-en til foreldre.
+  parentCommentId: string | null;
   createdAt: string;
 }
 
@@ -10523,7 +10525,7 @@ export function useCustomerActivityComments(customerId: string | null | undefine
 
 export function useCreateActivityComment(customerId: string) {
   const qc = useQueryClient();
-  return useMutation<{ comment: CustomerActivityComment }, Error, { eventKey: string; body: string }>({
+  return useMutation<{ comment: CustomerActivityComment }, Error, { eventKey: string; body: string; parentCommentId?: string | null }>({
     mutationFn: async (input) => {
       const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments`, input);
       return res.json();

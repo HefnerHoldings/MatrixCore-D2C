@@ -511,6 +511,7 @@ export function registerCustomerExtrasRoutes(app: Express) {
           body: customerActivityComments.body,
           adminId: customerActivityComments.adminId,
           adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+          parentCommentId: customerActivityComments.parentCommentId,
           createdAt: customerActivityComments.createdAt,
         })
         .from(customerActivityComments)
@@ -528,6 +529,10 @@ export function registerCustomerExtrasRoutes(app: Express) {
   const activityCommentSchema = z.object({
     eventKey: z.string().trim().min(1).max(200),
     body: z.string().trim().min(1, "Kommentar-tekst er påkrevd").max(4000),
+    // Task #2420 — Tråding: hvis satt, må raden tilhøre samme kunde og
+    // samme eventKey (ellers 400). Server validerer for å hindre at
+    // klient lager hengende svar mot fremmede tråder.
+    parentCommentId: z.string().trim().min(1).optional().nullable(),
   });
 
   app.post("/api/admin/customers/:id/activity-comments", requireAdmin, async (req, res) => {
@@ -538,15 +543,76 @@ export function registerCustomerExtrasRoutes(app: Express) {
     try {
       const customer = await storage.getCustomerById(req.params.id);
       if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+
+      // Task #2420 — Hvis svar i tråd: verifiser at parent eksisterer,
+      // hører til samme kunde og har samme eventKey. Vi tillater også
+      // at parent selv er et svar (flat tråd-modell — alle svar
+      // refererer øverste eller mellomliggende rad og rendres innrykket
+      // én gang i UI uansett dybde).
+      let parentCommentId: string | null = parsed.data.parentCommentId ?? null;
+      if (parentCommentId) {
+        const [parent] = await db
+          .select({
+            id: customerActivityComments.id,
+            customerId: customerActivityComments.customerId,
+            eventKey: customerActivityComments.eventKey,
+          })
+          .from(customerActivityComments)
+          .where(eq(customerActivityComments.id, parentCommentId))
+          .limit(1);
+        if (!parent || parent.customerId !== req.params.id || parent.eventKey !== parsed.data.eventKey) {
+          return res.status(400).json({ error: "Ugyldig foreldre-kommentar" });
+        }
+      }
+
+      const adminId = adminUserId(req);
       const [row] = await db
         .insert(customerActivityComments)
         .values({
           customerId: req.params.id,
           eventKey: parsed.data.eventKey,
           body: parsed.data.body,
-          adminId: adminUserId(req),
+          adminId,
+          parentCommentId,
         })
         .returning();
+
+      // Task #2420 — Parse @mentions (`@username` eller `@display.name`)
+      // og lag en admin_notifications-rad pr. nevnt admin (unntatt den
+      // som skrev kommentaren). Vi matcher mot users.username — hvis
+      // displayName også brukes, lar vi det gå (UI viser begge).
+      try {
+        const mentions = Array.from(
+          new Set(
+            (parsed.data.body.match(/@([a-zA-Z0-9._-]+)/g) ?? [])
+              .map((m) => m.slice(1).toLowerCase())
+              .filter((u) => u.length > 0),
+          ),
+        );
+        if (mentions.length > 0) {
+          const matched = await db
+            .select({ id: users.id, username: users.username, displayName: users.displayName })
+            .from(users)
+            .where(sql`lower(${users.username}) in (${sql.join(mentions.map((m) => sql`${m}`), sql`, `)})`);
+          const customerName = `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim()
+            || customer.email
+            || customer.id.slice(0, 8);
+          const fromName = adminUserName(req);
+          const link = `/admin/kunder/${customer.id}?tab=timeline&comment=${row.id}`;
+          for (const u of matched) {
+            if (adminId && u.id === adminId) continue;
+            await storage.createAdminNotification({
+              type: "mention",
+              title: `${fromName} nevnte deg på ${customerName}`,
+              message: parsed.data.body.slice(0, 280),
+              link,
+            });
+          }
+        }
+      } catch (mentionErr) {
+        logger.error(TAG, "mention-varsling feilet (ikke-fatal)", { error: String(mentionErr) });
+      }
+
       broadcastCrossInstance("customer:activity_changed", {
         customerId: req.params.id,
         commentId: row.id,

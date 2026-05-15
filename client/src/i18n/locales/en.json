@@ -1683,7 +1683,10 @@
         "commentsBadge": "{{count}} comment(s)",
         "commentPlaceholder": "Write an internal comment…",
         "addComment": "Add",
-        "deleteComment": "Delete comment"
+        "deleteComment": "Delete comment",
+        "reply": "Reply",
+        "replyTitle": "Reply in thread",
+        "replyPlaceholder": "Write a reply… (use @username to notify)"
       },
       "comm": {
         "title": "Communication log ({{count}})",
