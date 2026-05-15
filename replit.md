@@ -145,6 +145,16 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Runtime-injeksjon**: Storefront-bundlen leser admin-URL fra `window.__MATRIXCORE__` (injisert av `server/storefront-server.ts` ved request) — ikke fra `VITE_*` på build-tid. Bytte av admin-URL = sett env + restart storefront-prosessen, **ingen rebuild**.
 - **Default-front-fallback**: Hvis Host-header ikke matcher noen `fronts.domain`/`host_aliases`, faller resolveren tilbake til `system_settings.default_front_id`. "Min nye front viser Royal Tan-content" ⇒ DNS eller `host_aliases` mangler.
 
+### B2B kreditt-sjekk (Task #2377)
+
+- **Aldri lagre API-nøkler i `b2b_credit_provider_config`** — kolonnen `credentials_secret_ref` er kun en peker (env-prefix). Tjenesten leser `${prefix}_CLIENT_ID` osv. fra `process.env`. Default-prefix er provider-navn i UPPER (f.eks. `BISNODE`).
+- **Cache-TTL**: `credit_checks.expires_at` styrer gjenbruk. Default 30 d for ekte providere, 1 t for stub, 5 min for `not_configured`/`error` (så vi ikke "låser inn" en feil i 30 d). `forceRefresh: true` på POST `/credit-check` hopper over cache.
+- **Provider-valg-rekkefølge**: tenant_config (is_default) → env-hint (`BISNODE_*`/`EXPERIAN_*`/`LINDORFF_*`) → fail-closed til Bisnode-adapter uten credentials (returnerer `not_configured`). Stub-fallback brukes KUN i dev/test (`NODE_ENV !== "production"` eller `B2B_CREDIT_ALLOW_STUB=1`) — i prod får admin **aldri** en fake "ok"/"high_risk"-score fra stub, kun en tydelig `not_configured`-status. Sett alltid eksplisitt tenant-default for SaaS-kunder, ellers kan en SaaS-tenant ende opp med å bruke Hefner Holdings sine env-secrets.
+- **Override-policy (kritisk)**: `provider`-felt på `POST /credit-check` aksepterer KUN providere som er kjørbare i miljøet. `manual` er aldri kjørbar (returnerer `not_configured`). `stub` er kun lov i dev/test (samme `B2B_CREDIT_ALLOW_STUB`/`NODE_ENV`-regel). `GET /credit-providers` filtrerer også ut ikke-kjørbare providere — UI viser dem ikke i prod, så admin kan ikke trigge en fabrikkert score via dropdown.
+- **Provider-anbefaling strammer inn admin-grensen**: `evaluateCreditForOrder` bruker `min(business_accounts.creditLimitOre, latestCheck.recommendedLimitOre)` som effektiv grense — provider kan stramme inn, men aldri utvide. Risk-band `red` + status `high_risk` blokkerer uavhengig. Admin overstyrer ved å heve `creditLimitOre` eller kjøre ny sjekk.
+- **Audit**: alle sjekker (også cache-treff) skriver `audit_logs` med `action=b2b_credit_check` og `entity_type=business_account`. Cache-treff merkes via `details.fromCache=true`. Bruk dette til "hvorfor godkjente vi denne ordren?"-revisjon.
+- Se `docs/architecture/b2b-credit.md` for mapping, env-vars og provider-skjeletter.
+
 ### Drift
 
 - **AI-kost**: GPT-4o kan bli dyrt — overvåk AI-features.

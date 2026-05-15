@@ -281,27 +281,42 @@ export type InsertB2bQuoteLine = z.infer<typeof insertB2bQuoteLineSchema>;
 export type B2bQuoteLine = typeof b2bQuoteLines.$inferSelect;
 
 // =====================================================================
-// credit_checks — historikk av kreditt-sjekker.
+// credit_checks — historikk + cache av kreditt-sjekker (Task #2377).
+// `expiresAt` brukes som cache-ttl: når en ny check forespørres og siste
+// rad ikke er utløpt, gjenbruker `runCreditCheck` resultatet i stedet
+// for å hamre provider-API-et. `tenantId` lagres for audit/scope.
+// `paymentHistory` er normalisert payment-historikk fra provider
+// (on_time/late/default-tellinger m.m.) — `riskBand` er hvit/gul/rød.
 // =====================================================================
 export const CREDIT_CHECK_PROVIDERS = ["bisnode", "experian", "lindorff", "manual", "stub"] as const;
 export type CreditCheckProvider = (typeof CREDIT_CHECK_PROVIDERS)[number];
 
+export const CREDIT_RISK_BANDS = ["white", "yellow", "red", "unknown"] as const;
+export type CreditRiskBand = (typeof CREDIT_RISK_BANDS)[number];
+
 export const creditChecks = pgTable("credit_checks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
   businessAccountId: varchar("business_account_id").references(() => businessAccounts.id, { onDelete: "cascade" }),
   customerId: varchar("customer_id"),
   provider: text("provider").notNull().default("stub"),
   // 0–100, høyere = bedre kreditt.
   score: integer("score"),
   recommendedLimitOre: integer("recommended_limit_ore"),
+  riskBand: text("risk_band"),
+  paymentHistory: jsonb("payment_history").default(sql`'{}'::jsonb`),
   rawResponse: jsonb("raw_response").default(sql`'{}'::jsonb`),
   status: text("status").notNull().default("ok"),
   errorMessage: text("error_message"),
+  requestedByUserId: varchar("requested_by_user_id"),
   checkedAt: timestamp("checked_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
 }, (t) => [
   index("credit_checks_account_idx").on(t.businessAccountId),
   index("credit_checks_customer_idx").on(t.customerId),
   index("credit_checks_checked_idx").on(t.checkedAt),
+  index("credit_checks_tenant_idx").on(t.tenantId),
+  index("credit_checks_expires_idx").on(t.expiresAt),
 ]);
 
 export const insertCreditCheckSchema = createInsertSchema(creditChecks).omit({
@@ -309,6 +324,37 @@ export const insertCreditCheckSchema = createInsertSchema(creditChecks).omit({
 });
 export type InsertCreditCheck = z.infer<typeof insertCreditCheckSchema>;
 export type CreditCheck = typeof creditChecks.$inferSelect;
+
+// =====================================================================
+// b2b_credit_provider_config — pr. tenant pluggbar provider-config.
+// `credentialsSecretRef` peker (uten å lagre selve nøkkelen) på en
+// sentralisert nøkkel — i praksis en env-var-prefix (f.eks. `BISNODE`).
+// `settings` kan inneholde sandbox-flagg, market-kode etc. som ikke er
+// hemmelig.
+// =====================================================================
+export const b2bCreditProviderConfig = pgTable("b2b_credit_provider_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  provider: text("provider").notNull(),
+  isDefault: boolean("is_default").notNull().default(false),
+  // Pekere — ikke selve hemmelighetene. Tjenesten leser env-vars som
+  // `${credentialsSecretRef}_API_KEY` etc. når feltet er satt.
+  credentialsSecretRef: text("credentials_secret_ref"),
+  settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
+  // Cache-TTL for kredittsjekker (sekunder). Default 30 dager.
+  cacheTtlSeconds: integer("cache_ttl_seconds").notNull().default(60 * 60 * 24 * 30),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("b2b_credit_provider_config_tenant_provider_uq").on(t.tenantId, t.provider),
+  index("b2b_credit_provider_config_default_idx").on(t.tenantId, t.isDefault),
+]);
+
+export const insertB2bCreditProviderConfigSchema = createInsertSchema(b2bCreditProviderConfig).omit({
+  id: true, createdAt: true, updatedAt: true,
+});
+export type InsertB2bCreditProviderConfig = z.infer<typeof insertB2bCreditProviderConfigSchema>;
+export type B2bCreditProviderConfig = typeof b2bCreditProviderConfig.$inferSelect;
 
 // =====================================================================
 // contract_pricing_agreements — volum-trapps-avtaler.

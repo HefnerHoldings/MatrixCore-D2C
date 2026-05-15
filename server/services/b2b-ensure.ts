@@ -195,6 +195,31 @@ export async function ensureB2BTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_account_idx ON credit_checks (business_account_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_customer_idx ON credit_checks (customer_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_checked_idx ON credit_checks (checked_at)`);
+      // Task #2377 — felter for cache + audit + normalisert provider-payload.
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS tenant_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS risk_band TEXT`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS payment_history JSONB DEFAULT '{}'::jsonb`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS requested_by_user_id VARCHAR`);
+      await db.execute(sql`ALTER TABLE credit_checks ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_tenant_idx ON credit_checks (tenant_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS credit_checks_expires_idx ON credit_checks (expires_at)`);
+
+      // Task #2377 — provider-config pr. tenant.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS b2b_credit_provider_config (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id VARCHAR NOT NULL,
+          provider TEXT NOT NULL,
+          is_default BOOLEAN NOT NULL DEFAULT false,
+          credentials_secret_ref TEXT,
+          settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+          cache_ttl_seconds INTEGER NOT NULL DEFAULT 2592000,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS b2b_credit_provider_config_tenant_provider_uq ON b2b_credit_provider_config (tenant_id, provider)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS b2b_credit_provider_config_default_idx ON b2b_credit_provider_config (tenant_id, is_default)`);
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS contract_pricing_agreements (

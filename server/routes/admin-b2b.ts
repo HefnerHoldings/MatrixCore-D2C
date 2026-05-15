@@ -38,7 +38,18 @@ import {
   updateBusinessUser,
   removeBusinessUser,
 } from "../services/b2b/business-accounts";
-import { runCreditCheck, getOutstandingBalanceOre } from "../services/b2b/credit";
+import {
+  runCreditCheck,
+  getOutstandingBalanceOre,
+  listCreditChecks,
+  getLatestCreditCheck,
+} from "../services/b2b/credit";
+import { listConfiguredProviders, isProviderAllowedForRuntime } from "../services/b2b/credit-providers";
+import {
+  b2bCreditProviderConfig,
+  insertB2bCreditProviderConfigSchema,
+  CREDIT_CHECK_PROVIDERS,
+} from "@shared/schema";
 import {
   createQuote,
   sendQuote,
@@ -197,17 +208,36 @@ export function registerAdminB2BRoutes(app: Express) {
     // Verifiser at kontoen tilhører tenant før vi kjører kreditt-sjekk.
     const account = await getBusinessAccount(req.params.id, tenantIdFor(req));
     if (!account) return bad(res, 404, "Ikke funnet");
+    const body = z.object({
+      provider: z.enum(CREDIT_CHECK_PROVIDERS).optional(),
+      forceRefresh: z.boolean().optional(),
+    }).safeParse(req.body ?? {});
+    if (!body.success) return bad(res, 400, "Ugyldig payload", body.error.flatten());
+    if (body.data.provider && !isProviderAllowedForRuntime(body.data.provider)) {
+      // Hindrer at admin trigger fabrikkerte score i prod via override.
+      return bad(res, 400, `Provider '${body.data.provider}' er ikke tilgjengelig i dette miljøet`);
+    }
     try {
-      const result = await runCreditCheck({ businessAccountId: req.params.id });
+      const result = await runCreditCheck({
+        businessAccountId: req.params.id,
+        forceProvider: body.data.provider ?? null,
+        forceRefresh: body.data.forceRefresh ?? false,
+        requestedByUserId: req.session?.userId ?? null,
+        ipAddress: req.ip ?? null,
+      });
       res.json(result);
     } catch (err) { bad(res, 500, (err as Error).message); }
   });
 
   app.get("/api/admin/b2b/business-accounts/:id/credit-status", requireAdmin, async (req, res) => {
     try {
-      const account = await getBusinessAccount(req.params.id, tenantIdFor(req));
+      const tenantId = tenantIdFor(req);
+      const account = await getBusinessAccount(req.params.id, tenantId);
       if (!account) return bad(res, 404, "Ikke funnet");
-      const outstanding = await getOutstandingBalanceOre(req.params.id);
+      const [outstanding, latest] = await Promise.all([
+        getOutstandingBalanceOre(req.params.id),
+        getLatestCreditCheck(req.params.id),
+      ]);
       res.json({
         businessAccountId: req.params.id,
         creditLimitOre: account.creditLimitOre,
@@ -216,8 +246,119 @@ export function registerAdminB2BRoutes(app: Express) {
         currency: account.creditCurrency,
         paymentTermsDays: account.paymentTermsDays,
         status: account.status,
+        latestCheck: latest ? {
+          provider: latest.provider,
+          score: latest.score,
+          riskBand: latest.riskBand,
+          recommendedLimitOre: latest.recommendedLimitOre,
+          status: latest.status,
+          checkedAt: latest.checkedAt,
+          expiresAt: latest.expiresAt,
+          errorMessage: latest.errorMessage,
+        } : null,
       });
     } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // Historikk for én bedriftskonto. Brukes av admin-UI for tidslinje.
+  app.get("/api/admin/b2b/business-accounts/:id/credit-history", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const account = await getBusinessAccount(req.params.id, tenantId);
+      if (!account) return bad(res, 404, "Ikke funnet");
+      const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? "25"), 10) || 25));
+      const items = await listCreditChecks(req.params.id, tenantId, limit);
+      res.json({ items });
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  // -------------------------------------------------------------------
+  // CREDIT PROVIDERS — kataloger + tenant-config (Task #2377)
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/credit-providers", requireAdmin, async (_req, res) => {
+    res.json({
+      items: listConfiguredProviders().map((p) => ({
+        key: p.key,
+        displayName: p.displayName,
+        defaultCacheSeconds: p.defaultCacheSeconds(),
+      })),
+    });
+  });
+
+  app.get("/api/admin/b2b/credit-provider-config", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const rows = await db.select().from(b2bCreditProviderConfig)
+      .where(eq(b2bCreditProviderConfig.tenantId, tenantId))
+      .orderBy(desc(b2bCreditProviderConfig.isDefault), desc(b2bCreditProviderConfig.updatedAt));
+    res.json({ items: rows });
+  });
+
+  app.put("/api/admin/b2b/credit-provider-config/:provider", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const providerParse = z.enum(CREDIT_CHECK_PROVIDERS).safeParse(req.params.provider);
+    if (!providerParse.success) return bad(res, 400, "Ukjent provider");
+    const provider = providerParse.data;
+    const parsed = insertB2bCreditProviderConfigSchema.partial().safeParse({
+      ...req.body,
+      tenantId,
+      provider,
+    });
+    if (!parsed.success) return bad(res, 400, "Ugyldig payload", parsed.error.flatten());
+    const data = parsed.data;
+    try {
+      // Ved isDefault=true: nullstill alle andre defaults for tenant.
+      if (data.isDefault) {
+        await db.update(b2bCreditProviderConfig)
+          .set({ isDefault: false, updatedAt: new Date() })
+          .where(and(
+            eq(b2bCreditProviderConfig.tenantId, tenantId),
+            // ulik provider — vi setter den nye til true under
+          ));
+      }
+      const [existing] = await db.select().from(b2bCreditProviderConfig)
+        .where(and(
+          eq(b2bCreditProviderConfig.tenantId, tenantId),
+          eq(b2bCreditProviderConfig.provider, provider),
+        )).limit(1);
+      let row;
+      if (existing) {
+        const [updated] = await db.update(b2bCreditProviderConfig)
+          .set({
+            isDefault: data.isDefault ?? existing.isDefault,
+            credentialsSecretRef: data.credentialsSecretRef ?? existing.credentialsSecretRef,
+            settings: data.settings ?? existing.settings,
+            cacheTtlSeconds: data.cacheTtlSeconds ?? existing.cacheTtlSeconds,
+            updatedAt: new Date(),
+          })
+          .where(eq(b2bCreditProviderConfig.id, existing.id))
+          .returning();
+        row = updated;
+      } else {
+        const [inserted] = await db.insert(b2bCreditProviderConfig).values({
+          tenantId,
+          provider,
+          isDefault: data.isDefault ?? false,
+          credentialsSecretRef: data.credentialsSecretRef ?? null,
+          settings: (data.settings as Record<string, unknown> | undefined) ?? {},
+          cacheTtlSeconds: data.cacheTtlSeconds ?? 60 * 60 * 24 * 30,
+        }).returning();
+        row = inserted;
+      }
+      res.json(row);
+    } catch (err) { bad(res, 500, (err as Error).message); }
+  });
+
+  app.delete("/api/admin/b2b/credit-provider-config/:provider", requireAdmin, async (req, res) => {
+    const tenantId = tenantIdFor(req);
+    const providerParse = z.enum(CREDIT_CHECK_PROVIDERS).safeParse(req.params.provider);
+    if (!providerParse.success) return bad(res, 400, "Ukjent provider");
+    const result = await db.delete(b2bCreditProviderConfig)
+      .where(and(
+        eq(b2bCreditProviderConfig.tenantId, tenantId),
+        eq(b2bCreditProviderConfig.provider, providerParse.data),
+      ));
+    if (rowCount(result) === 0) return bad(res, 404, "Ikke funnet");
+    res.status(204).end();
   });
 
   // -------------------------------------------------------------------

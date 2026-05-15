@@ -269,6 +269,189 @@ function MembersPanel({ accountId, currency }: { accountId: string; currency: st
   );
 }
 
+interface PaymentHistoryDto {
+  source?: string;
+  totalReports?: number;
+  onTime?: number;
+  late?: number;
+  defaults?: number;
+  collections?: number;
+  averagePaymentDays?: number | null;
+  lastReportedAt?: string | null;
+}
+
+interface CreditCheckRow {
+  id: string;
+  provider: string;
+  score: number | null;
+  riskBand: string | null;
+  recommendedLimitOre: number | null;
+  paymentHistory: PaymentHistoryDto | null;
+  status: string;
+  errorMessage: string | null;
+  checkedAt: string;
+  expiresAt: string | null;
+}
+
+interface CreditProviderInfo {
+  key: string;
+  displayName: string;
+  defaultCacheSeconds: number | null;
+}
+
+function riskTone(band: string | null | undefined): "ok" | "warn" | "crit" | "neutral" {
+  if (band === "white") return "ok";
+  if (band === "yellow") return "warn";
+  if (band === "red") return "crit";
+  return "neutral";
+}
+
+function CreditPanel({ accountId, currency }: { accountId: string; currency: string }) {
+  const { toast } = useToast();
+  const [providerOverride, setProviderOverride] = useState<string>("");
+  const historyQ = useQuery({
+    queryKey: ["b2b", "credit-history", accountId],
+    queryFn: () => getJSON<{ items: CreditCheckRow[] }>(`/api/admin/b2b/business-accounts/${accountId}/credit-history?limit=10`),
+  });
+  const providersQ = useQuery({
+    queryKey: ["b2b", "credit-providers"],
+    queryFn: () => getJSON<{ items: CreditProviderInfo[] }>("/api/admin/b2b/credit-providers"),
+  });
+
+  const checkMut = useMutation({
+    mutationFn: (vars: { force: boolean }) =>
+      postJSON(`/api/admin/b2b/business-accounts/${accountId}/credit-check`, {
+        provider: providerOverride || undefined,
+        forceRefresh: vars.force,
+      }),
+    onSuccess: (res: { fromCache?: boolean; status?: string }) => {
+      const cacheTxt = res?.fromCache ? " (cache)" : "";
+      toast({ title: `Kredittsjekk: ${res?.status ?? "ok"}${cacheTxt}` });
+      queryClient.invalidateQueries({ queryKey: ["b2b", "credit-history", accountId] });
+      queryClient.invalidateQueries({ queryKey: ["b2b", "business-accounts"] });
+    },
+    onError: (e: Error) => toast({ title: "Kredittsjekk feilet", description: e.message, variant: "destructive" }),
+  });
+
+  const latest = historyQ.data?.items?.[0];
+
+  return (
+    <div className="bg-slate-50 border-t border-slate-200 px-4 py-3" data-testid={`panel-credit-${accountId}`}>
+      <div className="text-xs text-slate-500 uppercase tracking-wide mb-2">Kreditt-sjekk og historikk</div>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-3">
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Siste score</div>
+          <div className="text-lg font-semibold" data-testid={`text-credit-score-${accountId}`}>
+            {latest?.score ?? "—"}
+          </div>
+          <StatusPill tone={riskTone(latest?.riskBand)}>{latest?.riskBand ?? "ukjent"}</StatusPill>
+        </div>
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Anbefalt grense</div>
+          <div className="text-lg font-semibold" data-testid={`text-credit-recommended-${accountId}`}>
+            {latest?.recommendedLimitOre != null ? formatCurrency(latest.recommendedLimitOre, currency) : "—"}
+          </div>
+        </div>
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Provider</div>
+          <div className="text-sm font-medium" data-testid={`text-credit-provider-${accountId}`}>
+            {latest?.provider ?? "—"}
+          </div>
+          <div className="text-[11px] text-slate-500">{latest ? fmtDate(latest.checkedAt) : "Ingen sjekk enda"}</div>
+        </div>
+        <div className="rounded border border-slate-200 bg-white p-2">
+          <div className="text-[11px] text-slate-500">Status</div>
+          <div className="text-sm font-medium" data-testid={`text-credit-status-${accountId}`}>{latest?.status ?? "—"}</div>
+          {latest?.errorMessage && <div className="text-[11px] text-rose-600 mt-1">{latest.errorMessage}</div>}
+        </div>
+      </div>
+      {latest?.paymentHistory && (latest.paymentHistory.totalReports ?? 0) > 0 && (
+        <div className="rounded border border-slate-200 bg-white p-2 mb-3 text-xs" data-testid={`text-payment-history-${accountId}`}>
+          <div className="font-medium mb-1">Betalings-historikk ({latest.paymentHistory.source ?? latest.provider})</div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+            <div><span className="text-slate-500">Rapporter:</span> {latest.paymentHistory.totalReports ?? 0}</div>
+            <div><span className="text-slate-500">I tide:</span> {latest.paymentHistory.onTime ?? 0}</div>
+            <div><span className="text-slate-500">Sent:</span> {latest.paymentHistory.late ?? 0}</div>
+            <div><span className="text-slate-500">Mislighold:</span> {latest.paymentHistory.defaults ?? 0}</div>
+            <div><span className="text-slate-500">Inkasso:</span> {latest.paymentHistory.collections ?? 0}</div>
+          </div>
+          {latest.paymentHistory.averagePaymentDays != null && (
+            <div className="mt-1 text-slate-500">
+              Snitt forsinkelse: {latest.paymentHistory.averagePaymentDays} dager
+              {latest.paymentHistory.lastReportedAt && ` · sist rapportert ${fmtDate(latest.paymentHistory.lastReportedAt)}`}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 items-center mb-3">
+        <select
+          className="px-2 py-1.5 rounded border border-slate-300 text-xs"
+          value={providerOverride}
+          onChange={(e) => setProviderOverride(e.target.value)}
+          data-testid={`select-credit-provider-${accountId}`}
+        >
+          <option value="">Bruk tenant-default</option>
+          {providersQ.data?.items?.map((p) => (
+            <option key={p.key} value={p.key}>{p.displayName}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="px-3 py-1.5 rounded bg-slate-900 text-white text-xs disabled:opacity-50"
+          onClick={() => checkMut.mutate({ force: false })}
+          disabled={checkMut.isPending}
+          data-testid={`button-credit-run-${accountId}`}
+        >
+          {checkMut.isPending ? "Kjører..." : "Kjør sjekk"}
+        </button>
+        <button
+          type="button"
+          className="px-3 py-1.5 rounded border border-slate-300 text-xs disabled:opacity-50"
+          onClick={() => checkMut.mutate({ force: true })}
+          disabled={checkMut.isPending}
+          data-testid={`button-credit-refresh-${accountId}`}
+        >
+          Tving fersk
+        </button>
+      </div>
+      {historyQ.isLoading ? (
+        <div className="text-sm text-slate-500 py-3">Laster historikk...</div>
+      ) : !historyQ.data?.items?.length ? (
+        <div className="text-sm text-slate-500 py-3">Ingen tidligere sjekker.</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-slate-500">
+            <tr>
+              <th className="text-left px-2 py-1">Tidspunkt</th>
+              <th className="text-left px-2 py-1">Provider</th>
+              <th className="text-right px-2 py-1">Score</th>
+              <th className="text-left px-2 py-1">Risk</th>
+              <th className="text-right px-2 py-1">Anbefalt grense</th>
+              <th className="text-left px-2 py-1">Status</th>
+              <th className="text-left px-2 py-1">Utløper</th>
+            </tr>
+          </thead>
+          <tbody>
+            {historyQ.data.items.map((row) => (
+              <tr key={row.id} className="border-t border-slate-200" data-testid={`row-credit-history-${row.id}`}>
+                <td className="px-2 py-1 text-xs">{new Date(row.checkedAt).toLocaleString("nb-NO")}</td>
+                <td className="px-2 py-1 text-xs">{row.provider}</td>
+                <td className="px-2 py-1 text-right">{row.score ?? "—"}</td>
+                <td className="px-2 py-1"><StatusPill tone={riskTone(row.riskBand)}>{row.riskBand ?? "—"}</StatusPill></td>
+                <td className="px-2 py-1 text-right">
+                  {row.recommendedLimitOre != null ? formatCurrency(row.recommendedLimitOre, currency) : "—"}
+                </td>
+                <td className="px-2 py-1 text-xs">{row.status}</td>
+                <td className="px-2 py-1 text-xs">{fmtDate(row.expiresAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 function KunderPanel() {
   const { toast } = useToast();
   const { data, isLoading } = useQuery({
@@ -277,6 +460,7 @@ function KunderPanel() {
   });
 
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [creditExpanded, setCreditExpanded] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -306,14 +490,6 @@ function KunderPanel() {
     onError: (e: Error) => toast({ title: "Kunne ikke opprette", description: e.message, variant: "destructive" }),
   });
 
-  const creditMut = useMutation({
-    mutationFn: (id: string) => postJSON(`/api/admin/b2b/business-accounts/${id}/credit-check`),
-    onSuccess: () => {
-      toast({ title: "Kredittsjekk kjørt" });
-      queryClient.invalidateQueries({ queryKey: ["b2b", "business-accounts"] });
-    },
-    onError: (e: Error) => toast({ title: "Kredittsjekk feilet", description: e.message, variant: "destructive" }),
-  });
 
   return (
     <Card
@@ -436,11 +612,10 @@ function KunderPanel() {
                     <button
                       type="button"
                       className="px-2 py-1 rounded border border-slate-300 text-xs"
-                      onClick={() => creditMut.mutate(a.id)}
-                      disabled={creditMut.isPending}
+                      onClick={() => setCreditExpanded(creditExpanded === a.id ? null : a.id)}
                       data-testid={`button-credit-check-${a.id}`}
                     >
-                      Kredittsjekk
+                      {creditExpanded === a.id ? "Skjul kreditt" : "Kreditt"}
                     </button>
                   </td>
                 </tr>
@@ -448,6 +623,13 @@ function KunderPanel() {
                   <tr>
                     <td colSpan={7} className="p-0">
                       <MembersPanel accountId={a.id} currency={a.creditCurrency} />
+                    </td>
+                  </tr>
+                )}
+                {creditExpanded === a.id && (
+                  <tr>
+                    <td colSpan={7} className="p-0">
+                      <CreditPanel accountId={a.id} currency={a.creditCurrency} />
                     </td>
                   </tr>
                 )}
