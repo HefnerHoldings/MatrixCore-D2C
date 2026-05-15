@@ -28,6 +28,7 @@ import {
 } from "../services/inventory-service";
 import PDFDocument from "pdfkit";
 import { z } from "zod";
+import { logAudit } from "../audit";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
@@ -376,6 +377,11 @@ export function registerInventoryV2Routes(app: Express) {
         capacityVolumeMl: body.capacityVolumeMl ?? null,
         capacityWeightG: body.capacityWeightG ?? null,
       }).returning();
+      await logAudit(req, "warehouse.create", "warehouse", created.id, {
+        code: created.code,
+        name: created.name,
+        frontId: created.frontId,
+      });
       res.status(201).json(created);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -444,6 +450,9 @@ export function registerInventoryV2Routes(app: Express) {
         res.status(404).json({ error: "Lokasjon ikke funnet" });
         return;
       }
+      await logAudit(req, "warehouse.update", "warehouse", updated.id, {
+        fields: Object.keys(partial),
+      });
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -722,6 +731,12 @@ export function registerInventoryV2Routes(app: Express) {
           }, tx);
         }),
       );
+      await logAudit(req, "inventory.adjustment", "inventory", body.sku, {
+        warehouseId: body.warehouseId ?? null,
+        delta: body.delta,
+        reason: body.reason,
+        reference: body.reference ?? null,
+      });
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof InventoryVersionMismatchError) {
@@ -924,6 +939,12 @@ export function registerInventoryV2Routes(app: Express) {
           quantity: it.quantity,
         })),
       ).returning();
+      await logAudit(req, "stock_transfer.create", "stock_transfer", transfer.id, {
+        reference: transfer.reference,
+        fromWarehouseId: transfer.fromWarehouseId,
+        toWarehouseId: transfer.toWarehouseId,
+        itemCount: itemsRows.length,
+      });
       res.status(201).json({ transfer, items: itemsRows });
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1070,6 +1091,10 @@ export function registerInventoryV2Routes(app: Express) {
           }),
         );
       }
+      await logAudit(req, `stock_transfer.${body.action}`, "stock_transfer", transfer.id, {
+        reference: transfer.reference,
+        previousStatus: transfer.status,
+      });
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1629,6 +1654,13 @@ export function registerInventoryV2Routes(app: Express) {
           unitPriceOre: l.unitPriceOre,
         })),
       ).returning();
+      await logAudit(req, "purchase_order.create", "purchase_order", created.id, {
+        poNumber: created.poNumber,
+        supplierName: created.supplierName,
+        warehouseId: created.warehouseId,
+        totalOre: created.totalOre,
+        lineCount: lines.length,
+      });
       res.status(201).json({ ...created, lines });
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1673,6 +1705,12 @@ export function registerInventoryV2Routes(app: Express) {
         res.status(404).json({ error: "Innkjøpsordre ikke funnet" });
         return;
       }
+      await logAudit(req, body.action ? `purchase_order.${body.action}` : "purchase_order.update", "purchase_order", updated.id, {
+        poNumber: updated.poNumber,
+        previousStatus: existing.status,
+        nextStatus: updated.status,
+        notesChanged: body.notes !== undefined,
+      });
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1842,6 +1880,13 @@ export function registerInventoryV2Routes(app: Express) {
         }
       }
 
+      await logAudit(req, "purchase_order.receipt", "purchase_order", po.id, {
+        poNumber: po.poNumber,
+        receiptId: receipt.id,
+        warehouseId: targetWarehouse,
+        nextStatus: newStatus,
+        lineCount: nonZero.length,
+      });
       res.status(201).json({ receipt, status: newStatus, customs, capacityWarning });
     } catch (err) {
       if (err instanceof z.ZodError) {

@@ -28,6 +28,7 @@ import { runWorkflow } from "../services/workflow-engine/engine";
 import type { WorkflowGraph } from "../services/workflow-engine/types";
 import { listConnectorActions } from "../services/connectors/registry";
 import { createAdminNotification } from "../notifications";
+import { logAudit } from "../audit";
 
 const isValidId = (s: string) => /^[A-Za-z0-9_\-]{6,64}$/.test(s);
 
@@ -192,6 +193,10 @@ export function registerWorkflowRoutes(app: Express): void {
         version: 1,
         graph: parsed.data.graph,
       });
+      await logAudit(req, "workflow.create", "workflow", created.id, {
+        name: created.name,
+        frontId: created.frontId,
+      });
       res.status(201).json({ workflow: created });
     } catch (e) {
       logger.error("Workflow", "Create failed", { error: String(e) });
@@ -221,6 +226,10 @@ export function registerWorkflowRoutes(app: Express): void {
         version: newVersion,
         graph: parsed.data.graph,
       });
+      await logAudit(req, "workflow.update", "workflow", wf.id, {
+        name: updated.name,
+        version: newVersion,
+      });
       res.json({ workflow: updated });
     } catch (e) {
       logger.error("Workflow", "Save failed", { error: String(e), id: wf.id });
@@ -234,6 +243,7 @@ export function registerWorkflowRoutes(app: Express): void {
     if (!wf) return res.status(404).json({ error: "Ikke funnet" });
     try {
       await db.delete(workflows).where(eq(workflows.id, wf.id));
+      await logAudit(req, "workflow.delete", "workflow", wf.id, { name: wf.name });
       res.status(204).end();
     } catch (e) {
       logger.error("Workflow", "Delete failed", { error: String(e) });
@@ -249,6 +259,7 @@ export function registerWorkflowRoutes(app: Express): void {
       .set({ isActive: true, updatedAt: new Date() })
       .where(eq(workflows.id, wf.id))
       .returning();
+    await logAudit(req, "workflow.activate", "workflow", wf.id, { name: wf.name });
     res.json({ workflow: updated });
   });
 
@@ -259,6 +270,7 @@ export function registerWorkflowRoutes(app: Express): void {
       .set({ isActive: false, updatedAt: new Date() })
       .where(eq(workflows.id, wf.id))
       .returning();
+    await logAudit(req, "workflow.pause", "workflow", wf.id, { name: wf.name });
     res.json({ workflow: updated });
   });
 
@@ -305,6 +317,12 @@ export function registerWorkflowRoutes(app: Express): void {
         frontId: wf.frontId ?? null,
       });
       const run = await persistRun(wf, parsed.data.triggerSource, parsed.data.payload, outcome);
+      await logAudit(req, "workflow.trigger", "workflow", wf.id, {
+        name: wf.name,
+        triggerSource: parsed.data.triggerSource,
+        runId: run.id,
+        status: outcome.status,
+      });
       res.json({ run, outcome });
     } catch (e) {
       logger.error("Workflow", "Trigger failed", { error: String(e), id: wf.id });
