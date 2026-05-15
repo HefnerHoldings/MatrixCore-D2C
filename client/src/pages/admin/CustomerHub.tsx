@@ -30,6 +30,13 @@ import {
   MessageSquare,
   ShieldCheck,
   Bot,
+  Pin,
+  PinOff,
+  MessageCircle,
+  Pencil,
+  Trash2,
+  StickyNote,
+  MessageSquareText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,9 +55,31 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
-import { useFronts } from "@/hooks/useAdminApi";
+import {
+  useFronts,
+  useCustomerNotes,
+  useCreateCustomerNote,
+  useUpdateCustomerNote,
+  useDeleteCustomerNote,
+  useCustomerActivityComments,
+  type CustomerActivityComment,
+  useCreateActivityComment,
+  useDeleteActivityComment,
+  useSendCustomerSms,
+} from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 import { AiMarkdown } from "@/components/admin/AiMarkdown";
 import { OrderDetailDialog } from "@/components/admin/OrdersTab-detail";
 import type { Order } from "@/components/admin/OrdersTab-types";
@@ -254,7 +283,7 @@ function shortenUrl(url: string) {
   }
 }
 
-type HubTab = "profile" | "orders" | "timeline" | "communications" | "ai";
+type HubTab = "profile" | "orders" | "timeline" | "notes" | "communications" | "ai";
 
 interface EmailPrefill { subject?: string; body?: string }
 interface RfmPrefill { segment?: string }
@@ -267,6 +296,8 @@ export function CustomerHub({ customerId }: { customerId: string }) {
   const [activeTab, setActiveTab] = useState<HubTab>("profile");
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
   const [emailPrefill, setEmailPrefill] = useState<EmailPrefill | null>(null);
+  // Task #2386 — Personlig SMS fra Kunde-Hub.
+  const [smsDialogOpen, setSmsDialogOpen] = useState(false);
   const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
   const [rfmDialogOpen, setRfmDialogOpen] = useState(false);
   const [rfmPrefill, setRfmPrefill] = useState<RfmPrefill | null>(null);
@@ -281,6 +312,12 @@ export function CustomerHub({ customerId }: { customerId: string }) {
   });
 
   const customer = data?.customer;
+
+  // Task #2386 — Tab badge counters (samme TanStack-cache som tabs leser fra)
+  const notesQuery = useCustomerNotes(customerId);
+  const activityCommentsQuery = useCustomerActivityComments(customerId);
+  const notesCount = notesQuery.data?.notes.length ?? 0;
+  const timelineCommentsCount = activityCommentsQuery.data?.comments.length ?? 0;
 
   if (isLoading) {
     return (
@@ -326,11 +363,19 @@ export function CustomerHub({ customerId }: { customerId: string }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5">
         <div className="space-y-5 min-w-0">
-          <HubTabs active={activeTab} onChange={setActiveTab} />
+          <HubTabs
+            active={activeTab}
+            onChange={setActiveTab}
+            badges={{
+              timeline: timelineCommentsCount,
+              notes: notesCount,
+            }}
+          />
 
           {activeTab === "profile" && <ProfileTab customer={customer} addresses={data!.addresses} />}
           {activeTab === "orders" && <OrdersTab orders={data!.orders} onOpenOrder={setOpenOrder} />}
           {activeTab === "timeline" && <TimelineTab customerId={customerId} />}
+          {activeTab === "notes" && <NotesTab customerId={customerId} />}
           {activeTab === "communications" && <CommunicationsTab customerId={customerId} />}
           {activeTab === "ai" && (
             <AiTab
@@ -344,10 +389,21 @@ export function CustomerHub({ customerId }: { customerId: string }) {
         <ToolsSidebar
           customer={customer}
           onSendEmail={() => openEmail()}
+          onSendSms={() => setSmsDialogOpen(true)}
           onMerge={() => setMergeDialogOpen(true)}
           onAdjustRfm={() => openRfm()}
         />
       </div>
+
+      <SendSmsDialog
+        customer={customer}
+        open={smsDialogOpen}
+        onOpenChange={setSmsDialogOpen}
+        onSent={() => {
+          queryClient.invalidateQueries({ queryKey: ["customer-communications", customerId] });
+          toast({ title: t("customers.hub.sms.toastSent"), description: t("customers.hub.sms.toastSentDesc", { phone: customer.phone }) });
+        }}
+      />
 
       <SendEmailDialog
         customer={customer}
@@ -434,29 +490,45 @@ function KpiCell({ icon, label, value, testId }: { icon: React.ReactNode; label:
   );
 }
 
-function HubTabs({ active, onChange }: { active: HubTab; onChange: (k: HubTab) => void }) {
+function HubTabs({ active, onChange, badges }: {
+  active: HubTab;
+  onChange: (k: HubTab) => void;
+  badges?: Partial<Record<HubTab, number>>;
+}) {
   const { t } = useTranslation();
   const tabs: { key: HubTab; label: string; icon: React.ReactNode }[] = [
     { key: "profile", label: t("customers.hub.tabs.profile"), icon: <Users size={14} /> },
     { key: "orders", label: t("customers.hub.tabs.orders"), icon: <ShoppingCart size={14} /> },
     { key: "timeline", label: t("customers.hub.tabs.timeline"), icon: <Activity size={14} /> },
+    { key: "notes", label: t("customers.hub.tabs.notes"), icon: <StickyNote size={14} /> },
     { key: "communications", label: t("customers.hub.tabs.communications"), icon: <MessageSquare size={14} /> },
     { key: "ai", label: t("customers.hub.tabs.ai"), icon: <Sparkles size={14} /> },
   ];
   return (
     <div className="border border-stone-200 bg-white flex flex-wrap" data-testid="tabs-customer-hub">
-      {tabs.map(tab => (
-        <button
-          key={tab.key}
-          onClick={() => onChange(tab.key)}
-          className={`flex items-center gap-2 px-4 py-3 text-sm border-r border-stone-200 transition-colors ${
-            active === tab.key ? "bg-stone-100 text-stone-900 font-medium border-b-2 border-b-[#D4AF37]" : "text-stone-600 hover:bg-stone-50"
-          }`}
-          data-testid={`tab-${tab.key}`}
-        >
-          {tab.icon} {tab.label}
-        </button>
-      ))}
+      {tabs.map(tab => {
+        const badge = badges?.[tab.key];
+        return (
+          <button
+            key={tab.key}
+            onClick={() => onChange(tab.key)}
+            className={`flex items-center gap-2 px-4 py-3 text-sm border-r border-stone-200 transition-colors ${
+              active === tab.key ? "bg-stone-100 text-stone-900 font-medium border-b-2 border-b-[#D4AF37]" : "text-stone-600 hover:bg-stone-50"
+            }`}
+            data-testid={`tab-${tab.key}`}
+          >
+            {tab.icon} {tab.label}
+            {badge !== undefined && badge > 0 && (
+              <span
+                className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-medium bg-stone-900 text-white rounded-full"
+                data-testid={`badge-tab-${tab.key}`}
+              >
+                {badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -874,16 +946,38 @@ function OrdersTab({ orders, onOpenOrder }: { orders: CustomerOrder[]; onOpenOrd
 
 function TimelineTab({ customerId }: { customerId: string }) {
   const { t } = useTranslation();
+  const { user } = useAdminMe();
   const { data, isLoading } = useQuery<TimelineData>({
     queryKey: ["customer-timeline", customerId],
     queryFn: () => apiRequest<TimelineData>(`/api/admin/customers/${customerId}/timeline`),
   });
 
+  // Task #2386 — Inline kommentarer pr. timeline-rad. eventKey er
+  // klient-generert og må være stabil pr. event (samme nøkkel hver gang
+  // listen rendres) så server kan slå dem sammen.
+  const commentsQuery = useCustomerActivityComments(customerId);
+  const createComment = useCreateActivityComment(customerId);
+  const deleteComment = useDeleteActivityComment(customerId);
+  const [openCommentKey, setOpenCommentKey] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+
+  const commentsByKey = useMemo(() => {
+    const map = new Map<string, CustomerActivityComment[]>();
+    for (const c of commentsQuery.data?.comments ?? []) {
+      const arr = map.get(c.eventKey) ?? [];
+      arr.push(c);
+      map.set(c.eventKey, arr);
+    }
+    return map;
+  }, [commentsQuery.data]);
+  const totalComments = commentsQuery.data?.comments.length ?? 0;
+
   const items = useMemo(() => {
     if (!data) return [];
-    const all: Array<{ kind: string; ts: string; label: string; sub?: string; visitorId?: string; meta?: string }> = [];
+    const all: Array<{ key: string; kind: string; ts: string; label: string; sub?: string; visitorId?: string; meta?: string }> = [];
     for (const pv of data.pageViews) {
       all.push({
+        key: `pv:${pv.id ?? `${pv.visitorId}:${pv.createdAt}:${pv.url}`}`,
         kind: "pageview",
         ts: pv.createdAt,
         label: pv.title || shortenUrl(pv.url),
@@ -893,21 +987,32 @@ function TimelineTab({ customerId }: { customerId: string }) {
       });
     }
     for (const fe of data.funnelEvents) {
-      all.push({ kind: "funnel", ts: fe.createdAt, label: `${t("customers.hub.timeline.funnel")} ${fe.step}`, sub: fe.page ? shortenUrl(fe.page) : undefined, visitorId: fe.visitorId });
+      all.push({ key: `fn:${fe.id ?? `${fe.visitorId}:${fe.createdAt}:${fe.step}`}`, kind: "funnel", ts: fe.createdAt, label: `${t("customers.hub.timeline.funnel")} ${fe.step}`, sub: fe.page ? shortenUrl(fe.page) : undefined, visitorId: fe.visitorId });
     }
     for (const tp of data.touchpoints) {
       const parts: string[] = [];
       if (tp.scrollDepthMax) parts.push(t("customers.hub.timeline.scroll", { pct: tp.scrollDepthMax }));
       if (tp.ctaClickCount) parts.push(t("customers.hub.timeline.ctaClicks", { count: tp.ctaClickCount }));
       if (tp.timeOnPageMs) parts.push(`${Math.round(tp.timeOnPageMs / 1000)}s`);
-      all.push({ kind: "touchpoint", ts: tp.createdAt, label: shortenUrl(tp.page), sub: parts.join(" · "), visitorId: tp.visitorId });
+      all.push({ key: `tp:${tp.id ?? `${tp.visitorId}:${tp.createdAt}:${tp.page}`}`, kind: "touchpoint", ts: tp.createdAt, label: shortenUrl(tp.page), sub: parts.join(" · "), visitorId: tp.visitorId });
     }
     for (const o of data.orders) {
-      all.push({ kind: "order", ts: o.createdAt, label: t("customers.hub.timeline.orderLabel", { id: o.wooOrderId ? `#${o.wooOrderId}` : o.id.slice(0, 8) }), sub: `${formatKr(o.orderValue || 0)} · ${o.status}`, visitorId: o.visitorId ?? undefined });
+      all.push({ key: `order:${o.id}`, kind: "order", ts: o.createdAt, label: t("customers.hub.timeline.orderLabel", { id: o.wooOrderId ? `#${o.wooOrderId}` : o.id.slice(0, 8) }), sub: `${formatKr(o.orderValue || 0)} · ${o.status}`, visitorId: o.visitorId ?? undefined });
     }
     return all.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime()).slice(0, 200);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
+
+  const handleSubmitComment = async (eventKey: string) => {
+    const body = draft.trim();
+    if (!body) return;
+    await createComment.mutateAsync({ eventKey, body });
+    setDraft("");
+  };
+
+  const handleExportCsv = () => {
+    window.open(`/api/admin/customers/${customerId}/timeline-export.csv`, "_blank");
+  };
 
   if (isLoading) {
     return (
@@ -920,7 +1025,7 @@ function TimelineTab({ customerId }: { customerId: string }) {
   return (
     <div className="space-y-5" data-testid="panel-timeline-tab">
       <div className="border border-stone-200 bg-white p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-medium text-stone-800">{t("customers.hub.timeline.title")}</h3>
             <p className="text-xs text-stone-500 mt-1">
@@ -931,6 +1036,23 @@ function TimelineTab({ customerId }: { customerId: string }) {
                 events: data?.funnelEvents.length ?? 0,
               })}
             </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {totalComments > 0 && (
+              <span className="text-[11px] px-2 py-0.5 bg-stone-100 text-stone-700" data-testid="badge-timeline-comments">
+                {t("customers.hub.timeline.commentsBadge", { count: totalComments })}
+              </span>
+            )}
+            <Button
+              onClick={handleExportCsv}
+              variant="outline"
+              size="sm"
+              className="rounded-none border-stone-300"
+              data-testid="button-timeline-export-csv"
+            >
+              <Download size={12} className="mr-1" />
+              {t("customers.hub.timeline.exportCsv")}
+            </Button>
           </div>
         </div>
       </div>
@@ -971,8 +1093,12 @@ function TimelineTab({ customerId }: { customerId: string }) {
           <div className="px-5 py-8 text-center text-stone-500 text-sm">{t("customers.hub.timeline.noEvents")}</div>
         ) : (
           <div className="divide-y divide-stone-100">
-            {items.map((item, idx) => (
-              <div key={idx} className="px-5 py-3 text-sm flex items-start gap-3" data-testid={`row-event-${idx}`}>
+            {items.map((item, idx) => {
+              const eventComments = commentsByKey.get(item.key) ?? [];
+              const isOpen = openCommentKey === item.key;
+              return (
+              <div key={item.key} className="px-5 py-3 text-sm" data-testid={`row-event-${idx}`}>
+                <div className="flex items-start gap-3">
                 <div className="shrink-0 mt-0.5">
                   {item.kind === "order" && <ShoppingCart size={14} className="text-[#D4AF37]" />}
                   {item.kind === "funnel" && <CheckCircle2 size={14} className="text-stone-500" />}
@@ -986,9 +1112,71 @@ function TimelineTab({ customerId }: { customerId: string }) {
                   </div>
                   {item.sub && <p className="text-xs text-stone-500 truncate">{item.sub}</p>}
                 </div>
-                <div className="text-[11px] text-stone-500 shrink-0">{formatDateTime(item.ts)}</div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => { setOpenCommentKey(isOpen ? null : item.key); setDraft(""); }}
+                    className="flex items-center gap-1 text-[11px] text-stone-500 hover:text-stone-800"
+                    data-testid={`button-toggle-comment-${idx}`}
+                  >
+                    <MessageCircle size={12} />
+                    {eventComments.length > 0 && <span>{eventComments.length}</span>}
+                  </button>
+                  <div className="text-[11px] text-stone-500">{formatDateTime(item.ts)}</div>
+                </div>
+                </div>
+                {(isOpen || eventComments.length > 0) && (
+                  <div className="mt-2 ml-7 border-l-2 border-stone-200 pl-3 space-y-2" data-testid={`thread-event-${idx}`}>
+                    {eventComments.map((c) => {
+                      const mine = !!user && c.adminId === user.id;
+                      return (
+                        <div key={c.id} className="flex items-start justify-between gap-2 text-xs" data-testid={`row-comment-${c.id}`}>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[10px] text-stone-500">
+                              <span data-testid={`text-comment-author-${c.id}`}>{c.adminName || t("customers.hub.notes.unknownAuthor")}</span>
+                              {" · "}
+                              <span>{formatDateTime(c.createdAt)}</span>
+                            </div>
+                            <p className="text-stone-800 whitespace-pre-wrap" data-testid={`text-comment-body-${c.id}`}>{c.body}</p>
+                          </div>
+                          {mine && (
+                            <button
+                              onClick={() => deleteComment.mutate(c.id)}
+                              className="p-1 text-stone-400 hover:text-red-700 shrink-0"
+                              title={t("customers.hub.timeline.deleteComment")}
+                              data-testid={`button-delete-comment-${c.id}`}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {isOpen && (
+                      <div className="flex items-start gap-2 pt-1">
+                        <Textarea
+                          value={draft}
+                          onChange={(e) => setDraft(e.target.value)}
+                          rows={2}
+                          placeholder={t("customers.hub.timeline.commentPlaceholder")}
+                          className="rounded-none text-xs flex-1"
+                          data-testid={`textarea-comment-${idx}`}
+                        />
+                        <Button
+                          onClick={() => handleSubmitComment(item.key)}
+                          disabled={!draft.trim() || createComment.isPending}
+                          size="sm"
+                          className="rounded-none bg-stone-900 hover:bg-stone-800 text-white"
+                          data-testid={`button-add-comment-${idx}`}
+                        >
+                          {createComment.isPending ? <Loader2 className="animate-spin" size={12} /> : t("customers.hub.timeline.addComment")}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -1591,10 +1779,11 @@ function AiTab({
 }
 
 function ToolsSidebar({
-  customer, onSendEmail, onMerge, onAdjustRfm,
+  customer, onSendEmail, onSendSms, onMerge, onAdjustRfm,
 }: {
   customer: Customer;
   onSendEmail: () => void;
+  onSendSms: () => void;
   onMerge: () => void;
   onAdjustRfm: () => void;
 }) {
@@ -1626,6 +1815,16 @@ function ToolsSidebar({
         data-testid="button-send-email"
       >
         <Send size={14} className="mr-2" /> {t("customers.hub.tools.sendEmail")}
+      </Button>
+
+      <Button
+        onClick={onSendSms}
+        disabled={!customer.phone}
+        variant="outline"
+        className="w-full rounded-none border-stone-300 justify-start"
+        data-testid="button-send-sms"
+      >
+        <MessageSquareText size={14} className="mr-2" /> {t("customers.hub.tools.sendSms")}
       </Button>
 
       <Button
@@ -1901,6 +2100,11 @@ function MergeDuplicatesDialog({
   const { t } = useTranslation();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  // Task #2386 — Bekreftelses-trinn FØR vi fyrer av selve merge-mutationen.
+  // Merge er destruktivt (sletter duplikater for godt og flytter ordre),
+  // så vi krever et eksplisitt "ja, jeg er sikker"-klikk istedenfor å la
+  // primær-knappen kjøre rett gjennom.
+  const [phase, setPhase] = useState<"select" | "confirm">("select");
 
   const { data: candidates, isLoading } = useQuery<Customer[]>({
     queryKey: ["customer-duplicates", customerId],
@@ -1914,12 +2118,22 @@ function MergeDuplicatesDialog({
       body: JSON.stringify({ primaryId: customerId, duplicateIds: Array.from(selected) }),
     }),
     onSuccess: () => {
-      setSelected(new Set()); setError(null);
+      setSelected(new Set()); setError(null); setPhase("select");
       onOpenChange(false);
       onMerged();
     },
     onError: (err: Error) => setError(err.message),
   });
+
+  // Reset state når dialogen lukkes — ellers viser confirm-skjermen seg
+  // igjen neste gang admin åpner den uten å ha valgt noe.
+  useEffect(() => {
+    if (!open) {
+      setSelected(new Set());
+      setError(null);
+      setPhase("select");
+    }
+  }, [open]);
 
   const toggle = (id: string) => {
     setSelected(prev => {
@@ -1929,48 +2143,368 @@ function MergeDuplicatesDialog({
     });
   };
 
+  const selectedRows = (candidates ?? []).filter(c => selected.has(c.id));
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="rounded-none max-w-2xl" data-testid="dialog-merge-duplicates">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Merge size={16} /> {t("customers.hub.merge.title")}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3">
-          <p className="text-sm text-stone-600">{t("customers.hub.merge.description")}</p>
-          {isLoading && <Loader2 className="animate-spin text-stone-400" size={20} />}
-          {!isLoading && candidates && candidates.length === 0 && (
-            <p className="text-sm text-stone-500 italic" data-testid="text-no-duplicates">{t("customers.hub.merge.noDuplicates")}</p>
-          )}
-          {candidates && candidates.length > 0 && (
-            <div className="border border-stone-200 divide-y divide-stone-100 max-h-[300px] overflow-y-auto">
-              {candidates.map(c => (
-                <label key={c.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-stone-50" data-testid={`row-duplicate-${c.id}`}>
-                  <input
-                    type="checkbox"
-                    checked={selected.has(c.id)}
-                    onChange={() => toggle(c.id)}
-                    data-testid={`checkbox-duplicate-${c.id}`}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm text-stone-800 truncate">{c.firstName || ""} {c.lastName || ""} <span className="text-stone-500">— {c.phone}</span></div>
-                    <div className="text-xs text-stone-500">{c.email || "—"} · {c.totalOrders} {t("customers.hub.merge.ordersSuffix")} · {formatKr(c.totalRevenue)}</div>
-                  </div>
-                </label>
-              ))}
+        {phase === "select" ? (
+          <>
+            <div className="space-y-3">
+              <p className="text-sm text-stone-600">{t("customers.hub.merge.description")}</p>
+              {isLoading && <Loader2 className="animate-spin text-stone-400" size={20} />}
+              {!isLoading && candidates && candidates.length === 0 && (
+                <p className="text-sm text-stone-500 italic" data-testid="text-no-duplicates">{t("customers.hub.merge.noDuplicates")}</p>
+              )}
+              {candidates && candidates.length > 0 && (
+                <div className="border border-stone-200 divide-y divide-stone-100 max-h-[300px] overflow-y-auto">
+                  {candidates.map(c => (
+                    <label key={c.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-stone-50" data-testid={`row-duplicate-${c.id}`}>
+                      <input
+                        type="checkbox"
+                        checked={selected.has(c.id)}
+                        onChange={() => toggle(c.id)}
+                        data-testid={`checkbox-duplicate-${c.id}`}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm text-stone-800 truncate">{c.firstName || ""} {c.lastName || ""} <span className="text-stone-500">— {c.phone}</span></div>
+                        <div className="text-xs text-stone-500">{c.email || "—"} · {c.totalOrders} {t("customers.hub.merge.ordersSuffix")} · {formatKr(c.totalRevenue)}</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-          {error && <p className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-2">{error}</p>}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-none" data-testid="button-merge-cancel">{t("customers.hub.merge.cancel")}</Button>
+              <Button
+                onClick={() => { setError(null); setPhase("confirm"); }}
+                disabled={selected.size === 0}
+                className="rounded-none bg-stone-900 hover:bg-stone-800 text-white"
+                data-testid="button-merge-next"
+              >
+                <Merge size={14} className="mr-2" />
+                {t("customers.hub.merge.next", { count: selected.size })}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <div className="space-y-3">
+              <div className="border border-stone-300 bg-stone-50 p-3" data-testid="panel-merge-confirm">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={16} className="text-stone-700 mt-0.5 shrink-0" />
+                  <div className="text-sm text-stone-800">
+                    <p className="font-medium">{t("customers.hub.merge.confirmTitle", { count: selected.size })}</p>
+                    <p className="text-stone-600 mt-1">{t("customers.hub.merge.confirmBody")}</p>
+                  </div>
+                </div>
+              </div>
+              <div className="border border-stone-200 divide-y divide-stone-100 max-h-[220px] overflow-y-auto">
+                {selectedRows.map(c => (
+                  <div key={c.id} className="px-3 py-2 text-sm" data-testid={`row-confirm-${c.id}`}>
+                    <div className="text-stone-800">{c.firstName || ""} {c.lastName || ""} <span className="text-stone-500">— {c.phone}</span></div>
+                    <div className="text-xs text-stone-500">{c.email || "—"} · {c.totalOrders} {t("customers.hub.merge.ordersSuffix")}</div>
+                  </div>
+                ))}
+              </div>
+              {error && <p className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-2" data-testid="text-merge-error">{error}</p>}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setPhase("select")} className="rounded-none" data-testid="button-merge-back" disabled={merge.isPending}>
+                {t("customers.hub.merge.back")}
+              </Button>
+              <Button
+                onClick={() => merge.mutate()}
+                disabled={merge.isPending}
+                className="rounded-none bg-stone-900 hover:bg-stone-800 text-white"
+                data-testid="button-merge-confirm"
+              >
+                {merge.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : <Merge size={14} className="mr-2" />}
+                {t("customers.hub.merge.confirm")}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// =====================================================================
+// Task #2386 — NotesTab: notater på Kunde-Hub med real-time WS-push,
+// forfatter + tidsstempler, "redigert av X"-spor, AlertDialog ved
+// sletting av andres notater.
+// =====================================================================
+function NotesTab({ customerId }: { customerId: string }) {
+  const { t } = useTranslation();
+  const { user } = useAdminMe();
+  const { data, isLoading } = useCustomerNotes(customerId);
+  const create = useCreateCustomerNote(customerId);
+  const update = useUpdateCustomerNote(customerId);
+  const remove = useDeleteCustomerNote(customerId);
+  const [newBody, setNewBody] = useState("");
+  const [newPinned, setNewPinned] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingBody, setEditingBody] = useState("");
+  // Et notat som er valgt for sletting og krever AlertDialog-bekreftelse
+  // (kun når notatet ikke er ditt eget).
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; authorName: string } | null>(null);
+
+  const notes = data?.notes ?? [];
+
+  const handleCreate = async () => {
+    const body = newBody.trim();
+    if (!body) return;
+    await create.mutateAsync({ body, pinned: newPinned });
+    setNewBody("");
+    setNewPinned(false);
+  };
+
+  const handleSaveEdit = async (noteId: string) => {
+    const body = editingBody.trim();
+    if (!body) return;
+    await update.mutateAsync({ noteId, body });
+    setEditingId(null);
+    setEditingBody("");
+  };
+
+  return (
+    <div className="space-y-4" data-testid="panel-notes-tab">
+      <div className="border border-stone-200 bg-white p-4">
+        <h3 className="text-sm font-medium text-stone-800 mb-2">{t("customers.hub.notes.addTitle")}</h3>
+        <Textarea
+          value={newBody}
+          onChange={(e) => setNewBody(e.target.value)}
+          placeholder={t("customers.hub.notes.placeholder")}
+          rows={3}
+          className="rounded-none"
+          data-testid="textarea-new-note"
+        />
+        <div className="flex items-center justify-between mt-2">
+          <label className="flex items-center gap-2 text-xs text-stone-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={newPinned}
+              onChange={(e) => setNewPinned(e.target.checked)}
+              data-testid="checkbox-new-note-pinned"
+            />
+            {t("customers.hub.notes.pin")}
+          </label>
+          <Button
+            onClick={handleCreate}
+            disabled={!newBody.trim() || create.isPending}
+            className="rounded-none bg-stone-900 hover:bg-stone-800 text-white"
+            data-testid="button-create-note"
+          >
+            {create.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : null}
+            {t("customers.hub.notes.create")}
+          </Button>
+        </div>
+      </div>
+
+      <div className="border border-stone-200 bg-white" data-testid="panel-notes-list">
+        <div className="px-5 py-3 border-b border-stone-200">
+          <h4 className="text-sm font-medium text-stone-800">{t("customers.hub.notes.listTitle", { count: notes.length })}</h4>
+        </div>
+        {isLoading ? (
+          <div className="px-5 py-8 text-center text-stone-500"><Loader2 className="animate-spin inline" size={18} /></div>
+        ) : notes.length === 0 ? (
+          <div className="px-5 py-8 text-center text-stone-500 text-sm" data-testid="text-no-notes">{t("customers.hub.notes.empty")}</div>
+        ) : (
+          <div className="divide-y divide-stone-100">
+            {notes.map(note => {
+              const isMine = !!user && note.adminId === user.id;
+              const editing = editingId === note.id;
+              return (
+                <div key={note.id} className="px-5 py-3 text-sm" data-testid={`row-note-${note.id}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-[11px] text-stone-500">
+                        {note.pinned && <Pin size={11} className="text-[#D4AF37]" />}
+                        <span data-testid={`text-note-author-${note.id}`}>{note.adminName || t("customers.hub.notes.unknownAuthor")}</span>
+                        <span>·</span>
+                        <span data-testid={`text-note-created-${note.id}`}>{formatDateTime(note.createdAt)}</span>
+                        {note.updatedAt && (
+                          <span data-testid={`text-note-updated-${note.id}`} className="text-stone-400">
+                            · {t("customers.hub.notes.editedBy", { name: note.updatedByName || t("customers.hub.notes.unknownAuthor"), at: formatDateTime(note.updatedAt) })}
+                          </span>
+                        )}
+                      </div>
+                      {editing ? (
+                        <Textarea
+                          value={editingBody}
+                          onChange={(e) => setEditingBody(e.target.value)}
+                          rows={3}
+                          className="rounded-none mt-2"
+                          data-testid={`textarea-edit-note-${note.id}`}
+                        />
+                      ) : (
+                        <p className="text-stone-800 whitespace-pre-wrap mt-1" data-testid={`text-note-body-${note.id}`}>{note.body}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => update.mutate({ noteId: note.id, pinned: !note.pinned })}
+                        className="p-1 text-stone-500 hover:text-[#D4AF37]"
+                        title={note.pinned ? t("customers.hub.notes.unpin") : t("customers.hub.notes.pin")}
+                        data-testid={`button-toggle-pin-${note.id}`}
+                      >
+                        {note.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                      </button>
+                      {editing ? (
+                        <>
+                          <button
+                            onClick={() => handleSaveEdit(note.id)}
+                            disabled={update.isPending}
+                            className="p-1 text-stone-700 hover:text-stone-900"
+                            title={t("customers.hub.notes.save")}
+                            data-testid={`button-save-note-${note.id}`}
+                          >
+                            <CheckCircle2 size={14} />
+                          </button>
+                          <button
+                            onClick={() => { setEditingId(null); setEditingBody(""); }}
+                            className="p-1 text-stone-500 hover:text-stone-700"
+                            title={t("customers.hub.notes.cancelEdit")}
+                            data-testid={`button-cancel-edit-${note.id}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          onClick={() => { setEditingId(note.id); setEditingBody(note.body); }}
+                          className="p-1 text-stone-500 hover:text-stone-700"
+                          title={t("customers.hub.notes.edit")}
+                          data-testid={`button-edit-note-${note.id}`}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          if (isMine) {
+                            remove.mutate(note.id);
+                          } else {
+                            setConfirmDelete({ id: note.id, authorName: note.adminName || t("customers.hub.notes.unknownAuthor") });
+                          }
+                        }}
+                        className="p-1 text-stone-500 hover:text-red-700"
+                        title={t("customers.hub.notes.delete")}
+                        data-testid={`button-delete-note-${note.id}`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
+        <AlertDialogContent data-testid="dialog-confirm-delete-note">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("customers.hub.notes.confirmDeleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("customers.hub.notes.confirmDeleteBody", { author: confirmDelete?.authorName ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-confirm-delete-cancel">{t("customers.hub.notes.cancelDelete")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmDelete) remove.mutate(confirmDelete.id);
+                setConfirmDelete(null);
+              }}
+              data-testid="button-confirm-delete-confirm"
+            >
+              {t("customers.hub.notes.confirmDelete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+// =====================================================================
+// Task #2386 — Personlig SMS fra Kunde-Hub. Bruker eksisterende
+// /send-sms-endepunkt som logger via communicationLog + sender via
+// Twilio-bus.
+// =====================================================================
+function SendSmsDialog({
+  customer, open, onOpenChange, onSent,
+}: {
+  customer: Customer;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onSent: () => void;
+}) {
+  const { t } = useTranslation();
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const send = useSendCustomerSms(customer.id);
+
+  useEffect(() => {
+    if (!open) { setBody(""); setError(null); }
+  }, [open]);
+
+  const handleSend = async () => {
+    setError(null);
+    try {
+      await send.mutateAsync({ body: body.trim() });
+      onOpenChange(false);
+      onSent();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const charCount = body.length;
+  const segments = Math.max(1, Math.ceil(charCount / 160));
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="rounded-none max-w-md" data-testid="dialog-send-sms">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><MessageSquareText size={16} /> {t("customers.hub.sms.title")}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="text-xs text-stone-600">
+            {t("customers.hub.sms.recipient")}: <span className="font-medium text-stone-800">{customer.phone}</span>
+          </div>
+          <Textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder={t("customers.hub.sms.placeholder")}
+            rows={5}
+            className="rounded-none"
+            maxLength={1000}
+            data-testid="textarea-sms-body"
+          />
+          <div className="flex items-center justify-between text-[11px] text-stone-500">
+            <span data-testid="text-sms-charcount">{t("customers.hub.sms.charCount", { count: charCount })}</span>
+            <span>{t("customers.hub.sms.segments", { count: segments })}</span>
+          </div>
+          {error && <p className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-2" data-testid="text-sms-error">{error}</p>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-none" data-testid="button-merge-cancel">{t("customers.hub.merge.cancel")}</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-none" data-testid="button-sms-cancel">{t("customers.hub.sms.cancel")}</Button>
           <Button
-            onClick={() => merge.mutate()}
-            disabled={selected.size === 0 || merge.isPending}
+            onClick={handleSend}
+            disabled={!body.trim() || send.isPending || !customer.phone}
             className="rounded-none bg-stone-900 hover:bg-stone-800 text-white"
-            data-testid="button-merge-confirm"
+            data-testid="button-sms-send"
           >
-            {merge.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : <Merge size={14} className="mr-2" />}
-            {t("customers.hub.merge.merge", { count: selected.size })}
+            {send.isPending ? <Loader2 className="animate-spin mr-2" size={14} /> : <Send size={14} className="mr-2" />}
+            {t("customers.hub.sms.send")}
           </Button>
         </DialogFooter>
       </DialogContent>

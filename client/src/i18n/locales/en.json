@@ -1604,6 +1604,7 @@
         "profile": "Profile",
         "orders": "Order history",
         "timeline": "Tracking timeline",
+        "notes": "Notes",
         "communications": "Communications",
         "ai": "AI recommendations"
       },
@@ -1678,7 +1679,12 @@
         "funnel": "Funnel:",
         "scroll": "scroll {{pct}}%",
         "ctaClicks": "{{count}} CTA clicks",
-        "orderLabel": "Order {{id}}"
+        "orderLabel": "Order {{id}}",
+        "exportCsv": "Export CSV",
+        "commentsBadge": "{{count}} comment(s)",
+        "commentPlaceholder": "Write an internal comment…",
+        "addComment": "Add",
+        "deleteComment": "Delete comment"
       },
       "comm": {
         "title": "Communication log ({{count}})",
@@ -1743,11 +1749,42 @@
       "tools": {
         "title": "Tools",
         "sendEmail": "Send email",
+        "sendSms": "Send SMS",
         "exportCsv": "Export CSV",
         "mergeDuplicates": "Merge duplicates",
         "rfmAdjust": "RFM adjustment",
         "toastBlocked": "Customer blocked",
         "toastUnblocked": "Customer unblocked"
+      },
+      "sms": {
+        "title": "Send SMS",
+        "recipient": "Recipient",
+        "placeholder": "Write your message here…",
+        "charCount": "{{count}} characters",
+        "segments": "{{count}} segment(s)",
+        "cancel": "Cancel",
+        "send": "Send",
+        "toastSent": "SMS sent",
+        "toastSentDesc": "Sent to {{phone}}"
+      },
+      "notes": {
+        "addTitle": "New note",
+        "placeholder": "Write a note…",
+        "pin": "Pin to top",
+        "unpin": "Unpin",
+        "create": "Save note",
+        "listTitle": "Notes ({{count}})",
+        "empty": "No notes registered",
+        "edit": "Edit",
+        "save": "Save",
+        "cancelEdit": "Cancel",
+        "delete": "Delete",
+        "cancelDelete": "Cancel",
+        "confirmDelete": "Delete",
+        "confirmDeleteTitle": "Delete someone else's note?",
+        "confirmDeleteBody": "This note was written by {{author}}. Are you sure you want to delete it?",
+        "editedBy": "edited by {{name}} {{at}}",
+        "unknownAuthor": "unknown"
       },
       "email": {
         "title": "Send email to {{name}}",
@@ -1777,6 +1814,11 @@
         "noDuplicates": "No possible duplicates found",
         "ordersSuffix": "orders",
         "cancel": "Cancel",
+        "next": "Continue ({{count}})",
+        "back": "Back",
+        "confirm": "Yes, merge permanently",
+        "confirmTitle": "Confirm merge of {{count}} customer(s)",
+        "confirmBody": "This will move all orders to this customer and permanently delete the selected duplicates. This action cannot be undone.",
         "merge": "Merge ({{count}})",
         "toastMerged": "Merged",
         "toastMergedDesc": "Duplicates merged"

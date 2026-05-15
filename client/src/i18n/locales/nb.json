@@ -1604,6 +1604,7 @@
         "profile": "Profil",
         "orders": "Ordrehistorikk",
         "timeline": "Sporings-tidslinje",
+        "notes": "Notater",
         "communications": "Kommunikasjon",
         "ai": "AI-anbefalinger"
       },
@@ -1678,7 +1679,12 @@
         "funnel": "Funnel:",
         "scroll": "scroll {{pct}}%",
         "ctaClicks": "{{count}} CTA-klikk",
-        "orderLabel": "Ordre {{id}}"
+        "orderLabel": "Ordre {{id}}",
+        "exportCsv": "Eksporter CSV",
+        "commentsBadge": "{{count}} kommentar(er)",
+        "commentPlaceholder": "Skriv en intern kommentar…",
+        "addComment": "Legg til",
+        "deleteComment": "Slett kommentar"
       },
       "comm": {
         "title": "Kommunikasjonslogg ({{count}})",
@@ -1743,11 +1749,42 @@
       "tools": {
         "title": "Verktøy",
         "sendEmail": "Send e-post",
+        "sendSms": "Send SMS",
         "exportCsv": "Eksporter CSV",
         "mergeDuplicates": "Slå sammen duplikater",
         "rfmAdjust": "RFM-justering",
         "toastBlocked": "Kunde blokkert",
         "toastUnblocked": "Kunde avblokkert"
+      },
+      "sms": {
+        "title": "Send SMS",
+        "recipient": "Mottaker",
+        "placeholder": "Skriv meldingen din her…",
+        "charCount": "{{count}} tegn",
+        "segments": "{{count}} segment(er)",
+        "cancel": "Avbryt",
+        "send": "Send",
+        "toastSent": "SMS sendt",
+        "toastSentDesc": "Sendt til {{phone}}"
+      },
+      "notes": {
+        "addTitle": "Nytt notat",
+        "placeholder": "Skriv et notat…",
+        "pin": "Fest øverst",
+        "unpin": "Løsne",
+        "create": "Lagre notat",
+        "listTitle": "Notater ({{count}})",
+        "empty": "Ingen notater registrert",
+        "edit": "Rediger",
+        "save": "Lagre",
+        "cancelEdit": "Avbryt",
+        "delete": "Slett",
+        "cancelDelete": "Avbryt",
+        "confirmDelete": "Slett",
+        "confirmDeleteTitle": "Slette andres notat?",
+        "confirmDeleteBody": "Dette notatet er skrevet av {{author}}. Er du sikker på at du vil slette det?",
+        "editedBy": "redigert av {{name}} {{at}}",
+        "unknownAuthor": "ukjent"
       },
       "email": {
         "title": "Send e-post til {{name}}",
@@ -1777,6 +1814,11 @@
         "noDuplicates": "Ingen mulige duplikater funnet",
         "ordersSuffix": "ordrer",
         "cancel": "Avbryt",
+        "next": "Gå videre ({{count}})",
+        "back": "Tilbake",
+        "confirm": "Ja, slå sammen permanent",
+        "confirmTitle": "Bekreft sammenslåing av {{count}} kunde(r)",
+        "confirmBody": "Dette flytter alle ordrer til denne kunden og sletter de valgte duplikatene permanent. Handlingen kan ikke angres.",
         "merge": "Slå sammen ({{count}})",
         "toastMerged": "Slått sammen",
         "toastMergedDesc": "Duplikater slått sammen"

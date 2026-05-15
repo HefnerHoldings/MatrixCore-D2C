@@ -10670,6 +10670,50 @@ export interface CustomerNote {
   createdAt: string;
   adminId: string | null;
   adminName: string | null;
+  // Task #2386 — Edit-historikk for notater. null før første redigering.
+  updatedAt: string | null;
+  updatedBy: string | null;
+  updatedByName: string | null;
+}
+
+// Task #2386 — Inline kommentarer på en kundes aktivitets-tidslinje.
+export interface CustomerActivityComment {
+  id: string;
+  eventKey: string;
+  body: string;
+  adminId: string | null;
+  adminName: string | null;
+  createdAt: string;
+}
+
+export function useCustomerActivityComments(customerId: string | null | undefined) {
+  return useQuery<{ comments: CustomerActivityComment[] }>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/activity-comments`],
+    queryFn: () => fetchJson(`/api/admin/customers/${encodeURIComponent(customerId!)}/activity-comments`),
+    enabled: !!customerId,
+  });
+}
+
+export function useCreateActivityComment(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ comment: CustomerActivityComment }, Error, { eventKey: string; body: string }>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments`, input);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+  });
+}
+
+export function useDeleteActivityComment(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (commentId) => {
+      const res = await apiRequest("DELETE", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId)}`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+  });
 }
 
 export function useCustomerNotes(customerId: string | null | undefined) {

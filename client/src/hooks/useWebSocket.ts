@@ -22,6 +22,10 @@ export type WsEventType =
   | "support:thread_closed"
   | "support:sla_breach"
   | "support:presence"
+  // Task #2386 — Kunde-Hub real-time push for notater og inline
+  // aktivitets-kommentarer. data: { customerId, ... }.
+  | "customer:note_changed"
+  | "customer:activity_changed"
   | "connected"
   | "pong";
 
@@ -184,6 +188,20 @@ export function useWebSocket() {
                 );
               },
             });
+          }
+
+          // Task #2386 — Kunde-Hub: invalider notater / aktivitets-kommentarer
+          // for den spesifikke kunden eventet gjelder. customerId ligger
+          // i data; uten den kan vi ikke målrette så vi dropper.
+          if (event.type === "customer:note_changed" || event.type === "customer:activity_changed") {
+            const customerId = typeof event.data?.customerId === "string"
+              ? event.data.customerId : null;
+            if (customerId) {
+              const path = event.type === "customer:note_changed"
+                ? `/api/admin/customers/${customerId}/notes`
+                : `/api/admin/customers/${customerId}/activity-comments`;
+              queryClient.invalidateQueries({ queryKey: [path] });
+            }
           }
 
           // Task #1893 — Innboks: predicate-invalidering for tråd-listen

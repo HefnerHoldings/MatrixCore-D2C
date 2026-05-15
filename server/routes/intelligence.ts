@@ -5038,6 +5038,32 @@ Siste ordrer: ${JSON.stringify(orderSummary)}`;
         updatedAt: new Date(),
       }).where(eq(customers.id, primaryId));
 
+      // Audit-logg FØR sletting (Task #2386 — bekreftelses-dialog + audit-logg)
+      try {
+        await storage.createAuditLog({
+          adminUser: (req.session as any)?.adminUser?.username || (req.session as any)?.adminUser?.email || "system",
+          action: "customers_merge",
+          entityType: "customer",
+          entityId: primaryId,
+          details: {
+            primaryId,
+            duplicateIds: duplicateIdsSet,
+            duplicateSummaries: duplicates.map(d => ({
+              id: d.id,
+              email: d.email,
+              firstName: d.firstName,
+              lastName: d.lastName,
+              totalOrders: d.totalOrders,
+              totalRevenue: d.totalRevenue,
+            })),
+            ordersMoved: moved.length,
+          },
+          ipAddress: req.ip || null,
+        });
+      } catch (auditErr) {
+        console.error("[CustomerMerge] audit-log feilet (fortsetter merge):", auditErr);
+      }
+
       // Delete duplicate addresses + duplicate customer rows (will cascade)
       await db.delete(customers).where(inArray(customers.id, duplicateIdsSet));
 

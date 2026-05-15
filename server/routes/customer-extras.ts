@@ -18,11 +18,13 @@ import {
   customerNotes,
   customerTasks,
   customerHealthHistory,
+  customerActivityComments,
   CUSTOMER_TASK_STATUSES,
 } from "@shared/schema/customer-extras";
-import { customers, subscriptions } from "@shared/schema/orders";
+import { customers, subscriptions, orders } from "@shared/schema/orders";
 import { supportThreads } from "@shared/schema/support-threads";
 import { users } from "@shared/schema/core";
+import { broadcastCrossInstance } from "../websocket";
 
 const TAG = "CustomerExtras";
 
@@ -76,14 +78,24 @@ export function registerCustomerExtrasRoutes(app: Express) {
   // ===================================================================
   app.get("/api/admin/customers/:id/notes", requireAdmin, async (req, res) => {
     try {
+      // Task #2386 — Include updatedAt + updatedBy(name) so UI kan vise
+      // "redigert av Y kl Z" for hver rad. Editor-navn hentes via en
+      // separat join-alias siden Drizzle ikke støtter dobbel join på
+      // samme tabell uten alias-import-dans — vi gjør et raw subquery.
       const rows = await db
         .select({
           id: customerNotes.id,
           body: customerNotes.body,
           pinned: customerNotes.pinned,
           createdAt: customerNotes.createdAt,
+          updatedAt: customerNotes.updatedAt,
           adminId: customerNotes.adminId,
           adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+          updatedBy: customerNotes.updatedBy,
+          updatedByName: sql<string | null>`(
+            select coalesce(u2.display_name, u2.username)
+            from users u2 where u2.id = ${customerNotes.updatedBy}
+          )`,
         })
         .from(customerNotes)
         .leftJoin(users, eq(users.id, customerNotes.adminId))
@@ -114,6 +126,12 @@ export function registerCustomerExtrasRoutes(app: Express) {
           pinned: parsed.data.pinned ?? false,
         })
         .returning();
+      // Task #2386 — Real-time push så andre admins ser nytt notat uten reload.
+      broadcastCrossInstance("customer:note_changed", {
+        customerId: req.params.id,
+        noteId: row.id,
+        action: "created",
+      });
       res.json({ note: row });
     } catch (error: unknown) {
       logger.error(TAG, "create note feilet", { error: String(error) });
@@ -131,12 +149,22 @@ export function registerCustomerExtrasRoutes(app: Express) {
       if (parsed.data.pinned !== undefined) updates.pinned = parsed.data.pinned;
       if (parsed.data.body !== undefined) updates.body = parsed.data.body;
       if (Object.keys(updates).length === 0) return res.status(400).json({ error: "Ingen endringer" });
+      // Task #2386 — Sett updated_at + updated_by ved hver patch så UI
+      // kan vise "redigert av X kl Y". Pin/unpin teller også som
+      // redigering (det viser at noen rørte raden).
+      updates.updatedAt = new Date();
+      updates.updatedBy = adminUserId(req);
       const [row] = await db
         .update(customerNotes)
         .set(updates)
         .where(and(eq(customerNotes.id, req.params.noteId), eq(customerNotes.customerId, req.params.id)))
         .returning();
       if (!row) return res.status(404).json({ error: "Notat ikke funnet" });
+      broadcastCrossInstance("customer:note_changed", {
+        customerId: req.params.id,
+        noteId: row.id,
+        action: "updated",
+      });
       res.json({ note: row });
     } catch (error: unknown) {
       logger.error(TAG, "patch note feilet", { error: String(error) });
@@ -151,6 +179,11 @@ export function registerCustomerExtrasRoutes(app: Express) {
         .where(and(eq(customerNotes.id, req.params.noteId), eq(customerNotes.customerId, req.params.id)))
         .returning({ id: customerNotes.id });
       if (result.length === 0) return res.status(404).json({ error: "Notat ikke funnet" });
+      broadcastCrossInstance("customer:note_changed", {
+        customerId: req.params.id,
+        noteId: req.params.noteId,
+        action: "deleted",
+      });
       res.json({ ok: true });
     } catch (error: unknown) {
       logger.error(TAG, "delete note feilet", { error: String(error) });
@@ -461,6 +494,188 @@ export function registerCustomerExtrasRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error(TAG, "send-sms feilet", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke sende SMS" });
+    }
+  });
+
+  // ===================================================================
+  // Task #2386 — Inline kommentarer på kundens aktivitets-tidslinje.
+  // GET grupperer pr. eventKey så klienten kan vise antall + tråd
+  // under hver timeline-rad uten å re-fetche pr. event.
+  // ===================================================================
+  app.get("/api/admin/customers/:id/activity-comments", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db
+        .select({
+          id: customerActivityComments.id,
+          eventKey: customerActivityComments.eventKey,
+          body: customerActivityComments.body,
+          adminId: customerActivityComments.adminId,
+          adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+          createdAt: customerActivityComments.createdAt,
+        })
+        .from(customerActivityComments)
+        .leftJoin(users, eq(users.id, customerActivityComments.adminId))
+        .where(eq(customerActivityComments.customerId, req.params.id))
+        .orderBy(desc(customerActivityComments.createdAt))
+        .limit(500);
+      res.json({ comments: rows });
+    } catch (error: unknown) {
+      logger.error(TAG, "list activity-comments feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kommentarer" });
+    }
+  });
+
+  const activityCommentSchema = z.object({
+    eventKey: z.string().trim().min(1).max(200),
+    body: z.string().trim().min(1, "Kommentar-tekst er påkrevd").max(4000),
+  });
+
+  app.post("/api/admin/customers/:id/activity-comments", requireAdmin, async (req, res) => {
+    const parsed = activityCommentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig kommentar" });
+    }
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      const [row] = await db
+        .insert(customerActivityComments)
+        .values({
+          customerId: req.params.id,
+          eventKey: parsed.data.eventKey,
+          body: parsed.data.body,
+          adminId: adminUserId(req),
+        })
+        .returning();
+      broadcastCrossInstance("customer:activity_changed", {
+        customerId: req.params.id,
+        commentId: row.id,
+        action: "created",
+      });
+      res.json({ comment: row });
+    } catch (error: unknown) {
+      logger.error(TAG, "create activity-comment feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre kommentar" });
+    }
+  });
+
+  app.delete("/api/admin/customers/:id/activity-comments/:commentId", requireAdmin, async (req, res) => {
+    try {
+      const result = await db
+        .delete(customerActivityComments)
+        .where(and(
+          eq(customerActivityComments.id, req.params.commentId),
+          eq(customerActivityComments.customerId, req.params.id),
+        ))
+        .returning({ id: customerActivityComments.id });
+      if (result.length === 0) return res.status(404).json({ error: "Kommentar ikke funnet" });
+      broadcastCrossInstance("customer:activity_changed", {
+        customerId: req.params.id,
+        commentId: req.params.commentId,
+        action: "deleted",
+      });
+      res.json({ ok: true });
+    } catch (error: unknown) {
+      logger.error(TAG, "delete activity-comment feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette kommentar" });
+    }
+  });
+
+  // ===================================================================
+  // Task #2386 — CSV-eksport av aktivitets-tidslinjen for én kunde.
+  // Eksporterer kun ordre-rader (det stabile uttrekket) — pageviews/
+  // funnel-events/touchpoints lever i hub-API'en og er for støyende
+  // for et CSV-fokus. Inkluderer inline-kommentarer som egen kolonne.
+  // ===================================================================
+  app.get("/api/admin/customers/:id/timeline-export.csv", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+
+      const orderRows = await db
+        .select({
+          id: orders.id,
+          createdAt: orders.createdAt,
+          status: orders.status,
+          paymentStatus: orders.paymentStatus,
+          orderValue: orders.orderValue,
+          currency: orders.currency,
+          wooOrderId: orders.wooOrderId,
+        })
+        .from(orders)
+        .where(eq(orders.customerId, req.params.id))
+        .orderBy(desc(orders.createdAt))
+        .limit(1000);
+
+      const comments = await db
+        .select({
+          eventKey: customerActivityComments.eventKey,
+          body: customerActivityComments.body,
+          adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
+          createdAt: customerActivityComments.createdAt,
+        })
+        .from(customerActivityComments)
+        .leftJoin(users, eq(users.id, customerActivityComments.adminId))
+        .where(eq(customerActivityComments.customerId, req.params.id))
+        .orderBy(customerActivityComments.createdAt);
+
+      const commentsByKey = new Map<string, string[]>();
+      for (const c of comments) {
+        const tag = `${c.adminName ?? "admin"} ${c.createdAt?.toISOString() ?? ""}: ${c.body}`;
+        const arr = commentsByKey.get(c.eventKey) ?? [];
+        arr.push(tag);
+        commentsByKey.set(c.eventKey, arr);
+      }
+
+      const escape = (v: unknown): string => {
+        if (v == null) return "";
+        const s = String(v).replace(/"/g, '""');
+        return /[",\n;]/.test(s) ? `"${s}"` : s;
+      };
+
+      const header = ["timestamp", "kind", "id", "label", "value_ore", "currency", "status", "comments"].join(",");
+      const lines: string[] = [header];
+      for (const o of orderRows) {
+        const eventKey = `order:${o.id}`;
+        const cmt = (commentsByKey.get(eventKey) ?? []).join(" | ");
+        lines.push([
+          o.createdAt?.toISOString() ?? "",
+          "order",
+          o.wooOrderId ? `#${o.wooOrderId}` : o.id,
+          `Ordre ${o.wooOrderId ?? o.id.slice(0, 8)}`,
+          o.orderValue ?? 0,
+          o.currency ?? "",
+          [o.status, o.paymentStatus].filter(Boolean).join("/"),
+          cmt,
+        ].map(escape).join(","));
+      }
+      // Free-standing kommentarer som ikke er knyttet til en ordre
+      // (f.eks. en pageview-kommentar) — eksporter dem som egne rader så
+      // ingen blir borte fra revisjons-sporet.
+      for (const [key, list] of commentsByKey) {
+        if (key.startsWith("order:")) continue;
+        lines.push([
+          "",
+          "comment",
+          key,
+          "",
+          "",
+          "",
+          "",
+          list.join(" | "),
+        ].map(escape).join(","));
+      }
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="kunde-${req.params.id}-tidslinje.csv"`,
+      );
+      // BOM så Excel åpner UTF-8 korrekt.
+      res.send("\ufeff" + lines.join("\n"));
+    } catch (error: unknown) {
+      logger.error(TAG, "timeline-export feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke eksportere tidslinje" });
     }
   });
 }
