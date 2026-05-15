@@ -630,6 +630,12 @@ export async function registerRoutes(
       "./services/profit-engine/ensure-order-economics-tables"
     );
     await ensureOrderEconomicsTables();
+    // Task #2375 — Fase 4: unified prisliste-tabeller. MÅ ligge i Drizzle
+    // (#2381 destruktiv-drift-guard) — speilet i shared/schema/unified-pricing.ts.
+    const { ensureUnifiedPricingTables } = await import(
+      "./services/profit-engine/ensure-unified-pricing"
+    );
+    await ensureUnifiedPricingTables();
     logger.info("ProfitEngine", "Tables ensured + backfill done");
   } catch (err: unknown) {
     logger.error("ProfitEngine", "ensure/backfill failed", { error: err instanceof Error ? err.message : String(err) });

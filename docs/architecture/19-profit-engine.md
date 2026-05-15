@@ -149,3 +149,39 @@ CSV-eksport via `GET /api/admin/profit-engine/report/export.csv?days=N&channel=&
 - **Idempotens.** Snapshot er PK på `order_id` med `ON CONFLICT DO UPDATE`. Backfill og webhook-replay er trygge.
 - **Best-effort hooks.** Snapshot- og recompute-kallene i `shipment-service` og `return-auto-decision` er pakket i try/catch — feiler de skal det ikke ta hovedflyten med seg.
 - **Outbound freight beregnes på order-nivå**, ikke pr. linje (én rate-card-resolve, ikke N).
+
+## Fase 4 — Unified pris-resolver (Task #2375)
+
+Fase 4 konsoliderer to parallelle prisliste-systemer (`price_lists` for Sales Engine + `b2b_price_lists` for B2B) til én sannhetskilde: `unified_price_lists` (+ `_items`, `_assignments`). Resolver-koden bor i `server/services/profit-engine/price-resolver.ts`.
+
+### Datamodell
+- `unified_price_lists`: `tenant_id`, `organization_id`, `brand_id`, `name`, `currency`, `channel` (`b2c`/`b2b`/`subscription`/`campaign`/`wholesale_cross_org`/`all`), `priority` (lavere vinner), `default_discount_pct`, `effective_from/to`, `active`, `legacy_source` (`sales_engine`/`b2b`/null) + `legacy_source_id`. Skjema speilet i `shared/schema/unified-pricing.ts`. Tabeller MÅ ligge i Drizzle (jf. #2381 destruktiv-drift-guard) — ensure i `ensureUnifiedPricingTables()` (kjøres etter `ensureProfitEngineTables` i `server/routes.ts`).
+- `unified_price_list_items`: identifiseres med `product_id` (B2B-stil) ELLER `product_slug`/`sku` (Sales-Engine-stil), pluss volum-trapp (`min_quantity`), `fulfillment_method`, `cycle_index_min/max`, item-nivå `effective_from/to`.
+- `unified_price_list_assignments`: knytter liste til `customer_id`, `business_account_id`, `segment_key` eller `org_number` med egen `priority`.
+
+### Resolver-algoritme (`resolveUnifiedPrice`)
+1. **Kontrakt** (`contract_pricing_agreements`) hvis `businessAccountId` gitt og tier matcher qty.
+2. Hent assignments som matcher kunde / konto / org-nr / segment, joinet med listene.
+3. Filtrer listene: `active`, `currency`, `tenantId`-scope, `organizationId`-scope (hvis listen er org-scopet), `brandId`-scope, `channel` (`all` eller eksakt), `effective_from/to`.
+4. Sorter på (`assignment.priority` ASC, `list.priority` ASC).
+5. For hver eligible liste: finn beste linje — variant-eksakt > generisk, fulfillment-match, cycle-index innenfor, `min_quantity ≤ qty`, sortert på høyeste `min_quantity`.
+6. Hvis ingen linje matcher men listen har `default_discount_pct > 0` og kalleren ga `productBasePriceOre`: regn ut `base * (1 - pct/100)`.
+7. Else: returnér `null` (kaller bruker produktets basis-pris).
+
+Pricing-rules (`evaluatePricingRules` + `summarizePricingRules`) hektes på resultatet med `mustBlock`/`hasWarn`/-årsaker, så UI kan gate publisering uten ekstra API-kall.
+
+### Feature-flag-rollout
+`UNIFIED_PRICING_ENABLED=1` i env aktiverer unified-resolveren som *primær* flyt. Default OFF — alle eksisterende callsites bruker fortsatt sine legacy-resolvere. `server/services/b2b/price-resolver.ts#resolvePrice` konsulterer unified først når flagget er på, faller tilbake på legacy hvis unified returnerer `null` eller kaster. Sett flagget pr. miljø (dev → staging → prod) og verifisér med `--verify` før produksjon.
+
+### Migrasjon
+`scripts/migrate-price-lists-to-unified.ts` — idempotent kopierer eksisterende rader fra begge gamle systemene inn i unified-modellen. Rader gjenkjennes på (`legacy_source`, `legacy_source_id`) og oppdateres on-conflict. Bruk:
+```
+npx tsx scripts/migrate-price-lists-to-unified.ts --dry-run   # preview
+npx tsx scripts/migrate-price-lists-to-unified.ts             # apply
+npx tsx scripts/migrate-price-lists-to-unified.ts --verify    # rad-tall sammenligning
+```
+Migrasjonen er additiv — gamle tabellene rører vi ikke. De droppes i en senere task etter ≥1 ukes soak i prod der unified har vært primær uten regresjoner.
+
+### Defererte steg (utenfor #2375)
+- **Steg 6 (unified admin-UI)**: én side som dekker både B2C/B2B-prislister. Eksisterende `Prislister.tsx` (1226 linjer) + `b2b/Prislister.tsx` beholdes inntil videre. Krever eget design-pass.
+- **Steg 8 (drop legacy-tabeller)**: `price_lists`, `price_list_items`, `price_list_assignments`, `b2b_price_lists`, `b2b_price_list_items`, `b2b_customer_price_list_assignments` droppes når unified har kjørt som primær i ≥1 uke uten regresjoner. Krever `ALLOW_DESTRUCTIVE_DB_PUSH=1`.

@@ -51,3 +51,4 @@ export * from "./schema/checkout-sessions";
 export * from "./schema/channels";
 export * from "./schema/pos";
 export * from "./schema/profit-engine";
+export * from "./schema/unified-pricing";

@@ -65,6 +65,42 @@ export async function resolvePrice(input: ResolvePriceInput): Promise<ResolvedPr
   const currency = (input.currency ?? "NOK").toUpperCase();
   const now = new Date();
 
+  // Task #2375 — Fase 4: konsulter unified-resolveren først bak feature-flag.
+  // Default OFF i alle miljøer; sett UNIFIED_PRICING_ENABLED=1 for å skifte
+  // primær-flyten over. Faller tilbake til legacy-flyten under hvis unified
+  // returnerer null eller kaster.
+  if (process.env.UNIFIED_PRICING_ENABLED === "1" || process.env.UNIFIED_PRICING_ENABLED === "true") {
+    try {
+      const { resolveUnifiedPrice } = await import("../profit-engine/price-resolver");
+      const u = await resolveUnifiedPrice({
+        tenantId: input.tenantId,
+        productId: input.productId,
+        variantId: input.variantId ?? null,
+        quantity: input.quantity,
+        currency,
+        channel: "b2b",
+        customerId: input.customerId ?? null,
+        businessAccountId: input.businessAccountId ?? null,
+        segmentKeys: input.segmentKeys,
+      });
+      if (u) {
+        return {
+          priceOre: u.priceOre,
+          currency: u.currency,
+          source: u.source === "contract" ? "contract" : "price_list",
+          priceListId: u.priceListId,
+          contractId: u.contractId,
+          minQuantity: u.minQuantity,
+          pricingRules: u.pricingRules,
+        };
+      }
+    } catch (err) {
+      // Logg via console — ikke import logger her (sirkulære risikoer).
+      // Faller naturlig tilbake til legacy-flyten under.
+      console.warn("[unified-pricing] resolveUnifiedPrice failed, falling back to legacy:", err);
+    }
+  }
+
   // 1. Kontrakts-pris vinner alltid (hvis aktiv + matcher qty-trapp).
   //    Tenant-filter sikrer at IDer fra annen tenant ikke kan brukes til
   //    å lekke priser på tvers (kalleren oppgir businessAccountId; vi
