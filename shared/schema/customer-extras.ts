@@ -69,6 +69,11 @@ export const customerActivityComments = pgTable("customer_activity_comments", {
   body: text("body").notNull(),
   parentCommentId: varchar("parent_comment_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Task #2429 — Edit-spor: hvis kommentaren har blitt redigert, lagrer
+  // vi tidspunkt + redaktør så UI kan vise "redigert av X" og
+  // konflikt-banneren kan vise hvem som overstyrte.
+  updatedAt: timestamp("updated_at"),
+  updatedBy: varchar("updated_by"),
 }, (table) => [
   index("customer_activity_comments_customer_idx").on(table.customerId, table.createdAt),
   index("customer_activity_comments_event_idx").on(table.customerId, table.eventKey),

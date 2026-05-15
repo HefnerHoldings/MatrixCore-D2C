@@ -1686,7 +1686,16 @@
         "deleteComment": "Delete comment",
         "reply": "Reply",
         "replyTitle": "Reply in thread",
-        "replyPlaceholder": "Write a reply… (use @username to notify)"
+        "replyPlaceholder": "Write a reply… (use @username to notify)",
+        "conflict": {
+          "updatedBy": "{{name}} updated this comment while you were editing it",
+          "deletedBy": "{{name}} deleted this comment while you were editing it",
+          "updatedHint": "Choose whether to keep your changes or discard them and load the new version.",
+          "deletedHint": "The comment no longer exists. Close the editor to discard what you have written.",
+          "keepMine": "Keep my changes",
+          "discardMine": "Discard and load new",
+          "closeEditor": "Close editor"
+        }
       },
       "comm": {
         "title": "Communication log ({{count}})",

@@ -74,6 +74,7 @@ import {
   useUpdateCustomerNote,
   useDeleteCustomerNote,
   useCustomerActivityComments,
+  useUpdateActivityComment,
   type CustomerActivityComment,
   useCreateActivityComment,
   useDeleteActivityComment,
@@ -958,12 +959,24 @@ function TimelineTab({ customerId }: { customerId: string }) {
   // listen rendres) så server kan slå dem sammen.
   const commentsQuery = useCustomerActivityComments(customerId);
   const createComment = useCreateActivityComment(customerId);
+  const updateComment = useUpdateActivityComment(customerId);
   const deleteComment = useDeleteActivityComment(customerId);
+  const { on } = useWebSocket();
   const [openCommentKey, setOpenCommentKey] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   // Task #2420 — id-en til kommentaren brukeren svarer på (null = ny tråd-kommentar).
   const [replyToId, setReplyToId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
+  // Task #2429 — Inline-edit av egen kommentar + konflikt-banner som
+  // speiler NotesTab. Når en kollega oppdaterer/sletter kommentaren jeg
+  // har åpen for redigering, viser vi banner i stedet for å overskrive.
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingCommentBody, setEditingCommentBody] = useState("");
+  const [commentConflict, setCommentConflict] = useState<
+    | { kind: "updated"; commentId: string; actorName: string }
+    | { kind: "deleted"; commentId: string; actorName: string }
+    | null
+  >(null);
 
   // Task #2420 — Bygg tråd-tre pr. eventKey: topp-nivå-kommentarer +
   // svar gruppert under sin parent. Vi flater ut alle svar uansett
@@ -1039,11 +1052,67 @@ function TimelineTab({ customerId }: { customerId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
+  // Task #2429 — Lytt på real-time-events for å oppdage at noen andre
+  // har endret/slettet kommentaren jeg redigerer akkurat nå. Vi kjenner
+  // igjen selv-endringer via actorId og ignorerer dem (samme mønster
+  // som NotesTab i Task #2419).
+  useEffect(() => {
+    const off = on("customer:activity_changed", (event) => {
+      const data = event.data as {
+        customerId?: string;
+        commentId?: string;
+        action?: string;
+        actorId?: string | null;
+        actorName?: string | null;
+      };
+      if (data.customerId !== customerId) return;
+      if (!editingCommentId || data.commentId !== editingCommentId) return;
+      if (data.actorId && user && data.actorId === user.id) return;
+      const actorName = data.actorName || t("customers.hub.notes.unknownAuthor");
+      if (data.action === "deleted") {
+        setCommentConflict({ kind: "deleted", commentId: editingCommentId, actorName });
+      } else if (data.action === "updated") {
+        setCommentConflict({ kind: "updated", commentId: editingCommentId, actorName });
+      }
+    });
+    return off;
+  }, [on, customerId, editingCommentId, user, t]);
+
   const handleSubmitComment = async (eventKey: string) => {
     const body = draft.trim();
     if (!body) return;
     await createComment.mutateAsync({ eventKey, body });
     setDraft("");
+  };
+
+  const handleSaveEditComment = async (commentId: string) => {
+    const body = editingCommentBody.trim();
+    if (!body) return;
+    await updateComment.mutateAsync({ commentId, body });
+    setEditingCommentId(null);
+    setEditingCommentBody("");
+    setCommentConflict(null);
+  };
+
+  const handleKeepMineComment = () => {
+    setCommentConflict(null);
+  };
+
+  const handleDiscardMineComment = () => {
+    if (!commentConflict) return;
+    if (commentConflict.kind === "deleted") {
+      setEditingCommentId(null);
+      setEditingCommentBody("");
+    } else {
+      const fresh = commentsQuery.data?.comments.find((c) => c.id === commentConflict.commentId);
+      if (fresh) {
+        setEditingCommentBody(fresh.body);
+      } else {
+        setEditingCommentId(null);
+        setEditingCommentBody("");
+      }
+    }
+    setCommentConflict(null);
   };
 
   // Task #2420 — Send et svar i tråden under en konkret kommentar.
@@ -1146,19 +1215,84 @@ function TimelineTab({ customerId }: { customerId: string }) {
               const renderComment = (c: CustomerActivityComment, opts: { isReply: boolean }) => {
                 const mine = !!user && c.adminId === user.id;
                 const isReplyTarget = replyToId === c.id;
+                // Task #2429 — Edit-mode + tilhørende konflikt-banner
+                // når kollega rører kommentaren mens jeg redigerer.
+                const editing = editingCommentId === c.id;
+                const showConflict = commentConflict && commentConflict.commentId === c.id;
                 return (
                   <div key={c.id} className="space-y-1.5" data-testid={`row-comment-${c.id}`}>
+                    {showConflict && (
+                      <div
+                        className="border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-start gap-2"
+                        data-testid={`banner-comment-conflict-${c.id}`}
+                      >
+                        <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                        <div className="flex-1">
+                          <p className="font-medium" data-testid={`text-comment-conflict-title-${c.id}`}>
+                            {commentConflict.kind === "deleted"
+                              ? t("customers.hub.timeline.conflict.deletedBy", { name: commentConflict.actorName })
+                              : t("customers.hub.timeline.conflict.updatedBy", { name: commentConflict.actorName })}
+                          </p>
+                          <p className="text-[11px] text-amber-800 mt-0.5">
+                            {commentConflict.kind === "deleted"
+                              ? t("customers.hub.timeline.conflict.deletedHint")
+                              : t("customers.hub.timeline.conflict.updatedHint")}
+                          </p>
+                          <div className="flex gap-2 mt-1.5">
+                            {commentConflict.kind === "updated" && (
+                              <button
+                                type="button"
+                                onClick={handleKeepMineComment}
+                                className="px-2 py-0.5 border border-amber-400 bg-white text-amber-900 hover:bg-amber-100 text-[11px]"
+                                data-testid={`button-comment-conflict-keep-${c.id}`}
+                              >
+                                {t("customers.hub.timeline.conflict.keepMine")}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleDiscardMineComment}
+                              className="px-2 py-0.5 border border-amber-500 bg-amber-600 text-white hover:bg-amber-700 text-[11px]"
+                              data-testid={`button-comment-conflict-discard-${c.id}`}
+                            >
+                              {commentConflict.kind === "deleted"
+                                ? t("customers.hub.timeline.conflict.closeEditor")
+                                : t("customers.hub.timeline.conflict.discardMine")}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-2 text-xs">
                       <div className="min-w-0 flex-1">
                         <div className="text-[10px] text-stone-500">
                           <span data-testid={`text-comment-author-${c.id}`}>{c.adminName || t("customers.hub.notes.unknownAuthor")}</span>
                           {" · "}
                           <span>{formatDateTime(c.createdAt)}</span>
+                          {c.updatedAt && (
+                            <span data-testid={`text-comment-updated-${c.id}`} className="text-stone-400">
+                              {" · "}
+                              {t("customers.hub.notes.editedBy", {
+                                name: c.updatedByName || t("customers.hub.notes.unknownAuthor"),
+                                at: formatDateTime(c.updatedAt),
+                              })}
+                            </span>
+                          )}
                         </div>
-                        <p className="text-stone-800 whitespace-pre-wrap" data-testid={`text-comment-body-${c.id}`}>{c.body}</p>
+                        {editing ? (
+                          <Textarea
+                            value={editingCommentBody}
+                            onChange={(e) => setEditingCommentBody(e.target.value)}
+                            rows={2}
+                            className="rounded-none text-xs mt-1"
+                            data-testid={`textarea-edit-comment-${c.id}`}
+                          />
+                        ) : (
+                          <p className="text-stone-800 whitespace-pre-wrap" data-testid={`text-comment-body-${c.id}`}>{c.body}</p>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        {!opts.isReply && (
+                        {!opts.isReply && !editing && (
                           <button
                             onClick={() => {
                               setReplyToId(isReplyTarget ? null : c.id);
@@ -1171,15 +1305,54 @@ function TimelineTab({ customerId }: { customerId: string }) {
                             {t("customers.hub.timeline.reply")}
                           </button>
                         )}
-                        {mine && (
-                          <button
-                            onClick={() => deleteComment.mutate(c.id)}
-                            className="p-1 text-stone-400 hover:text-red-700"
-                            title={t("customers.hub.timeline.deleteComment")}
-                            data-testid={`button-delete-comment-${c.id}`}
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                        {mine && editing && (
+                          <>
+                            <button
+                              onClick={() => handleSaveEditComment(c.id)}
+                              disabled={updateComment.isPending}
+                              className="p-1 text-stone-700 hover:text-stone-900"
+                              title={t("customers.hub.notes.save")}
+                              data-testid={`button-save-comment-${c.id}`}
+                            >
+                              <CheckCircle2 size={12} />
+                            </button>
+                            <button
+                              onClick={() => {
+                                setEditingCommentId(null);
+                                setEditingCommentBody("");
+                                setCommentConflict(null);
+                              }}
+                              className="p-1 text-stone-500 hover:text-stone-700"
+                              title={t("customers.hub.notes.cancelEdit")}
+                              data-testid={`button-cancel-edit-comment-${c.id}`}
+                            >
+                              <X size={12} />
+                            </button>
+                          </>
+                        )}
+                        {mine && !editing && (
+                          <>
+                            <button
+                              onClick={() => {
+                                setEditingCommentId(c.id);
+                                setEditingCommentBody(c.body);
+                                setCommentConflict(null);
+                              }}
+                              className="p-1 text-stone-500 hover:text-stone-700"
+                              title={t("customers.hub.notes.edit")}
+                              data-testid={`button-edit-comment-${c.id}`}
+                            >
+                              <Pencil size={12} />
+                            </button>
+                            <button
+                              onClick={() => deleteComment.mutate(c.id)}
+                              className="p-1 text-stone-400 hover:text-red-700"
+                              title={t("customers.hub.timeline.deleteComment")}
+                              data-testid={`button-delete-comment-${c.id}`}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

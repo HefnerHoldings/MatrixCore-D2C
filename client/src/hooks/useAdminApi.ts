@@ -10513,6 +10513,11 @@ export interface CustomerActivityComment {
   // Task #2420 — null = topp-nivå-kommentar; ellers id-en til foreldre.
   parentCommentId: string | null;
   createdAt: string;
+  // Task #2429 — Edit-spor: null før første redigering. Brukes til å vise
+  // "redigert av X kl Y" og som backing-data for konflikt-banneren.
+  updatedAt: string | null;
+  updatedBy: string | null;
+  updatedByName: string | null;
 }
 
 export function useCustomerActivityComments(customerId: string | null | undefined) {
@@ -10528,6 +10533,19 @@ export function useCreateActivityComment(customerId: string) {
   return useMutation<{ comment: CustomerActivityComment }, Error, { eventKey: string; body: string; parentCommentId?: string | null }>({
     mutationFn: async (input) => {
       const res = await apiRequest("POST", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments`, input);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),
+  });
+}
+
+// Task #2429 — PATCH for inline-edit av aktivitets-kommentar. Eier samme
+// invaliderings-mønster som create/delete så listen oppdateres etter save.
+export function useUpdateActivityComment(customerId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ comment: CustomerActivityComment }, Error, { commentId: string; body: string }>({
+    mutationFn: async ({ commentId, body }) => {
+      const res = await apiRequest("PATCH", `/api/admin/customers/${encodeURIComponent(customerId)}/activity-comments/${encodeURIComponent(commentId)}`, { body });
       return res.json();
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/customers/${customerId}/activity-comments`] }),

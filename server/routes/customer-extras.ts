@@ -519,6 +519,15 @@ export function registerCustomerExtrasRoutes(app: Express) {
           adminName: sql<string | null>`coalesce(${users.displayName}, ${users.username})`,
           parentCommentId: customerActivityComments.parentCommentId,
           createdAt: customerActivityComments.createdAt,
+          // Task #2429 — Lever edit-spor til UI så vi kan vise
+          // "redigert av X" og konflikt-banneren kan oppgi
+          // overstyrer-navn også for inline-kommentarer.
+          updatedAt: customerActivityComments.updatedAt,
+          updatedBy: customerActivityComments.updatedBy,
+          updatedByName: sql<string | null>`(
+            select coalesce(u2.display_name, u2.username)
+            from users u2 where u2.id = ${customerActivityComments.updatedBy}
+          )`,
         })
         .from(customerActivityComments)
         .leftJoin(users, eq(users.id, customerActivityComments.adminId))
@@ -619,10 +628,15 @@ export function registerCustomerExtrasRoutes(app: Express) {
         logger.error(TAG, "mention-varsling feilet (ikke-fatal)", { error: String(mentionErr) });
       }
 
+      // Task #2429 — Inkluder actorId/actorName i broadcasten så
+      // `TimelineTab` kan ignorere selv-events og vise konflikt-banner
+      // med navn på den som overstyrte (samme mønster som notater).
       broadcastCrossInstance("customer:activity_changed", {
         customerId: req.params.id,
         commentId: row.id,
         action: "created",
+        actorId: adminUserId(req),
+        actorName: adminUserName(req),
       });
       res.json({ comment: row });
     } catch (error: unknown) {
@@ -631,8 +645,81 @@ export function registerCustomerExtrasRoutes(app: Express) {
     }
   });
 
+  // Task #2429 — Inline-edit av egen aktivitets-kommentar. Server
+  // håndhever forfatter-eierskap (eller superadmin-override) — UI viser
+  // bare edit-knappen for egne rader, men direkte API-kall fra annen
+  // admin avvises med 403 (IDOR-vern).
+  const activityCommentPatchSchema = z.object({
+    body: z.string().trim().min(1, "Kommentar-tekst er påkrevd").max(4000),
+  });
+
+  app.patch("/api/admin/customers/:id/activity-comments/:commentId", requireAdmin, async (req, res) => {
+    const parsed = activityCommentPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig oppdatering" });
+    }
+    try {
+      // Task #2429 — Eier- eller superadmin-sjekk før UPDATE. Vi henter
+      // raden først så 404 og 403 kan skilles tydelig.
+      const [existing] = await db
+        .select({ id: customerActivityComments.id, adminId: customerActivityComments.adminId })
+        .from(customerActivityComments)
+        .where(and(
+          eq(customerActivityComments.id, req.params.commentId),
+          eq(customerActivityComments.customerId, req.params.id),
+        ))
+        .limit(1);
+      if (!existing) return res.status(404).json({ error: "Kommentar ikke funnet" });
+      const callerId = adminUserId(req);
+      const isSuperadmin = req.session.role === "superadmin";
+      if (!isSuperadmin && (!callerId || existing.adminId !== callerId)) {
+        return res.status(403).json({ error: "Kun forfatter kan endre denne kommentaren" });
+      }
+      const [row] = await db
+        .update(customerActivityComments)
+        .set({
+          body: parsed.data.body,
+          updatedAt: new Date(),
+          updatedBy: callerId,
+        })
+        .where(and(
+          eq(customerActivityComments.id, req.params.commentId),
+          eq(customerActivityComments.customerId, req.params.id),
+        ))
+        .returning();
+      if (!row) return res.status(404).json({ error: "Kommentar ikke funnet" });
+      broadcastCrossInstance("customer:activity_changed", {
+        customerId: req.params.id,
+        commentId: row.id,
+        action: "updated",
+        actorId: adminUserId(req),
+        actorName: adminUserName(req),
+      });
+      res.json({ comment: row });
+    } catch (error: unknown) {
+      logger.error(TAG, "patch activity-comment feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere kommentar" });
+    }
+  });
+
   app.delete("/api/admin/customers/:id/activity-comments/:commentId", requireAdmin, async (req, res) => {
     try {
+      // Task #2429 — Samme eier/superadmin-gating som PATCH for konsistent
+      // tilgangskontroll på inline-kommentarer.
+      const [existing] = await db
+        .select({ id: customerActivityComments.id, adminId: customerActivityComments.adminId })
+        .from(customerActivityComments)
+        .where(and(
+          eq(customerActivityComments.id, req.params.commentId),
+          eq(customerActivityComments.customerId, req.params.id),
+        ))
+        .limit(1);
+      if (!existing) return res.status(404).json({ error: "Kommentar ikke funnet" });
+      const callerId = adminUserId(req);
+      const isSuperadmin = req.session.role === "superadmin";
+      if (!isSuperadmin && (!callerId || existing.adminId !== callerId)) {
+        return res.status(403).json({ error: "Kun forfatter kan slette denne kommentaren" });
+      }
       const result = await db
         .delete(customerActivityComments)
         .where(and(
@@ -645,6 +732,8 @@ export function registerCustomerExtrasRoutes(app: Express) {
         customerId: req.params.id,
         commentId: req.params.commentId,
         action: "deleted",
+        actorId: adminUserId(req),
+        actorName: adminUserName(req),
       });
       res.json({ ok: true });
     } catch (error: unknown) {

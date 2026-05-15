@@ -1686,7 +1686,16 @@
         "deleteComment": "Slett kommentar",
         "reply": "Svar",
         "replyTitle": "Svar i tråden",
-        "replyPlaceholder": "Skriv et svar… (bruk @brukernavn for å varsle)"
+        "replyPlaceholder": "Skriv et svar… (bruk @brukernavn for å varsle)",
+        "conflict": {
+          "updatedBy": "{{name}} oppdaterte denne kommentaren mens du redigerte den",
+          "deletedBy": "{{name}} slettet denne kommentaren mens du redigerte den",
+          "updatedHint": "Velg om du vil beholde dine endringer eller forkaste dem og laste inn den nye versjonen.",
+          "deletedHint": "Kommentaren finnes ikke lenger. Lukk editoren for å forkaste det du har skrevet.",
+          "keepMine": "Behold mine endringer",
+          "discardMine": "Forkast og last inn nytt",
+          "closeEditor": "Lukk editoren"
+        }
       },
       "comm": {
         "title": "Kommunikasjonslogg ({{count}})",
