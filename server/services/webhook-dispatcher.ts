@@ -10,7 +10,7 @@
 //   processPendingWebhookDeliveries()
 //     → kalles av scheduler hvert minutt; plukker opp pending+failed
 //       leveranser med next_retry_at <= NOW og forsøker å levere på
-//       nytt. Exponential backoff (1m, 5m, 30m, 2h, 12h). Etter 5
+//       nytt. Exponential backoff (5m, 30m, 2h, 6h, 16h ≈ 24t). Etter 5
 //       feilede attempts → status="exhausted" og endpoint-counter
 //       bumpes; ved 10 påfølgende feil disables endpoint.
 //
@@ -31,12 +31,14 @@ interface DispatchInput {
   eventId?: string;
 }
 
+// Task #2494 — utvidet til 5 forsøk over ~24t (kumulativt) slik BaaS v2-
+// kontrakten lover ("retry med exponential backoff, 5 forsøk over 24t").
 const RETRY_SCHEDULE_MS = [
-  60_000,         // 1m
-  5 * 60_000,     // 5m
-  30 * 60_000,    // 30m
-  2 * 60 * 60_000, // 2h
-  12 * 60 * 60_000, // 12h
+  5 * 60_000,        // 5m
+  30 * 60_000,       // 30m
+  2 * 60 * 60_000,   // 2h
+  6 * 60 * 60_000,   // 6h
+  16 * 60 * 60_000,  // 16h  (kumulativt ≈ 24t 35m)
 ];
 const MAX_ATTEMPTS = RETRY_SCHEDULE_MS.length;
 const BROKEN_THRESHOLD = 10;
