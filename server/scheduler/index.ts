@@ -237,6 +237,9 @@ async function runQuickTasks(): Promise<void> {
     const { processAdPublishStatusSync } = await import("./ad-publish-status-sync");
     // Task #1867 — dunning state-machine retry-tikk (1d/3d/7d eskalering).
     const { runDunningTick } = await import("../services/subscription-dunning");
+    // Task #2295 — BaaS webhook-leveranser: dispatch + retry-tick. Egen
+    // intern paginering (50 om gangen) holder hver tikk lett.
+    const { processPendingWebhookDeliveries } = await import("../services/webhook-dispatcher");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -277,9 +280,10 @@ async function runQuickTasks(): Promise<void> {
       // Task #1976 — Sesong-scheduler for bundles (auto-flip status
       // basert på valid_from/valid_to). Logges i automation_runs.
       (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
+      processPendingWebhookDeliveries(50),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

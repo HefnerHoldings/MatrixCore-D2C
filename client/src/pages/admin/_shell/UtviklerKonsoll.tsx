@@ -1,0 +1,446 @@
+// Task #2295 — BaaS utvikler-konsoll. Selvstendig admin-side som dekker
+// API-nøkler (mck_*), webhook-endepunkter, leveringer (med replay), audit-
+// logg og 24t-statistikk. All data hentes fra /api/admin/developer/*.
+import { useEffect, useState } from "react";
+import { ACCENTS, Card, KpiCard } from "./_shell";
+
+const API = "/api/admin/developer";
+
+type Scope = string;
+type Manifest = { scopes: Scope[]; eventTypes: string[] };
+type ApiKey = {
+  id: string; name: string; keyPrefix: string; scopes: Scope[]; environment: "live" | "test";
+  rateLimitPerMin: number | null; lastUsedAt: string | null; revokedAt: string | null;
+  expiresAt: string | null; createdAt: string;
+};
+type Endpoint = {
+  id: string; url: string; eventTypes: string[]; description?: string | null;
+  enabled: boolean; consecutiveFailures?: number; disabledReason?: string | null; createdAt: string;
+};
+type Delivery = {
+  id: string; endpoint_id: string; event_id: string; event_type: string; status: string;
+  attempt: number; response_code: number | null; error_message: string | null;
+  next_retry_at: string | null; delivered_at: string | null; created_at: string;
+};
+type Audit = {
+  id: string; api_key_id: string | null; method: string; route: string; status: number;
+  latency_ms: number; ip: string | null; request_id: string; error_code: string | null; created_at: string;
+};
+type Stats = {
+  last24h: { calls?: number; avg_latency_ms?: number; errors_5xx?: number; errors_4xx?: number; rate_limited?: number };
+  byRoute: Array<{ route: string; method: string; calls: number; avg_latency_ms: number; errors: number }>;
+};
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    credentials: "include",
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    ...init,
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+const accent = ACCENTS.emerald;
+type Tab = "oversikt" | "noekler" | "webhooks" | "leveringer" | "audit";
+
+export default function UtviklerKonsoll() {
+  const [tab, setTab] = useState<Tab>("oversikt");
+  const [manifest, setManifest] = useState<Manifest | null>(null);
+
+  useEffect(() => {
+    api<Manifest>("/manifest").then(setManifest).catch(() => setManifest({ scopes: [], eventTypes: [] }));
+  }, []);
+
+  return (
+    <div className="admin-nerve-scope p-6 space-y-6" data-testid="page-utvikler-konsoll">
+      <header className="flex items-baseline justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Utvikler-konsoll</h1>
+          <p className="text-sm opacity-70">Backend-as-a-Service: nøkler, webhooks, leveringer og audit.</p>
+        </div>
+        <a href="/api/v1/docs" target="_blank" rel="noreferrer"
+          className="rounded-md border px-3 py-1.5 text-sm hover:bg-white/5"
+          data-testid="link-api-docs">API-dokumentasjon →</a>
+      </header>
+
+      <nav className="flex gap-2 border-b border-white/10">
+        {(["oversikt","noekler","webhooks","leveringer","audit"] as Tab[]).map((t) => (
+          <button key={t} onClick={() => setTab(t)}
+            className={`px-3 py-2 text-sm border-b-2 ${tab === t ? "border-emerald-400 text-white" : "border-transparent opacity-60 hover:opacity-100"}`}
+            data-testid={`tab-${t}`}>{labelFor(t)}</button>
+        ))}
+      </nav>
+
+      {tab === "oversikt" && <OversiktTab />}
+      {tab === "noekler" && <ApiKeysTab manifest={manifest} />}
+      {tab === "webhooks" && <WebhooksTab manifest={manifest} />}
+      {tab === "leveringer" && <DeliveriesTab />}
+      {tab === "audit" && <AuditTab />}
+    </div>
+  );
+}
+
+function labelFor(t: Tab) {
+  return { oversikt: "Oversikt", noekler: "API-nøkler", webhooks: "Webhooks", leveringer: "Leveringer", audit: "Audit-logg" }[t];
+}
+
+function OversiktTab() {
+  const [stats, setStats] = useState<Stats | null>(null);
+  useEffect(() => { api<{ data: Stats }>("/stats").then((r) => setStats(r.data)).catch(() => {}); }, []);
+  const s = stats?.last24h ?? {};
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <KpiCard accent={accent} label="API-kall (24t)" value={String(s.calls ?? 0)} testId="kpi-calls" />
+        <KpiCard accent={accent} label="Snitt-latens" value={`${s.avg_latency_ms ?? 0} ms`} testId="kpi-latency" />
+        <KpiCard accent={accent} label="4xx" value={String(s.errors_4xx ?? 0)} testId="kpi-4xx" />
+        <KpiCard accent={accent} label="5xx" value={String(s.errors_5xx ?? 0)} testId="kpi-5xx" />
+        <KpiCard accent={accent} label="Rate-limited" value={String(s.rate_limited ?? 0)} testId="kpi-429" />
+      </div>
+      <Card title="Topp-endepunkter siste 24 timer">
+        <table className="w-full text-sm" data-testid="table-route-stats">
+          <thead className="opacity-60 text-left">
+            <tr><th className="py-2">Rute</th><th>Kall</th><th>Snitt-latens</th><th>Feil</th></tr>
+          </thead>
+          <tbody>
+            {(stats?.byRoute ?? []).map((r) => (
+              <tr key={`${r.method}-${r.route}`} className="border-t border-white/5">
+                <td className="py-2 font-mono">{r.method} {r.route}</td>
+                <td>{r.calls}</td><td>{r.avg_latency_ms} ms</td><td>{r.errors}</td>
+              </tr>
+            ))}
+            {(!stats?.byRoute || stats.byRoute.length === 0) && (
+              <tr><td colSpan={4} className="py-4 opacity-60">Ingen kall registrert ennå.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}
+
+function ApiKeysTab({ manifest }: { manifest: Manifest | null }) {
+  const [rows, setRows] = useState<ApiKey[] | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createdKey, setCreatedKey] = useState<string | null>(null);
+
+  const load = () => api<{ data: ApiKey[] }>("/api-keys").then((r) => setRows(r.data));
+  useEffect(() => { load().catch(() => setRows([])); }, []);
+
+  const revoke = async (id: string) => {
+    if (!confirm("Trekke tilbake denne nøkkelen?")) return;
+    await api(`/api-keys/${id}`, { method: "DELETE" });
+    load();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <p className="text-sm opacity-70">Nøkler vises bare én gang ved opprettelse. Lagre dem trygt.</p>
+        <button onClick={() => setShowCreate(true)}
+          className="rounded-md bg-emerald-500/20 border border-emerald-500/40 px-3 py-1.5 text-sm hover:bg-emerald-500/30"
+          data-testid="button-create-key">Opprett ny nøkkel</button>
+      </div>
+      {createdKey && (
+        <Card title="Ny nøkkel — kopier nå">
+          <div className="space-y-2">
+            <code className="block bg-black/40 p-3 rounded font-mono text-sm break-all" data-testid="text-new-key">{createdKey}</code>
+            <button onClick={() => { navigator.clipboard.writeText(createdKey); }} className="text-sm underline">Kopier</button>
+            <button onClick={() => setCreatedKey(null)} className="text-sm underline ml-3">Lukk</button>
+          </div>
+        </Card>
+      )}
+      <Card title="Aktive og tilbaketrukne nøkler">
+        <table className="w-full text-sm" data-testid="table-api-keys">
+          <thead className="opacity-60 text-left">
+            <tr><th className="py-2">Navn</th><th>Prefiks</th><th>Miljø</th><th>Scopes</th><th>Sist brukt</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody>
+            {(rows ?? []).map((k) => (
+              <tr key={k.id} className="border-t border-white/5" data-testid={`row-key-${k.id}`}>
+                <td className="py-2">{k.name}</td>
+                <td className="font-mono">{k.keyPrefix}…</td>
+                <td>{k.environment}</td>
+                <td className="text-xs opacity-70">{k.scopes.join(", ")}</td>
+                <td>{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString("nb-NO") : "—"}</td>
+                <td>{k.revokedAt ? "tilbaketrukket" : "aktiv"}</td>
+                <td>{!k.revokedAt && (
+                  <button onClick={() => revoke(k.id)} className="text-sm text-red-400 hover:underline" data-testid={`button-revoke-${k.id}`}>Trekk tilbake</button>
+                )}</td>
+              </tr>
+            ))}
+            {rows && rows.length === 0 && <tr><td colSpan={7} className="py-4 opacity-60">Ingen API-nøkler.</td></tr>}
+          </tbody>
+        </table>
+      </Card>
+      {showCreate && manifest && (
+        <CreateKeyModal scopes={manifest.scopes}
+          onClose={() => setShowCreate(false)}
+          onCreated={(raw) => { setCreatedKey(raw); setShowCreate(false); load(); }} />
+      )}
+    </div>
+  );
+}
+
+function CreateKeyModal({ scopes, onClose, onCreated }: { scopes: Scope[]; onClose: () => void; onCreated: (raw: string) => void }) {
+  const [name, setName] = useState("");
+  const [env, setEnv] = useState<"live" | "test">("test");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const res = await api<{ data: { key: string } }>("/api-keys", {
+        method: "POST",
+        body: JSON.stringify({ name, environment: env, scopes: Array.from(picked) }),
+      });
+      onCreated(res.data.key);
+    } catch (e) { setErr(String(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
+      <div className="bg-zinc-900 border border-white/10 rounded-lg p-6 w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold mb-4">Ny API-nøkkel</h2>
+        <div className="space-y-3">
+          <label className="block text-sm">Navn
+            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full mt-1 bg-black/40 border border-white/10 rounded px-2 py-1.5"
+              data-testid="input-key-name" />
+          </label>
+          <label className="block text-sm">Miljø
+            <select value={env} onChange={(e) => setEnv(e.target.value as "live" | "test")} className="w-full mt-1 bg-black/40 border border-white/10 rounded px-2 py-1.5"
+              data-testid="select-key-env">
+              <option value="test">test</option>
+              <option value="live">live</option>
+            </select>
+          </label>
+          <fieldset className="text-sm">
+            <legend className="mb-2">Scopes</legend>
+            <div className="grid grid-cols-2 gap-1 max-h-64 overflow-auto p-2 bg-black/20 rounded">
+              {scopes.map((s) => (
+                <label key={s} className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={picked.has(s)} onChange={(e) => {
+                    const next = new Set(picked); e.target.checked ? next.add(s) : next.delete(s); setPicked(next);
+                  }} data-testid={`checkbox-scope-${s}`} />
+                  <span className="font-mono">{s}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {err && <p className="text-red-400 text-sm">{err}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button onClick={onClose} className="px-3 py-1.5 text-sm">Avbryt</button>
+            <button onClick={submit} disabled={busy || !name || picked.size === 0}
+              className="px-3 py-1.5 text-sm bg-emerald-500/20 border border-emerald-500/40 rounded disabled:opacity-50"
+              data-testid="button-submit-key">{busy ? "Oppretter…" : "Opprett"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WebhooksTab({ manifest }: { manifest: Manifest | null }) {
+  const [rows, setRows] = useState<Endpoint[] | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
+
+  const load = () => api<{ data: Endpoint[] }>("/webhooks").then((r) => setRows(r.data));
+  useEffect(() => { load().catch(() => setRows([])); }, []);
+
+  const toggle = async (id: string, enabled: boolean) => {
+    await api(`/webhooks/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+    load();
+  };
+  const remove = async (id: string) => {
+    if (!confirm("Slette webhook?")) return;
+    await api(`/webhooks/${id}`, { method: "DELETE" });
+    load();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <p className="text-sm opacity-70">Webhook-secrets vises bare ved opprettelse. Hver leveranse signeres med HMAC-SHA256 i header <code>X-MatrixCORE-Signature</code>.</p>
+        <button onClick={() => setShowCreate(true)}
+          className="rounded-md bg-emerald-500/20 border border-emerald-500/40 px-3 py-1.5 text-sm"
+          data-testid="button-create-webhook">Nytt endepunkt</button>
+      </div>
+      {revealedSecret && (
+        <Card title="Webhook-secret — kopier nå">
+          <code className="block bg-black/40 p-3 rounded font-mono text-sm break-all" data-testid="text-new-secret">{revealedSecret}</code>
+          <button onClick={() => setRevealedSecret(null)} className="text-sm underline mt-2">Lukk</button>
+        </Card>
+      )}
+      <Card title="Webhook-endepunkter">
+        <table className="w-full text-sm" data-testid="table-webhooks">
+          <thead className="opacity-60 text-left">
+            <tr><th className="py-2">URL</th><th>Events</th><th>Status</th><th>Feilet</th><th></th></tr>
+          </thead>
+          <tbody>
+            {(rows ?? []).map((e) => (
+              <tr key={e.id} className="border-t border-white/5" data-testid={`row-webhook-${e.id}`}>
+                <td className="py-2 font-mono break-all">{e.url}</td>
+                <td className="text-xs opacity-70">{e.eventTypes.join(", ")}</td>
+                <td>{e.enabled ? "aktiv" : (e.disabledReason ?? "av")}</td>
+                <td>{e.consecutiveFailures ?? 0}</td>
+                <td className="space-x-3">
+                  <button onClick={() => toggle(e.id, !e.enabled)} className="text-sm underline" data-testid={`button-toggle-${e.id}`}>
+                    {e.enabled ? "Deaktiver" : "Aktiver"}
+                  </button>
+                  <button onClick={() => remove(e.id)} className="text-sm text-red-400 underline" data-testid={`button-delete-${e.id}`}>Slett</button>
+                </td>
+              </tr>
+            ))}
+            {rows && rows.length === 0 && <tr><td colSpan={5} className="py-4 opacity-60">Ingen webhook-endepunkter.</td></tr>}
+          </tbody>
+        </table>
+      </Card>
+      {showCreate && manifest && (
+        <CreateWebhookModal eventTypes={manifest.eventTypes}
+          onClose={() => setShowCreate(false)}
+          onCreated={(secret) => { setRevealedSecret(secret); setShowCreate(false); load(); }} />
+      )}
+    </div>
+  );
+}
+
+function CreateWebhookModal({ eventTypes, onClose, onCreated }: { eventTypes: string[]; onClose: () => void; onCreated: (secret: string) => void }) {
+  const [url, setUrl] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const res = await api<{ data: { secret: string } }>("/webhooks", {
+        method: "POST",
+        body: JSON.stringify({ url, eventTypes: Array.from(picked) }),
+      });
+      onCreated(res.data.secret);
+    } catch (e) { setErr(String(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
+      <div className="bg-zinc-900 border border-white/10 rounded-lg p-6 w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold mb-4">Nytt webhook-endepunkt</h2>
+        <div className="space-y-3">
+          <label className="block text-sm">URL
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://..."
+              className="w-full mt-1 bg-black/40 border border-white/10 rounded px-2 py-1.5 font-mono" data-testid="input-webhook-url" />
+          </label>
+          <fieldset className="text-sm">
+            <legend className="mb-2">Event-typer</legend>
+            <div className="grid grid-cols-2 gap-1 max-h-64 overflow-auto p-2 bg-black/20 rounded">
+              {eventTypes.map((s) => (
+                <label key={s} className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={picked.has(s)} onChange={(e) => {
+                    const next = new Set(picked); e.target.checked ? next.add(s) : next.delete(s); setPicked(next);
+                  }} data-testid={`checkbox-event-${s}`} />
+                  <span className="font-mono">{s}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {err && <p className="text-red-400 text-sm">{err}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button onClick={onClose} className="px-3 py-1.5 text-sm">Avbryt</button>
+            <button onClick={submit} disabled={busy || !url || picked.size === 0}
+              className="px-3 py-1.5 text-sm bg-emerald-500/20 border border-emerald-500/40 rounded disabled:opacity-50"
+              data-testid="button-submit-webhook">{busy ? "Oppretter…" : "Opprett"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeliveriesTab() {
+  const [rows, setRows] = useState<Delivery[] | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const load = () => {
+    const q = statusFilter ? `?status=${statusFilter}` : "";
+    return api<{ data: Delivery[] }>(`/deliveries${q}`).then((r) => setRows(r.data));
+  };
+  useEffect(() => { load().catch(() => setRows([])); }, [statusFilter]);
+
+  const replay = async (id: string) => {
+    await api(`/deliveries/${id}/replay`, { method: "POST" });
+    load();
+  };
+  const processNow = async () => {
+    await api(`/deliveries/process-due`, { method: "POST" });
+    load();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center gap-3">
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="bg-black/40 border border-white/10 rounded px-2 py-1.5 text-sm" data-testid="select-status-filter">
+          <option value="">Alle status</option>
+          <option value="pending">pending</option>
+          <option value="delivered">delivered</option>
+          <option value="failed">failed</option>
+          <option value="dead_letter">dead_letter</option>
+        </select>
+        <button onClick={processNow} className="text-sm rounded border border-white/10 px-3 py-1.5" data-testid="button-process-due">Prosesser køen nå</button>
+      </div>
+      <Card title="Siste leveringer">
+        <table className="w-full text-sm" data-testid="table-deliveries">
+          <thead className="opacity-60 text-left">
+            <tr><th className="py-2">Tid</th><th>Event</th><th>Status</th><th>Forsøk</th><th>HTTP</th><th>Neste retry</th><th></th></tr>
+          </thead>
+          <tbody>
+            {(rows ?? []).map((d) => (
+              <tr key={d.id} className="border-t border-white/5" data-testid={`row-delivery-${d.id}`}>
+                <td className="py-2">{new Date(d.created_at).toLocaleString("nb-NO")}</td>
+                <td className="font-mono text-xs">{d.event_type}</td>
+                <td>{d.status}</td>
+                <td>{d.attempt}</td>
+                <td>{d.response_code ?? "—"}</td>
+                <td>{d.next_retry_at ? new Date(d.next_retry_at).toLocaleString("nb-NO") : "—"}</td>
+                <td><button onClick={() => replay(d.id)} className="text-sm underline" data-testid={`button-replay-${d.id}`}>Spill av igjen</button></td>
+              </tr>
+            ))}
+            {rows && rows.length === 0 && <tr><td colSpan={7} className="py-4 opacity-60">Ingen leveringer.</td></tr>}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}
+
+function AuditTab() {
+  const [rows, setRows] = useState<Audit[] | null>(null);
+  useEffect(() => { api<{ data: Audit[] }>("/audit").then((r) => setRows(r.data)).catch(() => setRows([])); }, []);
+  return (
+    <Card title="API-audit (siste 100 kall)">
+      <table className="w-full text-sm" data-testid="table-audit">
+        <thead className="opacity-60 text-left">
+          <tr><th className="py-2">Tid</th><th>Metode</th><th>Rute</th><th>Status</th><th>Latens</th><th>IP</th><th>Request-ID</th></tr>
+        </thead>
+        <tbody>
+          {(rows ?? []).map((a) => (
+            <tr key={a.id} className="border-t border-white/5" data-testid={`row-audit-${a.id}`}>
+              <td className="py-2">{new Date(a.created_at).toLocaleString("nb-NO")}</td>
+              <td className="font-mono">{a.method}</td>
+              <td className="font-mono text-xs">{a.route}</td>
+              <td>{a.status}</td>
+              <td>{a.latency_ms} ms</td>
+              <td className="text-xs opacity-70">{a.ip ?? "—"}</td>
+              <td className="text-xs opacity-70 font-mono">{a.request_id}</td>
+            </tr>
+          ))}
+          {rows && rows.length === 0 && <tr><td colSpan={7} className="py-4 opacity-60">Ingen kall registrert.</td></tr>}
+        </tbody>
+      </table>
+    </Card>
+  );
+}

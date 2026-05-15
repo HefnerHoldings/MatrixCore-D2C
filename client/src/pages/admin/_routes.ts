@@ -44,6 +44,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "ai-pol": "AiPolicies",
       // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
       "ai-prompts": "AiPrompts",
+      // Task #2295 — BaaS utvikler-konsoll (API-nøkler, webhooks,
+      // leveringer + replay, audit, 24t-stats). Lenker til /api/v1/docs.
+      utvikler: "UtviklerKonsoll",
       audit: "AuditLogg",
       // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive operasjoner).
       "tilgang-logg": "TilgangsLogg",

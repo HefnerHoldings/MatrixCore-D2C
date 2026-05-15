@@ -4,6 +4,8 @@ import { storage } from "./storage";
 import { setupAuth, setupCustomerPortalSession, setupPartnerPortalSession, adminLogin, adminTestLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
+import { registerApiPublicV1 } from "./api-public";
+import { registerAdminDeveloperRoutes } from "./routes/admin-developer";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter, asyncHandler } from "./routes/shared";
 import { db, pool } from "./db";
@@ -1076,7 +1078,13 @@ export async function registerRoutes(
   }));
 
   registerObjectStorageRoutes(app);
+  // Task #2295 — Mount BaaS public REST API BEFORE legacy api-v1 så
+  // tenant-scoped routes (orders/products/customers/inventory/webhooks/docs)
+  // tar over de delte path-ene. Legacy beholdes for marketing-endepunkter
+  // som ikke kolliderer (analytics, articles, templates, …).
+  registerApiPublicV1(app);
   registerApiV1Routes(app);
+  registerAdminDeveloperRoutes(app);
 
   app.post("/api/woo/webhook", handleWooWebhook);
 
