@@ -25,6 +25,19 @@ export interface SyncResult {
   remoteAudienceId?: string | null;
 }
 
+// Task #2325 — delta-modus for realtime-sync. `added` skal legges til
+// audience-state, `removed` skal fjernes. Adapteren rapporterer hvor
+// mange av hver som faktisk gikk gjennom (for audit i
+// `cdp_destination_syncs`). Adaptere som ikke støtter remove returnerer
+// `removedFailed=removed.length` med error `delete_unsupported`.
+export interface DeltaResult {
+  addedSent: number;
+  addedFailed: number;
+  removedSent: number;
+  removedFailed: number;
+  errors: Array<{ memberId: string; message: string }>;
+}
+
 export interface DestinationAdapter {
   type: string;
   /** Validerer at credentials/settings er komplett. Kastes hvis ikke. */
@@ -32,6 +45,13 @@ export interface DestinationAdapter {
   /** Sender medlemslisten til destinasjonen. Skal være idempotent
    *  (samme membership ⇒ samme audience-state). */
   sync(destination: CdpDestination, members: AudienceMember[]): Promise<SyncResult>;
+  /** Task #2325 — sender en inkrementell delta. Hvis adapteren ikke
+   *  implementerer dette, faller reverse-ETL tilbake til `sync(added)`
+   *  og logger en advarsel for `removed`. */
+  syncDelta?(
+    destination: CdpDestination,
+    delta: { added: AudienceMember[]; removed: AudienceMember[] },
+  ): Promise<DeltaResult>;
 }
 
 // ---------------------------------------------------------------------

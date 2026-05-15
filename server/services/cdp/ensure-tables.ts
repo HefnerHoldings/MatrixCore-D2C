@@ -150,6 +150,9 @@ export async function ensureCdpTables(): Promise<void> {
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destinations_tenant_idx ON cdp_destinations (tenant_id)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destinations_segment_idx ON cdp_destinations (segment_id)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_destinations_status_idx ON cdp_destinations (status)`);
+  // Task #2325 — realtime-delta tracking.
+  await db.execute(sql`ALTER TABLE cdp_destinations ADD COLUMN IF NOT EXISTS last_realtime_at timestamp`);
+  await db.execute(sql`ALTER TABLE cdp_destinations ADD COLUMN IF NOT EXISTS last_realtime_status text`);
 
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS cdp_destination_syncs (

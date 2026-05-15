@@ -5,6 +5,7 @@
 import type { CdpDestination } from "@shared/schema";
 import {
   type AudienceMember,
+  type DeltaResult,
   type DestinationAdapter,
   type SyncResult,
 } from "./types";
@@ -71,5 +72,70 @@ export const brevoAdapter: DestinationAdapter = {
       logger.error(TAG, "sync failed", { destinationId: destination.id, error: msg });
       return { sent: 0, failed: members.length, errors: [{ memberId: "*", message: msg }] };
     }
+  },
+
+  async syncDelta(destination, { added, removed }): Promise<DeltaResult> {
+    const s = destination.settings as BrevoSettings;
+    const c = destination.credentials as BrevoCreds;
+    if (!c.apiKey) {
+      return {
+        addedSent: 0, addedFailed: added.length, removedSent: 0, removedFailed: removed.length,
+        errors: [{ memberId: "*", message: "missing_api_key" }],
+      };
+    }
+    const listId = typeof s.listId === "string" ? Number(s.listId) : s.listId;
+    const errors: Array<{ memberId: string; message: string }> = [];
+    let addedSent = 0, addedFailed = 0, removedSent = 0, removedFailed = 0;
+
+    const addedEmails = added.map((m) => m.email).filter((e): e is string => !!e);
+    addedFailed = added.length - addedEmails.length;
+    if (addedEmails.length > 0) {
+      try {
+        const res = await fetch("https://api.brevo.com/v3/contacts/import", {
+          method: "POST",
+          headers: { "api-key": c.apiKey, "Content-Type": "application/json", accept: "application/json" },
+          body: JSON.stringify({
+            listIds: [listId], updateExistingContacts: true, emptyContactsAttributes: false,
+            jsonBody: added.filter((m) => !!m.email).map((m) => ({
+              email: m.email,
+              attributes: { FIRSTNAME: m.firstName ?? "", LASTNAME: m.lastName ?? "", SMS: m.phone ?? "" },
+            })),
+          }),
+        });
+        if (!res.ok && res.status !== 202) {
+          const text = await res.text().catch(() => "");
+          addedFailed += addedEmails.length;
+          errors.push({ memberId: "added", message: `brevo_add_${res.status}: ${text.slice(0, 240)}` });
+        } else {
+          addedSent = addedEmails.length;
+        }
+      } catch (err) {
+        addedFailed += addedEmails.length;
+        errors.push({ memberId: "added", message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+
+    const removedEmails = removed.map((m) => m.email).filter((e): e is string => !!e);
+    removedFailed = removed.length - removedEmails.length;
+    if (removedEmails.length > 0) {
+      try {
+        const res = await fetch(`https://api.brevo.com/v3/contacts/lists/${listId}/contacts/remove`, {
+          method: "POST",
+          headers: { "api-key": c.apiKey, "Content-Type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ emails: removedEmails }),
+        });
+        if (!res.ok && res.status !== 201) {
+          const text = await res.text().catch(() => "");
+          removedFailed += removedEmails.length;
+          errors.push({ memberId: "removed", message: `brevo_remove_${res.status}: ${text.slice(0, 240)}` });
+        } else {
+          removedSent = removedEmails.length;
+        }
+      } catch (err) {
+        removedFailed += removedEmails.length;
+        errors.push({ memberId: "removed", message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return { addedSent, addedFailed, removedSent, removedFailed, errors };
   },
 };

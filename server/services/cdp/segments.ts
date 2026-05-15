@@ -28,6 +28,7 @@ import {
 } from "@shared/schema";
 import { z } from "zod";
 import { logger } from "../../logger";
+import { runRealtimeDelta } from "./reverse-etl";
 
 // ---------------------------------------------------------------------
 // Definisjons-schema (validert på write).
@@ -201,6 +202,32 @@ export async function rebuildSegmentMembership(segmentId: string): Promise<{ cou
   const tenantFilter = row.tenantId
     ? sql` AND ${unifiedProfiles.tenantId} = ${row.tenantId}`
     : sql``;
+
+  // Task #2325 — beregn diff før nuke+rebuild slik at realtime-
+  // destinasjoner får vite hvem som flyttet inn/ut. Vi tar et snapshot
+  // av eksisterende members og av det nye match-settet, sammenligner,
+  // og fyrer fire-and-forget mot reverse-ETL.
+  const prevRows = await db.execute<{ profile_id: string }>(sql`
+    SELECT profile_id FROM cdp_segment_memberships WHERE segment_id = ${segmentId}
+  `);
+  const nextRows = await db.execute<{ id: string }>(sql`
+    SELECT id FROM unified_profiles WHERE ${where}${tenantFilter}
+  `);
+  const prevSet = new Set(
+    ((prevRows as unknown as { rows?: { profile_id: string }[] }).rows
+      ?? (prevRows as unknown as { profile_id: string }[]))
+      .map((r) => r.profile_id),
+  );
+  const nextSet = new Set(
+    ((nextRows as unknown as { rows?: { id: string }[] }).rows
+      ?? (nextRows as unknown as { id: string }[]))
+      .map((r) => r.id),
+  );
+  const addedProfileIds: string[] = [];
+  const removedProfileIds: string[] = [];
+  for (const id of nextSet) if (!prevSet.has(id)) addedProfileIds.push(id);
+  for (const id of prevSet) if (!nextSet.has(id)) removedProfileIds.push(id);
+
   // Nuke + rebuild (lite volum i MVP — V2 vurderer diff).
   await db.execute(sql`DELETE FROM cdp_segment_memberships WHERE segment_id = ${segmentId}`);
   await db.execute(sql`
@@ -214,6 +241,15 @@ export async function rebuildSegmentMembership(segmentId: string): Promise<{ cou
     SET member_count = ${count}, last_built_at = now(), updated_at = now()
     WHERE id = ${segmentId}
   `);
+
+  if (addedProfileIds.length > 0 || removedProfileIds.length > 0) {
+    // Fire-and-forget — realtime-pushen skal ikke blokkere segment-
+    // recompute (eller velte den hvis adapter feiler).
+    void runRealtimeDelta({ segmentId, addedProfileIds, removedProfileIds })
+      .catch((err) => logger.warn("CDP", "realtime delta dispatch failed", {
+        segmentId, error: String(err),
+      }));
+  }
   return { count };
 }
 

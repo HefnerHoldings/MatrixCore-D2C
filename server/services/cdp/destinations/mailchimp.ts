@@ -3,8 +3,10 @@
 // Settings: { listId, dataCenter } (dataCenter = us1, us2, ...)
 // Credentials: { apiKey } (kan også inneholde dc som suffiks: "abc-us1")
 import type { CdpDestination } from "@shared/schema";
+import { createHash } from "crypto";
 import {
   type AudienceMember,
+  type DeltaResult,
   type DestinationAdapter,
   type SyncResult,
 } from "./types";
@@ -83,5 +85,79 @@ export const mailchimpAdapter: DestinationAdapter = {
       logger.error(TAG, "sync failed", { destinationId: destination.id, error: msg });
       return { sent: 0, failed: members.length, errors: [{ memberId: "*", message: msg }] };
     }
+  },
+
+  async syncDelta(destination, { added, removed }): Promise<DeltaResult> {
+    const s = destination.settings as MailchimpSettings;
+    const c = destination.credentials as MailchimpCreds;
+    if (!c.apiKey) {
+      return {
+        addedSent: 0, addedFailed: added.length, removedSent: 0, removedFailed: removed.length,
+        errors: [{ memberId: "*", message: "missing_api_key" }],
+      };
+    }
+    const dc = inferDc(c, s);
+    if (!dc) {
+      return {
+        addedSent: 0, addedFailed: added.length, removedSent: 0, removedFailed: removed.length,
+        errors: [{ memberId: "*", message: "missing_data_center" }],
+      };
+    }
+    const errors: Array<{ memberId: string; message: string }> = [];
+    let addedSent = 0, addedFailed = 0, removedSent = 0, removedFailed = 0;
+    const status = s.status ?? "subscribed";
+    const auth = Buffer.from(`anystring:${c.apiKey}`).toString("base64");
+
+    const ops: Array<{ method: string; path: string; body: string }> = [];
+    for (const m of added) {
+      if (!m.email) { addedFailed++; continue; }
+      ops.push({
+        method: "PUT",
+        path: `/lists/${s.listId}/members/${encodeURIComponent(m.email.toLowerCase())}`,
+        body: JSON.stringify({
+          email_address: m.email, status_if_new: status, status,
+          merge_fields: { FNAME: m.firstName ?? "", LNAME: m.lastName ?? "" },
+        }),
+      });
+      addedSent++;
+    }
+    for (const m of removed) {
+      if (!m.email) { removedFailed++; continue; }
+      // Mailchimp: PATCH til "unsubscribed" — mer trygt enn DELETE som
+      // er permanent og skaper revisjons-spor i auditen.
+      const hash = createHash("md5").update(m.email.toLowerCase()).digest("hex");
+      ops.push({
+        method: "PATCH",
+        path: `/lists/${s.listId}/members/${hash}`,
+        body: JSON.stringify({ status: "unsubscribed" }),
+      });
+      removedSent++;
+    }
+    if (ops.length === 0) {
+      return { addedSent, addedFailed, removedSent, removedFailed, errors };
+    }
+    try {
+      const res = await fetch(`https://${dc}.api.mailchimp.com/3.0/batches`, {
+        method: "POST",
+        headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ operations: ops }),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        const msg = `mailchimp_${res.status}: ${text.slice(0, 240)}`;
+        return {
+          addedSent: 0, addedFailed: added.length, removedSent: 0, removedFailed: removed.length,
+          errors: [{ memberId: "*", message: msg }],
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error(TAG, "syncDelta failed", { destinationId: destination.id, error: msg });
+      return {
+        addedSent: 0, addedFailed: added.length, removedSent: 0, removedFailed: removed.length,
+        errors: [{ memberId: "*", message: msg }],
+      };
+    }
+    return { addedSent, addedFailed, removedSent, removedFailed, errors };
   },
 };

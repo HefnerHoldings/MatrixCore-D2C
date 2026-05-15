@@ -10,6 +10,7 @@ import { cdpDestinations, cdpDestinationSyncs, type CdpDestination } from "@shar
 import { logger } from "../../logger";
 import { getDestinationAdapter, type AudienceMember } from "./destinations";
 import { resolveDestinationCredentials } from "./destination-credentials";
+import type { DeltaResult } from "./destinations/types";
 
 const TAG = "CDP/ReverseETL";
 
@@ -60,7 +61,42 @@ async function loadAudience(segmentId: string, maxMembers: number): Promise<Audi
     LIMIT ${maxMembers}
   `);
   const rows = (result as unknown as { rows: RawMember[] }).rows ?? (result as unknown as RawMember[]);
-  return (rows as RawMember[]).map((r) => ({
+  return (rows as RawMember[]).map(toAudienceMember);
+}
+
+// Task #2325 — last et utvalg profiler basert på ID. Brukes når en
+// realtime-delta-event har en konkret liste av added/removed-IDer (f.eks.
+// fra rebuildSegmentMembership-diff). For removed-medlemmer som er
+// merget eller slettet returnerer vi en stub uten PII slik at adapteren
+// minst får profileId med (Meta/Google trenger PII for å identifisere
+// brukere — mistede rader rapporteres som failed).
+async function loadMembersByIds(profileIds: string[]): Promise<AudienceMember[]> {
+  if (profileIds.length === 0) return [];
+  const ids = profileIds.map((id) => sql`${id}`);
+  const result = await db.execute<RawMember>(sql`
+    SELECT
+      up.id AS profile_id,
+      up.customer_id,
+      COALESCE(c.email, up.primary_email) AS email,
+      COALESCE(c.phone, up.primary_phone) AS phone,
+      COALESCE(c.first_name, up.first_name) AS first_name,
+      COALESCE(c.last_name, up.last_name) AS last_name,
+      c.country_code AS country_code
+    FROM unified_profiles up
+    LEFT JOIN customers c ON c.id = up.customer_id
+    WHERE up.id IN (${sql.join(ids, sql`, `)})
+  `);
+  const rows = (result as unknown as { rows: RawMember[] }).rows ?? (result as unknown as RawMember[]);
+  const byId = new Map<string, AudienceMember>();
+  for (const r of rows) byId.set(r.profile_id, toAudienceMember(r));
+  return profileIds.map((id) => byId.get(id) ?? {
+    profileId: id, customerId: null, email: null, phone: null,
+    firstName: null, lastName: null, countryCode: null,
+  });
+}
+
+function toAudienceMember(r: RawMember): AudienceMember {
+  return {
     profileId: r.profile_id,
     customerId: r.customer_id,
     email: r.email,
@@ -68,7 +104,7 @@ async function loadAudience(segmentId: string, maxMembers: number): Promise<Audi
     firstName: r.first_name,
     lastName: r.last_name,
     countryCode: r.country_code,
-  }));
+  };
 }
 
 interface SuppressionSet {
@@ -313,6 +349,199 @@ export async function runAllScheduledSyncs(frequency: "hourly" | "daily"): Promi
     }
   }
   return { destinations: targets.length, succeeded, failed, skipped };
+}
+
+// =====================================================================
+// Task #2325 — Realtime delta sync.
+//
+// Trigget av segment-recompute når et segment får inn-/utflyttinger.
+// For hver destinasjon med `syncFrequency='realtime'` og samme
+// `segmentId` kjører vi adapterens `syncDelta` (eller faller tilbake til
+// full `sync(added)` + log "delete_unsupported" for fjerninger).
+// Suppression-listen sjekkes på added-rader; removed-rader sendes alltid
+// (vi vil aldri "holde igjen" en avmelding).
+// =====================================================================
+export interface RealtimeDeltaInput {
+  segmentId: string;
+  addedProfileIds: string[];
+  removedProfileIds: string[];
+}
+
+export interface RealtimeDeltaResult {
+  destinations: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+}
+
+export async function runRealtimeDelta(input: RealtimeDeltaInput): Promise<RealtimeDeltaResult> {
+  const { segmentId, addedProfileIds, removedProfileIds } = input;
+  if (addedProfileIds.length === 0 && removedProfileIds.length === 0) {
+    return { destinations: 0, succeeded: 0, failed: 0, skipped: 0 };
+  }
+  const targets = await db
+    .select()
+    .from(cdpDestinations)
+    .where(sql`
+      ${cdpDestinations.status} = 'active'
+      AND ${cdpDestinations.syncFrequency} = 'realtime'
+      AND ${cdpDestinations.segmentId} = ${segmentId}
+    `);
+  if (targets.length === 0) return { destinations: 0, succeeded: 0, failed: 0, skipped: 0 };
+
+  let succeeded = 0, failed = 0, skipped = 0;
+  for (const destination of targets) {
+    try {
+      const r = await runRealtimeDeltaForDestination(destination, addedProfileIds, removedProfileIds);
+      if (r === "success" || r === "partial") succeeded++;
+      else if (r === "skipped") skipped++;
+      else failed++;
+    } catch (err) {
+      failed++;
+      logger.warn(TAG, "realtime delta failed", { destinationId: destination.id, error: String(err) });
+    }
+  }
+  return { destinations: targets.length, succeeded, failed, skipped };
+}
+
+async function runRealtimeDeltaForDestination(
+  destination: CdpDestination,
+  addedProfileIds: string[],
+  removedProfileIds: string[],
+): Promise<"success" | "partial" | "failed" | "skipped"> {
+  const adapter = getDestinationAdapter(destination.type);
+  if (!adapter) {
+    await recordRealtimeSkip(destination.id, destination.segmentId, `unknown_destination_type:${destination.type}`);
+    return "skipped";
+  }
+  // Task #2324 — last credentials fra SecretStore på samme måte som
+  // runSync, ellers feiler validate når legacy-JSON er nullet ut.
+  let resolvedCredentials: Record<string, unknown>;
+  try {
+    resolvedCredentials = await resolveDestinationCredentials(destination);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await recordRealtimeSkip(destination.id, destination.segmentId, `credentials_unavailable:${msg}`);
+    return "skipped";
+  }
+  const destinationWithCreds: CdpDestination = { ...destination, credentials: resolvedCredentials };
+  try {
+    adapter.validate(destinationWithCreds);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await recordRealtimeSkip(destination.id, destination.segmentId, msg);
+    return "skipped";
+  }
+
+  let added = await loadMembersByIds(addedProfileIds);
+  const removed = await loadMembersByIds(removedProfileIds);
+  let suppressed = 0;
+  if (destination.respectSuppression && added.length > 0) {
+    const sup = await loadSuppression();
+    const filtered = applySuppression(added, sup);
+    added = filtered.kept;
+    suppressed = filtered.removed;
+  }
+
+  // Insert "running" row + capture id.
+  const startInsert = await db.insert(cdpDestinationSyncs).values({
+    destinationId: destination.id,
+    segmentId: destination.segmentId,
+    trigger: "realtime",
+    status: "running",
+    membersTotal: addedProfileIds.length + removedProfileIds.length,
+    membersSent: 0,
+    membersSuppressed: suppressed,
+    membersFailed: 0,
+  }).returning({ id: cdpDestinationSyncs.id });
+  const syncId = startInsert[0]!.id;
+
+  let delta: DeltaResult;
+  const errors: Array<{ memberId: string; message: string }> = [];
+  try {
+    if (typeof adapter.syncDelta === "function") {
+      delta = await adapter.syncDelta(destinationWithCreds, { added, removed });
+    } else {
+      // Fallback: bruk full sync for added; ingen remove-støtte.
+      let addedSent = 0, addedFailed = 0;
+      if (added.length > 0) {
+        const r = await adapter.sync(destinationWithCreds, added);
+        addedSent = r.sent;
+        addedFailed = r.failed;
+        for (const e of r.errors) errors.push({ memberId: `added:${e.memberId}`, message: e.message });
+      }
+      if (removed.length > 0) {
+        logger.warn(TAG, "adapter mangler syncDelta — kan ikke fjerne medlemmer", {
+          type: destination.type, destinationId: destination.id, removed: removed.length,
+        });
+        errors.push({ memberId: "removed", message: "delete_unsupported" });
+      }
+      delta = {
+        addedSent, addedFailed,
+        removedSent: 0, removedFailed: removed.length,
+        errors,
+      };
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await db.execute(sql`
+      UPDATE cdp_destination_syncs
+      SET status = 'failed', error_message = ${msg}, finished_at = now()
+      WHERE id = ${syncId}
+    `);
+    await db.execute(sql`
+      UPDATE cdp_destinations
+      SET last_realtime_at = now(), last_realtime_status = 'failed', updated_at = now()
+      WHERE id = ${destination.id}
+    `);
+    return "failed";
+  }
+
+  const totalSent = delta.addedSent + delta.removedSent;
+  const totalFailed = delta.addedFailed + delta.removedFailed;
+  const status: "success" | "partial" | "failed" =
+    totalFailed === 0 && totalSent > 0 ? "success"
+    : totalSent === 0 && totalFailed > 0 ? "failed"
+    : totalSent > 0 ? "partial"
+    : "success"; // ingen added/removed som faktisk gikk gjennom (alle suppresserte)
+  const errorMessage = delta.errors[0]?.message ?? null;
+
+  await db.execute(sql`
+    UPDATE cdp_destination_syncs
+    SET status = ${status},
+        members_sent = ${totalSent},
+        members_failed = ${totalFailed},
+        members_suppressed = ${suppressed},
+        error_message = ${errorMessage},
+        errors = ${JSON.stringify(delta.errors)}::jsonb,
+        finished_at = now()
+    WHERE id = ${syncId}
+  `);
+  await db.execute(sql`
+    UPDATE cdp_destinations
+    SET last_realtime_at = now(), last_realtime_status = ${status},
+        last_sync_at = now(), last_sync_status = ${status},
+        status = ${status === "failed" ? "error" : destination.status},
+        updated_at = now()
+    WHERE id = ${destination.id}
+  `);
+  return status;
+}
+
+async function recordRealtimeSkip(destinationId: string, segmentId: string | null, reason: string): Promise<void> {
+  await db.insert(cdpDestinationSyncs).values({
+    destinationId,
+    segmentId,
+    trigger: "realtime",
+    status: "skipped",
+    errorMessage: reason,
+    finishedAt: new Date(),
+  });
+  await db.execute(sql`
+    UPDATE cdp_destinations
+    SET last_realtime_at = now(), last_realtime_status = 'skipped', updated_at = now()
+    WHERE id = ${destinationId}
+  `);
 }
 
 export async function listDestinationSyncs(destinationId: string, limit = 50): Promise<unknown[]> {

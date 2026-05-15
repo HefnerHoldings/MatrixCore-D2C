@@ -34,6 +34,8 @@ interface Destination {
   respectSuppression: boolean;
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
+  lastRealtimeAt: string | null;
+  lastRealtimeStatus: string | null;
 }
 
 interface Segment { id: string; name: string; memberCount: number }
@@ -129,6 +131,7 @@ export default function CdpDestinasjoner() {
             <th style={{ padding: 8 }}>Frekvens</th>
             <th style={{ padding: 8 }}>Status</th>
             <th style={{ padding: 8 }}>Sist sync</th>
+            <th style={{ padding: 8 }}>Sist realtime</th>
             <th style={{ padding: 8 }}></th>
           </tr>
         </thead>
@@ -161,6 +164,23 @@ export default function CdpDestinasjoner() {
                 <td style={{ padding: 8, fontSize: 12, color: "#888" }}>
                   {d.lastSyncAt ? new Date(d.lastSyncAt).toLocaleString("nb-NO") : "—"}
                   {d.lastSyncStatus && <div style={{ fontSize: 11 }}>{d.lastSyncStatus}</div>}
+                </td>
+                <td
+                  style={{ padding: 8, fontSize: 12, color: "#888" }}
+                  data-testid={`text-last-realtime-${d.id}`}
+                >
+                  {d.lastRealtimeAt
+                    ? new Date(d.lastRealtimeAt).toLocaleString("nb-NO")
+                    : d.syncFrequency === "realtime" ? "venter" : "—"}
+                  {d.lastRealtimeStatus && (
+                    <div style={{
+                      fontSize: 11,
+                      color: d.lastRealtimeStatus === "success" ? "#3fb05a"
+                        : d.lastRealtimeStatus === "failed" ? "#a01a3a"
+                        : d.lastRealtimeStatus === "partial" ? "#eab308"
+                        : "#888",
+                    }}>{d.lastRealtimeStatus}</div>
+                  )}
                 </td>
                 <td style={{ padding: 8, textAlign: "right" }}>
                   <button data-testid={`button-sync-${d.id}`} onClick={() => sync.mutate(d.id)} disabled={sync.isPending}

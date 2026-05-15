@@ -288,6 +288,9 @@ export const cdpDestinations = pgTable("cdp_destinations", {
   respectSuppression: boolean("respect_suppression").notNull().default(true),
   lastSyncAt: timestamp("last_sync_at"),
   lastSyncStatus: text("last_sync_status"),
+  // Task #2325 — sist realtime-delta-event mot denne destinasjonen.
+  lastRealtimeAt: timestamp("last_realtime_at"),
+  lastRealtimeStatus: text("last_realtime_status"),
   createdByUserId: varchar("created_by_user_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
