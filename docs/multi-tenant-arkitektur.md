@@ -18,9 +18,10 @@ Tenant                    ← én SaaS-kunde
 └── Organization          ← ett selskap (juridisk enhet)
     ├── Brand             ← ett merke
     │   └── Product       ← produktet "tilhører" alltid ett brand (IP-eier)
-    └── Front             ← en side (storefront, blogg, landing) eies av en org
+    └── Front             ← en side eies av en org
                             (frontens visuelle profil kan låne fra ett primær-brand,
                             men frontens sortiment kan plukke fra flere brands)
+                            Type styres av capability-mix — se docs/sidetyper-og-checkout-mekanikk.md
 ```
 
 **Front eies av org, ikke av brand** — fordi en butikk (front) kan selge produkter fra flere brands. Et brand kan likevel ha sine egne dedikerte fronter (f.eks. brand-flagskip-butikk).
