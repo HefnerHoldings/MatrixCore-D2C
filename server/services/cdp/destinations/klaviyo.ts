@@ -8,6 +8,8 @@
 // payloaden hvis 202.
 import type { CdpDestination } from "@shared/schema";
 import {
+  aggregateAdapterErrors,
+  type AdapterChunkError,
   type AudienceMember,
   type DeltaResult,
   type DestinationAdapter,
@@ -153,7 +155,7 @@ export const klaviyoAdapter: DestinationAdapter = {
         errors: [{ memberId: "*", message: "missing_api_key" }],
       };
     }
-    const errors: Array<{ memberId: string; message: string }> = [];
+    const errors: AdapterChunkError[] = [];
     let addedSent = 0, addedFailed = 0, removedSent = 0, removedFailed = 0;
 
     if (added.length > 0) {
@@ -303,6 +305,6 @@ export const klaviyoAdapter: DestinationAdapter = {
         }
       }
     }
-    return { addedSent, addedFailed, removedSent, removedFailed, errors };
+    return { addedSent, addedFailed, removedSent, removedFailed, errors: aggregateAdapterErrors(errors) };
   },
 };

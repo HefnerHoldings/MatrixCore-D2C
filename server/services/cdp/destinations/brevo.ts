@@ -4,6 +4,8 @@
 // Credentials: { apiKey } (xkeysib-*)
 import type { CdpDestination } from "@shared/schema";
 import {
+  aggregateAdapterErrors,
+  type AdapterChunkError,
   type AudienceMember,
   type DeltaResult,
   type DestinationAdapter,
@@ -84,7 +86,7 @@ export const brevoAdapter: DestinationAdapter = {
       };
     }
     const listId = typeof s.listId === "string" ? Number(s.listId) : s.listId;
-    const errors: Array<{ memberId: string; message: string }> = [];
+    const errors: AdapterChunkError[] = [];
     let addedSent = 0, addedFailed = 0, removedSent = 0, removedFailed = 0;
 
     const addedEmails = added.map((m) => m.email).filter((e): e is string => !!e);
@@ -105,13 +107,13 @@ export const brevoAdapter: DestinationAdapter = {
         if (!res.ok && res.status !== 202) {
           const text = await res.text().catch(() => "");
           addedFailed += addedEmails.length;
-          errors.push({ memberId: "added", message: `brevo_add_${res.status}: ${text.slice(0, 240)}` });
+          errors.push({ memberId: "added", message: `brevo_add_${res.status}: ${text.slice(0, 240)}`, affected: addedEmails.length });
         } else {
           addedSent = addedEmails.length;
         }
       } catch (err) {
         addedFailed += addedEmails.length;
-        errors.push({ memberId: "added", message: err instanceof Error ? err.message : String(err) });
+        errors.push({ memberId: "added", message: err instanceof Error ? err.message : String(err), affected: addedEmails.length });
       }
     }
 
@@ -134,16 +136,16 @@ export const brevoAdapter: DestinationAdapter = {
           if (!res.ok && res.status !== 201) {
             const text = await res.text().catch(() => "");
             removedFailed += chunk.length;
-            errors.push({ memberId: "removed", message: `brevo_remove_${res.status}: ${text.slice(0, 240)}` });
+            errors.push({ memberId: "removed", message: `brevo_remove_${res.status}: ${text.slice(0, 240)}`, affected: chunk.length });
           } else {
             removedSent += chunk.length;
           }
         } catch (err) {
           removedFailed += chunk.length;
-          errors.push({ memberId: "removed", message: err instanceof Error ? err.message : String(err) });
+          errors.push({ memberId: "removed", message: err instanceof Error ? err.message : String(err), affected: chunk.length });
         }
       }
     }
-    return { addedSent, addedFailed, removedSent, removedFailed, errors };
+    return { addedSent, addedFailed, removedSent, removedFailed, errors: aggregateAdapterErrors(errors) };
   },
 };

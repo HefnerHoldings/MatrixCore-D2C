@@ -93,3 +93,52 @@ export function hashedName(name: string | null): string | null {
   if (!name) return null;
   return sha256Hex(name.trim().toLowerCase());
 }
+
+// ---------------------------------------------------------------------
+// Task #2357 — feil-aggregator for chunkede sync-jobber.
+//
+// Når Brevo/Mailchimp chunker en stor remove-kjøring i 100/500-bolker
+// og API-en feiler (f.eks. 429), genereres én feil pr. bolk med samme
+// (memberId, message). Det gjør CDP-jobbloggen lang og vanskelig å
+// lese. Aggregatoren grupperer feil med identisk (memberId, message)
+// og slår dem sammen til én post med "(N bolker feilet, M e-poster
+// berørt)"-suffiks. Per-medlem-attribusjon (unik memberId pr. medlem,
+// f.eks. Klaviyo) bevares fordi nøkkelen inneholder memberId.
+// ---------------------------------------------------------------------
+export interface AdapterChunkError {
+  memberId: string;
+  message: string;
+  /** Antall e-poster/profiler som ble berørt av denne feilede bolken. */
+  affected?: number;
+}
+
+export function aggregateAdapterErrors(
+  errors: AdapterChunkError[],
+): Array<{ memberId: string; message: string }> {
+  const groups = new Map<string, { memberId: string; message: string; count: number; affected: number }>();
+  const order: string[] = [];
+  for (const e of errors) {
+    const key = `${e.memberId}\u0000${e.message}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { memberId: e.memberId, message: e.message, count: 0, affected: 0 };
+      groups.set(key, g);
+      order.push(key);
+    }
+    g.count++;
+    g.affected += e.affected ?? 0;
+  }
+  const out: Array<{ memberId: string; message: string }> = [];
+  for (const key of order) {
+    const g = groups.get(key)!;
+    if (g.count > 1) {
+      const suffix = g.affected > 0
+        ? ` (${g.count} bolker feilet, ${g.affected} e-poster berørt)`
+        : ` (${g.count} bolker feilet)`;
+      out.push({ memberId: g.memberId, message: `${g.message}${suffix}` });
+    } else {
+      out.push({ memberId: g.memberId, message: g.message });
+    }
+  }
+  return out;
+}

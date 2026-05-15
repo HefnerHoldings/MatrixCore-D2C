@@ -5,6 +5,8 @@
 import type { CdpDestination } from "@shared/schema";
 import { createHash } from "crypto";
 import {
+  aggregateAdapterErrors,
+  type AdapterChunkError,
   type AudienceMember,
   type DeltaResult,
   type DestinationAdapter,
@@ -103,7 +105,7 @@ export const mailchimpAdapter: DestinationAdapter = {
         errors: [{ memberId: "*", message: "missing_data_center" }],
       };
     }
-    const errors: Array<{ memberId: string; message: string }> = [];
+    const errors: AdapterChunkError[] = [];
     let addedSent = 0, addedFailed = 0, removedSent = 0, removedFailed = 0;
     const status = s.status ?? "subscribed";
     const auth = Buffer.from(`anystring:${c.apiKey}`).toString("base64");
@@ -163,7 +165,7 @@ export const mailchimpAdapter: DestinationAdapter = {
           const msg = `mailchimp_${res.status}: ${text.slice(0, 240)}`;
           if (chunk.kind === "added") addedFailed += chunk.ops.length;
           else removedFailed += chunk.ops.length;
-          errors.push({ memberId: chunk.kind, message: msg });
+          errors.push({ memberId: chunk.kind, message: msg, affected: chunk.ops.length });
         } else {
           if (chunk.kind === "added") addedSent += chunk.ops.length;
           else removedSent += chunk.ops.length;
@@ -173,9 +175,9 @@ export const mailchimpAdapter: DestinationAdapter = {
         logger.error(TAG, "syncDelta failed", { destinationId: destination.id, error: msg });
         if (chunk.kind === "added") addedFailed += chunk.ops.length;
         else removedFailed += chunk.ops.length;
-        errors.push({ memberId: chunk.kind, message: msg });
+        errors.push({ memberId: chunk.kind, message: msg, affected: chunk.ops.length });
       }
     }
-    return { addedSent, addedFailed, removedSent, removedFailed, errors };
+    return { addedSent, addedFailed, removedSent, removedFailed, errors: aggregateAdapterErrors(errors) };
   },
 };
