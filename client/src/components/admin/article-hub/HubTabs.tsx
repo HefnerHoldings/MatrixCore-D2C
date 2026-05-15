@@ -145,6 +145,7 @@ interface HumanPassDiffMeta {
   removedPhrases: HumanPassRemovedPhrase[];
   originalHtml: string | null;
   polishedHtml: string | null;
+  restoredPhrases: string[];
 }
 
 function parseHumanPassDiff(log: AuditLog): HumanPassDiffMeta | null {
@@ -171,8 +172,11 @@ function parseHumanPassDiff(log: AuditLog): HumanPassDiffMeta | null {
     const polishedHtml = typeof root[polishedKey] === "string" ? (root[polishedKey] as string) : null;
     const changed = root.changed !== false && (removedPhrases.length > 0 || (originalHtml !== null && polishedHtml !== null && originalHtml !== polishedHtml));
 
+    const restoredRaw = Array.isArray(root.restoredPhrases) ? root.restoredPhrases : [];
+    const restoredPhrases: string[] = restoredRaw.filter((s): s is string => typeof s === "string");
+
     if (!changed && removedPhrases.length === 0) return null;
-    return { changed, removedPhrases, originalHtml, polishedHtml };
+    return { changed, removedPhrases, originalHtml, polishedHtml, restoredPhrases };
   } catch {
     return null;
   }
@@ -849,11 +853,42 @@ function HumanPassInlineBanner({
     },
   });
 
+  // Task #2434 — Tilbakestill kun ÉN fjernet frase fra dette human-passet.
+  // Frasen kan klikkes direkte på chip-en så redaktøren slipper å rulle hele
+  // passet tilbake bare for å beholde ett enkelt fyllord.
+  const rollbackPhrase = useMutation({
+    mutationFn: async (vars: { auditId: string; phrase: string }) =>
+      apiRequest(`/api/admin/article-hub/${articleId}/human-pass/${vars.auditId}/rollback-phrase`, {
+        method: "POST",
+        body: JSON.stringify({ phrase: vars.phrase }),
+      }),
+    onSuccess: (_data, vars) => {
+      toast({
+        title: t("articleHub.aiHistoryTab.phraseRollbackOk", "Frase tilbakestilt"),
+        description: t("articleHub.aiHistoryTab.phraseRollbackOkDesc", "«{{phrase}}» er satt tilbake i artikkelen", { phrase: vars.phrase }),
+      });
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({
+        title: t("articleHub.aiHistoryTab.phraseRollbackFailed", "Kunne ikke tilbakestille frasen"),
+        description: msg,
+        variant: "destructive",
+      });
+    },
+  });
+
   if (!latest) return null;
 
   const { log, diff } = latest;
   const totalRemoved = diff.removedPhrases.reduce((sum, r) => sum + r.count, 0);
   const canRollback = diff.originalHtml !== null && diff.polishedHtml !== null;
+  const restoredSet = new Set(diff.restoredPhrases);
+  const isPhraseBusy = (phrase: string) =>
+    rollbackPhrase.isPending
+    && rollbackPhrase.variables?.auditId === log.id
+    && rollbackPhrase.variables?.phrase === phrase;
 
   return (
     <div
@@ -871,21 +906,50 @@ function HumanPassInlineBanner({
               className="mt-1 flex flex-wrap gap-1"
               data-testid="banner-human-pass-phrases"
             >
-              {diff.removedPhrases.slice(0, 8).map((r, idx) => (
-                <span
-                  key={`bnr-${log.id}-${idx}`}
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] border ${
-                    r.category === "connector"
-                      ? "border-amber-300 bg-white text-amber-800"
-                      : "border-rose-200 bg-white text-rose-800"
-                  }`}
-                  data-testid={`banner-human-pass-phrase-${idx}`}
-                >
-                  <X size={9} />
-                  <span className="line-through decoration-stone-500">«{r.phrase}»</span>
-                  {r.count > 1 && <span className="opacity-70">×{r.count}</span>}
-                </span>
-              ))}
+              {diff.removedPhrases.slice(0, 8).map((r, idx) => {
+                const isRestored = restoredSet.has(r.phrase);
+                const busy = isPhraseBusy(r.phrase);
+                return (
+                  <span
+                    key={`bnr-${log.id}-${idx}`}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] border ${
+                      isRestored
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                        : r.category === "connector"
+                          ? "border-amber-300 bg-white text-amber-800"
+                          : "border-rose-200 bg-white text-rose-800"
+                    }`}
+                    data-testid={`banner-human-pass-phrase-${idx}`}
+                  >
+                    <X size={9} />
+                    <span className={isRestored ? "" : "line-through decoration-stone-500"}>«{r.phrase}»</span>
+                    {r.count > 1 && <span className="opacity-70">×{r.count}</span>}
+                    {canRollback && !isRestored && (
+                      <button
+                        type="button"
+                        onClick={() => rollbackPhrase.mutate({ auditId: log.id, phrase: r.phrase })}
+                        disabled={busy || rollback.isPending}
+                        className="ml-0.5 inline-flex items-center justify-center rounded-sm hover:bg-amber-200/70 disabled:opacity-50 p-0.5"
+                        title={t("articleHub.aiHistoryTab.restorePhraseTitle", "Sett tilbake denne frasen")}
+                        aria-label={t("articleHub.aiHistoryTab.restorePhraseAria", "Sett tilbake «{{phrase}}»", { phrase: r.phrase })}
+                        data-testid={`button-banner-restore-phrase-${idx}`}
+                      >
+                        {busy
+                          ? <Loader2 size={9} className="animate-spin" />
+                          : <Undo2 size={9} />}
+                      </button>
+                    )}
+                    {isRestored && (
+                      <span
+                        className="text-[9px] uppercase tracking-wider text-emerald-700"
+                        data-testid={`banner-human-pass-phrase-restored-${idx}`}
+                      >
+                        {t("articleHub.aiHistoryTab.phraseRestoredBadge", "tilbake")}
+                      </span>
+                    )}
+                  </span>
+                );
+              })}
               {diff.removedPhrases.length > 8 && (
                 <span className="text-[10px] text-amber-800 px-1 py-0.5">
                   +{diff.removedPhrases.length - 8}
@@ -1278,6 +1342,33 @@ export function AiHistoryTab({
     },
   });
 
+  // Task #2434 — per-frase rollback fra historie-chips. Samme endepunkt som
+  // banner-chip-knappen i Innholds-fanen.
+  const rollbackHumanPassPhrase = useMutation({
+    mutationFn: async (vars: { auditId: string; phrase: string }) => {
+      if (!articleId) throw new Error("articleId mangler");
+      return apiRequest(`/api/admin/article-hub/${articleId}/human-pass/${vars.auditId}/rollback-phrase`, {
+        method: "POST",
+        body: JSON.stringify({ phrase: vars.phrase }),
+      });
+    },
+    onSuccess: (_data, vars) => {
+      toast({
+        title: t("articleHub.aiHistoryTab.phraseRollbackOk", "Frase tilbakestilt"),
+        description: t("articleHub.aiHistoryTab.phraseRollbackOkDesc", "«{{phrase}}» er satt tilbake i artikkelen", { phrase: vars.phrase }),
+      });
+      if (articleId) queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({
+        title: t("articleHub.aiHistoryTab.phraseRollbackFailed", "Kunne ikke tilbakestille frasen"),
+        description: msg,
+        variant: "destructive",
+      });
+    },
+  });
+
   // Task #1849 — aggregert «spart vs full-regen»-indikator. Vi sammenligner
   // sum av fix_outline-kostnad/varighet med snittet av regenerate_article-
   // kjøringer på samme artikkel. Hvis det finnes færre enn én regen-kjøring
@@ -1393,22 +1484,58 @@ export function AiHistoryTab({
                   </div>
                   {humanDiff && humanDiff.removedPhrases.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1" data-testid={`log-human-pass-removed-${l.id}`}>
-                      {humanDiff.removedPhrases.map((r, idx) => (
-                        <span
-                          key={`${l.id}-rp-${idx}`}
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] border ${
-                            r.category === "connector"
-                              ? "border-amber-200 bg-amber-50 text-amber-800"
-                              : "border-rose-200 bg-rose-50 text-rose-800"
-                          }`}
-                          title={r.category === "connector" ? t("articleHub.aiHistoryTab.connectorRemoved", "Konnektor fjernet") : t("articleHub.aiHistoryTab.fillerRemoved", "Fyllord fjernet")}
-                          data-testid={`log-human-pass-phrase-${l.id}-${idx}`}
-                        >
-                          <X size={9} />
-                          <span className="line-through decoration-stone-500">«{r.phrase}»</span>
-                          {r.count > 1 && <span className="opacity-70">×{r.count}</span>}
-                        </span>
-                      ))}
+                      {humanDiff.removedPhrases.map((r, idx) => {
+                        const restoredHere = humanDiff.restoredPhrases.includes(r.phrase);
+                        const phraseBusy = rollbackHumanPassPhrase.isPending
+                          && rollbackHumanPassPhrase.variables?.auditId === l.id
+                          && rollbackHumanPassPhrase.variables?.phrase === r.phrase;
+                        const phraseCanRollback = canRollback && !restoredHere;
+                        return (
+                          <span
+                            key={`${l.id}-rp-${idx}`}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] border ${
+                              restoredHere
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                : r.category === "connector"
+                                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                                  : "border-rose-200 bg-rose-50 text-rose-800"
+                            }`}
+                            title={restoredHere
+                              ? t("articleHub.aiHistoryTab.phraseRestoredTitle", "Frase tilbakestilt")
+                              : r.category === "connector"
+                                ? t("articleHub.aiHistoryTab.connectorRemoved", "Konnektor fjernet")
+                                : t("articleHub.aiHistoryTab.fillerRemoved", "Fyllord fjernet")}
+                            data-testid={`log-human-pass-phrase-${l.id}-${idx}`}
+                          >
+                            <X size={9} />
+                            <span className={restoredHere ? "" : "line-through decoration-stone-500"}>«{r.phrase}»</span>
+                            {r.count > 1 && <span className="opacity-70">×{r.count}</span>}
+                            {phraseCanRollback && (
+                              <button
+                                type="button"
+                                onClick={() => rollbackHumanPassPhrase.mutate({ auditId: l.id, phrase: r.phrase })}
+                                disabled={phraseBusy || (rollbackHumanPass.isPending && rollbackHumanPass.variables === l.id)}
+                                className="ml-0.5 inline-flex items-center justify-center rounded-sm hover:bg-stone-200/70 disabled:opacity-50 p-0.5"
+                                title={t("articleHub.aiHistoryTab.restorePhraseTitle", "Sett tilbake denne frasen")}
+                                aria-label={t("articleHub.aiHistoryTab.restorePhraseAria", "Sett tilbake «{{phrase}}»", { phrase: r.phrase })}
+                                data-testid={`button-log-restore-phrase-${l.id}-${idx}`}
+                              >
+                                {phraseBusy
+                                  ? <Loader2 size={9} className="animate-spin" />
+                                  : <Undo2 size={9} />}
+                              </button>
+                            )}
+                            {restoredHere && (
+                              <span
+                                className="text-[9px] uppercase tracking-wider text-emerald-700"
+                                data-testid={`log-human-pass-phrase-restored-${l.id}-${idx}`}
+                              >
+                                {t("articleHub.aiHistoryTab.phraseRestoredBadge", "tilbake")}
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
                   {humanDiff && (humanDiff.originalHtml || humanDiff.polishedHtml) && (

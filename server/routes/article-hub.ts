@@ -1512,6 +1512,142 @@ export function registerArticleHubRoutes(app: Express): void {
     }
   });
 
+  // Task #2434 — Tilbakestill ÉN frase fra et human-pass (i stedet for å rulle
+  // tilbake hele passet). Re-polerer originalHtml med den valgte frasen i en
+  // skip-liste, og bytter ut den nåværende «desired»-versjonen i artikkelen
+  // med den nye. Idempotent: spør med samme `phrase` to ganger gir 200 uten å
+  // endre noe. Loggføres som `human_pass_partial_rollback` for sporbarhet.
+  app.post("/api/admin/article-hub/:articleId/human-pass/:auditId/rollback-phrase", requireAdmin, async (req, res) => {
+    try {
+      const { articleId, auditId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      if (!isValidId(auditId)) return res.status(400).json({ error: "Ugyldig audit-ID" });
+
+      const phraseSchema = z.object({ phrase: z.string().trim().min(1).max(240) });
+      const parsed = phraseSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Mangler eller ugyldig `phrase` i body" });
+      }
+      const { phrase } = parsed.data;
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const [auditRow] = await db.select().from(aiAuditLogs)
+        .where(and(eq(aiAuditLogs.id, auditId), eq(aiAuditLogs.articleId, articleId)))
+        .limit(1);
+      if (!auditRow) return res.status(404).json({ error: "Audit-rad ikke funnet" });
+      if (auditRow.action !== "human_pass") {
+        return res.status(400).json({ error: "Audit-raden er ikke en human_pass-hendelse" });
+      }
+
+      let meta: Record<string, unknown> = {};
+      try { meta = JSON.parse(auditRow.metadata || "{}"); } catch { meta = {}; }
+      const originalHtml = typeof meta.originalHtml === "string" ? meta.originalHtml : null;
+      const polishedHtml = typeof meta.polishedHtml === "string" ? meta.polishedHtml : null;
+      const removedPhrasesRaw = Array.isArray(meta.removedPhrases) ? meta.removedPhrases : [];
+      const removedPhrases = removedPhrasesRaw.filter(
+        (r): r is { phrase: string; count?: number; category?: string } =>
+          typeof r === "object" && r !== null && typeof (r as { phrase?: unknown }).phrase === "string",
+      );
+      const restoredPhrases = Array.isArray(meta.restoredPhrases)
+        ? (meta.restoredPhrases as unknown[]).filter((s): s is string => typeof s === "string")
+        : [];
+      const partialDesiredContent = typeof meta.partialDesiredContent === "string"
+        ? (meta.partialDesiredContent as string)
+        : null;
+
+      if (!originalHtml || !polishedHtml) {
+        return res.status(409).json({
+          error: "Originalversjon ikke tilgjengelig — denne human-pass-kjøringen ble logget før diff-støtte",
+        });
+      }
+
+      const phraseInRemoved = removedPhrases.find((r) => r.phrase === phrase);
+      if (!phraseInRemoved) {
+        return res.status(400).json({ error: "Frasen ble ikke fjernet av dette human-passet" });
+      }
+
+      // Idempotens — frasen er allerede gjenopprettet.
+      if (restoredPhrases.includes(phrase)) {
+        return res.json({ success: true, alreadyRestored: true, restoredPhrases });
+      }
+
+      const { applyHumanPassWithDiff } = await import("../services/content-human-pass");
+      const desiredBefore = partialDesiredContent
+        ?? (restoredPhrases.length === 0
+          ? polishedHtml
+          : applyHumanPassWithDiff(originalHtml, { skipPhrases: restoredPhrases }).polishedHtml);
+      const desiredAfter = applyHumanPassWithDiff(originalHtml, {
+        skipPhrases: [...restoredPhrases, phrase],
+      }).polishedHtml;
+
+      if (desiredBefore === desiredAfter) {
+        // Skip-en hadde ingen effekt (pattern matchet ikke noe i originalHtml lenger,
+        // f.eks. fordi den ble dekket av en annen fjerning). Marker som restored
+        // for sporbarhet, men ingen tekst-endring trengs.
+        const updatedRestored = [...restoredPhrases, phrase];
+        const updatedMeta = { ...meta, restoredPhrases: updatedRestored };
+        await db.update(aiAuditLogs)
+          .set({ metadata: JSON.stringify(updatedMeta) })
+          .where(eq(aiAuditLogs.id, auditId));
+        await db.insert(aiAuditLogs).values({
+          articleId,
+          action: "human_pass_partial_rollback",
+          userMessage: null,
+          aiResponse: `Markerte «${phrase}» som tilbakestilt (ingen tekst-endring nødvendig)`,
+          suggestionType: "human_pass",
+          suggestionPreview: `Frase «${phrase}» — ingen effekt på nåværende tekst`.slice(0, 240),
+          wasApplied: false,
+          metadata: JSON.stringify({ rolledBackAuditId: auditId, phrase, noop: true }),
+        });
+        return res.json({ success: true, noop: true, restoredPhrases: updatedRestored });
+      }
+
+      const currentContent = article.content || "";
+      if (!currentContent.includes(desiredBefore)) {
+        return res.status(409).json({
+          error: "Den polerte teksten finnes ikke lenger uendret i artikkelen — kan ikke gjeninnføre frasen automatisk",
+        });
+      }
+      const updatedContent = currentContent.replace(desiredBefore, desiredAfter);
+
+      await db.update(articles).set({ content: updatedContent, updatedAt: new Date() })
+        .where(eq(articles.id, articleId));
+
+      const updatedRestored = [...restoredPhrases, phrase];
+      const updatedMeta = {
+        ...meta,
+        restoredPhrases: updatedRestored,
+        partialDesiredContent: desiredAfter,
+      };
+      await db.update(aiAuditLogs)
+        .set({ metadata: JSON.stringify(updatedMeta) })
+        .where(eq(aiAuditLogs.id, auditId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "human_pass_partial_rollback",
+        userMessage: null,
+        aiResponse: `Gjeninnførte «${phrase}» fra human-pass (audit ${auditId.slice(0, 8)}…)`,
+        suggestionType: "human_pass",
+        suggestionPreview: `Tilbakestilte enkelt-frase: «${phrase}»`.slice(0, 240),
+        wasApplied: true,
+        metadata: JSON.stringify({
+          rolledBackAuditId: auditId,
+          phrase,
+          category: phraseInRemoved.category ?? "filler",
+          source: meta.source ?? null,
+        }),
+      });
+
+      res.json({ success: true, restoredPhrases: updatedRestored });
+    } catch (error) {
+      logger.error("ArticleHub", "Human-pass partial rollback error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke tilbakestille frasen" });
+    }
+  });
+
   // Task #637 — novelty-rapport for artikkel (cached + force-refresh)
   app.get("/api/admin/article-hub/:articleId/novelty", requireAdmin, async (req, res) => {
     try {

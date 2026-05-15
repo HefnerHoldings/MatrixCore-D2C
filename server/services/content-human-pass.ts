@@ -53,11 +53,26 @@ interface RemovedPhrase {
   category: "filler" | "connector";
 }
 
-function reduceConnectorRepetition(text: string, removed: RemovedPhrase[]): string {
+// Task #2434 — Sjekker om en gitt frase-tekst (slik den ble logget i
+// `removedPhrases[i].phrase`) matcher en bestemt regex-pattern. Brukes til å
+// hoppe over enkelt-pattern under partial-rollback uten å koble logikken
+// hardt til pattern-indeksen.
+function patternMatchesPhrase(pattern: RegExp, phrase: string): boolean {
+  if (!phrase) return false;
+  const probe = new RegExp(pattern.source, pattern.flags.replace("g", ""));
+  return probe.test(phrase);
+}
+
+function reduceConnectorRepetition(
+  text: string,
+  removed: RemovedPhrase[],
+  skipPhrases: string[] = [],
+): string {
   // Tell forekomster av overbrukte konnektorer og fjern halvparten av
   // dem (de senere) så variasjonen øker uten å miste alle.
   let result = text;
   for (const re of OVERUSED_CONNECTORS) {
+    if (skipPhrases.some((p) => patternMatchesPhrase(re, p))) continue;
     const matches = Array.from(result.matchAll(re));
     if (matches.length <= 2) continue;
     const toRemove = Math.floor(matches.length / 2);
@@ -116,7 +131,11 @@ export interface HumanPassDiff {
   changed: boolean;
 }
 
-export function applyHumanPassWithDiff(html: string): HumanPassDiff {
+export function applyHumanPassWithDiff(
+  html: string,
+  options?: { skipPhrases?: string[] },
+): HumanPassDiff {
+  const skipPhrases = (options?.skipPhrases ?? []).filter((s) => typeof s === "string" && s.length > 0);
   const empty: HumanPassDiff = {
     originalHtml: html,
     polishedHtml: html,
@@ -130,7 +149,10 @@ export function applyHumanPassWithDiff(html: string): HumanPassDiff {
 
   // 1) Fjern fyllord. Pas på å bevare påfølgende kapitalisering ved
   //    å re-kapitalisere første bokstav i den resulterende setningen.
+  //    Task #2434 — `skipPhrases` lar partial-rollback hoppe over enkelt-
+  //    pattern slik at den frasen forblir i teksten.
   for (const { pattern, replacement } of FILLER_PHRASES) {
+    if (skipPhrases.some((p) => patternMatchesPhrase(pattern, p))) continue;
     const matches = Array.from(result.matchAll(pattern));
     if (matches.length === 0) continue;
     // Bruk første treff som representativ frase i loggen.
@@ -145,7 +167,7 @@ export function applyHumanPassWithDiff(html: string): HumanPassDiff {
   result = result.replace(/(<(?:p|li|h[1-6])[^>]*>)\s*([a-zæøå])/g, (_m, tag, ch) => `${tag}${ch.toUpperCase()}`);
 
   // 2) Variér konnektorer.
-  result = reduceConnectorRepetition(result, removed);
+  result = reduceConnectorRepetition(result, removed, skipPhrases);
 
   // 3) Variér setningslengde inne i <p>.
   result = varySentenceLength(result);
