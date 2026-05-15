@@ -1488,12 +1488,25 @@ export type LiveShowReactionItem = z.infer<typeof liveShowReactionItem>;
 
 // Task #2345 — vertens chat-melding tilbake til seerne. Vises tydelig
 // annerledes enn vanlig seer-chat, og kan pinnes over chat-strømmen.
+// Task #2362 — quote/reply: når verten svarer på en konkret seer-melding
+// snapshot-er vi tekst + visitor-stub fra den opprinnelige meldingen så
+// storefronten kan vise sitatet uten å slå opp den gamle chat-raden
+// (chat-rader rulles ut etter 5 min, men replies kan vises lengre).
+export const liveShowHostMessageReplyRef = z.object({
+  messageId: z.string(),
+  text: z.string(),
+  visitorId: z.string().nullable(),
+});
+export type LiveShowHostMessageReplyRef = z.infer<typeof liveShowHostMessageReplyRef>;
+
 export const liveShowHostMessage = z.object({
   id: z.string(),
   text: z.string(),
   hostName: z.string().nullable(),
   pinned: z.boolean(),
   createdAt: isoDate,
+  // Task #2362 — sett når meldingen er et svar på en seer-melding.
+  replyTo: liveShowHostMessageReplyRef.nullable().optional(),
 });
 export type LiveShowHostMessage = z.infer<typeof liveShowHostMessage>;
 

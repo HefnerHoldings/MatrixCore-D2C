@@ -662,6 +662,11 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           text: z.string().min(1).max(500),
           hostName: z.string().max(60).nullable().optional(),
           pinned: z.boolean().optional(),
+          // Task #2362 — verten svarer på en konkret seer-melding.
+          // Server slår opp seer-event-raden, verifiserer at den hører
+          // til samme show og er av kind=chat, og snapshot-er tekst +
+          // forkortet visitor-id i metadata. Storefronten viser sitatet.
+          replyToMessageId: z.string().min(1).max(64).nullable().optional(),
         });
         const parsed = schema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
@@ -673,12 +678,40 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           || (user?.email ? user.email.split("@")[0] : null)
           || "Vert";
         const userId = user?.id ?? null;
+
+        // Task #2362 — slå opp og snapshot referert seer-melding.
+        let replyTo: { messageId: string; text: string; visitorId: string | null } | null = null;
+        if (parsed.data.replyToMessageId) {
+          const [refEvt] = await db.select().from(liveShowEvents)
+            .where(and(eq(liveShowEvents.id, parsed.data.replyToMessageId), eq(liveShowEvents.showId, show.id)))
+            .limit(1);
+          if (!refEvt || refEvt.kind !== "chat") {
+            return res.status(404).json({ error: "reply_target_not_found" });
+          }
+          const refMd = (refEvt.metadata ?? {}) as { text?: unknown };
+          const refText = typeof refMd.text === "string" ? refMd.text : "";
+          if (!refText) return res.status(400).json({ error: "reply_target_empty" });
+          const visitorStub = refEvt.visitorId && refEvt.visitorId.length > 0
+            ? refEvt.visitorId.slice(-4) : null;
+          replyTo = {
+            messageId: refEvt.id,
+            text: refText.slice(0, 280),
+            visitorId: visitorStub,
+          };
+        }
+
         const createdAt = new Date();
         const [row] = await db.insert(liveShowEvents).values({
           showId: show.id,
           frontId: show.frontId,
           kind: "host_chat",
-          metadata: { text, hostName, hostUserId: userId, pinned: Boolean(parsed.data.pinned) },
+          metadata: {
+            text,
+            hostName,
+            hostUserId: userId,
+            pinned: Boolean(parsed.data.pinned),
+            ...(replyTo ? { replyTo } : {}),
+          },
         }).returning();
         if (parsed.data.pinned) {
           await db.update(liveShows).set({
@@ -692,6 +725,7 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           hostName,
           pinned: Boolean(parsed.data.pinned),
           createdAt: (row.createdAt ?? createdAt).toISOString(),
+          replyTo,
         };
         broadcastLive(show.slug, "live:host_chat", wireMsg);
         if (parsed.data.pinned) {

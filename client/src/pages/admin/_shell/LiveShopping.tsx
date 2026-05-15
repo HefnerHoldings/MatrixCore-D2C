@@ -138,12 +138,17 @@ export default function LiveShopping() {
     pinned: false,
   });
   const [hostChatBusy, setHostChatBusy] = useState(false);
+  // Task #2362 — verten kan svare på en konkret seer-melding fra
+  // sanntids-feeden. Når satt forwardes id-en til POST /host-chat, og
+  // serveren snapshot-er tekst/visitor på vert-eventet.
+  const [replyingTo, setReplyingTo] = useState<{ id: string; text: string; visitorStub: string } | null>(null);
   const [hostChatItems, setHostChatItems] = useState<Array<{
     id: string;
     text: string;
     hostName: string | null;
     pinned: boolean;
     createdAt: string;
+    replyTo: { messageId: string; text: string; visitorId: string | null } | null;
   }>>([]);
   const [hostChatPinnedId, setHostChatPinnedId] = useState<string | null>(null);
   // Task #2122 — antall storefront-klienter koblet på /ws/live for valgt show.
@@ -330,12 +335,29 @@ export default function LiveShopping() {
         .filter((e) => e.kind === "host_chat")
         .map((e) => {
           const meta = (e.metadata ?? {}) as Record<string, unknown>;
+          // Task #2362 — events-feeden bærer både snake_case (eldre)
+          // og camelCase (nye) replyTo-snapshot. Tolerer begge.
+          const rawReply = (meta.replyTo ?? meta.reply_to) as Record<string, unknown> | undefined;
+          let replyTo: { messageId: string; text: string; visitorId: string | null } | null = null;
+          if (rawReply && typeof rawReply === "object") {
+            const mid = String(rawReply.messageId ?? rawReply.message_id ?? "");
+            const txt = String(rawReply.text ?? "");
+            if (mid && txt) {
+              const vRaw = rawReply.visitorId ?? rawReply.visitor_id;
+              replyTo = {
+                messageId: mid,
+                text: txt,
+                visitorId: vRaw == null ? null : String(vRaw),
+              };
+            }
+          }
           return {
             id: String(meta.host_message_id ?? e.id),
             text: String(meta.text ?? ""),
             hostName: meta.host_name == null ? null : String(meta.host_name),
             pinned: Boolean(meta.pinned),
             createdAt: e.createdAt,
+            replyTo,
           };
         })
         .filter((m) => m.text);
@@ -359,6 +381,13 @@ export default function LiveShopping() {
     if (!text) return;
     setHostChatBusy(true);
     try {
+      const replySnapshot = replyingTo
+        ? {
+            messageId: replyingTo.id,
+            text: replyingTo.text,
+            visitorId: replyingTo.visitorStub || null,
+          }
+        : null;
       const res = await fetch(`/api/admin/live-shopping/${selectedId}/host-chat`, {
         method: "POST",
         credentials: "include",
@@ -367,6 +396,8 @@ export default function LiveShopping() {
           text,
           hostName: hostChatForm.hostName.trim() || undefined,
           pinned: hostChatForm.pinned,
+          // Task #2362 — referert seer-melding (hvis valgt fra feeden).
+          replyToMessageId: replyingTo?.id ?? null,
         }),
       });
       if (!res.ok) {
@@ -374,7 +405,12 @@ export default function LiveShopping() {
         return;
       }
       const data = await res.json().catch(() => ({} as Record<string, unknown>));
-      const msgId = typeof data?.id === "string" ? data.id : null;
+      const wire = (data && typeof data === "object" && "message" in data
+        ? (data as { message?: Record<string, unknown> }).message
+        : null) ?? null;
+      const msgId = typeof wire?.id === "string"
+        ? wire.id
+        : (typeof (data as { id?: unknown })?.id === "string" ? (data as { id: string }).id : null);
       const nowIso = new Date().toISOString();
       if (msgId) {
         setHostChatItems((prev) => {
@@ -385,11 +421,13 @@ export default function LiveShopping() {
             hostName: hostChatForm.hostName.trim() || null,
             pinned: hostChatForm.pinned,
             createdAt: nowIso,
+            replyTo: replySnapshot,
           }];
         });
         if (hostChatForm.pinned) setHostChatPinnedId(msgId);
       }
       setHostChatForm((f) => ({ ...f, text: "", pinned: false }));
+      setReplyingTo(null);
     } catch {
       setError("Kunne ikke sende vert-melding (nettverksfeil).");
     } finally {
@@ -790,7 +828,29 @@ export default function LiveShopping() {
                   const visitor = e.visitorId ? e.visitorId.slice(-4) : "anon";
                   let body: React.ReactNode = null;
                   if (e.kind === "chat") {
-                    body = <span><span className="font-medium">💬 chat</span> · {md.text}</span>;
+                    // Task #2362 — la verten svare på en konkret seer-melding
+                    // direkte fra feeden. Knappen forhåndsutfyller `replyingTo`
+                    // som vises som sitat over host-chat-input-en.
+                    const chatText = String(md.text ?? "");
+                    body = (
+                      <span className="flex items-center gap-2">
+                        <span className="flex-1 min-w-0">
+                          <span className="font-medium">💬 chat</span> · {chatText}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setReplyingTo({
+                            id: e.id,
+                            text: chatText,
+                            visitorStub: visitor === "anon" ? "" : visitor,
+                          })}
+                          className="text-[10px] border border-amber-200 bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded hover:bg-amber-100 shrink-0"
+                          data-testid={`button-reply-chat-${e.id}`}
+                        >
+                          ↩ Svar
+                        </button>
+                      </span>
+                    );
                   } else if (e.kind === "reaction") {
                     body = <span><span className="font-medium">{md.emoji ?? "👍"}</span> reaksjon</span>;
                   } else if (e.kind === "view") {
@@ -982,6 +1042,28 @@ export default function LiveShopping() {
                   </div>
                 </div>
               </div>
+              {/* Task #2362 — sitat-preview når verten svarer på en seer-melding. */}
+              {replyingTo && (
+                <div
+                  className="border-l-4 border-amber-400 bg-white px-3 py-2 text-xs flex items-start gap-2"
+                  data-testid="panel-reply-preview"
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[10px] uppercase tracking-wide text-amber-700 font-semibold">
+                      Svarer {replyingTo.visitorStub ? `på ${replyingTo.visitorStub}` : "på seer"}
+                    </div>
+                    <div className="text-slate-700 truncate" data-testid="text-reply-preview">{replyingTo.text}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    className="text-[11px] border border-slate-200 px-2 py-0.5 rounded hover:bg-slate-50"
+                    data-testid="button-cancel-reply"
+                  >
+                    Avbryt
+                  </button>
+                </div>
+              )}
               <div className="grid grid-cols-12 gap-2 items-start">
                 <input
                   className="border border-slate-200 px-2 py-1 text-sm col-span-3"
@@ -1038,6 +1120,15 @@ export default function LiveShopping() {
                             {m.hostName ?? "Vert"} · {new Date(m.createdAt).toLocaleTimeString("no-NO")}
                             {isPinned && <span className="ml-2 text-amber-900">📌 pinnet</span>}
                           </div>
+                          {/* Task #2362 — sitat når meldingen er et svar. */}
+                          {m.replyTo && (
+                            <div
+                              className="border-l-2 border-amber-300 pl-2 my-1 text-[11px] text-slate-500 italic truncate"
+                              data-testid={`text-host-reply-${m.id}`}
+                            >
+                              {m.replyTo.visitorId ? `${m.replyTo.visitorId}: ` : ""}{m.replyTo.text}
+                            </div>
+                          )}
                           <div className="text-slate-800">{m.text}</div>
                         </div>
                         <button

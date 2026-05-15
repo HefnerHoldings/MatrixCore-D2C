@@ -4909,15 +4909,35 @@ export function registerStorefrontV1Routes(app: Express): void {
           }
         }
         const mapHost = (r: typeof hostRows[number]) => {
-          const md = (r.metadata ?? {}) as { text?: unknown; hostName?: unknown };
+          const md = (r.metadata ?? {}) as {
+            text?: unknown;
+            hostName?: unknown;
+            replyTo?: { messageId?: unknown; text?: unknown; visitorId?: unknown } | null;
+          };
           const text = typeof md.text === "string" ? md.text : "";
           if (!text) return null;
+          // Task #2362 — propager evt. snapshotted reply-referanse til
+          // storefronten så den kan vise sitatet over vert-meldingen.
+          let replyTo: { messageId: string; text: string; visitorId: string | null } | null = null;
+          const ref = md.replyTo;
+          if (ref && typeof ref === "object") {
+            const mid = typeof ref.messageId === "string" ? ref.messageId : "";
+            const rtxt = typeof ref.text === "string" ? ref.text : "";
+            if (mid && rtxt) {
+              replyTo = {
+                messageId: mid,
+                text: rtxt,
+                visitorId: typeof ref.visitorId === "string" && ref.visitorId.length > 0 ? ref.visitorId : null,
+              };
+            }
+          }
           return {
             id: r.id,
             text,
             hostName: typeof md.hostName === "string" && md.hostName.length > 0 ? md.hostName : null,
             pinned: r.id === pinnedId,
             createdAt: r.createdAt.toISOString(),
+            replyTo,
           };
         };
         const hostMessages = hostRows

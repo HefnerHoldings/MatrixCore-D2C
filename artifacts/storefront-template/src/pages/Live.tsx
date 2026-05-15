@@ -218,12 +218,29 @@ export default function Live() {
             // Task #2345 — verten chatter tilbake. Append uten å vente
             // på neste poll; pinned-flagg respekteres i banneret nedenfor.
             if (msg?.type === "live:host_chat" && msg.data?.id) {
+              // Task #2362 — WS-payloaden kan inneholde et `replyTo`-snapshot
+              // (messageId/text/visitorId) når verten svarer på en seer-melding.
+              const rawReply = msg.data?.replyTo;
+              let replyTo: LiveShowHostMessage["replyTo"] = null;
+              if (rawReply && typeof rawReply === "object") {
+                const mid = typeof rawReply.messageId === "string" ? rawReply.messageId : "";
+                const rtxt = typeof rawReply.text === "string" ? rawReply.text : "";
+                if (mid && rtxt) {
+                  replyTo = {
+                    messageId: mid,
+                    text: rtxt,
+                    visitorId: typeof rawReply.visitorId === "string" && rawReply.visitorId.length > 0
+                      ? rawReply.visitorId : null,
+                  };
+                }
+              }
               const incoming: LiveShowHostMessage = {
                 id: String(msg.data.id),
                 text: String(msg.data.text ?? ""),
                 hostName: msg.data.hostName == null ? null : String(msg.data.hostName),
                 pinned: Boolean(msg.data.pinned),
                 createdAt: String(msg.data.createdAt ?? new Date().toISOString()),
+                replyTo,
               };
               if (!incoming.text) return;
               setHostMessages((prev) => {
@@ -486,6 +503,25 @@ export default function Live() {
             <div style={{ fontSize: 11, color: "#d4af37", letterSpacing: 0.5, textTransform: "uppercase", fontWeight: 600 }}>
               Fra {pinnedHostMessage.hostName ?? "verten"}
             </div>
+            {/* Task #2362 — sitat når den pinnede meldingen er et svar. */}
+            {pinnedHostMessage.replyTo && (
+              <div
+                style={{
+                  borderLeft: "2px solid #d4af37",
+                  paddingLeft: 8,
+                  margin: "4px 0",
+                  fontSize: 12,
+                  color: "#cdb887",
+                  fontStyle: "italic",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+                data-testid="text-pinned-host-reply"
+              >
+                {pinnedHostMessage.replyTo.visitorId ? `${pinnedHostMessage.replyTo.visitorId}: ` : ""}{pinnedHostMessage.replyTo.text}
+              </div>
+            )}
             <div style={{ fontSize: 14, fontWeight: 500 }} data-testid="text-pinned-host">{pinnedHostMessage.text}</div>
           </div>
         </div>
@@ -545,9 +581,30 @@ export default function Live() {
                   }}
                   data-testid={`msg-host-${m.id}`}
                 >
-                  <span style={{ color: "#d4af37", marginRight: 6, fontWeight: 700, fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" }}>
-                    ★ {m.hostName ?? "Vert"}
-                  </span>
+                  <div>
+                    <span style={{ color: "#d4af37", marginRight: 6, fontWeight: 700, fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" }}>
+                      ★ {m.hostName ?? "Vert"}
+                    </span>
+                  </div>
+                  {/* Task #2362 — sitat over verts-svaret. */}
+                  {m.replyTo && (
+                    <div
+                      style={{
+                        borderLeft: "2px solid #d4af37",
+                        paddingLeft: 6,
+                        margin: "4px 0",
+                        fontSize: 11,
+                        color: "#cdb887",
+                        fontStyle: "italic",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                      data-testid={`text-host-reply-${m.id}`}
+                    >
+                      {m.replyTo.visitorId ? `${m.replyTo.visitorId}: ` : ""}{m.replyTo.text}
+                    </div>
+                  )}
                   <span>{m.text}</span>
                 </div>
               ) : (
