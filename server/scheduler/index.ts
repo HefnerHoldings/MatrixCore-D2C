@@ -479,9 +479,11 @@ async function runHourlyTasks(): Promise<void> {
       // Task #2305 — CDP V2 hourly reverse-ETL (frequency='hourly').
       (await import("../services/cdp/reverse-etl")).runAllScheduledSyncs("hourly"),
       processChannelHourlySync(),
+      // Task #2496 — DAM rights-management: 30-dagers varsel + auto-hide.
+      (await import("./dam-license-expiry")).processDamLicenseExpiryJob(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

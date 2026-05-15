@@ -29,7 +29,7 @@ import {
   diffVersions,
   rollbackToVersion,
 } from "../services/pim/product-master";
-import { applyMatrixToProduct, bulkUpdateVariants } from "../services/pim/variant-matrix";
+import { applyMatrixToProduct, bulkUpdateVariants, validateSkuConflicts, bulkUpdateVariantsByIds } from "../services/pim/variant-matrix";
 import { setTranslation, listTranslations, aiTranslate } from "../services/pim/translations";
 import {
   setChannelOverride,
@@ -240,7 +240,7 @@ async function bulkUpdate(req: Request, res: Response) {
       }),
     });
     const parsed = schema.parse(req.body);
-    const updated = await bulkUpdateVariants({ productId: req.params.productId, ...parsed });
+    const updated = await bulkUpdateVariants({ productId: req.params.productId, ...parsed, actorId: (req as any).user?.id ?? null });
     res.json({ updated });
   } catch (err) {
     res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
@@ -428,6 +428,59 @@ async function upsertChannelMapping(req: Request, res: Response) {
 // Eksporter intern helper for andre route-filer.
 export { assertVariantInTenant };
 
+// =====================================================================
+// Task #2496 — SKU/EAN konflikt-validering for variant-matrisen.
+// =====================================================================
+async function validateSkuRoute(req: Request, res: Response): Promise<void> {
+  const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+  const productId = req.params.productId;
+  if (!(await assertProductInTenant(productId, tenantId, res))) return;
+  const schema = z.object({
+    candidates: z.array(z.object({
+      sku: z.string().trim().min(1).max(120),
+      ean: z.string().nullish(),
+      rowKey: z.string().optional(),
+    })).max(500),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Ugyldig payload", issues: parsed.error.issues }); return; }
+  try {
+    const result = await validateSkuConflicts({ tenantId, productId, candidates: parsed.data.candidates });
+    res.json(result);
+  } catch (err) {
+    logger.error(TAG, "validateSku feilet", { err: String(err) });
+    res.status(500).json({ error: "Validering feilet" });
+  }
+}
+
+async function bulkUpdateByIdsRoute(req: Request, res: Response): Promise<void> {
+  const tenantId = tenantOrFail(req, res); if (!tenantId) return;
+  const productId = req.params.productId;
+  if (!(await assertProductInTenant(productId, tenantId, res))) return;
+  const schema = z.object({
+    rows: z.array(z.object({
+      variantId: z.string().uuid(),
+      sku: z.string().trim().min(1).max(120).optional(),
+      ean: z.string().nullish(),
+      priceOre: z.number().int().nullish(),
+      inventoryQty: z.number().int().nullish(),
+      status: z.string().optional(),
+    })).max(500),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Ugyldig payload", issues: parsed.error.issues }); return; }
+  try {
+    const result = await bulkUpdateVariantsByIds({
+      tenantId, productId, rows: parsed.data.rows, actorId: actorId(req),
+    });
+    if (result.conflicts.length > 0) { res.status(409).json(result); return; }
+    res.json(result);
+  } catch (err) {
+    logger.error(TAG, "bulkUpdateByIds feilet", { err: String(err) });
+    res.status(500).json({ error: "Bulk-update feilet" });
+  }
+}
+
 export function registerAdminPimRoutes(app: Express) {
   // versjoner
   app.get("/api/admin/products/:productId/versions", requireAdmin, listProductVersions);
@@ -444,6 +497,9 @@ export function registerAdminPimRoutes(app: Express) {
   app.get("/api/admin/products/:productId/variants", requireAdmin, listVariantsRoute);
   app.post("/api/admin/products/:productId/variants/matrix", requireAdmin, applyMatrix);
   app.post("/api/admin/products/:productId/variants/bulk", requireAdmin, bulkUpdate);
+  // Task #2496 — SKU/EAN-konflikt-validering + bulk-edit pr. variant-id.
+  app.post("/api/admin/products/:productId/variants/validate-sku", requireAdmin, validateSkuRoute);
+  app.post("/api/admin/products/:productId/variants/bulk-by-ids", requireAdmin, bulkUpdateByIdsRoute);
   // Per-variant patch: SKU/EAN/GTIN/pris/lager/status. Brukes av variant-
   // matrise-tabellen for å redigere én rad om gangen.
   app.patch("/api/admin/variants/:variantId", requireAdmin, patchVariant);

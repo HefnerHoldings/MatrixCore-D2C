@@ -329,4 +329,52 @@ export async function ensurePimDamSchema(): Promise<void> {
   // product_versions.status. Idempotent.
   await db.execute(sql`UPDATE products SET master_status = 'in_review' WHERE master_status = 'review'`);
   await db.execute(sql`UPDATE product_versions SET status = 'in_review' WHERE status = 'review'`);
+
+  // Task #2496 — DAM rights-management. Lisens-kolonner på assets +
+  // dam_license_history audit-tabell. Speiles i shared/schema/dam.ts.
+  await db.execute(sql`ALTER TABLE assets ADD COLUMN IF NOT EXISTS license_type text NOT NULL DEFAULT 'unknown'`);
+  await db.execute(sql`ALTER TABLE assets ADD COLUMN IF NOT EXISTS license_holder text`);
+  await db.execute(sql`ALTER TABLE assets ADD COLUMN IF NOT EXISTS license_proof_url text`);
+  await db.execute(sql`ALTER TABLE assets ADD COLUMN IF NOT EXISTS license_notes text`);
+  await db.execute(sql`ALTER TABLE assets ADD COLUMN IF NOT EXISTS license_expires_at timestamp`);
+  await db.execute(sql`ALTER TABLE assets ADD COLUMN IF NOT EXISTS license_expiry_warning_sent_at timestamp`);
+  await db.execute(sql`ALTER TABLE assets ADD COLUMN IF NOT EXISTS license_hidden_at timestamp`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS assets_license_expires_idx ON assets(license_expires_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS assets_license_type_idx ON assets(license_type)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS dam_license_history (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      asset_id varchar NOT NULL,
+      action text NOT NULL,
+      before_json jsonb,
+      after_json jsonb NOT NULL,
+      actor_id varchar,
+      reason text,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS dam_license_history_asset_idx ON dam_license_history(asset_id, created_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS dam_license_history_tenant_idx ON dam_license_history(tenant_id, created_at)`);
+
+  // Task #2496 — product_channel_projections. AI-oversettelses-output
+  // pr. (product, channel, locale). Speiles i shared/schema/pim.ts.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS product_channel_projections (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      product_id varchar NOT NULL,
+      channel_key text NOT NULL DEFAULT 'default',
+      locale text NOT NULL,
+      locale_data jsonb NOT NULL,
+      source text NOT NULL DEFAULT 'manual',
+      reviewed_at timestamp,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS product_channel_projections_uq ON product_channel_projections(product_id, channel_key, locale)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS product_channel_projections_tenant_idx ON product_channel_projections(tenant_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS product_channel_projections_locale_idx ON product_channel_projections(locale)`);
 }
