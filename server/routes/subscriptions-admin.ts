@@ -29,6 +29,7 @@ import {
   type Subscription,
 } from "@shared/schema";
 import { subscriptionMetadataSchema } from "@shared/schema/subscription-metadata";
+import { logAudit } from "../audit";
 
 const phaseInputSchema = insertSubscriptionPlanPhaseSchema.omit({ planId: true });
 const tierInputSchema = insertLoyaltyTierSchema.omit({ planId: true });
@@ -112,6 +113,10 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const created = await subStorage.createSubscriptionPlan(planData);
     if (phases && phases.length > 0) await subStorage.replacePlanPhases(created.id, phases);
     if (loyaltyTiers && loyaltyTiers.length > 0) await subStorage.replaceLoyaltyTiers(created.id, loyaltyTiers);
+    await logAudit(req, "subscription_plan.create", "subscription_plan", created.id, {
+      name: created.name,
+      slug: created.slug,
+    });
     res.status(201).json({
       ...created,
       phases: await subStorage.listPlanPhases(created.id),
@@ -130,6 +135,11 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     if (!updated) return res.status(404).json({ error: "Plan ikke funnet" });
     if (phases) await subStorage.replacePlanPhases(req.params.id, phases);
     if (loyaltyTiers) await subStorage.replaceLoyaltyTiers(req.params.id, loyaltyTiers);
+    await logAudit(req, "subscription_plan.update", "subscription_plan", updated.id, {
+      fields: Object.keys(planData),
+      replacedPhases: !!phases,
+      replacedLoyaltyTiers: !!loyaltyTiers,
+    });
     res.json({
       ...updated,
       phases: await subStorage.listPlanPhases(req.params.id),
@@ -165,6 +175,12 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     if (migrateExistingSubs) {
       migratedCount = await subStorage.migrateActiveSubscriptionsToVersion(req.params.id, version.id);
     }
+    await logAudit(req, "subscription_plan.version_created", "subscription_plan", req.params.id, {
+      versionId: version.id,
+      migrateExistingSubs: migrateExistingSubs === true,
+      migratedCount,
+      notes: notes ?? null,
+    });
     res.status(201).json({ version, migratedCount });
   }));
 
@@ -178,6 +194,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     }
     const ok = await subStorage.deleteSubscriptionPlan(req.params.id);
     if (!ok) return res.status(404).json({ error: "Plan ikke funnet" });
+    await logAudit(req, "subscription_plan.delete", "subscription_plan", req.params.id);
     res.json({ ok: true });
   }));
 
@@ -229,6 +246,10 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       const created = await subStorage.createSubscriptionPlanTemplate(tplData);
       if (phases && phases.length > 0) await subStorage.replaceTemplatePhases(created.id, phases);
       if (loyaltyTiers && loyaltyTiers.length > 0) await subStorage.replaceTemplateLoyaltyTiers(created.id, loyaltyTiers);
+      await logAudit(req, "subscription_plan_template.create", "subscription_plan_template", created.id, {
+        slug: created.slug,
+        name: created.name,
+      });
       res.status(201).json({
         ...created,
         phases: await subStorage.listTemplatePhases(created.id),
@@ -253,6 +274,11 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       if (!updated) return res.status(404).json({ error: "Mal ikke funnet" });
       if (phases) await subStorage.replaceTemplatePhases(req.params.id, phases);
       if (loyaltyTiers) await subStorage.replaceTemplateLoyaltyTiers(req.params.id, loyaltyTiers);
+      await logAudit(req, "subscription_plan_template.update", "subscription_plan_template", updated.id, {
+        fields: Object.keys(tplData),
+        replacedPhases: !!phases,
+        replacedLoyaltyTiers: !!loyaltyTiers,
+      });
       res.json({
         ...updated,
         phases: await subStorage.listTemplatePhases(req.params.id),
@@ -270,6 +296,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       }
       const ok = await subStorage.deleteSubscriptionPlanTemplate(req.params.id);
       if (!ok) return res.status(404).json({ error: "Mal ikke funnet" });
+      await logAudit(req, "subscription_plan_template.delete", "subscription_plan_template", req.params.id);
       res.json({ ok: true });
     }));
 
@@ -363,6 +390,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const { until } = schema.parse(req.body || {});
     const result = await actions.pauseSubscription(sub.id, { until: until ? new Date(until) : null, actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    await logAudit(req, "subscription.pause", "subscription", sub.id, { until: until ?? null });
     res.json(result);
   }));
 
@@ -371,6 +399,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     if (!sub) return;
     const result = await actions.resumeSubscription(sub.id, { actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    await logAudit(req, "subscription.resume", "subscription", sub.id);
     res.json(result);
   }));
 
@@ -382,6 +411,9 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     await notifySubscriptionAction(sub.id, "subscription_skip_next", {
       newDate: formatNoDate(result.subscription?.nextBillingAt ?? null),
     });
+    await logAudit(req, "subscription.skip_next", "subscription", sub.id, {
+      nextBillingAt: result.subscription?.nextBillingAt ?? null,
+    });
     res.json(result);
   }));
 
@@ -392,6 +424,10 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const { atPeriodEnd, reason } = schema.parse(req.body || {});
     const result = await actions.cancelSubscription(sub.id, { atPeriodEnd, reason, actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    await logAudit(req, "subscription.cancel", "subscription", sub.id, {
+      atPeriodEnd,
+      reason: reason ?? null,
+    });
     res.json(result);
   }));
 
@@ -402,6 +438,10 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const { newPlanId } = schema.parse(req.body || {});
     const result = await actions.changePlan(sub.id, { newPlanId, actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    await logAudit(req, "subscription.change_plan", "subscription", sub.id, {
+      previousPlanId: sub.planId ?? null,
+      newPlanId,
+    });
     res.json(result);
   }));
 
@@ -433,6 +473,11 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       timingLine,
       newDate: formatNoDate(result.subscription?.nextBillingAt ?? null),
     });
+    await logAudit(req, "subscription.swap_plan", "subscription", sub.id, {
+      previousPlanId: sub.planId ?? null,
+      newPlanId,
+      timing,
+    });
     res.json(result);
   }));
 
@@ -443,6 +488,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const { date } = schema.parse(req.body || {});
     const result = await actions.setNextBillingAt(sub.id, { date: new Date(date), actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    await logAudit(req, "subscription.set_next_billing", "subscription", sub.id, { date });
     res.json(result);
   }));
 
@@ -485,6 +531,7 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const { amount } = schema.parse(req.body || {});
     const result = await actions.overrideNextPrice(sub.id, { amount, actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    await logAudit(req, "subscription.override_price", "subscription", sub.id, { amountOre: amount });
     res.json(result);
   }));
 
@@ -646,6 +693,12 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       }
       try {
         const created = await subStorage.createMultiSubscriptionDiscountRule(parsed);
+        await logAudit(req, "multi_subscription_discount_rule.create", "multi_subscription_discount_rule", created.id, {
+          frontId: parsed.frontId,
+          minActiveSubs: parsed.minActiveSubs,
+          discountMode: parsed.discountMode,
+          value: parsed.value,
+        });
         res.status(201).json(created);
       } catch (err: any) {
         if (err?.code === "23505") {
@@ -677,6 +730,9 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       }
       try {
         const updated = await subStorage.updateMultiSubscriptionDiscountRule(req.params.id, parsed);
+        await logAudit(req, "multi_subscription_discount_rule.update", "multi_subscription_discount_rule", req.params.id, {
+          fields: Object.keys(parsed),
+        });
         res.json(updated);
       } catch (err: any) {
         if (err?.code === "23505") {
@@ -694,6 +750,9 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       }
       const ok = await subStorage.deleteMultiSubscriptionDiscountRule(req.params.id);
       if (!ok) return res.status(404).json({ error: "Regel ikke funnet" });
+      await logAudit(req, "multi_subscription_discount_rule.delete", "multi_subscription_discount_rule", req.params.id, {
+        frontId: existing.frontId,
+      });
       res.json({ ok: true });
     }));
   

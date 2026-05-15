@@ -24,7 +24,7 @@ import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
-import { requireAdmin } from "../auth";
+import { requireAdmin, requireAuditAccess, type AuditAccessRequest } from "../auth";
 import {
   getActivityLogRetentionSettings,
   updateActivityLogRetentionSettings,
@@ -228,7 +228,7 @@ function buildWhereSql(filters: z.infer<typeof filterSchema>) {
   return sql` WHERE ${sql.join(fragments, sql` AND `)}`;
 }
 
-async function queryActivity(filters: z.infer<typeof filterSchema>): Promise<{ events: ActivityEvent[]; total: number }> {
+async function queryActivity(filters: z.infer<typeof filterSchema>, unmasked: boolean): Promise<{ events: ActivityEvent[]; total: number }> {
   const sources = filters.sources && filters.sources.length > 0 ? filters.sources : SOURCES;
   const selects = selectsForSources(sources);
   if (selects.length === 0) return { events: [], total: 0 };
@@ -251,27 +251,38 @@ async function queryActivity(filters: z.infer<typeof filterSchema>): Promise<{ e
   const totalRow = Array.isArray(rawCount) ? rawCount[0] : undefined;
   const total = totalRow ? Number((totalRow as Record<string, unknown>).total ?? 0) : 0;
 
-  const events: ActivityEvent[] = (rawRows as Record<string, unknown>[]).map((r) => ({
-    id: String(r.id),
-    source: r.source as ActivitySource,
-    occurredAt: r.occurred_at instanceof Date ? r.occurred_at.toISOString() : String(r.occurred_at ?? ""),
-    actorType: (r.actor_type as ActivityEvent["actorType"]) ?? "unknown",
-    actorId: r.actor_id == null ? null : String(r.actor_id),
-    actorLabel: r.actor_label == null ? null : String(r.actor_label),
-    action: String(r.action ?? ""),
-    entityType: r.entity_type == null ? null : String(r.entity_type),
-    entityId: r.entity_id == null ? null : String(r.entity_id),
-    entityLabel: r.entity_label == null ? null : String(r.entity_label),
-    frontId: r.front_id == null ? null : String(r.front_id),
-    ipAddress: r.ip_address == null ? null : maskIp(String(r.ip_address)),
-    summary: String(r.summary ?? ""),
-    details: (r.details as Record<string, unknown> | null) ?? null,
-  }));
+  const events: ActivityEvent[] = (rawRows as Record<string, unknown>[]).map((r) => {
+    const rawIp = r.ip_address == null ? null : String(r.ip_address);
+    const rawActorLabel = r.actor_label == null ? null : String(r.actor_label);
+    const rawEntityLabel = r.entity_label == null ? null : String(r.entity_label);
+    const rawEntityId = r.entity_id == null ? null : String(r.entity_id);
+    const rawEntityType = r.entity_type == null ? null : String(r.entity_type);
+    const rawDetails = (r.details as Record<string, unknown> | null) ?? null;
+    const rawSummary = String(r.summary ?? "");
+
+    return {
+      id: String(r.id),
+      source: r.source as ActivitySource,
+      occurredAt: r.occurred_at instanceof Date ? r.occurred_at.toISOString() : String(r.occurred_at ?? ""),
+      actorType: (r.actor_type as ActivityEvent["actorType"]) ?? "unknown",
+      actorId: r.actor_id == null ? null : String(r.actor_id),
+      actorLabel: unmasked ? rawActorLabel : maskEmailIfPresent(rawActorLabel),
+      action: String(r.action ?? ""),
+      entityType: rawEntityType,
+      entityId: unmasked ? rawEntityId : maskEntityIdForType(rawEntityType, rawEntityId),
+      entityLabel: unmasked ? rawEntityLabel : maskEmailIfPresent(rawEntityLabel),
+      frontId: r.front_id == null ? null : String(r.front_id),
+      ipAddress: rawIp == null ? null : (unmasked ? maskIp(rawIp) : maskIpStrict(rawIp)),
+      summary: unmasked ? rawSummary : maskTextPii(rawSummary),
+      details: unmasked ? rawDetails : scrubDetailsPii(rawDetails),
+    };
+  });
 
   return { events, total };
 }
 
-// Enkel PII-maskering: skjul siste oktett av IPv4 og host-delen av IPv6.
+// Standard-maskering (vises også til `audit:read`-brukere): skjul siste oktett
+// av IPv4 og host-delen av IPv6. Kunde-IDer og e-post er bevart.
 function maskIp(ip: string): string {
   if (!ip) return ip;
   const v4 = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/;
@@ -282,6 +293,80 @@ function maskIp(ip: string): string {
     if (parts.length > 2) return `${parts.slice(0, 2).join(":")}:…`;
   }
   return ip;
+}
+
+// Task #2286 — Strengere PII-maskering for vanlige admins uten `audit:read`.
+// Vi skjuler hele IPen, hash-ish'er e-post, kunde-IDer og scrubber JSONB-
+// payloaden så vi ikke lekker felter som `email`, `phone`, `address` osv.
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const PHONE_RE = /\+?\d[\d\s().-]{6,}\d/g;
+const PII_KEY_RE = /(email|e_?post|phone|telefon|mobil|address|adresse|street|gate|postnr|postal|zip|city|by|country|land|ssn|fnr|dnr|personnr|tax_?id|orgnr|firstname|fornavn|lastname|etternavn|fullname|birth|fødsel|ip|ip_?address|customer_?id|customerid)/i;
+
+function maskEmail(value: string): string {
+  const at = value.indexOf("@");
+  if (at < 1) return "***";
+  const local = value.slice(0, at);
+  const domain = value.slice(at + 1);
+  const head = local.slice(0, 1);
+  const dot = domain.lastIndexOf(".");
+  const tld = dot >= 0 ? domain.slice(dot) : "";
+  return `${head}***@***${tld}`;
+}
+
+function maskEmailIfPresent(value: string | null): string | null {
+  if (value == null) return null;
+  return value.replace(EMAIL_RE, (m) => maskEmail(m));
+}
+
+function maskTextPii(value: string): string {
+  return value
+    .replace(EMAIL_RE, (m) => maskEmail(m))
+    .replace(PHONE_RE, "***");
+}
+
+function maskIpStrict(_ip: string): string {
+  return "***";
+}
+
+function maskEntityIdForType(entityType: string | null, entityId: string | null): string | null {
+  if (entityId == null) return null;
+  if (!entityType) return entityId;
+  const t = entityType.toLowerCase();
+  // Kunde-ID, brukere, abonnement og kontakter er PII-koblede; vis bare en kort
+  // prefiks så loggen fortsatt er navigerbar uten å avsløre hele IDen.
+  if (["customer", "customers", "user", "users", "subscriber", "subscription", "contact", "lead"].includes(t)) {
+    return entityId.length > 8 ? `${entityId.slice(0, 4)}…` : "***";
+  }
+  return entityId;
+}
+
+function scrubDetailsPii(value: unknown): Record<string, unknown> | null {
+  if (value == null) return null;
+  const scrubbed = scrubValue(value, 0);
+  if (scrubbed && typeof scrubbed === "object" && !Array.isArray(scrubbed)) {
+    return scrubbed as Record<string, unknown>;
+  }
+  return { value: scrubbed } as Record<string, unknown>;
+}
+
+function scrubValue(value: unknown, depth: number): unknown {
+  if (depth > 6) return "[…]";
+  if (value == null) return value;
+  if (typeof value === "string") return maskTextPii(value);
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.map((v) => scrubValue(v, depth + 1));
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (PII_KEY_RE.test(k)) {
+        out[k] = "***";
+      } else {
+        out[k] = scrubValue(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
 }
 
 function csvEscape(v: unknown): string {
@@ -308,7 +393,7 @@ function eventsToCsv(events: ActivityEvent[]): string {
 }
 
 export function registerAdminActivityRoutes(app: Express): void {
-  app.get("/api/admin/activity/sources", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/activity/sources", requireAuditAccess, async (_req, res) => {
     res.json({ sources: SOURCES });
   });
 
@@ -345,7 +430,7 @@ export function registerAdminActivityRoutes(app: Express): void {
     }
   });
 
-  app.get("/api/admin/activity", requireAdmin, async (req, res) => {
+  app.get("/api/admin/activity", requireAuditAccess, async (req, res) => {
     try {
       const sources = parseSources(req.query.sources);
       const parsed = filterSchema.parse({
@@ -354,13 +439,14 @@ export function registerAdminActivityRoutes(app: Express): void {
       });
       const wantsCsv = (req.query.format as string | undefined) === "csv";
       const effective = wantsCsv ? { ...parsed, limit: 5000, offset: 0 } : parsed;
-      const { events, total } = await queryActivity(effective);
+      const unmasked = (req as AuditAccessRequest).hasAuditRead === true;
+      const { events, total } = await queryActivity(effective, unmasked);
       if (wantsCsv) {
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader("Content-Disposition", `attachment; filename="aktivitet-${new Date().toISOString().slice(0, 10)}.csv"`);
         return res.send(eventsToCsv(events));
       }
-      res.json({ events, total, limit: parsed.limit, offset: parsed.offset });
+      res.json({ events, total, limit: parsed.limit, offset: parsed.offset, masked: !unmasked });
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ error: "Ugyldig filter", details: err.flatten() });

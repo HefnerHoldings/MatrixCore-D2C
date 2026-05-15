@@ -854,36 +854,36 @@ export default function Driftsko() {
               { id: "video"    as TabId, label: "Video",                 icon: Film,       count: counts.video },
               { id: "schedule" as TabId, label: "Innhold & rapporter",   icon: ListChecks, count: counts.schedule },
               { id: "sync"     as TabId, label: "Synk & integrasjoner", icon: Plug,       count: counts.sync },
-            ]).map((t) => {
-              const Icon = t.icon;
-              const active = tab === t.id;
+            ]).map((tabDef) => {
+              const Icon = tabDef.icon;
+              const active = tab === tabDef.id;
               return (
                 <button
                   type="button"
-                  key={t.id}
-                  onClick={() => switchTab(t.id)}
+                  key={tabDef.id}
+                  onClick={() => switchTab(tabDef.id)}
                   className={`px-4 py-2.5 text-[12px] inline-flex items-center gap-2 border-b-2 -mb-px ${
                     active ? "border-stone-900 text-stone-900 font-semibold" : "border-transparent text-stone-500 hover:text-stone-900"
                   }`}
-                  data-testid={`tab-driftko-${t.id}`}
+                  data-testid={`tab-driftko-${tabDef.id}`}
                 >
                   <Icon className="w-3.5 h-3.5" strokeWidth={1.5} />
-                  <span>{t.label}</span>
-                  {t.count.active > 0 && (
+                  <span>{tabDef.label}</span>
+                  {tabDef.count.active > 0 && (
                     <span
                       className="ml-1 text-[9px] px-1.5 py-0.5 bg-blue-100 text-blue-800 font-bold tabular-nums"
-                      data-testid={`tab-active-${t.id}`}
+                      data-testid={`tab-active-${tabDef.id}`}
                     >
-                      {t.count.active}
+                      {tabDef.count.active}
                     </span>
                   )}
-                  {t.count.failed > 0 && (
+                  {tabDef.count.failed > 0 && (
                     <span
                       className="text-[9px] px-1.5 py-0.5 bg-red-100 text-red-800 font-bold tabular-nums"
-                      title={ t("driftsko.feilet", { tcountfailed: t.count.failed })}
-                      data-testid={`tab-failed-${t.id}`}
+                      title={t("driftsko.feilet", { tcountfailed: tabDef.count.failed })}
+                      data-testid={`tab-failed-${tabDef.id}`}
                     >
-                      {t.count.failed}
+                      {tabDef.count.failed}
                     </span>
                   )}
                 </button>

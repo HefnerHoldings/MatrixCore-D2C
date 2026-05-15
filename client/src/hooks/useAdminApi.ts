@@ -866,6 +866,7 @@ export interface UnifiedActivityResponse {
   total: number;
   limit: number;
   offset: number;
+  masked?: boolean;
 }
 
 export interface UnifiedActivityFilters {

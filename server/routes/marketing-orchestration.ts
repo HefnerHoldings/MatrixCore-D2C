@@ -26,6 +26,7 @@ import {
   fronts,
 } from "@shared/schema";
 import { z } from "zod";
+import { logAudit } from "../audit";
 
 const SUPPORTED_PLATFORMS = ["meta", "google", "tiktok"] as const;
 type Platform = (typeof SUPPORTED_PLATFORMS)[number];
@@ -682,6 +683,11 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
       });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(marketingFlows).values(parsed.data).returning();
+      await logAudit(req, "marketing_flow.create", "marketing_flow", row.id, {
+        name: row.name,
+        frontId: row.frontId,
+        status: row.status,
+      });
       res.status(201).json(row);
     } catch (err) {
       fail(res, "POST marketing/flows", err);
@@ -703,6 +709,12 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
         .set({ ...parsed.data, version: nextVersion, updatedAt: new Date() })
         .where(eq(marketingFlows.id, req.params.id))
         .returning();
+      await logAudit(req, "marketing_flow.update", "marketing_flow", row.id, {
+        fields: Object.keys(parsed.data),
+        previousStatus: existing.status,
+        nextStatus: row.status,
+        nextVersion,
+      });
       res.json(row);
     } catch (err) {
       fail(res, "PATCH marketing/flows/:id", err);
@@ -712,6 +724,7 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
   app.delete("/api/admin/marketing/flows/:id", requireAdmin, async (req, res) => {
     try {
       await db.delete(marketingFlows).where(eq(marketingFlows.id, req.params.id));
+      await logAudit(req, "marketing_flow.delete", "marketing_flow", req.params.id);
       res.status(204).end();
     } catch (err) {
       fail(res, "DELETE marketing/flows/:id", err);
@@ -756,6 +769,10 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
         await db.update(adCampaigns).set({ status: "scheduled", updatedAt: new Date() }).where(eq(adCampaigns.id, campaignId));
       }
 
+      await logAudit(req, "ad_campaign.publish", "ad_campaign", campaignId, {
+        platforms: parsed.data.platforms,
+        budget: parsed.data.budget ?? campaign.budget ?? null,
+      });
       res.json({ campaignId, platforms: parsed.data.platforms, results });
     } catch (err) {
       fail(res, "POST marketing/campaigns/:id/publish", err);
@@ -813,6 +830,11 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
       // Oppdater lokal budsjett så UI er konsistent umiddelbart.
       await db.update(adCampaigns).set({ budget: parsed.data.budget, updatedAt: new Date() }).where(eq(adCampaigns.id, campaignId));
 
+      await logAudit(req, "ad_campaign.budget_update", "ad_campaign", campaignId, {
+        previousBudget: campaign.budget ?? null,
+        budget: parsed.data.budget,
+        platforms: targetPlatforms,
+      });
       res.json({ campaignId, budget: parsed.data.budget, results });
     } catch (err) {
       fail(res, "POST marketing/campaigns/:id/budget", err);
@@ -956,6 +978,10 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
       if (!result.ok) {
         return res.status(502).json({ error: result.error ?? "Push-sending feilet." });
       }
+      await logAudit(req, "marketing_push.test_send", "push_subscription", target.id, {
+        endpoint: target.endpoint,
+        title: parsed.data.title,
+      });
       res.json({ sent: true, endpoint: target.endpoint });
     } catch (err) {
       fail(res, "POST marketing/push/test", err);
@@ -1090,6 +1116,11 @@ export function registerMarketingOrchestrationRoutes(app: Express): void {
         .where(eq(crossChannelSends.id, row.id))
         .returning();
 
+      await logAudit(req, "marketing_cross_channel.send", "cross_channel_send", row.id, {
+        priority: parsed.data.priority,
+        audienceSegmentId: parsed.data.audienceSegmentId ?? null,
+        totalReached: result.totalReached,
+      });
       res.status(201).json(updated);
     } catch (err) {
       fail(res, "POST marketing/cross-channel/send", err);

@@ -21,6 +21,10 @@ declare module "express-session" {
     // (typisk superadmin). Sjekkes på faktura-/betalings-endepunkter for å
     // hindre kryss-front-tilgang.
     frontId: string | null;
+    // Task #2286 — Per-bruker ekstra permission-flagg (f.eks. "audit:read").
+    // Settes ved login og brukes av `requireAuditAccess` for å avgjøre om
+    // aktivitetsloggen skal vises uredigert eller med PII-maskering.
+    extraPermissions: string[];
     portalUserId: string;
     portalModules: string[];
     partnerId: string;
@@ -287,6 +291,7 @@ export async function adminLogin(req: Request, res: Response) {
       req.session.isAdmin = true;
       req.session.role = user.role;
       req.session.frontId = user.frontId ?? null;
+      req.session.extraPermissions = user.extraPermissions ?? [];
       
       db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)).catch((err) => {
         logger.warn("Auth", "Failed to update lastLoginAt", { userId: user.id, error: err instanceof Error ? err.message : String(err) });
@@ -412,6 +417,7 @@ export async function adminTestLogin(req: Request, res: Response) {
       req.session.isAdmin = true;
       req.session.role = user!.role;
       req.session.frontId = user!.frontId ?? null;
+      req.session.extraPermissions = user!.extraPermissions ?? [];
       return res.json({
         success: true,
         role: user!.role,
@@ -527,6 +533,7 @@ export async function checkAdminSession(req: Request, res: Response) {
           req.session.isAdmin = true;
           req.session.role = admin.role;
           req.session.frontId = admin.frontId ?? null;
+          req.session.extraPermissions = admin.extraPermissions ?? [];
         }
       }
     } catch (err) {
@@ -568,6 +575,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
           req.session.isAdmin = true;
           req.session.role = admin.role;
           req.session.frontId = admin.frontId ?? null;
+          req.session.extraPermissions = admin.extraPermissions ?? [];
           return next();
         }
       }
@@ -577,6 +585,35 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   }
 
   return res.status(401).json({ error: "Ikke autorisert" });
+}
+
+// Task #2286 — Aktivitets-/audit-feeden gates på `requireAuditAccess` i stedet
+// for plain `requireAdmin`. Alle innloggede admins slipper gjennom (vi ønsker
+// ikke å skjule selve fanen for vanlige admins), men `req.hasAuditRead`
+// avgjør om route-handleren skal returnere uredigert PII (superadmin eller
+// bruker med `audit:read`-flagget) eller maskert utgave.
+//
+// Permission-flagget bor i `users.extra_permissions` og kan deles ut av
+// superadmin (manuelt i DB inntil videre — UI-deling er ikke i scope).
+export const AUDIT_READ_PERMISSION = "audit:read" as const;
+
+export function userHasAuditRead(req: Request): boolean {
+  if (req.session.isAdmin !== true) return false;
+  if (req.session.role === "superadmin") return true;
+  const perms = req.session.extraPermissions ?? [];
+  return perms.includes(AUDIT_READ_PERMISSION);
+}
+
+export interface AuditAccessRequest extends Request {
+  hasAuditRead: boolean;
+}
+
+export async function requireAuditAccess(req: Request, res: Response, next: NextFunction) {
+  return requireAdmin(req, res, (err?: unknown) => {
+    if (err) return next(err);
+    (req as AuditAccessRequest).hasAuditRead = userHasAuditRead(req);
+    return next();
+  });
 }
 
 // Helper: kan innlogget admin se/endre en ressurs som tilhører `resourceFrontId`?

@@ -35,6 +35,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { ObjectUploader } from "@/components/ObjectUploader";
+import { EntityActivityHistory } from "@/components/admin/EntityActivityHistory";
 import type { UppyFile } from "@uppy/core";
 import { formatCurrency } from "@/hooks/useAdminApi";
 import {
@@ -767,6 +768,9 @@ function AuditDrawer({ bundle, onClose }: { bundle: Bundle; onClose: () => void 
     },
   });
   const entries = q.data?.entries ?? [];
+  // Task #2285 — innebygd "Historikk"-fane som viser samlet
+  // hendelses-strøm fra /api/admin/activity for denne bundlen.
+  const [aktivFane, setAktivFane] = useState<"audit" | "historikk">("audit");
   return (
     <div className="fixed inset-0 z-50 flex justify-end" data-testid="overlay-audit-drawer">
       <button className="absolute inset-0 bg-slate-900/40" onClick={onClose} aria-label="Lukk" />
@@ -779,6 +783,38 @@ function AuditDrawer({ bundle, onClose }: { bundle: Bundle; onClose: () => void 
           </div>
           <button className="text-slate-400 hover:text-slate-700" onClick={onClose} data-testid="btn-lukk-audit">×</button>
         </div>
+        <div role="tablist" className="flex gap-1 border-b border-slate-200 -mt-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={aktivFane === "audit"}
+            onClick={() => setAktivFane("audit")}
+            className={`text-sm px-3 py-1.5 -mb-px border-b-2 ${aktivFane === "audit" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+            data-testid="tab-bundle-audit"
+          >
+            Audit
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={aktivFane === "historikk"}
+            onClick={() => setAktivFane("historikk")}
+            className={`text-sm px-3 py-1.5 -mb-px border-b-2 ${aktivFane === "historikk" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+            data-testid="tab-bundle-historikk"
+          >
+            Historikk
+          </button>
+        </div>
+        {aktivFane === "historikk" ? (
+          <div data-testid="panel-bundle-historikk">
+            <EntityActivityHistory
+              entityType="bundle"
+              entityId={bundle.id}
+              testIdPrefix="bundle-historikk"
+            />
+          </div>
+        ) : (
+        <>
         {q.isLoading && <div className="text-sm text-slate-500" data-testid="state-audit-loading">Henter…</div>}
         {q.error && <div className="text-sm text-rose-700" data-testid="state-audit-error">Kunne ikke hente</div>}
         {!q.isLoading && entries.length === 0 && <div className="text-sm text-slate-500" data-testid="state-audit-empty">Ingen audit-rader enda.</div>}
@@ -808,6 +844,8 @@ function AuditDrawer({ bundle, onClose }: { bundle: Bundle; onClose: () => void 
             </li>
           ))}
         </ol>
+        </>
+        )}
       </div>
     </div>
   );

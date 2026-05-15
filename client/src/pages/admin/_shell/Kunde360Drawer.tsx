@@ -4,6 +4,7 @@ import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 import IdentitetsGraf from "./_IdentitetsGraf";
+import { EntityActivityHistory } from "@/components/admin/EntityActivityHistory";
 import {
   formatCurrency, useCustomerJourney,
   useCustomerNotes, useCreateCustomerNote, useUpdateCustomerNote, useDeleteCustomerNote,
@@ -33,7 +34,8 @@ type KundeFane =
   | "reskontro"
   | "reisekart"
   | "innsikt"
-  | "abtest";
+  | "abtest"
+  | "historikk";
 
 // Task #1986 (K-4) — typer for nye faner: bedrifts-info, AR-aging, journey-map,
 // AI-insights og A/B-rapport. Felter speiler server-svar.
@@ -1625,6 +1627,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               { id: "reisekart",   label: t("customers.drawer.tabs.reisekart") },
               { id: "innsikt",     label: t("customers.drawer.tabs.innsikt") },
               { id: "abtest",      label: t("customers.drawer.tabs.abtest") },
+              { id: "historikk",   label: "Historikk" },
             ] as const).map((f) => (
               <button
                 key={f.id}
@@ -2149,6 +2152,16 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
                 ))}
               </ul>
             )}
+          </div>
+        )}
+
+        {aktivFane === "historikk" && (
+          <div className="flex-1 overflow-auto px-6 py-5" data-testid="panel-kunde-historikk">
+            <EntityActivityHistory
+              entityType="customer"
+              entityId={r.id}
+              testIdPrefix="kunde-historikk"
+            />
           </div>
         )}
 

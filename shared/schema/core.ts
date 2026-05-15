@@ -29,6 +29,11 @@ export const users = pgTable("users", {
   //   "MM/dd/yyyy" (US)
   //   "dd/MM/yyyy" (EU)
   preferredDateFormat: varchar("preferred_date_format", { length: 32 }),
+  // Task #2286 — Per-bruker ekstra permission-flagg utover rolle. Brukes
+  // foreløpig av aktivitets-/audit-feeden ("audit:read") for å gi vanlige
+  // admins tilgang til loggen uten at PII (e-post, full IP, kunde-ID,
+  // payload-felter) lekkes. Superadmin har implisitt alle flagg.
+  extraPermissions: text("extra_permissions").array().notNull().default(sql`ARRAY[]::text[]`),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
