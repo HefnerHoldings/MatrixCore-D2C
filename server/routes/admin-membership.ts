@@ -23,6 +23,8 @@ import {
   NORWAY_TAX_DEDUCTION_MIN_ORE,
 } from "../services/membership/donor";
 import { syncMembershipRoles } from "../services/membership/community-bridge";
+import * as tierEngine from "../services/membership/tier-engine";
+import { logAudit } from "../audit";
 import {
   insertMembershipTierSchema,
   insertMembershipSchema,
@@ -138,9 +140,15 @@ async function createMembershipHandler(req: Request, res: Response) {
   res.status(201).json({ membership });
 }
 
+// Task #2442 — Pro-rata beregnes ALLTID server-side via tier-engine.
+// `overrideProratedAmountOre` aksepteres kun fra admin-flate hvis caller
+// eksplisitt sender det (legacy-kompatibilitet) — storefront-flate
+// bruker aldri override.
 const changeTierSchema = z.object({
   toTierId: z.string().min(1),
-  proratedAmountOre: z.number().int().default(0),
+  // Klient-styrt override — beholdt for legacy-admin-bruk men ignoreres
+  // dersom 0 eller mangler. Storefront-routes må aldri sette dette.
+  proratedAmountOre: z.number().int().optional(),
   reason: z.string().max(500).optional(),
 });
 
@@ -148,26 +156,32 @@ async function changeTierHandler(req: Request, res: Response) {
   const tenantId = tenantOf(req);
   const parsed = changeTierSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
-  const membership = await membershipStore.getMembership(tenantId, req.params.id);
-  if (!membership) return res.status(404).json({ error: "not_found" });
-  if (membership.tierId === parsed.data.toTierId) {
-    return res.status(409).json({ error: "same_tier" });
+  try {
+    const result = await tierEngine.changeTier({
+      tenantId,
+      membershipId: req.params.id,
+      toTierId: parsed.data.toTierId,
+      reason: parsed.data.reason ?? null,
+      changedByUserId: req.session?.userId ?? null,
+      overrideProratedAmountOre: parsed.data.proratedAmountOre,
+    });
+    // Sync community roles for nytt tier.
+    await syncMembershipRoles(tenantId, result.membership.customerId).catch(() => null);
+    await logAudit(req, "b2c_membership_change", "membership", result.membership.id, {
+      fromTierId: result.fromTier.id,
+      toTierId: result.toTier.id,
+      proratedAmountOre: result.proration.proratedAmountOre,
+    });
+    res.json({ membership: result.membership, proration: result.proration });
+  } catch (err: unknown) {
+    const code = err instanceof Error ? err.message : "internal_error";
+    if (code === "membership_not_found") return res.status(404).json({ error: code });
+    if (code === "same_tier") return res.status(409).json({ error: code });
+    if (code === "tier_not_in_tenant" || code === "from_tier_missing") {
+      return res.status(400).json({ error: code });
+    }
+    throw err;
   }
-  // Verifiser at toTierId tilhører samme tenant (updateMembership kaster ellers).
-  const targetTier = await membershipStore.getTier(tenantId, parsed.data.toTierId);
-  if (!targetTier) return res.status(400).json({ error: "tier_not_in_tenant" });
-  await membershipStore.recordTierChange({
-    membershipId: membership.id,
-    fromTierId: membership.tierId,
-    toTierId: parsed.data.toTierId,
-    proratedAmountOre: parsed.data.proratedAmountOre,
-    reason: parsed.data.reason ?? null,
-    changedByUserId: req.session?.userId ?? null,
-  });
-  const updated = await membershipStore.updateMembership(tenantId, membership.id, { tierId: parsed.data.toTierId });
-  // Sync community roles for nytt tier.
-  await syncMembershipRoles(tenantId, membership.customerId).catch(() => null);
-  res.json({ membership: updated });
 }
 
 async function pauseMembershipHandler(req: Request, res: Response) {
@@ -175,27 +189,66 @@ async function pauseMembershipHandler(req: Request, res: Response) {
   const schema = z.object({ pausedUntil: z.string().datetime() });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+  const membership = await membershipStore.getMembership(tenantId, req.params.id);
+  if (!membership) return res.status(404).json({ error: "not_found" });
   const updated = await membershipStore.updateMembership(tenantId, req.params.id, {
     status: "paused",
     pausedUntil: new Date(parsed.data.pausedUntil),
   });
   if (!updated) return res.status(404).json({ error: "not_found" });
+  await tierEngine.recordLifecycleEvent({
+    tenantId,
+    membershipId: updated.id,
+    customerId: updated.customerId,
+    eventType: "paused",
+    fromTierId: updated.tierId,
+    payload: { pausedUntil: parsed.data.pausedUntil },
+  });
+  await logAudit(req, "b2c_membership_pause", "membership", updated.id, {
+    pausedUntil: parsed.data.pausedUntil,
+  });
   res.json({ membership: updated });
 }
 
 async function cancelMembershipHandler(req: Request, res: Response) {
   const tenantId = tenantOf(req);
-  const schema = z.object({ atPeriodEnd: z.boolean().default(true) });
+  const schema = z.object({
+    atPeriodEnd: z.boolean().default(true),
+    reason: z.string().max(500).optional(),
+  });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
-  const membership = await membershipStore.getMembership(tenantId, req.params.id);
-  if (!membership) return res.status(404).json({ error: "not_found" });
-  const updated = parsed.data.atPeriodEnd
-    ? await membershipStore.updateMembership(tenantId, membership.id, { cancelAtPeriodEnd: true })
-    : await membershipStore.updateMembership(tenantId, membership.id, {
-        status: "cancelled", cancelledAt: new Date(),
-      });
-  res.json({ membership: updated });
+  try {
+    const updated = await tierEngine.cancelTier({
+      tenantId,
+      membershipId: req.params.id,
+      atPeriodEnd: parsed.data.atPeriodEnd,
+      reason: parsed.data.reason ?? null,
+      changedByUserId: req.session?.userId ?? null,
+    });
+    await logAudit(req, "b2c_membership_cancel", "membership", updated.id, {
+      atPeriodEnd: parsed.data.atPeriodEnd,
+      reason: parsed.data.reason ?? null,
+    });
+    res.json({ membership: updated });
+  } catch (err: unknown) {
+    const code = err instanceof Error ? err.message : "internal_error";
+    if (code === "membership_not_found") return res.status(404).json({ error: code });
+    throw err;
+  }
+}
+
+// =====================================================================
+// Lifecycle events (Task #2442) — admin-konsoll: vis hva som har skjedd
+// med medlemskap over tid. Filtrerbar på membershipId/customerId.
+// =====================================================================
+async function listLifecycleEventsHandler(req: Request, res: Response) {
+  const tenantId = tenantOf(req);
+  const membershipId = typeof req.query.membershipId === "string" ? req.query.membershipId : undefined;
+  const customerId = typeof req.query.customerId === "string" ? req.query.customerId : undefined;
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+  const events = await tierEngine.listLifecycleEvents(tenantId, { membershipId, customerId, limit });
+  res.json({ events });
 }
 
 // =====================================================================
@@ -431,6 +484,7 @@ export function registerAdminMembershipRoutes(app: Express): void {
   app.post("/api/admin/membership/memberships/:id/change-tier", requireAdmin, asyncHandler(changeTierHandler));
   app.post("/api/admin/membership/memberships/:id/pause", requireAdmin, asyncHandler(pauseMembershipHandler));
   app.post("/api/admin/membership/memberships/:id/cancel", requireAdmin, asyncHandler(cancelMembershipHandler));
+  app.get("/api/admin/membership/lifecycle-events", requireAdmin, asyncHandler(listLifecycleEventsHandler));
 
   // Entitlements debug
   app.get("/api/admin/membership/customers/:customerId/entitlements", requireAdmin, asyncHandler(getCustomerEntitlementsHandler));

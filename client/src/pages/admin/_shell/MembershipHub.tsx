@@ -48,6 +48,17 @@ type ContentItemRow = {
   minTierId: string | null;
 };
 
+type LifecycleEvent = {
+  id: string;
+  membershipId: string;
+  customerId: string;
+  eventType: string;
+  fromTierId: string | null;
+  toTierId: string | null;
+  payload: Record<string, unknown> | null;
+  createdAt: string;
+};
+
 type Campaign = {
   id: string;
   name: string;
@@ -273,6 +284,55 @@ function ContentTab() {
   );
 }
 
+function LifecycleTab() {
+  const { data, isLoading } = useQuery({
+    queryKey: ["/api/admin/membership/lifecycle-events"],
+    queryFn: () => getJson<{ events: LifecycleEvent[] }>("/api/admin/membership/lifecycle-events?limit=200"),
+  });
+  const list = data?.events ?? [];
+  return (
+    <Card title="Hendelseslogg (lifecycle)">
+      <div className="text-sm text-slate-500 mb-3">
+        Append-only logg over alt som har skjedd med medlemskap: oppretting, tier-bytte, pause, kansellering, fornyelse, grace-downgrade. Driver scheduler, audit og community-bridge.
+      </div>
+      {isLoading ? (
+        <div className="text-sm text-slate-500" data-testid="text-lifecycle-loading">Laster …</div>
+      ) : list.length === 0 ? (
+        <div className="text-sm text-slate-500" data-testid="text-lifecycle-empty">Ingen hendelser ennå.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-testid="table-lifecycle">
+            <thead className="text-left text-slate-500 border-b">
+              <tr>
+                <th className="py-2 pr-3">Tidspunkt</th>
+                <th className="py-2 pr-3">Type</th>
+                <th className="py-2 pr-3">Medlem</th>
+                <th className="py-2 pr-3">Kunde</th>
+                <th className="py-2 pr-3">Fra → til</th>
+                <th className="py-2 pr-3">Detaljer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((e) => (
+                <tr key={e.id} className="border-b last:border-b-0" data-testid={`row-lifecycle-${e.id}`}>
+                  <td className="py-2 pr-3 whitespace-nowrap">{new Date(e.createdAt).toLocaleString("nb-NO")}</td>
+                  <td className="py-2 pr-3">
+                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100" data-testid={`text-event-type-${e.id}`}>{e.eventType}</span>
+                  </td>
+                  <td className="py-2 pr-3 font-mono text-xs">{e.membershipId.slice(0, 8)}</td>
+                  <td className="py-2 pr-3 font-mono text-xs">{e.customerId.slice(0, 8)}</td>
+                  <td className="py-2 pr-3 font-mono text-xs">{(e.fromTierId ?? "—").slice(0, 8)} → {(e.toTierId ?? "—").slice(0, 8)}</td>
+                  <td className="py-2 pr-3 text-xs text-slate-600 max-w-md truncate">{e.payload ? JSON.stringify(e.payload) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function DonorTab() {
   const { data, isLoading } = useQuery({
     queryKey: ["/api/admin/membership/donor/campaigns"],
@@ -344,11 +404,13 @@ export default function MembershipHub() {
             <TabsTrigger value="tiers" data-testid="tab-tiers">Tiers</TabsTrigger>
             <TabsTrigger value="members" data-testid="tab-members">Medlemmer</TabsTrigger>
             <TabsTrigger value="content" data-testid="tab-content">Innhold</TabsTrigger>
+            <TabsTrigger value="lifecycle" data-testid="tab-lifecycle">Hendelser</TabsTrigger>
             <TabsTrigger value="donor" data-testid="tab-donor">Donor</TabsTrigger>
           </TabsList>
           <TabsContent value="tiers"><TiersTab /></TabsContent>
           <TabsContent value="members"><MembersTab /></TabsContent>
           <TabsContent value="content"><ContentTab /></TabsContent>
+          <TabsContent value="lifecycle"><LifecycleTab /></TabsContent>
           <TabsContent value="donor"><DonorTab /></TabsContent>
         </Tabs>
       </div>

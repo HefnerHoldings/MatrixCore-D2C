@@ -23,6 +23,7 @@ const UndersokelseOpplasting = lazy(() => import("./pages/UndersokelseOpplasting
 const Landing = lazy(() => import("./pages/Landing"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Sok = lazy(() => import("./pages/Sok"));
+const Medlemskap = lazy(() => import("./pages/Medlemskap"));
 
 function PageLoader() {
   return <div className="rt-card" style={{ textAlign: "center" }}>Laster …</div>;
@@ -88,6 +89,7 @@ export default function App() {
             <Route path="/undersokelse/:token" component={Undersokelse} />
             <Route path="/landing/:slug" component={Landing} />
             <Route path="/sok" component={Sok} />
+            <Route path="/medlemskap" component={Medlemskap} />
             <Route component={NotFound} />
           </Switch>
         </Suspense>

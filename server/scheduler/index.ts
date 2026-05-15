@@ -244,6 +244,8 @@ async function runQuickTasks(): Promise<void> {
     const { processPendingWebhookDeliveries } = await import("../services/webhook-dispatcher");
     // Task #2302 — Multi-channel salg: 5-min lager-/ordre-sync.
     const { processChannelQuickSync } = await import("./channel-sync");
+    // Task #2442 — Membership lifecycle-tick: renew, expire, grace-downgrade.
+    const { processLifecycleTick: processMembershipLifecycle } = await import("../services/membership/tier-engine");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -287,9 +289,10 @@ async function runQuickTasks(): Promise<void> {
       (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
       processPendingWebhookDeliveries(50),
       processChannelQuickSync(),
+      processMembershipLifecycle(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync", "MembershipLifecycle"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

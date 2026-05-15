@@ -256,6 +256,7 @@ function PortalContent({ caps }: { caps: FrontCapabilities | null }) {
         </div>
       )}
       <MineTilbud />
+      <MittMedlemskap />
       {caps?.features?.min_side_gift_cards && <MineGavekort />}
       <h2 style={{ marginTop: 24 }}>Mine ordrer</h2>
       {!orders || orders.length === 0 ? (
@@ -563,6 +564,50 @@ function GiftCardRevealControl({ card }: { card: PortalGiftCard }) {
     >
       {state.phase === "requesting" ? "Sender kode…" : "Vis full kode"}
     </button>
+  );
+}
+
+// Task #2442 — Membership self-service på /min-side. Viser nåværende
+// tier + lenke til /medlemskap for bytte/kansellering.
+function MittMedlemskap() {
+  type Me = {
+    membership: { id: string; tierId: string; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+    tier: { id: string; name: string; slug: string; priceMinor: number; currency: string; billingInterval: string } | null;
+  };
+  const [me, setMe] = useState<Me | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    (async () => {
+      const r = await portalFetch<Me>("/api/storefront/v1/membership/me");
+      if (r) setMe(r);
+      setLoaded(true);
+    })();
+  }, []);
+  if (!loaded) return null;
+  return (
+    <div className="rt-card" style={{ marginTop: 24 }} data-testid="card-min-side-membership">
+      <h2 style={{ marginTop: 0 }}>Mitt medlemskap</h2>
+      {!me?.membership || !me?.tier ? (
+        <p>
+          Du har ikke et aktivt medlemskap.{" "}
+          <Link href="/medlemskap" data-testid="link-medlemskap-cta"><a>Se pakker og bli medlem</a></Link>
+        </p>
+      ) : (
+        <>
+          <p>
+            Du er <strong data-testid="text-min-side-tier">{me.tier.name}</strong>-medlem.{" "}
+            Status: <span data-testid="text-min-side-status">{me.membership.status}</span>.
+            {me.membership.currentPeriodEnd && (
+              <> Neste fornyelse: {new Date(me.membership.currentPeriodEnd).toLocaleDateString("nb-NO")}.</>
+            )}
+            {me.membership.cancelAtPeriodEnd && <> <em>Kansellert ved periode-slutt.</em></>}
+          </p>
+          <Link href="/medlemskap" data-testid="link-min-side-membership-manage">
+            <a className="rt-button">Bytt eller kanseller</a>
+          </Link>
+        </>
+      )}
+    </div>
   );
 }
 

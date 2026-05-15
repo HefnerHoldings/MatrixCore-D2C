@@ -154,6 +154,13 @@ export const articles = pgTable("articles", {
   // denne kopien. Per-front overrides (title/slug/featuredImageUrl) bevares.
   // Default false — opt-in per kopi via Cross-front sync-panelet.
   autoRepush: boolean("auto_repush").default(false).notNull(),
+  // Task #2442 — Membership MVP-1: gating av Article Hub-artikler.
+  // FK til `membership_tiers.id` (ikke deklarert her for å unngå
+  // sirkulær import — håndheves via tenant-filter i gating-helper).
+  // NULL = åpent for alle. Smooth-paywall: vis `paywallVisiblePct` av
+  // `content` for ikke-medlemmer (0 = full lås, 100 = ingen lås).
+  requiredMembershipTierId: varchar("required_membership_tier_id"),
+  paywallVisiblePct: integer("paywall_visible_pct").default(0).notNull(),
   // Task #1231 — Sporer når kopien sist ble pushet (manuelt eller automatisk)
   // fra kilden. Sammenlignes med `updatedAt` for å avgjøre om kopien er
   // lokalt redigert siden forrige push. Settes til now() ved opprettelse

@@ -1128,7 +1128,45 @@ export function registerStorefrontV1Routes(app: Express): void {
     try {
       const article = await storage.getArticleBySlug(req.params.slug, true);
       if (!article) return notFound(res, "article_not_found");
-      ok(res, articleSchema, mapArticleFull(article as AnyArticle));
+      // Task #2442 — Membership-gating på Article Hub.
+      // Hvis artikkelen krever et tier (`requiredMembershipTierId`), sjekker
+      // vi at innlogget kunde har et aktivt medlemskap som inkluderer det
+      // tieret. Smooth-paywall: returner `paywallVisiblePct` % av body
+      // for ikke-medlemmer slik at de ser intro før låsen.
+      const tenantId = req.front?.front.tenantId ?? null;
+      const requiredTierId = (article as { requiredMembershipTierId?: string | null }).requiredMembershipTierId ?? null;
+      let mapped = mapArticleFull(article as AnyArticle);
+      if (requiredTierId) {
+        // FAIL-CLOSED: hvis artikkelen krever et tier, og vi enten ikke kan
+        // resolve tenant-konteksten eller kunden ikke har tilgang, returnerer
+        // vi paywall-variant. Aldri full body uten å ha bekreftet entitlement.
+        const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+        let hasAccess = false;
+        if (tenantId && customerId) {
+          const { resolveEntitlements, hasTierAccess } = await import("../services/membership/entitlements");
+          const ent = await resolveEntitlements(tenantId, customerId);
+          // Bruker delt tier-rank-helper (sortOrder-basert) — eier av et høyere
+          // tier får tilgang til lavere-tier innhold. Blokkerer paused/canceled.
+          hasAccess = await hasTierAccess(ent, requiredTierId);
+        }
+        if (!hasAccess) {
+          const visiblePct = Math.max(0, Math.min(100, (article as { paywallVisiblePct?: number }).paywallVisiblePct ?? 0));
+          const fullHtml = mapped.contentHtml ?? "";
+          const cut = visiblePct <= 0 ? "" : fullHtml.slice(0, Math.floor(fullHtml.length * (visiblePct / 100)));
+          mapped = {
+            ...mapped,
+            contentHtml: cut,
+            // Konsumenter kan velge å vise paywall-CTA basert på dette feltet.
+            paywall: {
+              required: true,
+              tierId: requiredTierId,
+              visiblePct,
+              authenticated: Boolean(customerId),
+            },
+          } as typeof mapped;
+        }
+      }
+      ok(res, articleSchema, mapped);
     } catch (err) {
       logger.error("StorefrontV1", "GET /articles/:slug feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });

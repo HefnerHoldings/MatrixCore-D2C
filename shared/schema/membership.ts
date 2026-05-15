@@ -420,6 +420,72 @@ export type InsertCommunityLink = z.infer<typeof insertCommunityLinkSchema>;
 export type CommunityLink = typeof communityLinks.$inferSelect;
 
 // =====================================================================
+// membership_psp_sync_log — idempotency for muterende PSP-operasjoner
+// (Stripe Subscription create/update, Vipps agreement create). Mønster
+// fra accounting_sync_log (Task #2376). Task #2442 (MVP-1).
+// =====================================================================
+export const membershipPspSyncLog = pgTable("membership_psp_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  membershipId: varchar("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+  // 'create_subscription' | 'change_tier' | 'cancel_subscription' | 'renew' | 'manual_create'
+  kind: text("kind").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  // 'stripe' | 'vipps' | 'manual'
+  provider: text("provider").notNull(),
+  providerRef: text("provider_ref"),
+  status: text("status").notNull().default("pending"), // 'pending' | 'success' | 'failed'
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (t) => [
+  uniqueIndex("membership_psp_sync_log_key_unq").on(t.tenantId, t.membershipId, t.kind, t.idempotencyKey),
+  index("membership_psp_sync_log_membership_idx").on(t.membershipId),
+  index("membership_psp_sync_log_status_idx").on(t.status),
+]);
+
+export const insertMembershipPspSyncLogSchema = createInsertSchema(membershipPspSyncLog).omit({
+  id: true, createdAt: true, completedAt: true,
+});
+export type InsertMembershipPspSyncLog = z.infer<typeof insertMembershipPspSyncLogSchema>;
+export type MembershipPspSyncLog = typeof membershipPspSyncLog.$inferSelect;
+
+// =====================================================================
+// membership_lifecycle_events — append-only event-log brukt av
+// scheduler, audit og community-bridge for å spore status-endringer
+// over tid. Task #2442 (MVP-1).
+// =====================================================================
+export const membershipLifecycleEvents = pgTable("membership_lifecycle_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  membershipId: varchar("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").notNull(),
+  // 'created' | 'tier_changed' | 'paused' | 'resumed' | 'cancelled'
+  // | 'expired' | 'reactivated' | 'renewed' | 'payment_failed'
+  // | 'grace_started' | 'downgraded_to_free'
+  eventType: text("event_type").notNull(),
+  fromTierId: varchar("from_tier_id"),
+  toTierId: varchar("to_tier_id"),
+  // Pro-rata-beløp, PSP-ref, retry-count osv.
+  payload: jsonb("payload").default(sql`'{}'::jsonb`),
+  // Hvilke bridges (discord/discourse) som har plukket opp eventet.
+  bridgeStatus: jsonb("bridge_status").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("membership_lifecycle_events_tenant_idx").on(t.tenantId),
+  index("membership_lifecycle_events_membership_idx").on(t.membershipId),
+  index("membership_lifecycle_events_customer_idx").on(t.customerId),
+  index("membership_lifecycle_events_created_idx").on(t.createdAt.desc()),
+]);
+
+export const insertMembershipLifecycleEventSchema = createInsertSchema(membershipLifecycleEvents).omit({
+  id: true, createdAt: true,
+});
+export type InsertMembershipLifecycleEvent = z.infer<typeof insertMembershipLifecycleEventSchema>;
+export type MembershipLifecycleEvent = typeof membershipLifecycleEvents.$inferSelect;
+
+// =====================================================================
 // Public-facing types — entitlement-resolver returverdi.
 // =====================================================================
 // Brukes av storefront-SDK + community-bridge for å svare "hva har
