@@ -20,6 +20,64 @@ const TAG = "CDP/Klaviyo";
 interface KlaviyoCreds { apiKey?: string }
 interface KlaviyoSettings { listId?: string }
 
+// Task #2350 — Klaviyo svarer 429 + `Retry-After` (sekunder eller HTTP-
+// dato) når vi treffer rate-limit. For bulk-remove-jobber med flere
+// tusen e-poster må vi vente på header-en og prøve batchen igjen
+// noen ganger i stedet for å kaste rader. `RateLimit-Remaining: 0`
+// brukes som hint hvis Retry-After mangler.
+const KLAVIYO_MAX_RETRIES = 3;
+const KLAVIYO_DEFAULT_RETRY_MS = 1000;
+const KLAVIYO_MAX_RETRY_MS = 60_000;
+
+// Eksportert kun for tester.
+export const _klaviyoSleep: { fn: (ms: number) => Promise<void> } = {
+  fn: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+function parseRetryAfterMs(res: Response): number | null {
+  const ra = res.headers.get("retry-after");
+  if (ra) {
+    const seconds = Number(ra);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(Math.round(seconds * 1000), KLAVIYO_MAX_RETRY_MS);
+    }
+    const ts = Date.parse(ra);
+    if (Number.isFinite(ts)) {
+      const delta = ts - Date.now();
+      if (delta > 0) return Math.min(delta, KLAVIYO_MAX_RETRY_MS);
+      return 0;
+    }
+  }
+  const remaining = res.headers.get("ratelimit-remaining");
+  const reset = res.headers.get("ratelimit-reset");
+  if (remaining === "0" && reset) {
+    const seconds = Number(reset);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(Math.round(seconds * 1000), KLAVIYO_MAX_RETRY_MS);
+    }
+  }
+  return null;
+}
+
+async function klaviyoFetch(url: string, init?: RequestInit): Promise<Response> {
+  let attempt = 0;
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const res = await fetch(url, init);
+    if (res.status !== 429 || attempt >= KLAVIYO_MAX_RETRIES) return res;
+    const retryAfterMs = parseRetryAfterMs(res);
+    // Hvis Klaviyo ikke gir oss en hint-header, returnér 429-en til
+    // caller (bevarer eksisterende fail-fast-oppførsel for caller-
+    // logikk og tester som simulerer 429 uten Retry-After).
+    if (retryAfterMs === null) return res;
+    // Drain body så connection kan gjenbrukes.
+    await res.text().catch(() => "");
+    const wait = retryAfterMs > 0 ? retryAfterMs : KLAVIYO_DEFAULT_RETRY_MS;
+    await _klaviyoSleep.fn(wait);
+    attempt++;
+  }
+}
+
 export const klaviyoAdapter: DestinationAdapter = {
   type: "klaviyo",
 
@@ -149,7 +207,7 @@ export const klaviyoAdapter: DestinationAdapter = {
         const chunk = uniqueEmails.slice(i, i + SEARCH_BATCH);
         const filter = `any(email,[${chunk.map((e) => `"${e.replace(/"/g, "\\\"")}"`).join(",")}])`;
         try {
-          const search = await fetch(
+          const search = await klaviyoFetch(
             `https://a.klaviyo.com/api/profiles/?filter=${encodeURIComponent(filter)}&page[size]=${chunk.length}`,
             {
               headers: {
@@ -207,7 +265,7 @@ export const klaviyoAdapter: DestinationAdapter = {
       for (let i = 0; i < profileIds.length; i += DELETE_BATCH) {
         const chunk = profileIds.slice(i, i + DELETE_BATCH);
         try {
-          const del = await fetch(
+          const del = await klaviyoFetch(
             `https://a.klaviyo.com/api/lists/${encodeURIComponent(s.listId!)}/relationships/profiles/`,
             {
               method: "DELETE",

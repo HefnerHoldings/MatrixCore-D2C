@@ -11,7 +11,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { klaviyoAdapter } from "./klaviyo";
+import { klaviyoAdapter, _klaviyoSleep } from "./klaviyo";
 import type { AudienceMember } from "./types";
 import type { CdpDestination } from "@shared/schema";
 
@@ -139,6 +139,53 @@ describe("klaviyoAdapter.syncDelta — bulk removed", () => {
     // Pr.-medlem memberId-prefix er bevart.
     for (const e of search429) {
       assert.match(e.memberId, /^removed:p-\d+$/);
+    }
+  });
+
+  it("respekterer Retry-After ved 429 og prøver batchen på nytt", async () => {
+    const removed = Array.from({ length: 50 }, (_, i) => makeMember(i));
+
+    const sleepCalls: number[] = [];
+    const originalSleep = _klaviyoSleep.fn;
+    _klaviyoSleep.fn = async (ms: number) => {
+      sleepCalls.push(ms);
+    };
+
+    let searchAttempts = 0;
+    const calls = installFetchMock(async (call) => {
+      if (call.url.includes("/api/profiles/?filter=")) {
+        searchAttempts++;
+        if (searchAttempts === 1) {
+          return new Response("rate limited", {
+            status: 429,
+            headers: { "Retry-After": "2" },
+          });
+        }
+        const decoded = decodeURIComponent(call.url.split("filter=")[1]!.split("&")[0]!);
+        const inside = decoded.slice(decoded.indexOf("[") + 1, decoded.lastIndexOf("]"));
+        const emails = inside.split(",").map((e) => e.trim().replace(/^"|"$/g, ""));
+        return jsonResponse({
+          data: emails.map((email) => ({ id: `kl_${email}`, attributes: { email } })),
+        });
+      }
+      if (call.url.includes("/api/lists/") && call.init?.method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`uventet kall: ${call.url}`);
+    });
+
+    try {
+      const res = await klaviyoAdapter.syncDelta!(destination, { added: [], removed });
+
+      // 1 search-429 + 1 search-200 + 1 delete = 3 totalt.
+      assert.equal(calls.length, 3, "skal ha 1 retry på search og 1 delete");
+      assert.equal(searchAttempts, 2);
+      assert.deepEqual(sleepCalls, [2000], "skal ha sovet 2s pga Retry-After: 2");
+      assert.equal(res.removedSent, 50);
+      assert.equal(res.removedFailed, 0);
+      assert.equal(res.errors.length, 0);
+    } finally {
+      _klaviyoSleep.fn = originalSleep;
     }
   });
 
