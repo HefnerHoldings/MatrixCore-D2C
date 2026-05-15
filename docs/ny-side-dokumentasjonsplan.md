@@ -72,7 +72,7 @@ Dette er filen MatrixCORE leser når du laster opp siden. Den bestemmer hva som 
 ```
 
 **Felter forklart:**
-- `type` — `"storefront"`, `"blog"`, `"landing"`, `"woocommerce-legacy"` eller `"tracking-only"`
+- `type` — preset som forhåndsutfyller `capabilities`. Mulige verdier: `landing_single`, `landing_multi`, `webshop`, `website`, `blog_only`, `woocommerce_legacy`, `tracking_only`. Se `docs/sidetyper-og-checkout-mekanikk.md` for hva hver preset slår på.
 - `apiContract` — versjon av `/api/storefront/v1` siden er bygget mot
 - `capabilities` — hva siden faktisk bruker (skrur av ubrukte admin-overflater)
 - `featureFlags` — hva som skal være på/av i `front_feature_flags`
@@ -224,11 +224,13 @@ Hvis noen steg feiler, rulles transaksjonen tilbake (DB-rader slettes, dist-bund
 
 | Type | Påkrevd i `matrixcore.json` | Ekstra filer |
 |---|---|---|
-| `storefront` | `apiContract`, `capabilities.checkout`, `webhooks.outgoing` | `routes.json`, `tracking.json` |
-| `blog` | `capabilities.blog: true` | `routes.json` (artikkel-mønster) |
-| `landing` | `capabilities` kan være tom | én rute i `routes.json` |
-| `woocommerce-legacy` | `runtime.secretEnv` med Woo-nøkler | `woocommerce.json` med base-URL |
-| `tracking-only` | `type`, `tracking.json` | ingen build/deploy |
+| `webshop` | `apiContract`, `capabilities.cart`, `capabilities.checkout_full`, `webhooks.outgoing` | `routes.json`, `tracking.json` |
+| `landing_single` | `capabilities.product_form_order: true`, ett produkt-id | `routes.json` (1 rute), `tracking.json` |
+| `landing_multi` | `capabilities.product_form_order: true`, liste av produkt-ids | `routes.json`, `tracking.json` |
+| `website` | minst `capabilities.pages` | `routes.json` (mange sider) |
+| `blog_only` | `capabilities.blog: true`, `capabilities.pages: true` | `routes.json` (artikkel-mønster) |
+| `woocommerce_legacy` | `runtime.secretEnv` med Woo-nøkler | `woocommerce.json` med base-URL |
+| `tracking_only` | `type`, `tracking.json` | ingen build/deploy |
 
 ---
 

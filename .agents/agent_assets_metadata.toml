@@ -101,3 +101,9 @@ id = "rr5CckgBeUWbPDvVDbhds"
 uri = "file://docs/multi-tenant-arkitektur.md"
 type = "text"
 title = "MatrixCORE multi-tenant arkitektur (oppdatert)"
+
+[[outputs]]
+id = "nKt6cHxYS_lxM5N54EC6T"
+uri = "file://docs/sidetyper-og-checkout-mekanikk.md"
+type = "text"
+title = "Sidetyper og checkout-mekanikk"
