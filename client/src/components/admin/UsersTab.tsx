@@ -3,14 +3,20 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Edit, Trash2, Save, X, CheckCircle, AlertTriangle, Key, LogOut } from "lucide-react";
+import { Plus, Edit, Trash2, Save, X, CheckCircle, AlertTriangle, Key, LogOut, ShieldCheck } from "lucide-react";
 import { apiRequest, formatDateTime } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import { ROLE_LABELS, type UserRole } from "@shared/permissions";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 import { useTranslation } from "react-i18next";
+
+const AUDIT_READ_PERMISSION = "audit:read";
+
 export function UsersTab() {
   const { t } = useTranslation();
+  const { user: me } = useAdminMe();
+  const isSuperAdmin = me?.role === "superadmin";
   const [showCreate, setShowCreate] = useState(false);
   const [editingUser, setEditingUser] = useState<any>(null);
   const [changingPassword, setChangingPassword] = useState<string | null>(null);
@@ -76,6 +82,30 @@ export function UsersTab() {
       toast({ title: "Feil ved sletting", description: err.message, variant: "destructive" });
     },
   });
+
+  const updatePermissions = useMutation({
+    mutationFn: ({ id, extraPermissions }: { id: string; extraPermissions: string[] }) =>
+      apiRequest(`/api/admin/users/${id}/permissions`, {
+        method: "PUT",
+        body: JSON.stringify({ extraPermissions }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast({ title: "Tilganger oppdatert" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Feil ved oppdatering av tilganger", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const toggleAuditRead = (u: any) => {
+    const current: string[] = Array.isArray(u.extraPermissions) ? u.extraPermissions : [];
+    const has = current.includes(AUDIT_READ_PERMISSION);
+    const next = has
+      ? current.filter((p) => p !== AUDIT_READ_PERMISSION)
+      : Array.from(new Set([...current, AUDIT_READ_PERMISSION]));
+    updatePermissions.mutate({ id: u.id, extraPermissions: next });
+  };
 
   const changePassword = useMutation({
     mutationFn: ({ id, newPassword: pw }: { id: string; newPassword: string }) =>
@@ -231,15 +261,27 @@ export function UsersTab() {
                         <option value="viewer">{ROLE_LABELS.viewer}</option>
                       </select>
                     ) : (
-                      <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium ${
-                        u.role === "superadmin" ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
-                        u.role === "admin" ? "bg-stone-100 text-stone-700" :
-                        u.role === "editor" ? "bg-stone-100 text-stone-700" :
-                        u.role === "marketer" ? "bg-stone-100 text-stone-700" :
-                        "bg-stone-100 text-stone-700"
-                      }`} data-testid={`text-user-role-${u.id}`}>
-                        {ROLE_LABELS[u.role as UserRole] || u.role}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium ${
+                          u.role === "superadmin" ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
+                          u.role === "admin" ? "bg-stone-100 text-stone-700" :
+                          u.role === "editor" ? "bg-stone-100 text-stone-700" :
+                          u.role === "marketer" ? "bg-stone-100 text-stone-700" :
+                          "bg-stone-100 text-stone-700"
+                        }`} data-testid={`text-user-role-${u.id}`}>
+                          {ROLE_LABELS[u.role as UserRole] || u.role}
+                        </span>
+                        {Array.isArray(u.extraPermissions) && u.extraPermissions.includes(AUDIT_READ_PERMISSION) && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-[#D4AF37]/10 text-[#8a7424] border border-[#D4AF37]/30"
+                            title="Har tilgang til audit-loggen"
+                            data-testid={`badge-audit-${u.id}`}
+                          >
+                            <ShieldCheck className="w-3 h-3" />
+                            Audit
+                          </span>
+                        )}
+                      </div>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -330,6 +372,22 @@ export function UsersTab() {
                               >
                                 <Key className="w-4 h-4" />
                               </Button>
+                              {isSuperAdmin && u.role !== "superadmin" && (() => {
+                                const hasAudit = Array.isArray(u.extraPermissions) && u.extraPermissions.includes(AUDIT_READ_PERMISSION);
+                                return (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => toggleAuditRead(u)}
+                                    disabled={updatePermissions.isPending}
+                                    className={hasAudit ? "text-[#D4AF37] hover:text-[#C9A030]" : "text-stone-500 hover:text-[#1C1C1C]"}
+                                    title={hasAudit ? "Trekk tilbake audit-tilgang" : "Gi audit-tilgang"}
+                                    data-testid={`button-toggle-audit-${u.id}`}
+                                  >
+                                    <ShieldCheck className="w-4 h-4" />
+                                  </Button>
+                                );
+                              })()}
                               {u.role !== "superadmin" && (
                                 <>
                                   <Button

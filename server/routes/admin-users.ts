@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { storage } from "../storage";
-import { requireAdmin, requireSuperAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
+import { requireAdmin, requireSuperAdmin, requireSection, requireEditPermission, requireDeletePermission, AUDIT_READ_PERMISSION } from "../auth";
 import { logAdminAccess } from "../admin-audit";
 import { publicLimiter, unsubscribeSchema } from "./shared";
 import { db } from "../db";
@@ -51,6 +51,7 @@ export function registerAdminUserRoutes(app: Express) {
         role: users.role,
         displayName: users.displayName,
         active: users.active,
+        extraPermissions: users.extraPermissions,
         lastLoginAt: users.lastLoginAt,
         createdAt: users.createdAt,
       }).from(users).orderBy(users.createdAt);
@@ -148,6 +149,49 @@ export function registerAdminUserRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke slette bruker", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke slette bruker" });
+    }
+  });
+
+  // Task #2288 — Superadmin kan dele ut/trekke tilbake ekstra permission-flagg
+  // (foreløpig kun `audit:read`) per bruker. Skriver til `users.extra_permissions`
+  // og logger til audit-loggen. Vanlige admins ser ikke endepunktet.
+  const ALLOWED_EXTRA_PERMISSIONS = [AUDIT_READ_PERMISSION] as const;
+  const updatePermissionsSchema = z.object({
+    extraPermissions: z.array(z.enum(ALLOWED_EXTRA_PERMISSIONS)).max(16),
+  });
+
+  app.put("/api/admin/users/:id/permissions", requireSuperAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const parsed = updatePermissionsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!targetUser) {
+        return res.status(404).json({ error: "Bruker ikke funnet" });
+      }
+      // Dedup + sortér for forutsigbar lagring og audit-diff.
+      const next = Array.from(new Set(parsed.data.extraPermissions)).sort();
+      const prev = Array.from(new Set(targetUser.extraPermissions ?? [])).sort();
+      const [updated] = await db.update(users)
+        .set({ extraPermissions: next })
+        .where(eq(users.id, id))
+        .returning({
+          id: users.id,
+          email: users.email,
+          role: users.role,
+          extraPermissions: users.extraPermissions,
+        });
+      logAudit(req, "update", "user_permissions", id, {
+        email: targetUser.email,
+        previous: prev,
+        next,
+      });
+      res.json(updated);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke oppdatere permissions", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere permissions" });
     }
   });
 
