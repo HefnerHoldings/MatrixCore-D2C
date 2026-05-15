@@ -3220,6 +3220,91 @@ export function registerStorefrontV1Routes(app: Express): void {
     }
   });
 
+  // Task #2303 — anbefalinger pr produkt: bought-together / similar / personalized.
+  app.get(`${base}/products/:idOrSlug/recommendations`, async (req, res) => {
+    try {
+      const idOrSlug = req.params.idOrSlug;
+      const typeRaw = typeof req.query.type === "string" ? req.query.type : "bought-together";
+      const limit = Math.max(1, Math.min(20, Number(req.query.limit ?? 5)));
+      const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId ?? null;
+
+      // Resolve product id (slug eller uuid)
+      const r0 = await db.execute<{ id: string; slug: string; name: string } & Record<string, unknown>>(
+        sql`SELECT id, slug, name FROM products WHERE id = ${idOrSlug} OR slug = ${idOrSlug} LIMIT 1`,
+      );
+      const productRow = r0.rows[0];
+      if (!productRow) return notFound(res, "product_not_found");
+      const productId = String(productRow.id);
+
+      const { getBoughtTogether } = await import("../services/recommendations/co-purchase");
+      const { getSimilarProducts } = await import("../services/recommendations/embeddings");
+      const { getPersonalizedRecommendations } = await import("../services/recommendations/personalized");
+
+      let candidates: { productId: string; score: number; source: string }[] = [];
+      if (typeRaw === "similar") {
+        const sims = await getSimilarProducts(productId, limit * 2);
+        candidates = sims.map((s) => ({ productId: s.productId, score: s.similarity, source: "similar" }));
+      } else if (typeRaw === "personalized") {
+        const recs = await getPersonalizedRecommendations({
+          customerId, visitorHash, frontId: frontIdOf(req),
+          excludeProductIds: [productId], limit: limit * 2,
+        });
+        candidates = recs.map((r) => ({ productId: r.productId, score: r.score, source: r.source }));
+      } else {
+        const bought = await getBoughtTogether(productId, limit * 2);
+        candidates = bought.map((b) => ({ productId: b.productId, score: b.lift, source: "bought_together" }));
+        if (candidates.length === 0) {
+          // fallback til personaliserte/trending
+          const recs = await getPersonalizedRecommendations({
+            customerId, visitorHash, frontId: frontIdOf(req),
+            excludeProductIds: [productId], limit: limit * 2,
+          });
+          candidates = recs.map((r) => ({ productId: r.productId, score: r.score, source: r.source }));
+        }
+      }
+
+      if (candidates.length === 0) {
+        res.set("Cache-Control", "public, max-age=60");
+        res.json({ items: [], type: typeRaw });
+        return;
+      }
+
+      const ids = candidates.map((c) => c.productId);
+      const detail = await db.execute<{ id: string; slug: string; name: string; image_url: string | null; price_ore: number | null } & Record<string, unknown>>(sql`
+        SELECT
+          p.id, p.slug, p.name,
+          (SELECT url FROM product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS image_url,
+          (SELECT price_ore FROM product_inventory WHERE product_id = p.id AND price_ore IS NOT NULL ORDER BY updated_at DESC LIMIT 1) AS price_ore
+        FROM products p
+        WHERE p.id = ANY(${ids}::text[]) AND p.status = 'active'
+      `);
+      const detailMap = new Map(detail.rows.map((r) => [String(r.id), r]));
+      const items = candidates
+        .map((c) => {
+          const d = detailMap.get(c.productId);
+          if (!d) return null;
+          return {
+            productId: String(d.id),
+            slug: String(d.slug),
+            name: String(d.name),
+            imageUrl: (d.image_url as string | null) ?? null,
+            priceMinor: d.price_ore != null ? Number(d.price_ore) : null,
+            score: c.score,
+            source: c.source,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .slice(0, limit);
+
+      res.set("Cache-Control", "public, max-age=60");
+      res.json({ type: typeRaw, sourceProductId: productId, items });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /products/:id/recommendations feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   app.get(`${base}/search/suggest`, async (req, res) => {
     try {
       const prefix = typeof req.query.q === "string" ? req.query.q : "";

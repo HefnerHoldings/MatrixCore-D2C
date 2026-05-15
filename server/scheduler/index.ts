@@ -674,6 +674,12 @@ async function runDailyTasks(): Promise<void> {
     // Task #2305 — CDP V2: daglig prediksjons-scoring + reverse-ETL.
     const { scoreAllModels } = await import("../services/cdp/predictions");
     const { runAllScheduledSyncs } = await import("../services/cdp/reverse-etl");
+    // Task #2303 — søk + anbefalinger: nattlig rebuild av co-purchase-matrise,
+    // refresh av produkt-embeddings (kun nye/endrede SKU-er) og AI-forslag
+    // til synonymer fra no-results-queries. Idempotente pr. UTC-dag.
+    const { processCoPurchaseRebuild } = await import("./co-purchase-rebuild");
+    const { processProductEmbeddingsRefresh } = await import("./product-embeddings-refresh");
+    const { processSynonymAiSuggestionLoop } = await import("./synonym-ai-suggestion");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -734,6 +740,9 @@ async function runDailyTasks(): Promise<void> {
       processSegmentMembershipWorkflows(),
       scoreAllModels(null, { limit: 5000 }),
       runAllScheduledSyncs("daily"),
+      processCoPurchaseRebuild(),
+      processProductEmbeddingsRefresh(),
+      processSynonymAiSuggestionLoop(),
     ]);
 
     const tasks = [
@@ -786,6 +795,9 @@ async function runDailyTasks(): Promise<void> {
       "SegmentMembershipWorkflows",
       "CdpPredictionScoring",
       "CdpReverseEtlDaily",
+      "CoPurchaseRebuild",
+      "ProductEmbeddingsRefresh",
+      "SynonymAiSuggestionLoop",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

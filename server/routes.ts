@@ -119,6 +119,7 @@ import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-confi
 import { registerAdminReferralReportRoutes } from "./routes/admin-referral-report";
 import { registerAdminSearchAnalyticsRoutes } from "./routes/admin-search-analytics";
 import { registerAdminSearchContentRoutes } from "./routes/admin-search-content";
+import { registerAdminSearchMerchandisingRoutes } from "./routes/admin-search-merchandising";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
@@ -1308,6 +1309,7 @@ export async function registerRoutes(
   registerAdminReferralReportRoutes(app);
   registerAdminSearchAnalyticsRoutes(app);
   registerAdminSearchContentRoutes(app);
+  registerAdminSearchMerchandisingRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);

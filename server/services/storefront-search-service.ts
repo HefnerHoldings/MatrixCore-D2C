@@ -41,6 +41,7 @@ import {
   applyPersonalizationRerank,
 } from "./search-personalization";
 import { isVisitorFlaggedAsBot } from "./search-bot-detection";
+import { applyMerchandisingRules } from "./search/merchandising";
 
 const TAG = "StorefrontSearch";
 
@@ -282,6 +283,8 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
     let products = rows.map((r) => mapRow(r, "fts"));
     const personalization = await maybeRerankAndAssign(products, opts, frontId);
     products = personalization.products;
+    const merch = await applyMerchandisingRules(products, { frontId, queryNorm: query });
+    products = merch.products;
     return {
       query,
       queryId,
@@ -354,6 +357,8 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
   let trigramProducts = trigramRows.map((r) => mapRow(r, "trigram"));
   const trigramPers = await maybeRerankAndAssign(trigramProducts, opts, frontId);
   trigramProducts = trigramPers.products;
+  const trigramMerch = await applyMerchandisingRules(trigramProducts, { frontId, queryNorm: query });
+  trigramProducts = trigramMerch.products;
   return {
     query,
     queryId,
