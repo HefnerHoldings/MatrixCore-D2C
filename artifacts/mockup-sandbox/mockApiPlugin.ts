@@ -4,6 +4,8 @@ import type { Connect, Plugin, ViteDevServer, PreviewServer } from "vite";
 
 const MOCK_API_DIR = "mock-api";
 const ROUTE_PREFIX = "/__mock-api/";
+const RESET_PATH = "__reset";
+const CONFIG_PATH = "__config";
 
 const ENTITY_FILES: Record<string, string> = {
   orders: "orders.json",
@@ -21,14 +23,47 @@ type MiddlewareServer = ViteDevServer | PreviewServer;
 
 const memoryStore: EntityStore = {};
 
+// Task #2385 — global slowness/feil-simulering for prototype-API-et.
+// Settes via PUT /__mock-api/__config { delayMs, failRate, failStatus } eller
+// per-request via header `x-mock-delay` / `x-mock-fail` / query `?_delay`/`?_fail`.
+const simConfig = { delayMs: 0, failRate: 0, failStatus: 500 };
+
+function loadEntityFromDisk(root: string, entity: string): EntityRecord {
+  const fileName = ENTITY_FILES[entity];
+  const raw = readFileSync(path.join(root, MOCK_API_DIR, fileName), "utf-8");
+  return JSON.parse(raw) as EntityRecord;
+}
+
 function getEntityData(root: string, entity: string): EntityRecord | null {
   const fileName = ENTITY_FILES[entity];
   if (!fileName) return null;
   if (!memoryStore[entity]) {
-    const raw = readFileSync(path.join(root, MOCK_API_DIR, fileName), "utf-8");
-    memoryStore[entity] = JSON.parse(raw) as EntityRecord;
+    memoryStore[entity] = loadEntityFromDisk(root, entity);
   }
   return memoryStore[entity];
+}
+
+function resetMemoryStore(root: string, entity?: string) {
+  if (entity) {
+    if (ENTITY_FILES[entity]) memoryStore[entity] = loadEntityFromDisk(root, entity);
+    return;
+  }
+  for (const key of Object.keys(memoryStore)) delete memoryStore[key];
+  for (const e of Object.keys(ENTITY_FILES)) memoryStore[e] = loadEntityFromDisk(root, e);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, Math.max(0, Math.min(ms, 10_000))));
+}
+
+function parseSimFromUrl(rawUrl: string): { delayMs: number; failStatus: number | null } {
+  const q = rawUrl.includes("?") ? new URLSearchParams(rawUrl.slice(rawUrl.indexOf("?") + 1)) : new URLSearchParams();
+  const d = Number(q.get("_delay") ?? "");
+  const f = Number(q.get("_fail") ?? "");
+  return {
+    delayMs: Number.isFinite(d) && d > 0 ? d : 0,
+    failStatus: Number.isFinite(f) && f >= 400 && f <= 599 ? f : null,
+  };
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -192,6 +227,27 @@ async function handleWrite(
   sendJson(res, method === "POST" ? 201 : 200, data[id]);
 }
 
+async function applySimulation(req: Connect.IncomingMessage, res: Parameters<Connect.NextHandleFunction>[1]): Promise<boolean> {
+  const rawUrl = req.url ?? "/";
+  const fromUrl = parseSimFromUrl(rawUrl);
+  const headerDelay = Number(req.headers["x-mock-delay"]);
+  const headerFail = Number(req.headers["x-mock-fail"]);
+
+  const totalDelay = (fromUrl.delayMs || 0) + (Number.isFinite(headerDelay) && headerDelay > 0 ? headerDelay : 0) + simConfig.delayMs;
+  if (totalDelay > 0) await delay(totalDelay);
+
+  const explicitFail = fromUrl.failStatus ?? (Number.isFinite(headerFail) && headerFail >= 400 && headerFail <= 599 ? headerFail : null);
+  if (explicitFail !== null) {
+    sendJson(res, explicitFail, { error: "Simulert feil", status: explicitFail, simulated: true });
+    return true;
+  }
+  if (simConfig.failRate > 0 && Math.random() < simConfig.failRate) {
+    sendJson(res, simConfig.failStatus, { error: "Simulert feil", status: simConfig.failStatus, simulated: true, failRate: simConfig.failRate });
+    return true;
+  }
+  return false;
+}
+
 function attachMiddleware(server: MiddlewareServer, root: string) {
   const middleware: Connect.NextHandleFunction = (req, res, next) => {
     const rawUrl = req.url ?? "/";
@@ -203,6 +259,55 @@ function attachMiddleware(server: MiddlewareServer, root: string) {
 
     const after = rawUrl.slice(idx + ROUTE_PREFIX.length).split("?")[0];
     const segments = after.split("/").filter(Boolean);
+
+    // Task #2385 — kontroll-endepunkter: tøm prototype-data + konfigurer
+    // slowness/feil-simulering uten å starte serveren på nytt.
+    if (segments.length === 1 && segments[0] === RESET_PATH) {
+      const method = (req.method ?? "GET").toUpperCase();
+      if (method !== "POST" && method !== "DELETE") {
+        res.setHeader("Allow", "POST, DELETE");
+        sendJson(res, 405, { error: `Method ${method} not allowed` });
+        return;
+      }
+      const q = rawUrl.includes("?") ? new URLSearchParams(rawUrl.slice(rawUrl.indexOf("?") + 1)) : new URLSearchParams();
+      const entity = q.get("entity") ?? undefined;
+      if (entity !== undefined && !ENTITY_FILES[entity]) {
+        sendJson(res, 400, { error: "Unknown entity", entity, known: Object.keys(ENTITY_FILES) });
+        return;
+      }
+      try {
+        resetMemoryStore(root, entity);
+        sendJson(res, 200, { ok: true, reset: entity ?? "all", entities: Object.keys(ENTITY_FILES) });
+      } catch (err) {
+        sendJson(res, 500, { error: "Reset failed", detail: String(err) });
+      }
+      return;
+    }
+
+    if (segments.length === 1 && segments[0] === CONFIG_PATH) {
+      const method = (req.method ?? "GET").toUpperCase();
+      if (method === "GET") {
+        sendJson(res, 200, { ...simConfig });
+        return;
+      }
+      if (method === "PUT" || method === "POST") {
+        void readJsonBody(req)
+          .then((body) => {
+            if (isPlainObject(body)) {
+              if (typeof body.delayMs === "number" && body.delayMs >= 0) simConfig.delayMs = Math.min(body.delayMs, 10_000);
+              if (typeof body.failRate === "number" && body.failRate >= 0 && body.failRate <= 1) simConfig.failRate = body.failRate;
+              if (typeof body.failStatus === "number" && body.failStatus >= 400 && body.failStatus <= 599) simConfig.failStatus = body.failStatus;
+            }
+            sendJson(res, 200, { ...simConfig });
+          })
+          .catch((err) => sendJson(res, 400, { error: "Bad config", detail: String(err) }));
+        return;
+      }
+      res.setHeader("Allow", "GET, PUT, POST");
+      sendJson(res, 405, { error: `Method ${method} not allowed` });
+      return;
+    }
+
     if (segments.length < 1 || segments.length > 2) {
       next();
       return;
@@ -231,27 +336,31 @@ function attachMiddleware(server: MiddlewareServer, root: string) {
     const method = (req.method ?? "GET").toUpperCase();
     const id = rawId === undefined ? undefined : decodeURIComponent(rawId);
 
-    if (method === "GET" || method === "HEAD") {
-      if (id === undefined) {
-        sendJson(res, 200, { ids: Object.keys(data) });
+    void (async () => {
+      if (await applySimulation(req, res)) return;
+
+      if (method === "GET" || method === "HEAD") {
+        if (id === undefined) {
+          sendJson(res, 200, { ids: Object.keys(data!) });
+          return;
+        }
+        const record = data![id];
+        if (record === undefined) {
+          sendJson(res, 404, { error: "Not found", entity, id });
+          return;
+        }
+        sendJson(res, 200, record);
         return;
       }
-      const record = data[id];
-      if (record === undefined) {
-        sendJson(res, 404, { error: "Not found", entity, id });
+
+      if (method === "POST" || method === "PUT" || method === "DELETE") {
+        await handleWrite(req, res, data!, entity, id, method);
         return;
       }
-      sendJson(res, 200, record);
-      return;
-    }
 
-    if (method === "POST" || method === "PUT" || method === "DELETE") {
-      void handleWrite(req, res, data, entity, id, method);
-      return;
-    }
-
-    res.setHeader("Allow", "GET, HEAD, POST, PUT, DELETE");
-    sendJson(res, 405, { error: `Method ${method} not allowed` });
+      res.setHeader("Allow", "GET, HEAD, POST, PUT, DELETE");
+      sendJson(res, 405, { error: `Method ${method} not allowed` });
+    })();
   };
 
   server.middlewares.use(middleware);
