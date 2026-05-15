@@ -210,6 +210,23 @@ function TicketDetail({
     },
   });
 
+  // Task #2466 — KB-picker. Henter publiserte artikler og lar agent
+  // sette inn body i reply-feltet med ett klikk. Bumper usage-count.
+  const kbQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/kb", "published"],
+    queryFn: () => fetchJson<{ articles: Array<{ id: string; title: string; bodyMd: string }> }>(
+      "/api/admin/helpdesk/kb?publishedOnly=1",
+    ),
+  });
+  const kbInsertM = useMutation({
+    mutationFn: async (id: string) => {
+      const article = kbQ.data?.articles.find((a) => a.id === id);
+      if (!article) throw new Error("ikke funnet");
+      setReply((prev) => prev ? `${prev}\n\n${article.bodyMd}` : article.bodyMd);
+      await apiRequest("POST", `/api/admin/helpdesk/kb/${id}/used`, {});
+    },
+  });
+
   const slaText = useMemo(() => {
     if (!ticket.sla) return null;
     if (ticket.sla.breached) return "SLA brutt";
@@ -304,6 +321,17 @@ function TicketDetail({
               >
                 <option value="">Sett inn makro…</option>
                 {macros.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            )}
+            {(kbQ.data?.articles.length ?? 0) > 0 && (
+              <select
+                data-testid="select-kb-article"
+                value=""
+                onChange={(e) => { if (e.target.value) kbInsertM.mutate(e.target.value); }}
+                className="text-xs rounded border border-amber-700/30 bg-black/20 px-2 py-1"
+              >
+                <option value="">Sett inn KB-artikkel…</option>
+                {kbQ.data!.articles.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
               </select>
             )}
           </div>

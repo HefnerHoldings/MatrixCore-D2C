@@ -451,6 +451,12 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
     userPromptTemplate: [
       "Front: {{frontName}}",
       "Kunde-kontekst: {{customerContext}}",
+      "",
+      "Interne kunnskaps-artikler (bruk disse som kilde — siter relevant",
+      "informasjon, men ikke kopier ordrett. Hvis ingen passer, svar",
+      "generelt eller eskalér):",
+      "{{kbContext}}",
+      "",
       "Tidligere meldinger:",
       "{{transcript}}",
       "",
@@ -483,11 +489,31 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
 async function seedDefaultTemplates(): Promise<void> {
   for (const t of DEFAULT_TEMPLATES) {
     const existing = await db
-      .select({ id: aiPromptTemplates.id })
+      .select({ id: aiPromptTemplates.id, userPromptTemplate: aiPromptTemplates.userPromptTemplate, version: aiPromptTemplates.version, isActive: aiPromptTemplates.isActive })
       .from(aiPromptTemplates)
       .where(eq(aiPromptTemplates.key, t.key))
-      .limit(1);
-    if (existing.length > 0) continue;
+      .orderBy(desc(aiPromptTemplates.version));
+    if (existing.length > 0) {
+      // Task #2466 — bump helpdesk_orb_reply til ny versjon hvis ingen
+      // versjon i DB inneholder {{kbContext}}-variabelen. Idempotent —
+      // kjører bare første gang etter oppgradering.
+      if (
+        t.key === "helpdesk_orb_reply" &&
+        !existing.some((row) => row.userPromptTemplate.includes("{{kbContext}}"))
+      ) {
+        const nextVersion = (existing[0]?.version ?? 0) + 1;
+        await db.update(aiPromptTemplates)
+          .set({ isActive: false })
+          .where(eq(aiPromptTemplates.key, t.key));
+        await db.insert(aiPromptTemplates).values({
+          key: t.key, version: nextVersion, name: t.name, description: t.description,
+          model: t.model, systemPrompt: t.systemPrompt, userPromptTemplate: t.userPromptTemplate,
+          temperature: t.temperature, isActive: true, createdBy: null,
+        });
+        logger.info(TAG, "Bumped helpdesk_orb_reply to include kbContext", { version: nextVersion });
+      }
+      continue;
+    }
     await db.insert(aiPromptTemplates).values({
       key: t.key,
       version: 1,

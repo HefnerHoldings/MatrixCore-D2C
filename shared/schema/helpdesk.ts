@@ -166,6 +166,35 @@ export const helpdeskChatSessions = pgTable("helpdesk_chat_sessions", {
   index("helpdesk_chat_sessions_visitor_idx").on(t.visitorId),
 ]);
 
+// Task #2466 — Helpdesk knowledge-base. Interne artikler (FAQ, retur,
+// frakt) som Orb kan sitere i førstelinje-svar og som agenter kan sette
+// inn i ticket-replies med ett klikk. Tenant-scoped, slug er unik per
+// tenant slik at samme tenant kan ha flere språk seinere.
+export const helpdeskKbArticles = pgTable("helpdesk_kb_articles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  brandId: varchar("brand_id").references(() => brands.id, { onDelete: "set null" }),
+  title: text("title").notNull(),
+  slug: text("slug").notNull(),
+  bodyMd: text("body_md").notNull(),
+  summary: text("summary"),
+  tags: text("tags").array().default(sql`'{}'::text[]`),
+  published: boolean("published").notNull().default(false),
+  usageCount: integer("usage_count").notNull().default(0),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("helpdesk_kb_articles_tenant_slug_uq").on(t.tenantId, t.slug),
+  index("helpdesk_kb_articles_tenant_pub_idx").on(t.tenantId, t.published),
+]);
+
+export const insertHelpdeskKbArticleSchema = createInsertSchema(helpdeskKbArticles).omit({
+  id: true, createdAt: true, updatedAt: true, usageCount: true,
+});
+export type InsertHelpdeskKbArticle = z.infer<typeof insertHelpdeskKbArticleSchema>;
+export type HelpdeskKbArticle = typeof helpdeskKbArticles.$inferSelect;
+
 export const insertHelpdeskTicketSchema = createInsertSchema(helpdeskTickets).omit({
   id: true, createdAt: true, updatedAt: true, ticketNumber: true,
 });

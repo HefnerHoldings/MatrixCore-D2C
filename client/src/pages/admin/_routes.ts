@@ -248,6 +248,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "helpdesk-makroer": "HelpdeskMakroer",
       "helpdesk-sla": "HelpdeskSla",
       "helpdesk-apningstider": "HelpdeskApningstider",
+      // Task #2466 — Knowledge-base for Orb + agent-replies.
+      "helpdesk-kb": "HelpdeskKb",
     },
   },
   innhold: {

@@ -13,7 +13,11 @@ import {
   helpdeskTicketChannels,
   businessHolidays,
   helpdeskTickets,
+  helpdeskKbArticles,
 } from "@shared/schema";
+import {
+  getKbArticle, listKbArticles, searchKbArticles, slugify, incrementKbUsage,
+} from "../services/helpdesk/kb";
 import {
   appendMessage,
   getTicketWithMessages,
@@ -363,6 +367,113 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     await db.delete(businessHolidays)
       .where(and(eq(businessHolidays.tenantId, t), eq(businessHolidays.date, req.params.date)));
     await logAudit(req, "helpdesk_business_holiday_removed", "helpdesk_business_holiday", null, { date: req.params.date });
+    res.json({ ok: true });
+  });
+
+  // ---------- Knowledge base (Task #2466) ----------
+  const kbSchema = z.object({
+    title: z.string().min(1).max(240),
+    slug: z.string().min(1).max(120).optional(),
+    bodyMd: z.string().min(1),
+    summary: z.string().max(600).optional().nullable(),
+    tags: z.array(z.string()).optional(),
+    published: z.boolean().optional(),
+    brandId: z.string().nullable().optional(),
+  });
+
+  app.get("/api/admin/helpdesk/kb", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const publishedOnly = req.query.publishedOnly === "1" || req.query.publishedOnly === "true";
+    const articles = await listKbArticles(t, { search, publishedOnly });
+    res.json({ articles });
+  });
+
+  app.get("/api/admin/helpdesk/kb/search", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    const limit = req.query.limit ? Math.min(20, Number(req.query.limit) || 5) : 5;
+    if (!q.trim()) return res.json({ matches: [] });
+    const matches = await searchKbArticles(t, q, limit);
+    res.json({ matches: matches.map((m) => ({ article: m.article, score: m.score })) });
+  });
+
+  app.get("/api/admin/helpdesk/kb/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const article = await getKbArticle(t, req.params.id);
+    if (!article) return res.status(404).json({ error: "ikke funnet" });
+    res.json({ article });
+  });
+
+  app.post("/api/admin/helpdesk/kb", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = kbSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    const slug = parsed.data.slug?.trim() || slugify(parsed.data.title);
+    try {
+      const [row] = await db.insert(helpdeskKbArticles).values({
+        tenantId: t,
+        brandId: parsed.data.brandId ?? null,
+        title: parsed.data.title,
+        slug,
+        bodyMd: parsed.data.bodyMd,
+        summary: parsed.data.summary ?? null,
+        tags: parsed.data.tags ?? [],
+        published: parsed.data.published ?? false,
+        createdBy: req.session?.userId ?? null,
+      }).returning();
+      await logAudit(req, "helpdesk_kb_created", "helpdesk_kb_article", row.id, { slug });
+      res.json({ article: row });
+    } catch (err) {
+      const msg = String(err instanceof Error ? err.message : err);
+      if (msg.includes("helpdesk_kb_articles_tenant_slug_uq")) {
+        return res.status(409).json({ error: "slug_taken" });
+      }
+      logger.error(TAG, "kb create failed", { error: msg });
+      res.status(500).json({ error: "internal" });
+    }
+  });
+
+  app.patch("/api/admin/helpdesk/kb/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    const parsed = kbSchema.partial().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "validation", details: parsed.error.errors });
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    if (parsed.data.title !== undefined) patch.title = parsed.data.title;
+    if (parsed.data.slug !== undefined) patch.slug = parsed.data.slug.trim() || slugify(parsed.data.title ?? "artikkel");
+    if (parsed.data.bodyMd !== undefined) patch.bodyMd = parsed.data.bodyMd;
+    if (parsed.data.summary !== undefined) patch.summary = parsed.data.summary;
+    if (parsed.data.tags !== undefined) patch.tags = parsed.data.tags;
+    if (parsed.data.published !== undefined) patch.published = parsed.data.published;
+    if (parsed.data.brandId !== undefined) patch.brandId = parsed.data.brandId;
+    try {
+      const [row] = await db.update(helpdeskKbArticles)
+        .set(patch)
+        .where(and(eq(helpdeskKbArticles.tenantId, t), eq(helpdeskKbArticles.id, req.params.id)))
+        .returning();
+      if (!row) return res.status(404).json({ error: "ikke funnet" });
+      await logAudit(req, "helpdesk_kb_updated", "helpdesk_kb_article", row.id);
+      res.json({ article: row });
+    } catch (err) {
+      const msg = String(err instanceof Error ? err.message : err);
+      if (msg.includes("helpdesk_kb_articles_tenant_slug_uq")) {
+        return res.status(409).json({ error: "slug_taken" });
+      }
+      throw err;
+    }
+  });
+
+  app.delete("/api/admin/helpdesk/kb/:id", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    await db.delete(helpdeskKbArticles)
+      .where(and(eq(helpdeskKbArticles.tenantId, t), eq(helpdeskKbArticles.id, req.params.id)));
+    await logAudit(req, "helpdesk_kb_deleted", "helpdesk_kb_article", req.params.id);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/admin/helpdesk/kb/:id/used", requireAdmin, async (req, res) => {
+    const t = requireTenant(req, res); if (!t) return;
+    await incrementKbUsage(t, req.params.id);
     res.json({ ok: true });
   });
 

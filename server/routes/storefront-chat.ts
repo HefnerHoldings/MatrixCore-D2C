@@ -14,6 +14,7 @@ import {
   appendMessage, createTicket, findCustomerForTicket,
 } from "../services/helpdesk/ticket-store";
 import { decideHandoff } from "../services/helpdesk/orb-handoff";
+import { searchKbArticles, formatKbContextForPrompt } from "../services/helpdesk/kb";
 
 const TAG = "StorefrontChat";
 
@@ -49,6 +50,7 @@ async function runOrbReply(args: {
   customerContext: string;
   transcript: string;
   lastMessage: string;
+  kbContext: string;
 }): Promise<{ reply: string; confidence: number; intent: string; suggestHandoff: boolean; handoffReason: string | null }> {
   try {
     const { runTemplate } = await import("../services/ai-prompts-store");
@@ -151,12 +153,19 @@ export function registerStorefrontChatRoutes(app: Express): void {
     const transcript = recent.slice(-10).map((m) => `[${m.authorKind}] ${m.bodyText}`).join("\n");
     const customerMessages = recent.filter((m) => m.authorKind === "customer").map((m) => m.bodyText);
 
+    // Task #2466 — slå opp KB-artikler basert på siste melding +
+    // forrige kunde-melding for å gi Orb mer kontekst.
+    const kbQuery = [parsed.data.bodyText, customerMessages.slice(-2, -1).join(" ")].join(" ");
+    const kbMatches = await searchKbArticles(front.tenantId, kbQuery, 3);
+    const kbContext = formatKbContextForPrompt(kbMatches);
+
     const orb = await runOrbReply({
       tenantId: front.tenantId,
       frontName: "Storefront",
       customerContext: session.contactEmail ? `E-post: ${session.contactEmail}` : "Anonym besøkende",
       transcript,
       lastMessage: parsed.data.bodyText,
+      kbContext,
     });
 
     const decision = decideHandoff({
