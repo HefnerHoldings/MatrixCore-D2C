@@ -24,6 +24,7 @@ import {
 import { customers, subscriptions, orders } from "@shared/schema/orders";
 import { supportThreads } from "@shared/schema/support-threads";
 import { users } from "@shared/schema/core";
+import { auditLogs } from "@shared/schema/system";
 import { broadcastCrossInstance } from "../websocket";
 
 const TAG = "CustomerExtras";
@@ -673,6 +674,23 @@ export function registerCustomerExtrasRoutes(app: Express) {
       const callerId = adminUserId(req);
       const isSuperadmin = req.session.role === "superadmin";
       if (!isSuperadmin && (!callerId || existing.adminId !== callerId)) {
+        // Task #2433 — Audit-spor for IDOR-avslag, så vi kan oppdage
+        // forsøk på cross-admin overstyring av andres kommentarer.
+        await db.insert(auditLogs).values({
+          adminUser: adminUserName(req),
+          action: "activity_comment_patch_denied",
+          entityType: "customer_activity_comment",
+          entityId: req.params.commentId,
+          details: {
+            customerId: req.params.id,
+            callerId,
+            ownerId: existing.adminId,
+            reason: "not_author",
+          },
+          ipAddress: req.ip ?? null,
+        }).catch((err) => {
+          logger.error(TAG, "audit insert failed (patch denied)", { error: String(err) });
+        });
         return res.status(403).json({ error: "Kun forfatter kan endre denne kommentaren" });
       }
       const [row] = await db
@@ -718,6 +736,22 @@ export function registerCustomerExtrasRoutes(app: Express) {
       const callerId = adminUserId(req);
       const isSuperadmin = req.session.role === "superadmin";
       if (!isSuperadmin && (!callerId || existing.adminId !== callerId)) {
+        // Task #2433 — Audit-spor for IDOR-avslag på DELETE.
+        await db.insert(auditLogs).values({
+          adminUser: adminUserName(req),
+          action: "activity_comment_delete_denied",
+          entityType: "customer_activity_comment",
+          entityId: req.params.commentId,
+          details: {
+            customerId: req.params.id,
+            callerId,
+            ownerId: existing.adminId,
+            reason: "not_author",
+          },
+          ipAddress: req.ip ?? null,
+        }).catch((err) => {
+          logger.error(TAG, "audit insert failed (delete denied)", { error: String(err) });
+        });
         return res.status(403).json({ error: "Kun forfatter kan slette denne kommentaren" });
       }
       const result = await db
