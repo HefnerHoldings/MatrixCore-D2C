@@ -7,6 +7,7 @@ import { auditMiddleware } from "./middleware/audit";
 import { registerOrdersV1 } from "./routes/orders";
 import { registerProductsV1 } from "./routes/products";
 import { registerCustomersV1 } from "./routes/customers";
+import { registerProfilesV1 } from "./routes/profiles";
 import { registerInventoryV1 } from "./routes/inventory";
 import { registerWebhooksV1 } from "./routes/webhooks";
 import { registerDevicesV1 } from "./routes/devices";
@@ -49,6 +50,7 @@ export function registerApiPublicV1(app: Express): void {
   registerOrdersV1(app);
   registerProductsV1(app);
   registerCustomersV1(app);
+  registerProfilesV1(app);
   registerInventoryV1(app);
   registerWebhooksV1(app);
   // Task #2491 — Mobile-app-backend MVP-1.

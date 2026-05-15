@@ -725,6 +725,11 @@ async function runDailyTasks(): Promise<void> {
     // (`cdp_accuracy_history_retention`) eller env
     // (`CDP_ACCURACY_HISTORY_RETENTION_DAYS`, range 30–730).
     const { processCdpAccuracyHistoryPrune } = await import("./cdp-accuracy-history-prune");
+    // Task #2500 — nattlig probabilistisk identity-matcher: foreslår
+    // merge mellom anonyme og kjente profiler basert på delt IP/UA/
+    // fingerprint. Skriver til `cdp_identity_match_candidates` for
+    // admin-godkjenning.
+    const { runProbabilisticIdentityMatch } = await import("../services/cdp/probabilistic-matcher");
     // Task #2471 — påminnelse 3–13 dager etter første CSAT-invitasjon
     // hvis kunden ikke har svart. Idempotent via remindedAt IS NULL.
     const { processHelpdeskCsatReminders } = await import("./helpdesk-csat-reminder");
@@ -804,6 +809,7 @@ async function runDailyTasks(): Promise<void> {
       processSynonymAiSuggestionLoop(),
       processCdpModelTraining(),
       processCdpAccuracyHistoryPrune(),
+      runProbabilisticIdentityMatch(null),
       processHelpdeskCsatReminders(),
     ]);
 
@@ -862,6 +868,7 @@ async function runDailyTasks(): Promise<void> {
       "SynonymAiSuggestionLoop",
       "CdpModelTraining",
       "CdpAccuracyHistoryPrune",
+      "CdpProbabilisticIdentityMatch",
       "HelpdeskCsatReminder",
     ];
     const ran: string[] = [];

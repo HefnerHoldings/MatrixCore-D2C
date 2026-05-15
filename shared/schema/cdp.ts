@@ -548,3 +548,42 @@ export const cdpModelAccuracyHistory = pgTable("cdp_model_accuracy_history", {
 ]);
 
 export type CdpModelAccuracyHistory = typeof cdpModelAccuracyHistory.$inferSelect;
+
+// =====================================================================
+// Task #2500 — Probabilistic identity match candidates.
+//
+// Når den nattlige `runProbabilisticIdentityMatch`-jobben finner at en
+// anonym profil deler signaler (IP, user-agent, fingerprint) med en
+// kjent kunde-profil og samlet score >= 0.8, legges et forslag her.
+// Admin kan godkjenne (kall `manualMergeProfiles`) eller avvise
+// (status='rejected'). Status='merged' settes når godkjenningen er
+// gjennomført. Unique-index (anonym, kjent) hindrer duplikater fra
+// re-kjøringer.
+// =====================================================================
+export const cdpIdentityMatchCandidates = pgTable("cdp_identity_match_candidates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  // Anonym (kandidat-til-merge inn i kjent).
+  anonymousProfileId: varchar("anonymous_profile_id").notNull(),
+  // Kjent kunde-profil (survivor ved godkjent merge).
+  knownProfileId: varchar("known_profile_id").notNull(),
+  // 0..10000 = 0..1.0. Vises som prosent i admin-UI.
+  scoreBp: integer("score_bp").notNull().default(0),
+  // Strukturert oppsummering: { ipMatches, uaMatches, fingerprintMatches,
+  // sharedSignals: [...], sampleEventIds: [...] }.
+  signals: jsonb("signals").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  // "pending" | "approved" | "rejected" | "merged" | "expired"
+  status: text("status").notNull().default("pending"),
+  reviewedByUserId: varchar("reviewed_by_user_id"),
+  reviewedAt: timestamp("reviewed_at"),
+  reviewNote: text("review_note"),
+  // Når godkjent: peker på den merge-loggen vi laget.
+  mergeLogId: varchar("merge_log_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("cdp_identity_match_candidates_pair_idx").on(t.anonymousProfileId, t.knownProfileId),
+  index("cdp_identity_match_candidates_status_idx").on(t.status, t.scoreBp),
+  index("cdp_identity_match_candidates_tenant_idx").on(t.tenantId, t.status),
+]);
+
+export type CdpIdentityMatchCandidate = typeof cdpIdentityMatchCandidates.$inferSelect;

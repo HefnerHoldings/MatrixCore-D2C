@@ -408,6 +408,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "cdp-prediksjoner": "CdpPrediksjoner",
       // Task #2440 — CDP MVP-1: live event-stream for "siste N events"-tail.
       "cdp-eventstream": "CdpEventStream",
+      // Task #2500 — CDP-utvidelse: probabilistisk identity-merge-kø.
+      "cdp-identitet": "CdpIdentitetsKandidater",
     },
   },
   koblinger: {

@@ -174,6 +174,7 @@ import { registerCdpPublicRoutes } from "./routes/cdp";
 import { registerAdminCdpRoutes } from "./routes/admin-cdp";
 import { registerAdminCdpV2Routes } from "./routes/admin-cdp-v2";
 import { registerAdminCdpMvp1Routes } from "./routes/admin-cdp-mvp1";
+import { registerAdminCdpIdentityRoutes } from "./routes/admin-cdp-identity";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
@@ -829,6 +830,7 @@ export async function registerRoutes(
   registerAdminCdpRoutes(app);
   registerAdminCdpV2Routes(app);
   registerAdminCdpMvp1Routes(app);
+  registerAdminCdpIdentityRoutes(app);
   registerConversionConfigRoutes(app);
   registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);

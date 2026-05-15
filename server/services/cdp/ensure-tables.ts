@@ -294,4 +294,25 @@ export async function ensureCdpTables(): Promise<void> {
   `);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_realtime_sync_queue_status_idx ON cdp_realtime_sync_queue (status, enqueued_at)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_realtime_sync_queue_segment_idx ON cdp_realtime_sync_queue (segment_id)`);
+
+  // Task #2500 — probabilistic identity-merge candidates.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_identity_match_candidates (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      anonymous_profile_id varchar NOT NULL,
+      known_profile_id varchar NOT NULL,
+      score_bp integer NOT NULL DEFAULT 0,
+      signals jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'pending',
+      reviewed_by_user_id varchar,
+      reviewed_at timestamp,
+      review_note text,
+      merge_log_id varchar,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS cdp_identity_match_candidates_pair_idx ON cdp_identity_match_candidates (anonymous_profile_id, known_profile_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_identity_match_candidates_status_idx ON cdp_identity_match_candidates (status, score_bp)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_identity_match_candidates_tenant_idx ON cdp_identity_match_candidates (tenant_id, status)`);
 }
