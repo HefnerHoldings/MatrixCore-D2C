@@ -107,3 +107,9 @@ id = "nKt6cHxYS_lxM5N54EC6T"
 uri = "file://docs/sidetyper-og-checkout-mekanikk.md"
 type = "text"
 title = "Sidetyper og checkout-mekanikk"
+
+[[outputs]]
+id = "Q7A6OQKhDCsRFYj8G9v41"
+uri = "file://docs/utvidelsesmuligheter-backend.md"
+type = "text"
+title = "Utvidelsesmuligheter — bredere plattform-backend"
