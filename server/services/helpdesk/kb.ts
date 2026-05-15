@@ -1,0 +1,127 @@
+// Task #2466 — Knowledge-base for Orb-førstelinje + agent-replies.
+// Enkel keyword/tag-rangering: skårer artikler etter overlapp mellom
+// kunde-meldingens ord (>=4 tegn) og artikkelens tittel/tags/body.
+// Embedding kan komme seinere — for MVP er dette deterministisk og
+// raskt, og dekker FAQ/retur/frakt-oppslag.
+import { and, desc, eq, sql } from "drizzle-orm";
+import { db } from "../../db";
+import { helpdeskKbArticles, type HelpdeskKbArticle } from "@shared/schema";
+
+const STOPWORDS = new Set([
+  "og","i","at","jeg","du","det","en","et","som","er","var","på","til","for",
+  "av","med","ikke","men","har","kan","vil","skal","den","de","dette","disse",
+  "min","mitt","mine","din","hva","hvor","når","hvorfor","hvordan","kanskje",
+  "the","and","of","to","for","is","are","was","were","i","you","my","a","an",
+  "with","not","but","have","has","can","will","this","that","what","where",
+  "when","why","how",
+]);
+
+function tokenize(text: string): string[] {
+  if (!text) return [];
+  return text
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-zæøåA-ZÆØÅ0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOPWORDS.has(w));
+}
+
+export interface KbMatch {
+  article: HelpdeskKbArticle;
+  score: number;
+}
+
+export async function searchKbArticles(
+  tenantId: string,
+  query: string,
+  limit = 5,
+): Promise<KbMatch[]> {
+  const tokens = Array.from(new Set(tokenize(query)));
+  const rows = await db
+    .select()
+    .from(helpdeskKbArticles)
+    .where(and(
+      eq(helpdeskKbArticles.tenantId, tenantId),
+      eq(helpdeskKbArticles.published, true),
+    ))
+    .limit(200);
+
+  if (rows.length === 0) return [];
+
+  const scored: KbMatch[] = rows.map((article) => {
+    if (tokens.length === 0) return { article, score: 0 };
+    const titleLc = article.title.toLowerCase();
+    const bodyLc = article.bodyMd.toLowerCase();
+    const tagSet = new Set((article.tags ?? []).map((t) => t.toLowerCase()));
+    let score = 0;
+    for (const tok of tokens) {
+      if (tagSet.has(tok)) score += 5;
+      if (titleLc.includes(tok)) score += 3;
+      if (bodyLc.includes(tok)) score += 1;
+    }
+    return { article, score };
+  });
+
+  return scored
+    .filter((m) => m.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+}
+
+export async function listKbArticles(
+  tenantId: string,
+  opts: { search?: string; publishedOnly?: boolean } = {},
+): Promise<HelpdeskKbArticle[]> {
+  let where = eq(helpdeskKbArticles.tenantId, tenantId);
+  if (opts.publishedOnly) {
+    where = and(where, eq(helpdeskKbArticles.published, true))!;
+  }
+  if (opts.search && opts.search.trim()) {
+    const q = `%${opts.search.trim().toLowerCase()}%`;
+    where = and(where, sql`(LOWER(${helpdeskKbArticles.title}) LIKE ${q} OR LOWER(${helpdeskKbArticles.bodyMd}) LIKE ${q})`)!;
+  }
+  return db
+    .select()
+    .from(helpdeskKbArticles)
+    .where(where)
+    .orderBy(desc(helpdeskKbArticles.updatedAt))
+    .limit(200);
+}
+
+export async function getKbArticle(tenantId: string, id: string): Promise<HelpdeskKbArticle | null> {
+  const [row] = await db
+    .select()
+    .from(helpdeskKbArticles)
+    .where(and(eq(helpdeskKbArticles.tenantId, tenantId), eq(helpdeskKbArticles.id, id)))
+    .limit(1);
+  return row ?? null;
+}
+
+export function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80) || "artikkel";
+}
+
+export async function incrementKbUsage(tenantId: string, id: string): Promise<void> {
+  await db
+    .update(helpdeskKbArticles)
+    .set({ usageCount: sql`${helpdeskKbArticles.usageCount} + 1` })
+    .where(and(eq(helpdeskKbArticles.tenantId, tenantId), eq(helpdeskKbArticles.id, id)));
+}
+
+/** Bygg en kort kontekst-streng som mates til Orb-prompten. */
+export function formatKbContextForPrompt(matches: KbMatch[]): string {
+  if (matches.length === 0) return "(ingen relevante KB-artikler funnet)";
+  return matches
+    .map((m, i) => {
+      const body = m.article.summary?.trim() || m.article.bodyMd.slice(0, 600);
+      return `[${i + 1}] ${m.article.title}\n${body}`;
+    })
+    .join("\n\n");
+}

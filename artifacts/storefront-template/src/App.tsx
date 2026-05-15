@@ -24,6 +24,7 @@ import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
 import { DesignChecklistOverlay } from "./components/DesignChecklistOverlay";
 import { CookieBanner } from "./components/CookieBanner";
+import { ChatBubble } from "./components/ChatBubble";
 import { LocalePicker } from "./components/LocalePicker";
 import { I18nProvider } from "./lib/i18n";
 
@@ -43,6 +44,8 @@ export default function App() {
           vises på alle storefront-ruter. Komponenten henter konfig via SDK
           og rendrer ingenting når feature er av i prod (se task #563). */}
       <CookieBanner />
+      {/* Task #2445 — Helpdesk MVP-1: chat med Orb førstelinje + handoff. */}
+      <ChatBubble />
       <header style={{ marginBottom: 24, borderBottom: "1px solid #eee", paddingBottom: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <nav style={{ display: "flex", gap: 16, fontSize: 14, flexWrap: "wrap" }}>

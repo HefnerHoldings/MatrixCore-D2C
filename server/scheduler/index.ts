@@ -706,6 +706,9 @@ async function runDailyTasks(): Promise<void> {
     // (`cdp_accuracy_history_retention`) eller env
     // (`CDP_ACCURACY_HISTORY_RETENTION_DAYS`, range 30–730).
     const { processCdpAccuracyHistoryPrune } = await import("./cdp-accuracy-history-prune");
+    // Task #2471 — påminnelse 3–13 dager etter første CSAT-invitasjon
+    // hvis kunden ikke har svart. Idempotent via remindedAt IS NULL.
+    const { processHelpdeskCsatReminders } = await import("./helpdesk-csat-reminder");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -779,6 +782,7 @@ async function runDailyTasks(): Promise<void> {
       processSynonymAiSuggestionLoop(),
       processCdpModelTraining(),
       processCdpAccuracyHistoryPrune(),
+      processHelpdeskCsatReminders(),
     ]);
 
     const tasks = [
@@ -836,6 +840,7 @@ async function runDailyTasks(): Promise<void> {
       "SynonymAiSuggestionLoop",
       "CdpModelTraining",
       "CdpAccuracyHistoryPrune",
+      "HelpdeskCsatReminder",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

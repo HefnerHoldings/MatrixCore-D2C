@@ -189,6 +189,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       anm: "Anmeldelser",
       // Task #937 — Søke-analyse: topp-spørringer, CTR og no-click-spørringer.
       sokeanalyse: "Sokeanalyse",
+      // Task #2444 (G.MVP-1) — Typesense-indeks-status pr. tenant + manuell rebuild.
+      "sok-status": "SokIndeksStatus",
       kunder: "KundeVerkstedet",
       // Task #607 — "Segmenter" i sidebar (Nettbutikk → KUNDER) er ikke
       // lenger en død lenke; den åpner SegmentBygger-overlay-en.
@@ -241,6 +243,13 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "booking-no-show": "BookingNoShow",
       events: "Events",
       "event-scan": "EventScan",
+      // Task #2445 — Helpdesk MVP-1.
+      "helpdesk-innboks": "HelpdeskInnboks",
+      "helpdesk-makroer": "HelpdeskMakroer",
+      "helpdesk-sla": "HelpdeskSla",
+      "helpdesk-apningstider": "HelpdeskApningstider",
+      // Task #2466 — Knowledge-base for Orb + agent-replies.
+      "helpdesk-kb": "HelpdeskKb",
     },
   },
   innhold: {

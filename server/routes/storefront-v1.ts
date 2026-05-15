@@ -3285,6 +3285,8 @@ export function registerStorefrontV1Routes(app: Express): void {
         limit,
         offset,
         frontId: frontIdOf(req),
+        // Task #2444 — tenant-scope for Typesense-collection-oppslag.
+        tenantId: req.front?.front.tenantId ?? null,
         categorySlug,
         visitorHash,
         customerId,
@@ -4115,6 +4117,25 @@ export function registerStorefrontV1Routes(app: Express): void {
                 botFlagged = await isVisitorFlaggedAsBot(visitorHash, frontIdOf(req));
               } catch { botFlagged = false; }
             }
+            // Task #2444 (G.MVP-1) — `queryId` (server-tildelt UUID
+            // fra GET /search) bindes til alle påfølgende
+            // `search_impression`/`search_click`-rader så trakt-analyse
+            // kan koble klikk tilbake til riktig spørring. `fromQuery`
+            // markerer at queryen ble korrigert ("Mente du …?"-banner
+            // klikket) — original-tekst beholdes for funnel-analyse.
+            const payloadQueryId = typeof payloadObj.queryId === "string"
+              ? payloadObj.queryId.slice(0, 64)
+              : null;
+            const payloadFromQuery = typeof payloadObj.fromQuery === "string"
+              ? payloadObj.fromQuery.trim().slice(0, 256)
+              : null;
+            const payloadTookMs = typeof payloadObj.tookMs === "number"
+              && Number.isFinite(payloadObj.tookMs)
+              ? Math.max(0, Math.floor(payloadObj.tookMs))
+              : null;
+            const payloadHadTypoCorrection = typeof payloadObj.hadTypoCorrection === "boolean"
+              ? payloadObj.hadTypoCorrection
+              : null;
             await ensureSearchAnalyticsEventsTable();
             await db.insert(searchAnalyticsEvents).values({
               frontId: frontIdOf(req),
@@ -4132,6 +4153,10 @@ export function registerStorefrontV1Routes(app: Express): void {
               abVariant: abVariantPayload,
               botFlagged,
               source,
+              queryId: payloadQueryId,
+              fromQuery: payloadFromQuery,
+              tookMs: payloadTookMs,
+              hadTypoCorrection: payloadHadTypoCorrection,
             });
           }
         } catch (err) {

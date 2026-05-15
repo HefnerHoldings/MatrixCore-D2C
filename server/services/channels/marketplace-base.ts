@@ -251,15 +251,59 @@ export async function loadChannelProducts(channelId: string): Promise<ChannelPro
   return rows;
 }
 
-/** Oppdater listing-id (f.eks. ASIN) på en assignment. */
+/** Oppdater listing-id (f.eks. ASIN) på en assignment.
+ *
+ * Task #2455 — clearRejection=true brukes når en tidligere avvist
+ * oppføring nå er publisert OK, så `rejectionReason`/`rejectionNotifiedAt`
+ * nullstilles og status flippes tilbake til `active`. Dette gjør at neste
+ * gang plattformen avviser samme oppføring trigger vi varsel på nytt.
+ */
 export async function updateAssignmentListing(
   assignmentId: string,
-  patch: { channelListingId?: string; lastError?: string | null },
+  patch: { channelListingId?: string; lastError?: string | null; clearRejection?: boolean },
 ): Promise<void> {
-  await db.update(productChannelAssignments).set({
+  const update: Record<string, unknown> = {
     channelListingId: patch.channelListingId,
     lastError: patch.lastError ?? null,
     lastSyncedAt: new Date(),
     updatedAt: new Date(),
+  };
+  if (patch.clearRejection) {
+    update.rejectionReason = null;
+    update.rejectionNotifiedAt = null;
+    update.channelStatus = "active";
+  }
+  await db.update(productChannelAssignments).set(update)
+    .where(eq(productChannelAssignments.id, assignmentId));
+}
+
+/** Task #2455 — Markér en assignment som avvist av plattformen.
+ *
+ * Setter `channelStatus='rejected'` og lagrer en menneskelig årsak. Hvis
+ * statusen tidligere var noe annet enn `rejected`, eller årsaken er ny,
+ * nullstilles `rejectionNotifiedAt` så scheduler-varslingen sender en
+ * fersk e-post. Returnerer `true` hvis raden gikk fra ikke-avvist til
+ * avvist (eller fikk ny årsak), så kalleren kan logge.
+ */
+export async function markAssignmentRejected(
+  assignmentId: string,
+  reason: string,
+): Promise<boolean> {
+  const trimmed = reason.slice(0, 500);
+  const [existing] = await db.select({
+    status: productChannelAssignments.channelStatus,
+    reason: productChannelAssignments.rejectionReason,
+  }).from(productChannelAssignments)
+    .where(eq(productChannelAssignments.id, assignmentId)).limit(1);
+  if (!existing) return false;
+  const isNew = existing.status !== "rejected" || existing.reason !== trimmed;
+  await db.update(productChannelAssignments).set({
+    channelStatus: "rejected",
+    rejectionReason: trimmed,
+    lastError: trimmed,
+    lastSyncedAt: new Date(),
+    updatedAt: new Date(),
+    ...(isNew ? { rejectionNotifiedAt: null } : {}),
   }).where(eq(productChannelAssignments.id, assignmentId));
+  return isNew;
 }

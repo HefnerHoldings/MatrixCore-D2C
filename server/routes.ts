@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, setupCustomerPortalSession, setupPartnerPortalSession, adminLogin, adminTestLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
+import { setupAuth, setupCustomerPortalSession, setupPartnerPortalSession, setupStorefrontB2bSession, adminLogin, adminTestLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { registerApiPublicV1 } from "./api-public";
@@ -101,6 +101,9 @@ import { registerContentCopilotRoutes } from "./routes/content-copilot";
 import { registerContentAutoFillRoutes } from "./routes/content-autofill";
 import { registerContentUpcomingRoutes } from "./routes/content-upcoming";
 import { registerInboxAdminRoutes } from "./routes/inbox-admin";
+import { registerHelpdeskAdminRoutes } from "./routes/helpdesk-admin";
+import { registerHelpdeskWebhookRoutes } from "./routes/webhooks-helpdesk";
+import { registerStorefrontChatRoutes } from "./routes/storefront-chat";
 import { registerAdminSupportThreadsRoutes } from "./routes/admin-support-threads";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
@@ -1278,6 +1281,10 @@ export async function registerRoutes(
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);
+  // Task #2453 — Egen isolert B2B-portal-sesjon på /api/storefront/b2b
+  // (cookie + PgStore-tabell separat fra admin/customer-portal). MÅ
+  // mountes FØR rutene så req.session er tilgjengelig i handlers.
+  setupStorefrontB2bSession(app);
   const { registerStorefrontB2BRoutes } = await import("./routes/storefront-b2b");
   registerStorefrontB2BRoutes(app);
   // Task #2411 — Unified prislister-admin (Steg 6 fra Task #2375).
@@ -1345,6 +1352,9 @@ export async function registerRoutes(
   registerContentAutoFillRoutes(app);
   registerContentUpcomingRoutes(app);
   registerInboxAdminRoutes(app);
+  registerHelpdeskAdminRoutes(app);
+  registerHelpdeskWebhookRoutes(app);
+  registerStorefrontChatRoutes(app);
   registerAdminSupportThreadsRoutes(app);
   // Task #1891 — bootstrap support_threads fra communication_logs (kun
   // første gang, idempotent). Kjører i bakgrunnen så boot ikke blokker.

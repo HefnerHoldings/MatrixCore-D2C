@@ -31,6 +31,19 @@ interface OrderRow {
   amountOre: number | null; currency: string | null; receivedAt: string;
 }
 
+// Task #2455 — Avviste oppføringer fra Amazon/Google vises i egen seksjon.
+interface AssignmentRow {
+  id: string;
+  productId: string;
+  productName: string | null;
+  channelSku: string | null;
+  channelStatus: string;
+  rejectionReason: string | null;
+  rejectionNotifiedAt: string | null;
+  lastError: string | null;
+  updatedAt: string | null;
+}
+
 const SYNC_TYPES = ["products", "inventory", "prices", "orders", "feed_rebuild"] as const;
 
 export default function KanalDetalj() {
@@ -53,6 +66,10 @@ export default function KanalDetalj() {
   });
   const ordersQ = useQuery<{ orders: OrderRow[] }>({
     queryKey: [`/api/admin/channels/${channelId}/orders`],
+    enabled: !!channelId,
+  });
+  const assignmentsQ = useQuery<{ assignments: AssignmentRow[] }>({
+    queryKey: [`/api/admin/channels/${channelId}/assignments`],
     enabled: !!channelId,
   });
 
@@ -91,10 +108,18 @@ export default function KanalDetalj() {
     onSuccess: (data: { ok: boolean; message?: string }) => {
       toast({ title: data.ok ? "Sync startet" : "Hoppet over", description: data.message ?? "" });
       qc.invalidateQueries({ queryKey: [`/api/admin/channels/${channelId}/jobs`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/channels/${channelId}/assignments`] });
       qc.invalidateQueries({ queryKey: ["/api/admin/channels"] });
     },
     onError: (e: Error) => toast({ title: "Feil", description: e.message, variant: "destructive" }),
   });
+
+  // Task #2455 — Filtrér ut bare avviste oppføringer for varslings-kortet.
+  const rejectedAssignments = useMemo(
+    () => (assignmentsQ.data?.assignments ?? []).filter((a) => a.channelStatus === "rejected"),
+    [assignmentsQ.data],
+  );
+  const supportsRejection = channel ? (channel.type === "amazon" || channel.type === "google_shopping") : false;
 
   const deleteM = useMutation({
     mutationFn: async () => (await apiRequest("DELETE", `/api/admin/channels/${channelId}`)).json(),
@@ -198,6 +223,57 @@ export default function KanalDetalj() {
             ))}
           </div>
         </Card>
+
+        {supportsRejection && (
+          <Card className="col-span-12" data-testid="card-channel-rejections">
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-xs uppercase tracking-wider text-stone-500">
+                Avviste oppføringer ({channel.type === "amazon" ? "Amazon SP-API" : "Google Merchant Center"})
+              </div>
+              {rejectedAssignments.length > 0 && (
+                <span className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-medium" data-testid="badge-rejection-count">
+                  {rejectedAssignments.length} avvist
+                </span>
+              )}
+            </div>
+            {assignmentsQ.isLoading && <div className="text-sm text-stone-500">Laster…</div>}
+            {!assignmentsQ.isLoading && rejectedAssignments.length === 0 && (
+              <div className="text-sm text-stone-500" data-testid="text-no-rejections">
+                Ingen avviste oppføringer. Når plattformen avviser et produkt
+                (manglende GTIN, dårlig bilde, prisbrudd osv.) dukker det opp her,
+                og admin får e-post første gang.
+              </div>
+            )}
+            {rejectedAssignments.length > 0 && (
+              <ul className="divide-y divide-stone-200" data-testid="list-channel-rejections">
+                {rejectedAssignments.map((a) => (
+                  <li key={a.id} className="py-3 text-xs" data-testid={`row-rejection-${a.id}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm text-stone-900 truncate" data-testid={`text-rejection-product-${a.id}`}>
+                          {a.productName ?? "(ukjent produkt)"}
+                          {a.channelSku && (
+                            <span className="ml-2 font-mono text-stone-500 text-xs">{a.channelSku}</span>
+                          )}
+                        </div>
+                        <div className="text-rose-700 mt-1" data-testid={`text-rejection-reason-${a.id}`}>
+                          {a.rejectionReason ?? a.lastError ?? "Ukjent årsak"}
+                        </div>
+                        <div className="text-stone-500 mt-1">
+                          {a.rejectionNotifiedAt
+                            ? `Varsel sendt ${new Date(a.rejectionNotifiedAt).toLocaleString("nb-NO")}`
+                            : "Varsel sendes ved neste sync"}
+                          {a.updatedAt && ` · oppdatert ${new Date(a.updatedAt).toLocaleString("nb-NO")}`}
+                        </div>
+                      </div>
+                      <StatusPill tone="crit">avvist</StatusPill>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
 
         <Card className="col-span-12 lg:col-span-7">
           <div className="text-xs uppercase tracking-wider text-stone-500 mb-3">Sync-historikk</div>

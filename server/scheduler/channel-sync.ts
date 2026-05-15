@@ -9,6 +9,7 @@ import { eq, and, desc, gt, sql } from "drizzle-orm";
 import { db } from "../db";
 import { channels, channelSyncJobs, type Channel, type ChannelSyncType } from "@shared/schema";
 import { getChannelAdapter, ChannelAdapterError } from "../services/channels";
+import { notifyChannelRejectionsForChannel, notifyAllPendingChannelRejections } from "./channel-rejection-notify";
 import { logger } from "../logger";
 
 const TAG = "ChannelSync";
@@ -81,6 +82,16 @@ export async function runChannelSync(channel: Channel, type: ChannelSyncType): P
       updatedAt: new Date(),
     }).where(eq(channels.id, channel.id));
 
+    // Task #2455 — Etter en sync som potensielt har endret rejection-
+    // status, sjekk om det er nye avviste oppføringer som mangler varsel.
+    if (type === "products" || type === "feed_rebuild") {
+      try {
+        await notifyChannelRejectionsForChannel(channel);
+      } catch (err) {
+        logger.warn(TAG, "Klarte ikke sende rejection-notify etter sync", { channelId: channel.id, error: String(err) });
+      }
+    }
+
     return { ok: true, jobId: job.id, message };
   } catch (err) {
     const errMsg = err instanceof ChannelAdapterError ? err.userMessage : (err instanceof Error ? err.message : String(err));
@@ -129,6 +140,15 @@ export async function processChannelHourlySync(): Promise<{ products: ChannelSyn
   try {
     const products = await processSyncForType("products");
     const prices = await processSyncForType("prices");
+    // Task #2455 — Catch-all i tilfelle en rejection ble lagret uten at
+    // syncen som kjørte trigget per-kanal-notify (f.eks. en historisk
+    // rad lagt til via API uten ny sync).
+    try {
+      const r = await notifyAllPendingChannelRejections();
+      if (r.notified > 0) logger.info(TAG, "Sendte rejection-varsler", r);
+    } catch (err) {
+      logger.warn(TAG, "notifyAllPendingChannelRejections feilet", { error: String(err) });
+    }
     logger.info(TAG, "Hourly sync done", { products, prices });
     return { products, prices };
   } catch (err) {

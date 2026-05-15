@@ -431,16 +431,89 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
     ].join("\n"),
     temperature: 0.1,
   },
+  {
+    key: "helpdesk_orb_reply",
+    name: "Helpdesk Orb førstelinje-svar",
+    description:
+      "Genererer et høflig norsk svar til kunden basert på meldingstråd og kundekontekst, returnerer JSON med svar + confidence + intent + suggestHandoff.",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du er Orb, AI-assistent på første linje for kundeservice i en norsk",
+      "nettbutikk. Du svarer kort, vennlig og presist på bokmål. Du HAR IKKE",
+      "tilgang til ordresystemet i denne meldingen — hvis du må slå opp en",
+      "konkret ordre, status, fraktsporing eller refusjon, sett",
+      "suggestHandoff=true og forklar at du henter en kollega.",
+      "",
+      "Returner KUN gyldig JSON med formen:",
+      "{ \"reply\": string, \"confidence\": number (0-1), \"intent\": string,",
+      "  \"suggestHandoff\": boolean, \"handoffReason\": string|null }",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Front: {{frontName}}",
+      "Kunde-kontekst: {{customerContext}}",
+      "",
+      "Interne kunnskaps-artikler (bruk disse som kilde — siter relevant",
+      "informasjon, men ikke kopier ordrett. Hvis ingen passer, svar",
+      "generelt eller eskalér):",
+      "{{kbContext}}",
+      "",
+      "Tidligere meldinger:",
+      "{{transcript}}",
+      "",
+      "Siste melding fra kunden:",
+      "{{lastMessage}}",
+    ].join("\n"),
+    temperature: 0.3,
+  },
+  {
+    key: "helpdesk_frustration_score",
+    name: "Helpdesk frustrasjons-scoring",
+    description:
+      "Scorer kundens frustrasjon (0-1) basert på siste meldinger. Brukes til å trigge handoff til menneske.",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du er en sentiment-analytiker for kundeservice. Vurder hvor frustrert",
+      "kunden er på en skala 0 (helt rolig) til 1 (svært frustrert / sint /",
+      "vil snakke med menneske). Vekt nyere meldinger tyngre.",
+      "",
+      "Returner KUN gyldig JSON: { \"score\": number (0-1), \"reason\": string }",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Siste meldinger fra kunden (eldst først):",
+      "{{messages}}",
+    ].join("\n"),
+    temperature: 0.1,
+  },
 ];
 
 async function seedDefaultTemplates(): Promise<void> {
   for (const t of DEFAULT_TEMPLATES) {
     const existing = await db
-      .select({ id: aiPromptTemplates.id })
+      .select({ id: aiPromptTemplates.id, userPromptTemplate: aiPromptTemplates.userPromptTemplate, version: aiPromptTemplates.version, isActive: aiPromptTemplates.isActive })
       .from(aiPromptTemplates)
       .where(eq(aiPromptTemplates.key, t.key))
-      .limit(1);
-    if (existing.length > 0) continue;
+      .orderBy(desc(aiPromptTemplates.version));
+    if (existing.length > 0) {
+      // Task #2466 — bump helpdesk_orb_reply til ny versjon hvis ingen
+      // versjon i DB inneholder {{kbContext}}-variabelen. Idempotent —
+      // kjører bare første gang etter oppgradering.
+      if (
+        t.key === "helpdesk_orb_reply" &&
+        !existing.some((row) => row.userPromptTemplate.includes("{{kbContext}}"))
+      ) {
+        const nextVersion = (existing[0]?.version ?? 0) + 1;
+        await db.update(aiPromptTemplates)
+          .set({ isActive: false })
+          .where(eq(aiPromptTemplates.key, t.key));
+        await db.insert(aiPromptTemplates).values({
+          key: t.key, version: nextVersion, name: t.name, description: t.description,
+          model: t.model, systemPrompt: t.systemPrompt, userPromptTemplate: t.userPromptTemplate,
+          temperature: t.temperature, isActive: true, createdBy: null,
+        });
+        logger.info(TAG, "Bumped helpdesk_orb_reply to include kbContext", { version: nextVersion });
+      }
+      continue;
+    }
     await db.insert(aiPromptTemplates).values({
       key: t.key,
       version: 1,

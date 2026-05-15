@@ -1571,6 +1571,11 @@ export const searchResponse = z.object({
   hadTypoCorrection: z.boolean(),
   hadSynonymExpansion: z.boolean().optional(),
   redirect: searchRedirect.nullable().optional(),
+  // Task #2444 (G.MVP-1) — "Mente du …?". Settes når søke-motoren
+  // (Typesense) korrigerte queryen for å finne treff. Klienten kan
+  // vise et banner "Mente du <correctedQuery>?" og logge påfølgende
+  // klikk med `from_query = original` for trakt-analyse.
+  correctedQuery: z.string().nullable().optional(),
   // Task #2016 (SS-6) — personaliserings- og AB-meta. `personalized=true`
   // betyr at klient har fått en re-rangert liste basert på kunde-historikk.
   // `abVariant` (`<expId>::<variantKey>`) skal ekkoes på påfølgende

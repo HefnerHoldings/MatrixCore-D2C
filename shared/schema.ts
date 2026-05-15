@@ -49,6 +49,7 @@ export * from "./schema/pim";
 export * from "./schema/dam";
 export * from "./schema/front-capabilities";
 export * from "./schema/checkout-sessions";
+export * from "./schema/helpdesk";
 export * from "./schema/article-hub-extras";
 export * from "./schema/channels";
 export * from "./schema/pos";

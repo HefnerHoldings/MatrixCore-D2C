@@ -296,6 +296,21 @@ function Router() {
         <Route path="/tilbud/:token" component={PublicOfferPage} />
         {/* Task #2328 — POS-PWA. Standalone, pairing-token + PIN. */}
         <Route path="/pos" component={PosPwa} />
+        {/* Task #2443 — alias for å matche acceptance-spec
+            (`/admin/salg/kanaler/...`). Eksisterende sider bor under
+            `/admin/nettbutikk/kanaler` og `/admin/nettbutikk/kanal/:id`. */}
+        <Route path="/admin/salg/kanaler/:rest*">
+          {(params) => {
+            if (typeof window !== "undefined") {
+              const rest = (params as { rest?: string } | undefined)?.rest ?? "";
+              const target = rest
+                ? `/admin/nettbutikk/kanal/${rest}`
+                : "/admin/nettbutikk/kanaler";
+              window.location.replace(target);
+            }
+            return <MatrixCoreLoader />;
+          }}
+        </Route>
 
         {/* Fallback for gamle storefront-stier. */}
         <Route path="/">

@@ -12,7 +12,17 @@
 //   - Stripe Terminal SDK lastes lazy når kortbetaling velges; Vipps-knapp
 //     viser QR-payload som staff bekrefter manuelt.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { enqueueTx, flushQueue, listQueue, newClientUuid, type QueuedTx } from "./posOffline";
+import {
+  cacheProduct,
+  countCachedProducts,
+  enqueueTx,
+  flushQueue,
+  getCachedProduct,
+  listQueue,
+  newClientUuid,
+  touchCachedProduct,
+  type QueuedTx,
+} from "./posOffline";
 
 const TOKEN_KEY = "matrixcore.pos.authToken";
 const TERMINAL_KEY = "matrixcore.pos.terminal";
@@ -235,11 +245,17 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
   const [method, setMethod] = useState<typeof PAYMENT_METHODS[number]["value"]>("cash");
   const [recent, setRecent] = useState<SoldTx[]>([]);
   const [queue, setQueue] = useState<QueuedTx[]>([]);
+  const [cachedCount, setCachedCount] = useState(0);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [vippsQr, setVippsQr] = useState<{ payload: string; ref: string } | null>(null);
   const [receiptModal, setReceiptModal] = useState<{ tx: SoldTx; text: string } | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const scanStreamRef = useRef<MediaStream | null>(null);
+  const scanLoopRef = useRef<number | null>(null);
   const idleTimerRef = useRef<number | null>(null);
 
   const totalOre = useMemo(() => cart.reduce((s, l) => s + l.priceOre * l.qty, 0), [cart]);
@@ -250,9 +266,117 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
       setShift(r.openShift);
     } catch {/* offline-ok */}
     setQueue(await listQueue());
+    try { setCachedCount(await countCachedProducts()); } catch { /* ignore */ }
   }, [token]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  // Task #2443 — Barcode-scan via MediaDevices + BarcodeDetector. Vi
+  // bruker den browser-innebygde detektoren når den finnes (Chrome/Edge/
+  // Android). Hvis ikke faller vi tilbake til at staff scanner med
+  // HID-leser, som uansett emulerer tastatur og fyller `Navn / scan EAN`-
+  // feltet direkte. Stream + RAF stoppes alltid på unmount/stop.
+  const stopBarcodeScan = useCallback(() => {
+    setScanning(false);
+    if (scanLoopRef.current !== null) {
+      cancelAnimationFrame(scanLoopRef.current);
+      scanLoopRef.current = null;
+    }
+    if (scanStreamRef.current) {
+      for (const t of scanStreamRef.current.getTracks()) t.stop();
+      scanStreamRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }, []);
+
+  const lookupBarcode = useCallback(async (raw: string) => {
+    // Task #2456 — prøv server først, fall tilbake på lokal cache når vi
+    // er offline eller serveren ikke svarer. Treff caches lokalt så de er
+    // raskt tilgjengelige neste gang nettet faller ut.
+    try {
+      const r = await fetch(`/api/pos/public/products/lookup?barcode=${encodeURIComponent(raw)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (r.ok) {
+        const j = await r.json() as { product?: { id?: string; name?: string }; priceOre?: number };
+        if (j.product?.name && typeof j.priceOre === "number") {
+          setCart((prev) => [...prev, { sku: raw, name: j.product!.name!, priceOre: j.priceOre!, qty: 1 }]);
+          try {
+            await cacheProduct({
+              barcode: raw,
+              productId: j.product.id,
+              name: j.product.name,
+              priceOre: j.priceOre,
+            });
+            setCachedCount(await countCachedProducts());
+          } catch { /* cache best effort */ }
+          return;
+        }
+        if (r.status === 404) {
+          // Server svarte tydelig "ikke funnet" — ikke bruk cache.
+          setScanInput((s) => ({ ...s, name: raw }));
+          return;
+        }
+      }
+    } catch { /* nett nede — prøv cache */ }
+    try {
+      const cached = await getCachedProduct(raw);
+      if (cached) {
+        setCart((prev) => [...prev, { sku: cached.barcode, name: cached.name, priceOre: cached.priceOre, qty: 1 }]);
+        touchCachedProduct(raw).catch(() => null);
+        setMsg(`Brukte lagret pris fra cache (${cached.name})`);
+        return;
+      }
+    } catch { /* fall through */ }
+    setScanInput((s) => ({ ...s, name: raw }));
+  }, [token]);
+
+  const startBarcodeScan = useCallback(async () => {
+    setScanError(null);
+    const Detector = (typeof window !== "undefined"
+      ? (window as unknown as { BarcodeDetector?: { new (opts?: { formats?: string[] }): { detect(s: CanvasImageSource): Promise<Array<{ rawValue: string }>> } } }).BarcodeDetector
+      : undefined);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanError("Kameraet støttes ikke i denne nettleseren. Bruk HID-skanneren.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }, audio: false,
+      });
+      scanStreamRef.current = stream;
+      setScanning(true);
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+      }
+      if (!Detector) {
+        setScanError("Live-scanning krever Chrome/Edge. Strømmen vises, men staff må taste EAN.");
+        return;
+      }
+      const detector = new Detector({ formats: ["ean_13", "ean_8", "code_128", "upc_a", "upc_e", "qr_code"] });
+      let lastValue = ""; let lastAt = 0;
+      const tick = async () => {
+        if (!videoRef.current || !scanStreamRef.current) return;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          const found = codes[0]?.rawValue;
+          if (found && (found !== lastValue || Date.now() - lastAt > 2000)) {
+            lastValue = found; lastAt = Date.now();
+            await lookupBarcode(found);
+          }
+        } catch { /* frame failed, continue */ }
+        scanLoopRef.current = requestAnimationFrame(tick);
+      };
+      scanLoopRef.current = requestAnimationFrame(tick);
+    } catch (err) {
+      setScanError(`Kunne ikke åpne kamera: ${(err as Error).message}`);
+      stopBarcodeScan();
+    }
+  }, [lookupBarcode, stopBarcodeScan]);
+
+  useEffect(() => () => stopBarcodeScan(), [stopBarcodeScan]);
 
   // Online/offline + auto-flush
   useEffect(() => {
@@ -408,6 +532,11 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
             className={`px-2 py-0.5 rounded ${online ? "bg-emerald-900 text-emerald-300" : "bg-rose-900 text-rose-200"}`}
             data-testid="status-online"
           >{online ? "Online" : "Offline"}</span>
+          {cachedCount > 0 && (
+            <span className="px-2 py-0.5 rounded bg-stone-800 text-stone-400" data-testid="status-product-cache">
+              Cache {cachedCount}
+            </span>
+          )}
           {queue.length > 0 && (
             <button onClick={manualSync} className="px-2 py-0.5 rounded bg-amber-900 text-amber-200" data-testid="button-sync">
               Synk ({queue.length})
@@ -416,6 +545,19 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
           <button onClick={onLogout} className="px-2 py-0.5 rounded bg-stone-800" data-testid="button-logout">Lås</button>
         </div>
       </header>
+
+      {!online && (
+        <div
+          className="bg-rose-900/90 text-rose-100 text-center text-sm font-medium py-2 px-4 border-b border-rose-700 flex items-center justify-center gap-3"
+          data-testid="banner-offline"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="inline-block h-2 w-2 rounded-full bg-rose-300 animate-pulse" />
+          <span>Offline — salg lagres lokalt og synkes automatisk når nettet er tilbake</span>
+          {queue.length > 0 && <span className="text-rose-200 text-xs">({queue.length} i kø)</span>}
+        </div>
+      )}
 
       {!shift && (
         <div className="flex-1 flex items-center justify-center p-6">
@@ -465,7 +607,19 @@ function PosScreen({ token, terminal, onLogout }: ScreenProps) {
                 data-testid="input-line-qty"
               />
               <button onClick={addLine} className="px-3 py-2 rounded bg-stone-700 text-sm" data-testid="button-add-line">+</button>
+              <button
+                onClick={() => (scanning ? stopBarcodeScan() : startBarcodeScan())}
+                className="px-3 py-2 rounded bg-cyan-700 text-sm"
+                data-testid="button-toggle-scan"
+              >{scanning ? "Stopp scan" : "Skann"}</button>
             </div>
+            {scanning && (
+              <div className="mb-3 relative bg-black rounded overflow-hidden" data-testid="container-scan-video">
+                <video ref={videoRef} className="w-full max-h-48 object-cover" muted playsInline />
+                <div className="absolute inset-0 border-2 border-cyan-500/50 pointer-events-none" />
+              </div>
+            )}
+            {scanError && <div className="text-xs text-rose-400 mb-2" data-testid="text-scan-error">{scanError}</div>}
             <ul className="flex-1 overflow-auto divide-y divide-stone-800">
               {cart.map((l, idx) => (
                 <li key={idx} className="py-2 flex justify-between text-sm" data-testid={`row-cart-line-${idx}`}>

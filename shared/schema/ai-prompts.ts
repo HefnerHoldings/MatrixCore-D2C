@@ -160,5 +160,9 @@ export const SEEDED_PROMPT_KEYS = [
   // Task #2380 — Autopilot: LLM-kritikk av tekst-variant. Returnerer JSON
   // med score (0-100) + delkategorier, erstatter regex+random-scoring.
   "autopilot_text_critique",
+  // Task #2445 — Helpdesk Orb førstelinje-svar.
+  "helpdesk_orb_reply",
+  // Task #2445 — Helpdesk frustrasjons-scoring (LLM-versjon).
+  "helpdesk_frustration_score",
 ] as const;
 export type SeededPromptKey = typeof SEEDED_PROMPT_KEYS[number];
