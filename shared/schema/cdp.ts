@@ -330,6 +330,9 @@ export const cdpDestinationSyncs = pgTable("cdp_destination_syncs", {
   errors: jsonb("errors").$type<Array<Record<string, unknown>>>().default(sql`'[]'::jsonb`).notNull(),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   finishedAt: timestamp("finished_at"),
+  // Task #2440 — audit: hvilken admin-bruker trigget en manuell sync
+  // (NULL for scheduled/realtime). Brukes av audit-trail på Segmenter.
+  triggeredByUserId: varchar("triggered_by_user_id"),
 }, (t) => [
   index("cdp_destination_syncs_dest_idx").on(t.destinationId, t.startedAt),
   index("cdp_destination_syncs_segment_idx").on(t.segmentId),
@@ -337,6 +340,91 @@ export const cdpDestinationSyncs = pgTable("cdp_destination_syncs", {
 ]);
 
 export type CdpDestinationSync = typeof cdpDestinationSyncs.$inferSelect;
+
+// =====================================================================
+// Task #2440 — CDP MVP-1.
+//
+// cdp_source_keys — API-nøkler som server-til-server-integrasjoner
+// (eller native apper) bruker for å pushe events til /api/public/v1/cdp/*.
+// Vi lagrer kun SHA-256-hash + en kort prefiks (f.eks. "sk_live_ab12…")
+// så nøkkelen kan vises i admin uten å avsløre hele verdien. Storefront
+// bruker fortsatt front-resolver-stempel (uten egen nøkkel) når
+// `X-Front-Slug` matcher en kjent front; source-keys er for "headless"-
+// klienter som ikke har en front.
+// =====================================================================
+export const cdpSourceKeys = pgTable("cdp_source_keys", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  // Default-front events fra denne nøkkelen skal stemples på (om
+  // klient ikke selv sender X-Front-Slug eller Host som matcher).
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  // SHA-256 hex av hele nøkkel-verdien. Brukes til konstant-tids
+  // verifisering ved hver request.
+  keyHash: text("key_hash").notNull(),
+  // Første 12 tegn av nøkkelen (typisk "sk_live_ab12") — vises i admin
+  // for gjenkjenning, avslører ikke hemmelig del.
+  prefix: text("prefix").notNull(),
+  status: text("status").notNull().default("active"),
+  lastUsedAt: timestamp("last_used_at"),
+  createdByUserId: varchar("created_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  revokedAt: timestamp("revoked_at"),
+}, (t) => [
+  uniqueIndex("cdp_source_keys_hash_idx").on(t.keyHash),
+  index("cdp_source_keys_tenant_idx").on(t.tenantId),
+  index("cdp_source_keys_status_idx").on(t.status),
+]);
+
+export type CdpSourceKey = typeof cdpSourceKeys.$inferSelect;
+
+// =====================================================================
+// cdp_ingest_idempotency — dedup-bord for batch-ingest.
+//
+// Klient kan sende `Idempotency-Key`-header (eller per-event
+// `messageId`) for å garantere "exactly once"-semantikk ved retry.
+// Vi UPSERT-er på (tenantId, key) og hopper over allerede-prosesserte.
+// Rader prunes nattlig (ttl 7 d) av scheduler.
+// =====================================================================
+export const cdpIngestIdempotency = pgTable("cdp_ingest_idempotency", {
+  tenantId: varchar("tenant_id").notNull().default("__null__"),
+  key: text("key").notNull(),
+  eventId: varchar("event_id"),
+  receivedAt: timestamp("received_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("cdp_ingest_idempotency_unique_idx").on(t.tenantId, t.key),
+  index("cdp_ingest_idempotency_received_idx").on(t.receivedAt),
+]);
+
+export type CdpIngestIdempotency = typeof cdpIngestIdempotency.$inferSelect;
+
+// =====================================================================
+// cdp_realtime_sync_queue — lett kø for realtime-deltaer.
+//
+// Når et segment-medlemskap endrer seg, skriver `runRealtimeDelta`
+// først en kø-rad (status=pending) før den kjører destinasjonene.
+// Status oppdateres til running/success/failed når kjøringen er ferdig.
+// Brukes av admin-event-stream-side for å vise "queue-helse" og av
+// scheduler for å re-prøve hengende deltaer ved restart.
+// =====================================================================
+export const cdpRealtimeSyncQueue = pgTable("cdp_realtime_sync_queue", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").notNull(),
+  destinationId: varchar("destination_id"),
+  addedProfileIds: jsonb("added_profile_ids").$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  removedProfileIds: jsonb("removed_profile_ids").$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  reason: text("reason"),
+  status: text("status").notNull().default("pending"),
+  attempts: integer("attempts").default(0).notNull(),
+  errorMessage: text("error_message"),
+  enqueuedAt: timestamp("enqueued_at").defaultNow().notNull(),
+  processedAt: timestamp("processed_at"),
+}, (t) => [
+  index("cdp_realtime_sync_queue_status_idx").on(t.status, t.enqueuedAt),
+  index("cdp_realtime_sync_queue_segment_idx").on(t.segmentId),
+]);
+
+export type CdpRealtimeSyncQueue = typeof cdpRealtimeSyncQueue.$inferSelect;
 
 // =====================================================================
 // cdp_predictions — én rad pr. (profil, modell). UPSERT på (profileId,

@@ -108,7 +108,7 @@ async function transitionStatus(req: Request, res: Response) {
   try {
     const tenantId = tenantOrFail(req, res); if (!tenantId) return;
     if (!(await assertVersionInTenant(req.params.versionId, tenantId, res))) return;
-    const schema = z.object({ to: z.enum(["draft", "review", "approved", "published"]), reason: z.string().max(500).optional() });
+    const schema = z.object({ to: z.enum(["draft", "review", "in_review", "approved", "published", "archived"]), reason: z.string().max(500).optional() });
     const parsed = schema.parse(req.body ?? {});
     const v = await transitionVersion({ versionId: req.params.versionId, toStatus: parsed.to, actorId: actorId(req), reason: parsed.reason });
     res.json({ version: v });
@@ -169,7 +169,7 @@ async function listApprovalQueue(req: Request, res: Response) {
            p.name AS product_name, p.slug AS product_slug
     FROM product_versions pv
     JOIN products p ON p.id = pv.product_id
-    WHERE pv.status = 'review' AND p.tenant_id = ${tenantId}
+    WHERE pv.status IN ('review', 'in_review') AND p.tenant_id = ${tenantId}
     ORDER BY pv.created_at DESC LIMIT 100
   `);
   // db.execute returnerer { rows } for postgres-driveren.

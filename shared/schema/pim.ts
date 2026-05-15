@@ -241,3 +241,64 @@ export const insertProductFeedSchema = createInsertSchema(productFeeds).omit({
 });
 export type InsertProductFeed = z.infer<typeof insertProductFeedSchema>;
 export type ProductFeed = typeof productFeeds.$inferSelect;
+
+// =====================================================================
+// product_attribute_validations — Task #2439 (PIM/DAM MVP-1).
+// Resultatet av en attribute-/kanal-validering kjørt mot en versjon.
+// `severity = 'error'` blokkerer publisering (fail-closed-gate i
+// approval-workflow); `'warning'` vises bare i UI. `channelKey = null`
+// betyr master-validering (felter required uavhengig av kanal).
+// Hver kjøring sletter forrige rad-sett for samme (versionId, channelKey)
+// så listen alltid representerer siste sjekk — ingen historisk støy.
+// =====================================================================
+export const productAttributeValidations = pgTable("product_attribute_validations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  brandId: varchar("brand_id"),
+  productId: varchar("product_id").notNull(),
+  versionId: varchar("version_id"),
+  channelKey: text("channel_key"), // null = master-validering
+  field: text("field").notNull(),
+  severity: text("severity").notNull().default("error"), // 'error' | 'warning'
+  message: text("message").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("pav_product_idx").on(t.productId, t.createdAt),
+  index("pav_version_idx").on(t.versionId),
+  index("pav_tenant_idx").on(t.tenantId),
+]);
+
+export type ProductAttributeValidation = typeof productAttributeValidations.$inferSelect;
+
+// =====================================================================
+// product_variant_matrix — Task #2439. Lagrer akse-spec pr. produkt
+// (kilde for variant-matrise-editoren). Vi holder dette adskilt fra
+// `products.attributes.variantAxes` så generator-logikken kan rulle ut
+// nye akser uten å først rote i master-versjons-payloaden.
+// =====================================================================
+export interface VariantMatrixAxis {
+  key: string;
+  label: string;
+  values: string[];
+}
+
+export const productVariantMatrix = pgTable("product_variant_matrix", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  brandId: varchar("brand_id"),
+  productId: varchar("product_id").notNull(),
+  axes: jsonb("axes").notNull().$type<VariantMatrixAxis[]>(),
+  // SKU-mønster ({sku}-{size}-{color}) — om null brukes default i
+  // generateSku().
+  skuPattern: text("sku_pattern"),
+  // Markerte (axisValuesJson) som "ikke tilgjengelig" og hoppes ved
+  // generering. Lagret som array av JSON-strings for O(1) Set-oppslag.
+  excludedCombinations: jsonb("excluded_combinations").$type<string[]>().default(sql`'[]'::jsonb`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("product_variant_matrix_product_uq").on(t.productId),
+  index("product_variant_matrix_tenant_idx").on(t.tenantId),
+]);
+
+export type ProductVariantMatrix = typeof productVariantMatrix.$inferSelect;

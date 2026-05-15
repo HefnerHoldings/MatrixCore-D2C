@@ -17,6 +17,9 @@ import {
   type ProductVersion,
 } from "@shared/schema";
 import { logger } from "../../logger";
+import { validateProductForPublish } from "./attribute-validator";
+import { logAuditSystem } from "../../audit";
+import { createAdminNotification } from "../../notifications";
 
 const TAG = "PIM/ProductMaster";
 
@@ -75,6 +78,37 @@ async function recordEvent(versionId: string, productId: string, fromStatus: str
   await db.insert(productVersionEvents).values({
     versionId, productId, fromStatus, toStatus, actorId: actorId ?? null, reason: reason ?? null,
   });
+  // Task #2439 — Speil overgangen til audit_logs så vi kan svare "hvem
+  // gjorde hva når" uten å lese product_version_events direkte.
+  await logAuditSystem({
+    actor: actorId ? `admin:${actorId}` : "system",
+    action: "pim_version_transition",
+    entityType: "product_version",
+    entityId: versionId,
+    details: { productId, fromStatus, toStatus, reason: reason ?? null },
+  });
+}
+
+/** Task #2439 — Diff to attribut-objekter og log hver endring i audit_logs. */
+export async function logAttributeChanges(args: {
+  productId: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  actorId: string | null;
+}): Promise<void> {
+  const keys = new Set([...Object.keys(args.before), ...Object.keys(args.after)]);
+  for (const k of keys) {
+    const a = JSON.stringify(args.before[k] ?? null);
+    const b = JSON.stringify(args.after[k] ?? null);
+    if (a === b) continue;
+    await logAuditSystem({
+      actor: args.actorId ? `admin:${args.actorId}` : "system",
+      action: "pim_attribute_change",
+      entityType: "product",
+      entityId: args.productId,
+      details: { field: k, before: args.before[k] ?? null, after: args.after[k] ?? null },
+    });
+  }
 }
 
 export async function createDraftVersion(args: {
@@ -85,6 +119,15 @@ export async function createDraftVersion(args: {
   const snapshot = await snapshotProduct(args.productId);
   if (!snapshot) throw new Error(`Product ${args.productId} not found`);
   const versionNumber = await nextVersionNumber(args.productId);
+
+  // Task #2439 — Hent forrige publiserte versjon (om noen) for å diffe
+  // attributter og logge "hvem endret hvilket felt" til audit_logs.
+  const [prev] = await db.select()
+    .from(productVersions)
+    .where(and(eq(productVersions.productId, args.productId), eq(productVersions.status, "published")))
+    .orderBy(desc(productVersions.versionNumber))
+    .limit(1);
+
   const [row] = await db.insert(productVersions).values({
     productId: args.productId,
     versionNumber,
@@ -95,43 +138,96 @@ export async function createDraftVersion(args: {
   }).returning();
   await recordEvent(row.id, args.productId, null, "draft", args.actorId);
   await db.update(products).set({ masterStatus: "draft", updatedAt: new Date() } as Partial<typeof products.$inferInsert>).where(eq(products.id, args.productId));
+
+  if (prev) {
+    const before = (prev.payload as Record<string, unknown>) ?? {};
+    const after = snapshot as unknown as Record<string, unknown>;
+    await logAttributeChanges({ productId: args.productId, before, after, actorId: args.actorId });
+  }
+
   logger.info(TAG, "Draft version created", { productId: args.productId, versionNumber });
   return row;
 }
 
+// Task #2439 — Kanonisk PIM-state: draft → in_review → published.
+// `approved` og `archived` beholdes som lovlige mellomsteg/sluttilstander
+// for tenants som vil tre-trinns-godkjenne, men kontrakten i task #2439
+// nevner kun draft/in_review/published. `review` aksepteres som alias
+// for `in_review` for å ikke knekke gamle klienter mens UI migreres.
+type PimVersionStatus = "draft" | "in_review" | "approved" | "published" | "archived";
+
+function normalizeStatus(s: string): PimVersionStatus {
+  return (s === "review" ? "in_review" : s) as PimVersionStatus;
+}
+
 export async function transitionVersion(args: {
   versionId: string;
-  toStatus: "review" | "approved" | "published" | "draft";
+  toStatus: "draft" | "review" | "in_review" | "approved" | "published" | "archived";
   actorId: string | null;
   reason?: string;
 }): Promise<ProductVersion> {
   const [v] = await db.select().from(productVersions).where(eq(productVersions.id, args.versionId)).limit(1);
   if (!v) throw new Error(`Version ${args.versionId} not found`);
 
-  const validTransitions: Record<string, string[]> = {
-    draft: ["review", "draft"],
-    review: ["approved", "draft"],
-    approved: ["published", "review"],
-    published: ["archived"],
+  const target = normalizeStatus(args.toStatus);
+  const current = normalizeStatus(v.status);
+
+  const validTransitions: Record<PimVersionStatus, PimVersionStatus[]> = {
+    draft: ["in_review", "draft"],
+    in_review: ["approved", "published", "draft"],
+    approved: ["published", "in_review", "archived"],
+    published: ["archived", "draft"],
+    archived: ["draft"],
   };
-  const allowed = validTransitions[v.status] ?? [];
-  if (!allowed.includes(args.toStatus)) {
-    throw new Error(`Cannot transition ${v.status} → ${args.toStatus}`);
+  const allowed = validTransitions[current] ?? [];
+  if (!allowed.includes(target)) {
+    throw new Error(`Cannot transition ${current} → ${target}`);
   }
 
-  const patch: Partial<typeof productVersions.$inferInsert> = { status: args.toStatus };
+  // Task #2439 — Gate publish/review på attribut-validering MOT versjons-
+  // payload (snapshot tatt da draft ble laget). Tilbake-rulling til draft
+  // går gjennom uten validering. Amazon/Google-regler legges på ved publish.
+  if (target === "in_review" || target === "published") {
+    const targetChannels = target === "published" ? ["amazon", "google_shopping"] : [];
+    const report = await validateProductForPublish({
+      productId: v.productId,
+      versionId: args.versionId,
+      payload: (v.payload as Record<string, unknown>) ?? {},
+      targetChannels,
+    });
+    if (!report.ok) {
+      const summary = report.errors.slice(0, 5).map((e) => `${e.field}: ${e.message}`).join("; ");
+      throw new Error(`Validering feilet (${report.errors.length} feil): ${summary}`);
+    }
+  }
+
+  const patch: Partial<typeof productVersions.$inferInsert> = { status: target };
   const now = new Date();
-  if (args.toStatus === "review") { patch.reviewedBy = args.actorId; patch.reviewedAt = now; }
-  if (args.toStatus === "approved") { patch.approvedBy = args.actorId; patch.approvedAt = now; }
-  if (args.toStatus === "published") { patch.publishedBy = args.actorId; patch.publishedAt = now; }
+  if (target === "in_review") { patch.reviewedBy = args.actorId; patch.reviewedAt = now; }
+  if (target === "approved") { patch.approvedBy = args.actorId; patch.approvedAt = now; }
+  if (target === "published") { patch.publishedBy = args.actorId; patch.publishedAt = now; }
 
   await db.update(productVersions).set(patch).where(eq(productVersions.id, args.versionId));
-  await recordEvent(args.versionId, v.productId, v.status, args.toStatus, args.actorId, args.reason);
+  await recordEvent(args.versionId, v.productId, current, target, args.actorId, args.reason);
 
-  if (args.toStatus === "published") {
+  if (target === "published") {
     await applyVersionToMaster(v.productId, args.versionId);
   } else {
-    await db.update(products).set({ masterStatus: args.toStatus, updatedAt: now } as Partial<typeof products.$inferInsert>).where(eq(products.id, v.productId));
+    await db.update(products).set({ masterStatus: target, updatedAt: now } as Partial<typeof products.$inferInsert>).where(eq(products.id, v.productId));
+  }
+
+  // Task #2439 — Notifiser admins når et produkt er bedt sendt til
+  // gjennomgang. Bruker eksisterende `article_review`-typen (PIM-review
+  // er konseptuelt likt: "noen må godkjenne dette innholdet").
+  if (target === "in_review") {
+    const [prod] = await db.select().from(products).where(eq(products.id, v.productId)).limit(1);
+    const productName = prod?.name ?? v.productId;
+    await createAdminNotification(
+      "article_review",
+      "Produkt venter på godkjenning",
+      `«${productName}» (v${v.versionNumber}) er sendt til gjennomgang${args.reason ? `: ${args.reason}` : ""}.`,
+      `/admin/pim/produkter/${v.productId}`,
+    );
   }
 
   const [row] = await db.select().from(productVersions).where(eq(productVersions.id, args.versionId)).limit(1);

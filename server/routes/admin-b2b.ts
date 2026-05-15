@@ -519,6 +519,189 @@ export function registerAdminB2BRoutes(app: Express) {
     res.json(result);
   });
 
+  // -------------------------------------------------------------------
+  // RFQ (Task #2441)
+  // -------------------------------------------------------------------
+  app.get("/api/admin/b2b/rfq", requireAdmin, async (req, res) => {
+    try {
+      const { listRfqs } = await import("../services/b2b/rfq");
+      const RFQ_STATUS_VALUES = ["new", "in_review", "quoted", "won", "lost", "expired"] as const;
+      type RfqStatus = typeof RFQ_STATUS_VALUES[number];
+      const rawStatus = req.query.status ? String(req.query.status) : undefined;
+      const status: RfqStatus | undefined = rawStatus && (RFQ_STATUS_VALUES as readonly string[]).includes(rawStatus)
+        ? (rawStatus as RfqStatus)
+        : undefined;
+      const rows = await listRfqs({
+        tenantId: tenantIdFor(req),
+        status,
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+      });
+      res.json({ items: rows });
+    } catch (err) {
+      logger.error("admin-b2b/rfq list feilet", { err: (err as Error).message });
+      res.status(500).json({ error: "Internal error" });
+    }
+  });
+
+  app.post("/api/admin/b2b/rfq", requireAdmin, async (req, res) => {
+    try {
+      const { createRfq } = await import("../services/b2b/rfq");
+      const schema = z.object({
+        businessAccountId: z.string().nullish(),
+        customerId: z.string().nullish(),
+        contactName: z.string().nullish(),
+        contactEmail: z.string().email().nullish(),
+        contactPhone: z.string().nullish(),
+        currency: z.string().length(3).optional(),
+        message: z.string().nullish(),
+        lines: z.array(z.object({
+          productId: z.string().nullish(),
+          variantId: z.string().nullish(),
+          description: z.string().min(1),
+          sku: z.string().nullish(),
+          quantity: z.number().int().positive(),
+          targetUnitPriceOre: z.number().int().nonnegative().nullish(),
+          notes: z.string().nullish(),
+        })).min(1),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return bad(res, 400, "Ugyldig body");
+      const tenantId = tenantIdFor(req);
+      // Tenant-scoping: nekt at admin på tenant A oppretter RFQ med
+      // business_account/customer fra tenant B.
+      if (parsed.data.businessAccountId) {
+        const ok = await businessAccountBelongsToTenant(parsed.data.businessAccountId, tenantId);
+        if (!ok) return bad(res, 403, "Bedriftskonto tilhører ikke denne tenanten");
+      }
+      if (parsed.data.customerId) {
+        const ok = await customerBelongsToTenant(parsed.data.customerId, tenantId);
+        if (!ok) return bad(res, 403, "Kunde tilhører ikke denne tenanten");
+      }
+      const result = await createRfq({
+        tenantId,
+        ...parsed.data,
+        source: "admin",
+        actorUserId: req.session?.userId ?? null,
+      });
+      res.json({ rfq: result.rfq, lines: result.lines });
+    } catch (err) {
+      logger.error("admin-b2b/rfq create feilet", { err: (err as Error).message });
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get("/api/admin/b2b/rfq/:id", requireAdmin, async (req, res) => {
+    const { getRfqWithLines } = await import("../services/b2b/rfq");
+    const detail = await getRfqWithLines(req.params.id, tenantIdFor(req));
+    if (!detail) return bad(res, 404, "Ikke funnet");
+    res.json(detail);
+  });
+
+  app.patch("/api/admin/b2b/rfq/:id/status", requireAdmin, async (req, res) => {
+    const { updateRfqStatus } = await import("../services/b2b/rfq");
+    const schema = z.object({
+      status: z.enum(["new", "in_review", "quoted", "won", "lost", "expired"]),
+      assignedToUserId: z.string().nullish(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return bad(res, 400, "Ugyldig body");
+    const row = await updateRfqStatus({
+      rfqId: req.params.id,
+      tenantId: tenantIdFor(req),
+      status: parsed.data.status,
+      assignedToUserId: parsed.data.assignedToUserId,
+      actorUserId: req.session?.userId ?? null,
+    });
+    if (!row) return bad(res, 404, "Ikke funnet");
+    res.json(row);
+  });
+
+  app.post("/api/admin/b2b/rfq/:id/convert-to-quote", requireAdmin, async (req, res) => {
+    try {
+      const { convertRfqToQuote } = await import("../services/b2b/rfq");
+      const schema = z.object({
+        validUntil: z.string().datetime().nullish(),
+        notesInternal: z.string().nullish(),
+        notesCustomer: z.string().nullish(),
+        pricedLines: z.array(z.object({
+          rfqLineId: z.string().min(1),
+          unitPriceOre: z.number().int().nonnegative(),
+          discountOre: z.number().int().nonnegative().optional(),
+          vatRate: z.number().int().min(0).max(100).optional(),
+        })).min(1),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return bad(res, 400, "Ugyldig body");
+      const result = await convertRfqToQuote({
+        rfqId: req.params.id,
+        tenantId: tenantIdFor(req),
+        validUntil: parsed.data.validUntil ? new Date(parsed.data.validUntil) : null,
+        notesInternal: parsed.data.notesInternal,
+        notesCustomer: parsed.data.notesCustomer,
+        pricedLines: parsed.data.pricedLines,
+        createdByUserId: req.session?.userId ?? null,
+      });
+      if (!result) return bad(res, 404, "Ikke funnet");
+      res.json(result);
+    } catch (err) {
+      logger.error("admin-b2b/rfq convert feilet", { err: (err as Error).message });
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Send tilbud via e-post (med PDF) — bruker eksisterende quote.
+  app.post("/api/admin/b2b/quotes/:id/email", requireAdmin, async (req, res) => {
+    try {
+      const tenantId = tenantIdFor(req);
+      const detail = await getQuoteWithLines(req.params.id, tenantId);
+      if (!detail) return bad(res, 404, "Ikke funnet");
+      const { sendQuoteEmail } = await import("../services/b2b/quote-email");
+      const schema = z.object({ toEmail: z.string().email(), toName: z.string().nullish(), attachPdf: z.boolean().optional() });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return bad(res, 400, "Ugyldig body");
+      let acct: { name: string; orgNumber: string | null } | null = null;
+      if (detail.quote.businessAccountId) {
+        const a = await getBusinessAccount(detail.quote.businessAccountId, tenantId);
+        if (a) acct = { name: a.name, orgNumber: a.orgNumber };
+      }
+      const portalUrl = detail.quote.publicToken
+        ? `${process.env.STOREFRONT_PUBLIC_URL ?? ""}/portal/quotes/${detail.quote.publicToken}`
+        : null;
+      const result = await sendQuoteEmail({
+        quote: detail.quote,
+        lines: detail.lines,
+        toEmail: parsed.data.toEmail,
+        toName: parsed.data.toName,
+        businessAccount: acct,
+        publicPortalUrl: portalUrl,
+        attachPdf: parsed.data.attachPdf,
+      });
+      res.json(result);
+    } catch (err) {
+      logger.error("admin-b2b/quotes email feilet", { err: (err as Error).message });
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post("/api/admin/b2b/quotes/:id/convert-to-order", requireAdmin, async (req, res) => {
+    try {
+      const { convertQuoteToOrder } = await import("../services/b2b/quote-conversion");
+      const schema = z.object({ purchaseOrderRef: z.string().nullish() });
+      const parsed = schema.safeParse(req.body ?? {});
+      if (!parsed.success) return bad(res, 400, "Ugyldig body");
+      const result = await convertQuoteToOrder({
+        quoteId: req.params.id,
+        tenantId: tenantIdFor(req),
+        purchaseOrderRef: parsed.data.purchaseOrderRef,
+        actorUserId: req.session?.userId ?? null,
+      });
+      res.json(result);
+    } catch (err) {
+      logger.error("admin-b2b/quotes convert-to-order feilet", { err: (err as Error).message });
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
   app.post("/api/admin/b2b/quotes/:id/send", requireAdmin, async (req, res) => {
     const row = await sendQuote(req.params.id, tenantIdFor(req));
     if (!row) return bad(res, 404, "Ikke funnet");

@@ -238,4 +238,95 @@ export async function ensurePimDamSchema(): Promise<void> {
     )
   `);
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS asset_collection_items_uq ON asset_collection_items(collection_id, asset_id)`);
+
+  // Task #2439 — PIM/DAM MVP-1: validation, variant-matrise-spec,
+  // embeddings, tag-jobber. Speilet i shared/schema/{pim,dam}.ts pga.
+  // destruktiv-drift-guard (#2381).
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS product_attribute_validations (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      brand_id varchar,
+      product_id varchar NOT NULL,
+      version_id varchar,
+      channel_key text,
+      field text NOT NULL,
+      severity text NOT NULL DEFAULT 'error',
+      message text NOT NULL,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS pav_product_idx ON product_attribute_validations(product_id, created_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS pav_version_idx ON product_attribute_validations(version_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS pav_tenant_idx ON product_attribute_validations(tenant_id)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS product_variant_matrix (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      brand_id varchar,
+      product_id varchar NOT NULL,
+      axes jsonb NOT NULL,
+      sku_pattern text,
+      excluded_combinations jsonb DEFAULT '[]'::jsonb,
+      updated_at timestamp NOT NULL DEFAULT now(),
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS product_variant_matrix_product_uq ON product_variant_matrix(product_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS product_variant_matrix_tenant_idx ON product_variant_matrix(tenant_id)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS asset_embeddings (
+      asset_id varchar PRIMARY KEY,
+      tenant_id varchar NOT NULL,
+      brand_id varchar,
+      model text NOT NULL,
+      embedding jsonb NOT NULL,
+      dim integer NOT NULL,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS asset_embeddings_tenant_idx ON asset_embeddings(tenant_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS asset_embeddings_brand_idx ON asset_embeddings(brand_id)`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS asset_tag_jobs (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar NOT NULL,
+      brand_id varchar,
+      asset_id varchar NOT NULL,
+      status text NOT NULL DEFAULT 'queued',
+      attempts integer NOT NULL DEFAULT 0,
+      last_error text,
+      idempotency_key text NOT NULL,
+      adapter text,
+      started_at timestamp,
+      finished_at timestamp,
+      created_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS asset_tag_jobs_idem_uq ON asset_tag_jobs(idempotency_key)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS asset_tag_jobs_status_idx ON asset_tag_jobs(status, created_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS asset_tag_jobs_asset_idx ON asset_tag_jobs(asset_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS asset_tag_jobs_tenant_idx ON asset_tag_jobs(tenant_id)`);
+
+  // Task #2439 — Engangs-backfill: legacy-produkter (status='active') som
+  // ble opprettet før PIM-state-maskinen ble innført har default
+  // master_status='draft' og ingen currentVersionId. Storefronten skal kun
+  // vise master_status='published'; uten denne backfillen ville legacy-
+  // sortimentet plutselig forsvunnet fra fronten. Idempotent — kjører
+  // ingenting når det ikke finnes flere rader å oppgradere.
+  await db.execute(sql`
+    UPDATE products SET master_status = 'published'
+    WHERE status = 'active'
+      AND master_status = 'draft'
+      AND current_version_id IS NULL
+  `);
+
+  // Task #2439 — Rename status 'review' → 'in_review' for å matche kontrakten
+  // (draft → in_review → published). Speiles på products.master_status og
+  // product_versions.status. Idempotent.
+  await db.execute(sql`UPDATE products SET master_status = 'in_review' WHERE master_status = 'review'`);
+  await db.execute(sql`UPDATE product_versions SET status = 'in_review' WHERE status = 'review'`);
 }

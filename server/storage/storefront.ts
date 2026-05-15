@@ -485,7 +485,13 @@ export async function getStorefrontProducts(opts?: { limit?: number }): Promise<
     .from(products)
     .leftJoin(productInventory, eq(productInventory.productId, products.id))
     .leftJoin(productEconomics, eq(productEconomics.productSlug, products.slug))
-    .where(eq(products.status, "active"))
+    // Task #2439 — Storefront eksponerer KUN published-produkter.
+    // Legacy-rader (master_status='draft' uten currentVersionId) blir
+    // engangs-backfillet til 'published' i ensurePimDamSchema().
+    .where(and(
+      eq(products.status, "active"),
+      eq(products.masterStatus, "published"),
+    ))
     .orderBy(desc(products.updatedAt), desc(productInventory.updatedAt))
     .limit(limit * 5)) as RawJoinRow[];
   const seen = new Set<string>();
@@ -517,7 +523,11 @@ export async function getStorefrontProductBySlug(slug: string): Promise<Storefro
     .from(products)
     .leftJoin(productInventory, eq(productInventory.productId, products.id))
     .leftJoin(productEconomics, eq(productEconomics.productSlug, products.slug))
-    .where(and(eq(products.slug, slug), eq(products.status, "active")))
+    .where(and(
+      eq(products.slug, slug),
+      eq(products.status, "active"),
+      eq(products.masterStatus, "published"),
+    ))
     // Sist oppdaterte inventory-rad først → foretrekkes når det finnes
     // flere SKU-er per produkt. Faller deretter tilbake på den med
     // gyldig pris hvis nyeste rad mangler `priceOre`.

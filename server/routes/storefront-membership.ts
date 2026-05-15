@@ -22,6 +22,7 @@ import * as membershipStore from "../storage/membership";
 import { resolveEntitlements } from "../services/membership/entitlements";
 import { decideAccess } from "../services/membership/gating";
 import { maybeIssueCertificate } from "../services/membership/certificates";
+import * as tierEngine from "../services/membership/tier-engine";
 
 // Returnerer tenantId hvis fronten har en tenant-binding, ellers null.
 // Caller MÅ håndtere null som "ingen kontekst" — fail-closed.
@@ -218,6 +219,185 @@ export function registerStorefrontMembershipRoutes(app: Express): void {
     }
 
     res.json({ progress: row, certificate });
+  }));
+
+  // ===== Task #2442 — Self-service: my-membership / subscribe / change-tier / cancel =====
+
+  // GET /me — kundens aktive medlemskap + tilgjengelig handling. Anonym ⇒ 401.
+  app.get(`${base}/me`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const membership = await membershipStore.getActiveMembershipForCustomer(tenantId, customerId);
+    if (!membership) return res.json({ membership: null, tier: null });
+    const tier = await membershipStore.getTier(tenantId, membership.tierId);
+    res.json({
+      membership: {
+        id: membership.id,
+        tierId: membership.tierId,
+        status: membership.status,
+        startedAt: membership.startedAt,
+        currentPeriodEnd: membership.currentPeriodEnd,
+        cancelAtPeriodEnd: membership.cancelAtPeriodEnd,
+        trialEndsAt: membership.trialEndsAt,
+      },
+      tier: tier ? {
+        id: tier.id, slug: tier.slug, name: tier.name,
+        priceMinor: tier.priceOre, currency: tier.currency,
+        billingInterval: tier.billingInterval,
+      } : null,
+    });
+  }));
+
+  // POST /subscribe — kunden tegner medlemskap på et tier.
+  //
+  // SIKKERHET: Paid tiers (tier.priceOre > 0) får IKKE aktivt medlemskap
+  // her — vi returnerer 402 `payment_required` med tier-info så klienten
+  // kan rute til PSP-checkout. Aktivering skjer først når PSP-webhooken
+  // (Stripe/Vipps) bekrefter betalt første-faktura, ellers kunne en
+  // kunde få paid entitlements gratis. Free tiers (priceOre = 0) og
+  // tiers med trial aktiveres umiddelbart — trial håndteres av engine
+  // (`trialEndsAt`) og blokkeres av entitlements ved utløp.
+  // Faktisk PSP-binding kommer i follow-up #2449.
+  app.post(`${base}/subscribe`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const schema = z.object({ tierId: z.string().min(1) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    // Hindre dobbelt-tegning — kunden får ett aktivt medlemskap pr tenant.
+    const existing = await membershipStore.getActiveMembershipForCustomer(tenantId, customerId);
+    if (existing) {
+      return res.status(409).json({ error: "already_subscribed", membershipId: existing.id });
+    }
+    try {
+      const tier = await membershipStore.getTier(tenantId, parsed.data.tierId);
+      if (!tier || tier.status !== "active") {
+        return res.status(404).json({ error: "tier_not_available" });
+      }
+      // Paid tier uten trial ⇒ må gå via PSP-checkout først. Vi oppretter
+      // INGEN medlemskap her; klienten kaller PSP-flow som webhook-aktiverer.
+      if (tier.priceOre > 0 && tier.trialDays <= 0) {
+        return res.status(402).json({
+          error: "payment_required",
+          message: "Paid tier krever PSP-checkout. Kall /api/checkout/membership for å starte betaling.",
+          tier: {
+            id: tier.id,
+            slug: tier.slug,
+            name: tier.name,
+            priceMinor: tier.priceOre,
+            currency: tier.currency,
+            billingInterval: tier.billingInterval,
+          },
+        });
+      }
+      const membership = await tierEngine.startMembership({
+        tenantId,
+        customerId,
+        tierId: parsed.data.tierId,
+        frontId: req.front?.front.id ?? null,
+      });
+      res.status(201).json({
+        membership,
+        requiresPayment: false,
+        trial: tier.trialDays > 0,
+      });
+    } catch (err: unknown) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "tier_not_in_tenant") return res.status(404).json({ error: code });
+      throw err;
+    }
+  }));
+
+  // POST /me/change-tier — kunden bytter tier selv. Pro-rata regnes ut
+  // server-side; klienten kan kalle /me/preview-change først for å vise
+  // beløpet før bekreftelse.
+  app.post(`${base}/me/change-tier`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const schema = z.object({ toTierId: z.string().min(1), reason: z.string().max(500).optional() });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const membership = await membershipStore.getActiveMembershipForCustomer(tenantId, customerId);
+    if (!membership) return res.status(404).json({ error: "no_active_membership" });
+    try {
+      // SIKKERHET: pre-flight pro-rata før vi commit'er. Hvis bytte ville
+      // medføre en POSITIV charge (oppgrader, eller fra/til ulikt nivå med
+      // høyere pris) krever vi PSP-leg først — ellers ville kunden få paid
+      // entitlements uten å betale. Negativ proration (downgrade ⇒ kreditt)
+      // og null (samme pris) lar vi gå gjennom direkte.
+      const fromTier = await membershipStore.getTier(tenantId, membership.tierId);
+      const toTier = await membershipStore.getTier(tenantId, parsed.data.toTierId);
+      if (!toTier) return res.status(404).json({ error: "tier_not_in_tenant" });
+      if (!fromTier) return res.status(500).json({ error: "current_tier_missing" });
+      const preview = tierEngine.computeProration({
+        fromTier: { priceOre: fromTier.priceOre, billingInterval: fromTier.billingInterval },
+        toTier: { priceOre: toTier.priceOre, billingInterval: toTier.billingInterval },
+        currentPeriodStart: membership.currentPeriodStart ?? new Date(),
+        currentPeriodEnd: membership.currentPeriodEnd ?? new Date(),
+        now: new Date(),
+      });
+      if (preview.proratedAmountOre > 0) {
+        return res.status(402).json({
+          error: "payment_required",
+          message: "Bytte krever ekstra betaling — gå via PSP-checkout for å fullføre.",
+          proration: preview,
+          toTier: {
+            id: toTier.id, slug: toTier.slug, name: toTier.name,
+            priceMinor: toTier.priceOre, currency: toTier.currency,
+            billingInterval: toTier.billingInterval,
+          },
+        });
+      }
+      const result = await tierEngine.changeTier({
+        tenantId,
+        membershipId: membership.id,
+        toTierId: parsed.data.toTierId,
+        reason: parsed.data.reason ?? "self_service",
+        changedByUserId: `customer:${customerId}`,
+      });
+      res.json({ membership: result.membership, proration: result.proration });
+    } catch (err: unknown) {
+      const code = err instanceof Error ? err.message : "internal_error";
+      if (code === "same_tier") return res.status(409).json({ error: code });
+      if (code === "tier_not_in_tenant") return res.status(404).json({ error: code });
+      throw err;
+    }
+  }));
+
+  // POST /me/cancel — kunden kansellerer (default ved periode-slutt).
+  app.post(`${base}/me/cancel`, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = requireTenant(req, res);
+    if (!tenantId) return;
+    const customerId = customerIdOf(req);
+    if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+    const schema = z.object({
+      atPeriodEnd: z.boolean().default(true),
+      reason: z.string().max(500).optional(),
+    });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const membership = await membershipStore.getActiveMembershipForCustomer(tenantId, customerId);
+    if (!membership) return res.status(404).json({ error: "no_active_membership" });
+    const updated = await tierEngine.cancelTier({
+      tenantId,
+      membershipId: membership.id,
+      atPeriodEnd: parsed.data.atPeriodEnd,
+      reason: parsed.data.reason ?? "self_service",
+      changedByUserId: `customer:${customerId}`,
+    });
+    res.json({ membership: updated });
   }));
 
   // GET /certificates — kundens utstedte sertifikater (scopet til tenant).

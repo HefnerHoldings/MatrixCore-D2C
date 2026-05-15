@@ -963,6 +963,49 @@ function OrdersTab({ orders, onOpenOrder }: { orders: CustomerOrder[]; onOpenOrd
   );
 }
 
+interface CdpEventRow {
+  id: string;
+  type: string;
+  eventName: string;
+  frontId: string | null;
+  profileId: string | null;
+  anonymousId: string | null;
+  properties: Record<string, unknown>;
+  occurredAt: string;
+}
+
+// Task #2440 — Siste 100 cdp_events for kunden, vist som eget kort
+// over den eksisterende timeline. Bruker /api/admin/customers/:id/cdp-events
+// som joiner via unified_profiles.customer_id ELLER identity_links.
+function CdpEventsCard({ customerId }: { customerId: string }) {
+  const { data } = useQuery<{ events: CdpEventRow[] }>({
+    queryKey: ["customer-cdp-events", customerId],
+    queryFn: () => apiRequest<{ events: CdpEventRow[] }>(`/api/admin/customers/${customerId}/cdp-events?limit=100`),
+  });
+  const events = data?.events ?? [];
+  if (events.length === 0) return null;
+  return (
+    <div className="border border-stone-200 bg-white p-4" data-testid="card-cdp-events">
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-sm font-medium text-stone-800">CDP-events (siste 100)</h3>
+        <span className="text-[11px] text-stone-500">{events.length} events</span>
+      </div>
+      <div className="max-h-72 overflow-auto divide-y divide-stone-100">
+        {events.map((e) => (
+          <div key={e.id} data-testid={`row-cdp-event-${e.id}`} className="py-2 flex items-start gap-3 text-xs">
+            <span className="text-stone-400 shrink-0 w-32 tabular-nums">{new Date(e.occurredAt).toLocaleString()}</span>
+            <span className="text-amber-700 shrink-0 w-16 uppercase">{e.type}</span>
+            <span className="font-medium text-stone-800 shrink-0 w-40 truncate">{e.eventName}</span>
+            <span className="text-stone-500 truncate font-mono">
+              {Object.keys(e.properties).length === 0 ? "" : JSON.stringify(e.properties)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function TimelineTab({ customerId }: { customerId: string }) {
   const { t } = useTranslation();
   const { user } = useAdminMe();
@@ -1155,6 +1198,7 @@ function TimelineTab({ customerId }: { customerId: string }) {
 
   return (
     <div className="space-y-5" data-testid="panel-timeline-tab">
+      <CdpEventsCard customerId={customerId} />
       <div className="border border-stone-200 bg-white p-4">
         <div className="flex items-center justify-between gap-3">
           <div>

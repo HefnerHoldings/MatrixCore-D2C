@@ -164,3 +164,57 @@ export const assetCollectionItems = pgTable("asset_collection_items", {
 ]);
 
 export type AssetCollectionItem = typeof assetCollectionItems.$inferSelect;
+
+// =====================================================================
+// asset_embeddings — Task #2439. Vektor-embedding pr. asset (CLIP-tekst-
+// modell på AI-tag-listen + alt-text). Brukes til likhets-søk og
+// duplikat-deteksjon i DAM-galleriet. Lagres som jsonb-array (ingen
+// pgvector-extension i MVP-1; kosinus-likhet kalkuleres i applikasjonen).
+// =====================================================================
+export const assetEmbeddings = pgTable("asset_embeddings", {
+  assetId: varchar("asset_id").primaryKey(),
+  tenantId: varchar("tenant_id").notNull(),
+  brandId: varchar("brand_id"),
+  model: text("model").notNull(),
+  embedding: jsonb("embedding").notNull().$type<number[]>(),
+  // Antall dimensjoner — enkelt-validerbart uten å laste hele vektoren.
+  dim: integer("dim").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("asset_embeddings_tenant_idx").on(t.tenantId),
+  index("asset_embeddings_brand_idx").on(t.brandId),
+]);
+
+export type AssetEmbedding = typeof assetEmbeddings.$inferSelect;
+
+// =====================================================================
+// asset_tag_jobs — Task #2439. Job-kø for AI-tagging (GPT-4o vision /
+// CLIP-adapter). Async-pipeline: upload-route enqueuer en job, en worker
+// polling henter `queued` → `running` → `done|error`. `idempotencyKey`
+// hindrer duplikat-jobber pr. (assetId, force-flag).
+// =====================================================================
+export const ASSET_TAG_JOB_STATUSES = ["queued", "running", "done", "error"] as const;
+export type AssetTagJobStatus = (typeof ASSET_TAG_JOB_STATUSES)[number];
+
+export const assetTagJobs = pgTable("asset_tag_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  brandId: varchar("brand_id"),
+  assetId: varchar("asset_id").notNull(),
+  status: text("status").notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("last_error"),
+  idempotencyKey: text("idempotency_key").notNull(),
+  // Hvilken adapter som ble valgt ved kjøring (gpt-4o-vision | clip-stub).
+  adapter: text("adapter"),
+  startedAt: timestamp("started_at"),
+  finishedAt: timestamp("finished_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("asset_tag_jobs_idem_uq").on(t.idempotencyKey),
+  index("asset_tag_jobs_status_idx").on(t.status, t.createdAt),
+  index("asset_tag_jobs_asset_idx").on(t.assetId),
+  index("asset_tag_jobs_tenant_idx").on(t.tenantId),
+]);
+
+export type AssetTagJob = typeof assetTagJobs.$inferSelect;

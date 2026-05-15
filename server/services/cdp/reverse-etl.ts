@@ -21,6 +21,8 @@ export interface RunSyncOpts {
   /** Maks antall medlemmer pr. sync (sikkerhetsnett mot ufrivillige
    *  full-table-syncs i V2). */
   maxMembers?: number;
+  /** Task #2440 — admin-bruker-id som trigget en `manual` sync (audit). */
+  triggeredByUserId?: string | null;
 }
 
 export interface RunSyncResult {
@@ -207,6 +209,7 @@ export async function runDestinationSync(
     membersSent: 0,
     membersSuppressed: 0,
     membersFailed: 0,
+    triggeredByUserId: opts.triggeredByUserId ?? null,
   }).returning({ id: cdpDestinationSyncs.id });
   const syncId = startInsert[0]!.id;
 

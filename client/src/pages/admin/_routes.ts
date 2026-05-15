@@ -382,6 +382,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2305 — CDP V2: destinasjoner (reverse-ETL) + prediksjoner (modell-helse).
       "cdp-destinasjoner": "CdpDestinasjoner",
       "cdp-prediksjoner": "CdpPrediksjoner",
+      // Task #2440 — CDP MVP-1: live event-stream for "siste N events"-tail.
+      "cdp-eventstream": "CdpEventStream",
     },
   },
   koblinger: {

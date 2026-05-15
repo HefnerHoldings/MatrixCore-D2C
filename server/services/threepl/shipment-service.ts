@@ -667,6 +667,49 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
     await db.update(orders).set({ status: "completed", updatedAt: new Date() })
       .where(eq(orders.id, ship.orderId));
 
+    // Task #2438 — BaaS webhook: emit `order.fulfilled` når ordren faktisk
+    // er levert. Best-effort, fire-and-forget; dispatcheren håndterer
+    // retries/dead-letter selv.
+    try {
+      const [orderForEvent] = await db
+        .select({
+          id: orders.id,
+          tenantId: orders.tenantId,
+          status: orders.status,
+          orderValue: orders.orderValue,
+          currency: orders.currency,
+          customerId: orders.customerId,
+          email: orders.email,
+        })
+        .from(orders)
+        .where(eq(orders.id, ship.orderId))
+        .limit(1);
+      if (orderForEvent?.tenantId) {
+        const { dispatchWebhookEvent } = await import("../webhook-dispatcher");
+        void dispatchWebhookEvent({
+          tenantId: orderForEvent.tenantId,
+          eventType: "order.fulfilled",
+          data: {
+            order_id: orderForEvent.id,
+            status: orderForEvent.status,
+            order_value_ore: orderForEvent.orderValue,
+            currency: orderForEvent.currency,
+            customer_id: orderForEvent.customerId,
+            email: orderForEvent.email,
+            shipment_id: ship.id,
+            tracking_number: updated.trackingNumber ?? ship.trackingNumber ?? null,
+            carrier: carrier,
+            delivered_at: (updated.deliveredAt ?? new Date()).toISOString(),
+          },
+        }).catch(() => null);
+      }
+    } catch (err) {
+      logger.warn(TAG, "BaaS order.fulfilled dispatch failed", {
+        orderId: ship.orderId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
     // Task #2373 — Lønnsomhetsmotor Fase 2: snapshot faktisk margin når
     // ordren faktisk er levert. Best-effort + idempotent (UPSERT).
     try {

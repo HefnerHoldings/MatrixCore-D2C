@@ -1,0 +1,16 @@
+{
+  "name": "@matrixcore/cdp-sdk-js",
+  "version": "0.1.0",
+  "description": "Task #2440 — CDP MVP-1 JavaScript-SDK. Tynt lag rundt /api/public/v1/cdp/events (batch + idempotency) og /api/v1/cdp/{track,identify,page} (single-event). Brukes av storefronts (front-resolver-stempel) og av server-til-server-klienter (Bearer source-key).",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ]
+}

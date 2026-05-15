@@ -52,6 +52,104 @@ function slugifyToken(s: string): string {
     .slice(0, 12) || "x";
 }
 
+// =====================================================================
+// Task #2439 — Helpers for variant-matrise: expand/collapse + SKU.
+//
+// Disse er de "rene" funksjonene som UI-en og applyMatrixToProduct()
+// kan dele. expandMatrix() er kartesisk produkt over akser, collapseMatrix()
+// utleder akser fra eksisterende variant-rader (brukes når UI-en åpner
+// matrisen for et produkt med eksisterende SKUer), og generateSku() gir
+// deterministisk SKU fra base + akse-verdier (eller fra et mønster).
+// =====================================================================
+export interface MatrixAxis {
+  key: string;
+  label?: string;
+  values: string[];
+}
+
+export interface MatrixCombination {
+  axisValues: Record<string, string>;
+  sku: string;
+}
+
+/**
+ * Bygger kartesisk produkt av akser. Tomme akser eller tom values-liste
+ * gir tom array (ingen "stum" enkelt-rad — det er ikke en matrise).
+ * `pattern` kan være "{base}-{size}-{color}" der {key} byttes mot
+ * slugified verdi. Default mønster: base + alle verdier i akse-rekkefølge.
+ */
+export function expandMatrix(args: {
+  axes: MatrixAxis[];
+  baseSku: string;
+  pattern?: string | null;
+  excluded?: string[]; // JSON-stringified axisValues
+}): MatrixCombination[] {
+  const cleaned = args.axes.filter((a) => a.values.length > 0);
+  if (cleaned.length === 0) return [];
+  let combos: Array<Record<string, string>> = [{}];
+  for (const axis of cleaned) {
+    const next: Array<Record<string, string>> = [];
+    for (const c of combos) {
+      for (const v of axis.values) next.push({ ...c, [axis.key]: v });
+    }
+    combos = next;
+  }
+  const exclude = new Set(args.excluded ?? []);
+  return combos
+    .filter((axisValues) => !exclude.has(JSON.stringify(axisValues)))
+    .map((axisValues) => ({
+      axisValues,
+      sku: generateSku({ baseSku: args.baseSku, axisValues, pattern: args.pattern ?? null, axisOrder: cleaned.map((a) => a.key) }),
+    }));
+}
+
+/**
+ * Reverserer en variant-liste til akse-spec. Brukes når matrise-editoren
+ * åpnes for et produkt som allerede har varianter — vi vil vise de
+ * eksisterende verdiene som forhåndsvalgte sjekkbokser. Bevarer rekkefølgen
+ * verdiene først forekommer i input.
+ */
+export function collapseMatrix(variants: Array<{ axisValues?: Record<string, string> | null; attributes?: Record<string, unknown> | null }>): MatrixAxis[] {
+  const order: string[] = [];
+  const seen = new Map<string, string[]>();
+  for (const v of variants) {
+    const av = (v.axisValues ?? v.attributes ?? {}) as Record<string, unknown>;
+    for (const [k, val] of Object.entries(av)) {
+      if (typeof val !== "string") continue;
+      if (!seen.has(k)) { seen.set(k, []); order.push(k); }
+      const list = seen.get(k)!;
+      if (!list.includes(val)) list.push(val);
+    }
+  }
+  return order.map((k) => ({ key: k, values: seen.get(k) ?? [] }));
+}
+
+/**
+ * Deterministisk SKU. Mønster-tokens:
+ *   {base}, {sku}        → baseSku
+ *   {<axisKey>}          → slugified axisValues[axisKey]
+ * Ukjente tokens beholdes literalt. Default mønster bygger
+ * `{base}-{val1}-{val2}-...` i `axisOrder`-rekkefølge.
+ */
+export function generateSku(args: {
+  baseSku: string;
+  axisValues: Record<string, string>;
+  pattern?: string | null;
+  axisOrder?: string[];
+}): string {
+  const base = args.baseSku.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20) || "PROD";
+  if (args.pattern) {
+    return args.pattern.replace(/\{([a-zA-Z0-9_]+)\}/g, (_m, key) => {
+      if (key === "base" || key === "sku") return base;
+      const val = args.axisValues[key];
+      return val ? slugifyToken(val).toUpperCase() : `{${key}}`;
+    });
+  }
+  const order = args.axisOrder ?? Object.keys(args.axisValues);
+  const parts = order.map((k) => slugifyToken(args.axisValues[k] ?? "").toUpperCase()).filter(Boolean);
+  return parts.length === 0 ? base : `${base}-${parts.join("-")}`;
+}
+
 export async function applyMatrixToProduct(args: {
   productId: string;
   axes: VariantAxis[];

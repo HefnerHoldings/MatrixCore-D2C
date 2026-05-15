@@ -43,6 +43,7 @@ export * from "./schema/support-threads";
 export * from "./schema/multi-tenant";
 export * from "./schema/cdp";
 export * from "./schema/b2b";
+export * from "./schema/b2b-rfq";
 export * from "./schema/baas";
 export * from "./schema/pim";
 export * from "./schema/dam";

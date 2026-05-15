@@ -174,6 +174,7 @@ export type BaasRateLimitCounter = typeof baasRateLimitCounters.$inferSelect;
 export const BAAS_EVENT_TYPES = [
   "order.created",
   "order.paid",
+  "order.fulfilled",
   "order.refunded",
   "order.cancelled",
   "customer.created",
@@ -181,6 +182,7 @@ export const BAAS_EVENT_TYPES = [
   "product.created",
   "product.updated",
   "inventory.adjusted",
+  "inventory.updated",
   "inventory.low",
   "subscription.renewed",
   "fraud.flagged",

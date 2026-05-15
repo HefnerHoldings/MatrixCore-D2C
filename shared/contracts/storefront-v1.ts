@@ -162,6 +162,15 @@ export const article = z.object({
   featuredImageUrl: z.string().nullable(),
   featuredImageAlt: z.string().nullable(),
   category: z.object({ slug, name: z.string() }).nullable(),
+  // Task #2442 — Membership-paywall. Settes kun når artikkelen krever et
+  // tier som innlogget kunde ikke har. `contentHtml` er da trunkert til
+  // `visiblePct` % av full lengde.
+  paywall: z.object({
+    required: z.literal(true),
+    tierId: uuid,
+    visiblePct: z.number().int().min(0).max(100),
+    authenticated: z.boolean(),
+  }).optional(),
 });
 export type Article = z.infer<typeof article>;
 
