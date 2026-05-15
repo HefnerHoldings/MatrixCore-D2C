@@ -89,3 +89,9 @@ id = "uZSfe87TA5f6eEH3HBFv8"
 uri = "file://docs/systemkart-og-opprydningsplan.md"
 type = "text"
 title = "Systemkart og opprydningsplan"
+
+[[outputs]]
+id = "wswceOtP7F0nnWTFAWftZ"
+uri = "file://docs/ny-side-dokumentasjonsplan.md"
+type = "text"
+title = "Dokumentasjonsplan for nye sider"
