@@ -48,6 +48,7 @@ import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureTogg
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 import { BadgeDollarSign, FileText } from "lucide-react";
+import { OrgBrandPicker } from "./OrgBrandPicker";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -210,6 +211,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "ordre",    label: "nav.items.orders",                icon: <span>$</span>, active: isActive("ordre") },
         { id: "tilbud",   label: "nav.items.offersDrafts",          icon: <FileText size={14} strokeWidth={1.75} />, active: isActive("tilbud") },
         { id: "prislister", label: "nav.items.priceListsB2B",       icon: <BadgeDollarSign size={14} strokeWidth={1.6} />, active: isActive("prislister") },
+        { id: "b2b",      label: "B2B",                             icon: <span>⌬</span>, active: isActive("b2b") },
         { id: "abo",      label: "nav.items.subscriptions",         icon: <span>↻</span>, active: isActive("abo") },
         { id: "svindel",  label: "nav.items.fraudAndRisk",          icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "nav.items.discountsAndGiftCards", icon: <span>%</span>, active: isActive("rabatt") },
@@ -244,6 +246,17 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "innboks",  label: "nav.items.serviceInbox",    icon: <span>✉</span>, active: isActive("innboks") },
         { id: "rma",      label: "nav.items.returns",         icon: <span>↶</span>, active: isActive("rma") },
+      ],
+    },
+    {
+      // Task #2298 — Booking + events.
+      label: "Booking & events",
+      items: [
+        { id: "booking-kalender", label: "Booking-kalender", icon: <span>▤</span>, active: isActive("booking-kalender") },
+        { id: "booking-tjenester", label: "Tjenester", icon: <span>◇</span>, active: isActive("booking-tjenester") },
+        { id: "booking-no-show", label: "No-show-policy", icon: <span>◔</span>, active: isActive("booking-no-show") },
+        { id: "events", label: "Events", icon: <span>♪</span>, active: isActive("events") },
+        { id: "event-scan", label: "Billett-scan", icon: <span>⌖</span>, active: isActive("event-scan") },
       ],
     },
     {
@@ -2088,6 +2101,12 @@ export function NerveShell({
             data-testid="input-property-icon-file"
             aria-hidden="true"
           />
+        </div>
+
+        {/* Task #2294 — Selskap/Brand-pickere. Vises kun når brukeren har
+            multi-org/-brand tilgang; ellers er begge knappene disabled. */}
+        <div className="self-center mr-2">
+          <OrgBrandPicker />
         </div>
 
         {/* Divider */}

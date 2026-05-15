@@ -1172,12 +1172,22 @@ export function registerStorefrontV1Routes(app: Express): void {
           disabledDescriptions[row.key] = row.disabledDescription;
         }
       }
+      // Task #2301 — sidetype-capabilities. Mappes til { key: bool }.
+      const pageCapabilities: Record<string, boolean> = {};
+      try {
+        const { listFrontCapabilities } = await import("../services/front-capabilities");
+        const caps = await listFrontCapabilities(f.id);
+        for (const c of caps) pageCapabilities[c.key] = c.isEnabled;
+      } catch (err) {
+        logger.warn("StorefrontV1", "listFrontCapabilities failed (defaulting empty)", { error: String(err) });
+      }
       ok(res, frontCapabilities, {
         frontId: f.id,
         frontSlug: f.slug,
         features,
         disabledMessages,
         disabledDescriptions,
+        pageCapabilities,
       });
     } catch (err) {
       logger.error("StorefrontV1", "GET /capabilities feilet", { error: String(err) });
@@ -1190,6 +1200,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         features,
         disabledMessages: {},
         disabledDescriptions: {},
+        pageCapabilities: {},
       });
     }
   });

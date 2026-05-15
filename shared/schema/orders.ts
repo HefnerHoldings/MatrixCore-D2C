@@ -106,9 +106,14 @@ export const customers = pgTable("customers", {
   // tier (bronze/silver/gold/...) brukt direkte som segment-betingelse.
   npsScore: integer("nps_score"),
   lifetimeLoyaltyTier: text("lifetime_loyalty_tier"),
+  // Task #2294 — Multi-tenant. Kunder er ALLTID delt på tenant-nivå
+  // (cross-org svindel-graf). Backfilles til Hefner Holdings tenant av
+  // `ensureMultiTenantBootstrap()`. NULL inntil bootstrap har kjørt.
+  tenantId: varchar("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
+  index("customers_tenant_idx").on(table.tenantId),
   index("customers_email_idx").on(table.email),
   index("customers_fraud_score_idx").on(table.fraudScore),
   index("customers_rfm_segment_idx").on(table.rfmSegment),

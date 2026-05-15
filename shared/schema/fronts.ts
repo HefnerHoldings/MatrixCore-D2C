@@ -475,6 +475,13 @@ export const fronts = pgTable("fronts", {
   // operatør ser at migrasjonen "lever" på en gitt front.
   checkoutLastSuccessAt: timestamp("checkout_last_success_at"),
   checkoutLastSuccessProvider: text("checkout_last_success_provider"),
+  // Task #2294 — Multi-tenant fundament. Front eies av en organization
+  // (selskap). `primaryBrandId` peker på det visuelle hoved-brandet for
+  // fronten (kan være null for konsern-/portfolio-sider). Sortimentet styres
+  // separat via `front_brand_assortment`. Begge er NULL inntil multi-tenant
+  // bootstrap har kjørt — backfill skjer i `ensureMultiTenantBootstrap()`.
+  organizationId: varchar("organization_id"),
+  primaryBrandId: varchar("primary_brand_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -482,6 +489,8 @@ export const fronts = pgTable("fronts", {
   index("fronts_domain_idx").on(table.domain),
   index("fronts_active_idx").on(table.isActive),
   index("fronts_admin_domain_idx").on(table.customAdminDomain),
+  index("fronts_organization_idx").on(table.organizationId),
+  index("fronts_primary_brand_idx").on(table.primaryBrandId),
 ]);
 
 // Task #483 — SSL-status enum (lese-side; kolonnen er en text-kolonne for

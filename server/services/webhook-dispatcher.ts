@@ -1,0 +1,224 @@
+// Task #2295 — Webhook dispatcher for BaaS-events.
+//
+// Public API:
+//   dispatchWebhookEvent({ tenantId, eventType, data, eventId? })
+//     → finder alle aktive endpoints i tenant-en som matcher event-typen,
+//       lager en delivery-rad (status=pending), og kicker første attempt
+//       i bakgrunnen. Idempotent på (endpointId, eventId): hvis samme
+//       eventId allerede er pushet til samme endpoint, no-op.
+//
+//   processPendingWebhookDeliveries()
+//     → kalles av scheduler hvert minutt; plukker opp pending+failed
+//       leveranser med next_retry_at <= NOW og forsøker å levere på
+//       nytt. Exponential backoff (1m, 5m, 30m, 2h, 12h). Etter 5
+//       feilede attempts → status="exhausted" og endpoint-counter
+//       bumpes; ved 10 påfølgende feil disables endpoint.
+//
+// Signering: HMAC-SHA256 over `${timestamp}.${body}` med endpoint-secret.
+//   Header: `X-Matrixcore-Signature: t=…,v1=…`
+//           `X-Matrixcore-Timestamp: <unix-seconds>`
+//           `X-Matrixcore-Event: <type>` `X-Matrixcore-Event-Id: <id>`
+import { createHmac, randomUUID } from "crypto";
+import { sql } from "drizzle-orm";
+import { db } from "../db";
+import { logger } from "../logger";
+
+interface DispatchInput {
+  tenantId: string;
+  eventType: string;
+  data: unknown;
+  eventId?: string;
+}
+
+const RETRY_SCHEDULE_MS = [
+  60_000,         // 1m
+  5 * 60_000,     // 5m
+  30 * 60_000,    // 30m
+  2 * 60 * 60_000, // 2h
+  12 * 60 * 60_000, // 12h
+];
+const MAX_ATTEMPTS = RETRY_SCHEDULE_MS.length;
+const BROKEN_THRESHOLD = 10;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+function nextRetryAt(attempt: number): Date | null {
+  if (attempt >= RETRY_SCHEDULE_MS.length) return null;
+  return new Date(Date.now() + RETRY_SCHEDULE_MS[attempt]);
+}
+
+function signBody(secret: string, timestamp: number, body: string): string {
+  const mac = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
+  return `t=${timestamp},v1=${mac}`;
+}
+
+export async function dispatchWebhookEvent(input: DispatchInput): Promise<void> {
+  const { tenantId, eventType, data } = input;
+  const eventId = input.eventId ?? randomUUID();
+  // Find matching endpoints: enabled, tenant matches, and event_types
+  // either contains "*" or the specific eventType.
+  const endpoints = await db.execute(sql`
+    SELECT id, url, secret, event_types, consecutive_failures
+    FROM baas_webhook_endpoints
+    WHERE tenant_id = ${tenantId}
+      AND enabled = true
+      AND ( '*' = ANY(event_types) OR ${eventType} = ANY(event_types) )
+  `);
+  const rows = (endpoints as unknown as { rows?: Array<{ id: string; url: string; secret: string }> }).rows ?? [];
+  if (!rows.length) return;
+
+  const payload = { id: eventId, type: eventType, created_at: new Date().toISOString(), data };
+  for (const ep of rows) {
+    // Insert delivery row (skip if (endpoint, event_id) already exists).
+    const inserted = await db.execute(sql`
+      INSERT INTO baas_webhook_deliveries
+        (endpoint_id, tenant_id, event_id, event_type, payload, status, attempt, next_retry_at)
+      VALUES (${ep.id}, ${tenantId}, ${eventId}, ${eventType}, ${JSON.stringify(payload)}::jsonb,
+              'pending', 0, NOW())
+      ON CONFLICT (endpoint_id, event_id) DO NOTHING
+      RETURNING id
+    `);
+    const insRows = (inserted as unknown as { rows?: Array<{ id: string }> }).rows ?? [];
+    if (!insRows.length) continue;
+    // Fire first attempt async — don't await.
+    void attemptDelivery(insRows[0].id, ep.url, ep.secret, payload).catch((err) => {
+      logger.warn("WebhookDispatcher", "first attempt failed", { err: String(err) });
+    });
+  }
+}
+
+async function attemptDelivery(
+  deliveryId: string,
+  url: string,
+  secret: string,
+  payload: { id: string; type: string; created_at: string; data: unknown },
+): Promise<void> {
+  const body = JSON.stringify(payload);
+  const ts = Math.floor(Date.now() / 1000);
+  const signature = signBody(secret, ts, body);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let status = 0;
+  let respText = "";
+  let errMsg: string | null = null;
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Matrixcore-Signature": signature,
+        "X-Matrixcore-Timestamp": String(ts),
+        "X-Matrixcore-Event": payload.type,
+        "X-Matrixcore-Event-Id": payload.id,
+        "User-Agent": "MatrixCORE-Webhooks/1.0",
+      },
+      body,
+      signal: controller.signal,
+    });
+    status = resp.status;
+    respText = (await resp.text()).slice(0, 4096);
+  } catch (err) {
+    errMsg = err instanceof Error ? err.message : String(err);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const success = status >= 200 && status < 300;
+  await finalizeAttempt(deliveryId, { success, status, respText, errMsg });
+}
+
+async function finalizeAttempt(
+  deliveryId: string,
+  result: { success: boolean; status: number; respText: string; errMsg: string | null },
+): Promise<void> {
+  // Read current attempt + endpoint to compute next state.
+  const cur = await db.execute(sql`
+    SELECT attempt, endpoint_id FROM baas_webhook_deliveries WHERE id = ${deliveryId} LIMIT 1
+  `);
+  const row = ((cur as unknown as { rows?: Array<{ attempt: number; endpoint_id: string }> }).rows ?? [])[0];
+  if (!row) return;
+  const newAttempt = row.attempt + 1;
+
+  if (result.success) {
+    await db.execute(sql`
+      UPDATE baas_webhook_deliveries SET
+        status = 'delivered', attempt = ${newAttempt},
+        response_code = ${result.status}, response_body = ${result.respText},
+        delivered_at = NOW(), next_retry_at = NULL, error_message = NULL,
+        updated_at = NOW()
+      WHERE id = ${deliveryId}
+    `);
+    await db.execute(sql`
+      UPDATE baas_webhook_endpoints SET
+        consecutive_failures = 0, disabled_reason = NULL, updated_at = NOW()
+      WHERE id = ${row.endpoint_id}
+    `);
+    return;
+  }
+
+  // Status-enum aligned med admin-UI: pending → failed → dead_letter.
+  // `dead_letter` markerer at retry-skjemaet er brukt opp.
+  const next = nextRetryAt(newAttempt);
+  const exhausted = next === null;
+  await db.execute(sql`
+    UPDATE baas_webhook_deliveries SET
+      status = ${exhausted ? "dead_letter" : "failed"}, attempt = ${newAttempt},
+      response_code = ${result.status || null}, response_body = ${result.respText || null},
+      error_message = ${result.errMsg}, next_retry_at = ${next ? next.toISOString() : null},
+      updated_at = NOW()
+    WHERE id = ${deliveryId}
+  `);
+  // Bump endpoint failure counter; disable if past threshold.
+  await db.execute(sql`
+    UPDATE baas_webhook_endpoints SET
+      consecutive_failures = consecutive_failures + 1,
+      enabled = CASE WHEN consecutive_failures + 1 >= ${BROKEN_THRESHOLD} THEN false ELSE enabled END,
+      disabled_reason = CASE WHEN consecutive_failures + 1 >= ${BROKEN_THRESHOLD}
+        THEN ${`auto-disabled after ${BROKEN_THRESHOLD} consecutive failures`} ELSE disabled_reason END,
+      updated_at = NOW()
+    WHERE id = ${row.endpoint_id}
+  `);
+}
+
+export async function processPendingWebhookDeliveries(limit = 50): Promise<{ attempted: number }> {
+  // Pick up due retries (and any pending stuck rows older than 5m).
+  const due = await db.execute(sql`
+    SELECT d.id, d.payload, e.url, e.secret
+    FROM baas_webhook_deliveries d
+    JOIN baas_webhook_endpoints e ON e.id = d.endpoint_id
+    WHERE (d.status = 'failed' AND d.next_retry_at IS NOT NULL AND d.next_retry_at <= NOW())
+       OR (d.status = 'pending' AND d.created_at < NOW() - INTERVAL '5 minutes')
+    ORDER BY d.next_retry_at NULLS FIRST, d.created_at ASC
+    LIMIT ${limit}
+  `);
+  const rows = (due as unknown as { rows?: Array<{ id: string; payload: unknown; url: string; secret: string }> }).rows ?? [];
+  for (const r of rows) {
+    try {
+      await attemptDelivery(r.id, r.url, r.secret, r.payload as never);
+    } catch (err) {
+      logger.warn("WebhookDispatcher", "retry failed", { err: String(err) });
+    }
+  }
+  return { attempted: rows.length };
+}
+
+// Replay a previous delivery (admin-trigger). Re-uses the same payload
+// but bumps attempts and resets status to pending so dispatcher will
+// try once more right away.
+export async function replayWebhookDelivery(deliveryId: string, tenantId: string): Promise<boolean> {
+  const found = await db.execute(sql`
+    SELECT d.id, d.payload, e.url, e.secret
+    FROM baas_webhook_deliveries d
+    JOIN baas_webhook_endpoints e ON e.id = d.endpoint_id
+    WHERE d.id = ${deliveryId} AND d.tenant_id = ${tenantId} LIMIT 1
+  `);
+  const row = ((found as unknown as { rows?: Array<{ id: string; payload: unknown; url: string; secret: string }> }).rows ?? [])[0];
+  if (!row) return false;
+  await db.execute(sql`
+    UPDATE baas_webhook_deliveries
+    SET status = 'pending', next_retry_at = NOW(), updated_at = NOW()
+    WHERE id = ${deliveryId}
+  `);
+  void attemptDelivery(row.id, row.url, row.secret, row.payload as never).catch(() => {});
+  return true;
+}

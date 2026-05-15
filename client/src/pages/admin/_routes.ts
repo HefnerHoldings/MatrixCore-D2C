@@ -44,6 +44,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "ai-pol": "AiPolicies",
       // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
       "ai-prompts": "AiPrompts",
+      // Task #2295 — BaaS utvikler-konsoll (API-nøkler, webhooks,
+      // leveringer + replay, audit, 24t-stats). Lenker til /api/v1/docs.
+      utvikler: "UtviklerKonsoll",
       audit: "AuditLogg",
       // Task #797 — Strukturert tilgangs-logg (avviste forsøk + sensitive operasjoner).
       "tilgang-logg": "TilgangsLogg",
@@ -134,6 +137,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #451 — salgsmotor
       tilbud: "Tilbud",
       prislister: "Prislister",
+      b2b: "B2B",
       "mva-land": "MvaLand",
       ref: "Refusjoner",
       svindel: "SvindelSenter",
@@ -207,6 +211,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // (Tvister, Inkasso, MVA per land, Delbetaling og senere) som
       // beholder sine egne URL-er.
       "okonomi-detaljer": "Avstemming",
+      // Task #2298 — Booking + events.
+      "booking-kalender": "BookingKalender",
+      "booking-tjenester": "BookingTjenester",
+      "booking-no-show": "BookingNoShow",
+      events: "Events",
+      "event-scan": "EventScan",
     },
   },
   innhold: {
@@ -342,6 +352,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       tilfredshet: "TilfredshetsUndersokelse",
       // Task #846 — Tilfredshets-rapport: per-survey KPI/sentiment/A/B + drill-down + eksport.
       "tilfredshets-rapport": "TilfredshetsRapport",
+      // Task #2300 — CDP MVP: unified profil-søk + segmenter med live-tellere.
+      "cdp-profiler": "CdpProfilSok",
+      "cdp-segmenter": "CdpSegmenter",
     },
   },
   koblinger: {

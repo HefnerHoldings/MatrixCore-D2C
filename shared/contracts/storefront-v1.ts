@@ -224,8 +224,50 @@ export const frontCapabilities = z.object({
   // `disabledMessages`. Tomme/ukjente nøkler betyr at fronten skal falle
   // tilbake til default-fallback ("Butikken har slått av denne funksjonen.").
   disabledDescriptions: z.record(z.string()).default({}),
+  // Task #2301 — sidetype-capabilities. Storefronten leser denne og
+  // skjuler hele moduler (handlekurv, katalog, min-side) når en
+  // capability er av. Forskjellig fra `features` (granulær A/B-bryter).
+  pageCapabilities: z.record(z.boolean()).default({}),
 });
 export type FrontCapabilities = z.infer<typeof frontCapabilities>;
+
+// Task #2301 — Post-checkout-upsell.
+export const upsellOfferDto = z.object({
+  id: z.string(),
+  productId: z.string(),
+  brandId: z.string().nullable(),
+  productSlug: z.string().nullable(),
+  productName: z.string().nullable(),
+  productImage: z.string().nullable(),
+  unitPriceMinor: moneyMinor,
+  currency: z.string(),
+  position: z.number().int(),
+});
+export type UpsellOfferDto = z.infer<typeof upsellOfferDto>;
+
+export const upsellQueueRequest = z.object({
+  excludeProductIds: z.array(z.string()).default([]),
+  maxOffers: z.number().int().min(1).max(10).optional(),
+});
+export type UpsellQueueRequest = z.infer<typeof upsellQueueRequest>;
+
+export const upsellQueueResponse = z.object({
+  sessionId: z.string(),
+  offers: z.array(upsellOfferDto),
+});
+export type UpsellQueueResponse = z.infer<typeof upsellQueueResponse>;
+
+export const upsellAcceptResponse = z.object({
+  offerId: z.string(),
+  outcome: z.enum(["charged", "requires_action", "failed", "unsupported"]),
+  paymentId: z.string().nullable(),
+  redirectUrl: z.string().nullable(),
+  htmlSnippet: z.string().nullable(),
+  // Stripe Elements client_secret for in-place 3DS.
+  clientSecret: z.string().nullable(),
+  failureReason: z.string().nullable(),
+});
+export type UpsellAcceptResponse = z.infer<typeof upsellAcceptResponse>;
 
 // ---------------------------------------------------------------------
 // (b) Checkout / ordre
@@ -1163,6 +1205,12 @@ export const STOREFRONT_ROUTES = {
   // Re-bestilling (n) — Task #786
   reorderLookup:        { method: "GET",  path: "/reorder/:nonce" },
   reorderConfirm:       { method: "POST", path: "/reorder/:nonce/confirm" },
+
+  // Post-checkout-upsell (Task #2301)
+  upsellQueue:          { method: "POST", path: "/checkout-sessions/:sessionId/upsell-queue" },
+  upsellAccept:         { method: "POST", path: "/checkout-sessions/:sessionId/upsell-offers/:offerId/accept" },
+  upsellDecline:        { method: "POST", path: "/checkout-sessions/:sessionId/upsell-offers/:offerId/decline" },
+  upsellClose:          { method: "POST", path: "/checkout-sessions/:sessionId/upsell-close" },
 
   // Try-on / "Se på meg" (m) — Task #785
   tryOnCreate:        { method: "POST", path: "/try-on/session" },

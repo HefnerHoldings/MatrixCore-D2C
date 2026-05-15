@@ -23,6 +23,17 @@ export {
   type InlineNode as MarkdownInlineNode,
 } from "./markdown";
 
+// Task #2300 — CDP-klient for storefront-tracking.
+export {
+  createCdpClient,
+  installAutoInstrumentation,
+  getOrCreateAnonymousId,
+  type CdpClient,
+  type CdpClientOptions,
+  type CdpTrackInput,
+  type CdpIdentifyInput,
+} from "./cdp";
+
 import {
   STOREFRONT_API_BASE,
   STOREFRONT_ROUTES,
@@ -93,6 +104,10 @@ import {
   segmentHeroResponse,
   i18nStringsResponse,
   localesResponse,
+  upsellQueueRequest,
+  upsellQueueResponse,
+  upsellAcceptResponse,
+  type UpsellQueueRequest,
   type CheckoutDraftRequest,
   type CheckoutSubmitRequest,
   type ReviewSubmitRequest,
@@ -651,6 +666,40 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       get(
         STOREFRONT_ROUTES.liveShowLive.path.replace(":slug", encodeURIComponent(showSlug)),
         liveShowLiveResponse,
+      ),
+
+    // ---- Post-checkout-upsell (Task #2301) ----
+    getUpsellQueue: (sessionId: string, body: UpsellQueueRequest = { excludeProductIds: [] }) =>
+      post(
+        STOREFRONT_ROUTES.upsellQueue.path.replace(":sessionId", encodeURIComponent(sessionId)),
+        body,
+        upsellQueueRequest,
+        upsellQueueResponse,
+      ),
+    acceptUpsellOffer: (sessionId: string, offerId: string) =>
+      post(
+        STOREFRONT_ROUTES.upsellAccept.path
+          .replace(":sessionId", encodeURIComponent(sessionId))
+          .replace(":offerId", encodeURIComponent(offerId)),
+        {},
+        z.object({}).passthrough(),
+        upsellAcceptResponse,
+      ),
+    declineUpsellOffer: (sessionId: string, offerId: string) =>
+      post(
+        STOREFRONT_ROUTES.upsellDecline.path
+          .replace(":sessionId", encodeURIComponent(sessionId))
+          .replace(":offerId", encodeURIComponent(offerId)),
+        {},
+        z.object({}).passthrough(),
+        z.object({ offerId: z.string(), status: z.string() }),
+      ),
+    closeUpsellWindow: (sessionId: string) =>
+      post(
+        STOREFRONT_ROUTES.upsellClose.path.replace(":sessionId", encodeURIComponent(sessionId)),
+        {},
+        z.object({}).passthrough(),
+        z.object({ ok: z.boolean() }),
       ),
 
     // ---- Landings-side (Task #623) ----

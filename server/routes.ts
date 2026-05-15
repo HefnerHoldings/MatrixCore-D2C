@@ -4,6 +4,8 @@ import { storage } from "./storage";
 import { setupAuth, setupCustomerPortalSession, setupPartnerPortalSession, adminLogin, adminTestLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
+import { registerApiPublicV1 } from "./api-public";
+import { registerAdminDeveloperRoutes } from "./routes/admin-developer";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter, asyncHandler } from "./routes/shared";
 import { db, pool } from "./db";
@@ -156,6 +158,8 @@ import { registerDesignProgressAdminRoutes } from "./routes/design-progress-admi
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
+import { registerCdpPublicRoutes } from "./routes/cdp";
+import { registerAdminCdpRoutes } from "./routes/admin-cdp";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
@@ -163,6 +167,9 @@ import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
+import { registerAdminBookingRoutes } from "./routes/admin-booking";
+import { registerAdminEventsRoutes } from "./routes/admin-events";
+import { registerStorefrontBookingEventsRoutes } from "./routes/storefront-booking-events";
 import { registerAdminSurveyReportRoutes } from "./routes/admin-survey-report";
 import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
 import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
@@ -196,6 +203,10 @@ import { ensureDefaultFront } from "./storage/fronts";
 // session, så vi trenger ikke `Access-Control-Allow-Credentials`.
 const STOREFRONT_PATH_PREFIX = "/api/storefront/v1/";
 const STOREFRONT_PATH_EXACT = "/api/storefront/v1";
+// Task #2300 — CDP-public-API kjøres fra storefront-domener og må tåle
+// CORS på samme allow-list som storefront-kontrakten.
+const CDP_PATH_PREFIX = "/api/v1/cdp/";
+const CDP_PATH_EXACT = "/api/v1/cdp";
 
 function parseStorefrontAllowedOrigins(): string[] {
   const raw = process.env.STOREFRONT_ALLOWED_ORIGINS || "";
@@ -203,7 +214,12 @@ function parseStorefrontAllowedOrigins(): string[] {
 }
 
 function isStorefrontRequest(req: Request): boolean {
-  return req.path === STOREFRONT_PATH_EXACT || req.path.startsWith(STOREFRONT_PATH_PREFIX);
+  return (
+    req.path === STOREFRONT_PATH_EXACT ||
+    req.path.startsWith(STOREFRONT_PATH_PREFIX) ||
+    req.path === CDP_PATH_EXACT ||
+    req.path.startsWith(CDP_PATH_PREFIX)
+  );
 }
 
 // Task #558 — Partner-portalen kjører som egen Vite-app som deployes på
@@ -543,12 +559,91 @@ export async function registerRoutes(
     logger.error("FrontFeatures", "ensureFrontFeatureDisabledMessageColumn failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2294 — Sørg for at multi-tenant-kolonnene finnes på fronts/products/
+  // customers FØR ensureDefaultFront (som selecter via Drizzle-schemaet og
+  // ville krasje om kolonnene mangler). Idempotent ALTER ... IF NOT EXISTS.
+  try {
+    const { ensureMultiTenantColumns } = await import("./services/multi-tenant-columns");
+    await ensureMultiTenantColumns();
+    logger.info("MultiTenant", "Schema columns verified");
+    // Task #2301 — Sørg for capability- og checkout-sesjon-tabellene
+    // FØR vi rører front-resolveren / multi-tenant-bootstrap.
+    const { ensureFrontCapabilitiesTable } = await import("./services/front-capabilities");
+    await ensureFrontCapabilitiesTable();
+    const { ensureCheckoutSessionTables } = await import("./services/post-checkout-upsell/service");
+    await ensureCheckoutSessionTables();
+    logger.info("FrontCapabilities", "Capability tables verified");
+  } catch (err: unknown) {
+    logger.error("MultiTenant", "ensureMultiTenantColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Sett opp default-front + backfill av frontId. Idempotent.
   try {
     const result = await ensureDefaultFront();
     logger.info("Fronts", `Default front ready: ${result.frontId}${result.created ? " (created)" : ""}`);
   } catch (err: unknown) {
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2294 — Multi-tenant fundament. Hefner Holdings tenant + Vita Pura
+  // AS org + Vita Pura/Royal Tan brands + assortment + sharing-policy +
+  // backfill av denormaliserte felter. Idempotent.
+  try {
+    const { ensureMultiTenantBootstrap } = await import("./services/multi-tenant-bootstrap");
+    const mt = await ensureMultiTenantBootstrap();
+    logger.info("MultiTenant", "Bootstrap complete", {
+      tenantId: mt.tenantId,
+      created: mt.created,
+      frontsLinked: mt.frontsLinked,
+      productsBackfilled: mt.productsBackfilled,
+      customersBackfilled: mt.customersBackfilled,
+      ordersBackfilled: mt.ordersBackfilled,
+      assortmentsCreated: mt.assortmentsCreated,
+      policiesInstalled: mt.policiesInstalled,
+    });
+  } catch (err: unknown) {
+    logger.error("MultiTenant", "ensureMultiTenantBootstrap failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2300 — CDP MVP. Idempotent CREATE TABLE IF NOT EXISTS for fresh DB-er.
+  try {
+    const { ensureCdpTables } = await import("./services/cdp/ensure-tables");
+    await ensureCdpTables();
+    logger.info("CDP", "Tables ensured");
+  } catch (err: unknown) {
+    logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2301 — Backfill capabilities for eksisterende fronter som ikke har
+  // noen rader i `front_capabilities`. Hint = har fronten checkout-feature i
+  // `front_feature_flags`? → "webshop", ellers "website".
+  try {
+    const { backfillFrontCapabilitiesIfMissing } = await import("./services/front-capabilities");
+    const { db } = await import("./db");
+    const { fronts, frontFeatureFlags } = await import("@shared/schema");
+    const { eq, and } = await import("drizzle-orm");
+    const allFronts = await db.select({ id: fronts.id }).from(fronts);
+    let backfilled = 0;
+    for (const f of allFronts) {
+      const checkoutRow = await db
+        .select({ id: frontFeatureFlags.id })
+        .from(frontFeatureFlags)
+        .where(and(eq(frontFeatureFlags.frontId, f.id), eq(frontFeatureFlags.featureKey, "checkout")))
+        .limit(1);
+      const hasCheckoutFeature = checkoutRow.length > 0;
+      try {
+        await backfillFrontCapabilitiesIfMissing(f.id, { hasCheckoutFeature });
+        backfilled += 1;
+      } catch (innerErr) {
+        logger.warn("FrontCapabilities", "Backfill iteration failed", {
+          frontId: f.id,
+          error: innerErr instanceof Error ? innerErr.message : String(innerErr),
+        });
+      }
+    }
+    logger.info("FrontCapabilities", "Backfill scan complete", { fronts: allFronts.length, processed: backfilled });
+  } catch (err: unknown) {
+    logger.error("FrontCapabilities", "Backfill scan failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #2175 — Rydd vekk SSL-/domene-test-fronter (deaktiver, ikke slett —
@@ -655,6 +750,8 @@ export async function registerRoutes(
 
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);
+  registerCdpPublicRoutes(app);
+  registerAdminCdpRoutes(app);
   registerConversionConfigRoutes(app);
   registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);
@@ -667,6 +764,15 @@ export async function registerRoutes(
   registerAdminSurveyApprovalRoutes(app);
   registerAdminSurveyResponseFlagRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
+  // Task #2301 — Per-front capability-mix + post-checkout-upsell.
+  try {
+    const { registerFrontCapabilitiesAdminRoutes } = await import("./routes/front-capabilities-admin");
+    registerFrontCapabilitiesAdminRoutes(app);
+    const { registerPostCheckoutUpsellStorefrontRoutes } = await import("./routes/post-checkout-upsell-storefront");
+    registerPostCheckoutUpsellStorefrontRoutes(app);
+  } catch (err) {
+    logger.error("FrontCapabilities", "Failed to register routes", { error: err instanceof Error ? err.message : String(err) });
+  }
   // Task #575 — Drift kan endre storefront sin admin-base-URL fra UI-en
   // istedenfor å SSH-e inn. Public bootstrap-endepunktet leses av
   // storefront-prosessen ved oppstart hvis env ikke er satt direkte.
@@ -1023,7 +1129,13 @@ export async function registerRoutes(
   }));
 
   registerObjectStorageRoutes(app);
+  // Task #2295 — Mount BaaS public REST API BEFORE legacy api-v1 så
+  // tenant-scoped routes (orders/products/customers/inventory/webhooks/docs)
+  // tar over de delte path-ene. Legacy beholdes for marketing-endepunkter
+  // som ikke kolliderer (analytics, articles, templates, …).
+  registerApiPublicV1(app);
   registerApiV1Routes(app);
+  registerAdminDeveloperRoutes(app);
 
   app.post("/api/woo/webhook", handleWooWebhook);
 
@@ -1040,6 +1152,11 @@ export async function registerRoutes(
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
   registerAdminMeRoutes(app);
+  // Task #2294 — Multi-tenant fundament: tenant/org/brand-pickere, sortiment,
+  // sharing-policy, cross-org-grants. Mountes etter admin-me så de deler
+  // session-baserte endepunkter under /api/admin/me/*.
+  const { registerAdminMultiTenantRoutes } = await import("./routes/admin-multi-tenant");
+  registerAdminMultiTenantRoutes(app);
 
   // Lexi voice-orb (chat, voice, proaktive varsler)
   const lexiOrbRoutes = (await import("./routes/lexiOrbRoutes")).default;
@@ -1072,6 +1189,10 @@ export async function registerRoutes(
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
+  // Task #2297 — B2B-funksjonalitet (bedriftskontoer, pris-listener, tilbud,
+  // godkjenninger, kontrakts-priser, forfalls-pipeline).
+  const { registerAdminB2BRoutes } = await import("./routes/admin-b2b");
+  registerAdminB2BRoutes(app);
   registerAdminReplenishmentRoutes(app);
   registerAdminReorderInvitationsRoutes(app);
   registerContentCategoryRoutes(app);
@@ -1083,6 +1204,9 @@ export async function registerRoutes(
   registerSubscriptionAdminRoutes(app);
   registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
+  registerAdminBookingRoutes(app);
+  registerAdminEventsRoutes(app);
+  registerStorefrontBookingEventsRoutes(app);
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
   registerInventoryV2Routes(app);
