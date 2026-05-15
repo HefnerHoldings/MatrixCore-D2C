@@ -5,7 +5,7 @@
 // pluss den offentlige /status-siden. Hver ressurs er scoped på `frontId`
 // der det gir mening — null = global / system-default.
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex, jsonb, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -319,3 +319,54 @@ export const insertKbArticleSchema = createInsertSchema(kbArticles).omit({
 });
 export type InsertKbArticle = z.infer<typeof insertKbArticleSchema>;
 export type KbArticle = typeof kbArticles.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #2381 — Driftsko alert-dispatch + snooze. Tabellene opprettes
+// idempotent av `ensureDriftskoAlertTable` / `ensureDriftskoSnoozeTable`
+// i `server/services/notifications/driftsko-alerts.ts`. De er likevel
+// definert her i Drizzle-skjemaet slik at `drizzle-kit push` ikke
+// dropper dem hver gang noen kjører `npm run db:push -- --force`.
+// ---------------------------------------------------------------------
+export const driftskoAlertDispatches = pgTable("driftsko_alert_dispatches", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  kind: text("kind").notNull(),
+  entityKey: text("entity_key").notNull(),
+  channels: text("channels").array().notNull().default(sql`'{}'::text[]`),
+  status: text("status").notNull().default("sent"),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  errorMessage: text("error_message"),
+  dispatchedAt: timestamp("dispatched_at").notNull().defaultNow(),
+}, (table) => [
+  index("driftsko_alert_dispatches_lookup_idx").on(table.kind, table.entityKey, table.dispatchedAt.desc()),
+]);
+export type DriftskoAlertDispatch = typeof driftskoAlertDispatches.$inferSelect;
+
+export const driftskoAlertSnoozes = pgTable("driftsko_alert_snoozes", {
+  kind: text("kind").notNull(),
+  entityKey: text("entity_key").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  reason: text("reason"),
+  snoozedBy: text("snoozed_by"),
+  snoozedAt: timestamp("snoozed_at").notNull().defaultNow(),
+}, (table) => [
+  // Composite PK matcher PRIMARY KEY-deklarasjonen i ensure-skriptet.
+  primaryKey({ columns: [table.kind, table.entityKey], name: "driftsko_alert_snoozes_pkey" }),
+  index("driftsko_alert_snoozes_expires_idx").on(table.kind, table.expiresAt),
+]);
+export type DriftskoAlertSnooze = typeof driftskoAlertSnoozes.$inferSelect;
+
+export const driftskoAlertSnoozeHistory = pgTable("driftsko_alert_snooze_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  kind: text("kind").notNull(),
+  entityKey: text("entity_key").notNull(),
+  action: text("action").notNull(),
+  expiresAt: timestamp("expires_at"),
+  reason: text("reason"),
+  actor: text("actor"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("driftsko_alert_snooze_history_lookup_idx").on(table.kind, table.entityKey, table.createdAt.desc()),
+  index("driftsko_alert_snooze_history_created_idx").on(table.createdAt),
+]);
+export type DriftskoAlertSnoozeHistory = typeof driftskoAlertSnoozeHistory.$inferSelect;

@@ -74,11 +74,12 @@ test("db-push-filter: ADD COLUMN og DROP INDEX → reelle endringer", () => {
     "",
     "[✓] Changes applied",
   ].join("\n");
-  const { stdout, code } = runFilter(log);
-  assert.equal(code, 0);
+  const { stdout, stderr, code } = runFilter(log);
+  // Task #2381 — DROP INDEX er nå klassifisert som destruktivt → exit 3.
+  assert.equal(code, 3);
   assert.match(stdout, /REELLE schema-endringer/);
   assert.match(stdout, /ADD COLUMN "email_verified"/);
-  assert.match(stdout, /DROP INDEX "orb_memory_key_idx"/);
+  assert.match(stderr, /DROP INDEX "orb_memory_key_idx"/);
 });
 
 test("db-push-filter: ikke-tom array-default i fallback-modus → reell", () => {
@@ -272,10 +273,11 @@ test("db-push-filter: CRLF + ANSI spinner-frames — siste frame vinner, DDL bev
     `DROP INDEX "stale_idx";\r\n` +
     "\r\n" +
     "[✓] Changes applied\r\n";
-  const { stdout, code } = runFilter(log);
-  assert.equal(code, 0);
+  const { stdout, stderr, code } = runFilter(log);
+  // Task #2381 — DROP INDEX er nå destruktivt → exit 3.
+  assert.equal(code, 3);
   assert.match(stdout, /REELLE schema-endringer/);
-  assert.match(stdout, /DROP INDEX "stale_idx"/);
+  assert.match(stderr, /DROP INDEX "stale_idx"/);
 });
 
 test("db-push-filter: fail-open — DDL i loggen uten parsbar verbose-blokk → exit 2", () => {
@@ -287,4 +289,86 @@ test("db-push-filter: fail-open — DDL i loggen uten parsbar verbose-blokk → 
   const { code, stderr } = runFilter(log);
   assert.equal(code, 2);
   assert.match(stderr, /kunne ikke parse verbose-statement-blokken/);
+});
+
+// Task #2381 — destruktiv-operasjon-detektor.
+test("db-push-filter: DROP TABLE → exit-kode 3", () => {
+  const log = [
+    " Warning  You are about to execute current statements:",
+    "",
+    `DROP TABLE "driftsko_alert_dispatches";`,
+    "",
+    "[✓] Changes applied",
+  ].join("\n");
+  const { stdout, stderr, code } = runFilter(log);
+  assert.equal(code, 3);
+  assert.match(stdout, /REELLE schema-endringer/);
+  assert.match(stderr, /DESTRUKTIVE operasjoner/);
+  assert.match(stderr, /DROP TABLE "driftsko_alert_dispatches"/);
+});
+
+test("db-push-filter: DROP COLUMN → exit-kode 3", () => {
+  const log = [
+    " Warning  You are about to execute current statements:",
+    "",
+    `ALTER TABLE "products" DROP COLUMN "source_platform";`,
+    "",
+    "[✓] Changes applied",
+  ].join("\n");
+  const { code, stderr } = runFilter(log);
+  assert.equal(code, 3);
+  assert.match(stderr, /DROP COLUMN "source_platform"/);
+});
+
+test("db-push-filter: DROP INDEX → exit-kode 3", () => {
+  const log = [
+    " Warning  You are about to execute current statements:",
+    "",
+    `DROP INDEX "products_source_per_front_uq";`,
+    "",
+    "[✓] Changes applied",
+  ].join("\n");
+  const { code, stderr } = runFilter(log);
+  assert.equal(code, 3);
+  assert.match(stderr, /DROP INDEX "products_source_per_front_uq"/);
+});
+
+test("db-push-filter: DROP CONSTRAINT → exit-kode 3", () => {
+  const log = [
+    " Warning  You are about to execute current statements:",
+    "",
+    `ALTER TABLE "orders" DROP CONSTRAINT "orders_reorder_invitation_id_fkey";`,
+    "",
+    "[✓] Changes applied",
+  ].join("\n");
+  const { code, stderr } = runFilter(log);
+  assert.equal(code, 3);
+  assert.match(stderr, /DROP CONSTRAINT/);
+});
+
+test("db-push-filter: ALLOW_DESTRUCTIVE_DB_PUSH=1 → exit-kode 0 selv ved DROP TABLE", () => {
+  const log = [
+    " Warning  You are about to execute current statements:",
+    "",
+    `DROP TABLE "old_table";`,
+    "",
+    "[✓] Changes applied",
+  ].join("\n");
+  const env = { ...process.env, ALLOW_DESTRUCTIVE_DB_PUSH: "1" } as Record<string, string>;
+  delete env.DATABASE_URL;
+  const res = spawnSync("python3", [FILTER, "-"], { input: log, encoding: "utf-8", env });
+  assert.equal(res.status, 0);
+  assert.match(res.stderr, /godkjent via ALLOW_DESTRUCTIVE_DB_PUSH/);
+});
+
+test("db-push-filter: ADD COLUMN er IKKE destruktivt → exit-kode 0", () => {
+  const log = [
+    " Warning  You are about to execute current statements:",
+    "",
+    `ALTER TABLE "users" ADD COLUMN "phone" text;`,
+    "",
+    "[✓] Changes applied",
+  ].join("\n");
+  const { code } = runFilter(log);
+  assert.equal(code, 0);
 });

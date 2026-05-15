@@ -110,10 +110,19 @@ export const customers = pgTable("customers", {
   // (cross-org svindel-graf). Backfilles til Hefner Holdings tenant av
   // `ensureMultiTenantBootstrap()`. NULL inntil bootstrap har kjørt.
   tenantId: varchar("tenant_id"),
+  // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
+  // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
+  // `db:push` ikke dropper dem mellom store-import-jobber.
+  sourcePlatform: text("source_platform"),
+  sourceId: text("source_id"),
+  sourceFrontId: varchar("source_front_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("customers_tenant_idx").on(table.tenantId),
+  uniqueIndex("customers_source_per_front_uq")
+    .on(table.sourceFrontId, table.sourcePlatform, table.sourceId)
+    .where(sql`source_platform IS NOT NULL AND source_id IS NOT NULL AND source_front_id IS NOT NULL`),
   index("customers_email_idx").on(table.email),
   index("customers_fraud_score_idx").on(table.fraudScore),
   index("customers_rfm_segment_idx").on(table.rfmSegment),
@@ -745,9 +754,17 @@ export const orders = pgTable("orders", {
   // settes via direkte UPDATE uten å sette en updated_at-kolonne.
   marketingAcquisitionCostOre: integer("marketing_acquisition_cost_ore"),
   fulfillmentCostOre: integer("fulfillment_cost_ore"),
+  // Task #741 / #2381 — Eksterne import-kilder. Dedup-nøkkel
+  // (frontId, sourcePlatform, sourceId) per front. Skjemaet eier disse så
+  // `db:push` ikke dropper dem mellom store-import-jobber.
+  sourcePlatform: text("source_platform"),
+  sourceId: text("source_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
+  uniqueIndex("orders_source_per_front_uq")
+    .on(table.frontId, table.sourcePlatform, table.sourceId)
+    .where(sql`source_platform IS NOT NULL AND source_id IS NOT NULL AND front_id IS NOT NULL`),
   index("orders_kind_idx").on(table.kind),
   index("orders_country_idx").on(table.countryCode),
   index("orders_oss_idx").on(table.ossScheme),

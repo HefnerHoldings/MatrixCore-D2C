@@ -17,7 +17,8 @@
     "test:null-safe-mockups": "npx tsx --test scripts/null-safe-mockup.test.ts",
     "test:no-duplicate-imports": "node --test scripts/check-no-duplicate-imports.test.mjs",
     "db:push": "bash scripts/db-push-noninteractive.sh",
-    "db:push:raw": "drizzle-kit push"
+    "db:push:raw": "drizzle-kit push",
+    "db:check-drift": "bash scripts/db-push-noninteractive.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",

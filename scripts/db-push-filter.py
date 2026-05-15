@@ -40,6 +40,11 @@ Exit codes
 2 — log clearly contained DDL output but the verbose-block could not be
     extracted (drizzle-kit format change → fail open, refuse to claim
     "OK" silently).
+3 — destructive operations detected (DROP TABLE / DROP COLUMN /
+    DROP INDEX / DROP CONSTRAINT). Drizzle-kit's `--force` auto-accepts
+    data-loss; CI must catch this so the missing object is added back to
+    the Drizzle schema (or the drop is acknowledged via
+    `ALLOW_DESTRUCTIVE_DB_PUSH=1`).
 """
 from __future__ import annotations
 
@@ -63,6 +68,20 @@ SET_DEFAULT_RE = re.compile(
     re.S,
 )
 EMPTY_DEFAULT_RE = re.compile(r"^'\{\}'::[A-Za-z_]+(?:\[\])?$")
+# Task #2381 — Destruktive operasjoner som sletter data eller schema-
+# objekter. drizzle-kit kjører med `--force` og auto-aksepterer alle
+# data-loss-prompts; uten denne sjekken ville en utviklet ensure-only
+# tabell bli droppet stille og recreated først ved neste server-boot
+# (med tap av all eksisterende data i mellomtiden).
+DESTRUCTIVE_RE = re.compile(
+    r"^\s*(?:"
+    r"DROP\s+TABLE"
+    r"|DROP\s+INDEX"
+    r"|ALTER\s+TABLE\s+\"[^\"]+\"\s+DROP\s+COLUMN"
+    r"|ALTER\s+TABLE\s+\"[^\"]+\"\s+DROP\s+CONSTRAINT"
+    r")\b",
+    re.I,
+)
 # Keywords whose presence in the log indicates drizzle actually emitted
 # DDL — used to detect "block not parseable but changes happened" case.
 DDL_HINT_RE = re.compile(
@@ -167,6 +186,11 @@ def classify(
     return cosmetic, real
 
 
+def find_destructive(real: list[str]) -> list[str]:
+    """Return real-statement subset that drops data or schema objects."""
+    return [s for s in real if DESTRUCTIVE_RE.match(s)]
+
+
 def render_summary(cosmetic: list[str], real: list[str]) -> str:
     if not cosmetic and not real:
         return "[db-push] OK — schema er i sync med DB (ingen statements emittert)."
@@ -237,6 +261,31 @@ def main(argv: list[str]) -> int:
     ]
     cosmetic, real = classify(statements, pre_defaults)
     print(render_summary(cosmetic, real))
+
+    destructive = find_destructive(real)
+    if destructive:
+        if os.environ.get("ALLOW_DESTRUCTIVE_DB_PUSH") == "1":
+            print(
+                f"[db-push] ⚠ {len(destructive)} destruktive operasjon(er) "
+                f"applisert — godkjent via ALLOW_DESTRUCTIVE_DB_PUSH=1.",
+                file=sys.stderr,
+            )
+            return 0
+        print(
+            "\n[db-push] ✗ DESTRUKTIVE operasjoner oppdaget "
+            "(DROP TABLE/COLUMN/INDEX/CONSTRAINT):",
+            file=sys.stderr,
+        )
+        for s in destructive:
+            print(f"    {s}", file=sys.stderr)
+        print(
+            "\n[db-push] Disse er ofte ensure-only-objekter som blir droppet "
+            "av drizzle-kit fordi Drizzle-skjemaet ikke kjenner til dem.\n"
+            "Legg objektet til i `shared/schema/`-skjemaet, eller bekreft "
+            "tap med `ALLOW_DESTRUCTIVE_DB_PUSH=1 npm run db:push -- --force`.",
+            file=sys.stderr,
+        )
+        return 3
     return 0
 
 

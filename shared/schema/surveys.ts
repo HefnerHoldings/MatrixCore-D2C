@@ -25,6 +25,7 @@ import {
   jsonb,
   index,
   uniqueIndex,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -705,3 +706,25 @@ export const surveySubjectVariantAudit = pgTable(
   ],
 );
 export type SurveySubjectVariantAudit = typeof surveySubjectVariantAudit.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #997 / #2381 — Atomic idempotency-claim for /reply.
+// (queue_id, idempotency_key) er PRIMARY KEY slik at to konkurrente
+// INSERTs aldri kan begge lykkes — vinneren får RETURNING-raden, taperen
+// blir deduplisert. Tabellen opprettes idempotent av `ensureSurveyOfferTables`,
+// men er definert her i Drizzle-skjemaet slik at `drizzle-kit push` ikke
+// dropper den.
+// ---------------------------------------------------------------------
+export const surveyReplyIdempotency = pgTable(
+  "survey_reply_idempotency",
+  {
+    queueId: varchar("queue_id").notNull(),
+    idempotencyKey: varchar("idempotency_key").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.queueId, table.idempotencyKey], name: "survey_reply_idempotency_pkey" }),
+    index("survey_reply_idempotency_queue_time_idx").on(table.queueId, table.createdAt),
+  ],
+);
+export type SurveyReplyIdempotency = typeof surveyReplyIdempotency.$inferSelect;
