@@ -616,6 +616,21 @@ export async function registerRoutes(
     logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2324 — Migrer eksisterende cdp_destinations.credentials JSON
+  // inn i SecretStore (kryptert), sett credentials_ref. Idempotent og
+  // fire-and-forget så boot ikke blokkeres.
+  void (async () => {
+    try {
+      const { migrateCdpDestinationCredentials } = await import("./services/cdp/destination-credentials");
+      const report = await migrateCdpDestinationCredentials();
+      if (report.scanned > 0) {
+        logger.info("CDP", "destination credentials migration", report);
+      }
+    } catch (err: unknown) {
+      logger.error("CDP", "migrateCdpDestinationCredentials failed", { error: err instanceof Error ? err.message : String(err) });
+    }
+  })();
+
   // Task #2296 — PIM + DAM kolonner og tabeller. Idempotent.
   try {
     const { ensurePimDamSchema } = await import("./services/pim-dam-ensure");

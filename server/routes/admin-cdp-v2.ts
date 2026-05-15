@@ -33,6 +33,12 @@ import {
   getModelRuns,
 } from "../services/cdp/predictions";
 import { listDestinationTypes } from "../services/cdp/destinations";
+import {
+  persistDestinationCredentials,
+  deleteDestinationCredentials,
+  isSecretStoreRef,
+  buildCredentialsRef,
+} from "../services/cdp/destination-credentials";
 
 interface ScopedAdmin { ctx: TenantContext; isSuperAdmin: boolean }
 
@@ -50,10 +56,15 @@ function destinationBelongsToScope(d: Pick<CdpDestination, "tenantId">, s: Scope
   return (d.tenantId ?? null) === (s.ctx.tenantId ?? null);
 }
 
-function redactCredentials(d: CdpDestination): Omit<CdpDestination, "credentials"> & { hasCredentials: boolean } {
+function redactCredentials(
+  d: CdpDestination,
+): Omit<CdpDestination, "credentials"> & { hasCredentials: boolean; credentialsInSecretStore: boolean } {
   const { credentials, ...rest } = d;
-  const hasCredentials = !!credentials && Object.keys(credentials as Record<string, unknown>).length > 0;
-  return { ...rest, hasCredentials };
+  const credentialsInSecretStore = isSecretStoreRef(d.credentialsRef);
+  const hasCredentials =
+    credentialsInSecretStore ||
+    (!!credentials && Object.keys(credentials as Record<string, unknown>).length > 0);
+  return { ...rest, hasCredentials, credentialsInSecretStore };
 }
 
 const destinationCreateSchema = z.object({
@@ -105,11 +116,11 @@ export function registerAdminCdpV2Routes(app: Express): void {
     const scope = scopedAdmin(req, res); if (!scope) return;
     const parsed = destinationCreateSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "invalid", issues: parsed.error.issues });
-    if (parsed.data.credentials && !parsed.data.credentialsRef) {
-      logger.warn("AdminCDP", "Lagrer credentials direkte i DB — vurder SecretStore-ref", { type: parsed.data.type });
-    }
     try {
       const userId = (req.session as { userId?: string } | undefined)?.userId ?? null;
+      // Task #2324 — opprett først raden uten secrets, så vi får en
+      // stabil id å lagre under i SecretStore. Deretter skriv secrets
+      // og oppdater credentials_ref.
       const inserted = await db.insert(cdpDestinations).values({
         tenantId: scope.ctx.tenantId ?? null,
         type: parsed.data.type,
@@ -118,12 +129,25 @@ export function registerAdminCdpV2Routes(app: Express): void {
         syncFrequency: parsed.data.syncFrequency,
         status: parsed.data.status,
         settings: parsed.data.settings,
-        credentials: parsed.data.credentials ?? {},
-        credentialsRef: parsed.data.credentialsRef ?? null,
+        credentials: {},
+        credentialsRef: null,
         respectSuppression: parsed.data.respectSuppression,
         createdByUserId: userId,
       }).returning();
-      res.json(redactCredentials(inserted[0]!));
+      const row = inserted[0]!;
+      if (parsed.data.credentials && Object.keys(parsed.data.credentials).length > 0) {
+        await persistDestinationCredentials(row.id, row.type, parsed.data.credentials);
+        await db.execute(sql`
+          UPDATE cdp_destinations
+          SET credentials_ref = ${buildCredentialsRef(row.id)},
+              credentials = '{}'::jsonb,
+              updated_at = now()
+          WHERE id = ${row.id}
+        `);
+        row.credentialsRef = buildCredentialsRef(row.id);
+        row.credentials = {} as Record<string, unknown>;
+      }
+      res.json(redactCredentials(row));
     } catch (err) {
       logger.error("AdminCDP", "create destination failed", { error: String(err) });
       res.status(500).json({ error: "create_failed" });
@@ -138,6 +162,20 @@ export function registerAdminCdpV2Routes(app: Express): void {
       const rows = await db.select().from(cdpDestinations).where(sql`${cdpDestinations.id} = ${req.params.id}`).limit(1);
       const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
       if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
+      // Task #2324 — nye credentials skal alltid skrives til
+      // SecretStore. Tomt objekt i body = "behold eksisterende".
+      const newCreds = parsed.data.credentials && Object.keys(parsed.data.credentials).length > 0
+        ? parsed.data.credentials
+        : null;
+      if (newCreds) {
+        await persistDestinationCredentials(existing.id, parsed.data.type ?? existing.type, newCreds);
+      }
+      const nextCredentialsRef = newCreds
+        ? buildCredentialsRef(existing.id)
+        : (parsed.data.credentialsRef === undefined ? existing.credentialsRef : parsed.data.credentialsRef);
+      const nextCredentialsJson = newCreds || isSecretStoreRef(nextCredentialsRef)
+        ? {}
+        : existing.credentials;
       const next: Partial<CdpDestination> = {
         type: parsed.data.type ?? existing.type,
         name: parsed.data.name ?? existing.name,
@@ -145,11 +183,8 @@ export function registerAdminCdpV2Routes(app: Express): void {
         syncFrequency: parsed.data.syncFrequency ?? existing.syncFrequency,
         status: parsed.data.status ?? existing.status,
         settings: parsed.data.settings ?? existing.settings,
-        // Bevar credentials hvis ikke eksplisitt erstattet — tom-objekt regnes som "ingen endring".
-        credentials: parsed.data.credentials && Object.keys(parsed.data.credentials).length > 0
-          ? parsed.data.credentials
-          : existing.credentials,
-        credentialsRef: parsed.data.credentialsRef === undefined ? existing.credentialsRef : parsed.data.credentialsRef,
+        credentials: nextCredentialsJson,
+        credentialsRef: nextCredentialsRef,
         respectSuppression: parsed.data.respectSuppression ?? existing.respectSuppression,
       };
       await db.execute(sql`
@@ -178,6 +213,9 @@ export function registerAdminCdpV2Routes(app: Express): void {
       const existing = rows[0]; if (!existing) return res.status(404).json({ error: "not_found" });
       if (!destinationBelongsToScope(existing, scope)) return res.status(403).json({ error: "out_of_scope" });
       await db.execute(sql`DELETE FROM cdp_destinations WHERE id = ${req.params.id}`);
+      // Task #2324 — rydd opp i SecretStore så roterte/forlatte
+      // hemmeligheter ikke blir liggende kryptert uten eier.
+      await deleteDestinationCredentials(req.params.id);
       res.json({ ok: true });
     } catch (err) {
       res.status(500).json({ error: "delete_failed" });

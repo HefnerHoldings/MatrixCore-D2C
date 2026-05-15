@@ -29,6 +29,8 @@ interface Destination {
   status: string;
   settings: Record<string, unknown>;
   hasCredentials: boolean;
+  credentialsInSecretStore?: boolean;
+  credentialsRef?: string | null;
   respectSuppression: boolean;
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
@@ -138,6 +140,15 @@ export default function CdpDestinasjoner() {
                 <td style={{ padding: 8 }}>
                   <strong>{d.name}</strong>
                   {!d.hasCredentials && <span style={{ marginLeft: 6, color: "#a01a3a", fontSize: 11 }}>(mangler nøkler)</span>}
+                  {d.hasCredentials && d.credentialsInSecretStore && (
+                    <span
+                      data-testid={`badge-secret-store-${d.id}`}
+                      title="API-nøklene ligger kryptert i nøkkellageret (SecretStore)."
+                      style={{ marginLeft: 6, color: "#3fb05a", fontSize: 11 }}
+                    >
+                      lagret i nøkkellager
+                    </span>
+                  )}
                 </td>
                 <td style={{ padding: 8 }}>{TYPE_LABEL[d.type]}</td>
                 <td style={{ padding: 8 }}>{seg?.name ?? <span style={{ color: "#666" }}>—</span>}</td>
@@ -272,10 +283,15 @@ function DestinationEditor({ destination, segments, onClose }: {
             <textarea data-testid="textarea-settings" value={settingsJson} onChange={(e) => setSettingsJson(e.target.value)}
               rows={6} style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }} />
           </label>
-          <label>Credentials (JSON — la stå tom for å beholde eksisterende)
+          <label>API-nøkler (JSON — la stå tom for å beholde eksisterende)
             <textarea data-testid="textarea-credentials" value={credentialsJson} onChange={(e) => setCredentialsJson(e.target.value)}
               rows={4} placeholder={`{"accessToken":"…"}`}
               style={{ width: "100%", padding: 6, fontFamily: "monospace", fontSize: 12, background: "#1a1a1a", border: "1px solid #333", color: "#eee" }} />
+            <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>
+              {destination?.credentialsInSecretStore
+                ? "Eksisterende nøkler ligger kryptert i nøkkellageret. Lim inn nye verdier kun for å rotere."
+                : "Nøklene lagres kryptert i nøkkellageret (SecretStore) — aldri i klartekst i databasen."}
+            </div>
           </label>
           {error && <div data-testid="error-save" style={{ color: "#a01a3a" }}>Feil: {error}</div>}
         </div>

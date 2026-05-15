@@ -9,6 +9,7 @@ import { db } from "../../db";
 import { cdpDestinations, cdpDestinationSyncs, type CdpDestination } from "@shared/schema";
 import { logger } from "../../logger";
 import { getDestinationAdapter, type AudienceMember } from "./destinations";
+import { resolveDestinationCredentials } from "./destination-credentials";
 
 const TAG = "CDP/ReverseETL";
 
@@ -140,8 +141,21 @@ export async function runDestinationSync(
     return await skipSync(destinationId, segmentId, trigger, `unknown_destination_type:${destination.type}`);
   }
 
+  // Task #2324 — secrets ligger i SecretStore når credentials_ref er
+  // satt. Vi materialiserer klartekst inn i en kopi av destinasjonen
+  // før adapteren ser den, så adapter-koden er uforandret.
+  let resolvedCredentials: Record<string, unknown>;
   try {
-    adapter.validate(destination);
+    resolvedCredentials = await resolveDestinationCredentials(destination);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error(TAG, "kunne ikke laste credentials fra SecretStore", { destinationId, error: msg });
+    return await skipSync(destinationId, segmentId, trigger, `credentials_unavailable:${msg}`);
+  }
+  const destinationWithCreds: CdpDestination = { ...destination, credentials: resolvedCredentials };
+
+  try {
+    adapter.validate(destinationWithCreds);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return await skipSync(destinationId, segmentId, trigger, msg);
@@ -190,7 +204,7 @@ export async function runDestinationSync(
       return { syncId, status: "success", membersTotal: audience.length, membersSent: 0, membersSuppressed: suppressed, membersFailed: 0 };
     }
 
-    const result = await adapter.sync(destination, toSend);
+    const result = await adapter.sync(destinationWithCreds, toSend);
     const status: "success" | "partial" | "failed" =
       result.failed === 0 && result.sent > 0 ? "success"
       : result.sent === 0 ? "failed"
