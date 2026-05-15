@@ -228,4 +228,19 @@ export async function ensureCdpTables(): Promise<void> {
   `);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_artifacts_active_idx ON cdp_model_artifacts (tenant_id, model, active)`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_artifacts_model_idx ON cdp_model_artifacts (model, trained_at)`);
+
+  // Task #2338 — drift-evaluerings-historikk pr. (tenant, model).
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_model_accuracy_history (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      model text NOT NULL,
+      model_version text,
+      metric_bp integer,
+      sample_size integer NOT NULL DEFAULT 0,
+      evaluated_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_accuracy_history_model_idx ON cdp_model_accuracy_history (model, evaluated_at)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_accuracy_history_tenant_idx ON cdp_model_accuracy_history (tenant_id, model, evaluated_at)`);
 }

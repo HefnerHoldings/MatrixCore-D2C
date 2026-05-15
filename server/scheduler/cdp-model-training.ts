@@ -2,6 +2,8 @@
 //
 // Trener ML-modeller på siste 90 d historikk og evaluerer tidligere
 // ML-prediksjoner mot faktiske utfall. Idempotent: siste run vinner.
+import { sql } from "drizzle-orm";
+import { db } from "../db";
 import { logger } from "../logger";
 
 const TAG = "Scheduler/CdpTrain";
@@ -22,6 +24,20 @@ export async function processCdpModelTraining(): Promise<{
     try {
       const accs = await evaluateMlAccuracy(null);
       evaluated = accs.filter((a) => a.metricBp != null).length;
+      // Task #2338 — lagre eval-resultatet pr. modell slik at admin
+      // kan tegne en tidsserie ("treffsikkerhet siste 30/90 dager").
+      for (const a of accs) {
+        try {
+          await db.execute(sql`
+            INSERT INTO cdp_model_accuracy_history
+              (tenant_id, model, model_version, metric_bp, sample_size)
+            VALUES
+              (${a.tenantId}, ${a.model}, ${null}, ${a.metricBp}, ${a.sampleSize})
+          `);
+        } catch (err) {
+          logger.warn(TAG, "accuracy history insert failed", { model: a.model, error: String(err) });
+        }
+      }
       logger.info(TAG, "drift accuracy evaluated", { samples: accs });
     } catch (err) {
       logger.warn(TAG, "accuracy eval failed", { error: String(err) });

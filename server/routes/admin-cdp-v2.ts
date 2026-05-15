@@ -442,6 +442,54 @@ export function registerAdminCdpV2Routes(app: Express): void {
     }
   });
 
+  // Task #2338 — historiske drift-evaluering pr. modell. Brukes til å
+  // tegne "treffsikkerhet siste 30/90 dager"-graf på CdpPrediksjoner.
+  app.get("/api/admin/cdp/predictions/accuracy-history", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const days = Math.max(1, Math.min(365, parseInt(String(req.query.days ?? "90"), 10) || 90));
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId;
+      const tenantClause = tenantId
+        ? sql`AND tenant_id = ${tenantId}`
+        : sql``;
+      const r = await db.execute<{
+        model: string;
+        metric_bp: number | null;
+        sample_size: number;
+        evaluated_at: Date;
+        model_version: string | null;
+      }>(sql`
+        SELECT model, metric_bp, sample_size, evaluated_at, model_version
+        FROM cdp_model_accuracy_history
+        WHERE evaluated_at > now() - (${days}::int * interval '1 day')
+          ${tenantClause}
+        ORDER BY evaluated_at ASC
+        LIMIT 5000
+      `);
+      const rows = (r as unknown as { rows: Array<{
+        model: string; metric_bp: number | null; sample_size: number;
+        evaluated_at: Date | string; model_version: string | null;
+      }> }).rows ?? [];
+      const series: Record<string, Array<{
+        evaluatedAt: string; metricBp: number | null; sampleSize: number; modelVersion: string | null;
+      }>> = {};
+      for (const row of rows) {
+        const key = row.model;
+        if (!series[key]) series[key] = [];
+        series[key].push({
+          evaluatedAt: typeof row.evaluated_at === "string" ? row.evaluated_at : row.evaluated_at.toISOString(),
+          metricBp: row.metric_bp != null ? Number(row.metric_bp) : null,
+          sampleSize: Number(row.sample_size ?? 0),
+          modelVersion: row.model_version ?? null,
+        });
+      }
+      res.json({ days, series });
+    } catch (err) {
+      logger.error("AdminCDP", "accuracy history failed", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
   // Task #2326 — manuell trigger av nattlig ML-trening (admin sjekker fra UI).
   app.post("/api/admin/cdp/predictions/train", requireAdmin, async (req: Request, res: Response) => {
     const scope = scopedAdmin(req, res); if (!scope) return;

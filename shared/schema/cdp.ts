@@ -437,3 +437,26 @@ export const cdpModelArtifacts = pgTable("cdp_model_artifacts", {
 ]);
 
 export type CdpModelArtifact = typeof cdpModelArtifacts.$inferSelect;
+
+// =====================================================================
+// cdp_model_accuracy_history — Task #2338. Lagrer drift-evalueringer
+// (`evaluateMlAccuracy`) pr. (model, tenantId) over tid slik at admin
+// kan se om modellene faktisk treffer. Skrives av nattlig
+// `processCdpModelTraining`-job. Én rad pr. (tenant, model, evaluert
+// tidspunkt). `metricBp` kan være NULL hvis ingen samples var
+// modne (≥30 d gamle prediksjoner).
+// =====================================================================
+export const cdpModelAccuracyHistory = pgTable("cdp_model_accuracy_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  model: text("model").notNull(),
+  modelVersion: text("model_version"),
+  metricBp: integer("metric_bp"),
+  sampleSize: integer("sample_size").default(0).notNull(),
+  evaluatedAt: timestamp("evaluated_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_model_accuracy_history_model_idx").on(t.model, t.evaluatedAt),
+  index("cdp_model_accuracy_history_tenant_idx").on(t.tenantId, t.model, t.evaluatedAt),
+]);
+
+export type CdpModelAccuracyHistory = typeof cdpModelAccuracyHistory.$inferSelect;

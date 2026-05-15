@@ -41,6 +41,18 @@ interface ArtifactSummary {
   trainedAt: string;
 }
 
+interface AccuracyPoint {
+  evaluatedAt: string;
+  metricBp: number | null;
+  sampleSize: number;
+  modelVersion: string | null;
+}
+
+interface AccuracyHistoryResponse {
+  days: number;
+  series: Partial<Record<Model, AccuracyPoint[]>>;
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await apiRequest("GET", url);
   return res.json() as Promise<T>;
@@ -55,9 +67,67 @@ function metricLabel(model: Model, metricBp: number | null): string {
   return `${v.toFixed(2)}%`;
 }
 
+// Task #2338 — for churn/CLV er lavere bedre (Brier/MAPE), for de andre er
+// høyere bedre (treffrate). Brukes til å fargelegge sparkline-trenden.
+function lowerIsBetter(model: Model): boolean {
+  return model === "churn" || model === "next_purchase" || model === "clv";
+}
+
+function AccuracySparkline({
+  model,
+  points,
+}: {
+  model: Model;
+  points: AccuracyPoint[];
+}) {
+  const valid = points.filter((p) => p.metricBp != null) as Array<AccuracyPoint & { metricBp: number }>;
+  if (valid.length === 0) {
+    return (
+      <div data-testid={`sparkline-empty-${model}`} style={{ fontSize: 10, color: "#666", marginTop: 4 }}>
+        Ingen modne prediksjoner å evaluere ennå
+      </div>
+    );
+  }
+  const w = 220;
+  const h = 36;
+  const pad = 2;
+  const values = valid.map((p) => p.metricBp);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const range = hi - lo || 1;
+  const xs = valid.map((_, i) => pad + (i * (w - pad * 2)) / Math.max(1, valid.length - 1));
+  const ys = valid.map((p) => h - pad - ((p.metricBp - lo) / range) * (h - pad * 2));
+  const path = xs.map((x, i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const first = valid[0].metricBp;
+  const last = valid[valid.length - 1].metricBp;
+  const delta = last - first;
+  const better = lowerIsBetter(model) ? delta < 0 : delta > 0;
+  const trendColor = delta === 0 ? "#888" : better ? "#3fb05a" : "#a01a3a";
+  const trendArrow = delta === 0 ? "→" : better ? "↘" : "↗";
+  return (
+    <div data-testid={`sparkline-${model}`} style={{ marginTop: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: "#888" }}>
+        <span style={{ flex: 1 }}>Treff over tid ({valid.length} pkt)</span>
+        <span data-testid={`sparkline-trend-${model}`} style={{ color: trendColor, fontWeight: 600 }}>
+          {trendArrow} {metricLabel(model, last)}
+        </span>
+      </div>
+      <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ display: "block", marginTop: 2 }}>
+        <path d={path} fill="none" stroke={trendColor} strokeWidth={1.4} />
+        {ys.map((y, i) => (
+          <circle key={i} cx={xs[i]} cy={y} r={1.4} fill={trendColor}>
+            <title>{`${new Date(valid[i].evaluatedAt).toLocaleDateString("nb-NO")}: ${metricLabel(model, valid[i].metricBp)} (${valid[i].sampleSize} samples)`}</title>
+          </circle>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 export default function CdpPrediksjoner() {
   const qc = useQueryClient();
   const [selectedModel, setSelectedModel] = useState<Model | "">("");
+  const [accuracyWindow, setAccuracyWindow] = useState<30 | 90>(90);
   const runs = useQuery({
     queryKey: ["cdp-model-runs", selectedModel],
     queryFn: () => fetchJson<{ runs: ModelRun[] }>(`/api/admin/cdp/predictions/runs${selectedModel ? `?model=${selectedModel}` : ""}`),
@@ -65,6 +135,10 @@ export default function CdpPrediksjoner() {
   const artifacts = useQuery({
     queryKey: ["cdp-model-artifacts"],
     queryFn: () => fetchJson<{ artifacts: ArtifactSummary[] }>("/api/admin/cdp/predictions/artifacts"),
+  });
+  const accuracyHistory = useQuery({
+    queryKey: ["cdp-accuracy-history", accuracyWindow],
+    queryFn: () => fetchJson<AccuracyHistoryResponse>(`/api/admin/cdp/predictions/accuracy-history?days=${accuracyWindow}`),
   });
 
   const score = useMutation({
@@ -90,6 +164,9 @@ export default function CdpPrediksjoner() {
   for (const a of artifacts.data?.artifacts ?? []) {
     if (!artifactByModel.has(a.model)) artifactByModel.set(a.model, a);
   }
+
+  const accuracyByModel: Partial<Record<Model, AccuracyPoint[]>> =
+    accuracyHistory.data?.series ?? {};
 
   const latestPerModel = new Map<Model, ModelRun>();
   for (const r of runs.data?.runs ?? []) {
@@ -118,12 +195,35 @@ export default function CdpPrediksjoner() {
         </button>
       </div>
 
-      <p style={{ color: "#888", fontSize: 13, marginBottom: 16 }}>
+      <p style={{ color: "#888", fontSize: 13, marginBottom: 12 }}>
         Daglig batch-scoring kjører automatisk i schedulerens daglige vindu. ML-modeller (logreg, linreg,
         softmax, k-means) trenes nattlig på siste 90 d historikk; modeller uten artefakt faller tilbake på
         statistisk heuristikk. Drift overvåkes per modell-versjon (PSI mot forrige run — verdier over 0,25
         = 2500 bp regnes som drift). Treffsikkerhet sammenlignes mot faktiske utfall ≥30 d etter scoring.
       </p>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontSize: 12, color: "#888" }}>
+        <span>Treffsikkerhet siste:</span>
+        {[30, 90].map((d) => (
+          <button
+            key={d}
+            data-testid={`button-accuracy-window-${d}`}
+            onClick={() => setAccuracyWindow(d as 30 | 90)}
+            style={{
+              padding: "3px 10px",
+              background: accuracyWindow === d ? "#d4af37" : "#1a1a1a",
+              color: accuracyWindow === d ? "#111" : "#eee",
+              border: `1px solid ${accuracyWindow === d ? "#d4af37" : "#333"}`,
+              borderRadius: 4,
+              cursor: "pointer",
+              fontSize: 12,
+            }}
+          >
+            {d} dager
+          </button>
+        ))}
+        {accuracyHistory.isLoading && <span style={{ marginLeft: 8 }}>Laster historikk…</span>}
+      </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginBottom: 24 }}>
         {MODELS.map((m) => {
@@ -164,6 +264,7 @@ export default function CdpPrediksjoner() {
                   Drift: {driftPct}%{isDrifting ? " (høy)" : ""}
                 </div>
               )}
+              <AccuracySparkline model={m} points={accuracyByModel[m] ?? []} />
               <button
                 data-testid={`button-score-${m}`}
                 onClick={() => score.mutate(m)}
