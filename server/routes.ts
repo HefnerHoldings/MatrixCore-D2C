@@ -1200,6 +1200,9 @@ export async function registerRoutes(
   const { registerAdminPosRoutes } = await import("./routes/admin-pos");
   registerAdminChannelRoutes(app);
   registerAdminPosRoutes(app);
+  // Task #2328 — Publikum-API for POS-PWA (terminal-token i Bearer).
+  const { registerPosPublicRoutes } = await import("./routes/pos-public");
+  registerPosPublicRoutes(app);
 
   // Lexi voice-orb (chat, voice, proaktive varsler)
   const lexiOrbRoutes = (await import("./routes/lexiOrbRoutes")).default;

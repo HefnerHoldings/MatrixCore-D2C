@@ -55,6 +55,9 @@ const StatusPage = lazy(() => import("@/pages/StatusPage"));
 const CsatSubmitPage = lazy(() => import("@/pages/CsatSubmitPage"));
 const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
 const PublicOfferPage = lazy(() => import("@/pages/PublicOffer"));
+// Task #2328 — Standalone POS-PWA. Egen rute uten admin-shell, kun
+// pairing-token + PIN. Service worker registreres ved boot.
+const PosPwa = lazy(() => import("@/pages/pos/PosPwa"));
 
 
 interface ErrorBoundaryState {
@@ -280,6 +283,8 @@ function Router() {
         <Route path="/accept-invite/:token" component={AcceptInvitePage} />
         {/* Task #1939 — Public side for kunde-tilgjengelige tilbud. */}
         <Route path="/tilbud/:token" component={PublicOfferPage} />
+        {/* Task #2328 — POS-PWA. Standalone, pairing-token + PIN. */}
+        <Route path="/pos" component={PosPwa} />
 
         {/* Fallback for gamle storefront-stier. */}
         <Route path="/">

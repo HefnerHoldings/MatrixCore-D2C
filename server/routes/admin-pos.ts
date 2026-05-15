@@ -93,22 +93,40 @@ async function deleteTerminal(req: Request, res: Response) {
 }
 
 async function pairTerminal(req: Request, res: Response) {
-  // PWA-en kaller dette med pairing-token i body for å aktivere seg.
-  // Adminless endpoint — token-en er secret nok i seg selv.
+  // PWA-en kaller dette med pairing-token + ny PIN for å aktivere seg.
+  // Adminless endpoint — token-en er secret nok i seg selv. Returnerer en
+  // persistent `authToken` som PWA-en lagrer i localStorage og bruker som
+  // Bearer mot `/api/pos/public/*`. PIN-en settes ved pairing og må
+  // verifiseres for å låse opp PWA-en igjen etter idle.
   try {
-    const schema = z.object({ pairingToken: z.string().min(1) });
-    const { pairingToken } = schema.parse(req.body);
+    const schema = z.object({
+      pairingToken: z.string().min(1),
+      pin: z.string().regex(/^\d{4,8}$/, "PIN må være 4–8 sifre"),
+    });
+    const { pairingToken, pin } = schema.parse(req.body);
     const [row] = await db.select().from(posTerminals)
       .where(eq(posTerminals.pairingToken, pairingToken)).limit(1);
     if (!row) return res.status(404).json({ error: "Ugyldig pairing-token" });
+    const authToken = crypto.randomBytes(24).toString("hex");
+    const pinSalt = crypto.randomBytes(8).toString("hex");
+    const pinHash = crypto.createHash("sha256").update(`${pin}:${pinSalt}`).digest("hex");
     await db.update(posTerminals).set({
       status: "active",
       pairedAt: new Date(),
       pairingToken: null,
+      authToken,
+      pinHash,
+      pinSalt,
       lastSeenAt: new Date(),
       updatedAt: new Date(),
     }).where(eq(posTerminals.id, row.id));
-    res.json({ ok: true, terminalId: row.id, name: row.name, tenantId: row.tenantId });
+    res.json({
+      ok: true,
+      terminalId: row.id,
+      name: row.name,
+      tenantId: row.tenantId,
+      authToken,
+    });
   } catch (err) {
     res.status(400).json({ error: String(err instanceof Error ? err.message : err) });
   }

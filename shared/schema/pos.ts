@@ -32,6 +32,13 @@ export const posTerminals = pgTable("pos_terminals", {
   status: text("status").notNull().default("pending_pairing"),
   hardwareSerial: text("hardware_serial"),         // Stripe Terminal device-serial
   pairingToken: text("pairing_token"),             // engangs, fjernes ved aktivering
+  // Task #2328 — persistent token PWA bruker som Bearer for `/api/pos/public/*`
+  // etter pairing. Roteres ved unpair/disable.
+  authToken: text("auth_token"),
+  // PIN-låsing av PWA-en på enheten. Lagres som SHA-256(pin+salt).
+  // Settes ved første pairing, brukes til å låse opp PWA-en etter idle.
+  pinHash: text("pin_hash"),
+  pinSalt: text("pin_salt"),
   pairedAt: timestamp("paired_at"),
   lastSeenAt: timestamp("last_seen_at"),
   // Konfig: kvitterings-printer (star|epson|zebra|none), default valuta,
@@ -99,12 +106,17 @@ export const posTransactions = pgTable("pos_transactions", {
   // Metadata: receipt_no, customer_email (for e-post-kvittering),
   // psp_payment_intent (Stripe Terminal pi_…), kortlast-4.
   metadata: jsonb("metadata"),
+  // Task #2328 — idempotency-nøkkel fra PWA. Når en offline-tx synces
+  // flere ganger (retry på flaky nett) bruker vi denne for ON CONFLICT
+  // DO NOTHING og returnerer den eksisterende raden i stedet.
+  clientUuid: text("client_uuid"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("pos_transactions_shift_idx").on(table.shiftId),
   index("pos_transactions_terminal_idx").on(table.terminalId),
   index("pos_transactions_order_idx").on(table.orderId),
   index("pos_transactions_created_idx").on(table.createdAt),
+  uniqueIndex("pos_transactions_client_uuid_uq").on(table.clientUuid),
 ]);
 
 export type PosTransaction = typeof posTransactions.$inferSelect;
