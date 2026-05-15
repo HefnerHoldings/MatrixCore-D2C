@@ -637,12 +637,50 @@ export function registerDriftKonsollRoutes(app: Express): void {
       try {
         if (parsed.data.ticketRef.startsWith("helpdesk:")) {
           const ticketId = parsed.data.ticketRef.slice("helpdesk:".length);
-          const { helpdeskTicketCsat } = await import("@shared/schema");
+          const { helpdeskTicketCsat, helpdeskTickets } = await import("@shared/schema");
           await db.update(helpdeskTicketCsat).set({
             score: parsed.data.score,
             comment: parsed.data.comment ?? null,
             answeredAt: new Date(),
           }).where(eq(helpdeskTicketCsat.ticketId, ticketId));
+
+          // Task #2480 — varsle agenten direkte når kunden gir lav CSAT (1–2)
+          // så hen kan reagere raskt med oppfølging eller læring. Vi publiserer
+          // en orb-notifikasjon adressert til assignee_user_id; bell-dot og
+          // orb `notification.new`-event plukker den opp automatisk.
+          if (parsed.data.score <= 2) {
+            try {
+              const [ticket] = await db.select({
+                id: helpdeskTickets.id,
+                ticketNumber: helpdeskTickets.ticketNumber,
+                subject: helpdeskTickets.subject,
+                assigneeUserId: helpdeskTickets.assigneeUserId,
+              }).from(helpdeskTickets).where(eq(helpdeskTickets.id, ticketId)).limit(1);
+              if (ticket?.assigneeUserId) {
+                const { createOrbNotification } = await import("../orb-memory");
+                const title = `Lav CSAT (${parsed.data.score}/5) på sak #${ticket.ticketNumber}`;
+                const commentSnippet = parsed.data.comment
+                  ? ` — "${parsed.data.comment.slice(0, 140)}${parsed.data.comment.length > 140 ? "…" : ""}"`
+                  : "";
+                const message = `Kunden ga ${parsed.data.score}/5 på "${ticket.subject}".${commentSnippet}`;
+                await createOrbNotification(
+                  "helpdesk_csat_low",
+                  title,
+                  message,
+                  parsed.data.score === 1 ? "critical" : "warning",
+                  {
+                    ticketId: ticket.id,
+                    ticketNumber: ticket.ticketNumber,
+                    score: parsed.data.score,
+                    link: `/admin/helpdesk/innboks?ticket=${ticket.id}`,
+                  },
+                  ticket.assigneeUserId,
+                );
+              }
+            } catch (notifyErr) {
+              logger.error("DriftKonsoll", `csat-low-notify: ${String(notifyErr)}`);
+            }
+          }
         }
       } catch (mirrorErr) {
         logger.error("DriftKonsoll", `csat-helpdesk-mirror: ${String(mirrorErr)}`);
