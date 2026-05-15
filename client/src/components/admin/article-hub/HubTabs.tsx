@@ -7,6 +7,7 @@ import { apiRequest } from "@/lib/admin-utils";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { processWidgets } from "@/lib/article-widgets";
 import { ARTICLE_PROSE_CLASSES } from "@/lib/article-styles";
+import { SectionRewritePanel } from "@/components/admin/article-hub/HubExtras";
 import {
   Image as ImageIcon,
   Search,
@@ -611,9 +612,11 @@ function OutlineDiffPanel({
 export function ContentTab({
   article,
   blueprintOutline,
+  onSectionRewritten,
 }: {
   article: ArticleData;
   blueprintOutline?: BlueprintOutlineSection[] | null;
+  onSectionRewritten?: (newHtml: string) => void;
 }) {
   const html = processWidgets(sanitizeHtml(article.content));
   const actualHeadings = blueprintOutline && blueprintOutline.length > 0
@@ -623,11 +626,20 @@ export function ContentTab({
   return (
     <div className="space-y-4" data-testid="tab-innhold">
       <div className="bg-white border border-stone-200">
-        <div className="px-6 py-4 border-b border-stone-200">
-          <h2 className="text-2xl font-serif text-stone-900">{article.title}</h2>
-          {article.excerpt && (
-            <p className="text-sm text-stone-600 mt-2 leading-relaxed">{article.excerpt}</p>
-          )}
+        <div className="px-6 py-4 border-b border-stone-200 flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-serif text-stone-900">{article.title}</h2>
+            {article.excerpt && (
+              <p className="text-sm text-stone-600 mt-2 leading-relaxed">{article.excerpt}</p>
+            )}
+          </div>
+          <div className="shrink-0">
+            <SectionRewritePanel
+              articleId={article.id}
+              fullContent={article.content}
+              onContentReplaced={(newFull) => onSectionRewritten?.(newFull)}
+            />
+          </div>
         </div>
         <div className="px-6 py-6 max-h-[calc(100vh-220px)] overflow-y-auto">
           <article className={ARTICLE_PROSE_CLASSES} dangerouslySetInnerHTML={{ __html: html }} />

@@ -25,6 +25,13 @@ import {
 } from "@/components/admin/article-hub/HubTabs";
 import { QualityDashboardTab } from "@/components/admin/article-hub/QualityDashboardTab";
 import { NoveltyAutoRegenBanner } from "@/components/admin/article-hub/NoveltyAutoRegenBanner";
+import {
+  QualityScorePersistedBanner,
+  LinkedCampaignsPanel,
+  ClusterSuggestionsCard,
+  WidgetRecommendationsCard,
+  EditLockBanner,
+} from "@/components/admin/article-hub/HubExtras";
 import type { CriticResult } from "@/components/admin/article-hub/QualityReport";
 
 interface HubData {
@@ -175,7 +182,7 @@ export default function ArticleHub() {
     queryFn: () => apiRequest("/api/admin/cross-front/fronts"),
   });
 
-  const { data: hub, isLoading, error } = useQuery<HubData>({
+  const { data: hub, isLoading, error } = useQuery<HubData & { latestQualityReport?: { id: string; overallScore: number; hookStrength: number; genericityScore: number; clarityScore: number; funnelFitScore: number; verdict: string; createdAt: string } | null }>({
     queryKey: ["article-hub", articleId],
     queryFn: () => apiRequest<HubData>(`/api/admin/article-hub/${articleId}`),
     enabled: !!articleId,
@@ -441,9 +448,29 @@ export default function ArticleHub() {
       {/* Task #1291 — banner for AI auto-rewrite intro/conclusion with before/after score, diff, and rollback. */}
       <NoveltyAutoRegenBanner articleId={articleId} auditLogs={hub.auditLogs || []} />
 
+      {/* Task #2382 (sub-step 2) — edit-lock varsel hvis Studio redigerer samtidig. */}
+      {articleId && <EditLockBanner articleId={articleId} surface="hub" />}
+
+      {/* Task #2382 (sub-step 1) — vis siste lagrede critic-rapport uten å re-kjøre AI. */}
+      <div className="px-6 pt-3">
+        <QualityScorePersistedBanner
+          report={hub.latestQualityReport ?? null}
+          onRunFresh={() => criticMutation.mutate()}
+          isRunning={criticMutation.isPending}
+        />
+      </div>
+
       <div className="flex">
         <main className="flex-1 p-6 min-w-0">
-          {activeTab === "innhold" && <ContentTab article={article} blueprintOutline={hub.blueprintOutline ?? null} />}
+          {activeTab === "innhold" && (
+            <ContentTab
+              article={article}
+              blueprintOutline={hub.blueprintOutline ?? null}
+              onSectionRewritten={() => {
+                queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+              }}
+            />
+          )}
           {activeTab === "bilder" && <ImagesTab article={article} />}
           {activeTab === "seo" && <SeoTab article={article} />}
           {activeTab === "kilder" && <SourcesTab article={article} />}
@@ -490,6 +517,15 @@ export default function ArticleHub() {
           <RepushAuditLogPanel entries={hub.repushAuditLog ?? []} />
           {/* Task #1192 — siste 5 omplanleggingene for artikkelen. */}
           <RescheduleHistoryPanel articleId={articleId} />
+          {/* Task #2382 (sub-step 3/4/5) — kampanjer, klynge-forslag, widget-forslag. */}
+          {articleId && <LinkedCampaignsPanel articleId={articleId} />}
+          {articleId && (
+            <ClusterSuggestionsCard
+              articleId={articleId}
+              onAssign={(payload) => assignClusterMutation.mutate(payload)}
+            />
+          )}
+          {articleId && <WidgetRecommendationsCard articleId={articleId} />}
           <ToolsSidepanel
             articleId={articleId}
             hasPlanItem={!!hub.planItem}

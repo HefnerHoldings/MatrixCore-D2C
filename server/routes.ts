@@ -77,6 +77,7 @@ import { registerMarketingPlatformRoutes } from "./routes/marketing-platform";
 import { registerContentPlanRoutes } from "./routes/content-plans";
 import { registerContentReviewRoutes } from "./routes/content-review";
 import { registerArticleHubRoutes } from "./routes/article-hub";
+import { registerArticleHubExtrasRoutes } from "./routes/article-hub-extras";
 import { registerTopicClusterRoutes } from "./routes/topic-clusters";
 import { registerBlueprintRoutes } from "./routes/blueprints";
 import { registerContentBudgetRoutes } from "./routes/content-budget";
@@ -1310,6 +1311,7 @@ export async function registerRoutes(
   registerContentPlanRoutes(app);
   registerContentReviewRoutes(app);
   registerArticleHubRoutes(app);
+  registerArticleHubExtrasRoutes(app);
   registerTopicClusterRoutes(app);
   registerBlueprintRoutes(app);
   registerContentBudgetRoutes(app);

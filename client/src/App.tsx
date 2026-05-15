@@ -41,6 +41,7 @@ import {
 const AdminLoginPage = lazy(() => import("@/pages/admin/login"));
 const CoreOrbContainer = lazy(() => import("@/components/core-orb/CoreOrbContainer").then(m => ({ default: m.CoreOrbContainer })));
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
+const ClusterMap = lazy(() => import("@/pages/admin/ClusterMap"));
 const KampanjeHubPage = lazy(() => import("@/pages/admin/KampanjeHubPage"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const FraudProfiles = lazy(() => import("@/pages/admin/_shell/FraudProfiles"));
@@ -182,6 +183,16 @@ function Router() {
             <AdminErrorBoundary>
               <Suspense fallback={<MatrixCoreLoader />}>
                 <ArticleHub />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        {/* Task #2382 (sub-step 4) — visuelt klynge-kart. */}
+        <Route path="/admin/innhold/cluster-map">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<MatrixCoreLoader />}>
+                <ClusterMap />
               </Suspense>
             </AdminErrorBoundary>
           )}

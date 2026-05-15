@@ -1,4 +1,5 @@
 import { callAI, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
+import { applyHumanPass } from '../services/content-human-pass';
 import type {
   ArticleGenerationRequest,
   GeneratedArticle,
@@ -72,6 +73,11 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
   }
 
   const article = JSON.parse(jsonMatch[0]) as GeneratedArticle;
+  // Task #2382 sub-step 8 — kjør human-pass på AI-generert tekst i hovedpipelinen
+  // (fjerner AI-fyllord, varierer setningslengde) før artikkelen lagres.
+  if (article.content) {
+    article.content = applyHumanPass(article.content);
+  }
   return {
     ...article,
     usage: {

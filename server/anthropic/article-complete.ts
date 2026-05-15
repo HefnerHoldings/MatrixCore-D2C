@@ -1,6 +1,7 @@
 import { callAI, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
 import type { ArticleOutline, FullArticleGeneration, ArticleCompleteResult } from './client';
 import { logger } from '../logger';
+import { applyHumanPass } from '../services/content-human-pass';
 
 export async function generateFullArticleFromOutline(
   keyword: string,
@@ -237,6 +238,10 @@ Returner kun JSON (ingen markdown):
     inputTokens: aiResult.inputTokens,
     outputTokens: aiResult.outputTokens,
   };
+  // Task #2382 sub-step 8 — human-pass på AI-generert tekst i hovedpipelinen.
+  if (parsed.content) {
+    parsed.content = applyHumanPass(parsed.content);
+  }
   return parsed;
 }
 
@@ -459,5 +464,9 @@ Returner kun JSON (ingen markdown):
     inputTokens: aiResult.inputTokens,
     outputTokens: aiResult.outputTokens,
   };
+  // Task #2382 sub-step 8 — human-pass på AI-generert tekst i hovedpipelinen.
+  if (parsed.content) {
+    parsed.content = applyHumanPass(parsed.content);
+  }
   return parsed;
 }

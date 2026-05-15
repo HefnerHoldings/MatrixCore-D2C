@@ -15,6 +15,7 @@ import {
   auditLogs,
   users,
   articleBlueprints,
+  articleQualityReports,
   type BlueprintOutlineSection,
 } from "@shared/schema";
 import { isValidId } from "./shared";
@@ -1237,6 +1238,21 @@ export function registerArticleHubRoutes(app: Express): void {
         });
       }
 
+      // Task #2382 (sub-step 1) — Hent siste persisterte kvalitetsrapport
+      // så Hub kan vise scoren uten å re-kalle AI ved hver sideoppdatering.
+      let latestQualityReport: typeof articleQualityReports.$inferSelect | null = null;
+      try {
+        const [latest] = await db
+          .select()
+          .from(articleQualityReports)
+          .where(eq(articleQualityReports.articleId, articleId))
+          .orderBy(desc(articleQualityReports.createdAt))
+          .limit(1);
+        latestQualityReport = latest ?? null;
+      } catch (qErr) {
+        logger.warn("ArticleHub", "Kunne ikke hente kvalitetsrapport", { articleId, error: String(qErr) });
+      }
+
       res.json({
         article,
         planItem,
@@ -1247,6 +1263,7 @@ export function registerArticleHubRoutes(app: Express): void {
         viewCount,
         repushAuditLog,
         blueprintOutline,
+        latestQualityReport,
         defaults: {
           tone: settings?.defaultTone || null,
           targetAudience: settings?.defaultAudience || null,
@@ -1315,6 +1332,23 @@ export function registerArticleHubRoutes(app: Express): void {
 
       const input = buildCriticInput(article);
       const result: CriticResult = await runFullCritic(input);
+
+      // Task #2382 (sub-step 1) — Persistens av kvalitetsrapporten.
+      try {
+        await db.insert(articleQualityReports).values({
+          articleId,
+          overallScore: result.overallScore,
+          hookStrength: result.hookStrength,
+          genericityScore: result.genericityScore,
+          clarityScore: result.clarityScore,
+          funnelFitScore: result.funnelFitScore,
+          verdict: result.verdict,
+          report: result as unknown as Record<string, unknown>,
+          generatedBy: req.session?.userId ?? null,
+        });
+      } catch (qErr) {
+        logger.warn("ArticleHub", "Kunne ikke persistere kvalitetsrapport", { articleId, error: String(qErr) });
+      }
 
       await db.insert(aiAuditLogs).values({
         articleId,
