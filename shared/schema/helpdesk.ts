@@ -208,6 +208,10 @@ export const helpdeskTicketCsat = pgTable("helpdesk_ticket_csat", {
   comment: text("comment"),
   sentAt: timestamp("sent_at").defaultNow().notNull(),
   answeredAt: timestamp("answered_at"),
+  // Task #2471 — påminnelse 3–5 dager etter første invitasjon hvis
+  // kunden ikke har svart. Settes av `helpdesk-csat-reminder`-jobben
+  // og hindrer dobbel-påminnelse via `IS NULL`-filter i scheduler.
+  remindedAt: timestamp("reminded_at"),
 }, (t) => [
   uniqueIndex("helpdesk_ticket_csat_ticket_uq").on(t.ticketId),
   index("helpdesk_ticket_csat_tenant_idx").on(t.tenantId, t.answeredAt),

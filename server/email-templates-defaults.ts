@@ -1501,6 +1501,27 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// Task #2471 — påminnelse hvis kunden ikke har svart på CSAT-invitasjonen
+// 3–5 dager etter første utsending. Egen mal (mykere tone, "påminnelse")
+// så kunden ikke tror vi har glemt at vi allerede har spurt.
+DEFAULT_TEMPLATES.push({
+  type: "helpdesk_csat_reminder",
+  name: "CSAT — påminnelse om undersøkelse",
+  subject: "Liten påminnelse: hvordan opplevde du saken vår, {{firstName}}?",
+  variables: ["firstName", "ticketNumber", "subject", "csatUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Vi vil gjerne høre fra deg, {{firstName}}.</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    For noen dager siden lukket vi saken din (#{{ticketNumber}} — {{subject}}) og spurte hvordan vi gjorde det. Hvis du har 30 sekunder til overs setter vi stor pris på en kort tilbakemelding — den hjelper oss å bli bedre.
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{csatUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Gi tilbakemelding</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:14px 0 0;text-align:center;word-break:break-all">{{csatUrl}}</p>
+  <p style="color:#999;font-size:12px;margin:18px 0 0;text-align:center">Linken er fortsatt gyldig, men utløper snart. Dette er den eneste påminnelsen vi sender.</p>
+</div>`),
+});
+
 // Task #2465 — CSAT-invitasjon ved lukking av helpdesk-sak.
 DEFAULT_TEMPLATES.push({
   type: "helpdesk_csat_invite",

@@ -526,6 +526,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       comment: helpdeskTicketCsat.comment,
       sentAt: helpdeskTicketCsat.sentAt,
       answeredAt: helpdeskTicketCsat.answeredAt,
+      remindedAt: helpdeskTicketCsat.remindedAt,
     })
       .from(helpdeskTicketCsat)
       .innerJoin(helpdeskTickets, eq(helpdeskTickets.id, helpdeskTicketCsat.ticketId))

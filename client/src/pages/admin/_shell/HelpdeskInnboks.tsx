@@ -320,6 +320,7 @@ interface CsatRow {
   comment: string | null;
   sentAt: string;
   answeredAt: string | null;
+  remindedAt: string | null;
 }
 
 interface AgentCsatRow {
@@ -501,6 +502,7 @@ function CsatReport({ agentFilter = null, onClearAgentFilter }: CsatReportProps 
                   <th className="py-1 pr-3">Score</th>
                   <th className="py-1 pr-3">Kommentar</th>
                   <th className="py-1 pr-3">Sendt</th>
+                  <th className="py-1 pr-3">Påminnet</th>
                   <th className="py-1 pr-3">Besvart</th>
                 </tr>
               </thead>
@@ -517,11 +519,22 @@ function CsatReport({ agentFilter = null, onClearAgentFilter }: CsatReportProps 
                     </td>
                     <td className="py-1 pr-3 align-top text-amber-200/70 max-w-[280px]">{r.comment ?? "—"}</td>
                     <td className="py-1 pr-3 align-top text-amber-200/50">{fmtTime(r.sentAt)}</td>
+                    <td className="py-1 pr-3 align-top">
+                      {r.remindedAt ? (
+                        <span
+                          data-testid={`csat-reminded-${r.id}`}
+                          className="inline-block px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-100 text-[10px]"
+                          title={fmtTime(r.remindedAt)}
+                        >Sendt {fmtTime(r.remindedAt)}</span>
+                      ) : (
+                        <span className="text-amber-200/40">—</span>
+                      )}
+                    </td>
                     <td className="py-1 pr-3 align-top text-amber-200/50">{r.answeredAt ? fmtTime(r.answeredAt) : "—"}</td>
                   </tr>
                 ))}
                 {(data?.rows.length ?? 0) === 0 && (
-                  <tr><td colSpan={6} className="py-4 text-center text-amber-200/50">Ingen CSAT-utsendinger i perioden.</td></tr>
+                  <tr><td colSpan={7} className="py-4 text-center text-amber-200/50">Ingen CSAT-utsendinger i perioden.</td></tr>
                 )}
               </tbody>
             </table>

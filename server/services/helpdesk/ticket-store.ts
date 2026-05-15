@@ -243,16 +243,43 @@ export interface DispatchCsatResult {
   url?: string;
 }
 
-export async function dispatchCsatForTicket(tenantId: string, ticketId: string): Promise<DispatchCsatResult> {
+export interface DispatchCsatOptions {
+  // Task #2471 — true betyr at CSAT-raden allerede finnes (sendt tidligere)
+  // og vi sender en påminnelse i stedet. Vi gjenbruker token-mekanismen,
+  // men holder oss innenfor den opprinnelige 14-dagers TTL-en (regnet
+  // fra original `sentAt`) så påminnelsen ikke forlenger linken.
+  isReminder?: boolean;
+}
+
+export async function dispatchCsatForTicket(
+  tenantId: string,
+  ticketId: string,
+  options: DispatchCsatOptions = {},
+): Promise<DispatchCsatResult> {
+  const isReminder = options.isReminder === true;
   const [ticket] = await db.select().from(helpdeskTickets)
     .where(and(eq(helpdeskTickets.tenantId, tenantId), eq(helpdeskTickets.id, ticketId))).limit(1);
   if (!ticket) return { status: "skipped", reason: "ticket_not_found" };
 
-  // Forsøk å reservere CSAT-raden først — unique-indexen sikrer idempotens.
-  const expiresAt = Date.now() + CSAT_TTL_DAYS * 24 * 60 * 60 * 1000;
+  // For påminnelse må eksisterende CSAT-rad finnes; ellers skipper vi.
+  let existingCsat: typeof helpdeskTicketCsat.$inferSelect | null = null;
+  if (isReminder) {
+    const rows = await db.select().from(helpdeskTicketCsat)
+      .where(and(eq(helpdeskTicketCsat.tenantId, tenantId), eq(helpdeskTicketCsat.ticketId, ticket.id))).limit(1);
+    existingCsat = rows[0] ?? null;
+    if (!existingCsat) return { status: "skipped", reason: "csat_row_missing" };
+    if (existingCsat.answeredAt) return { status: "skipped", reason: "already_answered" };
+    if (existingCsat.remindedAt) return { status: "duplicate", reason: "already_reminded" };
+  }
+
+  // Token TTL: for første utsending = nå + 14 d. For påminnelse =
+  // original sentAt + 14 d (så vi ikke forlenger lenken utover original
+  // TTL — kunden skal ikke kunne svare på en sak som er gammel uten ende).
+  const baseSentAt = isReminder && existingCsat ? new Date(existingCsat.sentAt).getTime() : Date.now();
+  const expiresAt = baseSentAt + CSAT_TTL_DAYS * 24 * 60 * 60 * 1000;
   const ticketRef = helpdeskCsatTicketRef(ticket.id);
   const token = signCsatToken(ticketRef, expiresAt);
-  const recipient = ticket.contactEmail ?? null;
+  const recipient = (isReminder ? existingCsat?.recipient : null) ?? ticket.contactEmail ?? null;
 
   if (!recipient) return { status: "skipped", reason: "no_email" };
   if (ticket.channel && ticket.channel !== "email") {
@@ -261,21 +288,23 @@ export async function dispatchCsatForTicket(tenantId: string, ticketId: string):
   }
 
   let inserted = false;
-  try {
-    await db.insert(helpdeskTicketCsat).values({
-      tenantId,
-      ticketId: ticket.id,
-      channel: "email",
-      recipient,
-    });
-    inserted = true;
-  } catch (err) {
-    const msg = String(err instanceof Error ? err.message : err);
-    if (msg.includes("helpdesk_ticket_csat_ticket_uq")) {
-      return { status: "duplicate", reason: "already_sent", recipient };
+  if (!isReminder) {
+    try {
+      await db.insert(helpdeskTicketCsat).values({
+        tenantId,
+        ticketId: ticket.id,
+        channel: "email",
+        recipient,
+      });
+      inserted = true;
+    } catch (err) {
+      const msg = String(err instanceof Error ? err.message : err);
+      if (msg.includes("helpdesk_ticket_csat_ticket_uq")) {
+        return { status: "duplicate", reason: "already_sent", recipient };
+      }
+      logger.error(CSAT_TAG, "insert csat row failed", { ticketId: ticket.id, error: msg });
+      return { status: "failed", reason: msg };
     }
-    logger.error(CSAT_TAG, "insert csat row failed", { ticketId: ticket.id, error: msg });
-    return { status: "failed", reason: msg };
   }
 
   // Send invitasjon. Vi bruker dispatcher.sendCustomerEmail når customerId
@@ -290,11 +319,23 @@ export async function dispatchCsatForTicket(tenantId: string, ticketId: string):
     csatUrl,
   };
 
+  const templateKind = isReminder ? "helpdesk_csat_reminder" : "helpdesk_csat_invite";
+  const markReminded = async () => {
+    if (!isReminder) return;
+    try {
+      await db.update(helpdeskTicketCsat)
+        .set({ remindedAt: new Date() })
+        .where(eq(helpdeskTicketCsat.ticketId, ticket.id));
+    } catch (err) {
+      logger.warn(CSAT_TAG, "reminded_at update failed", { ticketId: ticket.id, error: String(err) });
+    }
+  };
+
   try {
     if (ticket.customerId) {
       const { sendCustomerEmail } = await import("../email/dispatcher");
       const result = await sendCustomerEmail({
-        kind: "helpdesk_csat_invite",
+        kind: templateKind,
         customerId: ticket.customerId,
         frontId: ticket.frontId ?? null,
         variables,
@@ -304,11 +345,12 @@ export async function dispatchCsatForTicket(tenantId: string, ticketId: string):
         if (inserted) await db.delete(helpdeskTicketCsat).where(eq(helpdeskTicketCsat.ticketId, ticket.id));
         return { status: "failed", reason: result.reason ?? "dispatch_failed" };
       }
+      await markReminded();
       return { status: "sent", recipient, url: csatUrl };
     }
     // Fallback for anonyme saker — direkte send via Resend + default-mal.
     const { getDefaultTemplate, interpolateTemplate } = await import("../../email-templates-defaults");
-    const tpl = getDefaultTemplate("helpdesk_csat_invite");
+    const tpl = getDefaultTemplate(templateKind);
     if (!tpl) {
       if (inserted) await db.delete(helpdeskTicketCsat).where(eq(helpdeskTicketCsat.ticketId, ticket.id));
       return { status: "failed", reason: "no_template" };
@@ -320,8 +362,9 @@ export async function dispatchCsatForTicket(tenantId: string, ticketId: string):
     const { requireConnectorSettings } = await import("../../lib/replit-connector");
     const settings = await requireConnectorSettings("resend").catch(() => null);
     if (!settings?.api_key) {
-      logger.warn(CSAT_TAG, "resend not configured — csat invite not sent", { ticketId: ticket.id });
+      logger.warn(CSAT_TAG, "resend not configured — csat invite not sent", { ticketId: ticket.id, isReminder });
       // La raden stå — vi har allerede markert sentAt; admin kan re-trigge manuelt senere.
+      // Påminnelse: ikke sett remindedAt her, ellers spinner vi ikke neste dag når Resend kommer tilbake.
       return { status: "sent", recipient, url: csatUrl, reason: "resend_unavailable" };
     }
     const client = makeResend(settings.api_key);
@@ -331,10 +374,11 @@ export async function dispatchCsatForTicket(tenantId: string, ticketId: string):
       subject,
       html,
     });
+    await markReminded();
     return { status: "sent", recipient, url: csatUrl };
   } catch (err) {
     const msg = String(err instanceof Error ? err.message : err);
-    logger.error(CSAT_TAG, "send csat invite failed", { ticketId: ticket.id, error: msg });
+    logger.error(CSAT_TAG, "send csat invite failed", { ticketId: ticket.id, isReminder, error: msg });
     if (inserted) {
       try { await db.delete(helpdeskTicketCsat).where(eq(helpdeskTicketCsat.ticketId, ticket.id)); } catch { /* ignore */ }
     }
