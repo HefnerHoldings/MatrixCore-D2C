@@ -90,20 +90,52 @@ Acme Corp ser ingenting til Hefner Holdings. Forskjellige databaser eller row-le
 
 ---
 
-## 2. Datadeling — opp, ikke på kryss
+## 2. Datadeling — to lag: lagring vs synlighet
 
-| Nivå | Data deles? |
+To uavhengige beslutninger:
+- **Lagring/scope:** hvor lever dataene (én org, en tenant, en eksplisitt sharing-policy)?
+- **Synlighet:** hvilke brukere får faktisk se det? Synlighet styres alltid av rolle + grant, uavhengig av lagring.
+
+### Lagring
+
+| Nivå | Lagres delt? |
 |---|---|
 | Mellom tenanter | **Aldri**. Hard isolasjon. |
-| Mellom orgs i samme tenant | **Bare på tenant-nivå** (aggregat hos owner). Orgs ser ikke hverandre. |
-| Mellom fronter i samme org | **Ja** — delt kundegraf og fraud-signaler (samme juridiske selskap = samme kunde). |
-| Mellom fronter som deler brand-sortiment | **Ja for produkt/lager** — produktet er eid av ett brand, og lagerbeholdning er sentral pr brand. Hvilke fronter som får selge bestemmes pr `front_brand_assortment`-rad. |
-| Mellom brands i samme org | **Selektivt** — kunder/fraud deles automatisk; produkter/lager forblir eid av sitt brand. En front kan blande sortimenter, men eierskap (royalty, IP, kostpris) følger brand. |
-| Cross-org sortiment | **Bare via wholesale-avtale** — registrert som rad i `cross_org_wholesale_agreements` (selger-org, kjøper-org, brand, betingelser). Audit-spor på alt salg. |
+| **Kunder + fraud-signaler innen samme tenant** | **Alltid delt** (cross-org, hele eierskaps-strukturen). Samme person handler i flere selskaper = én kunde-graf. Svindler stoppes på tvers. |
+| Andre data mellom orgs i samme tenant | **Default ikke delt.** Kan slås på via **`tenant_data_sharing_policy`** satt av `tenant_owner`. Eksempler: delt produktkatalog, delt lager-pool, delt regnskap, delt marketing-segmenter. |
+| Mellom fronter i samme org | **Ja** for kunder, fraud, lager, marketing. |
+| Mellom fronter som deler brand-sortiment | **Ja for produkt/lager** — eierskap følger brand, hvilke fronter som får selge styres av `front_brand_assortment`. |
+| Cross-org sortiment | **Bare via wholesale-avtale** (`cross_org_wholesale_agreements`) — egen flyt med audit og evt. internfakturering. |
 
-**Aggregat opp:** Tenant-owner kan se rapport på tvers av alle orgs (totalomsetning, totalkostnad, totale kunder). Men en org-bruker ser bare sin egen org.
+### Synlighet (uansett lagring)
 
-**Cross-org fraud:** Kan eventuelt aktiveres som **opt-in tenant-policy** ("del svindel-signaler mellom mine egne selskaper") — men aldri default.
+| Bruker-rolle | Ser kunder/fraud cross-org? | Ser annen cross-org-data? |
+|---|---|---|
+| `platform_super_admin` | Ja (alle tenanter) | Ja (alle tenanter) |
+| `tenant_owner` | Ja (hele sin tenant) | Ja (hele sin tenant) |
+| `org_admin` | **Ja** for sin org + cross-org kunder/fraud (toppnivå-tilgang per selskap) | Bare det som tenant-policy har slått på |
+| `brand_admin` / `front_admin` / `operator` / `read_only` | **Nei** by default. Trenger eksplisitt **cross-org grant** fra `tenant_owner` eller `org_admin`. | Tilsvarende — eksplisitt grant kreves. |
+
+**Hovedprinsipp:** Selv om dataene ligger delt i bunn (kunder, fraud), er **synlighet alltid grant-basert**. En operator i Royal-Tan-fronten ser ikke automatisk en kunde som handlet i et annet selskaps front, selv om systemet vet at det er samme person — med mindre vedkommende har fått eksplisitt cross-org-tilgang.
+
+**Aggregat opp:** Tenant-owner ser rapporter på tvers av alle orgs (totalomsetning, totale kunder, fraud-trender). Org-admin ser sin org pluss cross-org kunde/fraud. Operatorer ser kun det de er gitt grant til.
+
+### Konfigurering av cross-org sharing
+
+`tenant_owner` administrerer en `tenant_data_sharing_policy`-tabell:
+
+```
+domain         | sharing_mode  | scope_orgs       | requires_consent
+---------------|---------------|------------------|------------------
+customers      | always-shared | all              | false   (innebygget krav)
+fraud_signals  | always-shared | all              | false   (innebygget krav)
+products       | shared        | [Vita Pura, X]   | false
+inventory      | shared        | [Vita Pura, X]   | true (begge orgs må godta)
+marketing_segments | per-grant | -                | -
+accounting     | isolated      | -                | -
+```
+
+Dette gjør at `tenant_owner` kan si "Vita Pura og fremtidig søsterselskap deler produktkatalog og lager", uten å åpne alt på en gang.
 
 ---
 
@@ -114,17 +146,20 @@ Acme Corp ser ingenting til Hefner Holdings. Forskjellige databaser eller row-le
 | Rolle | Scope | Hva de kan |
 |---|---|---|
 | `platform_super_admin` | Globalt (på tvers av tenanter) | Kun deg (`andre@hefnerholdings.com`). Ser alt, kan opprette/slette tenanter, kan logge inn som hvem som helst (med audit). |
-| `tenant_owner` | Én tenant | Eier av en SaaS-konto. Ser alle orgs i tenanten. Kan opprette orgs, brands, fronter. Inviterer brukere. |
-| `org_admin` | Én org | Administrerer ett selskap, alle dets fronter. |
-| `front_admin` | Én eller flere fronter | Administrerer spesifikke butikker/sider. |
+| `tenant_owner` | Én tenant | Eier av en SaaS-konto. Ser alle orgs i tenanten. Kan opprette orgs, brands, fronter. Setter `tenant_data_sharing_policy`. Inviterer brukere. |
+| `org_admin` | Én org | Administrerer ett selskap, alle dets fronter. **Får automatisk cross-org synlighet på kunder + fraud** (toppnivå-tilgang per selskap). Annen cross-org-data kun det `tenant_owner` har åpnet. |
+| `brand_admin` | Ett eller flere brands i samme org | Administrerer brands (sortiment, pris, brand-tokens). |
+| `front_admin` | Én eller flere fronter | Administrerer spesifikke butikker/sider. Ser kunder/fraud bare innen sin egen org by default. |
 | `operator` | Én eller flere fronter | Daglig drift (ordre, kunder, lager) — ikke struktur-endringer. |
 | `read_only` | Konfigurerbart | Kun lesing, til revisor/regnskap. |
 
 ### Tilgangsmodell
 
-- Brukere får **eksplisitt grant** pr `(org, front, rolle)`. Ingen automatisk tilgang til alle butikker.
+- Brukere får **eksplisitt grant** pr `(org, brand?, front?, rolle)`. Ingen automatisk tilgang til alle butikker.
 - En bruker kan ha forskjellige roller i forskjellige fronter (operator i én butikk, read_only i en annen).
-- Audit-logg på alle grant/revoke + alle "logg inn som"-handlinger.
+- **Cross-org tilgang** er en separat permission: `cross_org_view:customers`, `cross_org_view:fraud`, `cross_org_view:inventory` osv. Tildeles av `tenant_owner` eller relevant `org_admin`.
+- `org_admin` har `cross_org_view:customers` og `cross_org_view:fraud` automatisk. Andre roller får det kun ved eksplisitt grant.
+- Audit-logg på alle grant/revoke + alle "logg inn som"-handlinger + alle cross-org datatilgang (hvem så hvilke kunder fra hvilken annen org når).
 
 ### Bootstrap
 
@@ -186,7 +221,9 @@ Hva de **ikke** får:
 - `products`: får `brand_id` FK (eier-brand). `tenant_id` + `organization_id` utledes via brand.
 - **Ny tabell `cross_org_wholesale_agreements`** (seller_org_id, buyer_org_id, brand_id, terms, valid_from, valid_to) — for når et selskap selger en annens produkter.
 - Alle transaksjons-tabeller (`orders`, `customers`, `articles`, `ad_campaigns`, ...): legg til `tenant_id` (NOT NULL, indexed). `organization_id` der det gir mening.
-- Permissions-tabeller: `user_tenant_roles`, `user_org_roles`, `user_brand_roles`, `user_front_roles`.
+- Permissions-tabeller: `user_tenant_roles`, `user_org_roles`, `user_brand_roles`, `user_front_roles`, **`user_cross_org_grants`** (user_id, permission, scope_orgs[]).
+- **Ny tabell `tenant_data_sharing_policy`** (tenant_id, domain, sharing_mode, scope_orgs[], requires_consent).
+- **Ny tabell `cross_org_access_log`** — hver gang en ikke-tenant-owner-bruker leser data fra en annen org enn sin primære, logges (user_id, source_org, target_org, resource_type, resource_id, timestamp). For sporing og personvern.
 - `audit_logs` får `tenant_id` + `acting_as_user_id` (for "logg inn som").
 
 ### Backend
@@ -235,6 +272,6 @@ Hva de **ikke** får:
 3. ~~**Brand-laget:** Trenger vi `brands` som eget nivå?~~ **Bekreftet ja.**
 4. **SaaS-prising:** Per tenant flat, per front, per ordre, eller hybrid? (Påvirker billing-modulen.)
 5. **Plattform-navn utad:** "MatrixCORE" mot SaaS-kunder, eller skal det hvit-merkes så hver kunde ser sitt eget navn?
-6. **Cross-org delt fraud:** Skal Hefner Holdings ha det på (default) for å stoppe svindlere som hopper mellom våre selskaper?
+6. ~~**Cross-org delt fraud:** Skal Hefner Holdings ha det på (default)?~~ **Bekreftet ja** — kunder og fraud deles alltid på tenant-nivå (innebygget). Synlighet er fortsatt grant-basert.
 7. **Cross-brand sortiment-default:** Når en ny front opprettes, skal sortimentet være tomt (admin må eksplisitt velge brands), eller automatisk inkludere `primary_brand`?
 8. **Wholesale-avtaler mellom orgs:** Skal vi bygge dette nå (krever ekstra UI + accounting-flyt) eller utsette til faktisk behov oppstår?
