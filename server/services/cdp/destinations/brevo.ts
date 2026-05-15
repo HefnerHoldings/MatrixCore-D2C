@@ -118,22 +118,30 @@ export const brevoAdapter: DestinationAdapter = {
     const removedEmails = removed.map((m) => m.email).filter((e): e is string => !!e);
     removedFailed = removed.length - removedEmails.length;
     if (removedEmails.length > 0) {
-      try {
-        const res = await fetch(`https://api.brevo.com/v3/contacts/lists/${listId}/contacts/remove`, {
-          method: "POST",
-          headers: { "api-key": c.apiKey, "Content-Type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ emails: removedEmails }),
-        });
-        if (!res.ok && res.status !== 201) {
-          const text = await res.text().catch(() => "");
-          removedFailed += removedEmails.length;
-          errors.push({ memberId: "removed", message: `brevo_remove_${res.status}: ${text.slice(0, 240)}` });
-        } else {
-          removedSent = removedEmails.length;
+      // Brevo `/contacts/lists/{id}/contacts/remove` aksepterer maks
+      // 150 e-poster pr. kall. Vi batcher med god margin (100) slik at
+      // store remove-kjøringer (>100) ikke ryker på rate-limit eller
+      // payload-grense.
+      const REMOVE_BATCH = 100;
+      for (let i = 0; i < removedEmails.length; i += REMOVE_BATCH) {
+        const chunk = removedEmails.slice(i, i + REMOVE_BATCH);
+        try {
+          const res = await fetch(`https://api.brevo.com/v3/contacts/lists/${listId}/contacts/remove`, {
+            method: "POST",
+            headers: { "api-key": c.apiKey, "Content-Type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ emails: chunk }),
+          });
+          if (!res.ok && res.status !== 201) {
+            const text = await res.text().catch(() => "");
+            removedFailed += chunk.length;
+            errors.push({ memberId: "removed", message: `brevo_remove_${res.status}: ${text.slice(0, 240)}` });
+          } else {
+            removedSent += chunk.length;
+          }
+        } catch (err) {
+          removedFailed += chunk.length;
+          errors.push({ memberId: "removed", message: err instanceof Error ? err.message : String(err) });
         }
-      } catch (err) {
-        removedFailed += removedEmails.length;
-        errors.push({ memberId: "removed", message: err instanceof Error ? err.message : String(err) });
       }
     }
     return { addedSent, addedFailed, removedSent, removedFailed, errors };

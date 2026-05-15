@@ -108,10 +108,12 @@ export const mailchimpAdapter: DestinationAdapter = {
     const status = s.status ?? "subscribed";
     const auth = Buffer.from(`anystring:${c.apiKey}`).toString("base64");
 
-    const ops: Array<{ method: string; path: string; body: string }> = [];
+    type Op = { method: string; path: string; body: string };
+    const addedOps: Op[] = [];
+    const removedOps: Op[] = [];
     for (const m of added) {
       if (!m.email) { addedFailed++; continue; }
-      ops.push({
+      addedOps.push({
         method: "PUT",
         path: `/lists/${s.listId}/members/${encodeURIComponent(m.email.toLowerCase())}`,
         body: JSON.stringify({
@@ -119,44 +121,60 @@ export const mailchimpAdapter: DestinationAdapter = {
           merge_fields: { FNAME: m.firstName ?? "", LNAME: m.lastName ?? "" },
         }),
       });
-      addedSent++;
     }
     for (const m of removed) {
       if (!m.email) { removedFailed++; continue; }
       // Mailchimp: PATCH til "unsubscribed" — mer trygt enn DELETE som
       // er permanent og skaper revisjons-spor i auditen.
       const hash = createHash("md5").update(m.email.toLowerCase()).digest("hex");
-      ops.push({
+      removedOps.push({
         method: "PATCH",
         path: `/lists/${s.listId}/members/${hash}`,
         body: JSON.stringify({ status: "unsubscribed" }),
       });
-      removedSent++;
     }
-    if (ops.length === 0) {
+    if (addedOps.length === 0 && removedOps.length === 0) {
       return { addedSent, addedFailed, removedSent, removedFailed, errors };
     }
-    try {
-      const res = await fetch(`https://${dc}.api.mailchimp.com/3.0/batches`, {
-        method: "POST",
-        headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ operations: ops }),
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        const msg = `mailchimp_${res.status}: ${text.slice(0, 240)}`;
-        return {
-          addedSent: 0, addedFailed: added.length, removedSent: 0, removedFailed: removed.length,
-          errors: [{ memberId: "*", message: msg }],
-        };
+
+    // Mailchimp `/batches` har ingen hard grense, men store batcher
+    // (>500 ops) treffer rate-limit og responsen blir ustabil. Vi
+    // chunker derfor ops i bolker på 500 og teller suksess/feil pr.
+    // bolk i stedet for å nullstille hele batchen ved én feil.
+    const BATCH_SIZE = 500;
+    type ChunkKind = "added" | "removed";
+    const chunks: Array<{ kind: ChunkKind; ops: Op[] }> = [];
+    for (let i = 0; i < addedOps.length; i += BATCH_SIZE) {
+      chunks.push({ kind: "added", ops: addedOps.slice(i, i + BATCH_SIZE) });
+    }
+    for (let i = 0; i < removedOps.length; i += BATCH_SIZE) {
+      chunks.push({ kind: "removed", ops: removedOps.slice(i, i + BATCH_SIZE) });
+    }
+
+    for (const chunk of chunks) {
+      try {
+        const res = await fetch(`https://${dc}.api.mailchimp.com/3.0/batches`, {
+          method: "POST",
+          headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ operations: chunk.ops }),
+        });
+        if (!res.ok) {
+          const text = await res.text().catch(() => "");
+          const msg = `mailchimp_${res.status}: ${text.slice(0, 240)}`;
+          if (chunk.kind === "added") addedFailed += chunk.ops.length;
+          else removedFailed += chunk.ops.length;
+          errors.push({ memberId: chunk.kind, message: msg });
+        } else {
+          if (chunk.kind === "added") addedSent += chunk.ops.length;
+          else removedSent += chunk.ops.length;
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error(TAG, "syncDelta failed", { destinationId: destination.id, error: msg });
+        if (chunk.kind === "added") addedFailed += chunk.ops.length;
+        else removedFailed += chunk.ops.length;
+        errors.push({ memberId: chunk.kind, message: msg });
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.error(TAG, "syncDelta failed", { destinationId: destination.id, error: msg });
-      return {
-        addedSent: 0, addedFailed: added.length, removedSent: 0, removedFailed: removed.length,
-        errors: [{ memberId: "*", message: msg }],
-      };
     }
     return { addedSent, addedFailed, removedSent, removedFailed, errors };
   },
