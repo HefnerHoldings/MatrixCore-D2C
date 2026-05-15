@@ -6,11 +6,12 @@
 // pris-kalkulatoren (Fase 1) for det produktet.
 // Erosjon-tab: SVG-linjegraf av estimert vs. faktisk margin pr. dag.
 // CSV-eksport via /api/admin/profit-engine/report/export.csv.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { formatCurrency } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 type TabKey = "produkter" | "kanaler" | "fulfillment" | "erosjon" | "retur";
 
@@ -46,8 +47,35 @@ interface FilterMeta {
 const NOK = (n: number | null | undefined) => formatCurrency(n ?? 0, "NOK");
 
 export default function LonnsomhetRapport() {
+  // Task #2389 — Husk valgt tidsrom mellom besøk via lagret per-bruker
+  // preferanse på admin-profilen (`dashboardPeriodDays`). Initialverdien
+  // tas fra `useAdminMe`; ved endring lagres valget med en debounce.
+  const { user } = useAdminMe();
   const [tab, setTab] = useState<TabKey>("produkter");
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState<number>(user?.dashboardPeriodDays ?? 30);
+  const adoptedFromProfileRef = useRef(false);
+  useEffect(() => {
+    if (adoptedFromProfileRef.current) return;
+    if (user && typeof user.dashboardPeriodDays === "number") {
+      setDays(user.dashboardPeriodDays);
+      adoptedFromProfileRef.current = true;
+    } else if (user) {
+      adoptedFromProfileRef.current = true;
+    }
+  }, [user]);
+  useEffect(() => {
+    if (!adoptedFromProfileRef.current) return;
+    if (!user) return;
+    if ((user.dashboardPeriodDays ?? null) === days) return;
+    const handle = window.setTimeout(() => {
+      apiRequest("PATCH", "/api/admin/me/display-preferences", {
+        dashboardPeriodDays: days,
+      }).catch(() => {
+        /* ignorér feil — neste lagring prøver igjen */
+      });
+    }, 500);
+    return () => window.clearTimeout(handle);
+  }, [days, user]);
   const [frontId, setFrontId] = useState("");
   const [brandId, setBrandId] = useState("");
   const [channel, setChannel] = useState("");

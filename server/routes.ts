@@ -1289,6 +1289,9 @@ export async function registerRoutes(
   // Task #2299 — Membership + paid community.
   const { registerAdminMembershipRoutes } = await import("./routes/admin-membership");
   registerAdminMembershipRoutes(app);
+  // Task #2389 — admin SSO IdP-konfig (erstatter mock-data i SsoKonfig).
+  const { registerAdminSsoRoutes } = await import("./routes/admin-sso");
+  registerAdminSsoRoutes(app);
   const { registerStorefrontMembershipRoutes } = await import("./routes/storefront-membership");
   registerStorefrontMembershipRoutes(app);
   registerSubscriptionCampaignRoutes(app);

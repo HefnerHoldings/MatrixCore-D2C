@@ -475,6 +475,8 @@ export async function getAdminMe(req: Request, res: Response) {
         // Task #1672 — Per-admin tidssone og datoformat.
         preferredTimezone: users.preferredTimezone,
         preferredDateFormat: users.preferredDateFormat,
+        // Task #2389 — Sist valgte tidsrom for dashboard/rapporter.
+        dashboardPeriodDays: users.dashboardPeriodDays,
         // Task #2182 — Sist aktive (proxy: siste innlogging) brukes av
         // OrbPersona til å trigge "velkommen tilbake"-tilstand.
         lastActiveAt: users.lastLoginAt,
@@ -508,6 +510,8 @@ export async function getAdminMe(req: Request, res: Response) {
       // for å vise lokale tidsstempler og dato-presentasjon.
       preferredTimezone: user.preferredTimezone ?? null,
       preferredDateFormat: user.preferredDateFormat ?? null,
+      // Task #2389 — Lagret tidsrom for lønnsomhets-rapport / dashboard.
+      dashboardPeriodDays: user.dashboardPeriodDays ?? null,
       // Task #2182 — ISO-tidsstempel for siste kjente innlogging.
       lastActiveAt: user.lastActiveAt ? user.lastActiveAt.toISOString() : null,
     });

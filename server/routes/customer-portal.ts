@@ -1360,6 +1360,73 @@ export function registerCustomerPortalRoutes(app: Express) {
     },
   );
 
+  // ---------- Bytt betalingsmetode (Task #2389) ----------
+  // Oppretter en Stripe SetupIntent slik at kunden kan bytte ut det
+  // lagrede kortet uten å gå gjennom en ny ordre. Klienten bruker
+  // returnert `clientSecret` med Stripe.js til å bekrefte SetupIntent;
+  // webhooken (`setup_intent.succeeded`) bytter `paymentMethodId` på
+  // siste vellykkede `payments`-rad slik at neste fornying belaster nytt
+  // kort. Krever at det finnes en tidligere Stripe-betaling med
+  // `providerCustomerId` — ellers er det ingen Stripe-customer å feste
+  // metoden på.
+  app.post(
+    "/api/customer-portal/subscription/:id/payment-method",
+    requireCustomerSession,
+    async (req, res) => {
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      try {
+        const { payments } = await import("@shared/schema/payments");
+        const [prev] = await db
+          .select()
+          .from(payments)
+          .where(and(
+            eq(payments.subscriptionId, owned.sub.id),
+            eq(payments.provider, "stripe"),
+            eq(payments.status, "succeeded"),
+          ))
+          .orderBy(desc(payments.createdAt))
+          .limit(1);
+        if (!prev || !prev.providerCustomerId) {
+          return res.status(400).json({
+            error: "Du må først gjennomføre én betaling med kort før du kan bytte betalingsmetode her.",
+          });
+        }
+        const { resolveProvider } = await import("../services/payments/registry");
+        const { StripeAdapter } = await import("../services/payments/stripe-adapter");
+        let provider;
+        try {
+          provider = await resolveProvider(owned.sub.frontId ?? null, "stripe");
+        } catch {
+          return res.status(503).json({ error: "Stripe er ikke konfigurert for denne fronten" });
+        }
+        if (!(provider instanceof StripeAdapter)) {
+          return res.status(503).json({ error: "PSP-en støtter ikke bytte av betalingsmetode" });
+        }
+        const intent = await provider.getRawClient().setupIntents.create({
+          customer: prev.providerCustomerId,
+          usage: "off_session",
+          payment_method_types: ["card"],
+          metadata: {
+            subscriptionId: owned.sub.id,
+            customerId: owned.customer.id,
+            kind: "swap_payment_method",
+          },
+        });
+        return res.json({
+          ok: true,
+          provider: "stripe",
+          clientSecret: intent.client_secret,
+          setupIntentId: intent.id,
+          providerCustomerId: prev.providerCustomerId,
+        });
+      } catch (err) {
+        logger.error("CustomerPortal", "Kunne ikke opprette SetupIntent", { error: String(err) });
+        return res.status(500).json({ error: "Kunne ikke starte bytte av betalingsmetode" });
+      }
+    },
+  );
+
   // ---------- Notification preferences (Task #1046) ----------
   // Eneste preferansen i dag er sporings-varsler (out_for_delivery,
   // delivered, withdrawal_returned_at_warehouse). Holder formen åpen for

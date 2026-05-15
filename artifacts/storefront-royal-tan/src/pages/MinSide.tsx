@@ -990,6 +990,31 @@ function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChang
           >
             Bytt plan…
           </button>
+          <button
+            type="button"
+            onClick={async () => {
+              setBusy("payment"); setErr(null); setMsg(null);
+              try {
+                const r = await portalFetch<{ ok: boolean; clientSecret: string; setupIntentId: string }>(
+                  `/api/customer-portal/subscription/${sub.id}/payment-method`,
+                  { method: "POST" },
+                );
+                if (r?.clientSecret) {
+                  setMsg(
+                    "Vi har startet et trygt bytte av kort. Du får en e-post med bekreftelses-lenke fra Stripe — fullfør der for å bytte betalingsmetode.",
+                  );
+                } else {
+                  setErr("Klarte ikke å starte bytte av betalingsmetode.");
+                }
+              } catch (e) { setErr(String(e)); }
+              finally { setBusy(null); }
+            }}
+            disabled={!!busy}
+            data-testid={`btn-change-payment-${sub.id}`}
+            className="rt-btn rt-btn--ghost"
+          >
+            {busy === "payment" ? "Starter…" : "Bytt betalingsmetode…"}
+          </button>
         </div>
       )}
       {msg && <div style={{ marginTop: 8, color: "#2e7d32", fontSize: "0.85rem" }} data-testid={`text-sub-msg-${sub.id}`}>{msg}</div>}

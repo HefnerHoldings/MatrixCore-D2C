@@ -141,6 +141,8 @@ function isValidIanaTimezone(tz: string): boolean {
   }
 }
 
+const ALLOWED_DASHBOARD_PERIOD_DAYS = [7, 14, 30, 60, 90, 180, 365] as const;
+
 const setDisplayPreferencesSchema = z
   .object({
     preferredTimezone: z
@@ -155,9 +157,21 @@ const setDisplayPreferencesSchema = z
       .enum(ALLOWED_DATE_FORMATS)
       .nullable()
       .optional(),
+    // Task #2389 — Per-admin lagret tidsrom for dashboard/rapporter.
+    dashboardPeriodDays: z
+      .number()
+      .int()
+      .refine((v) => (ALLOWED_DASHBOARD_PERIOD_DAYS as readonly number[]).includes(v), {
+        message: "Ugyldig dashboard-periode",
+      })
+      .nullable()
+      .optional(),
   })
   .refine(
-    (v) => v.preferredTimezone !== undefined || v.preferredDateFormat !== undefined,
+    (v) =>
+      v.preferredTimezone !== undefined ||
+      v.preferredDateFormat !== undefined ||
+      v.dashboardPeriodDays !== undefined,
     { message: "Minst ett felt må oppgis" },
   );
 
@@ -168,12 +182,19 @@ async function setDisplayPreferences(req: Request, res: Response) {
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
     }
-    const patch: { preferredTimezone?: string | null; preferredDateFormat?: string | null } = {};
+    const patch: {
+      preferredTimezone?: string | null;
+      preferredDateFormat?: string | null;
+      dashboardPeriodDays?: number | null;
+    } = {};
     if (parsed.data.preferredTimezone !== undefined) {
       patch.preferredTimezone = parsed.data.preferredTimezone === "" ? null : parsed.data.preferredTimezone;
     }
     if (parsed.data.preferredDateFormat !== undefined) {
       patch.preferredDateFormat = parsed.data.preferredDateFormat;
+    }
+    if (parsed.data.dashboardPeriodDays !== undefined) {
+      patch.dashboardPeriodDays = parsed.data.dashboardPeriodDays;
     }
     await db.update(users).set(patch).where(eq(users.id, req.session.userId));
     logAudit(req, "update", "user_display_preferences", req.session.userId, patch);
@@ -181,6 +202,7 @@ async function setDisplayPreferences(req: Request, res: Response) {
       ok: true,
       preferredTimezone: patch.preferredTimezone ?? null,
       preferredDateFormat: patch.preferredDateFormat ?? null,
+      dashboardPeriodDays: patch.dashboardPeriodDays ?? null,
     });
   } catch (error) {
     logger.error("AdminMe", "Kunne ikke lagre visnings-preferanser", { error: String(error) });

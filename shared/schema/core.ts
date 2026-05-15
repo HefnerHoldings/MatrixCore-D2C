@@ -29,6 +29,9 @@ export const users = pgTable("users", {
   //   "MM/dd/yyyy" (US)
   //   "dd/MM/yyyy" (EU)
   preferredDateFormat: varchar("preferred_date_format", { length: 32 }),
+  // Task #2389 — Per-admin lagret tidsrom for dashboard og rapporter
+  // (lønnsomhets-rapport, ROI-eksport). Tall i dager (7/30/90/365).
+  dashboardPeriodDays: integer("dashboard_period_days"),
   // Task #2286 — Per-bruker ekstra permission-flagg utover rolle. Brukes
   // foreløpig av aktivitets-/audit-feeden ("audit:read") for å gi vanlige
   // admins tilgang til loggen uten at PII (e-post, full IP, kunde-ID,
