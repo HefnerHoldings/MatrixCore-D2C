@@ -196,3 +196,117 @@ export const BAAS_SCOPES = [
   "webhooks:read", "webhooks:write",
 ] as const;
 export type BaasScope = typeof BAAS_SCOPES[number];
+
+// =====================================================================
+// Task #2304 — OAuth 2.0 (BaaS V1).
+//
+// Tre nye tabeller som skiller mellom client-registrering, autorisasjon
+// (kortvarig kode) og utstedte tokens (access + refresh). Vi prefixer
+// alle med `baas_oauth_` for å holde dem separate fra interne admin-
+// auth-tabeller. Token-strenger lagres KUN som SHA-256-hash; rå-tokenet
+// returneres bare én gang ved utstedelse.
+// =====================================================================
+
+export const baasOauthClients = pgTable("baas_oauth_clients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  // Public client_id (vises i admin og brukes i auth-URL).
+  clientId: text("client_id").notNull().unique(),
+  // NULL for public klienter (PKCE-only). Hash for confidential.
+  clientSecretHash: text("client_secret_hash"),
+  name: text("name").notNull(),
+  description: text("description"),
+  type: text("type").notNull(), // "public" | "confidential"
+  redirectUris: text("redirect_uris").array().notNull().default(sql`'{}'::text[]`),
+  scopes: text("scopes").array().notNull().default(sql`'{}'::text[]`),
+  // "authorization_code" og/eller "client_credentials" og/eller "refresh_token"
+  grantTypes: text("grant_types").array().notNull().default(sql`'{authorization_code,refresh_token}'::text[]`),
+  createdByUserId: varchar("created_by_user_id"),
+  revokedAt: timestamp("revoked_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("baas_oauth_clients_tenant_idx").on(t.tenantId),
+]);
+
+export const insertBaasOauthClientSchema = createInsertSchema(baasOauthClients).omit({
+  id: true, createdAt: true, updatedAt: true, revokedAt: true,
+});
+export type InsertBaasOauthClient = z.infer<typeof insertBaasOauthClientSchema>;
+export type BaasOauthClient = typeof baasOauthClients.$inferSelect;
+
+export const baasOauthAuthorizations = pgTable("baas_oauth_authorizations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clientId: varchar("client_id").notNull().references(() => baasOauthClients.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull(),
+  userId: varchar("user_id").notNull(),
+  scopes: text("scopes").array().notNull().default(sql`'{}'::text[]`),
+  // SHA-256-hash av authorization code (raw vises bare i redirect).
+  codeHash: text("code_hash").notNull().unique(),
+  codeChallenge: text("code_challenge").notNull(),
+  codeChallengeMethod: text("code_challenge_method").notNull().default("S256"),
+  redirectUri: text("redirect_uri").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("baas_oauth_authorizations_client_idx").on(t.clientId),
+  index("baas_oauth_authorizations_expires_idx").on(t.expiresAt),
+]);
+
+export type BaasOauthAuthorization = typeof baasOauthAuthorizations.$inferSelect;
+
+export const baasOauthTokens = pgTable("baas_oauth_tokens", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clientId: varchar("client_id").notNull().references(() => baasOauthClients.id, { onDelete: "cascade" }),
+  tenantId: varchar("tenant_id").notNull(),
+  userId: varchar("user_id"), // NULL for client_credentials
+  accessTokenHash: text("access_token_hash").notNull().unique(),
+  refreshTokenHash: text("refresh_token_hash").unique(),
+  scopes: text("scopes").array().notNull().default(sql`'{}'::text[]`),
+  grantType: text("grant_type").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  refreshExpiresAt: timestamp("refresh_expires_at"),
+  // Foreldrenode i refresh-rotation-treet. NULL for første token i en
+  // chain. Brukes til å oppdage refresh-token-replay (når noen prøver å
+  // bruke en allerede-rotert refresh).
+  parentTokenId: varchar("parent_token_id"),
+  revokedAt: timestamp("revoked_at"),
+  lastUsedAt: timestamp("last_used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("baas_oauth_tokens_client_idx").on(t.clientId),
+  index("baas_oauth_tokens_user_idx").on(t.userId),
+  index("baas_oauth_tokens_expires_idx").on(t.expiresAt),
+  index("baas_oauth_tokens_parent_idx").on(t.parentTokenId),
+]);
+
+export type BaasOauthToken = typeof baasOauthTokens.$inferSelect;
+
+// =====================================================================
+// baas_persisted_queries — registrerte GraphQL-queries pr. tenant.
+// Klienten sender `?queryHash=…` i stedet for full query-streng.
+// I prod aksepterer vi KUN persisted queries.
+// =====================================================================
+export const baasPersistedQueries = pgTable("baas_persisted_queries", {
+  tenantId: varchar("tenant_id").notNull(),
+  // SHA-256-hash av query-streng (hex).
+  hash: varchar("hash", { length: 64 }).notNull(),
+  query: text("query").notNull(),
+  name: text("name"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  lastUsedAt: timestamp("last_used_at"),
+}, (t) => [
+  uniqueIndex("baas_persisted_queries_pk").on(t.tenantId, t.hash),
+]);
+
+export type BaasPersistedQuery = typeof baasPersistedQueries.$inferSelect;
+
+// Realtime-kanaler som /api/v1/realtime (WS+SSE) eksponerer.
+export const BAAS_REALTIME_CHANNELS = [
+  "orders",
+  "inventory",
+  "notifications",
+  "fraud",
+] as const;
+export type BaasRealtimeChannel = typeof BAAS_REALTIME_CHANNELS[number];

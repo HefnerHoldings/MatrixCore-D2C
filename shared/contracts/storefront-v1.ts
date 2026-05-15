@@ -1395,7 +1395,7 @@ export type TryOnCreateResponse = z.infer<typeof tryOnCreateResponse>;
 // rapporterer interaksjons-events via `liveShowEvent` slik at admin kan
 // generere en post-show-rapport.
 // ---------------------------------------------------------------------
-export const liveShowVideoKind = z.enum(["hls", "youtube", "vimeo"]);
+export const liveShowVideoKind = z.enum(["hls", "youtube", "vimeo", "bambuser"]);
 export type LiveShowVideoKindContract = z.infer<typeof liveShowVideoKind>;
 
 export const liveShowStatus = z.enum(["draft", "scheduled", "live", "ended", "archived"]);
@@ -1441,6 +1441,9 @@ export const LIVE_SHOW_EVENT_KINDS_CONTRACT = [
   "heartbeat",
   "reaction",
   "chat",
+  // Task #2345 — vertens (admin) chat-melding tilbake til seerne. Sendes
+  // av admin-API; storefront bare leser og viser. Pinnes valgfritt.
+  "host_chat",
 ] as const;
 export const liveShowEventKind = z.enum(LIVE_SHOW_EVENT_KINDS_CONTRACT);
 export type LiveShowEventKindContract = z.infer<typeof liveShowEventKind>;
@@ -1483,11 +1486,42 @@ export const liveShowReactionItem = z.object({
 });
 export type LiveShowReactionItem = z.infer<typeof liveShowReactionItem>;
 
+// Task #2345 — vertens chat-melding tilbake til seerne. Vises tydelig
+// annerledes enn vanlig seer-chat, og kan pinnes over chat-strømmen.
+// Task #2362 — quote/reply: når verten svarer på en konkret seer-melding
+// snapshot-er vi tekst + visitor-stub fra den opprinnelige meldingen så
+// storefronten kan vise sitatet uten å slå opp den gamle chat-raden
+// (chat-rader rulles ut etter 5 min, men replies kan vises lengre).
+export const liveShowHostMessageReplyRef = z.object({
+  messageId: z.string(),
+  text: z.string(),
+  visitorId: z.string().nullable(),
+});
+export type LiveShowHostMessageReplyRef = z.infer<typeof liveShowHostMessageReplyRef>;
+
+export const liveShowHostMessage = z.object({
+  id: z.string(),
+  text: z.string(),
+  hostName: z.string().nullable(),
+  pinned: z.boolean(),
+  createdAt: isoDate,
+  // Task #2362 — sett når meldingen er et svar på en seer-melding.
+  replyTo: liveShowHostMessageReplyRef.nullable().optional(),
+});
+export type LiveShowHostMessage = z.infer<typeof liveShowHostMessage>;
+
+export const LIVE_SHOW_HOST_CHAT_MAX = 500;
+export const LIVE_SHOW_HOST_NAME_MAX = 60;
+
 export const liveShowLiveResponse = z.object({
   // Antall unike visitorIds som har sendt en hendelse de siste 60 sek.
   participants: z.number().int().nonnegative(),
   messages: z.array(liveShowChatMessage),
   reactions: z.array(liveShowReactionItem),
+  // Task #2345 — vertens nyligste meldinger (siste 30 min) + den ene
+  // pinnede meldingen som forblir synlig over chat-strømmen.
+  hostMessages: z.array(liveShowHostMessage),
+  pinnedHostMessage: liveShowHostMessage.nullable(),
   serverTime: isoDate,
 });
 export type LiveShowLiveResponse = z.infer<typeof liveShowLiveResponse>;

@@ -22,6 +22,7 @@ import { createHmac, randomUUID } from "crypto";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { logger } from "../logger";
+import { baasRealtimeBus, channelForEventType } from "../api-public/realtime/event-bus";
 
 interface DispatchInput {
   tenantId: string;
@@ -67,6 +68,21 @@ export async function dispatchWebhookEvent(input: DispatchInput): Promise<void> 
   if (!rows.length) return;
 
   const payload = { id: eventId, type: eventType, created_at: new Date().toISOString(), data };
+
+  // Task #2304 — Speil event til realtime-bussen så WS/SSE-abonnenter
+  // får dem i sanntid, uavhengig av om noen webhook-endpoints er
+  // konfigurert.
+  try {
+    const channel = channelForEventType(eventType);
+    if (channel) {
+      baasRealtimeBus().publish({ channel, type: eventType, tenantId, data: payload });
+    }
+  } catch (err) {
+    logger.warn("WebhookDispatcher", "realtime bus publish failed", {
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   for (const ep of rows) {
     // Insert delivery row (skip if (endpoint, event_id) already exists).
     const inserted = await db.execute(sql`

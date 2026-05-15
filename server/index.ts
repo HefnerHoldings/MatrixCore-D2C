@@ -8,6 +8,7 @@ import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compressi
 import { pool } from "./db";
 import { setupWebSocket, setupLiveWebSocket } from "./websocket";
 import { setupOrbRealtimeWebSocket } from "./orb-realtime";
+import { setupBaasRealtimeWebSocket } from "./api-public/realtime/ws";
 import { logger } from "./logger";
 import { apiRequestCounterMiddleware, flushApiRequestCounts, stopApiRequestCounter } from "./api-request-counter";
 
@@ -36,6 +37,7 @@ setupWebSocket(httpServer);
 // Task #2117 — Public live-shopping WS for storefront-overlays.
 setupLiveWebSocket(httpServer);
 setupOrbRealtimeWebSocket(httpServer);
+setupBaasRealtimeWebSocket(httpServer);
 
 // Bak Replit/edge-proxy: én hop. `req.ip` leser da X-Forwarded-For
 // trygt og er ikke spoofbar fra random klienter. Brukes bl.a. av

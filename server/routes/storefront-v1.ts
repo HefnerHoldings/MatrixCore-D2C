@@ -3220,6 +3220,91 @@ export function registerStorefrontV1Routes(app: Express): void {
     }
   });
 
+  // Task #2303 — anbefalinger pr produkt: bought-together / similar / personalized.
+  app.get(`${base}/products/:idOrSlug/recommendations`, async (req, res) => {
+    try {
+      const idOrSlug = req.params.idOrSlug;
+      const typeRaw = typeof req.query.type === "string" ? req.query.type : "bought-together";
+      const limit = Math.max(1, Math.min(20, Number(req.query.limit ?? 5)));
+      const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId ?? null;
+
+      // Resolve product id (slug eller uuid)
+      const r0 = await db.execute<{ id: string; slug: string; name: string } & Record<string, unknown>>(
+        sql`SELECT id, slug, name FROM products WHERE id = ${idOrSlug} OR slug = ${idOrSlug} LIMIT 1`,
+      );
+      const productRow = r0.rows[0];
+      if (!productRow) return notFound(res, "product_not_found");
+      const productId = String(productRow.id);
+
+      const { getBoughtTogether } = await import("../services/recommendations/co-purchase");
+      const { getSimilarProducts } = await import("../services/recommendations/embeddings");
+      const { getPersonalizedRecommendations } = await import("../services/recommendations/personalized");
+
+      let candidates: { productId: string; score: number; source: string }[] = [];
+      if (typeRaw === "similar") {
+        const sims = await getSimilarProducts(productId, limit * 2);
+        candidates = sims.map((s) => ({ productId: s.productId, score: s.similarity, source: "similar" }));
+      } else if (typeRaw === "personalized") {
+        const recs = await getPersonalizedRecommendations({
+          customerId, visitorHash, frontId: frontIdOf(req),
+          excludeProductIds: [productId], limit: limit * 2,
+        });
+        candidates = recs.map((r) => ({ productId: r.productId, score: r.score, source: r.source }));
+      } else {
+        const bought = await getBoughtTogether(productId, limit * 2);
+        candidates = bought.map((b) => ({ productId: b.productId, score: b.lift, source: "bought_together" }));
+        if (candidates.length === 0) {
+          // fallback til personaliserte/trending
+          const recs = await getPersonalizedRecommendations({
+            customerId, visitorHash, frontId: frontIdOf(req),
+            excludeProductIds: [productId], limit: limit * 2,
+          });
+          candidates = recs.map((r) => ({ productId: r.productId, score: r.score, source: r.source }));
+        }
+      }
+
+      if (candidates.length === 0) {
+        res.set("Cache-Control", "public, max-age=60");
+        res.json({ items: [], type: typeRaw });
+        return;
+      }
+
+      const ids = candidates.map((c) => c.productId);
+      const detail = await db.execute<{ id: string; slug: string; name: string; image_url: string | null; price_ore: number | null } & Record<string, unknown>>(sql`
+        SELECT
+          p.id, p.slug, p.name,
+          (SELECT url FROM product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS image_url,
+          (SELECT price_ore FROM product_inventory WHERE product_id = p.id AND price_ore IS NOT NULL ORDER BY updated_at DESC LIMIT 1) AS price_ore
+        FROM products p
+        WHERE p.id = ANY(${ids}::text[]) AND p.status = 'active'
+      `);
+      const detailMap = new Map(detail.rows.map((r) => [String(r.id), r]));
+      const items = candidates
+        .map((c) => {
+          const d = detailMap.get(c.productId);
+          if (!d) return null;
+          return {
+            productId: String(d.id),
+            slug: String(d.slug),
+            name: String(d.name),
+            imageUrl: (d.image_url as string | null) ?? null,
+            priceMinor: d.price_ore != null ? Number(d.price_ore) : null,
+            score: c.score,
+            source: c.source,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .slice(0, limit);
+
+      res.set("Cache-Control", "public, max-age=60");
+      res.json({ type: typeRaw, sourceProductId: productId, items });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /products/:id/recommendations feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
   app.get(`${base}/search/suggest`, async (req, res) => {
     try {
       const prefix = typeof req.query.q === "string" ? req.query.q : "";
@@ -4792,6 +4877,75 @@ export function registerStorefrontV1Routes(app: Express): void {
           .orderBy(desc(liveShowEventsTable.createdAt))
           .limit(50);
 
+        // Task #2345 — Vertens (admin) chat-meldinger til seerne. Vises
+        // tydelig annerledes enn vanlig seer-chat. Vi henter siste 30 min
+        // slik at sene innloggede seere fortsatt får kontekst, og laster
+        // den evt. pinnede meldingen separat dersom den er eldre enn det.
+        const since30m = new Date(now - 30 * 60_000);
+        const hostRows = await db.select().from(liveShowEventsTable)
+          .where(and(
+            eq(liveShowEventsTable.showId, show.id),
+            eq(liveShowEventsTable.kind, "host_chat"),
+            gte(liveShowEventsTable.createdAt, since30m),
+          ))
+          .orderBy(desc(liveShowEventsTable.createdAt))
+          .limit(50);
+
+        const [showFull] = await db.select({
+          pinnedHostMessageId: liveShowsTable.pinnedHostMessageId,
+        }).from(liveShowsTable).where(eq(liveShowsTable.id, show.id));
+        const pinnedId = showFull?.pinnedHostMessageId ?? null;
+        let pinnedRow: typeof hostRows[number] | null = null;
+        if (pinnedId) {
+          pinnedRow = hostRows.find((r) => r.id === pinnedId) ?? null;
+          if (!pinnedRow) {
+            const [r] = await db.select().from(liveShowEventsTable)
+              .where(and(
+                eq(liveShowEventsTable.showId, show.id),
+                eq(liveShowEventsTable.id, pinnedId),
+              ))
+              .limit(1);
+            pinnedRow = r ?? null;
+          }
+        }
+        const mapHost = (r: typeof hostRows[number]) => {
+          const md = (r.metadata ?? {}) as {
+            text?: unknown;
+            hostName?: unknown;
+            replyTo?: { messageId?: unknown; text?: unknown; visitorId?: unknown } | null;
+          };
+          const text = typeof md.text === "string" ? md.text : "";
+          if (!text) return null;
+          // Task #2362 — propager evt. snapshotted reply-referanse til
+          // storefronten så den kan vise sitatet over vert-meldingen.
+          let replyTo: { messageId: string; text: string; visitorId: string | null } | null = null;
+          const ref = md.replyTo;
+          if (ref && typeof ref === "object") {
+            const mid = typeof ref.messageId === "string" ? ref.messageId : "";
+            const rtxt = typeof ref.text === "string" ? ref.text : "";
+            if (mid && rtxt) {
+              replyTo = {
+                messageId: mid,
+                text: rtxt,
+                visitorId: typeof ref.visitorId === "string" && ref.visitorId.length > 0 ? ref.visitorId : null,
+              };
+            }
+          }
+          return {
+            id: r.id,
+            text,
+            hostName: typeof md.hostName === "string" && md.hostName.length > 0 ? md.hostName : null,
+            pinned: r.id === pinnedId,
+            createdAt: r.createdAt.toISOString(),
+            replyTo,
+          };
+        };
+        const hostMessages = hostRows
+          .map(mapHost)
+          .filter((x): x is NonNullable<ReturnType<typeof mapHost>> => x !== null)
+          .reverse();
+        const pinnedHostMessage = pinnedRow ? mapHost(pinnedRow) : null;
+
         // Vi eksponerer kun siste 4 tegn av visitorId i den offentlige
         // responsen — UI bruker dette som en kort "navn"-stub. Hele den
         // anonyme identifikatoren skal ikke lekke til andre besøkende
@@ -4836,6 +4990,8 @@ export function registerStorefrontV1Routes(app: Express): void {
           participants,
           messages,
           reactions,
+          hostMessages,
+          pinnedHostMessage,
           serverTime: new Date(now).toISOString(),
         });
       } catch (err) {

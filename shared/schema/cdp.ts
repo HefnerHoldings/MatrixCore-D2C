@@ -242,3 +242,221 @@ export const cdpSegmentMemberships = pgTable("cdp_segment_memberships", {
 ]);
 
 export type CdpSegmentMembership = typeof cdpSegmentMemberships.$inferSelect;
+
+// =====================================================================
+// Task #2305 — CDP V2: Reverse ETL + Predictions.
+//
+// cdp_destinations — kobling til en ekstern audience-mottaker (Meta
+// Custom Audiences, Google Customer Match, TikTok, Klaviyo, Mailchimp,
+// Brevo, generisk webhook). Credentials lagres som `credentialsRef`
+// (peker inn i SecretStore) eller direkte i `credentials` (kryptert i
+// V3 — MVP lagrer vi det som JSON med tydelig advarsel).
+// =====================================================================
+export const CDP_DESTINATION_TYPES = [
+  "meta_audiences",
+  "google_customer_match",
+  "tiktok_audiences",
+  "klaviyo",
+  "mailchimp",
+  "brevo",
+  "webhook",
+] as const;
+export type CdpDestinationType = typeof CDP_DESTINATION_TYPES[number];
+
+export const CDP_SYNC_FREQUENCIES = ["realtime", "hourly", "daily", "manual"] as const;
+export type CdpSyncFrequency = typeof CDP_SYNC_FREQUENCIES[number];
+
+export const cdpDestinations = pgTable("cdp_destinations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  type: text("type").notNull(),
+  name: text("name").notNull(),
+  // Konfigurasjon (audience-id, list-id, account-id, webhook-url …).
+  // Hemmeligheter (access tokens, API keys) lagres helst via SecretStore-
+  // referanse i `credentialsRef`; direkte `credentials` JSON er tillatt
+  // for MVP men logger en advarsel. Aldri returnert ut av admin-API-et.
+  settings: jsonb("settings").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  credentials: jsonb("credentials").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  credentialsRef: text("credentials_ref"),
+  // "realtime" | "hourly" | "daily" | "manual"
+  syncFrequency: text("sync_frequency").notNull().default("daily"),
+  // "active" | "paused" | "error"
+  status: text("status").notNull().default("active"),
+  // Default-segment som skal syncs (én destinasjon = ett segment i MVP).
+  segmentId: varchar("segment_id"),
+  // Honor suppression-lister automatisk (e-post unsub + sms_suppressions).
+  respectSuppression: boolean("respect_suppression").notNull().default(true),
+  lastSyncAt: timestamp("last_sync_at"),
+  lastSyncStatus: text("last_sync_status"),
+  // Task #2325 — sist realtime-delta-event mot denne destinasjonen.
+  lastRealtimeAt: timestamp("last_realtime_at"),
+  lastRealtimeStatus: text("last_realtime_status"),
+  createdByUserId: varchar("created_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_destinations_tenant_idx").on(t.tenantId),
+  index("cdp_destinations_segment_idx").on(t.segmentId),
+  index("cdp_destinations_status_idx").on(t.status),
+]);
+
+export const insertCdpDestinationSchema = createInsertSchema(cdpDestinations).omit({
+  id: true,
+  lastSyncAt: true,
+  lastSyncStatus: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCdpDestination = z.infer<typeof insertCdpDestinationSchema>;
+export type CdpDestination = typeof cdpDestinations.$inferSelect;
+
+// =====================================================================
+// cdp_destination_syncs — historikk for hver sync-kjøring (segment ×
+// destinasjon). Audit pr. (segment, destinasjon).
+// =====================================================================
+export const cdpDestinationSyncs = pgTable("cdp_destination_syncs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  destinationId: varchar("destination_id").notNull(),
+  segmentId: varchar("segment_id"),
+  // "scheduled" | "manual" | "realtime"
+  trigger: text("trigger").notNull().default("scheduled"),
+  // "running" | "success" | "partial" | "failed" | "skipped"
+  status: text("status").notNull().default("running"),
+  membersTotal: integer("members_total").default(0).notNull(),
+  membersSent: integer("members_sent").default(0).notNull(),
+  membersSuppressed: integer("members_suppressed").default(0).notNull(),
+  membersFailed: integer("members_failed").default(0).notNull(),
+  errorMessage: text("error_message"),
+  errors: jsonb("errors").$type<Array<Record<string, unknown>>>().default(sql`'[]'::jsonb`).notNull(),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  finishedAt: timestamp("finished_at"),
+}, (t) => [
+  index("cdp_destination_syncs_dest_idx").on(t.destinationId, t.startedAt),
+  index("cdp_destination_syncs_segment_idx").on(t.segmentId),
+  index("cdp_destination_syncs_status_idx").on(t.status),
+]);
+
+export type CdpDestinationSync = typeof cdpDestinationSyncs.$inferSelect;
+
+// =====================================================================
+// cdp_predictions — én rad pr. (profil, modell). UPSERT på (profileId,
+// model). Lagres som denormalisert tabell for lav-latency lookup fra
+// /api/v1/customers/:id/predict.
+// =====================================================================
+export const CDP_PREDICTION_MODELS = [
+  "churn",
+  "clv",
+  "next_purchase",
+  "best_channel",
+  "best_send_time",
+] as const;
+export type CdpPredictionModel = typeof CDP_PREDICTION_MODELS[number];
+
+export const cdpPredictions = pgTable("cdp_predictions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  profileId: varchar("profile_id").notNull(),
+  customerId: varchar("customer_id"),
+  // "churn" | "clv" | "next_purchase" | "best_channel" | "best_send_time"
+  model: text("model").notNull(),
+  // For churn = sannsynlighet 0..1; for CLV = forventet beløp i øre;
+  // for next_purchase = sannsynlighet for kjøp innen 30d; for best_*
+  // ligger faktisk valgt verdi i `outcome`.
+  score: integer("score").default(0).notNull(),
+  // Strukturert utfall — { value, alternatives, confidence }.
+  outcome: jsonb("outcome").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  // Snapshot av features brukt til scoringen (for explainability).
+  featureSnapshot: jsonb("feature_snapshot").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  // Modell-versjon — bumpes når vi endrer scoring-formel slik at
+  // accuracy-overvåking kan dele opp pr. versjon.
+  modelVersion: text("model_version").notNull().default("v1"),
+  computedAt: timestamp("computed_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("cdp_predictions_unique_idx").on(t.profileId, t.model),
+  index("cdp_predictions_tenant_model_idx").on(t.tenantId, t.model),
+  index("cdp_predictions_customer_idx").on(t.customerId),
+  index("cdp_predictions_score_idx").on(t.model, t.score),
+]);
+
+export type CdpPrediction = typeof cdpPredictions.$inferSelect;
+
+// =====================================================================
+// cdp_model_runs — overvåking pr. modell-versjon (accuracy + drift).
+// Skrives én rad pr. trenings-/scoring-kjøring slik at admin kan se
+// modell-helsen over tid.
+// =====================================================================
+export const cdpModelRuns = pgTable("cdp_model_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  model: text("model").notNull(),
+  modelVersion: text("model_version").notNull().default("v1"),
+  scoredCount: integer("scored_count").default(0).notNull(),
+  // Estimert kvalitet — for churn = brier score (0..10000 = 0..1, 4
+  // desimaler), for CLV = MAPE i basis-punkter, for de andre = 0.
+  accuracyBp: integer("accuracy_bp"),
+  // PSI (population stability index) × 10000 mot forrige run. > 2500
+  // (=0.25) regnes som drift.
+  driftBp: integer("drift_bp"),
+  durationMs: integer("duration_ms").default(0).notNull(),
+  notes: text("notes"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  finishedAt: timestamp("finished_at"),
+}, (t) => [
+  index("cdp_model_runs_tenant_model_idx").on(t.tenantId, t.model, t.startedAt),
+]);
+
+export type CdpModelRun = typeof cdpModelRuns.$inferSelect;
+
+// =====================================================================
+// cdp_model_artifacts — Task #2326. Lagrer trente ML-modell-artefakter
+// (TF.js logreg/linreg-vekter, k-means-sentroider, feature-normalisering)
+// pr. (model, tenantId, version). En "active"-versjon brukes ved scoring;
+// nye trenings-runs skriver nye versjoner og setter active=true via
+// transaksjon. Hvis ingen aktiv artefakt finnes, faller scoreren tilbake
+// til statistisk heuristikk.
+// =====================================================================
+export const cdpModelArtifacts = pgTable("cdp_model_artifacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  model: text("model").notNull(),
+  // F.eks. "ml-v1", "ml-v2". Statistiske scorere bruker "stats-v1".
+  version: text("version").notNull(),
+  // "logreg" | "linreg" | "softmax" | "kmeans"
+  algorithm: text("algorithm").notNull(),
+  // Vektene/sentroider + feature-mean/std + label-mapping (alt JSON-baked).
+  weights: jsonb("weights").$type<Record<string, unknown>>().notNull(),
+  // Antall treningseksempler.
+  trainedOn: integer("trained_on").default(0).notNull(),
+  // Self-reported holdout-metrikk × 10000 (brier/MAPE/accuracy).
+  metricBp: integer("metric_bp"),
+  active: boolean("active").default(true).notNull(),
+  trainedAt: timestamp("trained_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_model_artifacts_active_idx").on(t.tenantId, t.model, t.active),
+  index("cdp_model_artifacts_model_idx").on(t.model, t.trainedAt),
+]);
+
+export type CdpModelArtifact = typeof cdpModelArtifacts.$inferSelect;
+
+// =====================================================================
+// cdp_model_accuracy_history — Task #2338. Lagrer drift-evalueringer
+// (`evaluateMlAccuracy`) pr. (model, tenantId) over tid slik at admin
+// kan se om modellene faktisk treffer. Skrives av nattlig
+// `processCdpModelTraining`-job. Én rad pr. (tenant, model, evaluert
+// tidspunkt). `metricBp` kan være NULL hvis ingen samples var
+// modne (≥30 d gamle prediksjoner).
+// =====================================================================
+export const cdpModelAccuracyHistory = pgTable("cdp_model_accuracy_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  model: text("model").notNull(),
+  modelVersion: text("model_version"),
+  metricBp: integer("metric_bp"),
+  sampleSize: integer("sample_size").default(0).notNull(),
+  evaluatedAt: timestamp("evaluated_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_model_accuracy_history_model_idx").on(t.model, t.evaluatedAt),
+  index("cdp_model_accuracy_history_tenant_idx").on(t.tenantId, t.model, t.evaluatedAt),
+]);
+
+export type CdpModelAccuracyHistory = typeof cdpModelAccuracyHistory.$inferSelect;

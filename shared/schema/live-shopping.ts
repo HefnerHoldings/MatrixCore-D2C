@@ -16,7 +16,7 @@ import { z } from "zod";
 export const LIVE_SHOW_STATUSES = ["draft", "scheduled", "live", "ended", "archived"] as const;
 export type LiveShowStatus = (typeof LIVE_SHOW_STATUSES)[number];
 
-export const LIVE_SHOW_VIDEO_KINDS = ["hls", "youtube", "vimeo"] as const;
+export const LIVE_SHOW_VIDEO_KINDS = ["hls", "youtube", "vimeo", "bambuser"] as const;
 export type LiveShowVideoKind = (typeof LIVE_SHOW_VIDEO_KINDS)[number];
 
 export const LIVE_SHOW_EVENT_KINDS = [
@@ -28,6 +28,10 @@ export const LIVE_SHOW_EVENT_KINDS = [
   "heartbeat",     // periodisk ping fra åpen sending — brukes for live-deltakerteller
   "reaction",      // emoji-reaksjon fra seer (metadata.emoji)
   "chat",          // kort tekst-melding fra seer (metadata.text)
+  // Task #2345 — verten/admin chatter tilbake til seerne under sendingen.
+  // metadata: { text, hostName, pinned, hostUserId }. Vises tydelig som
+  // verts-melding på storefront, og kan pinnes via `liveShows.pinnedHostMessageId`.
+  "host_chat",
 ] as const;
 export type LiveShowEventKind = (typeof LIVE_SHOW_EVENT_KINDS)[number];
 
@@ -47,6 +51,9 @@ export const liveShows = pgTable("live_shows", {
   // Etter-show-oppsummering generert av AI/jobb. JSON med `summary`,
   // `metrics` (views/clicks/buys/revenue) og `topProducts`.
   postShowSummary: jsonb("post_show_summary"),
+  // Task #2345 — id-en til live_show_events-raden (kind=host_chat) som
+  // for tiden er pinnet over chat-strømmen. NULL = ingen pinnet melding.
+  pinnedHostMessageId: varchar("pinned_host_message_id"),
   createdBy: varchar("created_by"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

@@ -32,11 +32,17 @@ const slugRe = /^[a-z0-9][a-z0-9-]{0,159}$/;
 const HLS_URL_RE = /^https:\/\/[^\s]+\.m3u8(\?.*)?$/i;
 const YOUTUBE_URL_RE = /^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/[A-Za-z0-9_-]{6,}(?:\?.*)?$/i;
 const VIMEO_URL_RE = /^https:\/\/player\.vimeo\.com\/video\/\d+(?:\?.*)?$/i;
+// Bambuser Live Video Shopping embed-URL — Bambuser publiserer hvert show
+// på et fast embed-mønster `https://lcx-embed.bambuser.com/<workspace>/show/<showId>`
+// (eller `embed.bambuser.com`). Tillater begge subdomenene; resten av
+// pathen aksepterer alfanumeriske ID-er + bindestrek.
+const BAMBUSER_URL_RE = /^https:\/\/(?:[a-z0-9-]+\.)?bambuser\.com\/[A-Za-z0-9/_-]{3,}(?:\?.*)?$/i;
 
-function validateVideoUrl(kind: "hls" | "youtube" | "vimeo", url: string): string | null {
+function validateVideoUrl(kind: "hls" | "youtube" | "vimeo" | "bambuser", url: string): string | null {
   if (kind === "hls" && !HLS_URL_RE.test(url)) return "videoUrl må være https-URL som ender på .m3u8";
   if (kind === "youtube" && !YOUTUBE_URL_RE.test(url)) return "videoUrl må være https://www.youtube.com/embed/<id>";
   if (kind === "vimeo" && !VIMEO_URL_RE.test(url)) return "videoUrl må være https://player.vimeo.com/video/<id>";
+  if (kind === "bambuser" && !BAMBUSER_URL_RE.test(url)) return "videoUrl må være https://*.bambuser.com/<show-path>";
   return null;
 }
 
@@ -45,7 +51,7 @@ const showCreateSchema = z.object({
   slug: z.string().regex(slugRe, "slug må være lowercase, tall og bindestrek"),
   title: z.string().min(1).max(200),
   description: z.string().max(2000).nullable().optional(),
-  videoKind: z.enum(["hls", "youtube", "vimeo"]).default("hls"),
+  videoKind: z.enum(["hls", "youtube", "vimeo", "bambuser"]).default("hls"),
   videoUrl: z.string().url().max(2000),
   posterUrl: z.string().url().max(2000).nullable().optional(),
   startAt: z.string().datetime({ offset: true }).or(z.string()),
@@ -420,6 +426,72 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
     },
   );
 
+  // Task #2329 — Rene metrics for ett show. Returnerer tilskuere (unike
+  // visitorIds), klikk og fullførte salg + omsetning + topp-produkter,
+  // uten å trigge AI-summary. Brukes av admin-statistikk-panelet for
+  // "tilskuere, klikk, salg pr. show".
+  app.get(
+    "/api/admin/live-shopping/:id/stats",
+    requireAdmin,
+    requireSection("markedsforing"),
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+
+        const aggRows = await db.execute(sql`
+          SELECT kind, COUNT(*)::int AS n, COALESCE(SUM(amount_minor)::bigint, 0) AS revenue
+          FROM live_show_events
+          WHERE show_id = ${show.id}
+          GROUP BY kind
+        `);
+        const rows = ((aggRows as { rows?: unknown[] }).rows ?? aggRows as unknown as unknown[]) as Array<{ kind: string; n: number; revenue: number | string }>;
+        const counts: Record<string, number> = {};
+        let revenueMinor = 0;
+        for (const r of rows) {
+          counts[r.kind] = Number(r.n) || 0;
+          if (r.kind === "buy_completed") revenueMinor = Number(r.revenue) || 0;
+        }
+
+        const uniqRows = await db.execute(sql`
+          SELECT COUNT(DISTINCT visitor_id)::int AS n
+          FROM live_show_events
+          WHERE show_id = ${show.id} AND visitor_id IS NOT NULL
+        `);
+        const uniqList = ((uniqRows as { rows?: unknown[] }).rows ?? uniqRows as unknown as unknown[]) as Array<{ n: number | string }>;
+        const uniqueViewers = Number(uniqList[0]?.n ?? 0) || 0;
+
+        const topRows = await db.execute(sql`
+          SELECT product_slug, COUNT(*)::int AS clicks
+          FROM live_show_events
+          WHERE show_id = ${show.id} AND product_slug IS NOT NULL AND kind = 'product_click'
+          GROUP BY product_slug
+          ORDER BY clicks DESC
+          LIMIT 5
+        `);
+        const topProducts = ((topRows as { rows?: unknown[] }).rows ?? topRows as unknown as unknown[]) as Array<{ product_slug: string; clicks: number }>;
+
+        const buyStarted = counts.buy_started ?? 0;
+        const buyCompleted = counts.buy_completed ?? 0;
+        res.json({
+          views: counts.view ?? 0,
+          uniqueViewers,
+          productViews: counts.product_view ?? 0,
+          productClicks: counts.product_click ?? 0,
+          buysStarted: buyStarted,
+          buysCompleted: buyCompleted,
+          revenueMinor,
+          conversionRate: uniqueViewers > 0 ? buyCompleted / uniqueViewers : 0,
+          topProducts: topProducts.map((p) => ({ productSlug: p.product_slug, clicks: Number(p.clicks) })),
+        });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "stats failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
   app.post(
     "/api/admin/live-shopping/:id/summary",
     requireAdmin,
@@ -565,6 +637,161 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         res.status(201).json({ ok: true, cue: data, subscribers: getLiveSubscriberCount(show.slug) });
       } catch (err) {
         logger.error("AdminLiveShopping", "publish cue failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #2345 — Verten chatter tilbake til seerne. Admin POSTer en
+  // host-melding som persisteres som `live_show_events.kind=host_chat`
+  // og bredkastes på /ws/live så storefront-klienter kan vise den
+  // umiddelbart, tydelig annerledes enn vanlig seer-chat. Hvis `pinned`
+  // settes, oppdateres `live_shows.pinned_host_message_id` slik at den
+  // ene meldingen forblir synlig over chat-strømmen for nye seere også.
+  app.post(
+    "/api/admin/live-shopping/:id/host-chat",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const schema = z.object({
+          text: z.string().min(1).max(500),
+          hostName: z.string().max(60).nullable().optional(),
+          pinned: z.boolean().optional(),
+          // Task #2362 — verten svarer på en konkret seer-melding.
+          // Server slår opp seer-event-raden, verifiserer at den hører
+          // til samme show og er av kind=chat, og snapshot-er tekst +
+          // forkortet visitor-id i metadata. Storefronten viser sitatet.
+          replyToMessageId: z.string().min(1).max(64).nullable().optional(),
+        });
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        const text = parsed.data.text.trim();
+        if (!text) return res.status(400).json({ error: "tom_melding" });
+        const user = (req.user as { id?: string; username?: string; email?: string } | undefined) ?? null;
+        const hostName = (parsed.data.hostName?.trim()?.slice(0, 60))
+          || user?.username
+          || (user?.email ? user.email.split("@")[0] : null)
+          || "Vert";
+        const userId = user?.id ?? null;
+
+        // Task #2362 — slå opp og snapshot referert seer-melding.
+        let replyTo: { messageId: string; text: string; visitorId: string | null } | null = null;
+        if (parsed.data.replyToMessageId) {
+          const [refEvt] = await db.select().from(liveShowEvents)
+            .where(and(eq(liveShowEvents.id, parsed.data.replyToMessageId), eq(liveShowEvents.showId, show.id)))
+            .limit(1);
+          if (!refEvt || refEvt.kind !== "chat") {
+            return res.status(404).json({ error: "reply_target_not_found" });
+          }
+          const refMd = (refEvt.metadata ?? {}) as { text?: unknown };
+          const refText = typeof refMd.text === "string" ? refMd.text : "";
+          if (!refText) return res.status(400).json({ error: "reply_target_empty" });
+          const visitorStub = refEvt.visitorId && refEvt.visitorId.length > 0
+            ? refEvt.visitorId.slice(-4) : null;
+          replyTo = {
+            messageId: refEvt.id,
+            text: refText.slice(0, 280),
+            visitorId: visitorStub,
+          };
+        }
+
+        const createdAt = new Date();
+        const [row] = await db.insert(liveShowEvents).values({
+          showId: show.id,
+          frontId: show.frontId,
+          kind: "host_chat",
+          metadata: {
+            text,
+            hostName,
+            hostUserId: userId,
+            pinned: Boolean(parsed.data.pinned),
+            ...(replyTo ? { replyTo } : {}),
+          },
+        }).returning();
+        if (parsed.data.pinned) {
+          await db.update(liveShows).set({
+            pinnedHostMessageId: row.id,
+            updatedAt: new Date(),
+          }).where(eq(liveShows.id, show.id));
+        }
+        const wireMsg = {
+          id: row.id,
+          text,
+          hostName,
+          pinned: Boolean(parsed.data.pinned),
+          createdAt: (row.createdAt ?? createdAt).toISOString(),
+          replyTo,
+        };
+        broadcastLive(show.slug, "live:host_chat", wireMsg);
+        if (parsed.data.pinned) {
+          broadcastLive(show.slug, "live:host_pin", { messageId: row.id });
+        }
+        await logAuditSystem({
+          actor: userId ? `admin:${userId}` : "admin:unknown",
+          action: "live_shopping.host_chat.posted",
+          entityType: "live_show",
+          entityId: show.id,
+          details: { messageId: row.id, pinned: Boolean(parsed.data.pinned), slug: show.slug },
+        });
+        res.status(201).json({ ok: true, message: wireMsg, subscribers: getLiveSubscriberCount(show.slug) });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "host-chat post failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #2345 — Pinne eller løsne en eksisterende host-melding. Pin er
+  // singleton pr. show: nytt pin overstyrer forrige. `messageId=null`
+  // (eller body { pinned: false }) løsner uten å peke på en konkret rad.
+  app.post(
+    "/api/admin/live-shopping/:id/host-chat/:messageId/pin",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const schema = z.object({ pinned: z.boolean() });
+        const parsed = schema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        const messageId = req.params.messageId;
+        if (parsed.data.pinned) {
+          // Verifiser at meldingen tilhører dette showet og er host_chat.
+          const [evt] = await db.select().from(liveShowEvents)
+            .where(and(eq(liveShowEvents.id, messageId), eq(liveShowEvents.showId, show.id)))
+            .limit(1);
+          if (!evt || evt.kind !== "host_chat") return res.status(404).json({ error: "not_found" });
+          await db.update(liveShows).set({
+            pinnedHostMessageId: messageId,
+            updatedAt: new Date(),
+          }).where(eq(liveShows.id, show.id));
+          broadcastLive(show.slug, "live:host_pin", { messageId });
+        } else {
+          await db.update(liveShows).set({
+            pinnedHostMessageId: null,
+            updatedAt: new Date(),
+          }).where(eq(liveShows.id, show.id));
+          broadcastLive(show.slug, "live:host_pin", { messageId: null });
+        }
+        const userId = (req.user as { id?: string } | undefined)?.id ?? null;
+        await logAuditSystem({
+          actor: userId ? `admin:${userId}` : "admin:unknown",
+          action: parsed.data.pinned ? "live_shopping.host_chat.pinned" : "live_shopping.host_chat.unpinned",
+          entityType: "live_show",
+          entityId: show.id,
+          details: { messageId, slug: show.slug },
+        });
+        res.json({ ok: true, pinnedHostMessageId: parsed.data.pinned ? messageId : null });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "host-chat pin failed", { err: String(err) });
         res.status(500).json({ error: "internal_error" });
       }
     },

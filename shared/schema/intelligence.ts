@@ -41,6 +41,14 @@ export const products = pgTable("products", {
   brandId: varchar("brand_id"),
   tenantId: varchar("tenant_id"),
   organizationId: varchar("organization_id"),
+  // Task #2296 — PIM. masterStatus følger versjons-state-maskinen
+  // (draft/review/approved/published/archived). currentVersionId peker på
+  // siste publiserte rad i product_versions. attributes er fritt jsonb-felt
+  // styrt av product_attribute_schemas pr. category.
+  masterStatus: text("master_status").notNull().default("draft"),
+  currentVersionId: varchar("current_version_id"),
+  attributes: jsonb("attributes").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`),
+  category: text("category"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -48,6 +56,7 @@ export const products = pgTable("products", {
   index("products_brand_idx").on(table.brandId),
   index("products_tenant_idx").on(table.tenantId),
   index("products_organization_idx").on(table.organizationId),
+  index("products_master_status_idx").on(table.masterStatus),
 ]);
 
 // Task #1882 — Pris-historikk. Insertes ved hver pris-mutasjon
@@ -756,6 +765,18 @@ export const productVariants = pgTable("product_variants", {
   attributes: jsonb("attributes").$type<Record<string, string>>().default(sql`'{}'::jsonb`),
   isDefault: boolean("is_default").default(false).notNull(),
   sortOrder: integer("sort_order").default(0).notNull(),
+  // Task #2296 — Variant-matrise. axisValues holder { aksenavn → verdi }
+  // (f.eks. {"Størrelse":"L","Farge":"Rød"}) slik at samme aksenavn-set
+  // kan brukes til bulk-update. Dimensjoner brukes av frakt-kalkulator.
+  ean: text("ean"),
+  gtin: text("gtin"),
+  weightGrams: integer("weight_grams"),
+  lengthCm: integer("length_cm"),
+  widthCm: integer("width_cm"),
+  heightCm: integer("height_cm"),
+  inventoryQty: integer("inventory_qty").notNull().default(0),
+  axisValues: jsonb("axis_values").$type<Record<string, string>>().default(sql`'{}'::jsonb`),
+  variantStatus: text("status").notNull().default("active"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

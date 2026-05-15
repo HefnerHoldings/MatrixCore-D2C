@@ -122,6 +122,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       brandbook: "Brandbook",
       "ai-stemme": "AiStemme",
       "annonse-dna": "AnnonseDna",
+      // Task #2299 — Medlemskap & paid community (tiers, gated content,
+      // sertifikater, community-bro, donor-modul med skattefradrag).
+      medlemskap: "MembershipHub",
     },
   },
   nettbutikk: {
@@ -151,6 +154,16 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #946 — Eier-styrt påminnelses-tekst og terskler for utløpende gavekort.
       "gavekort-paminnelser": "GavekortPaminnelser",
       prod: "Produkter",
+      // Task #2296 — PIM master + DAM-bibliotek + signerte produkt-feeds.
+      "produkt-master": "ProduktMaster",
+      "produkt-bibliotek": "ProduktBibliotek",
+      "produkt-feeds": "ProduktFeeds",
+      // Task #2302 — Multi-channel salg + POS.
+      kanaler: "SalgskanalerHub",
+      kanal: "KanalDetalj",
+      "pos-terminaler": "PosTerminaler",
+      "pos-kasse": "PosKasse",
+      "pos-kiosk": "PosKiosk",
       lager: "Lager",
       // Task #450 — innkjøps-ordrer mot leverandør.
       innkjop: "Innkjopsordrer",
@@ -355,6 +368,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2300 — CDP MVP: unified profil-søk + segmenter med live-tellere.
       "cdp-profiler": "CdpProfilSok",
       "cdp-segmenter": "CdpSegmenter",
+      // Task #2305 — CDP V2: destinasjoner (reverse-ETL) + prediksjoner (modell-helse).
+      "cdp-destinasjoner": "CdpDestinasjoner",
+      "cdp-prediksjoner": "CdpPrediksjoner",
     },
   },
   koblinger: {

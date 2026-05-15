@@ -196,6 +196,16 @@ export const SYSTEM_SETTING_KEYS = {
   // `ACTIVITY_LOG_RETENTION_DAYS` (range 30–1825). Skjema:
   //   { retentionDays: number, updatedAt?: iso, updatedBy?: string }
   ACTIVITY_LOG_RETENTION: "activity_log_retention",
+  // Task #2361 — Retention-konfig for `cdp_model_accuracy_history`.
+  // En lett scheduler-jobb (`processCdpAccuracyHistoryPrune` under
+  // `server/scheduler/cdp-accuracy-history-prune.ts`) sletter rader
+  // eldre enn `retentionDays` (default 365) hver natt. Tabellen får én
+  // rad pr. (tenant, modell) hver gang nattlig CDP-modell-trening
+  // kjører drift-evaluering; uten prune vokser den ubegrenset.
+  // Konfigurerbar via env `CDP_ACCURACY_HISTORY_RETENTION_DAYS`
+  // (range 30–730). Skjema:
+  //   { retentionDays: number, updatedAt?: iso, updatedBy?: string }
+  CDP_ACCURACY_HISTORY_RETENTION: "cdp_accuracy_history_retention",
   // Task #1983 — Vekter for kunde-health-score (RFM / churn / NPS / support).
   // Default 0.40/0.30/0.20/0.10. Skjema: customerHealthWeightsSchema
   // (`shared/schema/customer-extras.ts`). Leses av

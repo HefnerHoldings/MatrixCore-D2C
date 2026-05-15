@@ -119,8 +119,10 @@ import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-confi
 import { registerAdminReferralReportRoutes } from "./routes/admin-referral-report";
 import { registerAdminSearchAnalyticsRoutes } from "./routes/admin-search-analytics";
 import { registerAdminSearchContentRoutes } from "./routes/admin-search-content";
+import { registerAdminSearchMerchandisingRoutes } from "./routes/admin-search-merchandising";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
+import { registerMarketplaceWebhookRoutes } from "./routes/marketplace-webhooks";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerAdminCacheStatsRoutes } from "./routes/admin-cache-stats";
@@ -160,6 +162,7 @@ import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerCdpPublicRoutes } from "./routes/cdp";
 import { registerAdminCdpRoutes } from "./routes/admin-cdp";
+import { registerAdminCdpV2Routes } from "./routes/admin-cdp-v2";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
@@ -614,6 +617,30 @@ export async function registerRoutes(
     logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2324 — Migrer eksisterende cdp_destinations.credentials JSON
+  // inn i SecretStore (kryptert), sett credentials_ref. Idempotent og
+  // fire-and-forget så boot ikke blokkeres.
+  void (async () => {
+    try {
+      const { migrateCdpDestinationCredentials } = await import("./services/cdp/destination-credentials");
+      const report = await migrateCdpDestinationCredentials();
+      if (report.scanned > 0) {
+        logger.info("CDP", "destination credentials migration", report);
+      }
+    } catch (err: unknown) {
+      logger.error("CDP", "migrateCdpDestinationCredentials failed", { error: err instanceof Error ? err.message : String(err) });
+    }
+  })();
+
+  // Task #2296 — PIM + DAM kolonner og tabeller. Idempotent.
+  try {
+    const { ensurePimDamSchema } = await import("./services/pim-dam-ensure");
+    await ensurePimDamSchema();
+    logger.info("PIM/DAM", "Schema verified");
+  } catch (err: unknown) {
+    logger.error("PIM/DAM", "ensurePimDamSchema failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #2301 — Backfill capabilities for eksisterende fronter som ikke har
   // noen rader i `front_capabilities`. Hint = har fronten checkout-feature i
   // `front_feature_flags`? → "webshop", ellers "website".
@@ -752,6 +779,7 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerCdpPublicRoutes(app);
   registerAdminCdpRoutes(app);
+  registerAdminCdpV2Routes(app);
   registerConversionConfigRoutes(app);
   registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);
@@ -1158,6 +1186,25 @@ export async function registerRoutes(
   const { registerAdminMultiTenantRoutes } = await import("./routes/admin-multi-tenant");
   registerAdminMultiTenantRoutes(app);
 
+  // Task #2296 — PIM + DAM + product-feeds + public feeds.
+  const { registerAdminPimRoutes } = await import("./routes/admin-pim");
+  const { registerAdminDamRoutes } = await import("./routes/admin-dam");
+  const { registerAdminProductFeedRoutes } = await import("./routes/admin-product-feeds");
+  const { registerPublicFeedRoutes } = await import("./routes/public-feeds");
+  registerAdminPimRoutes(app);
+  registerAdminDamRoutes(app);
+  registerAdminProductFeedRoutes(app);
+  registerPublicFeedRoutes(app);
+
+  // Task #2302 — Multi-channel salg + POS.
+  const { registerAdminChannelRoutes } = await import("./routes/admin-channels");
+  const { registerAdminPosRoutes } = await import("./routes/admin-pos");
+  registerAdminChannelRoutes(app);
+  registerAdminPosRoutes(app);
+  // Task #2328 — Publikum-API for POS-PWA (terminal-token i Bearer).
+  const { registerPosPublicRoutes } = await import("./routes/pos-public");
+  registerPosPublicRoutes(app);
+
   // Lexi voice-orb (chat, voice, proaktive varsler)
   const lexiOrbRoutes = (await import("./routes/lexiOrbRoutes")).default;
   const coreOrbRoutes = (await import("./routes/core-orb")).default;
@@ -1207,6 +1254,11 @@ export async function registerRoutes(
   registerAdminBookingRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
+  // Task #2299 — Membership + paid community.
+  const { registerAdminMembershipRoutes } = await import("./routes/admin-membership");
+  registerAdminMembershipRoutes(app);
+  const { registerStorefrontMembershipRoutes } = await import("./routes/storefront-membership");
+  registerStorefrontMembershipRoutes(app);
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
   registerInventoryV2Routes(app);
@@ -1276,8 +1328,10 @@ export async function registerRoutes(
   registerAdminReferralReportRoutes(app);
   registerAdminSearchAnalyticsRoutes(app);
   registerAdminSearchContentRoutes(app);
+  registerAdminSearchMerchandisingRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
+  registerMarketplaceWebhookRoutes(app);
   registerAdminModulesRoutes(app);
   registerAdminLiveShoppingRoutes(app);
   // Task #2117 — Public postback-mottaker for affiliate-konverteringer.

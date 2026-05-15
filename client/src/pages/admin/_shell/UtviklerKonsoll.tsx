@@ -43,7 +43,18 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const accent = ACCENTS.emerald;
-type Tab = "oversikt" | "noekler" | "webhooks" | "leveringer" | "audit";
+type Tab = "oversikt" | "noekler" | "oauth" | "webhooks" | "leveringer" | "audit";
+
+type OauthClient = {
+  id: string; clientId: string; name: string; description: string | null;
+  type: "public" | "confidential"; redirectUris: string[]; scopes: string[];
+  grantTypes: string[]; revokedAt: string | null; createdAt: string;
+};
+type OauthToken = {
+  id: string; client_id: string; client_name: string; client_public_id: string;
+  user_id: string | null; scopes: string[]; grant_type: string;
+  expires_at: string | null; revoked_at: string | null; last_used_at: string | null; created_at: string;
+};
 
 export default function UtviklerKonsoll() {
   const [tab, setTab] = useState<Tab>("oversikt");
@@ -66,7 +77,7 @@ export default function UtviklerKonsoll() {
       </header>
 
       <nav className="flex gap-2 border-b border-white/10">
-        {(["oversikt","noekler","webhooks","leveringer","audit"] as Tab[]).map((t) => (
+        {(["oversikt","noekler","oauth","webhooks","leveringer","audit"] as Tab[]).map((t) => (
           <button key={t} onClick={() => setTab(t)}
             className={`px-3 py-2 text-sm border-b-2 ${tab === t ? "border-emerald-400 text-white" : "border-transparent opacity-60 hover:opacity-100"}`}
             data-testid={`tab-${t}`}>{labelFor(t)}</button>
@@ -75,6 +86,7 @@ export default function UtviklerKonsoll() {
 
       {tab === "oversikt" && <OversiktTab />}
       {tab === "noekler" && <ApiKeysTab manifest={manifest} />}
+      {tab === "oauth" && <OauthTab manifest={manifest} />}
       {tab === "webhooks" && <WebhooksTab manifest={manifest} />}
       {tab === "leveringer" && <DeliveriesTab />}
       {tab === "audit" && <AuditTab />}
@@ -83,7 +95,7 @@ export default function UtviklerKonsoll() {
 }
 
 function labelFor(t: Tab) {
-  return { oversikt: "Oversikt", noekler: "API-nøkler", webhooks: "Webhooks", leveringer: "Leveringer", audit: "Audit-logg" }[t];
+  return { oversikt: "Oversikt", noekler: "API-nøkler", oauth: "OAuth-apper", webhooks: "Webhooks", leveringer: "Leveringer", audit: "Audit-logg" }[t];
 }
 
 function OversiktTab() {
@@ -442,5 +454,239 @@ function AuditTab() {
         </tbody>
       </table>
     </Card>
+  );
+}
+
+function OauthTab({ manifest }: { manifest: Manifest | null }) {
+  const [clients, setClients] = useState<OauthClient[] | null>(null);
+  const [tokens, setTokens] = useState<OauthToken[] | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [revealed, setRevealed] = useState<{ clientId: string; secret: string | null } | null>(null);
+
+  const loadClients = () => api<{ data: OauthClient[] }>("/oauth-clients").then((r) => setClients(r.data));
+  const loadTokens = () => api<{ data: OauthToken[] }>("/oauth-tokens").then((r) => setTokens(r.data));
+  useEffect(() => {
+    loadClients().catch(() => setClients([]));
+    loadTokens().catch(() => setTokens([]));
+  }, []);
+
+  const rotate = async (id: string) => {
+    if (!confirm("Rotere client_secret? Eksisterende client_credentials-tokens revokeres.")) return;
+    const res = await api<{ data: { client_secret: string } }>(`/oauth-clients/${id}/rotate-secret`, { method: "POST" });
+    const c = (clients ?? []).find((x) => x.id === id);
+    setRevealed({ clientId: c?.clientId ?? "", secret: res.data.client_secret });
+    loadClients();
+    loadTokens();
+  };
+  const revoke = async (id: string) => {
+    if (!confirm("Revokere OAuth-app? Alle utstedte tokens revokeres.")) return;
+    await api(`/oauth-clients/${id}`, { method: "DELETE" });
+    loadClients();
+    loadTokens();
+  };
+  const revokeToken = async (id: string) => {
+    if (!confirm("Revokere dette token-et?")) return;
+    await api(`/oauth-tokens/${id}`, { method: "DELETE" });
+    loadTokens();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <p className="text-sm opacity-70">
+          OAuth 2.0-apper med authorization_code (+ PKCE), refresh_token og client_credentials.
+          Token-prefiks: <code>mco_at_</code>/<code>mco_rt_</code>.
+        </p>
+        <button onClick={() => setShowCreate(true)}
+          className="rounded-md bg-emerald-500/20 border border-emerald-500/40 px-3 py-1.5 text-sm"
+          data-testid="button-create-oauth-client">Ny OAuth-app</button>
+      </div>
+
+      {revealed && (
+        <Card title="Hemmelighet — kopier nå (vises ikke igjen)">
+          <p className="text-xs opacity-70 mb-2">client_id: <code>{revealed.clientId}</code></p>
+          {revealed.secret && (
+            <code className="block bg-black/40 p-3 rounded font-mono text-sm break-all" data-testid="text-oauth-secret">
+              {revealed.secret}
+            </code>
+          )}
+          <button onClick={() => setRevealed(null)} className="text-sm underline mt-2">Lukk</button>
+        </Card>
+      )}
+
+      <Card title="Tilkoblede apper">
+        <table className="w-full text-sm" data-testid="table-oauth-clients">
+          <thead className="opacity-60 text-left">
+            <tr>
+              <th className="py-2">Navn</th><th>client_id</th><th>Type</th>
+              <th>Scopes</th><th>Grants</th><th>Status</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {(clients ?? []).map((c) => (
+              <tr key={c.id} className="border-t border-white/5" data-testid={`row-oauth-client-${c.id}`}>
+                <td className="py-2">{c.name}</td>
+                <td className="font-mono text-xs">{c.clientId}</td>
+                <td>{c.type}</td>
+                <td className="text-xs opacity-70">{c.scopes.join(", ")}</td>
+                <td className="text-xs opacity-70">{c.grantTypes.join(", ")}</td>
+                <td>{c.revokedAt ? "revokert" : "aktiv"}</td>
+                <td className="space-x-3">
+                  {!c.revokedAt && c.type === "confidential" && (
+                    <button onClick={() => rotate(c.id)} className="text-sm underline"
+                      data-testid={`button-rotate-${c.id}`}>Roter secret</button>
+                  )}
+                  {!c.revokedAt && (
+                    <button onClick={() => revoke(c.id)} className="text-sm text-red-400 underline"
+                      data-testid={`button-revoke-${c.id}`}>Revoker</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {clients && clients.length === 0 && (
+              <tr><td colSpan={7} className="py-4 opacity-60">Ingen OAuth-apper opprettet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </Card>
+
+      <Card title="Aktive tokens (siste 200)">
+        <table className="w-full text-sm" data-testid="table-oauth-tokens">
+          <thead className="opacity-60 text-left">
+            <tr>
+              <th className="py-2">App</th><th>Grant</th><th>Scopes</th>
+              <th>Utstedt</th><th>Utløper</th><th>Sist brukt</th><th>Status</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {(tokens ?? []).map((t) => (
+              <tr key={t.id} className="border-t border-white/5" data-testid={`row-oauth-token-${t.id}`}>
+                <td className="py-2">{t.client_name}</td>
+                <td className="text-xs">{t.grant_type}</td>
+                <td className="text-xs opacity-70">{(t.scopes ?? []).join(", ")}</td>
+                <td className="text-xs">{new Date(t.created_at).toLocaleString("nb-NO")}</td>
+                <td className="text-xs">{t.expires_at ? new Date(t.expires_at).toLocaleString("nb-NO") : "—"}</td>
+                <td className="text-xs">{t.last_used_at ? new Date(t.last_used_at).toLocaleString("nb-NO") : "—"}</td>
+                <td>{t.revoked_at ? "revokert" : "aktiv"}</td>
+                <td>
+                  {!t.revoked_at && (
+                    <button onClick={() => revokeToken(t.id)} className="text-sm text-red-400 underline"
+                      data-testid={`button-revoke-token-${t.id}`}>Revoker</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {tokens && tokens.length === 0 && (
+              <tr><td colSpan={8} className="py-4 opacity-60">Ingen tokens utstedt.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </Card>
+
+      {showCreate && manifest && (
+        <CreateOauthClientModal scopes={manifest.scopes}
+          onClose={() => setShowCreate(false)}
+          onCreated={(clientId, secret) => { setRevealed({ clientId, secret }); setShowCreate(false); loadClients(); }} />
+      )}
+    </div>
+  );
+}
+
+function CreateOauthClientModal({ scopes, onClose, onCreated }:
+  { scopes: string[]; onClose: () => void; onCreated: (clientId: string, secret: string | null) => void }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [type, setType] = useState<"public" | "confidential">("confidential");
+  const [redirectUris, setRedirectUris] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [grants, setGrants] = useState<Set<string>>(new Set(["authorization_code", "refresh_token"]));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const body = {
+        name, description: description || undefined, type,
+        redirectUris: redirectUris.split(/\s+/).map((s) => s.trim()).filter(Boolean),
+        scopes: Array.from(picked),
+        grantTypes: Array.from(grants),
+      };
+      const res = await api<{ data: { client_id: string; client_secret: string | null } }>("/oauth-clients", {
+        method: "POST", body: JSON.stringify(body),
+      });
+      onCreated(res.data.client_id, res.data.client_secret);
+    } catch (e) { setErr(String(e)); } finally { setBusy(false); }
+  };
+
+  const toggleSet = (s: Set<string>, v: string, on: boolean, setter: (n: Set<string>) => void) => {
+    const next = new Set(s); on ? next.add(v) : next.delete(v); setter(next);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
+      <div className="bg-zinc-900 border border-white/10 rounded-lg p-6 w-full max-w-xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold mb-4">Ny OAuth-app</h2>
+        <div className="space-y-3">
+          <label className="block text-sm">Navn
+            <input value={name} onChange={(e) => setName(e.target.value)}
+              className="w-full mt-1 bg-black/40 border border-white/10 rounded px-2 py-1.5"
+              data-testid="input-oauth-name" />
+          </label>
+          <label className="block text-sm">Beskrivelse
+            <input value={description} onChange={(e) => setDescription(e.target.value)}
+              className="w-full mt-1 bg-black/40 border border-white/10 rounded px-2 py-1.5"
+              data-testid="input-oauth-description" />
+          </label>
+          <label className="block text-sm">Type
+            <select value={type} onChange={(e) => setType(e.target.value as "public" | "confidential")}
+              className="w-full mt-1 bg-black/40 border border-white/10 rounded px-2 py-1.5"
+              data-testid="select-oauth-type">
+              <option value="confidential">confidential (server-til-server, har secret)</option>
+              <option value="public">public (mobil/SPA, kun PKCE)</option>
+            </select>
+          </label>
+          <label className="block text-sm">Redirect-URI-er (whitespace-separert)
+            <textarea value={redirectUris} onChange={(e) => setRedirectUris(e.target.value)}
+              className="w-full mt-1 bg-black/40 border border-white/10 rounded px-2 py-1.5 font-mono text-xs"
+              rows={3} placeholder="https://app.example.com/oauth/callback"
+              data-testid="input-oauth-redirect" />
+          </label>
+          <fieldset className="text-sm">
+            <legend className="mb-2">Grant-typer</legend>
+            <div className="flex flex-wrap gap-3">
+              {(["authorization_code", "refresh_token", "client_credentials"]).map((g) => (
+                <label key={g} className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={grants.has(g)}
+                    onChange={(e) => toggleSet(grants, g, e.target.checked, setGrants)}
+                    data-testid={`checkbox-grant-${g}`} />
+                  <span className="font-mono">{g}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="text-sm">
+            <legend className="mb-2">Scopes</legend>
+            <div className="grid grid-cols-2 gap-1 max-h-48 overflow-auto p-2 bg-black/20 rounded">
+              {scopes.map((s) => (
+                <label key={s} className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={picked.has(s)}
+                    onChange={(e) => toggleSet(picked, s, e.target.checked, setPicked)}
+                    data-testid={`checkbox-scope-${s}`} />
+                  <span className="font-mono">{s}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {err && <p className="text-red-400 text-sm">{err}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button onClick={onClose} className="px-3 py-1.5 text-sm">Avbryt</button>
+            <button onClick={submit} disabled={busy || !name || picked.size === 0 || grants.size === 0}
+              className="px-3 py-1.5 text-sm bg-emerald-500/20 border border-emerald-500/40 rounded disabled:opacity-50"
+              data-testid="button-submit-oauth">{busy ? "Oppretter…" : "Opprett"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -249,6 +249,16 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       ],
     },
     {
+      // Task #2302 — Multi-channel salg + POS / retail.
+      label: "Salg & retail",
+      items: [
+        { id: "salgskanaler", label: "Salgskanaler", icon: <span>⊞</span>, active: isActive("salgskanaler") },
+        { id: "pos-terminaler", label: "POS-terminaler", icon: <span>▭</span>, active: isActive("pos-terminaler") },
+        { id: "pos-kasse", label: "POS-kasse", icon: <span>$</span>, active: isActive("pos-kasse") },
+        { id: "pos-kiosk", label: "POS-kiosk", icon: <span>◰</span>, active: isActive("pos-kiosk") },
+      ],
+    },
+    {
       // Task #2298 — Booking + events.
       label: "Booking & events",
       items: [
@@ -688,6 +698,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "nav.sections.brand",
       items: [
         { id: "brandbook", label: "nav.items.brandbook", icon: <span>◈</span>, active: isActive("brandbook") },
+        // Task #2299 — Medlemskap & paid community.
+        { id: "medlemskap", label: "Medlemskap", icon: <span>♛</span>, active: isActive("medlemskap") },
       ],
     },
     {

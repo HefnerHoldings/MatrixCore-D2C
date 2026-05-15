@@ -137,4 +137,38 @@ export function registerCdpPublicRoutes(app: Express): void {
       res.status(500).json({ error: "ingest_failed" });
     }
   });
+
+  // Task #2305 — Predict-endpoint. Slår opp profil via customerId og
+  // returnerer cached prediksjoner. Hvis ?refresh=1 re-scorer vi
+  // umiddelbart (synkront, kun for én profil — billig).
+  app.get("/api/v1/customers/:id/predict", async (req: Request, res: Response) => {
+    try {
+      const customerId = req.params.id;
+      const stamps = await resolveFrontStamps(req);
+      // Lazy import for å unngå circular dep med profile-store.
+      const { db: dbRef } = await import("../db");
+      const profileRows = (await dbRef.execute(
+        sql`SELECT id, tenant_id FROM unified_profiles
+            WHERE customer_id = ${customerId} AND merged_into_id IS NULL
+            LIMIT 1`,
+      )) as unknown as { rows: Array<{ id: string; tenant_id: string | null }> };
+      const profile = profileRows.rows?.[0];
+      if (!profile) return res.status(404).json({ error: "profile_not_found" });
+      // Hvis fronten ikke matcher tenant, avvis (forhindrer cross-tenant lookup).
+      if (stamps.tenantId && profile.tenant_id && profile.tenant_id !== stamps.tenantId) {
+        return res.status(403).json({ error: "wrong_tenant" });
+      }
+      const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+      const { getPredictionsForProfile, scoreSingleProfile } = await import("../services/cdp/predictions");
+      if (refresh) {
+        const fresh = await scoreSingleProfile(profile.id);
+        return res.json({ profileId: profile.id, customerId, predictions: fresh, refreshed: true });
+      }
+      const predictions = await getPredictionsForProfile(profile.id);
+      res.json({ profileId: profile.id, customerId, predictions, refreshed: false });
+    } catch (err) {
+      logger.error("CDP", "predict failed", { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: "predict_failed" });
+    }
+  });
 }

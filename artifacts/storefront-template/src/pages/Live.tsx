@@ -10,7 +10,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { isFeatureDisabled, type FrontCapabilities, type LiveShowPublic, type LiveShowOverlay, type LiveShowLiveResponse } from "@matrixcore/storefront-sdk";
+
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+
+// Task #2345 — verts-meldinger fra admin/verten under sendingen.
+type LiveShowHostMessage = LiveShowLiveResponse["hostMessages"][number];
 
 const REACTION_EMOJIS = ["❤️", "🔥", "👏", "😍", "😂", "🛍️"];
 const CHAT_MAX = 200;
@@ -54,6 +58,9 @@ export default function Live() {
   const [floatingReactions, setFloatingReactions] = useState<Array<{ id: string; emoji: string }>>([]);
   // Task #2117 — admin-publiserte cues mottatt over WS i sanntid.
   const [liveCues, setLiveCues] = useState<Array<{ cueId: string; kind: string; payload: Record<string, unknown>; publishedAt: string }>>([]);
+  // Task #2345 — verts-meldinger og pinnet melding fra verten.
+  const [hostMessages, setHostMessages] = useState<LiveShowHostMessage[]>([]);
+  const [pinnedHostMessage, setPinnedHostMessage] = useState<LiveShowHostMessage | null>(null);
 
   // Hent fronten sine capabilities for å lese admin-overstyrt tekst i
   // feature-off-banneret (samme mønster som Portal/Product/Checkout).
@@ -148,6 +155,15 @@ export default function Live() {
         const state = await sdk.getLiveShowLive(slug);
         if (cancelled) return;
         setLiveState(state);
+        // Task #2345 — fersk host-state fra polling. WS-eventer kan ha
+        // appendet mellomtiden; vi merger i stedet for å overskrive.
+        setHostMessages((prev) => {
+          const byId = new Map<string, LiveShowHostMessage>();
+          for (const m of state.hostMessages) byId.set(m.id, m);
+          for (const m of prev) if (!byId.has(m.id)) byId.set(m.id, m);
+          return Array.from(byId.values()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        });
+        setPinnedHostMessage(state.pinnedHostMessage ?? null);
         // Animer nye reaksjoner (de vi ikke har sett før).
         const fresh: Array<{ id: string; emoji: string }> = [];
         for (const r of state.reactions) {
@@ -198,6 +214,53 @@ export default function Live() {
                 payload: (msg.data.payload ?? {}) as Record<string, unknown>,
                 publishedAt: String(msg.data.publishedAt ?? new Date().toISOString()),
               }]);
+            }
+            // Task #2345 — verten chatter tilbake. Append uten å vente
+            // på neste poll; pinned-flagg respekteres i banneret nedenfor.
+            if (msg?.type === "live:host_chat" && msg.data?.id) {
+              // Task #2362 — WS-payloaden kan inneholde et `replyTo`-snapshot
+              // (messageId/text/visitorId) når verten svarer på en seer-melding.
+              const rawReply = msg.data?.replyTo;
+              let replyTo: LiveShowHostMessage["replyTo"] = null;
+              if (rawReply && typeof rawReply === "object") {
+                const mid = typeof rawReply.messageId === "string" ? rawReply.messageId : "";
+                const rtxt = typeof rawReply.text === "string" ? rawReply.text : "";
+                if (mid && rtxt) {
+                  replyTo = {
+                    messageId: mid,
+                    text: rtxt,
+                    visitorId: typeof rawReply.visitorId === "string" && rawReply.visitorId.length > 0
+                      ? rawReply.visitorId : null,
+                  };
+                }
+              }
+              const incoming: LiveShowHostMessage = {
+                id: String(msg.data.id),
+                text: String(msg.data.text ?? ""),
+                hostName: msg.data.hostName == null ? null : String(msg.data.hostName),
+                pinned: Boolean(msg.data.pinned),
+                createdAt: String(msg.data.createdAt ?? new Date().toISOString()),
+                replyTo,
+              };
+              if (!incoming.text) return;
+              setHostMessages((prev) => {
+                if (prev.some((m) => m.id === incoming.id)) return prev;
+                return [...prev, incoming].slice(-50);
+              });
+              if (incoming.pinned) setPinnedHostMessage(incoming);
+            }
+            if (msg?.type === "live:host_pin") {
+              const id = msg.data?.messageId;
+              if (id == null) {
+                setPinnedHostMessage(null);
+              } else {
+                const sid = String(id);
+                setHostMessages((prev) => {
+                  const found = prev.find((m) => m.id === sid);
+                  if (found) setPinnedHostMessage({ ...found, pinned: true });
+                  return prev;
+                });
+              }
             }
           } catch { /* ignore */ }
         };
@@ -358,6 +421,16 @@ export default function Live() {
             data-testid="iframe-live-vimeo"
           />
         )}
+        {show.videoKind === "bambuser" && (
+          <iframe
+            src={show.videoUrl}
+            title={show.title}
+            allow="autoplay; encrypted-media; picture-in-picture; camera; microphone"
+            allowFullScreen
+            style={{ width: "100%", height: "100%", border: 0 }}
+            data-testid="iframe-live-bambuser"
+          />
+        )}
 
         {/* Task #826 — flytende reaksjoner som "spawnes" ut fra høyre side. */}
         {floatingReactions.length > 0 && (
@@ -409,6 +482,51 @@ export default function Live() {
         )}
       </div>
 
+      {/* Task #2345 — Pinnet vert-melding over chat-strømmen. */}
+      {pinnedHostMessage && (
+        <div
+          style={{
+            marginTop: 16,
+            background: "linear-gradient(135deg, #1f1b14, #3a2f1f)",
+            color: "#f5e6b8",
+            border: "1px solid #d4af37",
+            borderRadius: 6,
+            padding: "10px 14px",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+          }}
+          data-testid="banner-pinned-host"
+        >
+          <span style={{ fontSize: 18 }}>📌</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: "#d4af37", letterSpacing: 0.5, textTransform: "uppercase", fontWeight: 600 }}>
+              Fra {pinnedHostMessage.hostName ?? "verten"}
+            </div>
+            {/* Task #2362 — sitat når den pinnede meldingen er et svar. */}
+            {pinnedHostMessage.replyTo && (
+              <div
+                style={{
+                  borderLeft: "2px solid #d4af37",
+                  paddingLeft: 8,
+                  margin: "4px 0",
+                  fontSize: 12,
+                  color: "#cdb887",
+                  fontStyle: "italic",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+                data-testid="text-pinned-host-reply"
+              >
+                {pinnedHostMessage.replyTo.visitorId ? `${pinnedHostMessage.replyTo.visitorId}: ` : ""}{pinnedHostMessage.replyTo.text}
+              </div>
+            )}
+            <div style={{ fontSize: 14, fontWeight: 500 }} data-testid="text-pinned-host">{pinnedHostMessage.text}</div>
+          </div>
+        </div>
+      )}
+
       {/* Task #826 — Chat & reaksjoner. */}
       <div style={{ marginTop: 16, border: "1px solid #eee", borderRadius: 6 }} data-testid="panel-live-chat">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderBottom: "1px solid #eee" }}>
@@ -431,19 +549,74 @@ export default function Live() {
         </div>
 
         <div style={{ maxHeight: 220, overflowY: "auto", padding: "8px 12px", background: "#fafafa" }} data-testid="list-chat-messages">
-          {(liveState?.messages ?? []).length === 0 && (
-            <p style={{ color: "#888", fontSize: 13, margin: 0 }} data-testid="text-chat-empty">
-              Ingen meldinger ennå — vær den første!
-            </p>
-          )}
-          {(liveState?.messages ?? []).map((m) => (
-            <div key={m.id} style={{ fontSize: 13, padding: "2px 0" }} data-testid={`msg-chat-${m.id}`}>
-              <span style={{ color: "#888", marginRight: 6 }}>
-                {m.visitorId ? `${m.visitorId.slice(-4)}` : "anon"}:
-              </span>
-              <span>{m.text}</span>
-            </div>
-          ))}
+          {/* Task #2345 — flett seer-chat og verts-meldinger sortert på
+              tid. Verts-meldinger får tydelig kontrast (mørk gull-stil)
+              slik at det er åpenbart hvem som er verten. */}
+          {(() => {
+            const viewer = (liveState?.messages ?? []).map((m) => ({ kind: "viewer" as const, ...m }));
+            const host = hostMessages.map((m) => ({ kind: "host" as const, ...m }));
+            // Viewer-meldinger har ikke createdAt i kontrakten — vi
+            // beholder mottatt rekkefølge for dem og lar host-meldinger
+            // sorteres i tid; renderingen flettes i ett filter.
+            const sorted: Array<typeof viewer[number] | typeof host[number]> = [...viewer, ...host.sort((a, b) => a.createdAt.localeCompare(b.createdAt))];
+            if (sorted.length === 0) {
+              return (
+                <p style={{ color: "#888", fontSize: 13, margin: 0 }} data-testid="text-chat-empty">
+                  Ingen meldinger ennå — vær den første!
+                </p>
+              );
+            }
+            return sorted.map((m) =>
+              m.kind === "host" ? (
+                <div
+                  key={`h-${m.id}`}
+                  style={{
+                    fontSize: 13,
+                    padding: "6px 8px",
+                    margin: "4px 0",
+                    background: "linear-gradient(135deg, #2b2418, #3a2f1f)",
+                    color: "#f5e6b8",
+                    borderLeft: "3px solid #d4af37",
+                    borderRadius: 4,
+                  }}
+                  data-testid={`msg-host-${m.id}`}
+                >
+                  <div>
+                    <span style={{ color: "#d4af37", marginRight: 6, fontWeight: 700, fontSize: 11, letterSpacing: 0.4, textTransform: "uppercase" }}>
+                      ★ {m.hostName ?? "Vert"}
+                    </span>
+                  </div>
+                  {/* Task #2362 — sitat over verts-svaret. */}
+                  {m.replyTo && (
+                    <div
+                      style={{
+                        borderLeft: "2px solid #d4af37",
+                        paddingLeft: 6,
+                        margin: "4px 0",
+                        fontSize: 11,
+                        color: "#cdb887",
+                        fontStyle: "italic",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                      data-testid={`text-host-reply-${m.id}`}
+                    >
+                      {m.replyTo.visitorId ? `${m.replyTo.visitorId}: ` : ""}{m.replyTo.text}
+                    </div>
+                  )}
+                  <span>{m.text}</span>
+                </div>
+              ) : (
+                <div key={`v-${m.id}`} style={{ fontSize: 13, padding: "2px 0" }} data-testid={`msg-chat-${m.id}`}>
+                  <span style={{ color: "#888", marginRight: 6 }}>
+                    {m.visitorId ? `${m.visitorId.slice(-4)}` : "anon"}:
+                  </span>
+                  <span>{m.text}</span>
+                </div>
+              ),
+            );
+          })()}
         </div>
 
         <form

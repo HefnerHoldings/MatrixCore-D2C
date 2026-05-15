@@ -242,6 +242,8 @@ async function runQuickTasks(): Promise<void> {
     // Task #2295 — BaaS webhook-leveranser: dispatch + retry-tick. Egen
     // intern paginering (50 om gangen) holder hver tikk lett.
     const { processPendingWebhookDeliveries } = await import("../services/webhook-dispatcher");
+    // Task #2302 — Multi-channel salg: 5-min lager-/ordre-sync.
+    const { processChannelQuickSync } = await import("./channel-sync");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -284,9 +286,10 @@ async function runQuickTasks(): Promise<void> {
       // basert på valid_from/valid_to). Logges i automation_runs.
       (await import("./bundle-season-flipper")).processBundleSeasonFlipper(),
       processPendingWebhookDeliveries(50),
+      processChannelQuickSync(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ContentAutoFill", "ReportDefinitions", "AutomationFlows", "AutomationPendingSteps", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "SurveySentimentBucketing", "StorefrontHealthCheck", "TrackingAutoPoll", "AdPublishStatusSync", "DunningTick", "DiscountAutoActivation", "BundleSeasonFlipper", "BaasWebhookDeliveries", "ChannelQuickSync"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -433,6 +436,12 @@ async function runHourlyTasks(): Promise<void> {
     // dedup'er per (kind, entityKey=frontId) innen `dedupWindowMinutes`, så
     // hourly cadence gir én varsling per front per ~time uten spam.
     const { processFrontBrandFallbackWatch } = await import("./front-brand-fallback-watch");
+    // Task #2296 — bygger product_feeds som er eldre enn 60 min eller
+    // aldri bygget. Holder Google Merchant / Meta Catalog ferske uten
+    // manuell "Re-bygg".
+    const { processFeedRebuild } = await import("./feed-rebuild");
+    // Task #2302 — Multi-channel salg: hourly produkt-/pris-sync.
+    const { processChannelHourlySync } = await import("./channel-sync");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -463,9 +472,13 @@ async function runHourlyTasks(): Promise<void> {
       processAiSuggestionCachePrune(),
       processAiSuggestionCacheSnapshot(),
       processFrontBrandFallbackWatch(),
+      processFeedRebuild(),
+      // Task #2305 — CDP V2 hourly reverse-ETL (frequency='hourly').
+      (await import("../services/cdp/reverse-etl")).runAllScheduledSyncs("hourly"),
+      processChannelHourlySync(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -658,6 +671,23 @@ async function runDailyTasks(): Promise<void> {
     const { processAudienceAnomalyDaily } = await import("./segment-anomaly");
     // Task #2114 — daglig snapshot/diff-trigger for "Segment-medlemskap endret"-workflows.
     const { processSegmentMembershipWorkflows } = await import("./segment-membership-workflows");
+    // Task #2305 — CDP V2: daglig prediksjons-scoring + reverse-ETL.
+    const { scoreAllModels } = await import("../services/cdp/predictions");
+    const { runAllScheduledSyncs } = await import("../services/cdp/reverse-etl");
+    // Task #2303 — søk + anbefalinger: nattlig rebuild av co-purchase-matrise,
+    // refresh av produkt-embeddings (kun nye/endrede SKU-er) og AI-forslag
+    // til synonymer fra no-results-queries. Idempotente pr. UTC-dag.
+    const { processCoPurchaseRebuild } = await import("./co-purchase-rebuild");
+    const { processProductEmbeddingsRefresh } = await import("./product-embeddings-refresh");
+    const { processSynonymAiSuggestionLoop } = await import("./synonym-ai-suggestion");
+    // Task #2326 — Nattlig CDP ML-modell-trening + drift-eval.
+    const { processCdpModelTraining } = await import("./cdp-model-training");
+    // Task #2361 — nattlig prune av `cdp_model_accuracy_history` så
+    // drift-evaluerings-historikken ikke vokser ubegrenset. Default
+    // retention 365 dager, konfigurerbar via system_settings
+    // (`cdp_accuracy_history_retention`) eller env
+    // (`CDP_ACCURACY_HISTORY_RETENTION_DAYS`, range 30–730).
+    const { processCdpAccuracyHistoryPrune } = await import("./cdp-accuracy-history-prune");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -716,6 +746,13 @@ async function runDailyTasks(): Promise<void> {
       processSearchSourceDropAlert(),
       processAudienceAnomalyDaily(),
       processSegmentMembershipWorkflows(),
+      scoreAllModels(null, { limit: 5000 }),
+      runAllScheduledSyncs("daily"),
+      processCoPurchaseRebuild(),
+      processProductEmbeddingsRefresh(),
+      processSynonymAiSuggestionLoop(),
+      processCdpModelTraining(),
+      processCdpAccuracyHistoryPrune(),
     ]);
 
     const tasks = [
@@ -766,6 +803,13 @@ async function runDailyTasks(): Promise<void> {
       "SearchSourceDropAlert",
       "AudienceAnomalyDetection",
       "SegmentMembershipWorkflows",
+      "CdpPredictionScoring",
+      "CdpReverseEtlDaily",
+      "CoPurchaseRebuild",
+      "ProductEmbeddingsRefresh",
+      "SynonymAiSuggestionLoop",
+      "CdpModelTraining",
+      "CdpAccuracyHistoryPrune",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

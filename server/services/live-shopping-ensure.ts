@@ -33,6 +33,8 @@ export async function ensureLiveShoppingTables(): Promise<void> {
           updated_at TIMESTAMP DEFAULT NOW() NOT NULL
         )
       `);
+      // Task #2345 — pinned host-chat-melding (id i live_show_events).
+      await db.execute(sql`ALTER TABLE live_shows ADD COLUMN IF NOT EXISTS pinned_host_message_id VARCHAR`);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS live_shows_front_slug_uq ON live_shows (front_id, slug)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS live_shows_front_idx ON live_shows (front_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS live_shows_status_idx ON live_shows (status)`);
