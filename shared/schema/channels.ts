@@ -98,6 +98,13 @@ export const productChannelAssignments = pgTable("product_channel_assignments", 
   categoryMapping: text("category_mapping"),
   lastSyncedAt: timestamp("last_synced_at"),
   lastError: text("last_error"),
+  // Task #2455 — Når Amazon/Google avviser en oppføring lagrer vi en
+  // menneskelig forklaring (årsak fra plattformen) her, og når admin
+  // sist ble varslet via e-post i `rejectionNotifiedAt`. Når statusen
+  // går tilbake til `active` nullstilles begge så et nytt avvik trigger
+  // varsel på nytt.
+  rejectionReason: text("rejection_reason"),
+  rejectionNotifiedAt: timestamp("rejection_notified_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

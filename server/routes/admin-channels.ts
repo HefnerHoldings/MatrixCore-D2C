@@ -173,7 +173,24 @@ async function listChannelOrdersForChannel(req: Request, res: Response) {
 
 async function listAssignments(req: Request, res: Response) {
   const channel = await loadChannel(req, res); if (!channel) return;
-  const rows = await db.select().from(productChannelAssignments)
+  const { products } = await import("@shared/schema/intelligence");
+  const rows = await db.select({
+    id: productChannelAssignments.id,
+    productId: productChannelAssignments.productId,
+    productName: products.name,
+    channelSku: productChannelAssignments.channelSku,
+    channelListingId: productChannelAssignments.channelListingId,
+    channelStatus: productChannelAssignments.channelStatus,
+    priceOverrideOre: productChannelAssignments.priceOverrideOre,
+    categoryMapping: productChannelAssignments.categoryMapping,
+    lastSyncedAt: productChannelAssignments.lastSyncedAt,
+    lastError: productChannelAssignments.lastError,
+    rejectionReason: productChannelAssignments.rejectionReason,
+    rejectionNotifiedAt: productChannelAssignments.rejectionNotifiedAt,
+    updatedAt: productChannelAssignments.updatedAt,
+  })
+    .from(productChannelAssignments)
+    .leftJoin(products, eq(products.id, productChannelAssignments.productId))
     .where(eq(productChannelAssignments.channelId, channel.id))
     .limit(500);
   res.json({ assignments: rows });

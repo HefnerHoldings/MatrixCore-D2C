@@ -18,6 +18,7 @@ import {
 } from "@shared/schema";
 import { products } from "@shared/schema/intelligence";
 import { ChannelAdapterError, type ChannelAdapter, type SyncResult, type PullOrdersResult } from "./types";
+import { markAssignmentRejected, updateAssignmentListing } from "./marketplace-base";
 
 function escapeXml(value: string): string {
   return value
@@ -84,16 +85,20 @@ export async function buildGoogleShoppingFeed(channel: Channel): Promise<{ xml: 
   const currency = String(settings.currency ?? "NOK");
   const condition = (settings.condition === "used" || settings.condition === "refurbished" ? settings.condition : "new") as "new" | "used" | "refurbished";
 
+  // Task #2455 — Hent også avviste assignments slik at vi kan re-validere
+  // og clear-rejection når feilen er rettet, ikke bare hoppe over dem.
   const assignments = await db.select({
+    id: productChannelAssignments.id,
     productId: productChannelAssignments.productId,
     channelSku: productChannelAssignments.channelSku,
     priceOverrideOre: productChannelAssignments.priceOverrideOre,
     categoryMapping: productChannelAssignments.categoryMapping,
+    channelStatus: productChannelAssignments.channelStatus,
   })
     .from(productChannelAssignments)
     .where(and(
       eq(productChannelAssignments.channelId, channel.id),
-      eq(productChannelAssignments.channelStatus, "active"),
+      sql`${productChannelAssignments.channelStatus} in ('active','rejected')`,
     ));
 
   const items: GoogleShoppingFeedItem[] = [];
@@ -105,7 +110,27 @@ export async function buildGoogleShoppingFeed(channel: Channel): Promise<{ xml: 
       const name = p.name;
       const desc = p.description ?? "";
       const priceOre = a.priceOverrideOre ?? p.basePriceOre ?? 0;
-      if (!slug || !name) continue;
+
+      // Task #2455 — Validér mot Google Merchant sine vanligste avvisnings-
+      // grunner FØR vi tar produktet inn i feed-en. Merchant Center poller
+      // feed-en og ville ellers avvist disse på sin side; ved å fange det
+      // her får admin et tydelig varsel med konkret årsak istedenfor en
+      // taus drop fra feeden.
+      const issues: string[] = [];
+      if (!slug) issues.push("Manglende slug (kan ikke bygge produkt-lenke)");
+      if (!name) issues.push("Manglende tittel (g:title)");
+      if (!desc.trim()) issues.push("Manglende beskrivelse (g:description)");
+      if (!priceOre || priceOre <= 0) issues.push("Manglende eller null pris (g:price)");
+      if (issues.length > 0) {
+        await markAssignmentRejected(a.id, `Google Merchant feed-validering: ${issues.join("; ")}`);
+        continue;
+      }
+
+      // Validering OK — hvis raden var avvist tidligere, fjern markeringen.
+      if (a.channelStatus === "rejected") {
+        await updateAssignmentListing(a.id, { channelListingId: a.channelSku ?? slug, clearRejection: true });
+      }
+
       items.push({
         id: a.channelSku ?? slug,
         title: name,

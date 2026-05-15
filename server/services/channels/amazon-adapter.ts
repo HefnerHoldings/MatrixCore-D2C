@@ -26,6 +26,7 @@ import {
   loadSecrets,
   marketplaceFetch,
   markActive,
+  markAssignmentRejected,
   persistChannelOrder,
   requireSecret,
   requireSetting,
@@ -103,14 +104,35 @@ async function pushListingForSku(channel: Channel, sellerId: string, marketplace
     },
   };
   try {
-    const res = await spFetch<{ status?: string; submissionId?: string; sku?: string }>(channel, `/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(sku)}`, {
+    const res = await spFetch<{ status?: string; submissionId?: string; sku?: string; issues?: Array<{ code?: string; message?: string; severity?: string }> }>(channel, `/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(sku)}`, {
       method: "PUT", body, query: { marketplaceIds: marketplaceId }, operation: `Amazon listings PUT ${sku}`,
     });
-    await updateAssignmentListing(row.assignmentId, { channelListingId: res.sku ?? sku });
+    // Task #2455 — Listings v2021-08-01 returnerer ofte HTTP 200 med
+    // `status="INVALID"` + `issues[]` for validerings-feil (manglende
+    // GTIN, dårlig bilde, prisbrudd osv.). Behandle disse som rejection.
+    const errorIssues = (res.issues ?? []).filter((i) => (i.severity ?? "ERROR").toUpperCase() === "ERROR");
+    if (res.status === "INVALID" || errorIssues.length > 0) {
+      const reason = errorIssues.length
+        ? errorIssues.map((i) => `${i.code ?? "VALIDATION"}: ${i.message ?? ""}`).join("; ")
+        : `Amazon avviste oppføringen (status=${res.status ?? "INVALID"}).`;
+      await markAssignmentRejected(row.assignmentId, reason);
+      return { ok: false, error: reason };
+    }
+    await updateAssignmentListing(row.assignmentId, { channelListingId: res.sku ?? sku, clearRejection: true });
     return { ok: true };
   } catch (err) {
     const msg = err instanceof ChannelAdapterError ? err.userMessage : String(err);
-    await updateAssignmentListing(row.assignmentId, { lastError: msg.slice(0, 500) });
+    // Task #2455 — Klassifiser 4xx api_error fra SP-API som rejection
+    // (input/validation feil), 5xx/timeout/auth blir vanlige sync-feil
+    // som vises i kanal-status-pill.
+    const isRejection = err instanceof ChannelAdapterError
+      && err.code === "api_error"
+      && /\(4\d\d\)/.test(err.userMessage);
+    if (isRejection) {
+      await markAssignmentRejected(row.assignmentId, msg);
+    } else {
+      await updateAssignmentListing(row.assignmentId, { lastError: msg.slice(0, 500) });
+    }
     return { ok: false, error: msg };
   }
 }
