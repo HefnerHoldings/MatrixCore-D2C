@@ -44,10 +44,18 @@ export default function BookingPage() {
   const [message, setMessage] = useState<string>("");
   const [clientSecret, setClientSecret] = useState<string>("");
   const [pubKey, setPubKey] = useState<string>("");
+  const [paidOre, setPaidOre] = useState<number | null>(null);
 
   const frontId = frontIdParam();
   const selected = useMemo(() => services.find((s) => s.id === serviceId), [services, serviceId]);
   const requiresPrepay = selected?.paymentMode === "deposit" || selected?.paymentMode === "full";
+  const prepayAmountOre = selected
+    ? selected.paymentMode === "full"
+      ? selected.priceOre
+      : selected.paymentMode === "deposit"
+        ? (selected.depositOre ?? selected.priceOre)
+        : 0
+    : 0;
 
   useEffect(() => {
     if (!frontId) return;
@@ -128,7 +136,16 @@ export default function BookingPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "feil");
       setStatus("ok");
-      setMessage(`Time bestilt — bekreftelses-mail sendt til ${email}.`);
+      if (stripePaymentIntentId) {
+        setPaidOre(prepayAmountOre);
+        const label = selected?.paymentMode === "deposit" ? "depositum" : "betalt";
+        setMessage(
+          `Time bestilt — ${label} ${prepayAmountOre / 100} kr. Bekreftelses-mail sendt til ${email}.`,
+        );
+      } else {
+        setPaidOre(null);
+        setMessage(`Time bestilt — bekreftelses-mail sendt til ${email}.`);
+      }
     } catch (err: unknown) {
       setStatus("error");
       setMessage(err instanceof Error ? err.message : String(err));
@@ -239,6 +256,9 @@ export default function BookingPage() {
         <p style={{ color: "crimson" }} data-testid="text-no-pubkey">Stripe-konfig mangler.</p>
       )}
       {status === "ok" && <p data-testid="text-booking-ok">{message}</p>}
+      {status === "ok" && paidOre !== null && (
+        <p data-testid="text-booking-paid">Betalt: {paidOre / 100} kr</p>
+      )}
       {status === "error" && <p data-testid="text-booking-error" style={{ color: "crimson" }}>{message}</p>}
     </section>
   );

@@ -46,6 +46,7 @@ export default function BilletterPage() {
   const [error, setError] = useState<string>("");
   const [clientSecret, setClientSecret] = useState<string>("");
   const [pubKey, setPubKey] = useState<string>("");
+  const [paidOre, setPaidOre] = useState<number | null>(null);
 
   const selectedType = types.find((t) => t.id === ttId);
   const requiresPay = !!selectedType && selectedType.priceOre > 0;
@@ -118,6 +119,11 @@ export default function BilletterPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "feil");
       setIssued(data.tickets || []);
+      if (stripePaymentIntentId && selectedType) {
+        setPaidOre(selectedType.priceOre * qty);
+      } else {
+        setPaidOre(null);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -139,6 +145,9 @@ export default function BilletterPage() {
       <section>
         <h1 data-testid="text-tickets-issued-title">Billettene dine</h1>
         <p>Vi har sendt QR-kode på e-post til {email}.</p>
+        {paidOre !== null && (
+          <p data-testid="text-tickets-paid">Betalt: {paidOre / 100} kr</p>
+        )}
         <ul style={{ display: "grid", gap: 8 }}>
           {issued.map((t) => (
             <li key={t.id} data-testid={`ticket-${t.id}`}>
