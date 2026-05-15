@@ -1,0 +1,150 @@
+// Task #2501 — Adapter for Instagram DM + TikTok DM. Konverterer
+// innkommende webhook-payload til ticket-message via `appendMessage` /
+// `createTicket`, og eksponerer `sendSocialDmReply` for outbound svar
+// fra agentens reply-flyt.
+import { and, eq } from "drizzle-orm";
+import { db } from "../../db";
+import {
+  helpdeskChannelCredentials,
+  helpdeskInboundIdempotency,
+  helpdeskTickets,
+} from "@shared/schema";
+import { logger } from "../../logger";
+import { appendMessage, createTicket, findCustomerForTicket } from "./ticket-store";
+
+const TAG = "SocialDmAdapter";
+
+export interface InboundSocialMessage {
+  tenantId: string;
+  provider: "instagram_dm" | "tiktok_dm";
+  externalAccountId: string;        // vår side / page id
+  conversationId: string;            // sender / channel-thread id
+  externalMessageId: string;
+  contactHandle: string | null;
+  contactName: string | null;
+  bodyText: string;
+}
+
+export async function ingestSocialDm(input: InboundSocialMessage): Promise<{ ticketId: string; deduped: boolean } | null> {
+  // Idempotens: samme externalMessageId må ikke gi to ticket-messages.
+  try {
+    await db.insert(helpdeskInboundIdempotency).values({
+      tenantId: input.tenantId,
+      channel: input.provider,
+      externalId: input.externalMessageId,
+    });
+  } catch (err) {
+    const msg = String(err instanceof Error ? err.message : err);
+    if (msg.includes("helpdesk_inbound_idem_uq")) {
+      return { ticketId: "", deduped: true };
+    }
+    throw err;
+  }
+
+  // Finn aktiv ticket for samme conversationId, ellers opprett.
+  const [existing] = await db.select().from(helpdeskTickets)
+    .where(and(
+      eq(helpdeskTickets.tenantId, input.tenantId),
+      eq(helpdeskTickets.channel, input.provider),
+      eq(helpdeskTickets.channelExternalId, input.conversationId),
+    )).limit(1);
+
+  let ticketId: string;
+  if (existing && existing.status !== "closed" && existing.status !== "solved") {
+    ticketId = existing.id;
+  } else {
+    const customerId = await findCustomerForTicket(input.tenantId, null, null);
+    const ticket = await createTicket({
+      tenantId: input.tenantId,
+      subject: input.bodyText.slice(0, 80) || `${input.provider} fra ${input.contactHandle ?? "ukjent"}`,
+      channel: input.provider,
+      channelExternalId: input.conversationId,
+      contactHandle: input.contactHandle,
+      contactName: input.contactName,
+      customerId,
+      metadata: { externalAccountId: input.externalAccountId },
+    });
+    ticketId = ticket.id;
+  }
+
+  await appendMessage({
+    tenantId: input.tenantId,
+    ticketId,
+    authorKind: "customer",
+    bodyText: input.bodyText,
+    channelMessageId: input.externalMessageId,
+  });
+  return { ticketId, deduped: false };
+}
+
+async function getCredential(tenantId: string, provider: "instagram_dm" | "tiktok_dm", externalAccountId: string) {
+  const [row] = await db.select().from(helpdeskChannelCredentials)
+    .where(and(
+      eq(helpdeskChannelCredentials.tenantId, tenantId),
+      eq(helpdeskChannelCredentials.provider, provider),
+      eq(helpdeskChannelCredentials.externalAccountId, externalAccountId),
+    )).limit(1);
+  return row ?? null;
+}
+
+export interface SendDmResult {
+  ok: boolean;
+  externalMessageId?: string;
+  error?: string;
+}
+
+export async function sendSocialDmReply(args: {
+  tenantId: string;
+  provider: "instagram_dm" | "tiktok_dm";
+  externalAccountId: string;
+  conversationId: string;       // sender id (IG) eller chat id (TikTok)
+  bodyText: string;
+}): Promise<SendDmResult> {
+  const cred = await getCredential(args.tenantId, args.provider, args.externalAccountId);
+  if (!cred?.accessToken) return { ok: false, error: "missing_credential" };
+
+  try {
+    if (args.provider === "instagram_dm") {
+      // Meta Graph API — Send messages.
+      const url = `https://graph.facebook.com/v19.0/${encodeURIComponent(cred.externalAccountId)}/messages`;
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messaging_product: "instagram",
+          recipient: { id: args.conversationId },
+          message: { text: args.bodyText },
+          access_token: cred.accessToken,
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, error: `meta:${r.status}:${(j as { error?: { message?: string } })?.error?.message ?? "unknown"}` };
+      return { ok: true, externalMessageId: (j as { message_id?: string }).message_id };
+    }
+    if (args.provider === "tiktok_dm") {
+      // TikTok Business Messaging API.
+      const url = "https://business-api.tiktok.com/open_api/v1.3/message/send/";
+      const r = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Access-Token": cred.accessToken,
+        },
+        body: JSON.stringify({
+          business_account_id: cred.externalAccountId,
+          conversation_id: args.conversationId,
+          message: { type: "text", text: args.bodyText },
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, error: `tiktok:${r.status}` };
+      const data = j as { data?: { message_id?: string }; message?: string; code?: number };
+      if (data.code && data.code !== 0) return { ok: false, error: `tiktok:${data.code}:${data.message}` };
+      return { ok: true, externalMessageId: data.data?.message_id };
+    }
+  } catch (err) {
+    logger.warn(TAG, "sendSocialDmReply kastet", { error: String(err) });
+    return { ok: false, error: String(err) };
+  }
+  return { ok: false, error: "unsupported_provider" };
+}

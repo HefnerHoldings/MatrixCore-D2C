@@ -253,6 +253,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "helpdesk-kb", label: "Knowledge-base", icon: <span>📖</span>, active: isActive("helpdesk-kb") },
         { id: "helpdesk-sla", label: "Helpdesk-SLA", icon: <span>⏱</span>, active: isActive("helpdesk-sla") },
         { id: "helpdesk-apningstider", label: "Åpningstider", icon: <span>◷</span>, active: isActive("helpdesk-apningstider") },
+        { id: "helpdesk-eskaleringer", label: "Eskaleringer", icon: <span>↑</span>, active: isActive("helpdesk-eskaleringer") },
+        { id: "helpdesk-rapporter", label: "Service-rapporter", icon: <span>▤</span>, active: isActive("helpdesk-rapporter") },
         { id: "rma",      label: "nav.items.returns",         icon: <span>↶</span>, active: isActive("rma") },
       ],
     },
