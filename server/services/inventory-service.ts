@@ -353,7 +353,7 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
     return { ok: true, skipped: true, reason: "not_standalone", mode };
   }
 
-  const [order] = await db.select({ id: orders.id, frontId: orders.frontId })
+  const [order] = await db.select({ id: orders.id, frontId: orders.frontId, tenantId: orders.tenantId })
     .from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!order) return { ok: false, error: `order ${orderId} not found` };
 
@@ -445,6 +445,27 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
       } else if (belowThreshold) {
         logger.info(TAG, `low stock after decrement`, {
           orderId, sku, newStock, threshold: row.lowStockThreshold, productInventoryId: row.id,
+        });
+      }
+      // Task #2390 — fire orb-/realtime-/webhook-varsel når lager
+      // krysser terskel eller går tomt. Best-effort, kjøres i bakgrunn.
+      // Tenant/front fra ordren — vi gjetter ALDRI tenant fra SKU.
+      if (oversell || belowThreshold) {
+        void import("./inventory-alerts").then(({ emitInventoryAlert }) =>
+          emitInventoryAlert({
+            orderId,
+            tenantId: order.tenantId ?? null,
+            frontId: order.frontId ?? null,
+            sku,
+            productInventoryId: row.id,
+            productName: sku,
+            newStock,
+            threshold: Number(row.lowStockThreshold),
+            oversell,
+            belowThreshold,
+          }),
+        ).catch((err) => {
+          logger.warn(TAG, "inventory-alert emit failed", { orderId, sku, err: String(err) });
         });
       }
       // Task #1842 — logg ordre-bevegelsen til stock_adjustments så

@@ -1,6 +1,8 @@
 import { useEscClose } from "./_shell";
-
 import { useTranslation } from "react-i18next";
+import { useMemo } from "react";
+import { useAdminWebhookDeliveries, formatRelative } from "@/hooks/useAdminApi";
+
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -37,10 +39,10 @@ const standardRecord: WebhookRecord = {
   navn: "Shopify → orders.created",
   url: "https://api.eksempel.no/hooks/shopify/orders",
   events: ["orders.created", "orders.updated"],
-  leveringer24: "412",
-  suksess: "99,8 %",
-  latens: "84 ms",
-  sist: "for 12 sek",
+  leveringer24: "—",
+  suksess: "—",
+  latens: "—",
+  sist: "—",
   status: "ok",
 };
 
@@ -50,14 +52,39 @@ const statusTone: Record<WebhookRecord["status"], { fg: string; label: string }>
   crit: { fg: "text-rose-600", label: "! feilet" },
 };
 
+function deliveryToneClass(success: boolean, status: number | null): string {
+  if (!success) return "bg-rose-50 text-rose-700 border-rose-200";
+  if (status && status >= 200 && status < 300) return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (status && status >= 400) return "bg-amber-50 text-amber-700 border-amber-200";
+  return "bg-slate-50 text-slate-600 border-slate-200";
+}
+
 export function WebhookDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: WebhookRecord }) {
   useEscClose(onClose);
+  useTranslation();
   const r = record ?? standardRecord;
   const tone = statusTone[r.status];
+  // Task #2390 — vis ekte leveranse-historikk fra
+  // /api/admin/webhooks/:id/deliveries istedenfor mock-tall.
+  const deliveriesQ = useAdminWebhookDeliveries(record?.id ?? null);
+  const deliveries = deliveriesQ.data ?? [];
+
+  const stats = useMemo(() => {
+    const last24Cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const last24 = deliveries.filter((d) => new Date(d.createdAt).getTime() >= last24Cutoff);
+    const success24 = last24.filter((d) => d.success).length;
+    const successRate = last24.length === 0 ? null : Math.round((success24 / last24.length) * 1000) / 10;
+    return {
+      total24: last24.length,
+      successRate,
+      attemptsTotal: deliveries.reduce((sum, d) => sum + (d.attemptCount ?? 1), 0),
+    };
+  }, [deliveries]);
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-webhook-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-webhook-detalj" />
-      <div className="absolute right-0 top-0 bottom-0 w-[560px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-webhook-detalj">
+      <div className="absolute right-0 top-0 bottom-0 w-[640px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-webhook-detalj">
         <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between">
           <div className="min-w-0 pr-3">
             <div className="text-base font-semibold text-slate-900" data-testid="text-webhook-navn">{r.navn}</div>
@@ -84,23 +111,87 @@ export function WebhookDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           <section className="grid grid-cols-3 gap-4">
             <div>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Leveringer 24t</div>
-              <div className="text-[20px] font-semibold text-slate-900 tabular-nums">{r.leveringer24}</div>
+              <div className="text-[20px] font-semibold text-slate-900 tabular-nums" data-testid="text-deliveries-24h">
+                {deliveriesQ.isLoading ? "…" : stats.total24}
+              </div>
             </div>
             <div>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Suksess</div>
-              <div className="text-[20px] font-semibold text-slate-900 tabular-nums">{r.suksess}</div>
+              <div className="text-[20px] font-semibold text-slate-900 tabular-nums" data-testid="text-deliveries-success">
+                {deliveriesQ.isLoading ? "…" : stats.successRate === null ? "—" : `${stats.successRate} %`}
+              </div>
             </div>
             <div>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Latens</div>
-              <div className="text-[20px] font-semibold text-slate-900 tabular-nums font-mono">{r.latens}</div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Forsøk totalt</div>
+              <div className="text-[20px] font-semibold text-slate-900 tabular-nums font-mono" data-testid="text-deliveries-attempts">
+                {deliveriesQ.isLoading ? "…" : stats.attemptsTotal}
+              </div>
             </div>
+          </section>
+
+          <section>
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">Siste leveranser</div>
+              <div className="text-[11px] text-slate-400">{deliveries.length} totalt</div>
+            </div>
+            {deliveriesQ.isLoading && (
+              <div className="text-[12px] text-slate-500" data-testid="state-deliveries-loading">Henter leveranser …</div>
+            )}
+            {deliveriesQ.isError && (
+              <div className="text-[12px] text-rose-600" data-testid="state-deliveries-error">
+                Klarte ikke hente leveranser: {(deliveriesQ.error as Error).message}
+              </div>
+            )}
+            {!deliveriesQ.isLoading && !deliveriesQ.isError && deliveries.length === 0 && (
+              <div className="text-[12px] text-slate-500 py-3 text-center border border-dashed border-slate-200 rounded" data-testid="empty-deliveries">
+                Ingen leveranser registrert enda.
+              </div>
+            )}
+            {deliveries.length > 0 && (
+              <ul className="space-y-2" data-testid="list-deliveries">
+                {deliveries.slice(0, 25).map((d) => (
+                  <li
+                    key={d.id}
+                    className={`border rounded px-3 py-2 ${deliveryToneClass(d.success, d.responseStatus)}`}
+                    data-testid={`row-delivery-${d.id}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[12px] font-mono truncate">
+                        {d.event}
+                      </div>
+                      <div className="text-[11px] tabular-nums shrink-0">
+                        {d.responseStatus ?? "—"} · {d.attemptCount ?? 1}× · {formatRelative(d.createdAt)}
+                      </div>
+                    </div>
+                    {d.responseBody && (
+                      <div className="text-[11px] font-mono opacity-80 mt-1 line-clamp-2 break-all" data-testid={`text-response-${d.id}`}>
+                        {d.responseBody.slice(0, 240)}
+                      </div>
+                    )}
+                    {d.payload && (
+                      <details className="mt-1.5">
+                        <summary className="text-[11px] text-slate-500 cursor-pointer hover:text-slate-700">
+                          Payload
+                        </summary>
+                        <pre className="text-[10px] font-mono opacity-80 mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all bg-white/60 border border-slate-200 rounded p-2" data-testid={`text-payload-${d.id}`}>
+                          {(() => {
+                            const raw = typeof d.payload === "string" ? d.payload : JSON.stringify(d.payload, null, 2);
+                            return raw.length > 2000 ? `${raw.slice(0, 2000)}\n… (${raw.length - 2000} tegn til)` : raw;
+                          })()}
+                        </pre>
+                      </details>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-test-webhook-drawer">◎ Test</button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-vis-logg-drawer">Vis logg</button>
-          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-rediger-webhook">{"Rediger"}</button>
+          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-rediger-webhook">Rediger</button>
         </div>
       </div>
     </div>

@@ -10983,6 +10983,61 @@ export function useMarkPlatformInvoicePaidMutation() {
   });
 }
 
+// Task #2390 — Tilkoblings-detaljer for KildeDetalj-siden.
+export interface SourceConnectionDetail {
+  kind: "site" | "connection";
+  id: string;
+  // site-felter
+  name?: string;
+  siteType?: string | null;
+  baseUrl?: string;
+  isActive?: boolean | null;
+  themeColor?: string | null;
+  stripeEnabled?: boolean | null;
+  hasWooCredentials?: boolean;
+  // connection-felter
+  platform?: string;
+  accountId?: string | null;
+  accountName?: string | null;
+  status?: string;
+  syncFrequency?: string | null;
+  lastSyncAt?: string | null;
+  lastSuccessfulSync?: string | null;
+  consecutiveErrors?: number;
+  tokenExpiresAt?: string | null;
+  syncError?: string | null;
+  hasAccessToken?: boolean;
+  hasRefreshToken?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export function useSourceConnectionDetail(sourceId: string | null) {
+  return useQuery<SourceConnectionDetail>({
+    queryKey: [`/api/admin/sources/${sourceId}/connection-detail`],
+    queryFn: () =>
+      fetchJson<SourceConnectionDetail>(
+        `/api/admin/sources/${sourceId}/connection-detail`,
+      ),
+    enabled: !!sourceId && (sourceId.startsWith("site-") || sourceId.startsWith("conn-")),
+    retry: false,
+  });
+}
+
+// Task #2390 — Engangs backfill av WooCommerce-ordrelinjer.
+export function useWooBackfillOrderItemsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ status: string; limit: number }, Error, { limit?: number } | undefined>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/admin/woo/backfill-order-items", input ?? {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/woo/sync-log"] });
+    },
+  });
+}
+
 export function useGeneratePlatformInvoiceMutation() {
   const qc = useQueryClient();
   return useMutation<

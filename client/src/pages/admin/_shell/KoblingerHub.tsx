@@ -7,6 +7,7 @@ import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
 import { WooConnectionPanel } from "@/components/admin/WooConnectionPanel";
+import { WooBackfillCard } from "./WooBackfillCard";
 import FrontProvisioningWizard from "./FrontProvisioningWizard";
 import { NyKoblingDialog, TestAlleDialog } from "./KoblingerActions";
 import {
@@ -675,6 +676,7 @@ function OversiktPane() {
   return (
     <>
       <WooConnectionPanel />
+      <WooBackfillCard />
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
           accent={accent}

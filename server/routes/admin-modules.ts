@@ -1642,4 +1642,89 @@ export function registerAdminModulesRoutes(app: Express): void {
       res.json({ snippets: rows });
     } catch (err) { fail(res, "GET snippets/active", err); }
   });
+
+  // Task #2390 — Tilkoblings-detaljer for KildeDetalj-siden. Resolver
+  // sourceId-konvensjonen `site-<id>` / `conn-<id>` (samme som
+  // source-health-check.ts) og returnerer ekte metadata fra `sites`
+  // eller `ad_platform_connections`.
+  app.get("/api/admin/sources/:sourceId/connection-detail", requireAdmin, async (req, res) => {
+    try {
+      // Sites og ad_platform_connections er global infrastruktur uten
+      // front-/tenant-kolonner. Vi krever derfor en global admin (uten
+      // front-binding) for å hindre at en front-bundet admin enumererer
+      // andre tenants' kobling-IDer (IDOR). Samme policy som
+      // `loadOwnedRow`-globale-rader: kun super-admin uten front.
+      if (getFrontId(req) !== null) {
+        return res.status(404).json({ error: "Not found" });
+      }
+      const sourceId = String(req.params.sourceId || "");
+      if (sourceId.startsWith("site-")) {
+        const id = sourceId.slice(5);
+        const { sites } = await import("@shared/schema/system");
+        const [row] = await db.select().from(sites).where(eq(sites.id, id)).limit(1);
+        if (!row) return res.status(404).json({ error: "Site not found" });
+        return res.json({
+          kind: "site",
+          id: row.id,
+          name: row.displayName ?? row.name,
+          siteType: row.siteType,
+          baseUrl: row.baseUrl,
+          isActive: row.isActive,
+          themeColor: row.themeColor,
+          stripeEnabled: row.stripeEnabled,
+          hasWooCredentials: Boolean(row.wooConsumerKey && row.wooConsumerSecret),
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        });
+      }
+      if (sourceId.startsWith("conn-")) {
+        const id = sourceId.slice(5);
+        const { adPlatformConnections } = await import("@shared/schema/marketing");
+        const [row] = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.id, id)).limit(1);
+        if (!row) return res.status(404).json({ error: "Connection not found" });
+        return res.json({
+          kind: "connection",
+          id: row.id,
+          platform: row.platform,
+          accountId: row.accountId,
+          accountName: row.accountName,
+          status: row.status,
+          syncFrequency: row.syncFrequency,
+          lastSyncAt: row.lastSyncAt,
+          lastSuccessfulSync: row.lastSuccessfulSync,
+          consecutiveErrors: row.consecutiveErrors ?? 0,
+          tokenExpiresAt: row.tokenExpiresAt,
+          syncError: row.syncError,
+          hasAccessToken: Boolean(row.accessToken),
+          hasRefreshToken: Boolean(row.refreshToken),
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        });
+      }
+      return res.status(400).json({ error: "Unknown source-id format. Expected site-<id> or conn-<id>." });
+    } catch (err) { fail(res, "GET source connection-detail", err); }
+  });
+
+  // Task #2390 — Engangs backfill av WooCommerce-ordrelinjer for ordre
+  // som er importert uten linje-detaljer. Returnerer wooSyncLog-id som
+  // klienten kan polle via /api/admin/woo-sync-log.
+  app.post("/api/admin/woo/backfill-order-items", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        limit: z.number().int().min(1).max(5000).optional(),
+      });
+      const parsed = schema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request", details: parsed.error.issues });
+      }
+      const limit = parsed.data.limit ?? 200;
+      const { backfillWooOrderItems } = await import("../woocommerce");
+      // Fire-and-forget; jobben skriver til wooSyncLog underveis. Klient
+      // kan poll'e /api/admin/woo-sync-log for fremdrift.
+      void backfillWooOrderItems({ limit }).catch((err) =>
+        logger.error("WooBackfill", "backfill failed", { err: String(err) }),
+      );
+      res.status(202).json({ status: "started", limit });
+    } catch (err) { fail(res, "POST woo/backfill-order-items", err); }
+  });
 }
