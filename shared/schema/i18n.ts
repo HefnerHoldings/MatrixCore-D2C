@@ -33,7 +33,7 @@ export type SupportedLocale = typeof SUPPORTED_LOCALES[number];
 export const RATE_MODES = ["manual", "ecb_daily"] as const;
 export type RateMode = typeof RATE_MODES[number];
 
-export const RATE_SOURCES = ["ecb", "manual", "fallback"] as const;
+export const RATE_SOURCES = ["ecb", "norges-bank", "manual", "fallback"] as const;
 export type RateSource = typeof RATE_SOURCES[number];
 
 // ---- currency_rates ------------------------------------------------------

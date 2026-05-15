@@ -16,10 +16,11 @@ const nav = nettbutikkNav("b2b");
 
 // Task #2412 — "prislister"-fanen er fjernet sammen med legacy
 // `b2b_price_lists*`-tabellene. Bruk unified-pricing-flyten i stedet.
-type TabId = "kunder" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
+type TabId = "kunder" | "rfq" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "kunder", label: "Bedriftskunder" },
+  { id: "rfq", label: "RFQ" },
   { id: "tilbud", label: "Tilbud" },
   { id: "godkjenninger", label: "Godkjenninger" },
   { id: "kontrakt", label: "Kontrakt-priser" },
@@ -1088,6 +1089,113 @@ function KontraktPanel() {
   );
 }
 
+type RfqRow = {
+  id: string;
+  rfqNumber: string;
+  status: string;
+  contactName: string | null;
+  contactEmail: string | null;
+  currency: string;
+  businessAccountId: string | null;
+  createdAt: string;
+};
+
+function RfqPanel() {
+  const { data, isLoading } = useQuery({
+    queryKey: ["b2b", "rfq"],
+    queryFn: () => getJSON<{ items: RfqRow[] }>("/api/admin/b2b/rfq"),
+  });
+  const { data: approvalsData } = useQuery({
+    queryKey: ["b2b", "approvals"],
+    queryFn: () => getJSON<{ items: Array<{ id: string; amountOre: number; currency: string; status: string; requestedAt: string }> }>("/api/admin/b2b/approvals"),
+  });
+  const setStatus = useMutation({
+    mutationFn: async (vars: { id: string; status: string }) => {
+      const r = await apiRequest("PATCH", `/api/admin/b2b/rfq/${vars.id}/status`, { status: vars.status });
+      return r.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["b2b", "rfq"] }),
+  });
+
+  const items = data?.items ?? [];
+  const approvals = approvalsData?.items ?? [];
+
+  return (
+    <div className="space-y-6">
+      <Card title="RFQ-køen" action={<span className="text-xs text-slate-500" data-testid="text-rfq-count">{items.length} forespørsler</span>}>
+        {isLoading ? (
+          <div className="text-sm text-slate-500 py-4">Laster RFQ...</div>
+        ) : items.length === 0 ? (
+          <div className="text-sm text-slate-500 py-4">Ingen forespørsler ennå. Kunder kan sende inn fra <code>/b2b</code>.</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-xs text-slate-500">
+              <tr>
+                <th className="text-left px-2 py-1">Nummer</th>
+                <th className="text-left px-2 py-1">Kontakt</th>
+                <th className="text-left px-2 py-1">Valuta</th>
+                <th className="text-left px-2 py-1">Status</th>
+                <th className="text-left px-2 py-1">Opprettet</th>
+                <th className="text-right px-2 py-1">Handling</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((r) => (
+                <tr key={r.id} className="border-t border-slate-200" data-testid={`row-rfq-${r.id}`}>
+                  <td className="px-2 py-1 font-mono text-xs">{r.rfqNumber}</td>
+                  <td className="px-2 py-1">{r.contactName ?? "-"}<br /><span className="text-xs text-slate-500">{r.contactEmail ?? ""}</span></td>
+                  <td className="px-2 py-1">{r.currency}</td>
+                  <td className="px-2 py-1">
+                    <select
+                      value={r.status}
+                      onChange={(e) => setStatus.mutate({ id: r.id, status: e.target.value })}
+                      className="px-1.5 py-0.5 rounded border border-slate-300 text-xs"
+                      data-testid={`select-rfq-status-${r.id}`}
+                    >
+                      {["new", "in_review", "quoted", "won", "lost", "expired"].map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-2 py-1 text-xs text-slate-500">{fmtDate(r.createdAt)}</td>
+                  <td className="px-2 py-1 text-right text-xs text-slate-500">RFQ → tilbud krever pris pr. linje (API).</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
+      <Card title="Ventende godkjenninger" action={<span className="text-xs text-slate-500">{approvals.length}</span>}>
+        {approvals.length === 0 ? (
+          <div className="text-sm text-slate-500 py-4">Ingen ventende godkjenninger.</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-xs text-slate-500">
+              <tr>
+                <th className="text-left px-2 py-1">ID</th>
+                <th className="text-right px-2 py-1">Beløp</th>
+                <th className="text-left px-2 py-1">Status</th>
+                <th className="text-left px-2 py-1">Forespurt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {approvals.map((a) => (
+                <tr key={a.id} className="border-t border-slate-200" data-testid={`row-approval-inline-${a.id}`}>
+                  <td className="px-2 py-1 font-mono text-xs">{a.id.slice(0, 8)}</td>
+                  <td className="px-2 py-1 text-right">{(a.amountOre / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2 })} {a.currency}</td>
+                  <td className="px-2 py-1">{a.status}</td>
+                  <td className="px-2 py-1 text-xs text-slate-500">{fmtDate(a.requestedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 function PurringPanel() {
   const { data, isLoading } = useQuery({
     queryKey: ["b2b", "dunning"],
@@ -1190,6 +1298,7 @@ export default function B2B() {
       </div>
 
       {tab === "kunder" && <KunderPanel />}
+      {tab === "rfq" && <RfqPanel />}
       {tab === "tilbud" && <TilbudPanel />}
       {tab === "godkjenninger" && <GodkjenningerPanel />}
       {tab === "kontrakt" && <KontraktPanel />}

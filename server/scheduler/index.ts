@@ -508,6 +508,14 @@ async function runDailyTasks(): Promise<void> {
   try {
     logger.info("Scheduler", `Running daily tasks for ${today}`);
 
+    // Task #2441 — Norges Bank-valutakurs-sync (best-effort, fail-soft).
+    try {
+      const { processNorgesBankDailySync } = await import("./norges-bank-rate-sync");
+      await processNorgesBankDailySync();
+    } catch (err: unknown) {
+      logger.warn("Scheduler", "NorgesBankSync feilet", { err: String(err) });
+    }
+
     // Task #2248 — månedlig plattform-fakturering (gated til 1.–3. mot forrige periode).
     try {
       const { processPlatformBillingMonthly } = await import("./platform-billing-monthly");

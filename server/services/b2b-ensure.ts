@@ -199,6 +199,67 @@ export async function ensureB2BTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS contract_pricing_product_idx ON contract_pricing_agreements (product_id)`);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS contract_pricing_uq ON contract_pricing_agreements (business_account_id, product_id, variant_id, year)`);
 
+      // Task #2441 — RFQ-tabeller (Drizzle-skjema: shared/schema/b2b-rfq.ts).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS rfq_requests (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id VARCHAR NOT NULL,
+          rfq_number TEXT NOT NULL,
+          business_account_id VARCHAR,
+          customer_id VARCHAR,
+          contact_name TEXT,
+          contact_email TEXT,
+          contact_phone TEXT,
+          currency TEXT NOT NULL DEFAULT 'NOK',
+          message TEXT,
+          status TEXT NOT NULL DEFAULT 'new',
+          assigned_to_user_id VARCHAR,
+          quote_id VARCHAR,
+          metadata JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS rfq_requests_tenant_number_uq ON rfq_requests (tenant_id, rfq_number)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_requests_tenant_idx ON rfq_requests (tenant_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_requests_status_idx ON rfq_requests (status)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_requests_account_idx ON rfq_requests (business_account_id)`);
+
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS rfq_lines (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          rfq_id VARCHAR NOT NULL REFERENCES rfq_requests(id) ON DELETE CASCADE,
+          product_id VARCHAR,
+          variant_id VARCHAR,
+          description TEXT NOT NULL,
+          sku TEXT,
+          quantity INTEGER NOT NULL DEFAULT 1,
+          target_unit_price_ore INTEGER,
+          notes TEXT,
+          position INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_lines_rfq_idx ON rfq_lines (rfq_id)`);
+
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS rfq_audit (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id VARCHAR NOT NULL,
+          rfq_id VARCHAR,
+          quote_id VARCHAR,
+          approval_id VARCHAR,
+          action TEXT NOT NULL,
+          actor_user_id VARCHAR,
+          actor_customer_id VARCHAR,
+          details JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_audit_tenant_idx ON rfq_audit (tenant_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_audit_rfq_idx ON rfq_audit (rfq_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_audit_quote_idx ON rfq_audit (quote_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS rfq_audit_created_idx ON rfq_audit (created_at)`);
+
       logger.info(`[${TAG}] B2B-tabeller sikret (idempotent).`);
     } catch (err) {
       logger.error(`[${TAG}] Klarte ikke sikre B2B-tabeller`, { err: (err as Error).message });

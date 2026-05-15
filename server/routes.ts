@@ -1275,6 +1275,11 @@ export async function registerRoutes(
   // godkjenninger, kontrakts-priser, forfalls-pipeline).
   const { registerAdminB2BRoutes } = await import("./routes/admin-b2b");
   registerAdminB2BRoutes(app);
+  // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
+  const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
+  registerPublicQuotePortalRoutes(app);
+  const { registerStorefrontB2BRoutes } = await import("./routes/storefront-b2b");
+  registerStorefrontB2BRoutes(app);
   // Task #2411 — Unified prislister-admin (Steg 6 fra Task #2375).
   const { registerAdminUnifiedPricingRoutes } = await import("./routes/admin-unified-pricing");
   registerAdminUnifiedPricingRoutes(app);
