@@ -433,6 +433,10 @@ async function runHourlyTasks(): Promise<void> {
     // dedup'er per (kind, entityKey=frontId) innen `dedupWindowMinutes`, så
     // hourly cadence gir én varsling per front per ~time uten spam.
     const { processFrontBrandFallbackWatch } = await import("./front-brand-fallback-watch");
+    // Task #2296 — bygger product_feeds som er eldre enn 60 min eller
+    // aldri bygget. Holder Google Merchant / Meta Catalog ferske uten
+    // manuell "Re-bygg".
+    const { processFeedRebuild } = await import("./feed-rebuild");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -463,9 +467,10 @@ async function runHourlyTasks(): Promise<void> {
       processAiSuggestionCachePrune(),
       processAiSuggestionCacheSnapshot(),
       processFrontBrandFallbackWatch(),
+      processFeedRebuild(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

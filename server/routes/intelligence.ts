@@ -471,6 +471,8 @@ export function registerIntelligenceRoutes(app: Express) {
         costPriceOre: products.costPriceOre,
         costBasisSource: products.costBasisSource,
         currency: products.currency,
+        // Task #2296 — PIM master-status (draft/review/approved/published).
+        masterStatus: products.masterStatus,
         primaryImageUrl,
       }).from(products);
       // Task #1424 — `missingImage`-filteret bruker NOT EXISTS mot

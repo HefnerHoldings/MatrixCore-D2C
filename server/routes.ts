@@ -614,6 +614,15 @@ export async function registerRoutes(
     logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2296 — PIM + DAM kolonner og tabeller. Idempotent.
+  try {
+    const { ensurePimDamSchema } = await import("./services/pim-dam-ensure");
+    await ensurePimDamSchema();
+    logger.info("PIM/DAM", "Schema verified");
+  } catch (err: unknown) {
+    logger.error("PIM/DAM", "ensurePimDamSchema failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #2301 — Backfill capabilities for eksisterende fronter som ikke har
   // noen rader i `front_capabilities`. Hint = har fronten checkout-feature i
   // `front_feature_flags`? → "webshop", ellers "website".
@@ -1157,6 +1166,16 @@ export async function registerRoutes(
   // session-baserte endepunkter under /api/admin/me/*.
   const { registerAdminMultiTenantRoutes } = await import("./routes/admin-multi-tenant");
   registerAdminMultiTenantRoutes(app);
+
+  // Task #2296 — PIM + DAM + product-feeds + public feeds.
+  const { registerAdminPimRoutes } = await import("./routes/admin-pim");
+  const { registerAdminDamRoutes } = await import("./routes/admin-dam");
+  const { registerAdminProductFeedRoutes } = await import("./routes/admin-product-feeds");
+  const { registerPublicFeedRoutes } = await import("./routes/public-feeds");
+  registerAdminPimRoutes(app);
+  registerAdminDamRoutes(app);
+  registerAdminProductFeedRoutes(app);
+  registerPublicFeedRoutes(app);
 
   // Lexi voice-orb (chat, voice, proaktive varsler)
   const lexiOrbRoutes = (await import("./routes/lexiOrbRoutes")).default;

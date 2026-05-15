@@ -151,6 +151,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #946 — Eier-styrt påminnelses-tekst og terskler for utløpende gavekort.
       "gavekort-paminnelser": "GavekortPaminnelser",
       prod: "Produkter",
+      // Task #2296 — PIM master + DAM-bibliotek + signerte produkt-feeds.
+      "produkt-master": "ProduktMaster",
+      "produkt-bibliotek": "ProduktBibliotek",
+      "produkt-feeds": "ProduktFeeds",
       lager: "Lager",
       // Task #450 — innkjøps-ordrer mot leverandør.
       innkjop: "Innkjopsordrer",
