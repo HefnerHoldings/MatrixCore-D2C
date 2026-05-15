@@ -231,6 +231,31 @@ export function CoreOrbContainer() {
     autoAnimRef.current = requestAnimationFrame(animate);
   }, []);
 
+  // Snap orb back to its default home position whenever the user
+  // navigates to a new admin page. This gives the orb a predictable
+  // location after every "page load" within the SPA, matching the
+  // fresh-mount behaviour from loadPosition().
+  const lastResetLocationRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isDragging) return;
+    // Only react to pathname-level changes — ignore query/hash churn from
+    // filters, tabs and drawer params so we don't snap on every chip click.
+    const pathnameKey = location.split("?")[0].split("#")[0];
+    if (lastResetLocationRef.current === pathnameKey) return;
+    lastResetLocationRef.current = pathnameKey;
+    if (autoMoveTimerRef.current) {
+      clearTimeout(autoMoveTimerRef.current);
+      autoMoveTimerRef.current = null;
+    }
+    const home = getHomePosition();
+    homePositionRef.current = home;
+    const current = positionRef.current;
+    if (Math.abs(current.x - home.x) < 1 && Math.abs(current.y - home.y) < 1) {
+      return;
+    }
+    animateToPosition(home, 500);
+  }, [location, isDragging, animateToPosition]);
+
   const flyToElement = useCallback(
     (targetId: string) => {
       const el = findElement(targetId);
