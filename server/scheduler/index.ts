@@ -555,6 +555,8 @@ async function runDailyTasks(): Promise<void> {
     const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");
     const { processSignaturePromotion, processSupervisedTraining } = await import("./behavior-jobs");
     const { processAccountingConnectorSync } = await import("./accounting-sync");
+    // Task #2493 — kvartalsvis EU OSS-rapport (idempotent på (tenant, year, quarter)).
+    const { processTaxOssQuarterly } = await import("./tax-oss-quarterly");
     const { processDisputeSync } = await import("../services/payments/disputes-service");
     // Task #486 — daglig kvote-sjekk + månedlig plattform-fakturering
     // (gated til 1.–3. i måneden mot forrige periode for tidlig-i-måned vindu).
@@ -743,6 +745,7 @@ async function runDailyTasks(): Promise<void> {
       processSignaturePromotion(),
       processSupervisedTraining(),
       processAccountingConnectorSync(),
+      processTaxOssQuarterly(),
       processDisputeSync(),
       runQuotaAlertCheck(),
       tenantInvoiceTask,

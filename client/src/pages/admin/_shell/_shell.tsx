@@ -679,8 +679,10 @@ function DevModeBanner() {
 // skal sidebaren markere "Automatisering"-raden (id `auto`) som aktiv.
 const AUTOMATISERING_IDS = new Set(["auto", "autobygger", "workflows", "workflows-bygger", "workflows-kjoringer"]);
 const AI_SENTER_IDS = new Set(["ai", "ai-stemme", "ai-pol", "ai-prompts", "mcp-klienter", "annonse-dna"]);
-const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose"]);
+const RAPPORTER_IDS = new Set(["rapport", "regnskap-rapport", "nattrapporter", "inntekts-prognose", "skatte-rapporter"]);
 const ORG_IDS = new Set(["org-profil", "dom-lok", "sso", "team", "fakt-abo", "audit", "tilgang-logg", "gdpr"]);
+// Task #2493 — Skatt-konfig grupperes under "Innstillinger" (innst).
+const INNST_IDS = new Set(["innst", "skatt-konfig"]);
 const FUNKSJONER_IDS = new Set(["funksjoner", "funksjoner-per-front"]);
 
 export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
@@ -775,7 +777,11 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
     {
       label: "nav.sections.account",
       items: [
-        { id: "innst", label: "nav.items.settings", icon: <span>⚙</span>, active: isActive("innst") },
+        { id: "innst", label: "nav.items.settings", icon: <span>⚙</span>, active: groupActive(INNST_IDS) },
+        // Task #2493 — Skatt-rapporter (OSS, tolldeklarasjoner) +
+        // skatt-konfig (per-land providers, VAT-validering).
+        { id: "skatte-rapporter", label: "Skatte-rapporter", icon: <span>§</span>, active: isActive("skatte-rapporter") },
+        { id: "skatt-konfig",     label: "Skatt-konfig",     icon: <span>%</span>, active: isActive("skatt-konfig") },
       ],
     },
   ];

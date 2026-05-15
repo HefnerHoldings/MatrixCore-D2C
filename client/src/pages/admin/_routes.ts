@@ -69,6 +69,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "plattform-fakturering": "PlattformFakturering",
       // Regnskaps-rapporter (Task #228)
       "regnskap-rapport": "RegnskapsRapport",
+      // Task #2493 — Tax-engine for utland: OSS-rapporter, CN22/CN23, og
+      // per-land provider-konfig (built-in / Avalara / TaxJar).
+      "skatte-rapporter": "SkatteRapporter",
+      "skatt-konfig": "TaxKonfig",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
       // Task #1090 — Felles oversikt over alle butikk-import-jobber på

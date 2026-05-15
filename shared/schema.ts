@@ -59,3 +59,4 @@ export * from "./schema/sso";
 export * from "./schema/marketplace";
 export * from "./schema/observability";
 export * from "./schema/mobile";
+export * from "./schema/tax";

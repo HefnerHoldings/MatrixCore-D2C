@@ -67,6 +67,10 @@ export const products = pgTable("products", {
   // vendor_commission_rules for dette spesifikke produktet (NULL = bruk regel).
   vendorId: varchar("vendor_id"),
   vendorCommissionBps: integer("vendor_commission_bps"),
+  // Task #2493 — MVA-kategori (tax_rates.product_category-enum, f.eks
+  // 'standard' / 'reduced' / 'ebook' / 'food'). NULL ⇒ tax-engine
+  // bruker 'standard'. Settes per produkt fra PIM når avvikende sats.
+  taxCategory: text("tax_category"),
   // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
   // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
   // `db:push` ikke dropper dem mellom store-import-jobber.

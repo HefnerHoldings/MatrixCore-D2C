@@ -1102,6 +1102,92 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     return { ok: false, httpStatus: 400, code: "order_create_failed", message: "Kunne ikke opprette ordre. Prøv igjen." };
   }
 
+  // Task #2493 — Snapshot skatte-beregning per ordre-linje. Kjøres ETTER
+  // at ordre + items er committet, slik at vi har stabile orderItem-id-er
+  // å peke på. Best-effort: feil her må ikke rulle tilbake ordren.
+  void (async () => {
+    try {
+      const { calculateAndPersistTaxes } = await import("./tax");
+      // Hent også produkt-MVA-kategori via JOIN, så reduserte satser
+      // (e-bok/mat) faktisk anvendes ved snapshot. Kategori-default
+      // i tax-providerne er 'standard' når NULL.
+      const itemRows = await db.execute<{
+        id: string; unit_price: number; quantity: number; tax_category: string | null;
+      }>(sql`
+        SELECT oi.id, oi.unit_price, oi.quantity, p.tax_category
+          FROM order_items oi
+          LEFT JOIN products p ON p.id = oi.product_id
+         WHERE oi.order_id = ${createdOrderId}
+      `);
+      const lines = (itemRows.rows ?? []).map((r) => ({
+        orderItemId: r.id,
+        taxableAmountOre: (Number(r.unit_price) || 0) * (Number(r.quantity) || 1),
+        quantity: Number(r.quantity) || 1,
+        productCategory: (r.tax_category ?? "standard") as
+          | "standard" | "reduced" | "super_reduced" | "zero" | "exempt"
+          | "ebook" | "food" | "clothing" | "digital_service",
+      }));
+      if (lines.length === 0) return;
+      const tenantRows = await db.execute<{ tenant_id: string | null }>(sql`
+        SELECT tenant_id FROM orders WHERE id = ${createdOrderId} LIMIT 1
+      `);
+      const tenantId = tenantRows.rows?.[0]?.tenant_id ?? null;
+      await calculateAndPersistTaxes({
+        orderId: createdOrderId,
+        tenantId,
+        address: {
+          countryCode: (input.marketCode ?? "NO").toUpperCase(),
+          postalCode: input.zipCode,
+          city: input.city,
+        },
+        lines,
+        isB2B: !!input.orgNumber,
+        customerVatNumber: input.orgNumber ?? null,
+      });
+
+      // Task #2493 — auto-generér CN22/CN23 ved forsendelse ut av tollunion
+      // (NO sender til alt utenom NO). PostNord/Bring-adapteren leser den
+      // nyeste raden ved pakke-bestilling.
+      const dest = (input.marketCode ?? "NO").toUpperCase();
+      const { requiresCustomsDeclaration, generateCustomsDeclaration } = await import("./tax");
+      if (requiresCustomsDeclaration(dest, "NO")) {
+        // ØRE → EUR-cent: grov omregning 1 EUR ≈ 11.50 NOK. Nøyaktig
+        // valuta-konvertering kan komme i en oppfølgings-task; her er
+        // målet å levere et papir som tollvesenet aksepterer.
+        const NOK_PER_EUR = 11.5;
+        const items = (itemRows.rows ?? []).map((r) => {
+          const unitOre = Number(r.unit_price) || 0;
+          const qty = Number(r.quantity) || 1;
+          return {
+            hsCode: "9999.99.99",
+            description: "Vare",
+            quantity: qty,
+            unitValueEurCents: Math.round(unitOre / NOK_PER_EUR),
+            weightGrams: 250,
+          };
+        });
+        if (items.length > 0) {
+          try {
+            await generateCustomsDeclaration({
+              orderId: createdOrderId,
+              destinationCountry: dest,
+              originCountry: "NO",
+              items,
+            });
+          } catch (e) {
+            logger.warn("CheckoutPipeline", "customs declaration failed (order still committed)", {
+              orderId: createdOrderId, error: e instanceof Error ? e.message : String(e),
+            });
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn("CheckoutPipeline", "tax snapshot failed (order still committed)", {
+        orderId: createdOrderId, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  })();
+
   // Skriv identity-graf-kanter etterpå (krever orderId)
   try {
     await recordOrderAndEvaluate({
