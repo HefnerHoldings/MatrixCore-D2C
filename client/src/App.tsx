@@ -47,6 +47,10 @@ const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const FraudProfiles = lazy(() => import("@/pages/admin/_shell/FraudProfiles"));
 const FraudSignatures = lazy(() => import("@/pages/admin/_shell/FraudSignatures"));
 const LexiAuditPage = lazy(() => import("@/pages/admin/LexiAuditPage"));
+// Task #2492 — Vendor-portal (Marketplace MVP-1).
+const VendorLoginPage = lazy(() => import("@/pages/vendor/VendorLogin"));
+const VendorActivatePage = lazy(() => import("@/pages/vendor/VendorActivate"));
+const VendorPortalPage = lazy(() => import("@/pages/vendor/VendorPortal"));
 
 // Staff-/transaksjons-ruter (ikke storefront-publikum, ikke admin-shell):
 // disse blir i admin-bundlen fordi de er korte tokeniserte stier som
@@ -296,6 +300,11 @@ function Router() {
         <Route path="/tilbud/:token" component={PublicOfferPage} />
         {/* Task #2328 — POS-PWA. Standalone, pairing-token + PIN. */}
         <Route path="/pos" component={PosPwa} />
+        {/* Task #2492 — Vendor-portal (Marketplace). Egen sesjon på
+            /api/vendor; UI bor utenfor admin-shellet. */}
+        <Route path="/vendor/aktiver/:token" component={VendorActivatePage} />
+        <Route path="/vendor/login" component={VendorLoginPage} />
+        <Route path="/vendor/:rest*" component={VendorPortalPage} />
         {/* Task #2443 — alias for å matche acceptance-spec
             (`/admin/salg/kanaler/...`). Eksisterende sider bor under
             `/admin/nettbutikk/kanaler` og `/admin/nettbutikk/kanal/:id`. */}

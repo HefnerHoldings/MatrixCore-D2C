@@ -56,3 +56,4 @@ export * from "./schema/pos";
 export * from "./schema/profit-engine";
 export * from "./schema/unified-pricing";
 export * from "./schema/sso";
+export * from "./schema/marketplace";

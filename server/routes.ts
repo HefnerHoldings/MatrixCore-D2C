@@ -1278,6 +1278,19 @@ export async function registerRoutes(
   // godkjenninger, kontrakts-priser, forfalls-pipeline).
   const { registerAdminB2BRoutes } = await import("./routes/admin-b2b");
   registerAdminB2BRoutes(app);
+  // Task #2492 — Marketplace / multi-vendor MVP-1 (vendors, KYC,
+  // kommisjons-regler, payouts via Stripe Connect). Vendor-portal-sesjon
+  // mountes FØR vendor-route-handlere så req.session er tilgjengelig.
+  const { setupVendorPortalSession } = await import("./auth");
+  setupVendorPortalSession(app);
+  const { registerAdminMarketplaceRoutes } = await import("./routes/admin-marketplace");
+  registerAdminMarketplaceRoutes(app);
+  const { registerVendorPortalRoutes } = await import("./routes/vendor-portal");
+  registerVendorPortalRoutes(app);
+  const { registerMarketplaceStripeWebhookRoutes } = await import("./routes/marketplace-stripe-webhook");
+  registerMarketplaceStripeWebhookRoutes(app);
+  const { ensureMarketplaceTables } = await import("./services/marketplace/ensure-tables");
+  ensureMarketplaceTables().catch((err) => logger.warn("marketplace/ensure", "" + (err as Error).message));
   // Task #2441 — public quote portal + storefront B2B + /b2b RFQ-side.
   const { registerPublicQuotePortalRoutes } = await import("./routes/public-quote-portal");
   registerPublicQuotePortalRoutes(app);

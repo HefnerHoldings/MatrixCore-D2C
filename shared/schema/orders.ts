@@ -865,6 +865,15 @@ export const orderItems = pgTable("order_items", {
   landedCostOre: integer("landed_cost_ore"),
   fulfillmentMethod: text("fulfillment_method"),
   originWarehouseId: varchar("origin_warehouse_id"),
+  // Task #2492 — Marketplace MVP-1. Splittet payout per linje. Når
+  // `vendorId` er satt tilhører linja en tredjeparts-vendor (vendors.id);
+  // null = tenantens egen butikk. `vendorAmountOre` + `platformCommissionOre`
+  // er snapshot fra checkout-pipeline (commissionResolverFor + applyCommission)
+  // og beholdes selv om kommisjons-reglene endres senere. Sum bør være lik
+  // unitPrice * quantity for vendor-linjer.
+  vendorId: varchar("vendor_id"),
+  vendorAmountOre: integer("vendor_amount_ore"),
+  platformCommissionOre: integer("platform_commission_ore"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("order_items_order_idx").on(table.orderId),
@@ -872,6 +881,7 @@ export const orderItems = pgTable("order_items", {
   index("order_items_product_slug_idx").on(table.productSlug),
   index("order_items_bundle_instance_idx").on(table.bundleInstanceId),
   index("order_items_parent_bundle_idx").on(table.parentBundleId),
+  index("order_items_vendor_idx").on(table.vendorId),
 ]);
 
 export const insertOrderItemSchema = createInsertSchema(orderItems).omit({

@@ -152,6 +152,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #2374 — Lønnsomhetsmotor Fase 3: LTV-segmenter.
       "ltv-segmenter": "LtvSegments",
       b2b: "B2B",
+      // Task #2492 — Marketplace / multi-vendor MVP-1.
+      marketplace: "Marketplace",
       "mva-land": "MvaLand",
       ref: "Refusjoner",
       svindel: "SvindelSenter",

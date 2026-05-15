@@ -49,6 +49,11 @@ export const products = pgTable("products", {
   currentVersionId: varchar("current_version_id"),
   attributes: jsonb("attributes").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`),
   category: text("category"),
+  // Task #2492 — Marketplace MVP-1: produkt kan eies av en vendor (NULL =
+  // plattform-eid). vendorCommissionBps overstyrer regelen i
+  // vendor_commission_rules for dette spesifikke produktet (NULL = bruk regel).
+  vendorId: varchar("vendor_id"),
+  vendorCommissionBps: integer("vendor_commission_bps"),
   // Task #741 / #2381 — Eksterne import-kilder (Woo/Shopify/...). Per-front
   // dedup-nøkkel sammen med `sourceFrontId`. Skjemaet eier disse så
   // `db:push` ikke dropper dem mellom store-import-jobber.

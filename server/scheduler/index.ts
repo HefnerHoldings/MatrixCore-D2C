@@ -879,13 +879,17 @@ async function runWeeklyTasks(): Promise<void> {
 
     // Task #1970 — ukentlig ABC/XYZ-klassifisering (skrives på product_inventory).
     const { runWeeklyAbcXyzClassification } = await import("../services/demand-forecast");
+    // Task #2492 — Marketplace MVP-1: ukentlig payout-aggregering + Stripe
+    // Connect-trigger pr aktiv vendor pr tenant.
+    const { runWeeklyMarketplacePayouts } = await import("./marketplace-payouts");
     const results = await Promise.allSettled([
       processModelRetraining(),
       processHypothesisLoopClosing(),
       runWeeklyAbcXyzClassification(),
+      runWeeklyMarketplacePayouts(),
     ]);
 
-    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification"];
+    const tasks = ["ModelRetraining", "HypothesisLoopClosing", "AbcXyzClassification", "MarketplacePayouts"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
