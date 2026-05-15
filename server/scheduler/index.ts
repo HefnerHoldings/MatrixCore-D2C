@@ -458,6 +458,10 @@ async function runHourlyTasks(): Promise<void> {
     // at vi treffer mandag-07-vinduet uavhengig av når runDailyTasks
     // (UTC-basert) faktisk fyrer. Funksjonen no-op'er utenfor vinduet.
     const { runHelpdeskWeeklyReport } = await import("./helpdesk-weekly-report");
+    // Task #2488 — DSR SLA-overvåkning: sender mottak-bekreftelse for
+    // forespørsler som ikke har fått ack innen 72 t (GDPR art. 12) og
+    // varsler admin om saker som nærmer seg 30-dagers deadline.
+    const { processDsrSlaReminders } = await import("./dsr-sla-reminder");
 
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
@@ -496,9 +500,10 @@ async function runHourlyTasks(): Promise<void> {
       (await import("./dam-license-expiry")).processDamLicenseExpiryJob(),
       runHelpdeskWeeklyReport({ trigger: "scheduler" }),
       processAnnualTaxReceiptsJob(),
+      processDsrSlaReminders(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport", "EcbRateRefreshAndStaleWatch", "LowStockReport", "CommunicationOutboxFlush", "InvoiceRemindersFlush", "AutoAssignReview", "TrackingHealthWatch", "ConnectorWeeklyReport", "FraudAutoDiscard", "LegacySunsetWatch", "SubscriptionPriceChangeNotice", "ProductCostRecalc", "ExpireSalesOffers", "RerouteStaleWarehouseAssignments", "SegmentRecomputeHourly", "ReturnAutoDecisionSnoozed", "ReturnAutoExpiry", "SearchAbAutoStop", "AiSuggestionCachePrune", "AiSuggestionCacheSnapshot", "FrontBrandFallbackWatch", "FeedRebuild", "CdpReverseEtlHourly", "ChannelHourlySync", "DamLicenseExpiry", "HelpdeskWeeklyReport", "MembershipAnnualTaxReceipts", "DsrSlaReminders"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

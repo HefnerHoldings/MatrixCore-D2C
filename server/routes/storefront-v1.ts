@@ -2687,6 +2687,168 @@ export function registerStorefrontV1Routes(app: Express): void {
   );
 
   // -----------------------------------------------------------------
+  // (c2) GDPR DSR — data-eksport / sletting (Task #2488)
+  // -----------------------------------------------------------------
+  // Kunden ber om eksport eller sletting fra /min-side. Idempotent —
+  // én aktiv sak per (customer, kind) av gangen. Bekreftelses-e-post
+  // sendes per-front via Resend (sendDsrAck). Tenant-id snapshottes
+  // fra fronten ved opprettelse for admin-kø-scoping.
+  const dsrCreateSchema = z.object({ kind: z.enum(["export", "delete"]) });
+
+  app.post(
+    `${base}/me/dsr`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const parsed = dsrCreateSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return res.status(400).json({ error: "invalid_request" });
+
+      const { db: ldb } = await import("../db");
+      const { dsarRequests, customers: customersTbl } = await import("@shared/schema");
+      const { and, eq, inArray } = await import("drizzle-orm");
+
+      const [cust] = await ldb.select().from(customersTbl).where(eq(customersTbl.id, customerId)).limit(1);
+      if (!cust) return res.status(401).json({ error: "customer_not_found" });
+
+      // Idempotent: bare én aktiv sak per type.
+      const [existing] = await ldb.select().from(dsarRequests).where(and(
+        eq(dsarRequests.customerId, customerId),
+        eq(dsarRequests.kind, parsed.data.kind),
+        inArray(dsarRequests.status, ["pending", "in_progress"]),
+      )).limit(1);
+      if (existing) return res.status(409).json({ error: "active_request_exists", id: existing.id });
+
+      const front = req.front?.front;
+      const slaDeadline = new Date(Date.now() + 30 * 86400_000);
+      const [created] = await ldb.insert(dsarRequests).values({
+        customerId: cust.id,
+        email: cust.email,
+        phone: cust.phone,
+        frontId: front?.id ?? null,
+        tenantId: front?.tenantId ?? null,
+        kind: parsed.data.kind,
+        status: "pending",
+        slaDeadline,
+        scheduledDeleteAt: parsed.data.kind === "delete" ? slaDeadline : null,
+      }).returning();
+
+      // Send bekreftelse + audit (fire-and-forget for ack-e-posten).
+      (async () => {
+        try {
+          const { sendDsrAck } = await import("../services/gdpr/email");
+          const ok = await sendDsrAck(created);
+          if (ok) {
+            await ldb.update(dsarRequests).set({ ackedAt: new Date(), updatedAt: new Date() }).where(eq(dsarRequests.id, created.id));
+          }
+        } catch { /* logged inside */ }
+      })();
+
+      try {
+        const { logAuditSystem } = await import("../audit");
+        await logAuditSystem({
+          actor: `customer:${cust.id}`,
+          action: `dsr.create.${parsed.data.kind}`,
+          entityType: "dsar_request",
+          entityId: created.id,
+          details: { tenantId: front?.tenantId ?? null, frontId: front?.id ?? null },
+        });
+      } catch { /* non-fatal */ }
+
+      return res.json({
+        id: created.id,
+        kind: created.kind,
+        status: created.status,
+        requestedAt: created.requestedAt,
+        slaDeadline: created.slaDeadline,
+      });
+    },
+  );
+
+  app.get(
+    `${base}/me/dsr/:id`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const { db: ldb } = await import("../db");
+      const { dsarRequests } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [row] = await ldb.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+      if (!row || row.customerId !== customerId) return res.status(404).json({ error: "not_found" });
+      return res.json({
+        id: row.id,
+        kind: row.kind,
+        status: row.status,
+        requestedAt: row.requestedAt,
+        ackedAt: row.ackedAt,
+        completedAt: row.completedAt,
+        slaDeadline: row.slaDeadline,
+        scheduledDeleteAt: row.scheduledDeleteAt,
+        exportReady: row.kind === "export" && row.status === "completed" && Boolean(row.exportObjectPath),
+        exportExpiresAt: row.exportExpiresAt,
+        rejectReason: row.rejectReason,
+      });
+    },
+  );
+
+  // Signed-link til ZIP. Gyldig 15 min. Krever at admin har bygget eksporten.
+  app.get(
+    `${base}/me/dsr/:id/download`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const { db: ldb } = await import("../db");
+      const { dsarRequests } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [row] = await ldb.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+      if (!row || row.customerId !== customerId) return res.status(404).json({ error: "not_found" });
+      if (row.kind !== "export" || row.status !== "completed" || !row.exportObjectPath) {
+        return res.status(400).json({ error: "export_not_ready" });
+      }
+      if (row.exportExpiresAt && new Date(row.exportExpiresAt) < new Date()) {
+        return res.status(410).json({ error: "export_expired" });
+      }
+      const { signDownloadUrl } = await import("../services/gdpr/export-worker");
+      const url = await signDownloadUrl(row.exportObjectPath);
+      if (!url) return res.status(503).json({ error: "object_storage_unavailable" });
+      return res.json({ url, expiresInSec: 900 });
+    },
+  );
+
+  app.delete(
+    `${base}/me/dsr/:id`,
+    requireFrontFeature("customer_portal"),
+    async (req, res) => {
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+      if (!customerId) return res.status(401).json({ error: "not_authenticated" });
+      const { db: ldb } = await import("../db");
+      const { dsarRequests } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [row] = await ldb.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+      if (!row || row.customerId !== customerId) return res.status(404).json({ error: "not_found" });
+      if (row.status === "completed") return res.status(400).json({ error: "already_completed" });
+      const [updated] = await ldb.update(dsarRequests).set({
+        status: "cancelled",
+        processedBy: "customer",
+        updatedAt: new Date(),
+      }).where(eq(dsarRequests.id, row.id)).returning();
+      try {
+        const { logAuditSystem } = await import("../audit");
+        await logAuditSystem({
+          actor: `customer:${customerId}`,
+          action: "dsr.cancel",
+          entityType: "dsar_request",
+          entityId: row.id,
+          details: { tenantId: row.tenantId },
+        });
+      } catch { /* non-fatal */ }
+      return res.json({ id: updated.id, status: updated.status });
+    },
+  );
+
+  // -----------------------------------------------------------------
   // (d) Anmeldelser — gated på reviews
   // -----------------------------------------------------------------
 

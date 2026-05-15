@@ -584,6 +584,10 @@ export async function registerRoutes(
     const { ensureMultiTenantColumns } = await import("./services/multi-tenant-columns");
     await ensureMultiTenantColumns();
     logger.info("MultiTenant", "Schema columns verified");
+    // Task #2488 — sørg for at nye DSR-felter (tenant_id / acked_at /
+    // export_object_path / export_expires_at) finnes før Drizzle-select.
+    const { ensureDsrColumns } = await import("./services/gdpr/ensure-columns");
+    await ensureDsrColumns();
     // Task #2301 — Sørg for capability- og checkout-sesjon-tabellene
     // FØR vi rører front-resolveren / multi-tenant-bootstrap.
     const { ensureFrontCapabilitiesTable } = await import("./services/front-capabilities");
