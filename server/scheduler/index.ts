@@ -984,6 +984,8 @@ let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
+let emailOutboxInterval: NodeJS.Timeout | null = null;
+let isEmailOutboxRunning = false;
 // Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
 // fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
 // trigger fra admin-knapp.
@@ -1052,6 +1054,22 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isSchedulerRunning = false;
     }
   }, intervalMinutes * 60 * 1000);
+
+  // Task #2387 — Email outbox queue worker. Hver 60s plukker vi
+  // queued/failed-rader fra email_outbox og prosesserer dem med
+  // eksponentiell backoff og dead-letter etter MAX_OUTBOX_ATTEMPTS forsøk.
+  emailOutboxInterval = setInterval(async () => {
+    if (isEmailOutboxRunning) return;
+    isEmailOutboxRunning = true;
+    try {
+      const { processEmailOutbox } = await import("./email-outbox-processor");
+      await processEmailOutbox(25);
+    } catch (e: unknown) {
+      logger.warn("Scheduler", "Email outbox worker failed", { error: String(e) });
+    } finally {
+      isEmailOutboxRunning = false;
+    }
+  }, 60 * 1000);
 
   // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
   // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
@@ -1122,6 +1140,10 @@ export function stopScheduler(): void {
   if (trackingFlushInterval) {
     clearInterval(trackingFlushInterval);
     trackingFlushInterval = null;
+  }
+  if (emailOutboxInterval) {
+    clearInterval(emailOutboxInterval);
+    emailOutboxInterval = null;
   }
   if (designProgressScanInterval) {
     clearInterval(designProgressScanInterval);

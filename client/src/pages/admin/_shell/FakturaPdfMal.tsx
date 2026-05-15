@@ -15,7 +15,15 @@ import {
   type FakturaLinje,
   type FakturaRecord,
 } from "./FakturaDetaljDrawer";
-import { useOrgSettings, usePlatformInvoices, usePlatformInvoice, type InvoiceRecipient } from "@/hooks/useAdminApi";
+import {
+  useOrgSettings,
+  usePlatformInvoices,
+  usePlatformInvoice,
+  usePlatformInvoiceEmailHistory,
+  useSendPlatformInvoiceEmailMutation,
+  type InvoiceRecipient,
+  type PlatformInvoiceEmailHistoryRow,
+} from "@/hooks/useAdminApi";
 
 type FakturaMottaker = { navn: string; epost: string; type: "Faktura" | "Kvittering"; paa: boolean };
 
@@ -65,9 +73,28 @@ function fakturaDatoFra(forfall: string): string {
 const EPOST_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const KUNDE_ID = "kunde";
-const PAUSE_MS = 400;
-const SEND_LATENCY_MIN_MS = 700;
-const SEND_LATENCY_MAX_MS = 900;
+const FORTSETT_VED_FEIL_LS_KEY = "matrixcore.faktura.fortsettVedFeil";
+
+function lesFortsettVedFeil(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const v = window.localStorage.getItem(FORTSETT_VED_FEIL_LS_KEY);
+    if (v === null) return true;
+    return v === "1";
+  } catch {
+    return true;
+  }
+}
+
+function lagreFortsettVedFeil(value: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FORTSETT_VED_FEIL_LS_KEY, value ? "1" : "0");
+  } catch {
+    // localStorage kan være blokkert (privat modus / quota) — bare la verdien
+    // forbli per-session-tilstand.
+  }
+}
 
 type SendMottaker = {
   id: string;
@@ -92,26 +119,9 @@ type SekvensResultat = {
   feilede: SendMottaker[];
 };
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-function mockSend(epost: string): Promise<void> {
-  const latency = SEND_LATENCY_MIN_MS + Math.random() * (SEND_LATENCY_MAX_MS - SEND_LATENCY_MIN_MS);
-  return new Promise((resolve, reject) => {
-    window.setTimeout(() => {
-      // Demo-regel for å vise feil-flyten: e-poster som inneholder "fail" feiler.
-      if (/fail/i.test(epost)) {
-        reject(new Error(`Mailserveren avviste adressen ${epost}.`));
-      } else {
-        resolve();
-      }
-    }, latency);
-  });
-}
-
 function SendEpostModal({
   fakturaNr,
+  invoiceId,
   mottakerNavn,
   defaultEpost,
   interneFakturaMottakere,
@@ -121,6 +131,7 @@ function SendEpostModal({
   onSekvensFerdig,
 }: {
   fakturaNr: string;
+  invoiceId: string | null;
   mottakerNavn: string;
   defaultEpost: string;
   interneFakturaMottakere: FakturaMottaker[];
@@ -129,6 +140,7 @@ function SendEpostModal({
   onMottakerFeilet: (m: SendMottaker, feilmelding: string) => void;
   onSekvensFerdig: (resultat: SekvensResultat) => void;
 }) {
+  const sendMutation = useSendPlatformInvoiceEmailMutation();
   const [kundeEpost, setKundeEpost] = useState(defaultEpost);
   const [valgteIder, setValgteIder] = useState<Set<string>>(() => {
     const s = new Set<string>([KUNDE_ID]);
@@ -137,7 +149,11 @@ function SendEpostModal({
     });
     return s;
   });
-  const [fortsettVedFeil, setFortsettVedFeil] = useState(true);
+  const [fortsettVedFeil, setFortsettVedFeilState] = useState<boolean>(() => lesFortsettVedFeil());
+  const setFortsettVedFeil = (v: boolean) => {
+    setFortsettVedFeilState(v);
+    lagreFortsettVedFeil(v);
+  };
   const [status, setStatus] = useState<SendStatus>({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement | null>(null);
   const cancelledRef = useRef(false);
@@ -198,62 +214,78 @@ function SendEpostModal({
     let arbeidsliste = initiale;
     setStatus({ kind: "sending", resultater: arbeidsliste });
 
-    for (let i = 0; i < arbeidsliste.length; i++) {
-      if (cancelledRef.current) return;
-      const aktiv = arbeidsliste[i];
-      if (aktiv.status === "sendt") continue;
-      arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "aktiv" as const } : r));
-      setStatus({ kind: "sending", resultater: arbeidsliste });
-
-      try {
-        await mockSend(aktiv.epost);
-      } catch (err) {
-        if (cancelledRef.current) return;
-        const melding = err instanceof Error ? err.message : "Ukjent feil under utsending.";
-        arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "feilet" as const } : r));
-        onMottakerFeilet(
-          { id: aktiv.id, navn: aktiv.navn, epost: aktiv.epost, rolle: aktiv.rolle },
-          melding,
-        );
-        if (stoppVedFeil) {
-          setStatus({ kind: "feil", melding, resultater: arbeidsliste });
-          return;
-        }
-        // Hopp over og fortsett: marker som feilet, gå videre til neste mottaker.
-        setStatus({ kind: "sending", resultater: arbeidsliste });
-        const harFlereEtter = arbeidsliste.some((r, idx) => idx > i && r.status === "ventende");
-        if (harFlereEtter) {
-          await sleep(PAUSE_MS);
-          if (cancelledRef.current) return;
-        }
-        continue;
-      }
-      if (cancelledRef.current) return;
-
-      arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "sendt" as const } : r));
-      onMottakerSendt({ id: aktiv.id, navn: aktiv.navn, epost: aktiv.epost, rolle: aktiv.rolle });
-      setStatus({ kind: "sending", resultater: arbeidsliste });
-
-      const finnesGjenstaende = arbeidsliste.some((r) => r.status === "ventende");
-      if (finnesGjenstaende) {
-        await sleep(PAUSE_MS);
-        if (cancelledRef.current) return;
-      }
-    }
-
-    const sendte = arbeidsliste
-      .filter((r) => r.status === "sendt")
-      .map(({ status: _s, ...rest }) => rest);
-    const feilede = arbeidsliste
-      .filter((r) => r.status === "feilet")
-      .map(({ status: _s, ...rest }) => rest);
-
-    if (feilede.length > 0) {
-      // Hold modalen åpen så brukeren kan se hvilke som feilet og prøve på nytt.
-      setStatus({ kind: "ferdig", resultater: arbeidsliste });
+    if (!invoiceId) {
+      const melding = "Fant ingen kobling mot plattform-fakturaen i databasen — kan ikke sende.";
+      const merket = arbeidsliste.map((r) => ({ ...r, status: "feilet" as const }));
+      setStatus({ kind: "feil", melding, resultater: merket });
       return;
     }
-    onSekvensFerdig({ sendte, feilede });
+
+    // Backend håndterer hele sekvensen (sekvensielt pr. mottaker) og
+    // returnerer per-mottaker-resultat. Vi gjør en enkelt API-kall og
+    // mapper outcomet inn i UI-resultatlisten.
+    try {
+      const res = await sendMutation.mutateAsync({
+        id: invoiceId,
+        recipients: arbeidsliste.map((r) => ({
+          email: r.epost,
+          name: r.navn,
+          role: r.rolle === "Intern" ? "internal" : "customer",
+        })),
+        continueOnError: !stoppVedFeil,
+        forceResend: true,
+      });
+      if (cancelledRef.current) return;
+
+      const byEmail = new Map<string, { ok: boolean; error?: string }>();
+      for (const r of res.results) {
+        byEmail.set(r.email.toLowerCase(), { ok: r.ok, error: r.error });
+      }
+
+      arbeidsliste = arbeidsliste.map((r) => {
+        const hit = byEmail.get(r.epost.toLowerCase());
+        if (!hit) {
+          // Ikke prosessert (stoppVedFeil traff før denne) — la være ventende
+          // så brukeren kan prøve på nytt.
+          return r.status === "ventende" ? r : { ...r, status: "ventende" as const };
+        }
+        return { ...r, status: hit.ok ? ("sendt" as const) : ("feilet" as const) };
+      });
+
+      // Trigger hendelses-callbacks pr. mottaker.
+      for (const r of arbeidsliste) {
+        const hit = byEmail.get(r.epost.toLowerCase());
+        if (!hit) continue;
+        if (hit.ok) {
+          onMottakerSendt({ id: r.id, navn: r.navn, epost: r.epost, rolle: r.rolle });
+        } else {
+          onMottakerFeilet(
+            { id: r.id, navn: r.navn, epost: r.epost, rolle: r.rolle },
+            hit.error ?? "Ukjent feil under utsending.",
+          );
+        }
+      }
+
+      const sendte = arbeidsliste
+        .filter((r) => r.status === "sendt")
+        .map(({ status: _s, ...rest }) => rest);
+      const feilede = arbeidsliste
+        .filter((r) => r.status === "feilet")
+        .map(({ status: _s, ...rest }) => rest);
+
+      if (feilede.length > 0) {
+        setStatus({ kind: "ferdig", resultater: arbeidsliste });
+        return;
+      }
+      onSekvensFerdig({ sendte, feilede });
+    } catch (err) {
+      if (cancelledRef.current) return;
+      const melding = err instanceof Error ? err.message : "Ukjent feil under utsending.";
+      const merket = arbeidsliste.map((r) =>
+        r.status === "ventende" || r.status === "aktiv" ? { ...r, status: "feilet" as const } : r,
+      );
+      setStatus({ kind: "feil", melding, resultater: merket });
+    }
   }
 
   function handleSend() {
@@ -627,6 +659,93 @@ function HendelserPanel({ hendelser }: { hendelser: FakturaHendelse[] }) {
   );
 }
 
+// Task #2387 — "Sist sendt"-panel. Viser send-historikk for plattform-
+// fakturaen (fra email_outbox) med status pr. mottaker og en
+// ett-klikks-resend-knapp. Skjules helt når det ikke finnes historikk.
+function SistSendtPanel({
+  history,
+  onResend,
+  resendingEmail,
+  canResend,
+}: {
+  history: PlatformInvoiceEmailHistoryRow[];
+  onResend: (row: PlatformInvoiceEmailHistoryRow) => void;
+  resendingEmail: string | null;
+  canResend: boolean;
+}) {
+  if (history.length === 0) return null;
+  const visning = history.slice(0, 8);
+  return (
+    <div className="max-w-[680px] mx-auto mt-4 bg-white rounded-md border border-slate-200 shadow-sm" data-testid="panel-sist-sendt">
+      <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
+        <div className="text-[11px] tracking-wider text-slate-500 uppercase">Sist sendt</div>
+        <div className="text-[10px] text-slate-400 tabular-nums">{history.length} oppføring{history.length === 1 ? "" : "er"}</div>
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {visning.map((row) => {
+          const erSent = row.status === "sent";
+          const erDead = row.status === "dead_letter";
+          const erBlocked = row.status === "blocked_dev";
+          const farge = erSent
+            ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+            : erDead
+              ? "bg-rose-50 text-rose-700 border-rose-200"
+              : erBlocked
+                ? "bg-slate-100 text-slate-600 border-slate-200"
+                : "bg-amber-50 text-amber-700 border-amber-200";
+          const statusLabel = erSent
+            ? "Sendt"
+            : erDead
+              ? "Død (oppgitt etter feil)"
+              : erBlocked
+                ? "Blokkert (dev)"
+                : row.status === "sending"
+                  ? "Sender …"
+                  : row.status === "queued"
+                    ? "I kø"
+                    : `Feilet (forsøk ${row.attemptCount})`;
+          const tid = row.sentAt ?? row.updatedAt;
+          const tidLabel = tid ? new Date(tid).toLocaleString("nb-NO") : "—";
+          const isResending = resendingEmail?.toLowerCase() === row.email.toLowerCase();
+          return (
+            <li key={row.id} className="px-4 py-2.5 flex items-center gap-3" data-testid={`row-sist-sendt-${row.id}`}>
+              <div className="flex-1 min-w-0">
+                <div className="text-[12px] text-slate-900 font-medium truncate">
+                  {row.name ? `${row.name} ` : ""}<span className="font-mono text-slate-600">{row.email}</span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">{tidLabel}</div>
+                {row.lastError && (
+                  <div className="text-[10px] text-rose-600 mt-0.5 truncate" data-testid={`text-sist-sendt-feil-${row.id}`} title={row.lastError}>
+                    {row.lastError}
+                  </div>
+                )}
+              </div>
+              <span className={`text-[10px] tracking-wider uppercase border rounded px-1.5 py-0.5 ${farge}`} data-testid={`status-sist-sendt-${row.id}`}>
+                {statusLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => onResend(row)}
+                disabled={!canResend || isResending}
+                className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+                data-testid={`btn-resend-${row.id}`}
+                title="Send på nytt"
+              >
+                {isResending ? (
+                  <span aria-hidden className="inline-block w-2.5 h-2.5 border-2 border-slate-300 border-t-slate-600 rounded-full animate-spin" />
+                ) : (
+                  <span aria-hidden>↻</span>
+                )}
+                Send på nytt
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function SuksessToast({
   sendte,
   feilede,
@@ -948,6 +1067,8 @@ export default function FakturaPdfMal() {
     [platformInvoicesQuery.data, fakturaNrFromUrl],
   );
   const detailQuery = usePlatformInvoice(matchedInvoice?.id ?? null);
+  const emailHistoryQuery = usePlatformInvoiceEmailHistory(matchedInvoice?.id ?? null);
+  const resendMutation = useSendPlatformInvoiceEmailMutation();
   const { record, linjer, fakturaNr } = useMemo(() => {
     const r: FakturaRecord = matchedInvoice ? apiInvoiceToFakturaRecord(matchedInvoice) : placeholderFakturaRecord;
     const apiLines = detailQuery.data?.lines ?? [];
@@ -995,6 +1116,15 @@ export default function FakturaPdfMal() {
   }
 
   function handleLastNed() {
+    // Når vi har en ekte plattform-faktura i DB, bruk server-PDF-en — den
+    // har riktig brand, KID-QR (Task #2387) og avsender-/betalings-data
+    // fra org-settings i stedet for hardkodede mock-verdier.
+    if (matchedInvoice?.id) {
+      const url = `/api/admin/platform/invoices/${encodeURIComponent(matchedInvoice.id)}/pdf`;
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    // Fallback: ingen DB-rad ennå (mockup-flyt) — generér klient-side PDF.
     void lastNedFakturaPdf({
       fakturaNr,
       record,
@@ -1007,6 +1137,38 @@ export default function FakturaPdfMal() {
       mottakerNavn: fakturaMottaker.navn,
       mottakerEpost: defaultKundeEpost,
     });
+  }
+
+  async function handleResendOne(row: PlatformInvoiceEmailHistoryRow) {
+    if (!matchedInvoice?.id) return;
+    try {
+      const res = await resendMutation.mutateAsync({
+        id: matchedInvoice.id,
+        recipients: [{ email: row.email, name: row.name, role: row.role }],
+        continueOnError: true,
+        forceResend: true,
+      });
+      const ok = res.results[0]?.ok ?? false;
+      const error = res.results[0]?.error;
+      if (ok) {
+        appendHendelse(fakturaNr, {
+          type: "epost-sendt",
+          tekst: row.name ? `Sendt på nytt: ${row.name} (${row.email})` : `Sendt på nytt: ${row.email}`,
+        });
+      } else {
+        appendHendelse(fakturaNr, {
+          type: "epost-feilet",
+          tekst: row.name ? `Resend feilet: ${row.name} (${row.email})` : `Resend feilet: ${row.email}`,
+          feilmelding: error ?? "Ukjent feil",
+        });
+      }
+    } catch (err) {
+      appendHendelse(fakturaNr, {
+        type: "epost-feilet",
+        tekst: `Resend feilet: ${row.email}`,
+        feilmelding: err instanceof Error ? err.message : "Ukjent feil",
+      });
+    }
   }
 
   function handleSkrivUt() {
@@ -1133,9 +1295,17 @@ export default function FakturaPdfMal() {
 
       <HendelserPanel hendelser={hendelser} />
 
+      <SistSendtPanel
+        history={emailHistoryQuery.data?.history ?? []}
+        onResend={handleResendOne}
+        resendingEmail={resendMutation.isPending ? (resendMutation.variables?.recipients[0]?.email ?? null) : null}
+        canResend={!!matchedInvoice?.id}
+      />
+
       {modalApen && (
         <SendEpostModal
           fakturaNr={fakturaNr}
+          invoiceId={matchedInvoice?.id ?? null}
           mottakerNavn={fakturaMottaker.navn}
           defaultEpost={defaultKundeEpost}
           interneFakturaMottakere={interneFakturaMottakere}

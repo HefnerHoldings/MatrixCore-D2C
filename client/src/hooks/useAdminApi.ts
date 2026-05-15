@@ -10969,6 +10969,68 @@ export function usePlatformInvoice(id: string | null | undefined) {
   });
 }
 
+// Task #2387 — send-historikk for en plattform-faktura.
+export interface PlatformInvoiceEmailHistoryRow {
+  id: string;
+  email: string;
+  name: string | null;
+  status: string;
+  attemptCount: number;
+  lastError: string | null;
+  messageId: string | null;
+  sentAt: string | null;
+  updatedAt: string | null;
+  role: "customer" | "internal";
+}
+
+export function usePlatformInvoiceEmailHistory(id: string | null | undefined) {
+  return useQuery<{ history: PlatformInvoiceEmailHistoryRow[] }>({
+    queryKey: ["/api/admin/platform/invoices", id, "email-history"],
+    queryFn: () => fetchJson(`/api/admin/platform/invoices/${encodeURIComponent(id!)}/email-history`),
+    enabled: !!id,
+    staleTime: 15_000,
+  });
+}
+
+export interface SendPlatformInvoiceEmailInput {
+  id: string;
+  recipients: Array<{ email: string; name?: string | null; role?: "customer" | "internal" }>;
+  continueOnError?: boolean;
+  forceResend?: boolean;
+}
+export interface SendPlatformInvoiceEmailResultRow {
+  email: string;
+  ok: boolean;
+  outboxId: string | null;
+  messageId: string | null;
+  error?: string;
+}
+export interface SendPlatformInvoiceEmailResponse {
+  ok: boolean;
+  sent: number;
+  failed: number;
+  results: SendPlatformInvoiceEmailResultRow[];
+}
+
+export function useSendPlatformInvoiceEmailMutation() {
+  const qc = useQueryClient();
+  return useMutation<SendPlatformInvoiceEmailResponse, Error, SendPlatformInvoiceEmailInput>({
+    mutationFn: async ({ id, recipients, continueOnError = true, forceResend = false }) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/platform/invoices/${encodeURIComponent(id)}/send-email`,
+        { recipients, continueOnError, forceResend },
+      );
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices", vars.id, "email-history"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices", vars.id] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/platform/invoices"] });
+    },
+  });
+}
+
 export function useMarkPlatformInvoicePaidMutation() {
   const qc = useQueryClient();
   return useMutation<{ ok: boolean; invoice: PlatformInvoiceApi }, Error, { id: string; reference?: string | null }>({
