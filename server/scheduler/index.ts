@@ -735,6 +735,14 @@ async function runDailyTasks(): Promise<void> {
     const { processHelpdeskCsatReminders } = await import("./helpdesk-csat-reminder");
     // Task #2501: Ukentlig helpdesk-rapport flyttet til runHourlyTasks
     // for å treffe mandag-07-vinduet uavhengig av når daily-runs fyrer.
+    // Task #2497 — B2B utvidelse:
+    //  - `recomputeContractVolumes` ruller årlig kontrakts-volum fremover
+    //    så pris-resolveren får riktig trinn ved neste ordre.
+    //  - `processB2bDunningTick` sender purring 1/2/3 (e-post + SMS) og
+    //    flagger ordrer for inkasso ved 30 dgr. Idempotens via
+    //    `orders.metadata.b2b_dunning_steps_sent` så vi ikke spammer.
+    const { recomputeContractVolumes } = await import("../services/b2b/volume-tracking");
+    const { processB2bDunningTick } = await import("./b2b-dunning-tick");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -811,6 +819,11 @@ async function runDailyTasks(): Promise<void> {
       processCdpAccuracyHistoryPrune(),
       runProbabilisticIdentityMatch(null),
       processHelpdeskCsatReminders(),
+      recomputeContractVolumes().catch((err: unknown) => {
+        logger.warn("B2bContractVolumes", "Recompute feilet", { error: err instanceof Error ? err.message : String(err) });
+        return { updated: 0 };
+      }),
+      processB2bDunningTick(),
     ]);
 
     const tasks = [
@@ -870,6 +883,8 @@ async function runDailyTasks(): Promise<void> {
       "CdpAccuracyHistoryPrune",
       "CdpProbabilisticIdentityMatch",
       "HelpdeskCsatReminder",
+      "B2bContractVolumes",
+      "B2bDunningTick",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

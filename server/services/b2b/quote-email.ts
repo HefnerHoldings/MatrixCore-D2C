@@ -6,7 +6,7 @@
 
 import { logger } from "../../logger";
 import type { B2bQuote, B2bQuoteLine } from "@shared/schema";
-import { renderQuoteHtml, renderQuotePdfBuffer } from "./quote-pdf";
+import { renderQuoteHtml, renderQuotePdfBuffer, materializeLogoDataUri, type QuoteBranding } from "./quote-pdf";
 
 const TAG = "QuoteEmail";
 
@@ -18,6 +18,7 @@ export interface SendQuoteEmailInput {
   businessAccount?: { name: string; orgNumber?: string | null } | null;
   publicPortalUrl?: string | null;
   attachPdf?: boolean;
+  branding?: QuoteBranding | null;
   /** Override for unit/integration tests. */
   resendApiKey?: string;
   fromAddress?: string;
@@ -57,11 +58,21 @@ export async function sendQuoteEmail(input: SendQuoteEmailInput): Promise<SendQu
     return { ok: false, error: "Resend ikke konfigurert" };
   }
 
+  // SSRF-vern: materialiser logo én gang til data:-URI så både HTML-body
+  // og PDF-vedlegg bruker en trygg, allerede-validert kilde. Render-laget
+  // godtar nå kun data:image/...-URIer for logoen.
+  let safeBranding = input.branding ?? null;
+  if (safeBranding?.logoUrl && !safeBranding.logoUrl.startsWith("data:")) {
+    const dataUri = await materializeLogoDataUri(safeBranding.logoUrl);
+    safeBranding = { ...safeBranding, logoUrl: dataUri };
+  }
+
   const html = renderQuoteHtml({
     quote: input.quote,
     lines: input.lines,
     businessAccount: input.businessAccount,
     publicPortalUrl: input.publicPortalUrl,
+    branding: safeBranding,
   });
 
   let attachments: Array<{ filename: string; content: string }> | undefined;
@@ -71,6 +82,7 @@ export async function sendQuoteEmail(input: SendQuoteEmailInput): Promise<SendQu
       lines: input.lines,
       businessAccount: input.businessAccount,
       publicPortalUrl: input.publicPortalUrl,
+      branding: safeBranding,
     });
     if (pdf) {
       attachments = [{
