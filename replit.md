@@ -48,6 +48,11 @@ Se `docs/multi-tenant-arkitektur.md` for full arkitektur, datadeling, tilgangsmo
 - `server/email-templates-defaults.ts`, `server/sms-templates-defaults.ts` — meldings-maler
 - `server/services/ai-prompts-store.ts` — AI-prompts
 - `docs/architecture/` — arkitektur-beslutninger
+- `shared/schema/multi-tenant.ts` — Tenant/Org/Brand-hierarki + sharing-policy + cross-org-grants/log
+- `server/services/multi-tenant-bootstrap.ts` — idempotent oppsett av Hefner Holdings tenant + Vita Pura AS org + brands
+- `server/services/multi-tenant-columns.ts` — kolonne-ensure som MÅ kjøre før ensureDefaultFront
+- `server/middleware/tenant-scope.ts` — `req.tenantContext` (tenant/org/brand/roller/cross-org)
+- `server/routes/admin-multi-tenant.ts` — admin-API for orgs/brands/sortiment/policy/grants
 
 ## Architecture decisions
 
@@ -122,6 +127,16 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **React deduplisering**: Sørg for at React + relaterte libs er deduppet ved sandbox-integrasjoner (ellers `useContext`-feil pga. flere React-instanser).
 - **Admin auto-oversetter (LLM-cache)**: For nøkler hvor `en.json` = `nb.json` (ikke ekte oversatt) køer `client/src/i18n/auto-translate.ts` batches til `/api/admin/i18n/auto-translate`. Server (`server/routes/admin-i18n-translate.ts`) sjekker `admin_i18n_translations` (PK: key+locale, kilde: nb), kaller `gpt-4o-mini` for cache-miss, UPSERT og returnerer. Klient injiserer via `i18n.addResource`. Sessionsstorage hindrer retry samme sesjon. Tabellen opprettes idempotent via `ensureTable()`. Endring i nb.json invaliderer cache automatisk via lagret kilde-tekst.
 - **i18n `t`-scope**: `t("ns:key")` krever `import { useTranslation } from "react-i18next"` + `const { t } = useTranslation()`. Bruk IKKE i `describe`/`it`-callbacks i tester (bare i React-komponenter).
+
+### Multi-tenant (Task #2294)
+
+- **Hierarki**: `tenants → organizations → brands → fronts`. Brand eier produkter (IP); front presenterer dem. `front_brand_assortment` styrer hvilke brands en front får selge fra (mange-til-mange). `fronts.primary_brand_id` setter visuell hoved-identitet.
+- **Bootstrap**: `ensureMultiTenantBootstrap()` kjøres ved oppstart (etter `ensureDefaultFront`). Idempotent — oppretter Hefner Holdings tenant + Vita Pura AS org + Vita Pura/Royal Tan brands, lenker eksisterende fronter, backfiller `products.brand_id`/`tenant_id`, `customers.tenant_id`, `orders.tenant_id` (replacer literal `'matrixcore'`-default). **`ensureMultiTenantColumns()` MÅ kjøre FØR `ensureDefaultFront`** ellers krasjer Drizzle-select på de nye kolonnene.
+- **Datadeling**: Styres av `tenant_data_sharing_policy` (én rad pr. tenant + domene). `customers` og `fraud_signals` er hardcodet `always-shared` på tenant-nivå (cross-org svindel-graf). Andre domener defaulter til `isolated` inntil tenant_owner åpner dem. `accounting` skal aldri deles.
+- **Tenant-roller** (`shared/permissions.ts`): `platform_super_admin`, `tenant_owner`, `org_admin`, `brand_admin`, `front_admin`, `operator`, `read_only`. Mappes fra legacy `users.role` i `tenant-scope`-middleware (superadmin→platform_super_admin, admin→tenant_owner). `platform_super_admin` + `tenant_owner` har implisitt cross-org-tilgang; andre må ha `userCrossOrgGrants`-rad.
+- **Scope-middleware**: `server/middleware/tenant-scope.ts` attacher `req.tenantContext = { userId, tenantId, organizationId, brandId, roles, crossOrgPermissions, hasImplicitCrossOrg }`. Mountes på `/api/admin` av `registerAdminMultiTenantRoutes(app)`. Cache pr. front_id i 60 s — `invalidateFrontOrgCache(frontId)` ved endring av `primary_brand_id`/`organization_id`. Cross-org datalesninger SKAL logges via `recordCrossOrgAccessForRequest()` (`server/services/cross-org-access-log.ts`).
+- **Aktiv org/brand i sesjonen**: `session.activeOrgId` + `session.activeBrandId`. POST `/api/admin/me/active-org` nullstiller `activeBrandId` (gammelt brand kan tilhøre annen org). Pickere i NerveShell-headeren (`OrgBrandPicker`) — disabled når brukeren har bare én org/brand.
+- **NB håndhevelse**: Middleware er en attach-context-shim, ikke en RLS-enforcer. Eksisterende queries er IKKE refactored; route-laget må selv konsultere `req.tenantContext` for scope-filtrering. Full RLS/repo-refactor er en seinere task.
 
 ### Multi-front (ny front)
 

@@ -48,6 +48,7 @@ import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureTogg
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 import { BadgeDollarSign, FileText } from "lucide-react";
+import { OrgBrandPicker } from "./OrgBrandPicker";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -2088,6 +2089,12 @@ export function NerveShell({
             data-testid="input-property-icon-file"
             aria-hidden="true"
           />
+        </div>
+
+        {/* Task #2294 — Selskap/Brand-pickere. Vises kun når brukeren har
+            multi-org/-brand tilgang; ellers er begge knappene disabled. */}
+        <div className="self-center mr-2">
+          <OrgBrandPicker />
         </div>
 
         {/* Divider */}

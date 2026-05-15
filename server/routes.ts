@@ -543,12 +543,43 @@ export async function registerRoutes(
     logger.error("FrontFeatures", "ensureFrontFeatureDisabledMessageColumn failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2294 — Sørg for at multi-tenant-kolonnene finnes på fronts/products/
+  // customers FØR ensureDefaultFront (som selecter via Drizzle-schemaet og
+  // ville krasje om kolonnene mangler). Idempotent ALTER ... IF NOT EXISTS.
+  try {
+    const { ensureMultiTenantColumns } = await import("./services/multi-tenant-columns");
+    await ensureMultiTenantColumns();
+    logger.info("MultiTenant", "Schema columns verified");
+  } catch (err: unknown) {
+    logger.error("MultiTenant", "ensureMultiTenantColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Sett opp default-front + backfill av frontId. Idempotent.
   try {
     const result = await ensureDefaultFront();
     logger.info("Fronts", `Default front ready: ${result.frontId}${result.created ? " (created)" : ""}`);
   } catch (err: unknown) {
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #2294 — Multi-tenant fundament. Hefner Holdings tenant + Vita Pura
+  // AS org + Vita Pura/Royal Tan brands + assortment + sharing-policy +
+  // backfill av denormaliserte felter. Idempotent.
+  try {
+    const { ensureMultiTenantBootstrap } = await import("./services/multi-tenant-bootstrap");
+    const mt = await ensureMultiTenantBootstrap();
+    logger.info("MultiTenant", "Bootstrap complete", {
+      tenantId: mt.tenantId,
+      created: mt.created,
+      frontsLinked: mt.frontsLinked,
+      productsBackfilled: mt.productsBackfilled,
+      customersBackfilled: mt.customersBackfilled,
+      ordersBackfilled: mt.ordersBackfilled,
+      assortmentsCreated: mt.assortmentsCreated,
+      policiesInstalled: mt.policiesInstalled,
+    });
+  } catch (err: unknown) {
+    logger.error("MultiTenant", "ensureMultiTenantBootstrap failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #2175 — Rydd vekk SSL-/domene-test-fronter (deaktiver, ikke slett —
@@ -1040,6 +1071,11 @@ export async function registerRoutes(
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
   registerAdminMeRoutes(app);
+  // Task #2294 — Multi-tenant fundament: tenant/org/brand-pickere, sortiment,
+  // sharing-policy, cross-org-grants. Mountes etter admin-me så de deler
+  // session-baserte endepunkter under /api/admin/me/*.
+  const { registerAdminMultiTenantRoutes } = await import("./routes/admin-multi-tenant");
+  registerAdminMultiTenantRoutes(app);
 
   // Lexi voice-orb (chat, voice, proaktive varsler)
   const lexiOrbRoutes = (await import("./routes/lexiOrbRoutes")).default;

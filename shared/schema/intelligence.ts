@@ -34,10 +34,20 @@ export const products = pgTable("products", {
   // `search_vector` (tsvector GENERATED ALWAYS AS STORED) er DB-only og
   // settes opp via `server/services/storefront-search-ensure.ts`.
   searchTerms: text("search_terms"),
+  // Task #2294 — Multi-tenant. Et produkt eies alltid av ett brand (IP-eier).
+  // `tenantId` + `organizationId` utledes via brand i write-stien — feltene
+  // er denormaliserte for raske scope-queries og settes av bootstrap +
+  // multi-tenant-middleware. NULL inntil bootstrap har kjørt.
+  brandId: varchar("brand_id"),
+  tenantId: varchar("tenant_id"),
+  organizationId: varchar("organization_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("products_slug_idx").on(table.slug),
+  index("products_brand_idx").on(table.brandId),
+  index("products_tenant_idx").on(table.tenantId),
+  index("products_organization_idx").on(table.organizationId),
 ]);
 
 // Task #1882 — Pris-historikk. Insertes ved hver pris-mutasjon
