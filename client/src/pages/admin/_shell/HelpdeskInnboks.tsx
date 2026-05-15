@@ -8,6 +8,7 @@ import { ACCENTS, NerveShell, Card, nettbutikkNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 const accent = ACCENTS.amber;
 
@@ -67,11 +68,27 @@ type Tab = "queue" | "csat";
 export default function HelpdeskInnboks() {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { user: me } = useAdminMe();
   const [tab, setTab] = useState<Tab>("queue");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
+  // Task #2479 — Når agenten klikker "Min CSAT"-badgen i innboksen sender vi
+  // brukeren til CSAT-fanen forhåndsfiltrert på sin egen agent-id.
+  const [csatAgentFilter, setCsatAgentFilter] = useState<{ id: string; name: string } | null>(null);
+
+  // Task #2479 — Min CSAT siste 30 d for innlogget agent. Reuses
+  // /csat/by-agent?agentId=me som returnerer maks én rad (agentens egen).
+  const myCsatQ = useQuery({
+    queryKey: ["/api/admin/helpdesk/csat/by-agent", "me", 30],
+    queryFn: () => fetchJson<{ agents: AgentCsatRow[]; days: number }>(
+      `/api/admin/helpdesk/csat/by-agent?days=30&agentId=me`,
+    ),
+    enabled: !!me?.id,
+    refetchInterval: 60000,
+  });
+  const myCsat = myCsatQ.data?.agents?.[0] ?? null;
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
 
@@ -179,8 +196,51 @@ export default function HelpdeskInnboks() {
           className={`px-3 py-1 rounded border ${tab === "csat" ? "border-amber-500/60 bg-amber-500/10 text-amber-100" : "border-amber-700/30 text-amber-200/60"}`}
         >CSAT</button>
       </div>
-      {tab === "csat" ? <CsatReport /> : (
+      {tab === "csat" ? (
+        <CsatReport
+          agentFilter={csatAgentFilter}
+          onClearAgentFilter={() => setCsatAgentFilter(null)}
+        />
+      ) : (
       <div className="grid grid-cols-12 gap-4">
+        {me?.id && (
+          <div className="col-span-12">
+            <button
+              type="button"
+              data-testid="badge-my-csat"
+              onClick={() => {
+                if (!me?.id) return;
+                setCsatAgentFilter({ id: me.id, name: me.name });
+                setTab("csat");
+              }}
+              title="Klikk for å se egne CSAT-svar"
+              className="inline-flex items-center gap-3 rounded-md border border-amber-700/30 bg-amber-500/5 px-3 py-2 text-left hover:border-amber-500/60 hover:bg-amber-500/10 transition"
+            >
+              <span className="text-xs uppercase tracking-wider text-amber-200/60">Min CSAT · 30 d</span>
+              {myCsatQ.isLoading ? (
+                <span className="text-sm text-amber-200/50">laster…</span>
+              ) : myCsat && myCsat.answered > 0 ? (
+                <>
+                  <span
+                    data-testid="text-my-csat-average"
+                    className={`text-lg font-semibold ${
+                      myCsat.average >= 4 ? "text-emerald-300"
+                      : myCsat.average >= 3 ? "text-amber-200"
+                      : "text-rose-300"
+                    }`}
+                  >{myCsat.average.toFixed(2)}</span>
+                  <span className="text-xs text-amber-200/60" data-testid="text-my-csat-count">
+                    {myCsat.answered} svar{myCsat.sent > myCsat.answered ? ` av ${myCsat.sent} sendt` : ""}
+                  </span>
+                </>
+              ) : (
+                <span className="text-sm text-amber-200/50" data-testid="text-my-csat-empty">
+                  Ingen svar enda
+                </span>
+              )}
+            </button>
+          </div>
+        )}
         <div className="col-span-12 lg:col-span-5 xl:col-span-4">
           <Card title="Kø" subtitle={`${ticketsQ.data?.total ?? 0} sak(er)`}>
             <div className="flex gap-2 mb-3">
@@ -262,6 +322,16 @@ interface CsatRow {
   answeredAt: string | null;
 }
 
+interface AgentCsatRow {
+  agentId: string | null;
+  agentName: string;
+  sent: number;
+  answered: number;
+  average: number;
+  responseRate: number;
+  distribution: Record<string, number>;
+}
+
 interface CsatReportData {
   rows: CsatRow[];
   stats: {
@@ -274,27 +344,27 @@ interface CsatReportData {
   };
 }
 
-interface AgentCsatRow {
-  agentId: string | null;
-  agentName: string;
-  sent: number;
-  answered: number;
-  average: number;
-  responseRate: number;
-  distribution: Record<string, number>;
+interface CsatReportProps {
+  // Task #2479 — Når satt, forhåndsfilter CSAT-tabellene på denne agenten
+  // (kommer fra "Min CSAT"-badgen i Helpdesk-innboksen).
+  agentFilter?: { id: string; name: string } | null;
+  onClearAgentFilter?: () => void;
 }
 
-function CsatReport() {
+function CsatReport({ agentFilter = null, onClearAgentFilter }: CsatReportProps = {}) {
   const [days, setDays] = useState(30);
+  const agentQs = agentFilter ? `&agentId=${encodeURIComponent(agentFilter.id)}` : "";
   const csatQ = useQuery({
-    queryKey: ["/api/admin/helpdesk/csat", days],
-    queryFn: () => fetchJson<CsatReportData>(`/api/admin/helpdesk/csat?days=${days}`),
+    queryKey: ["/api/admin/helpdesk/csat", days, agentFilter?.id ?? null],
+    queryFn: () => fetchJson<CsatReportData>(
+      `/api/admin/helpdesk/csat?days=${days}${agentQs}`,
+    ),
     refetchInterval: 30000,
   });
   const agentQ = useQuery({
-    queryKey: ["/api/admin/helpdesk/csat/by-agent", days],
+    queryKey: ["/api/admin/helpdesk/csat/by-agent", days, agentFilter?.id ?? null],
     queryFn: () => fetchJson<{ agents: AgentCsatRow[]; days: number }>(
-      `/api/admin/helpdesk/csat/by-agent?days=${days}`,
+      `/api/admin/helpdesk/csat/by-agent?days=${days}${agentQs}`,
     ),
     refetchInterval: 30000,
   });
@@ -304,8 +374,26 @@ function CsatReport() {
 
   return (
     <div className="grid grid-cols-12 gap-4">
+      {agentFilter && (
+        <div className="col-span-12">
+          <div
+            data-testid="csat-agent-filter-chip"
+            className="inline-flex items-center gap-2 rounded-full border border-amber-500/60 bg-amber-500/10 px-3 py-1 text-xs text-amber-100"
+          >
+            <span>Filtrert på agent: <strong>{agentFilter.name}</strong></span>
+            {onClearAgentFilter && (
+              <button
+                data-testid="button-csat-agent-filter-clear"
+                onClick={onClearAgentFilter}
+                className="text-amber-200/70 hover:text-amber-100"
+                aria-label="Fjern agent-filter"
+              >×</button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="col-span-12 lg:col-span-4">
-        <Card title="CSAT — sammendrag" subtitle={`Siste ${days} dager`}>
+        <Card title="CSAT — sammendrag" subtitle={`Siste ${days} dager${agentFilter ? ` · ${agentFilter.name}` : ""}`}>
           <div className="flex gap-2 mb-3 text-xs">
             {[7, 30, 90, 180].map((d) => (
               <button

@@ -504,6 +504,14 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     const t = requireTenant(req, res); if (!t) return;
     const days = Math.min(180, Math.max(1, parseInt(String(req.query.days ?? 30), 10) || 30));
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    // Task #2479 — `?agentId=me` resolves to req.session.userId så agenten kan
+    // forhåndsfiltrere fra "Min CSAT"-badgen i innboksen.
+    const rawAgentId = typeof req.query.agentId === "string" ? req.query.agentId : "";
+    const agentFilter = rawAgentId === "me"
+      ? (req.session?.userId ?? null)
+      : rawAgentId || null;
+    const conds = [eq(helpdeskTicketCsat.tenantId, t), gte(helpdeskTicketCsat.sentAt, since)];
+    if (agentFilter) conds.push(eq(helpdeskTickets.assigneeUserId, agentFilter));
     const rows = await db.select({
       id: helpdeskTicketCsat.id,
       ticketId: helpdeskTicketCsat.ticketId,
@@ -511,6 +519,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       subject: helpdeskTickets.subject,
       contactEmail: helpdeskTickets.contactEmail,
       contactName: helpdeskTickets.contactName,
+      assigneeUserId: helpdeskTickets.assigneeUserId,
       channel: helpdeskTicketCsat.channel,
       recipient: helpdeskTicketCsat.recipient,
       score: helpdeskTicketCsat.score,
@@ -520,7 +529,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     })
       .from(helpdeskTicketCsat)
       .innerJoin(helpdeskTickets, eq(helpdeskTickets.id, helpdeskTicketCsat.ticketId))
-      .where(and(eq(helpdeskTicketCsat.tenantId, t), gte(helpdeskTicketCsat.sentAt, since)))
+      .where(and(...conds))
       .orderBy(desc(helpdeskTicketCsat.sentAt))
       .limit(500);
     const answered = rows.filter((r) => r.score != null);
@@ -550,6 +559,17 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
     const t = requireTenant(req, res); if (!t) return;
     const days = Math.min(180, Math.max(1, parseInt(String(req.query.days ?? 30), 10) || 30));
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    // Task #2479 — `?agentId=me` resolves til req.session.userId så agentens
+    // egen "Min CSAT"-badge i Helpdesk-innboksen kan be om kun sin egen rad.
+    const rawAgentId = typeof req.query.agentId === "string" ? req.query.agentId : "";
+    const agentFilter = rawAgentId === "me"
+      ? (req.session?.userId ?? null)
+      : rawAgentId || null;
+    const conds = [
+      eq(helpdeskTicketCsat.tenantId, t),
+      gte(helpdeskTicketCsat.sentAt, since),
+    ];
+    if (agentFilter) conds.push(eq(helpdeskTickets.assigneeUserId, agentFilter));
     const rows = await db.select({
       agentId: helpdeskTickets.assigneeUserId,
       agentUsername: users.username,
@@ -561,10 +581,7 @@ export function registerHelpdeskAdminRoutes(app: Express): void {
       .from(helpdeskTicketCsat)
       .innerJoin(helpdeskTickets, eq(helpdeskTickets.id, helpdeskTicketCsat.ticketId))
       .leftJoin(users, eq(users.id, helpdeskTickets.assigneeUserId))
-      .where(and(
-        eq(helpdeskTicketCsat.tenantId, t),
-        gte(helpdeskTicketCsat.sentAt, since),
-      ));
+      .where(and(...conds));
 
     type AgentAgg = {
       agentId: string | null;
