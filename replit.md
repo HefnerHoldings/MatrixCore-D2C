@@ -22,6 +22,7 @@ Se `docs/multi-tenant-arkitektur.md` for full arkitektur, datadeling, tilgangsmo
 - **Frakt — PostNord/Bring**: `POSTNORD_API_KEY`, `POSTNORD_API_BASE_URL`, `POSTNORD_SERVICE_CODE`, `POSTNORD_SANDBOX`, `BRING_API_UID`, `BRING_API_KEY`, `BRING_CUSTOMER_NUMBER`, `BRING_API_BASE_URL`, `BRING_PRODUCT_CODE`, `BRING_SANDBOX`
 - **Avsender**: `SHIPPING_FROM_NAME`, `SHIPPING_FROM_STREET`, `SHIPPING_FROM_ZIP`, `SHIPPING_FROM_CITY`, `SHIPPING_FROM_COUNTRY`, `SHIPPING_FROM_EMAIL`, `SHIPPING_FROM_PHONE`, `SHIPPING_DEFAULT_CARRIER`, `SHIPPING_DEFAULT_WEIGHT_GRAMS`
 - **Admin**: `ADMIN_USERNAME`, `ADMIN_EMAIL`
+- **TikTok Ads**: `TIKTOK_ACCESS_TOKEN`, `TIKTOK_ADVERTISER_ID`, `TIKTOK_APP_ID`, `TIKTOK_SECRET` (fallback — primær config i `ad_platform_connections`-raden med `platform = 'tiktok'`)
 
 ## Stack
 
@@ -111,6 +112,10 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
   - `useOrbTelemetry` (`client/src/hooks/useOrbTelemetry.ts`) — `pulseQueue` (alle event-typer), `tempoBpm` (kombinerer mutation-jobber + bus-jobber via `recomputeTempo`; `job.started`/`job.completed` med `source="mutation"` ignoreres for å unngå dobbel-telling), `severityLevel` (fraud-events).
   - `useOrbEventVisuals` (`client/src/hooks/useOrbEventVisuals.ts`) — `transientHalo` (per-event halo-boost: `order.failed` 3 s burgunder, `fraud.flagged` 2 s severity-skalert, `notification.new` 1.2 s i event-fargen) + `ringInPulse` (`sms.delivered` 800 ms innover-fallende ring) + `onAlertFlash`-callback som `OrbWidget` bruker til å sette `orbState="alert"` (1500 ms for `order.failed`, 2000 ms for `fraud.flagged` sev≥3) gjennom en tracked `Set<timeout>` som ryddes ved unmount.
   Direkte canvas-prop-mutering (eller å snakke direkte til `OrbCanvas`) omgår dedupe, rate-limit og cross-tab-bro og må ikke gjøres. Default-farger (gull = `#d4af37` for `order.created`, burgunder = `#8b1e3f`/`#a01a3a` for `order.failed`/`fraud.flagged`, gul = `#eab308` for `notification.new`, sky = `#0ea5e9` for `sms.delivered`) bor i `client/src/lib/orbEventBus.ts` — bytt der, ikke i komponentene. `useOrbPersona` driver idle-tint, welcome-back-bølge (`Date.now()` skrevet til `welcomeBackRef` ved `persona.welcomeBack=true`) og initialer som vises på hover (`isHoveringRef`). Notification-dot på orb-knappen er fjernet (halo-puls fra `notification.new` erstatter den); bell-knappen i panel-headeren beholder sin egen dot.
+
+### Annonse-publisering (Meta / Google / TikTok)
+
+- **TikTok-publisher (Task #2378)**: `server/services/ad-platforms/tiktok-publisher.ts` følger samme `AdPlatformPublisher`-grensesnitt som Meta/Google. Registrert i `index.ts` under nøkkelen `tiktok` (eneste TikTok-key, ingen alias). Bruker TikTok Marketing API v1.3 (`/adgroup/get/`, `/file/{video,image}/ad/upload/`, `/ad/create/`, `/ad/status/update/`, `/ad/get/`). TikTok returnerer HTTP 200 selv ved feil — `code != 0` indikerer feil og må sjekkes i body. Annonser opprettes alltid pauset (umiddelbar `DISABLE` etter `create`). `fetchAdStatus` mapper `secondary_status`/`operation_status` til vår `AdPlatformReviewStatus`-enum; 40002/40105 mappes til `removed`. Pricing-rules-validering kjøres FØR upload (gate-kall til `evaluatePricingRulesForCreative`). Status-poll er lagt til `inArray`-filteret i `ad-publish-status-sync.ts` så TikTok-annonser plukkes opp av nattlig sync. Se `docs/architecture/ad-platforms-tiktok.md`.
 
 ### Tracking & cache
 

@@ -260,7 +260,7 @@ export function registerAdsRoutes(app: Express) {
       if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
 
       const schema = z.object({
-        platform: z.enum(["meta", "google", "facebook", "instagram"]),
+        platform: z.enum(["meta", "google", "facebook", "instagram", "tiktok"]),
         externalCampaignId: z.string().min(1, "Ekstern kampanje-ID er påkrevd"),
         externalAdsetId: z.string().optional().nullable(),
         variantId: z.string().optional().nullable(),

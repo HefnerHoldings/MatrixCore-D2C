@@ -73,7 +73,7 @@ export interface AdStatusResult {
 }
 
 export interface AdPlatformPublisher {
-  readonly platform: "meta" | "google";
+  readonly platform: "meta" | "google" | "tiktok";
   publish(input: PublishInput): Promise<PublishResult>;
   pauseAd(input: ChangeStatusInput): Promise<ChangeStatusResult>;
   resumeAd(input: ChangeStatusInput): Promise<ChangeStatusResult>;

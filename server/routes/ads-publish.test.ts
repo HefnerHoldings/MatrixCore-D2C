@@ -323,7 +323,7 @@ describe("POST /api/admin/ads/creatives/:id/publish — feilkoder (Task #2126)",
   it("Zod-validering avviser ukjent plattform → 400 (uten å treffe publisher)", async () => {
     const app = makeApp();
     const res = await call(app, "POST", `/api/admin/ads/creatives/${VALID_ID}/publish`, {
-      platform: "tiktok",
+      platform: "snapchat",
       externalCampaignId: "ext-camp",
     });
     assert.equal(res.status, 400);
