@@ -12,17 +12,11 @@ import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import {
-  b2bPriceLists,
-  b2bPriceListItems,
-  customerPriceListAssignments,
   contractPricingAgreements,
   businessAccounts,
   customers,
   insertBusinessAccountSchema,
   insertBusinessUserSchema,
-  insertB2bPriceListSchema,
-  insertB2bPriceListItemSchema,
-  insertCustomerPriceListAssignmentSchema,
   insertContractPricingAgreementSchema,
   contractTierSchema,
   B2B_QUOTE_STATUSES,
@@ -82,20 +76,8 @@ function bad(res: Response, status: number, error: string, details?: unknown) {
   return res.status(status).json({ error, details });
 }
 
-// Verifiserer at en pris-liste tilhører kallerens tenant.
-async function priceListBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
-  const rows = await db.select({ id: b2bPriceLists.id }).from(b2bPriceLists)
-    .where(and(eq(b2bPriceLists.id, id), eq(b2bPriceLists.tenantId, tenantId))).limit(1);
-  return rows.length > 0;
-}
-
-async function assignmentBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
-  const rows = await db.select({ id: customerPriceListAssignments.id })
-    .from(customerPriceListAssignments)
-    .innerJoin(b2bPriceLists, eq(b2bPriceLists.id, customerPriceListAssignments.priceListId))
-    .where(and(eq(customerPriceListAssignments.id, id), eq(b2bPriceLists.tenantId, tenantId))).limit(1);
-  return rows.length > 0;
-}
+// Task #2412 — `priceListBelongsToTenant`/`assignmentBelongsToTenant`
+// fjernet sammen med legacy `b2b_price_lists*`-tabellene.
 
 async function businessAccountBelongsToTenant(id: string, tenantId: string): Promise<boolean> {
   const rows = await db.select({ id: businessAccounts.id }).from(businessAccounts)
@@ -362,8 +344,10 @@ export function registerAdminB2BRoutes(app: Express) {
   });
 
   // -------------------------------------------------------------------
-  // PRICE LISTS
+  // Task #2412 — PRICE LISTS-rutene er fjernet sammen med legacy
+  // `b2b_price_lists*`-tabellene. Bruk `/api/admin/unified-pricing/*`.
   // -------------------------------------------------------------------
+  /* PRICE LISTS-blokk fjernet (Task #2412)
   app.get("/api/admin/b2b/price-lists", requireAdmin, async (req, res) => {
     const tenantId = tenantIdFor(req);
     const rows = await db.select().from(b2bPriceLists).where(eq(b2bPriceLists.tenantId, tenantId)).orderBy(desc(b2bPriceLists.createdAt));
@@ -446,12 +430,10 @@ export function registerAdminB2BRoutes(app: Express) {
     res.status(201).json(row);
   });
 
-  app.delete("/api/admin/b2b/price-list-assignments/:id", requireAdmin, async (req, res) => {
-    if (!(await assignmentBelongsToTenant(req.params.id, tenantIdFor(req)))) return bad(res, 404, "Ikke funnet");
-    const result = await db.delete(customerPriceListAssignments).where(eq(customerPriceListAssignments.id, req.params.id));
-    if (rowCount(result) === 0) return bad(res, 404, "Ikke funnet");
-    res.status(204).end();
+  app.delete("/api/admin/b2b/price-list-assignments/:id", requireAdmin, async (_req, res) => {
+    res.status(404).end();
   });
+  PRICE LISTS-blokk slutt */
 
   app.post("/api/admin/b2b/price-resolver/preview", requireAdmin, async (req, res) => {
     const schema = z.object({

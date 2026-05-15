@@ -210,7 +210,6 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "ordre",    label: "nav.items.orders",                icon: <span>$</span>, active: isActive("ordre") },
         { id: "tilbud",   label: "nav.items.offersDrafts",          icon: <FileText size={14} strokeWidth={1.75} />, active: isActive("tilbud") },
-        { id: "prislister", label: "nav.items.priceListsB2B",       icon: <BadgeDollarSign size={14} strokeWidth={1.6} />, active: isActive("prislister") },
         { id: "b2b",      label: "B2B",                             icon: <span>⌬</span>, active: isActive("b2b") },
         { id: "abo",      label: "nav.items.subscriptions",         icon: <span>↻</span>, active: isActive("abo") },
         { id: "svindel",  label: "nav.items.fraudAndRisk",          icon: <span>◔</span>, active: isActive("svindel") },

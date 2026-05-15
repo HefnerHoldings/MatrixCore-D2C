@@ -35,7 +35,7 @@ const TAG = "OrderEconomics";
 
 function pickChannel(order: typeof orders.$inferSelect): ProfitScenario["channel"] {
   if (order.subscriptionId || order.isRenewal) return "subscription";
-  if (order.kind === "b2b" || order.priceListId) return "b2b";
+  if (order.kind === "b2b") return "b2b";
   if (order.subscriptionCampaignId) return "campaign";
   return "b2c";
 }

@@ -69,9 +69,8 @@ export const customers = pgTable("customers", {
   // Default forfall i dager (B2B: 14/30/60). Brukes som dueDays-snapshot
   // ved utstedelse hvis satt — ellers globalt default (14).
   defaultDueDays: integer("default_due_days"),
-  // Kobling til prisliste (lat — backend foretrekker priceListAssignments-
-  // tabellen, men dette feltet brukes for raskere admin-UI).
-  priceListId: varchar("price_list_id"),
+  // Task #2412 — `priceListId` (legacy) er fjernet; pris-resolveren
+  // (`resolveUnifiedPrice`) finner aktiv prisliste via assignments.
   // Kunden er fritatt for MVA (NGO, eksport-håndtering).
   vatExempt: boolean("vat_exempt").notNull().default(false),
   // ISO 3166-1 alpha-2 (NO, SE, DK, DE, …). Brukes til OSS/IOSS-håndtering.
@@ -711,12 +710,9 @@ export const orders = pgTable("orders", {
   ossScheme: text("oss_scheme"),
   // Org.nr-snapshot ved B2B-manuell ordre (kan også hentes fra customer).
   orgNumber: text("org_number"),
-  // Task #1944 — Snapshot av prislisten som ble brukt for å prise denne
-  // ordren. Settes av manuell-ordre, checkout-pipelinen (når kunden har
-  // org.nr / customerId med tildelt liste) og subscription-renewals.
-  // Lar admin auditere hvorfor en linje fikk B2B-pris og er kilden for
-  // OSS-rapport-filter "kun ordre fra prisliste X".
-  priceListId: varchar("price_list_id"),
+  // Task #2412 — `priceListId` (legacy snapshot) er fjernet sammen med
+  // legacy `price_lists`-tabellen. `resolveUnifiedPrice` er nå
+  // sannhetskilden ved prising av nye linjer.
   // Lenke tilbake til opprinnelig salgs-tilbud, hvis ordren kommer fra et.
   salesOfferId: varchar("sales_offer_id"),
   // Hvilken admin opprettet ordren manuelt (audit, brukes på kvittering).

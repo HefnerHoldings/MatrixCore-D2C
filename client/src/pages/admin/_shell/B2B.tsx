@@ -14,6 +14,8 @@ import { formatCurrency } from "@/hooks/useAdminApi";
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("b2b");
 
+// Task #2412 — "prislister"-fanen er fjernet sammen med legacy
+// `b2b_price_lists*`-tabellene. Bruk unified-pricing-flyten i stedet.
 type TabId = "kunder" | "tilbud" | "godkjenninger" | "kontrakt" | "purring";
 
 const TABS: Array<{ id: TabId; label: string }> = [
@@ -632,11 +634,6 @@ function KunderPanel() {
   );
 }
 
-// Task #2411 — PrislisterPanel fjernet. Prislister lever nå i den unified
-// admin-siden /admin/nettbutikk/prislister (B2C, B2B, abo, kampanje,
-// wholesale-cross-org i én oversikt). Den gamle B2B-only-panelen ble
-// erstattet for å unngå to konkurrerende sannhetskilder for samme data.
-
 interface BuilderLine {
   productId: string;
   productName: string;
@@ -1168,7 +1165,7 @@ export default function B2B() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "B2B"]}
       pageTitle="B2B"
-      pageSubtitle="Bedriftskunder, prislister, tilbud og kreditt"
+      pageSubtitle="Bedriftskunder, tilbud og kreditt"
       nav={nav}
       accent={accent}
     >

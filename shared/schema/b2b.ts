@@ -132,82 +132,10 @@ export const insertPurchaseApprovalSchema = createInsertSchema(purchaseApprovals
 export type InsertPurchaseApproval = z.infer<typeof insertPurchaseApprovalSchema>;
 export type PurchaseApproval = typeof purchaseApprovals.$inferSelect;
 
-// =====================================================================
-// price_lists — pris-ark per (valuta, tenant, periode).
-// =====================================================================
-export const b2bPriceLists = pgTable("b2b_price_lists", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
-  name: text("name").notNull(),
-  description: text("description"),
-  currency: text("currency").notNull().default("NOK"),
-  // Lavere = vinner ved konflikt (1 = topp-prioritet).
-  priority: integer("priority").notNull().default(100),
-  validFrom: timestamp("valid_from"),
-  validTo: timestamp("valid_to"),
-  isActive: boolean("is_active").notNull().default(true),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-}, (t) => [
-  index("b2b_price_lists_tenant_idx").on(t.tenantId),
-  index("b2b_price_lists_active_idx").on(t.isActive),
-  index("b2b_price_lists_currency_idx").on(t.currency),
-]);
-
-export const insertB2bPriceListSchema = createInsertSchema(b2bPriceLists).omit({
-  id: true, createdAt: true, updatedAt: true,
-});
-export type InsertB2bPriceList = z.infer<typeof insertB2bPriceListSchema>;
-export type B2bPriceList = typeof b2bPriceLists.$inferSelect;
-
-// =====================================================================
-// price_list_items — linjer i et pris-ark, med volum-trapper.
-// (priceListId, productId, variantId, minQuantity) er logisk unik —
-// flere rader for samme produkt med ulike minQuantity = volum-trapp.
-// =====================================================================
-export const b2bPriceListItems = pgTable("b2b_price_list_items", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  priceListId: varchar("price_list_id").notNull().references(() => b2bPriceLists.id, { onDelete: "cascade" }),
-  productId: varchar("product_id").notNull(),
-  variantId: varchar("variant_id"),
-  minQuantity: integer("min_quantity").notNull().default(1),
-  priceOre: integer("price_ore").notNull(),
-}, (t) => [
-  index("b2b_price_list_items_list_idx").on(t.priceListId),
-  index("b2b_price_list_items_product_idx").on(t.productId),
-  uniqueIndex("b2b_price_list_items_uq").on(t.priceListId, t.productId, t.variantId, t.minQuantity),
-]);
-
-export const insertB2bPriceListItemSchema = createInsertSchema(b2bPriceListItems).omit({
-  id: true,
-});
-export type InsertB2bPriceListItem = z.infer<typeof insertB2bPriceListItemSchema>;
-export type B2bPriceListItem = typeof b2bPriceListItems.$inferSelect;
-
-// =====================================================================
-// customer_price_list_assignments — knytter pris-ark til kunde eller
-// bedriftskonto. Én av (customerId, businessAccountId) skal være satt.
-// =====================================================================
-export const customerPriceListAssignments = pgTable("b2b_customer_price_list_assignments", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  priceListId: varchar("price_list_id").notNull().references(() => b2bPriceLists.id, { onDelete: "cascade" }),
-  customerId: varchar("customer_id"),
-  businessAccountId: varchar("business_account_id"),
-  segmentKey: text("segment_key"),
-  priority: integer("priority").notNull().default(100),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (t) => [
-  index("b2b_cpla_list_idx").on(t.priceListId),
-  index("b2b_cpla_customer_idx").on(t.customerId),
-  index("b2b_cpla_account_idx").on(t.businessAccountId),
-  index("b2b_cpla_segment_idx").on(t.segmentKey),
-]);
-
-export const insertCustomerPriceListAssignmentSchema = createInsertSchema(customerPriceListAssignments).omit({
-  id: true, createdAt: true,
-});
-export type InsertCustomerPriceListAssignment = z.infer<typeof insertCustomerPriceListAssignmentSchema>;
-export type CustomerPriceListAssignment = typeof customerPriceListAssignments.$inferSelect;
+// Task #2412 — `b2bPriceLists`, `b2bPriceListItems`,
+// `customerPriceListAssignments` er fjernet. Bruk `unified_price_lists`-
+// modellen i `shared/schema/unified-pricing.ts` via `resolveUnifiedPrice`
+// (`server/services/profit-engine/price-resolver.ts`).
 
 // =====================================================================
 // quotes — RFQ → tilbud → ordre.

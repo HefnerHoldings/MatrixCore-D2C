@@ -283,50 +283,10 @@ export async function processSubscriptionRenewals(
 
         const cycleNumber = (sub.currentCycleNumber || 0) + 1;
 
-        // Task #1944 — sjekk om kunden har en B2B-prisliste tildelt og om
-        // listen har en pris for `plan.productSlug`. Hvis ja, overstyrer
-        // prislisten den vanlige `computeRenewalPrice`-utregningen for
-        // fornyelsen. Eksplisitt one-shot-override (`nextPriceOverride`)
-        // håndteres fortsatt inne i `computeRenewalPrice` og vinner over
-        // alt annet.
-        let priceListId: string | null = null;
-        let priceListUnitPrice: number | null = null;
-        if (sub.nextPriceOverride == null) {
-          // Task #2410 — Konsulter unified-resolveren først (bak
-          // UNIFIED_PRICING_ENABLED). channel="subscription" + cycleIndex
-          // = neste sykkel-nummer så abonnement-ramper og cycle-filtre
-          // matcher. Faller tilbake til legacy ved null/feil.
-          const { tryResolveUnifiedPriceForProduct } = await import(
-            "../services/profit-engine/unified-pricing-shim"
-          );
-          const unified = await tryResolveUnifiedPriceForProduct({
-            productLookup: { slug: plan.productSlug ?? null },
-            customerId: parentOrder.customerId ?? null,
-            orgNumber: parentOrder.orgNumber ?? null,
-            quantity: sub.quantityPerDelivery || 1,
-            channel: "subscription",
-            cycleIndex: cycleNumber,
-          });
-          if (unified) {
-            priceListId = unified.priceListId;
-            priceListUnitPrice = unified.unitPriceOre;
-          } else {
-            const salesEngine = await import("../storage/sales-engine");
-            const pl = await salesEngine.resolvePriceListForCustomer({
-              customerId: parentOrder.customerId ?? null,
-              orgNumber: parentOrder.orgNumber ?? null,
-            });
-            if (pl) {
-              priceListId = pl.id;
-              const lookup = await salesEngine.lookupPriceListItemPrice(
-                pl.id,
-                { productSlug: plan.productSlug ?? null },
-                { qty: sub.quantityPerDelivery || 1, basePriceOre: basePriceOre, enforceMinQty: true },
-              );
-              if (lookup) priceListUnitPrice = lookup.unitPriceExVat;
-            }
-          }
-        }
+        // Task #2412 — Legacy B2B-prisliste-overstyring av fornyelses-
+        // pris (gammel `price_lists`-tabell) er fjernet. Unified-
+        // resolveren håndterer B2B-pris fremover; abo-fornyelsen bruker
+        // standard `computeRenewalPrice` + eventuell `nextPriceOverride`.
 
         const pricingPhases = phases.map((p: any) => ({
           sequence: p.sequence,
@@ -432,10 +392,7 @@ export async function processSubscriptionRenewals(
           });
 
         const quantity = sub.quantityPerDelivery || 1;
-        // Task #1944 — prislisten vinner over default phase/loyalty-utregning
-        // (men ikke over `nextPriceOverride`, som allerede er håndtert inne
-        // i `computeRenewalPrice`).
-        const effectiveUnitPrice = priceListUnitPrice ?? price.unitPrice;
+        const effectiveUnitPrice = price.unitPrice;
         const orderTotalOre = effectiveUnitPrice * quantity;
 
         if (dryRun) {
@@ -469,10 +426,7 @@ export async function processSubscriptionRenewals(
           productId: plan.productId,
           cycleNumber,
           nextBillingAt,
-          discountBreakdown: priceListUnitPrice != null
-            ? [{ kind: "price_list", label: `B2B-prisliste ${priceListId}`, amount: Math.max(0, basePriceOre - priceListUnitPrice) }]
-            : price.discountBreakdown,
-          priceListId,
+          discountBreakdown: price.discountBreakdown,
         });
 
         if (!recorded) {

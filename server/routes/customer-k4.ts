@@ -142,15 +142,10 @@ export function registerCustomerK4Routes(app: Express) {
         `)).rows;
       }
 
-      // Prisliste-info
-      let priceList: any = null;
-      const plRows = (await db.execute(sql`
-        SELECT pl.id, pl.name, pl.currency, pl.default_discount_pct, pl.is_active
-        FROM customers c
-        LEFT JOIN price_lists pl ON pl.id = c.price_list_id
-        WHERE c.id = ${root.id}
-      `).catch(() => ({ rows: [] }))).rows as Array<any>;
-      if (plRows[0]?.id) priceList = plRows[0];
+      // Task #2412 — Legacy `price_lists`-oppslag fjernet. Hierarkiet
+      // returnerer ikke lenger en tildelt prisliste — unified-resolveren
+      // er sannhetskilden.
+      const priceList: any = null;
 
       res.json({ root, related, priceList });
     } catch (error) {

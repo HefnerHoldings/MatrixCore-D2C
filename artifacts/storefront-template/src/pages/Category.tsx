@@ -114,7 +114,7 @@ export default function Category() {
                       {p.priceSource?.kind === "price_list" && (
                         <span
                           data-testid={`badge-category-product-price-list-${p.slug}`}
-                          title={`Prisliste: ${p.priceSource.priceListName}`}
+                          title={`Pris: ${p.priceSource.priceListName ?? ""}`}
                           style={{ fontSize: "0.72em", fontWeight: 600, padding: "1px 6px", borderRadius: 999, background: "#0f172a", color: "#f8fafc" }}
                         >
                           Din avtalepris

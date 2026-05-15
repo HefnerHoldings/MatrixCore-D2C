@@ -535,54 +535,10 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
   const trackingGateStatus = gateStatusForScore(totalScore, fraudThresholds);
   const orderStatus = totalScore >= fraudThresholds.reviewBandMin ? "review" : "pending";
 
-  // Task #1944 — B2B-prisliste-oppslag før ordreopprettelse. Resolveren
-  // matcher først på customerId (eksisterende kunde) og fallbacker på
-  // orgNumber. Hver linje slås opp via SKU først, så slug; matcher vi
-  // på items får vi snapshot-pris (med minQty enforces). Hvis ingen
-  // linje matcher, faller vi tilbake til listens defaultDiscountPct
-  // mot produktets basePriceOre — også her er minQty=1 (default for
-  // hele listen). Hvis hverken match eller default ⇒ behold input-
-  // prisen (vanlig pris).
-  let priceListId: string | null = null;
-  let recomputedOrderValue = finalOrderValue;
-  if (input.items.length > 0) {
-    const orgNumberN = input.orgNumber?.trim() || null;
-    const salesEngine = await import("../storage/sales-engine");
-    const pl = await salesEngine.resolvePriceListForCustomer({
-      customerId: existingCustomerId,
-      orgNumber: orgNumberN,
-    });
-    if (pl) {
-      priceListId = pl.id;
-      let newTotal = 0;
-      const newItems: typeof input.items = [];
-      for (const it of input.items) {
-        const lookup = await salesEngine.lookupPriceListItemPrice(
-          pl.id,
-          { sku: it.sku ?? null, productSlug: it.productSlug ?? null },
-          { qty: it.quantity, basePriceOre: it.unitPrice, enforceMinQty: true },
-        );
-        if (lookup) {
-          newItems.push({ ...it, unitPrice: lookup.unitPriceExVat });
-          newTotal += lookup.unitPriceExVat * it.quantity;
-        } else {
-          newItems.push(it);
-          newTotal += it.unitPrice * it.quantity;
-        }
-      }
-      // Mutér input.items + finalOrderValue så resten av pipelinen
-      // (rabattkode-grenen, fingerprint-/items-inserten i tx, og
-      // tracking-pixelene) ser samme pris som ble persistert.
-      input.items = newItems;
-      // Bevar input.orderAmount (klient-totalen) som referanse for
-      // kreditt-cap; men selve `orderValue`-snapshotet skal speile
-      // B2B-prisene. Hvis kreditt allerede har trukket fra, behold
-      // proporsjonen — ellers sett rett til ny sum.
-      const delta = finalOrderValue - input.orderAmount;
-      recomputedOrderValue = Math.max(0, newTotal + delta);
-      finalOrderValue = recomputedOrderValue;
-    }
-  }
+  // Task #2412 — Legacy `priceListId`-snapshot på checkout-ordre er
+  // fjernet sammen med `price_lists`-tabellene. Pris-resolvering for
+  // B2B i checkout går nå via unified-resolveren i admin/B2B-flyten.
+  // Storefront-checkout bruker linjeprisene som ble vist for kunden.
 
   const orderInsert: InsertOrder = {
     firstName: input.firstName,
@@ -627,12 +583,9 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     // Task #805 — persister verve-koden ordren ble lagt med, slik at
     // konverterings-belønningen kan tildeles ved leveranse.
     referralCode: input.referralCode?.trim() || null,
-    // Task #1944 — B2B-snapshot. orgNumber er nøkkelen identity-grafen
-    // og prislisten matcher på; companyName lever på `customers`-raden
-    // (oppdateres ved første bruk via identity-grafen). priceListId er
-    // satt over hvis en aktiv prisliste matcher kunden / org.nr.
+    // Task #1944/#2412 — B2B-snapshot. orgNumber er nøkkelen identity-
+    // grafen matcher på; companyName lever på `customers`-raden.
     orgNumber: input.orgNumber?.trim() || null,
-    priceListId,
   };
 
   let createdOrderId: string;

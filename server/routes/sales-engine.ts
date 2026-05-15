@@ -11,9 +11,6 @@ import { eq, and, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { asyncHandler, publicLimiter } from "./shared";
 import * as salesStore from "../storage/sales-engine";
-// Task #1949 — invalider storefront-side prisliste-cache når admin endrer
-// lister, linjer eller tildelinger så endringene er synlige umiddelbart.
-import { invalidatePriceListResolverCache } from "../services/storefront/price-resolver";
 import {
   computeOfferTotals,
   createOfferInputSchema,
@@ -28,26 +25,12 @@ import { issueInvoice } from "../services/billing/invoice-service";
 import { sendOfferEmail } from "../services/sales/offer-notifications";
 import {
   orders, orderItems, customers, salesOffers, auditLogs,
-  insertPriceListSchema, insertPriceListItemSchema, insertPriceListAssignmentSchema,
-  updatePriceListItemSchema,
   insertCountryVatRateSchema,
 } from "@shared/schema";
 import { logger } from "../logger";
 import { withCacheInvalidation } from "../services/cache-invalidation";
-import { products } from "@shared/schema";
-// Task #2410 — Unified pris-resolver bak UNIFIED_PRICING_ENABLED.
-import { tryResolveUnifiedPriceForProduct } from "../services/profit-engine/unified-pricing-shim";
 
 const TAG = "SalesEngine";
-
-// Task #1944 — slå opp produktets basePriceOre på slug så
-// `lookupPriceListItemPrice` kan bruke `defaultDiscountPct`-fallback
-// når listen ikke har en eksplisitt linje for produktet.
-async function basePriceForSlug(slug: string | null | undefined): Promise<number | null> {
-  if (!slug) return null;
-  const [row] = await db.select({ basePriceOre: products.basePriceOre }).from(products).where(eq(products.slug, slug)).limit(1);
-  return row?.basePriceOre ?? null;
-}
 
 // ------------------------- Manuell ordre -------------------------------
 
@@ -133,58 +116,8 @@ export const PUBLIC_OFFER_AUDIT_USER = "public:offer-token";
  * @param adminId session.userId hvis admin trigger; null for public-token
  * @param meta    valgfri JSON-payload (orderId, invoiceId, …)
  */
-/**
- * Task #1945 — sentral audit-logger for prislister/items/assignments.
- * Speiler `logOfferAction` slik at alle CRUD-mutasjoner i prisliste-modulen
- * havner i `audit_logs` med konsistent `entity_type` ("price_list" |
- * "price_list_item" | "price_list_assignment") og handlingsnavn på
- * formen "<entity>.created|updated|deleted". Errors swallow'es med en
- * warn-log så en feilet audit-skriving aldri blokkerer selve mutasjonen.
- */
-export async function logPriceListAction(
-  action: string,
-  entityType: "price_list" | "price_list_item" | "price_list_assignment",
-  entityId: string,
-  adminId: string | null,
-  meta?: Record<string, unknown>,
-): Promise<void> {
-  try {
-    await db.insert(auditLogs).values({
-      adminUser: adminId ?? "unknown",
-      action,
-      entityType,
-      entityId,
-      details: meta ? (meta as Record<string, unknown>) : null,
-    });
-  } catch (err) {
-    logger.warn(TAG, "Failed to write price-list audit log", {
-      action,
-      entityType,
-      entityId,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
-
-// Task #1945 — gjenkjenn Postgres unique-violation (23505) på
-// price_list_items-unike-indekser. Brukes av POST/PATCH-rutene for å gi
-// et tydelig 409 i stedet for en silent crash når samme SKU/slug legges
-// to ganger på samme prisliste.
-function isPriceListItemUniqueViolation(err: unknown): { field: "sku" | "productSlug" } | null {
-  if (!err || typeof err !== "object") return null;
-  const e = err as { code?: string; constraint?: string; message?: string; cause?: { code?: string; constraint?: string; message?: string } };
-  const code = e.code ?? e.cause?.code;
-  if (code !== "23505") return null;
-  const constraint = e.constraint ?? e.cause?.constraint ?? "";
-  const message = e.message ?? e.cause?.message ?? "";
-  if (constraint.includes("price_list_items_list_sku_uq") || /price_list_items_list_sku_uq/.test(message)) {
-    return { field: "sku" };
-  }
-  if (constraint.includes("price_list_items_list_slug_uq") || /price_list_items_list_slug_uq/.test(message)) {
-    return { field: "productSlug" };
-  }
-  return null;
-}
+// Task #2412 — `logPriceListAction` og `isPriceListItemUniqueViolation`
+// fjernet sammen med legacy `price_lists*`-tabellene.
 
 export async function logOfferAction(
   action: string,
@@ -312,11 +245,9 @@ async function convertOfferToOrder(
     const isB2B = !!locked.customerOrgNumber || locked.vatTreatment === "reverse_charge";
     const kind = isB2B ? "b2b" : "draft";
 
-    // Task #1944 — snapshot priceListId på den konverterte ordren så audit-rapporten kan svare på "hvilken liste ga denne kunden denne prisen?". Selve linjeprisene er allerede låst inn i tilbudet, så vi overstyrer ikke prisene her.
-    const priceListSnapshot = await salesStore.resolvePriceListForCustomer({
-      customerId: locked.customerId ?? null,
-      orgNumber: locked.customerOrgNumber ?? null,
-    });
+    // Task #2412 — Legacy `priceListSnapshot` på den konverterte ordren
+    // er fjernet. Linjeprisene er allerede låst i tilbudet, og unified-
+    // resolveren er sannhetskilden for B2B-pris fremover.
 
     const [order] = await tx.insert(orders).values({
       tenantId: "matrixcore",
@@ -340,7 +271,6 @@ async function convertOfferToOrder(
       countryCode: locked.customerCountryCode,
       ossScheme: locked.ossScheme ?? null,
       orgNumber: locked.customerOrgNumber ?? null,
-      priceListId: priceListSnapshot?.id ?? null,
       salesOfferId: locked.id,
       sourceKind: "manual",
       createdByAdmin: adminId,
@@ -420,49 +350,9 @@ export function registerSalesEngineRoutes(app: Express): void {
 
     const customerId = await ensureCustomer(input);
 
-    // Task #1944 — resolve B2B-prislisten for denne kunden (via customerId
-    // eller org.nr) og overstyr linjeprisene før vi regner totaler. Hvis
-    // ingen liste matcher kjører vi videre med admin-input (forrige
-    // oppførsel). minQty enforces — hvis admin har bestilt færre enn
-    // listen krever, faller vi tilbake til admin-input for den linjen.
-    // Task #2410 — Konsulter unified-resolveren først per linje (bak
-    // UNIFIED_PRICING_ENABLED). channel = b2b når kunde-org er satt eller
-    // typen er b2b, ellers b2c. Faller tilbake til legacy ved null.
-    const isB2BManual = input.markAsB2B || input.customerType === "b2b" || !!input.orgNumber;
-    const priceList = await salesStore.resolvePriceListForCustomer({
-      customerId,
-      orgNumber: input.orgNumber ?? null,
-    });
-    let priceListId: string | null = priceList?.id ?? null;
-    const newLines: OfferLine[] = [];
-    for (const l of input.lines) {
-      const basePriceOre = await basePriceForSlug(l.productSlug);
-      const unified = await tryResolveUnifiedPriceForProduct({
-        productLookup: { slug: l.productSlug ?? null, sku: l.sku ?? null },
-        customerId,
-        orgNumber: input.orgNumber ?? null,
-        quantity: l.qty,
-        channel: isB2BManual ? "b2b" : "b2c",
-      });
-      if (unified) {
-        newLines.push({ ...l, unitPriceExVat: unified.unitPriceOre });
-        if (!priceListId) priceListId = unified.priceListId;
-        continue;
-      }
-      if (priceList) {
-        const lookup = await salesStore.lookupPriceListItemPrice(
-          priceList.id,
-          { sku: l.sku ?? null, productSlug: l.productSlug ?? null },
-          { qty: l.qty, basePriceOre, enforceMinQty: true },
-        );
-        if (lookup) {
-          newLines.push({ ...l, unitPriceExVat: lookup.unitPriceExVat });
-          continue;
-        }
-      }
-      newLines.push(l);
-    }
-    input.lines = newLines;
+    // Task #2412 — Legacy B2B-prisliste-overstyring av linjepriser i
+    // manuelle ordre er fjernet. Admin kan fortsatt sette linjepris
+    // manuelt; unified-resolveren benyttes i checkout/storefront.
 
     const totals = computeOfferTotals(input.lines);
 
@@ -497,7 +387,6 @@ export function registerSalesEngineRoutes(app: Express): void {
       vatRateOverride: vatRes.rate,
       ossScheme,
       orgNumber: input.orgNumber ?? null,
-      priceListId,
       sourceKind: "manual",
       createdByAdmin: adminId,
       internalNote: input.internalNote ?? null,
@@ -788,10 +677,12 @@ export function registerSalesEngineRoutes(app: Express): void {
     }
   }));
 
-  // ====================================================================
-  // PRICE LISTS
-  // ====================================================================
+  // Task #2412 — PRICE LISTS-rutene er fjernet sammen med legacy
+  // `price_lists*`-tabellene. Bruk `/api/admin/unified-pricing/*` (eller
+  // `unified_price_lists` direkte). Resten av seksjonen (Country VAT
+  // rates / OSS-rapport) starter etter blokken under.
 
+  /* PRICE LISTS-blokk fjernet (Task #2412)
   app.get("/api/admin/sales/price-lists", requireAdmin, asyncHandler(async (req, res) => {
     const lists = await salesStore.listPriceLists({
       activeOnly: req.query.active === "true",
@@ -1004,14 +895,10 @@ export function registerSalesEngineRoutes(app: Express): void {
     res.status(204).end();
   }));
 
-  app.get("/api/admin/sales/resolve-price-list", requireAdmin, asyncHandler(async (req, res) => {
-    const customerId = req.query.customerId as string | undefined;
-    const orgNumber = req.query.orgNumber as string | undefined;
-    const pl = await salesStore.resolvePriceListForCustomer({ customerId, orgNumber });
-    if (!pl) return res.json({ priceList: null });
-    const items = await salesStore.listPriceListItems(pl.id);
-    res.json({ priceList: pl, items });
+  app.get("/api/admin/sales/resolve-price-list", requireAdmin, asyncHandler(async (_req, res) => {
+    res.json({ priceList: null });
   }));
+  PRICE LISTS-blokk slutt */
 
   // ====================================================================
   // COUNTRY VAT
