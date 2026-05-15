@@ -1,7 +1,7 @@
 import i18n from "@/i18n";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
 import { sanitizeHtml } from "@/lib/sanitize";
@@ -640,6 +640,23 @@ export function ContentTab({
   );
 }
 
+interface VariantsResponse {
+  sections: Array<{
+    sectionIndex: number;
+    sectionHeading: string | null;
+    variants: Array<{
+      id: string;
+      imageType: string | null;
+      imageUrl: string;
+      altText: string | null;
+      qualityScore: number | null;
+      costNok: number | null;
+      isSelected: boolean;
+      similarityWarning: number | null;
+    }>;
+  }>;
+}
+
 export function ImagesTab({ article }: { article: ArticleData }) {
   const { t } = useTranslation();
   const contextualMatches = (article.content.match(/<img[^>]+src="([^"]+)"[^>]*>/gi) || []).map(m => {
@@ -648,8 +665,44 @@ export function ImagesTab({ article }: { article: ArticleData }) {
     return { src, alt };
   });
 
+  const { data: variantsData } = useQuery<VariantsResponse>({
+    queryKey: ["image-variants", article.id],
+    queryFn: () => apiRequest<VariantsResponse>(`/api/articles/${article.id}/image-variants`),
+  });
+
+  const heroVariants = (variantsData?.sections || [])
+    .filter(s => s.sectionIndex === -1 || s.variants.some(v => v.imageType === "featured"))
+    .flatMap(s => s.variants);
+  const sectionVariants = (variantsData?.sections || [])
+    .filter(s => s.sectionIndex !== -1 && !s.variants.some(v => v.imageType === "featured"))
+    .flatMap(s => s.variants);
+
+  const heroCost = heroVariants.reduce((sum, v) => sum + (v.costNok || 0), 0);
+  const sectionCost = sectionVariants.reduce((sum, v) => sum + (v.costNok || 0), 0);
+
   return (
     <div className="space-y-4" data-testid="tab-bilder">
+      {variantsData && (heroVariants.length > 0 || sectionVariants.length > 0) && (
+        <div className="bg-white border border-stone-200" data-testid="panel-image-cost-summary">
+          <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
+            <ImageIcon size={14} className="text-[#D4AF37]" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Bilde-AI 2.0 — kost denne artikkelen</span>
+          </div>
+          <div className="grid grid-cols-2 gap-px bg-stone-100">
+            <div className="bg-white p-4" data-testid="cost-hero">
+              <div className="text-[10px] uppercase tracking-wider text-stone-500">Hovedbilde-varianter</div>
+              <div className="text-lg font-semibold text-stone-900 mt-1">{heroCost.toLocaleString("nb-NO")} kr</div>
+              <div className="text-[10px] text-stone-400 mt-0.5">{heroVariants.length} variant(er)</div>
+            </div>
+            <div className="bg-white p-4" data-testid="cost-sections">
+              <div className="text-[10px] uppercase tracking-wider text-stone-500">Seksjon-varianter</div>
+              <div className="text-lg font-semibold text-stone-900 mt-1">{sectionCost.toLocaleString("nb-NO")} kr</div>
+              <div className="text-[10px] text-stone-400 mt-0.5">{sectionVariants.length} variant(er)</div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
           <ImageIcon size={14} className="text-stone-700" />
@@ -666,6 +719,31 @@ export function ImagesTab({ article }: { article: ArticleData }) {
           )}
         </div>
       </div>
+
+      {heroVariants.length > 0 && (
+        <div className="bg-white border border-stone-200" data-testid="panel-hero-variants">
+          <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2">
+            <ImageIcon size={14} className="text-[#D4AF37]" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-700">Hovedbilde-varianter ({heroVariants.length})</span>
+          </div>
+          <div className="p-4 grid grid-cols-2 md:grid-cols-3 gap-3">
+            {heroVariants.map(v => (
+              <div key={v.id} className={`border-2 ${v.isSelected ? "border-[#D4AF37]" : "border-stone-200"} relative`} data-testid={`hero-variant-${v.id}`}>
+                <img src={v.imageUrl} alt={v.altText || ""} className="w-full aspect-square object-cover" loading="lazy" />
+                {v.isSelected && (
+                  <div className="absolute top-1 left-1 bg-[#D4AF37] text-[#1C1C1C] px-1.5 py-0.5 text-[9px] font-bold">VALGT</div>
+                )}
+                {v.qualityScore !== null && (
+                  <div className="absolute bottom-1 right-1 bg-black/70 text-white px-1.5 py-0.5 text-[9px]">{v.qualityScore}</div>
+                )}
+                {v.costNok !== null && (
+                  <div className="absolute bottom-1 left-1 bg-black/70 text-white px-1.5 py-0.5 text-[9px]">{v.costNok} kr</div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="bg-white border border-stone-200">
         <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between">

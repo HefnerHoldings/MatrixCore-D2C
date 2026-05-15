@@ -6,7 +6,7 @@ import { insertKeywordSuggestionSchema, contentPlanItems, articles, categories, 
 import type { NoveltyReport } from "@shared/schema";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages, processArticleImagesV2, shouldUseVisualEngineV2, getRecentImageLog } from "../image-pipeline";
-import { imageVariants } from "@shared/schema";
+import { imageVariants, imageLog, pipelineSettings } from "@shared/schema";
 import { and, desc, eq, sql, count, gte, isNotNull, inArray } from "drizzle-orm";
 import { invalidateSitemapCache } from "../sitemap";
 import { pushArticleUrl, notifyContentChange } from "../indexnow";
@@ -877,6 +877,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
         engineEnabled: settings.enabled,
         engineSource: settings.source,
         engineVariants: settings.variants,
+        similarityThreshold: settings.similarityThreshold,
         articleOverride: article.useVisualEngineV2Override ?? null,
         articleVariantsOverride: article.visualEngineV2VariantsOverride ?? null,
         sections: Array.from(sections.values()).sort((a, b) => a.sectionIndex - b.sectionIndex),
@@ -1599,26 +1600,278 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     }
   });
 
-  app.get("/api/admin/image-log", requireAdmin, requireSection("innhold"), async (_req, res) => {
+  // Task #2383: image-log med filtrering på method + motivCategory.
+  // Returnerer imageUrl/qualityScore/costNok så frontenden kan vise thumbnail
+  // og kost. Range-filteret håndteres i SQL for å unngå å hente 200 rader for
+  // så å filtrere ned til 5.
+  app.get("/api/admin/image-log", requireAdmin, requireSection("innhold"), async (req, res) => {
     try {
-      const limit = parseInt(_req.query.limit as string) || 50;
-      const rangeRaw = _req.query.range as string | undefined;
+      const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
+      const rangeRaw = req.query.range as string | undefined;
+      const methodRaw = req.query.method as string | undefined;
+      const categoryRaw = req.query.category as string | undefined;
       const allowedRanges: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
-      const logs = await getRecentImageLog(Math.min(limit, 200));
+
+      const conditions: ReturnType<typeof gte | typeof eq>[] = [];
       if (rangeRaw && allowedRanges[rangeRaw]) {
-        const sinceMs = Date.now() - allowedRanges[rangeRaw] * 24 * 60 * 60 * 1000;
-        const filtered = logs.filter((l) => {
-          const ts = l.createdAt instanceof Date
-            ? l.createdAt.getTime()
-            : new Date(l.createdAt as unknown as string).getTime();
-          return Number.isFinite(ts) ? ts >= sinceMs : true;
-        });
-        return res.json(filtered);
+        const since = new Date(Date.now() - allowedRanges[rangeRaw] * 24 * 60 * 60 * 1000);
+        conditions.push(gte(imageLog.createdAt, since));
       }
-      res.json(logs);
+      if (methodRaw && methodRaw !== "all") {
+        conditions.push(eq(imageLog.method, methodRaw));
+      }
+      if (categoryRaw && categoryRaw !== "all") {
+        conditions.push(eq(imageLog.motifCategory, categoryRaw));
+      }
+
+      const query = db
+        .select({
+          id: imageLog.id,
+          articleId: imageLog.articleId,
+          motifCategory: imageLog.motifCategory,
+          prompt: imageLog.prompt,
+          method: imageLog.method,
+          imageUrl: imageLog.imageUrl,
+          aiDescription: imageLog.aiDescription,
+          imageType: imageLog.imageType,
+          qualityScore: imageLog.qualityScore,
+          costNok: imageLog.costNok,
+          createdAt: imageLog.createdAt,
+        })
+        .from(imageLog)
+        .orderBy(desc(imageLog.createdAt))
+        .limit(limit);
+
+      const rows = conditions.length > 0
+        ? await query.where(and(...conditions))
+        : await query;
+      res.json(rows);
     } catch (error: unknown) {
       logger.error("ContentArticles", "Image log fetch error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente bildeoversikt" });
+    }
+  });
+
+  // Task #2383: aggregert dashbord — ekte tall fra image_log + image_variants
+  // + page_views (trafikk per artikkel-slug).
+  app.get("/api/admin/image-log/dashboard", requireAdmin, requireSection("innhold"), async (req, res) => {
+    try {
+      const rangeRaw = (req.query.range as string) || "30d";
+      const allowedRanges: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
+      const days = allowedRanges[rangeRaw] ?? 30;
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      // Image log aggregat
+      const [logAgg] = await db
+        .select({
+          total: sql<number>`COUNT(*)::int`,
+          aiCount: sql<number>`COUNT(*) FILTER (WHERE ${imageLog.method} = 'ai')::int`,
+          pexelsCount: sql<number>`COUNT(*) FILTER (WHERE ${imageLog.method} = 'pexels')::int`,
+          totalCostNok: sql<number>`COALESCE(SUM(${imageLog.costNok}), 0)::int`,
+          avgQuality: sql<number | null>`AVG(${imageLog.qualityScore})::float`,
+          uniqueCategories: sql<number>`COUNT(DISTINCT ${imageLog.motifCategory})::int`,
+        })
+        .from(imageLog)
+        .where(gte(imageLog.createdAt, since));
+
+      // Variants aggregat — splitt hero (featured) vs section
+      const [variantAgg] = await db
+        .select({
+          heroCostNok: sql<number>`COALESCE(SUM(${imageVariants.costNok}) FILTER (WHERE ${imageVariants.imageType} = 'featured'), 0)::int`,
+          sectionCostNok: sql<number>`COALESCE(SUM(${imageVariants.costNok}) FILTER (WHERE ${imageVariants.imageType} <> 'featured' OR ${imageVariants.imageType} IS NULL), 0)::int`,
+          heroCount: sql<number>`COUNT(*) FILTER (WHERE ${imageVariants.imageType} = 'featured')::int`,
+          sectionCount: sql<number>`COUNT(*) FILTER (WHERE ${imageVariants.imageType} <> 'featured' OR ${imageVariants.imageType} IS NULL)::int`,
+          avgQuality: sql<number | null>`AVG(${imageVariants.qualityScore})::float`,
+        })
+        .from(imageVariants)
+        .where(gte(imageVariants.createdAt, since));
+
+      // Hent terskel fra pipeline_settings
+      const [pipeRow] = await db
+        .select({ threshold: pipelineSettings.visualEngineV2SimilarityThreshold })
+        .from(pipelineSettings)
+        .limit(1);
+      const threshold = pipeRow?.threshold ?? 0.85;
+
+      const [warnAgg] = await db
+        .select({
+          openWarnings: sql<number>`COUNT(*) FILTER (WHERE ${imageVariants.similarityWarning} > ${threshold})::int`,
+          totalWarnings: sql<number>`COUNT(*) FILTER (WHERE ${imageVariants.similarityWarning} IS NOT NULL)::int`,
+        })
+        .from(imageVariants)
+        .where(gte(imageVariants.createdAt, since));
+
+      // Topp 5 artikler (av nye image_log-rader) — hent slug + viewcount
+      // via page_views der url inneholder slug. Liten N (5) — én DB-query
+      // for artiklene + én aggregert page_views-query.
+      const topArticleRows = await db
+        .select({
+          articleId: imageLog.articleId,
+          imageCount: sql<number>`COUNT(*)::int`,
+        })
+        .from(imageLog)
+        .where(gte(imageLog.createdAt, since))
+        .groupBy(imageLog.articleId)
+        .orderBy(desc(sql`COUNT(*)`))
+        .limit(5);
+
+      const articleIds = topArticleRows.map((r) => r.articleId).filter(Boolean);
+      let articlesMeta: Array<{ id: string; title: string; slug: string }> = [];
+      const viewsByArticle: Record<string, number> = {};
+      const revenueByArticle: Record<string, { revenueOre: number; orders: number }> = {};
+
+      // Topp-5-enrichment (per artikkel: meta + views/revenue per slug)
+      if (articleIds.length > 0) {
+        articlesMeta = await db
+          .select({ id: articles.id, title: articles.title, slug: articles.slug })
+          .from(articles)
+          .where(inArray(articles.id, articleIds));
+
+        const slugs = articlesMeta.map((a) => a.slug).filter(Boolean);
+        if (slugs.length > 0) {
+          const viewRows = await db.execute(sql`
+            SELECT
+              SUBSTRING(url FROM '/blogg/([^/?#]+)') AS slug,
+              COUNT(*)::int AS views
+            FROM page_views
+            WHERE created_at >= ${since}
+              AND SUBSTRING(url FROM '/blogg/([^/?#]+)') = ANY(${slugs})
+            GROUP BY 1
+          `);
+          for (const row of viewRows.rows as Array<{ slug: string; views: number }>) {
+            if (row.slug) viewsByArticle[row.slug] = Number(row.views) || 0;
+          }
+
+          const revRows = await db.execute(sql`
+            SELECT
+              SUBSTRING(landing_page FROM '/blogg/([^/?#]+)') AS slug,
+              COALESCE(SUM(value), 0)::bigint AS revenue_nok,
+              COUNT(*)::int AS orders
+            FROM conversions
+            WHERE created_at >= ${since}
+              AND order_id IS NOT NULL
+              AND landing_page IS NOT NULL
+              AND SUBSTRING(landing_page FROM '/blogg/([^/?#]+)') = ANY(${slugs})
+            GROUP BY 1
+          `);
+          for (const row of revRows.rows as Array<{ slug: string; revenue_nok: string | number; orders: number }>) {
+            if (row.slug) {
+              revenueByArticle[row.slug] = {
+                revenueOre: Math.round(Number(row.revenue_nok) * 100) || 0,
+                orders: Number(row.orders) || 0,
+              };
+            }
+          }
+        }
+      }
+      const articleMetaById = new Map(articlesMeta.map((a) => [a.id, a]));
+      const topArticles = topArticleRows.map((r) => {
+        const meta = articleMetaById.get(r.articleId);
+        const rev = meta?.slug ? revenueByArticle[meta.slug] : undefined;
+        return {
+          articleId: r.articleId,
+          title: meta?.title ?? null,
+          slug: meta?.slug ?? null,
+          imageCount: r.imageCount,
+          views: meta?.slug ? (viewsByArticle[meta.slug] ?? 0) : 0,
+          revenueOre: rev?.revenueOre ?? 0,
+          orders: rev?.orders ?? 0,
+        };
+      });
+
+      // Totaler skal være ekte totaler for perioden — alle blogg-konverteringer
+      // i range, ikke bare topp-5-artikler. value er NOK (×100 = ØRE).
+      const totalRevRows = await db.execute(sql`
+        SELECT
+          COALESCE(SUM(value), 0)::bigint AS revenue_nok,
+          COUNT(*)::int AS orders
+        FROM conversions
+        WHERE created_at >= ${since}
+          AND order_id IS NOT NULL
+          AND landing_page IS NOT NULL
+          AND landing_page LIKE '%/blogg/%'
+      `);
+      const totalRevRow = (totalRevRows.rows[0] ?? { revenue_nok: 0, orders: 0 }) as { revenue_nok: string | number; orders: number };
+      const totalRevenueOre = Math.round(Number(totalRevRow.revenue_nok) * 100) || 0;
+      const totalOrders = Number(totalRevRow.orders) || 0;
+
+      res.json({
+        range: rangeRaw,
+        since: since.toISOString(),
+        log: {
+          total: logAgg?.total ?? 0,
+          aiCount: logAgg?.aiCount ?? 0,
+          pexelsCount: logAgg?.pexelsCount ?? 0,
+          totalCostNok: logAgg?.totalCostNok ?? 0,
+          avgQuality: logAgg?.avgQuality !== null && logAgg?.avgQuality !== undefined
+            ? Math.round(logAgg.avgQuality)
+            : null,
+          uniqueCategories: logAgg?.uniqueCategories ?? 0,
+        },
+        variants: {
+          heroCostNok: variantAgg?.heroCostNok ?? 0,
+          sectionCostNok: variantAgg?.sectionCostNok ?? 0,
+          heroCount: variantAgg?.heroCount ?? 0,
+          sectionCount: variantAgg?.sectionCount ?? 0,
+          avgQuality: variantAgg?.avgQuality !== null && variantAgg?.avgQuality !== undefined
+            ? Math.round(variantAgg.avgQuality)
+            : null,
+        },
+        similarity: {
+          threshold,
+          openWarnings: warnAgg?.openWarnings ?? 0,
+          totalWarnings: warnAgg?.totalWarnings ?? 0,
+        },
+        revenue: {
+          totalRevenueOre,
+          totalOrders,
+        },
+        topArticles,
+      });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Image dashboard fetch error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente bildedashbord" });
+    }
+  });
+
+  // Task #2383: redaktør godkjenner bilde med similaritetsadvarsel — clear flag.
+  app.post("/api/articles/:id/image-variants/:variantId/dismiss-warning", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const [variant] = await db
+        .select()
+        .from(imageVariants)
+        .where(and(eq(imageVariants.id, req.params.variantId), eq(imageVariants.articleId, req.params.id)))
+        .limit(1);
+      if (!variant) return res.status(404).json({ error: "Variant ikke funnet" });
+      await db
+        .update(imageVariants)
+        .set({ similarityWarning: null })
+        .where(eq(imageVariants.id, variant.id));
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Dismiss similarity warning error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke godkjenne bilde" });
+    }
+  });
+
+  // Task #2383: redaktør forkaster en bildevariant. Tillater ikke sletting av
+  // valgt variant (krever at en annen velges først).
+  app.post("/api/articles/:id/image-variants/:variantId/reject", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const [variant] = await db
+        .select()
+        .from(imageVariants)
+        .where(and(eq(imageVariants.id, req.params.variantId), eq(imageVariants.articleId, req.params.id)))
+        .limit(1);
+      if (!variant) return res.status(404).json({ error: "Variant ikke funnet" });
+      if (variant.isSelected) {
+        return res.status(409).json({ error: "Kan ikke forkaste valgt variant — velg en annen først" });
+      }
+      await db.delete(imageVariants).where(eq(imageVariants.id, variant.id));
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Reject variant error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke forkaste bilde" });
     }
   });
 

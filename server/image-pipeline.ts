@@ -1,7 +1,7 @@
 import { storage } from "./storage";
 import { db } from "./db";
 import { objectStorageClient } from "./replit_integrations/object_storage/objectStorage";
-import { articles, pipelineSettings, imageLog, IMAGE_MOTIF_CATEGORIES, IMAGE_COMPOSITIONS, IMAGE_LIGHTINGS, IMAGE_COLOR_TONES } from "@shared/schema";
+import { articles, pipelineSettings, imageLog, adminNotifications, IMAGE_MOTIF_CATEGORIES, IMAGE_COMPOSITIONS, IMAGE_LIGHTINGS, IMAGE_COLOR_TONES } from "@shared/schema";
 import type { ImageMotifCategory, ImageComposition, ImageLighting, ImageColorTone, ImageLog } from "@shared/schema";
 import { eq, desc, and } from "drizzle-orm";
 import OpenAI from "openai";
@@ -110,6 +110,29 @@ async function getImageStyleDirective(): Promise<string> {
     return cachedStyleDirective;
   } catch {
     return cachedStyleDirective || DEFAULT_STYLE_DIRECTIVE;
+  }
+}
+
+// Task #2383: når en bildevariant lagres med similaritetsscore over terskel,
+// opprett én admin_notifications-rad så redaktør får varsel. Skiller mellom
+// over/under terskel og logger feil men kaster aldri (skal aldri blokkere
+// generering).
+async function maybeNotifySimilarityWarning(
+  articleId: string,
+  sectionLabel: string,
+  similarity: number | null,
+  threshold: number,
+): Promise<void> {
+  if (similarity === null || similarity <= threshold) return;
+  try {
+    await db.insert(adminNotifications).values({
+      type: "image_similarity_warning",
+      title: "Bilde-AI: similaritet over terskel",
+      message: `"${sectionLabel}" — cosine ${similarity.toFixed(2)} > ${threshold.toFixed(2)}. Godkjenn eller forkast i artikkelgjennomgangen.`,
+      link: `/admin/innhold/review?articleId=${articleId}`,
+    });
+  } catch (err) {
+    console.warn("[ImagePipeline] Failed to insert similarity-warning notification:", err);
   }
 }
 
@@ -1193,6 +1216,7 @@ export async function processArticleImagesV2(
               isSelected: i === bestIdx,
               costNok: cand.costNok,
             });
+            await maybeNotifySimilarityWarning(articleId, section.heading || `Seksjon ${section.index + 1}`, cand.similarityWarning, settings.similarityThreshold);
           }
         }
 
@@ -1489,6 +1513,7 @@ export async function generateFeaturedImageV2(
         isSelected: i === bestIdx,
         costNok: cand.costNok,
       });
+      await maybeNotifySimilarityWarning(articleId, title, cand.similarityWarning, settings.similarityThreshold);
     }
 
     if (!winnerUrl) {
