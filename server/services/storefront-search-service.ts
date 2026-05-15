@@ -42,6 +42,8 @@ import {
 } from "./search-personalization";
 import { isVisitorFlaggedAsBot } from "./search-bot-detection";
 import { applyMerchandisingRules } from "./search/merchandising";
+import { searchProductsViaTypesense } from "./search/typesense-search";
+import { isTypesenseEnabled } from "./search/typesense-client";
 
 const TAG = "StorefrontSearch";
 
@@ -73,6 +75,8 @@ export interface SearchResult {
   redirect?: { url: string; matchedBy: "exact" | "prefix" } | null;
   /** True hvis FTS-queryen ble ekspandert via synonym-grupper. */
   hadSynonymExpansion?: boolean;
+  /** "Mente du …?"-forslag når søke-motoren korrigerte queryen (Task #2444). */
+  correctedQuery?: string | null;
   /** Task #2016 (SS-6) — personaliserings- og AB-meta. */
   personalization?: SearchPersonalizationMeta;
 }
@@ -126,6 +130,8 @@ interface SearchOpts {
   offset?: number;
   /** Filtrerer treff til produkter koblet til denne fronten via `front_products`. */
   frontId?: string | null;
+  /** Tenant for Typesense-collection-oppslag (Task #2444). */
+  tenantId?: string | null;
   /** Filtrer treff til ett kategori-slug. */
   categorySlug?: string | null;
   // Task #2016 (SS-6) — personalisering + AB-test.
@@ -200,6 +206,53 @@ export async function searchStorefrontProducts(opts: SearchOpts): Promise<Search
     synonymExpansion = buildSynonymExpansion(query, snapshot);
   } catch (err) {
     logger.warn(TAG, "synonym/redirect snapshot feilet — fortsetter uten", { err: String(err) });
+  }
+
+  // Task #2444 (G.MVP-1) — Typesense-grenen. Når Typesense er
+  // konfigurert, prøv den først. Fall tilbake til Postgres-FTS ved
+  // tom respons eller feil, slik at storefront aldri 500-er. Vi
+  // kjører kun Typesense-grenen når category-filteret er av — kategori-
+  // matching skjer fortsatt mot Postgres for å gjenbruke FTS-grenens
+  // join-logikk og slippe duplisert filter-kode i denne MVP-en.
+  if (isTypesenseEnabled() && !categorySlug) {
+    try {
+      const ts = await searchProductsViaTypesense({
+        tenantId: opts.tenantId ?? null,
+        query: synonymExpansion ?? query,
+        limit,
+        offset,
+      });
+      if (ts && ts.hits.length > 0) {
+        let products: SearchProductHit[] = ts.hits.map((h) => ({
+          id: h.id,
+          slug: h.slug,
+          name: h.name,
+          description: h.description,
+          imageUrl: h.image_url,
+          priceMinor: h.price_ore,
+          rank: h.rank,
+          matchKind: ts.hadTypoCorrection ? "trigram" : "fts",
+        }));
+        const personalization = await maybeRerankAndAssign(products, opts, frontId);
+        products = personalization.products;
+        const merch = await applyMerchandisingRules(products, { frontId, queryNorm: query });
+        products = merch.products;
+        return {
+          query,
+          queryId,
+          products,
+          totalCount: ts.totalCount,
+          tookMs: Date.now() - start,
+          hadTypoCorrection: ts.hadTypoCorrection,
+          redirect: null,
+          hadSynonymExpansion: synonymExpansion !== null,
+          correctedQuery: ts.correctedQuery,
+          personalization: personalization.meta,
+        };
+      }
+    } catch (err) {
+      logger.warn(TAG, "Typesense-grenen feilet — faller tilbake til FTS", { err: String(err) });
+    }
   }
 
   // Felles JOIN-fragmenter — gjenbrukes på tvers av FTS, trigram og

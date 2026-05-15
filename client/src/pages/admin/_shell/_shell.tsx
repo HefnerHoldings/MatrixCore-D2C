@@ -228,6 +228,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "anm",      label: "nav.items.reviews",         icon: <span>★</span>, active: isActive("anm") },
         // Task #937 — Søke-analyse: topp-spørringer + CTR fra Sok-siden.
         { id: "sokeanalyse", label: "nav.items.searchAnalytics", icon: <span>⌕</span>, active: isActive("sokeanalyse") },
+        // Task #2444 (G.MVP-1) — Typesense-indeks-status + manuell rebuild.
+        { id: "sok-status", label: "Søke-indeks", icon: <span>◈</span>, active: isActive("sok-status") },
       ],
     },
     {
