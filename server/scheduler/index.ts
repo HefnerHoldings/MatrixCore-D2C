@@ -680,6 +680,8 @@ async function runDailyTasks(): Promise<void> {
     const { processCoPurchaseRebuild } = await import("./co-purchase-rebuild");
     const { processProductEmbeddingsRefresh } = await import("./product-embeddings-refresh");
     const { processSynonymAiSuggestionLoop } = await import("./synonym-ai-suggestion");
+    // Task #2326 — Nattlig CDP ML-modell-trening + drift-eval.
+    const { processCdpModelTraining } = await import("./cdp-model-training");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -743,6 +745,7 @@ async function runDailyTasks(): Promise<void> {
       processCoPurchaseRebuild(),
       processProductEmbeddingsRefresh(),
       processSynonymAiSuggestionLoop(),
+      processCdpModelTraining(),
     ]);
 
     const tasks = [
@@ -798,6 +801,7 @@ async function runDailyTasks(): Promise<void> {
       "CoPurchaseRebuild",
       "ProductEmbeddingsRefresh",
       "SynonymAiSuggestionLoop",
+      "CdpModelTraining",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

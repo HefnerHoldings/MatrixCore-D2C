@@ -406,3 +406,34 @@ export const cdpModelRuns = pgTable("cdp_model_runs", {
 ]);
 
 export type CdpModelRun = typeof cdpModelRuns.$inferSelect;
+
+// =====================================================================
+// cdp_model_artifacts — Task #2326. Lagrer trente ML-modell-artefakter
+// (TF.js logreg/linreg-vekter, k-means-sentroider, feature-normalisering)
+// pr. (model, tenantId, version). En "active"-versjon brukes ved scoring;
+// nye trenings-runs skriver nye versjoner og setter active=true via
+// transaksjon. Hvis ingen aktiv artefakt finnes, faller scoreren tilbake
+// til statistisk heuristikk.
+// =====================================================================
+export const cdpModelArtifacts = pgTable("cdp_model_artifacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  model: text("model").notNull(),
+  // F.eks. "ml-v1", "ml-v2". Statistiske scorere bruker "stats-v1".
+  version: text("version").notNull(),
+  // "logreg" | "linreg" | "softmax" | "kmeans"
+  algorithm: text("algorithm").notNull(),
+  // Vektene/sentroider + feature-mean/std + label-mapping (alt JSON-baked).
+  weights: jsonb("weights").$type<Record<string, unknown>>().notNull(),
+  // Antall treningseksempler.
+  trainedOn: integer("trained_on").default(0).notNull(),
+  // Self-reported holdout-metrikk × 10000 (brier/MAPE/accuracy).
+  metricBp: integer("metric_bp"),
+  active: boolean("active").default(true).notNull(),
+  trainedAt: timestamp("trained_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_model_artifacts_active_idx").on(t.tenantId, t.model, t.active),
+  index("cdp_model_artifacts_model_idx").on(t.model, t.trainedAt),
+]);
+
+export type CdpModelArtifact = typeof cdpModelArtifacts.$inferSelect;

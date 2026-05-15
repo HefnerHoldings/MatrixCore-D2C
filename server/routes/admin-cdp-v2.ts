@@ -309,4 +309,35 @@ export function registerAdminCdpV2Routes(app: Express): void {
       res.status(500).json({ error: "load_failed" });
     }
   });
+
+  // Task #2326 — aktive ML-artefakter pr. modell (for UI-badge "ML vs statistisk").
+  app.get("/api/admin/cdp/predictions/artifacts", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const { listArtifactSummary } = await import("../services/cdp/ml-models");
+      const all = await listArtifactSummary();
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId;
+      const filtered = scope.isSuperAdmin
+        ? all
+        : all.filter((a) => (a.tenantId ?? null) === (tenantId ?? null));
+      res.json({ artifacts: filtered });
+    } catch (err) {
+      logger.error("AdminCDP", "list artifacts failed", { error: String(err) });
+      res.status(500).json({ error: "load_failed" });
+    }
+  });
+
+  // Task #2326 — manuell trigger av nattlig ML-trening (admin sjekker fra UI).
+  app.post("/api/admin/cdp/predictions/train", requireAdmin, async (req: Request, res: Response) => {
+    const scope = scopedAdmin(req, res); if (!scope) return;
+    try {
+      const tenantId = scope.isSuperAdmin ? null : scope.ctx.tenantId;
+      const { trainAllCdpModels } = await import("../services/cdp/training");
+      const results = await trainAllCdpModels(tenantId);
+      res.json({ results });
+    } catch (err) {
+      logger.error("AdminCDP", "manual train failed", { error: String(err) });
+      res.status(500).json({ error: "train_failed" });
+    }
+  });
 }

@@ -1,15 +1,19 @@
-// Task #2305 — Predictive scoring for CDP V2.
+// Task #2305 / #2326 — Predictive scoring for CDP V2.
 //
-// Modeller (alle på Postgres-aggregater + lette statistiske formler):
+// Modeller (ML der vi har trent et artefakt — ellers statistisk fallback):
 //   - churn         : sannsynlighet for å forsvinne neste 30 dager.
 //   - clv           : forventet livstidsverdi neste 12 mnd, øre.
 //   - next_purchase : sannsynlighet for kjøp innen 30 dager.
 //   - best_channel  : "email" | "sms" | "push" basert på respons-rate.
 //   - best_send_time: time-of-day (0-23) basert på open-events.
 //
-// Formelene er bevisst enkle (logistic-aktig + RFM-vekting) — målet i
-// V2 er å levere et stabilt API + scoring-pipeline med modell-overvåking
-// (accuracy + drift). Tunge ML-modeller er V3.
+// Hver scorer prøver først å laste en aktiv artefakt fra
+// cdp_model_artifacts (logreg/linreg/softmax/kmeans). Når artefakten
+// finnes, brukes den og `model_version` settes til artefaktens versjon
+// ("ml-v1"). Når den mangler eller feature-vektoren er for tynn, faller
+// scoringen tilbake på den gamle statistiske heuristikken og lagrer
+// `stats-v1` slik at admin-UI kan vise hvilken modell-type hver
+// prediksjon kommer fra.
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
@@ -18,9 +22,22 @@ import {
   type CdpPredictionModel,
 } from "@shared/schema";
 import { logger } from "../../logger";
+import {
+  ML_MODEL_VERSION,
+  STATS_MODEL_VERSION,
+  loadActiveArtifact,
+  predictLogreg,
+  predictLinreg,
+  predictSoftmax,
+  predictKmeans,
+  type LoadedArtifact,
+  type LogregWeights,
+  type LinregWeights,
+  type SoftmaxWeights,
+  type KmeansWeights,
+} from "./ml-models";
 
 const TAG = "CDP/Predict";
-const MODEL_VERSION = "v1";
 
 // Score lagres som integer. For sannsynligheter: 0..10000 = 0..1.
 // For CLV: faktisk øre. For best_channel/best_send_time: 0 (utfall i `outcome`).
@@ -43,7 +60,7 @@ interface ScoringInput {
   topHourOfDay: number | null;
 }
 
-interface ScoringRow {
+interface ScoringRow extends Record<string, unknown> {
   profile_id: string;
   customer_id: string | null;
   tenant_id: string | null;
@@ -121,12 +138,11 @@ async function loadScoringInputs(opts: { tenantId?: string | null; profileIds?: 
 }
 
 // ---------------------------------------------------------------------
-// Modell-formler. Alle returnerer { score, outcome, features }.
+// Statistiske scorere (fallback når artefakt mangler).
 // ---------------------------------------------------------------------
 function sigmoid(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
-
 function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x));
 }
@@ -135,10 +151,10 @@ interface ModelOutput {
   score: number;
   outcome: Record<string, unknown>;
   features: Record<string, unknown>;
+  version: string;
 }
 
-function scoreChurn(input: ScoringInput): ModelOutput {
-  // Logistic-aktig kombinasjon: høy recency + lav frequency = høyere churn.
+function statsChurn(input: ScoringInput): ModelOutput {
   const r = input.daysSinceLastOrder ?? input.rfmRecency ?? 90;
   const f = input.totalOrders ?? 0;
   const engagement = input.emailEvents30d + input.smsEvents30d + input.pushEvents30d;
@@ -146,34 +162,32 @@ function scoreChurn(input: ScoringInput): ModelOutput {
   const probability = clamp01(sigmoid(z));
   return {
     score: Math.round(probability * SCORE_SCALE),
-    outcome: { probability, willChurn: probability > 0.5, confidence: probability > 0.7 || probability < 0.3 ? "high" : "medium" },
+    outcome: { probability, willChurn: probability > 0.5, confidence: probability > 0.7 || probability < 0.3 ? "high" : "medium", source: "stats" },
     features: { daysSinceLastOrder: r, totalOrders: f, engagement30d: engagement },
+    version: STATS_MODEL_VERSION,
   };
 }
 
-function scoreClv(input: ScoringInput): ModelOutput {
-  // Forenklet "gamma-gamma"-tilnærming: AOV × forventet kjøp neste 12 mnd.
+function statsClv(input: ScoringInput): ModelOutput {
   const aov = input.totalOrders > 0 ? input.totalRevenueOre / input.totalOrders : 0;
   const purchasesPerYear = input.daysSinceFirstOrder && input.daysSinceFirstOrder > 0
     ? (input.totalOrders / input.daysSinceFirstOrder) * 365
     : input.totalOrders;
-  // Diskonter med churn-sannsynligheten.
   const churnAdj = 1 - clamp01(sigmoid(((input.daysSinceLastOrder ?? 90) / 90) - 0.5));
   const expected = Math.max(0, Math.round(aov * purchasesPerYear * churnAdj));
   return {
     score: expected,
-    outcome: { expectedClvOre: expected, aovOre: Math.round(aov), purchasesPerYear: Math.round(purchasesPerYear * 10) / 10 },
+    outcome: { expectedClvOre: expected, aovOre: Math.round(aov), purchasesPerYear: Math.round(purchasesPerYear * 10) / 10, source: "stats" },
     features: { aov, purchasesPerYear, churnAdj },
+    version: STATS_MODEL_VERSION,
   };
 }
 
-function scoreNextPurchase(input: ScoringInput): ModelOutput {
-  // Sannsynlighet for kjøp neste 30 d basert på frequency + recency.
+function statsNextPurchase(input: ScoringInput): ModelOutput {
   const f = input.totalOrders ?? 0;
   const r = input.daysSinceLastOrder ?? 999;
   const z = Math.log(1 + f) * 0.6 - r / 60 + 0.3;
   const probability = clamp01(sigmoid(z));
-  // Dager til neste kjøp = gjennomsnittlig intervall mellom kjøp.
   const avgIntervalDays = input.daysSinceFirstOrder && input.totalOrders > 1
     ? Math.round(input.daysSinceFirstOrder / input.totalOrders)
     : null;
@@ -182,14 +196,13 @@ function scoreNextPurchase(input: ScoringInput): ModelOutput {
     : null;
   return {
     score: Math.round(probability * SCORE_SCALE),
-    outcome: { probability, predictedAt, avgIntervalDays },
+    outcome: { probability, predictedAt, avgIntervalDays, source: "stats" },
     features: { totalOrders: f, daysSinceLastOrder: r },
+    version: STATS_MODEL_VERSION,
   };
 }
 
-function scoreBestChannel(input: ScoringInput): ModelOutput {
-  // Multi-armed bandit-aktig: høyeste 30-dagers respons-tellerverdi vinner.
-  // Default email hvis alle er null.
+function statsBestChannel(input: ScoringInput): ModelOutput {
   const buckets: Array<{ channel: string; events: number }> = [
     { channel: "email", events: input.emailEvents30d },
     { channel: "sms", events: input.smsEvents30d },
@@ -205,35 +218,178 @@ function scoreBestChannel(input: ScoringInput): ModelOutput {
       channel: winner,
       alternatives: buckets,
       confidence: confidence >= 0.6 ? "high" : confidence >= 0.3 ? "medium" : "low",
+      source: "stats",
     },
     features: { ...buckets.reduce((acc, b) => ({ ...acc, [b.channel]: b.events }), {}) },
+    version: STATS_MODEL_VERSION,
   };
 }
 
-function scoreBestSendTime(input: ScoringInput): ModelOutput {
-  // Topp-time fra event-historikken. Default 09 (lokal arbeidstid) hvis vi
-  // ikke har signal.
+function statsBestSendTime(input: ScoringInput): ModelOutput {
   const hour = input.topHourOfDay ?? 9;
   const totalSignal = input.emailEvents30d + input.smsEvents30d + input.pushEvents30d;
   const confidence = totalSignal >= 5 ? "high" : totalSignal >= 2 ? "medium" : "low";
   return {
     score: hour,
-    outcome: {
-      hourLocal: hour,
-      timezone: "Europe/Oslo",
-      confidence,
-    },
+    outcome: { hourLocal: hour, timezone: "Europe/Oslo", confidence, source: "stats" },
     features: { signalEvents30d: totalSignal },
+    version: STATS_MODEL_VERSION,
   };
 }
 
-const SCORERS: Record<CdpPredictionModel, (i: ScoringInput) => ModelOutput> = {
-  churn: scoreChurn,
-  clv: scoreClv,
-  next_purchase: scoreNextPurchase,
-  best_channel: scoreBestChannel,
-  best_send_time: scoreBestSendTime,
+// ---------------------------------------------------------------------
+// ML-scorere — bruker artefakt-vekter fra cdp_model_artifacts.
+// Feature-vektorene MÅ matche rekkefølgen i training.ts.
+// ---------------------------------------------------------------------
+function churnFeatures(input: ScoringInput): number[] {
+  return [
+    input.daysSinceLastOrder ?? input.rfmRecency ?? 90,
+    input.totalOrders,
+    input.emailEvents30d + input.smsEvents30d + input.pushEvents30d,
+    Math.log(1 + input.totalRevenueOre),
+  ];
+}
+function clvFeaturesIn(input: ScoringInput): number[] {
+  const aov = input.totalOrders > 0 ? input.totalRevenueOre / input.totalOrders : 0;
+  const ppy = input.daysSinceFirstOrder && input.daysSinceFirstOrder > 0
+    ? (input.totalOrders / input.daysSinceFirstOrder) * 365
+    : input.totalOrders;
+  return [
+    aov, ppy,
+    input.daysSinceLastOrder ?? 90,
+    input.emailEvents30d + input.smsEvents30d + input.pushEvents30d,
+  ];
+}
+function channelFeaturesIn(input: ScoringInput): number[] {
+  return [input.emailEvents30d, input.smsEvents30d, input.pushEvents30d, input.totalOrders];
+}
+function sendTimeFeaturesIn(input: ScoringInput): number[] {
+  const total = input.emailEvents30d + input.smsEvents30d + input.pushEvents30d;
+  const denom = total || 1;
+  return [
+    total,
+    input.emailEvents30d / denom,
+    input.smsEvents30d / denom,
+    input.pushEvents30d / denom,
+  ];
+}
+
+function mlChurn(input: ScoringInput, art: LoadedArtifact): ModelOutput {
+  const w = art.weights as unknown as LogregWeights;
+  const x = churnFeatures(input);
+  const probability = predictLogreg(w, x);
+  return {
+    score: Math.round(probability * SCORE_SCALE),
+    outcome: { probability, willChurn: probability > 0.5, confidence: probability > 0.7 || probability < 0.3 ? "high" : "medium", source: "ml", artifactId: art.id },
+    features: { x, names: w.featureNames },
+    version: art.version,
+  };
+}
+
+function mlNextPurchase(input: ScoringInput, art: LoadedArtifact): ModelOutput {
+  const w = art.weights as unknown as LogregWeights;
+  const x = churnFeatures(input);
+  const probability = predictLogreg(w, x);
+  const avgIntervalDays = input.daysSinceFirstOrder && input.totalOrders > 1
+    ? Math.round(input.daysSinceFirstOrder / input.totalOrders)
+    : null;
+  const predictedAt = avgIntervalDays
+    ? new Date(Date.now() + Math.max(1, avgIntervalDays - (input.daysSinceLastOrder ?? 0)) * 24 * 3600 * 1000).toISOString()
+    : null;
+  return {
+    score: Math.round(probability * SCORE_SCALE),
+    outcome: { probability, predictedAt, avgIntervalDays, source: "ml", artifactId: art.id },
+    features: { x, names: w.featureNames },
+    version: art.version,
+  };
+}
+
+function mlClv(input: ScoringInput, art: LoadedArtifact): ModelOutput {
+  const w = art.weights as unknown as LinregWeights;
+  const x = clvFeaturesIn(input);
+  const expected = Math.round(predictLinreg(w, x));
+  return {
+    score: expected,
+    outcome: { expectedClvOre: expected, source: "ml", artifactId: art.id },
+    features: { x, names: w.featureNames },
+    version: art.version,
+  };
+}
+
+function mlBestChannel(input: ScoringInput, art: LoadedArtifact): ModelOutput {
+  const w = art.weights as unknown as SoftmaxWeights;
+  const x = channelFeaturesIn(input);
+  const { label, probs } = predictSoftmax(w, x);
+  const sorted = Object.entries(probs).sort(([, a], [, b]) => b - a);
+  const top = sorted[0]?.[1] ?? 0;
+  return {
+    score: Math.round(top * SCORE_SCALE),
+    outcome: {
+      channel: label,
+      probabilities: probs,
+      alternatives: sorted.map(([channel, p]) => ({ channel, probability: p })),
+      confidence: top >= 0.6 ? "high" : top >= 0.3 ? "medium" : "low",
+      source: "ml",
+      artifactId: art.id,
+    },
+    features: { x, names: w.featureNames },
+    version: art.version,
+  };
+}
+
+function mlBestSendTime(input: ScoringInput, art: LoadedArtifact): ModelOutput {
+  const w = art.weights as unknown as KmeansWeights;
+  const x = sendTimeFeaturesIn(input);
+  const hour = predictKmeans(w, x);
+  const totalSignal = input.emailEvents30d + input.smsEvents30d + input.pushEvents30d;
+  return {
+    score: hour,
+    outcome: {
+      hourLocal: hour,
+      timezone: "Europe/Oslo",
+      confidence: totalSignal >= 5 ? "high" : totalSignal >= 2 ? "medium" : "low",
+      source: "ml",
+      artifactId: art.id,
+    },
+    features: { x, names: w.featureNames },
+    version: art.version,
+  };
+}
+
+// "Tynn signal-test": når feature-vektoren har null variasjon (ny profil
+// uten ordrer/events) faller vi tilbake på statistikken — ML-modellen
+// vil ellers score alle slike profiler likt.
+function isThinSignal(input: ScoringInput): boolean {
+  return input.totalOrders === 0
+    && input.emailEvents30d === 0
+    && input.smsEvents30d === 0
+    && input.pushEvents30d === 0;
+}
+
+interface ScorerPair {
+  ml: (input: ScoringInput, art: LoadedArtifact) => ModelOutput;
+  stats: (input: ScoringInput) => ModelOutput;
+}
+
+const SCORERS: Record<CdpPredictionModel, ScorerPair> = {
+  churn:          { ml: mlChurn,         stats: statsChurn },
+  clv:            { ml: mlClv,           stats: statsClv },
+  next_purchase:  { ml: mlNextPurchase,  stats: statsNextPurchase },
+  best_channel:   { ml: mlBestChannel,   stats: statsBestChannel },
+  best_send_time: { ml: mlBestSendTime,  stats: statsBestSendTime },
 };
+
+function scoreOne(model: CdpPredictionModel, input: ScoringInput, artifact: LoadedArtifact | null): ModelOutput {
+  const pair = SCORERS[model];
+  if (artifact && !isThinSignal(input)) {
+    try {
+      return pair.ml(input, artifact);
+    } catch (err) {
+      logger.warn(TAG, "ml scorer failed, falling back to stats", { model, error: String(err) });
+    }
+  }
+  return pair.stats(input);
+}
 
 // ---------------------------------------------------------------------
 // Persistens + aggregat-metrics.
@@ -248,7 +404,7 @@ async function upsertPrediction(
     VALUES (
       ${input.tenantId}, ${input.profileId}, ${input.customerId}, ${model},
       ${output.score}, ${JSON.stringify(output.outcome)}::jsonb,
-      ${JSON.stringify(output.features)}::jsonb, ${MODEL_VERSION}, now()
+      ${JSON.stringify(output.features)}::jsonb, ${output.version}, now()
     )
     ON CONFLICT (profile_id, model) DO UPDATE
     SET score = EXCLUDED.score,
@@ -266,6 +422,7 @@ export interface ScoreModelResult {
   scored: number;
   durationMs: number;
   driftBp: number | null;
+  modelVersion: string;
 }
 
 async function previousScoreDistribution(model: CdpPredictionModel, tenantId: string | null): Promise<number[]> {
@@ -307,21 +464,28 @@ export async function scoreModelForTenant(
   opts: { profileIds?: string[]; limit?: number } = {},
 ): Promise<ScoreModelResult> {
   const startedAt = Date.now();
+
+  const artifact = await loadActiveArtifact(model, tenantId)
+    .catch((err) => { logger.warn(TAG, "loadArtifact failed", { model, error: String(err) }); return null; });
+  const usedVersion = artifact?.version ?? STATS_MODEL_VERSION;
+
   const runInsert = await db.insert(cdpModelRuns).values({
-    tenantId, model, modelVersion: MODEL_VERSION,
+    tenantId, model, modelVersion: usedVersion,
   }).returning({ id: cdpModelRuns.id });
   const runId = runInsert[0]!.id;
 
   const prevScores = await previousScoreDistribution(model, tenantId);
   const inputs = await loadScoringInputs({ tenantId, profileIds: opts.profileIds, limit: opts.limit });
-  const scorer = SCORERS[model];
   const newScores: number[] = [];
   let scored = 0;
+  let mlCount = 0;
+  let statsCount = 0;
   for (const input of inputs) {
     try {
-      const output = scorer(input);
+      const output = scoreOne(model, input, artifact);
       await upsertPrediction(model, input, output);
       newScores.push(output.score);
+      if (output.version === STATS_MODEL_VERSION) statsCount++; else mlCount++;
       scored++;
     } catch (err) {
       logger.warn(TAG, "score upsert failed", { model, profileId: input.profileId, error: String(err) });
@@ -331,17 +495,21 @@ export async function scoreModelForTenant(
   const durationMs = Date.now() - startedAt;
   const drift = psi(prevScores, newScores);
   const driftBp = drift != null ? Math.round(drift * 10_000) : null;
+  const notes = artifact
+    ? `ml=${mlCount} stats=${statsCount} (artifact ${artifact.id})`
+    : `stats=${statsCount} (no ml artifact)`;
 
   await db.execute(sql`
     UPDATE cdp_model_runs
     SET scored_count = ${scored},
         drift_bp = ${driftBp},
         duration_ms = ${durationMs},
-        finished_at = now()
+        finished_at = now(),
+        notes = ${notes}
     WHERE id = ${runId}
   `);
 
-  return { model, scored, durationMs, driftBp };
+  return { model, scored, durationMs, driftBp, modelVersion: usedVersion };
 }
 
 export async function scoreAllModels(tenantId: string | null = null, opts: { limit?: number } = {}): Promise<ScoreModelResult[]> {
@@ -363,7 +531,8 @@ export async function scoreSingleProfile(profileId: string): Promise<Record<stri
   if (!input) return {};
   const out: Record<string, ModelOutput> = {};
   for (const m of Object.keys(SCORERS) as CdpPredictionModel[]) {
-    const output = SCORERS[m](input);
+    const artifact = await loadActiveArtifact(m, input.tenantId).catch(() => null);
+    const output = scoreOne(m, input, artifact);
     await upsertPrediction(m, input, output);
     out[m] = output;
   }
@@ -386,4 +555,6 @@ export async function getModelRuns(model: string | null = null, tenantId: string
   return rows as unknown[];
 }
 
-export { MODEL_VERSION };
+// Bakoverkompatibel default-version for kall-sites som forventer den.
+export const MODEL_VERSION = ML_MODEL_VERSION;
+export { ML_MODEL_VERSION, STATS_MODEL_VERSION };

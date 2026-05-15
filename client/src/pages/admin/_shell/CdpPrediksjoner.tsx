@@ -1,7 +1,8 @@
-// Task #2305 — CDP V2: Prediksjoner.
+// Task #2305 / #2326 — CDP V2: Prediksjoner.
 //
 // Admin-UI for å se modell-helse (siste runs, scoring-volum, drift)
-// og kjøre manuell scoring (alle modeller eller én av gangen).
+// og kjøre manuell scoring (alle modeller eller én av gangen). Viser
+// også modell-type (ML-trent vs. statistisk fallback) pr. kort.
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -27,11 +28,31 @@ interface ModelRun {
   durationMs: number;
   startedAt: string;
   finishedAt: string | null;
+  notes?: string | null;
+}
+
+interface ArtifactSummary {
+  model: Model;
+  tenantId: string | null;
+  version: string;
+  algorithm: string;
+  trainedOn: number;
+  metricBp: number | null;
+  trainedAt: string;
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await apiRequest("GET", url);
   return res.json() as Promise<T>;
+}
+
+function metricLabel(model: Model, metricBp: number | null): string {
+  if (metricBp == null) return "—";
+  const v = metricBp / 100;
+  if (model === "churn" || model === "next_purchase") return `Brier ${v.toFixed(2)}%`;
+  if (model === "clv") return `MAPE ${v.toFixed(1)}%`;
+  if (model === "best_channel" || model === "best_send_time") return `Treff ${v.toFixed(1)}%`;
+  return `${v.toFixed(2)}%`;
 }
 
 export default function CdpPrediksjoner() {
@@ -41,6 +62,10 @@ export default function CdpPrediksjoner() {
     queryKey: ["cdp-model-runs", selectedModel],
     queryFn: () => fetchJson<{ runs: ModelRun[] }>(`/api/admin/cdp/predictions/runs${selectedModel ? `?model=${selectedModel}` : ""}`),
   });
+  const artifacts = useQuery({
+    queryKey: ["cdp-model-artifacts"],
+    queryFn: () => fetchJson<{ artifacts: ArtifactSummary[] }>("/api/admin/cdp/predictions/artifacts"),
+  });
 
   const score = useMutation({
     mutationFn: async (model: Model | null) => {
@@ -49,6 +74,22 @@ export default function CdpPrediksjoner() {
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cdp-model-runs"] }),
   });
+
+  const train = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/cdp/predictions/train", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["cdp-model-artifacts"] });
+      qc.invalidateQueries({ queryKey: ["cdp-model-runs"] });
+    },
+  });
+
+  const artifactByModel = new Map<Model, ArtifactSummary>();
+  for (const a of artifacts.data?.artifacts ?? []) {
+    if (!artifactByModel.has(a.model)) artifactByModel.set(a.model, a);
+  }
 
   const latestPerModel = new Map<Model, ModelRun>();
   for (const r of runs.data?.runs ?? []) {
@@ -60,6 +101,14 @@ export default function CdpPrediksjoner() {
       <div style={{ display: "flex", alignItems: "center", marginBottom: 16, gap: 12 }}>
         <h1 style={{ fontSize: 24, flex: 1 }}>CDP — Prediksjoner</h1>
         <button
+          data-testid="button-train-models"
+          onClick={() => train.mutate()}
+          disabled={train.isPending}
+          style={{ padding: "6px 12px", background: "#1a1a1a", color: "#d4af37", border: "1px solid #d4af37", borderRadius: 4, cursor: "pointer" }}
+        >
+          {train.isPending ? "Trener…" : "Tren ML-modeller nå"}
+        </button>
+        <button
           data-testid="button-score-all"
           onClick={() => score.mutate(null)}
           disabled={score.isPending}
@@ -70,24 +119,46 @@ export default function CdpPrediksjoner() {
       </div>
 
       <p style={{ color: "#888", fontSize: 13, marginBottom: 16 }}>
-        Daglig batch-scoring kjører automatisk i schedulerens daglige vindu. Drift overvåkes per modell-versjon
-        (PSI mot forrige run — verdier over 0,25 = 2500 bp regnes som drift). Cache-treff hentes direkte fra
-        <code style={{ color: "#d4af37" }}> /api/v1/customers/:id/predict</code>.
+        Daglig batch-scoring kjører automatisk i schedulerens daglige vindu. ML-modeller (logreg, linreg,
+        softmax, k-means) trenes nattlig på siste 90 d historikk; modeller uten artefakt faller tilbake på
+        statistisk heuristikk. Drift overvåkes per modell-versjon (PSI mot forrige run — verdier over 0,25
+        = 2500 bp regnes som drift). Treffsikkerhet sammenlignes mot faktiske utfall ≥30 d etter scoring.
       </p>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginBottom: 24 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginBottom: 24 }}>
         {MODELS.map((m) => {
           const last = latestPerModel.get(m);
+          const artifact = artifactByModel.get(m);
+          const isMl = !!artifact;
           const driftPct = last?.driftBp != null ? (last.driftBp / 100).toFixed(2) : null;
           const isDrifting = last?.driftBp != null && Math.abs(last.driftBp) > 2500;
           return (
             <div key={m} data-testid={`card-model-${m}`}
               style={{ padding: 14, background: "#0e0e0e", border: "1px solid #2a2a2a", borderRadius: 6 }}>
-              <div style={{ fontSize: 12, color: "#888", marginBottom: 4 }}>{MODEL_LABEL[m]}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                <div style={{ fontSize: 12, color: "#888", flex: 1 }}>{MODEL_LABEL[m]}</div>
+                <span
+                  data-testid={`badge-model-type-${m}`}
+                  title={isMl ? `${artifact!.algorithm}, trent ${new Date(artifact!.trainedAt).toLocaleDateString("nb-NO")} på ${artifact!.trainedOn} rader` : "Ingen ML-artefakt — bruker statistisk fallback"}
+                  style={{
+                    fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: 3,
+                    background: isMl ? "#1f3b1f" : "#3a2a1a",
+                    color: isMl ? "#7fdc7f" : "#d4af37",
+                    border: `1px solid ${isMl ? "#2f5a2f" : "#6a4a2a"}`,
+                  }}
+                >
+                  {isMl ? `ML ${artifact!.version}` : "Statistisk"}
+                </span>
+              </div>
               <div style={{ fontSize: 18, fontWeight: 600 }}>{last?.scoredCount?.toLocaleString("nb-NO") ?? "—"}</div>
               <div style={{ fontSize: 11, color: "#666", marginTop: 4 }}>
-                Sist: {last?.startedAt ? new Date(last.startedAt).toLocaleString("nb-NO") : "aldri"}
+                Sist skåret: {last?.startedAt ? new Date(last.startedAt).toLocaleString("nb-NO") : "aldri"}
               </div>
+              {isMl && (
+                <div data-testid={`text-model-metric-${m}`} style={{ fontSize: 11, color: "#999", marginTop: 2 }}>
+                  Treff: {metricLabel(m, artifact!.metricBp)} · {artifact!.algorithm}
+                </div>
+              )}
               {driftPct && (
                 <div style={{ fontSize: 11, color: isDrifting ? "#a01a3a" : "#3fb05a", marginTop: 2 }}>
                   Drift: {driftPct}%{isDrifting ? " (høy)" : ""}

@@ -210,4 +210,22 @@ export async function ensureCdpTables(): Promise<void> {
     )
   `);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_runs_tenant_model_idx ON cdp_model_runs (tenant_id, model, started_at)`);
+
+  // Task #2326 — ML-modell-artefakter (vekter/sentroider) pr. (model, tenant, version).
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS cdp_model_artifacts (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id varchar,
+      model text NOT NULL,
+      version text NOT NULL,
+      algorithm text NOT NULL,
+      weights jsonb NOT NULL,
+      trained_on integer NOT NULL DEFAULT 0,
+      metric_bp integer,
+      active boolean NOT NULL DEFAULT true,
+      trained_at timestamp NOT NULL DEFAULT now()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_artifacts_active_idx ON cdp_model_artifacts (tenant_id, model, active)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS cdp_model_artifacts_model_idx ON cdp_model_artifacts (model, trained_at)`);
 }
