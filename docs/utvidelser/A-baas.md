@@ -1,5 +1,11 @@
 # A. Backend-as-a-Service
 
+## Status pr. mai 2026
+
+**Levert:** Ingenting av denne kategorien er bygd ennå. Intern `/api/storefront/v1`-kontrakt finnes (decoupled storefront), men det er ikke et per-tenant public API.
+
+**Gjenstår:** Hele kategorien. Anbefalt start: MVP-1 (REST + API-nøkler + idempotency).
+
 ## Mål + verdi
 Gjør MatrixCORE til et **API-først plattform** der enhver frontend (web, mobil-app, kiosk, POS, smart-TV, eller en SaaS-kundes eget system) kan bygges på vår backend. Åpner spillet for både egne nye flater og for SaaS-kunder som vil integrere oss inn i sitt økosystem.
 

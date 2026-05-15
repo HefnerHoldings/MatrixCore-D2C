@@ -1,5 +1,14 @@
 # C. PIM + DAM
 
+## Status pr. mai 2026
+
+**Levert:**
+- `products.brand_id` + `products.tenant_id` lagt til og backfilled av multi-tenant-bootstrap (#2294). Gir et minimums-PIM-fundament for at brand eier produktet.
+- Eksisterende variant-data, asset-håndtering (Sharp + remove-image-background) og objekt-storage er urørt og fungerer.
+- AI-tagging finnes ikke som dedikert PIM-feature, men `human-pass`-pipelinen (#2414, #2430, #2431) viser at vi har audit/rollback-mønsteret for AI-genererte felt på plass.
+
+**Gjenstår:** Hele C1–C6 — sentralt produkt-master med versjonering, variant-matrise-editor, ekte DAM (asset-bibliotek/AI-tagging/smart-cropping), channel-mapping mot Amazon/Meta/Google, product feeds (XML/CSV), approval-workflow draft→review→published.
+
 ## Mål + verdi
 **PIM** (Product Information Management): én sannhet om hvert produkt — beskrivelser, attributter, varianter, priser, oversettelser. **DAM** (Digital Asset Manager): sentralt lager for alle bilder/video med smart-tagging og kanal-tilpasning. Sammen er disse forutsetningen for at multi-channel-salg (kategori B) kan fungere uten datakaos.
 

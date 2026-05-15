@@ -1,5 +1,20 @@
 # B. Multi-channel salg
 
+## Status pr. mai 2026
+
+**Levert:**
+- **B4 Live shopping (Bambuser)** — Task #2379 MERGED. Adapter `server/services/channels/bambuser-adapter.ts`, webhook `POST /api/webhooks/marketplace/bambuser/:channelId` parser `purchase.completed`, oppretter ekte ordre med `source_kind='bambuser'`, `engine='internal'`, `utm_source='bambuser'`, `utm_campaign=<bambuser_show_id>`, dekrementerer lager via `decrementStockForOrder`. Live-show kobles via `live_shows.bambuser_show_id` + admin-endepunkt `POST /api/admin/live-shopping/:id/bambuser-sync`. Konfig per kanal i `channels.settings` + `connector_secrets`.
+- **Source-import-kolonner** — `source_platform`, `source_id`, `source_front_id` (+ per-front unique-indeks) på `customers`/`orders`/`products`. Fundament for å kunne ta imot ordre/kunder/produkter fra eksterne kanaler uten duplikater.
+- **TikTok Marketing API ad-publisher** (#2378 MERGED) — gjelder annonse-publisering, ikke salg, men deler infrastruktur og auth-mønster med en framtidig TikTok Shop-konnektor.
+
+**Gjenstår:**
+- B1 Marketplace-konnektorer (Amazon, eBay, Finn, Etsy, Komplett)
+- B2 Social commerce (Instagram/Facebook Shop, TikTok Shop, Pinterest)
+- B3 Google Shopping + Merchant Center feed
+- B4 CommentSold-bro + egen live-widget (kun Bambuser dekket)
+- B5 POS / fysisk retail (kasseapp, kortleser, skift, kvittering)
+- B6 Kiosk-modus
+
 ## Mål + verdi
 Selg samme katalog på mange flater — våre egne fronter, marketplaces, sosiale medier, fysiske butikker. Tenanter får én plass å administrere produkter, lager og priser; kanalene synkroniseres automatisk.
 

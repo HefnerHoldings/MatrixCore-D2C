@@ -1,5 +1,22 @@
 # D. B2B-funksjonalitet
 
+## Status pr. mai 2026
+
+**Levert:**
+- **D1 + D3 Pris-resolver (unified)** — Tasks #2375, #2410, #2411, #2412 MERGED. `unified_price_lists` (+ `_items`, `_assignments`) er nå én sannhetskilde for B2C/B2B/abo/kampanje/wholesale. Resolver `resolveUnifiedPrice` i `server/services/profit-engine/price-resolver.ts`: kontrakt > assignment-eligible liste > beste linje (variant-eksakt > generisk, høyeste matchende `min_quantity`, fulfillment + cycle-index-filter) > listens `default_discount_pct`. Pricing-rules hektes på resultatet. Bak `UNIFIED_PRICING_ENABLED`-flagg (default OFF). Migrasjons-script `scripts/migrate-price-lists-to-unified.ts`. **Legacy `price_lists`/`b2b_price_lists` slettet** i #2412.
+- **D4 Kreditt-vilkår + sjekk** — Task #2377 MERGED. Bisnode-adapter + Experian/Lindorff-skjelett (env-prefix-pattern, ingen secrets i DB). `b2b_credit_provider_config` styrer provider-valg pr. tenant. `credit_checks`-tabell med cache-TTL (30d ekte / 1t stub / 5min `not_configured`). `evaluateCreditForOrder` bruker `min(business_accounts.creditLimitOre, latestCheck.recommendedLimitOre)` — provider kan stramme inn, aldri utvide. Override-policy: `manual` aldri kjørbar, `stub` kun i dev/test. Audit-logger på alle sjekker (også cache-treff merket `fromCache=true`). Se `docs/architecture/b2b-credit.md`.
+- **Profit Engine fase 1–3** (#2372, #2373, #2374) — kost-stack-kalkulator, faktisk margin-snapshot pr. ordre i `orders_actual_economics` (recompute ved fulfillment/return, marketing CAC fra `ad_spend`), LTV/kampanje-tak/B2B-tilbuds-bygger. Leverer det økonomiske fundamentet RFQ-flyten (D5) og volum-trapper (D6) trenger.
+- **Tripletex ekte API** (#2376) — token-cache, retries med backoff, idempotens via `accounting_sync_log`. Klargjør for B2B-faktura-checkout med riktige bilag.
+
+**Gjenstår:**
+- D1 Volum-rabatter (kjøp 100+ → -10%) — datamodell finnes, mangler UI/policy
+- D2 Bedriftskontoer-UI + felles handlevogn + kjøps-godkjenningsflyt (datamodellen `business_accounts`/`business_users`/`purchase_approvals` finnes)
+- D3 Multi-currency i pris-listene (NOK kun i dag)
+- D5 RFQ → Quote → Order full flyt med PDF-utsending og kunde-aksept
+- D6 Kontrakts-priser (volum-trapper med årlig tracking + auto-justering)
+- Forfalls-pipeline (purring 1-2-3 + inkasso-eksport)
+- B2B-faktura-checkout-variant (faktura-only, ingen kort)
+
 ## Mål + verdi
 Åpner B2B-vertikalen som krever helt andre mekanismer enn B2C: kundespesifikke priser, bedriftskontoer med innkjøpere, kreditt-vilkår, RFQ-flyt. Verdien er at vi kan tilby både B2C og B2B på samme plattform — hvor B2B-kundene typisk har høyere gjennomsnittsverdi og lengre kundeforhold.
 

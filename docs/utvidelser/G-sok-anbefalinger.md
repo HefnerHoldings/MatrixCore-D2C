@@ -1,5 +1,13 @@
 # G. Søk + anbefalinger
 
+## Status pr. mai 2026
+
+**Levert:**
+- `search_analytics_events` utvidet med `query_id`, `took_ms`, `had_typo_correction`, `device_class`, `from_query`, `session_id`, `visitor_id` + tilhørende indekser. Fundament for "no-results"-rapport, latens-overvåking og A/B-tuning.
+- Eksisterende co-purchase-grunnlag i `order_lines` + `ml-kmeans`/TensorFlow.js i stacken — klar for batch-jobbing.
+
+**Gjenstår:** Hele G1–G6 — Typesense/Meili-oppsett pr. tenant, real-time-indeksering, synonym-editor, did-you-mean, recommendation engine (kjøpt sammen / lignende / personlig / trending), A/B-rammeverk, kuratert merchandising (pin/boost/bury).
+
 ## Mål + verdi
 Forventet baseline for moderne netthandel. Per i dag har storefronts enkel "list og filtrer". Med ekte søk-as-a-service og recommendation engine kan vi løfte konvertering 10–30% på alle storefronts samtidig — én infrastruktur, mange kunder.
 
