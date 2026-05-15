@@ -12,7 +12,19 @@ import { useTranslation } from "react-i18next";
 const accent = ACCENTS.pink;
 
 type ShowStatus = "draft" | "scheduled" | "live" | "ended" | "archived";
-type VideoKind = "hls" | "youtube" | "vimeo";
+type VideoKind = "hls" | "youtube" | "vimeo" | "bambuser";
+
+interface ShowStats {
+  views: number;
+  uniqueViewers: number;
+  productViews: number;
+  productClicks: number;
+  buysStarted: number;
+  buysCompleted: number;
+  revenueMinor: number;
+  conversionRate: number;
+  topProducts: Array<{ productSlug: string; clicks: number }>;
+}
 
 interface LiveShowRow {
   id: string;
@@ -119,6 +131,9 @@ export default function LiveShopping() {
   // Task #2122 — antall storefront-klienter koblet på /ws/live for valgt show.
   // Oppdateres sammen med events-pollingen i tick() lengre ned.
   const [subscribers, setSubscribers] = useState<number>(0);
+  // Task #2329 — statistikk pr. show: tilskuere, klikk, salg, omsetning.
+  const [stats, setStats] = useState<ShowStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
 
   // Task #2122 — Send en cue uten å åpne hovedskjemaet. Brukes av
   // hurtigknappene «Spotlight», «Vis rabattkode», «Avslutt sending» osv.
@@ -233,9 +248,25 @@ export default function LiveShopping() {
     setLiveEvents([]);
     setParticipants(0);
     setSubscribers(0);
+    setStats(null);
     setCueLastPublished(null);
     setCueForm({ kind: "product_spotlight", productSlug: "", discountCode: "", message: "" });
     loadOverlays(id);
+    loadStats(id);
+  }
+
+  async function loadStats(id: string) {
+    setStatsLoading(true);
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${id}/stats`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      const data = (await res.json()) as ShowStats;
+      setStats(data);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStatsLoading(false);
+    }
   }
 
   // Task #826 — Poll sanntids-events + deltakerteller for valgt show.
@@ -261,7 +292,12 @@ export default function LiveShopping() {
     }
     tick();
     const id = window.setInterval(tick, 5000);
-    return () => { cancelled = true; window.clearInterval(id); };
+    // Refresh stats hvert 15. sek mens et show er valgt — billigere SQL
+    // enn events-feeden, men nok til å se klikk/salg ticke opp live.
+    const statsId = window.setInterval(() => {
+      if (selectedId) loadStats(selectedId);
+    }, 15000);
+    return () => { cancelled = true; window.clearInterval(id); window.clearInterval(statsId); };
   }, [selectedId]);
 
   const selectedShow = useMemo(() => shows.find((s) => s.id === selectedId) ?? null, [shows, selectedId]);
@@ -438,10 +474,16 @@ export default function LiveShopping() {
                   <option value="hls">{"HLS-strøm"}</option>
                   <option value="youtube">YouTube embed</option>
                   <option value="vimeo">Vimeo embed</option>
+                  <option value="bambuser">Bambuser Live</option>
                 </select>
               </label>
               <label className="block text-sm">
-                <div className="text-slate-500 mb-1">Video-URL *</div>
+                <div className="text-slate-500 mb-1">
+                  Video-URL *
+                  {form.videoKind === "bambuser" && (
+                    <span className="text-[11px] text-slate-400 ml-1">(https://*.bambuser.com/...)</span>
+                  )}
+                </div>
                 <input className="w-full border border-slate-200 px-2 py-1.5" value={form.videoUrl}
                   onChange={(e) => setForm((f) => ({ ...f, videoUrl: e.target.value }))} data-testid="input-video-url" />
               </label>
@@ -535,6 +577,76 @@ export default function LiveShopping() {
                 <a href={`/live/${selectedShow.slug}`} target="_blank" rel="noopener noreferrer"
                    className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="link-preview">{"Forhåndsvis"}</a>
               </div>
+            </div>
+
+            {/* Task #2329 — Statistikk pr. show. Tilskuere (unike + total visninger),
+                klikk på produkt-overlay, salg (started/completed) og omsetning.
+                Refreshes hvert 15. sek mens showet er valgt. */}
+            <div className="border border-slate-100" data-testid="panel-show-stats">
+              <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-700">Statistikk</div>
+                <div className="text-[11px] text-slate-500">
+                  {statsLoading ? "Oppdaterer…" : "Tilskuere · klikk · salg"}
+                </div>
+              </div>
+              {!stats ? (
+                <div className="px-3 py-3 text-xs text-slate-500" data-testid="text-stats-empty">
+                  Ingen tall ennå.
+                </div>
+              ) : (
+                <div className="p-3 space-y-3">
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                    <div className="border border-slate-100 p-2 rounded" data-testid="stat-unique-viewers">
+                      <div className="text-[11px] text-slate-500">Unike tilskuere</div>
+                      <div className="text-lg font-semibold text-slate-900">{stats.uniqueViewers}</div>
+                      <div className="text-[10px] text-slate-400">{stats.views} visninger totalt</div>
+                    </div>
+                    <div className="border border-slate-100 p-2 rounded" data-testid="stat-product-clicks">
+                      <div className="text-[11px] text-slate-500">Produktklikk</div>
+                      <div className="text-lg font-semibold text-slate-900">{stats.productClicks}</div>
+                      <div className="text-[10px] text-slate-400">{stats.productViews} overlay-visninger</div>
+                    </div>
+                    <div className="border border-slate-100 p-2 rounded" data-testid="stat-buys-started">
+                      <div className="text-[11px] text-slate-500">Kjøp startet</div>
+                      <div className="text-lg font-semibold text-slate-900">{stats.buysStarted}</div>
+                    </div>
+                    <div className="border border-slate-100 p-2 rounded" data-testid="stat-buys-completed">
+                      <div className="text-[11px] text-slate-500">Salg fullført</div>
+                      <div className="text-lg font-semibold text-emerald-700">{stats.buysCompleted}</div>
+                      <div className="text-[10px] text-slate-400">
+                        {(stats.conversionRate * 100).toFixed(1)}% konvertering
+                      </div>
+                    </div>
+                    <div className="border border-slate-100 p-2 rounded" data-testid="stat-revenue">
+                      <div className="text-[11px] text-slate-500">Omsetning</div>
+                      <div className="text-lg font-semibold text-slate-900">{fmtNok(stats.revenueMinor)}</div>
+                    </div>
+                  </div>
+                  {stats.topProducts.length > 0 && (
+                    <div className="border border-slate-100" data-testid="list-top-products">
+                      <div className="px-2 py-1 border-b border-slate-100 text-[11px] font-semibold text-slate-700">
+                        Topp produkter (etter klikk)
+                      </div>
+                      {stats.topProducts.map((p) => (
+                        <div key={p.productSlug}
+                             className="px-2 py-1 border-t border-slate-100 text-xs flex items-center justify-between"
+                             data-testid={`row-top-product-${p.productSlug}`}>
+                          <span className="text-slate-700">{p.productSlug}</span>
+                          <span className="text-slate-500">{p.clicks} klikk</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => selectedId && loadStats(selectedId)}
+                    className="text-xs border border-slate-200 px-2 py-1 rounded"
+                    data-testid="button-refresh-stats"
+                  >
+                    Oppdater nå
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Task #826 — Sanntids-feed: chat, reaksjoner og deltaker-events. */}

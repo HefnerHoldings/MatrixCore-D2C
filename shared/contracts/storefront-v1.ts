@@ -1395,7 +1395,7 @@ export type TryOnCreateResponse = z.infer<typeof tryOnCreateResponse>;
 // rapporterer interaksjons-events via `liveShowEvent` slik at admin kan
 // generere en post-show-rapport.
 // ---------------------------------------------------------------------
-export const liveShowVideoKind = z.enum(["hls", "youtube", "vimeo"]);
+export const liveShowVideoKind = z.enum(["hls", "youtube", "vimeo", "bambuser"]);
 export type LiveShowVideoKindContract = z.infer<typeof liveShowVideoKind>;
 
 export const liveShowStatus = z.enum(["draft", "scheduled", "live", "ended", "archived"]);

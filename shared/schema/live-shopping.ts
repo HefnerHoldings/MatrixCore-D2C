@@ -16,7 +16,7 @@ import { z } from "zod";
 export const LIVE_SHOW_STATUSES = ["draft", "scheduled", "live", "ended", "archived"] as const;
 export type LiveShowStatus = (typeof LIVE_SHOW_STATUSES)[number];
 
-export const LIVE_SHOW_VIDEO_KINDS = ["hls", "youtube", "vimeo"] as const;
+export const LIVE_SHOW_VIDEO_KINDS = ["hls", "youtube", "vimeo", "bambuser"] as const;
 export type LiveShowVideoKind = (typeof LIVE_SHOW_VIDEO_KINDS)[number];
 
 export const LIVE_SHOW_EVENT_KINDS = [

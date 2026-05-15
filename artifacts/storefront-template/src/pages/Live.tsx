@@ -358,6 +358,16 @@ export default function Live() {
             data-testid="iframe-live-vimeo"
           />
         )}
+        {show.videoKind === "bambuser" && (
+          <iframe
+            src={show.videoUrl}
+            title={show.title}
+            allow="autoplay; encrypted-media; picture-in-picture; camera; microphone"
+            allowFullScreen
+            style={{ width: "100%", height: "100%", border: 0 }}
+            data-testid="iframe-live-bambuser"
+          />
+        )}
 
         {/* Task #826 — flytende reaksjoner som "spawnes" ut fra høyre side. */}
         {floatingReactions.length > 0 && (
