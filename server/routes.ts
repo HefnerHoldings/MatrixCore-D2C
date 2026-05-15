@@ -1226,6 +1226,11 @@ export async function registerRoutes(
   registerAdminBookingRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
+  // Task #2299 — Membership + paid community.
+  const { registerAdminMembershipRoutes } = await import("./routes/admin-membership");
+  registerAdminMembershipRoutes(app);
+  const { registerStorefrontMembershipRoutes } = await import("./routes/storefront-membership");
+  registerStorefrontMembershipRoutes(app);
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
   registerInventoryV2Routes(app);

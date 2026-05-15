@@ -122,6 +122,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       brandbook: "Brandbook",
       "ai-stemme": "AiStemme",
       "annonse-dna": "AnnonseDna",
+      // Task #2299 — Medlemskap & paid community (tiers, gated content,
+      // sertifikater, community-bro, donor-modul med skattefradrag).
+      medlemskap: "MembershipHub",
     },
   },
   nettbutikk: {

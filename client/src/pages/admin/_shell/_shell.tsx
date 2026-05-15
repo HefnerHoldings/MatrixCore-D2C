@@ -688,6 +688,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "nav.sections.brand",
       items: [
         { id: "brandbook", label: "nav.items.brandbook", icon: <span>◈</span>, active: isActive("brandbook") },
+        // Task #2299 — Medlemskap & paid community.
+        { id: "medlemskap", label: "Medlemskap", icon: <span>♛</span>, active: isActive("medlemskap") },
       ],
     },
     {
