@@ -32,6 +32,11 @@ declare module "express-session" {
     // Customer portal session (separate cookie + store, isolated from admin/partner).
     customerId: string;
     customerPhone: string;
+    // Task #2453 — Storefront B2B-portal-sesjon (egen cookie + tabell, kun
+    // mounted på /api/storefront/b2b). Holder hvilken bedriftskonto den
+    // innloggede kunden representerer akkurat nå (kunden kan tilhøre flere).
+    b2bCustomerId: string;
+    b2bBusinessAccountId: string;
   }
 }
 
@@ -72,8 +77,42 @@ export function setupAuth(app: any) {
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith("/api/customer-portal")) return next();
     if (req.path.startsWith("/api/partner")) return next();
+    // Task #2453 — Storefront B2B-portal har egen isolert sesjon på
+    // /api/storefront/b2b. Skipp den globale admin-sesjonen så res.end-
+    // wrappen ikke overskriver den dedikerte Set-Cookie-headeren.
+    if (req.path.startsWith("/api/storefront/b2b")) return next();
     return adminSession(req, res, next);
   });
+}
+
+// Task #2453 — Storefront B2B-portal-sesjon. Egen isolert cookie + PgStore-
+// tabell, mountet KUN på /api/storefront/b2b. Holder hvilken bedriftskonto
+// den innloggede kunden representerer akkurat nå (en kunde kan tilhøre
+// flere business_accounts via business_users).
+export function setupStorefrontB2bSession(app: any) {
+  const PgStore = connectPgSimple(session);
+  const isProduction = process.env.NODE_ENV === "production";
+  app.use(
+    "/api/storefront/b2b",
+    session({
+      name: isProduction ? "__Secure-b2bsid" : "b2bsid",
+      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      resave: false,
+      saveUninitialized: false,
+      store: new PgStore({
+        conString: process.env.DATABASE_URL,
+        createTableIfMissing: true,
+        tableName: "b2b_storefront_session",
+      }),
+      cookie: {
+        secure: isProduction,
+        httpOnly: true,
+        sameSite: "lax",
+        maxAge: 30 * 24 * 60 * 60 * 1000,
+        path: "/api/storefront/b2b",
+      },
+    }),
+  );
 }
 
 // Task #558 — Partner-portalen er ment å deployes på egen subdomene
