@@ -1,0 +1,244 @@
+// Task #2300 — Customer Data Platform (CDP) MVP.
+//
+// Datamodell for:
+//   - unified_profiles: én rad pr. resolved kunde-identitet (kan dekke
+//     flere customers-rader frem til vi merger inn igjen).
+//   - identity_links: alle observerte identifiers (e-post, telefon,
+//     anonymous_id, customer_id) lenket til en profil.
+//   - identity_merge_log: audit av deterministisk + manuell merge.
+//   - events: alle track/identify/page-events. MVP er ikke partisjonert
+//     (Postgres holder volumet — V2 vurderer ClickHouse).
+//   - event_schemas: registry pr. event_type + tenant.
+//   - segments: lagrede definisjoner med JSONB-regler.
+//   - segment_memberships: materialisert medlemskap.
+//
+// FK til `customers` og `tenants` er bevisst lazy (varchar uten
+// references()) for å unngå schema-cycle med orders.ts/multi-tenant.ts.
+import { sql } from "drizzle-orm";
+import {
+  pgTable,
+  text,
+  varchar,
+  timestamp,
+  integer,
+  jsonb,
+  boolean,
+  index,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+
+// =====================================================================
+// unified_profiles — kjerne-tabellen. Én rad pr. unik kunde-identitet
+// på tvers av kilder (anonymous browsing, login, ordre, manuell merge).
+// =====================================================================
+export const unifiedProfiles = pgTable("unified_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  // Lat-FK til customers.id (om profilen er knyttet til en eksisterende
+  // kunde-rad). NULL for rene anonyme profiler.
+  customerId: varchar("customer_id"),
+  primaryEmail: text("primary_email"),
+  primaryPhone: text("primary_phone"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  // Frie traits (UTM, language, kampanje-attribusjon, custom keys).
+  traits: jsonb("traits").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  // Beregnede attributter (RFM-segment, total_orders, etc.) — speilet
+  // fra customers via backfill-jobb.
+  computedAttributes: jsonb("computed_attributes").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  firstSeenAt: timestamp("first_seen_at").defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  // Inkrementeres på hver merge for optimistic concurrency.
+  version: integer("version").default(0).notNull(),
+  // Når profilen er merget inn i en annen, peker dette feltet på
+  // overlevende profil-id. Lese-lag følger pekeren transparent.
+  mergedIntoId: varchar("merged_into_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("unified_profiles_tenant_idx").on(t.tenantId),
+  index("unified_profiles_email_idx").on(t.primaryEmail),
+  index("unified_profiles_phone_idx").on(t.primaryPhone),
+  index("unified_profiles_customer_idx").on(t.customerId),
+  index("unified_profiles_merged_idx").on(t.mergedIntoId),
+]);
+
+export const insertUnifiedProfileSchema = createInsertSchema(unifiedProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  version: true,
+});
+export type InsertUnifiedProfile = z.infer<typeof insertUnifiedProfileSchema>;
+export type UnifiedProfile = typeof unifiedProfiles.$inferSelect;
+
+// =====================================================================
+// identity_links — én rad pr. (profil, identifier_type, value).
+// identifier_type: "email" | "phone" | "anonymous_id" | "customer_id"
+// confidence: 1.0 for deterministisk match (e-post/tlf), <1.0 for
+// probabilistisk (kun V2).
+// =====================================================================
+export const IDENTITY_LINK_TYPES = ["email", "phone", "anonymous_id", "customer_id"] as const;
+export type IdentityLinkType = typeof IDENTITY_LINK_TYPES[number];
+
+export const identityLinks = pgTable("identity_links", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #2300 (security fix): tenant_id MÅ være med i unique-indexen,
+  // ellers vil to ulike tenanter med samme e-post få sine profiler
+  // merget sammen ved første ingest. Defaulter til '__null__' for å
+  // tillate NOT NULL i Postgres-unique-semantikken (NULL-er regnes
+  // ikke som like i unique-indekser).
+  tenantId: varchar("tenant_id").notNull().default("__null__"),
+  profileId: varchar("profile_id").notNull(),
+  identifierType: text("identifier_type").notNull(),
+  identifierValue: text("identifier_value").notNull(),
+  confidence: integer("confidence").default(100).notNull(),
+  linkedAt: timestamp("linked_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("identity_links_tenant_unique_idx").on(t.tenantId, t.identifierType, t.identifierValue),
+  index("identity_links_profile_idx").on(t.profileId),
+  index("identity_links_tenant_idx").on(t.tenantId),
+]);
+
+export const insertIdentityLinkSchema = createInsertSchema(identityLinks).omit({
+  id: true,
+  linkedAt: true,
+});
+export type InsertIdentityLink = z.infer<typeof insertIdentityLinkSchema>;
+export type IdentityLink = typeof identityLinks.$inferSelect;
+
+// =====================================================================
+// identity_merge_log — audit pr. merge (deterministisk eller manuell).
+// =====================================================================
+export const identityMergeLog = pgTable("identity_merge_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  survivingProfileId: varchar("surviving_profile_id").notNull(),
+  mergedProfileId: varchar("merged_profile_id").notNull(),
+  reason: text("reason").notNull(),
+  // "auto:email" | "auto:phone" | "manual" | "split"
+  source: text("source").notNull().default("auto"),
+  mergedByUserId: varchar("merged_by_user_id"),
+  // Snapshot av merget profil (for split/rollback).
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>(),
+  mergedAt: timestamp("merged_at").defaultNow().notNull(),
+}, (t) => [
+  index("identity_merge_log_surviving_idx").on(t.survivingProfileId),
+  index("identity_merge_log_merged_idx").on(t.mergedProfileId),
+]);
+
+export type IdentityMergeLog = typeof identityMergeLog.$inferSelect;
+
+// =====================================================================
+// cdp_events — event-stream. MVP-storage i Postgres (ikke partisjonert).
+// Migrasjons-vennlig schema (occurred_at + tenant_id muliggjør senere
+// månedlig partisjonering eller flytting til ClickHouse).
+// =====================================================================
+export const CDP_EVENT_TYPES = ["track", "identify", "page", "screen", "group"] as const;
+export type CdpEventType = typeof CDP_EVENT_TYPES[number];
+
+export const cdpEvents = pgTable("cdp_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  profileId: varchar("profile_id"),
+  anonymousId: varchar("anonymous_id"),
+  // "track" | "identify" | "page" | "screen" | "group"
+  type: text("type").notNull().default("track"),
+  // Spesifikt event-navn (page_viewed, product_viewed, order_placed, …)
+  eventName: text("event_name").notNull(),
+  properties: jsonb("properties").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  // Context: { ip, userAgent, page: { url, title, referrer }, library }
+  context: jsonb("context").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  frontId: varchar("front_id"),
+  occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+  receivedAt: timestamp("received_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_events_tenant_occurred_idx").on(t.tenantId, t.occurredAt),
+  index("cdp_events_profile_occurred_idx").on(t.profileId, t.occurredAt),
+  index("cdp_events_event_name_idx").on(t.eventName, t.occurredAt),
+  index("cdp_events_anonymous_idx").on(t.anonymousId),
+]);
+
+export const insertCdpEventSchema = createInsertSchema(cdpEvents).omit({
+  id: true,
+  receivedAt: true,
+});
+export type InsertCdpEvent = z.infer<typeof insertCdpEventSchema>;
+export type CdpEvent = typeof cdpEvents.$inferSelect;
+
+// =====================================================================
+// event_schemas — Zod-schema-registry pr. (tenant, event_name).
+// MVP lagrer schema som JSON; håndhevelse er soft (logges, ikke avvises).
+// =====================================================================
+export const cdpEventSchemas = pgTable("cdp_event_schemas", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  eventName: text("event_name").notNull(),
+  schemaJson: jsonb("schema_json").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  version: integer("version").default(1).notNull(),
+  status: text("status").default("active").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("cdp_event_schemas_unique_idx").on(t.tenantId, t.eventName, t.version),
+]);
+
+export type CdpEventSchema = typeof cdpEventSchemas.$inferSelect;
+
+// =====================================================================
+// cdp_segments — lagrede segment-definisjoner.
+//
+// `definition` er en boolean-tre med filter:
+//   {
+//     op: "and" | "or",
+//     filters: [
+//       { kind: "trait", key: "primaryEmail", op: "exists" },
+//       { kind: "event", eventName: "order_placed", op: "count_gte",
+//         value: 3, withinDays: 90 },
+//       { kind: "computed", key: "rfmSegment", op: "eq", value: "champions" },
+//     ]
+//   }
+// =====================================================================
+export const cdpSegments = pgTable("cdp_segments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  definition: jsonb("definition").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  memberCount: integer("member_count").default(0).notNull(),
+  lastBuiltAt: timestamp("last_built_at"),
+  status: text("status").default("active").notNull(),
+  createdByUserId: varchar("created_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("cdp_segments_tenant_idx").on(t.tenantId),
+  index("cdp_segments_status_idx").on(t.status),
+]);
+
+export const insertCdpSegmentSchema = createInsertSchema(cdpSegments).omit({
+  id: true,
+  memberCount: true,
+  lastBuiltAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCdpSegment = z.infer<typeof insertCdpSegmentSchema>;
+export type CdpSegment = typeof cdpSegments.$inferSelect;
+
+// =====================================================================
+// cdp_segment_memberships — materialisert medlemskap. Bygges av cron-
+// jobb (re-segmenting hver time). Live count er ikke materialisert
+// før første build.
+// =====================================================================
+export const cdpSegmentMemberships = pgTable("cdp_segment_memberships", {
+  segmentId: varchar("segment_id").notNull(),
+  profileId: varchar("profile_id").notNull(),
+  addedAt: timestamp("added_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("cdp_segment_memberships_unique_idx").on(t.segmentId, t.profileId),
+  index("cdp_segment_memberships_profile_idx").on(t.profileId),
+]);
+
+export type CdpSegmentMembership = typeof cdpSegmentMemberships.$inferSelect;

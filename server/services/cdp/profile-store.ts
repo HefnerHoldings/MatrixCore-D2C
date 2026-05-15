@@ -1,0 +1,86 @@
+// Task #2300 — Unified Customer Profile read-model.
+//
+// Returnerer profil + identifiers + timeline (siste N events) + segmenter
+// pr. profilId. Følger merged_into_id-pekere så caller alltid får
+// overlevende profil.
+import { sql } from "drizzle-orm";
+import { db } from "../../db";
+import {
+  unifiedProfiles,
+  identityLinks,
+  cdpEvents,
+  cdpSegments,
+  cdpSegmentMemberships,
+  type UnifiedProfile,
+  type IdentityLink,
+  type CdpEvent,
+  type CdpSegment,
+} from "@shared/schema";
+import { resolveSurvivor } from "./identity-resolver";
+
+export interface UnifiedProfileView {
+  profile: UnifiedProfile;
+  identifiers: IdentityLink[];
+  timeline: CdpEvent[];
+  segments: Pick<CdpSegment, "id" | "name">[];
+}
+
+export async function getUnifiedProfile(
+  profileId: string,
+  opts: { timelineLimit?: number } = {},
+): Promise<UnifiedProfileView | null> {
+  const survivor = await resolveSurvivor(profileId);
+  if (!survivor) return null;
+
+  const [identifiers, timeline, segments] = await Promise.all([
+    db
+      .select()
+      .from(identityLinks)
+      .where(sql`${identityLinks.profileId} = ${survivor.id}`)
+      .orderBy(sql`${identityLinks.linkedAt} DESC`),
+    db
+      .select()
+      .from(cdpEvents)
+      .where(sql`${cdpEvents.profileId} = ${survivor.id}`)
+      .orderBy(sql`${cdpEvents.occurredAt} DESC`)
+      .limit(opts.timelineLimit ?? 100),
+    db
+      .select({ id: cdpSegments.id, name: cdpSegments.name })
+      .from(cdpSegmentMemberships)
+      .innerJoin(cdpSegments, sql`${cdpSegments.id} = ${cdpSegmentMemberships.segmentId}`)
+      .where(sql`${cdpSegmentMemberships.profileId} = ${survivor.id}`),
+  ]);
+
+  return { profile: survivor, identifiers, timeline, segments };
+}
+
+export interface ProfileSearchOpts {
+  q?: string;
+  tenantId?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export async function searchProfiles(opts: ProfileSearchOpts): Promise<UnifiedProfile[]> {
+  const limit = Math.min(opts.limit ?? 50, 200);
+  const offset = opts.offset ?? 0;
+  const q = opts.q?.trim() ?? "";
+  const where: ReturnType<typeof sql>[] = [sql`${unifiedProfiles.mergedIntoId} IS NULL`];
+  if (opts.tenantId) where.push(sql`${unifiedProfiles.tenantId} = ${opts.tenantId}`);
+  if (q) {
+    const like = `%${q.toLowerCase()}%`;
+    where.push(sql`(
+      LOWER(${unifiedProfiles.primaryEmail}) LIKE ${like}
+      OR ${unifiedProfiles.primaryPhone} LIKE ${`%${q}%`}
+      OR LOWER(COALESCE(${unifiedProfiles.firstName}, '') || ' ' || COALESCE(${unifiedProfiles.lastName}, '')) LIKE ${like}
+    )`);
+  }
+  const rows = await db
+    .select()
+    .from(unifiedProfiles)
+    .where(sql.join(where, sql` AND `))
+    .orderBy(sql`${unifiedProfiles.lastSeenAt} DESC`)
+    .limit(limit)
+    .offset(offset);
+  return rows;
+}

@@ -156,6 +156,8 @@ import { registerDesignProgressAdminRoutes } from "./routes/design-progress-admi
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
+import { registerCdpPublicRoutes } from "./routes/cdp";
+import { registerAdminCdpRoutes } from "./routes/admin-cdp";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { registerAffiliatePostbackRoutes } from "./routes/affiliate-postback";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
@@ -196,6 +198,10 @@ import { ensureDefaultFront } from "./storage/fronts";
 // session, så vi trenger ikke `Access-Control-Allow-Credentials`.
 const STOREFRONT_PATH_PREFIX = "/api/storefront/v1/";
 const STOREFRONT_PATH_EXACT = "/api/storefront/v1";
+// Task #2300 — CDP-public-API kjøres fra storefront-domener og må tåle
+// CORS på samme allow-list som storefront-kontrakten.
+const CDP_PATH_PREFIX = "/api/v1/cdp/";
+const CDP_PATH_EXACT = "/api/v1/cdp";
 
 function parseStorefrontAllowedOrigins(): string[] {
   const raw = process.env.STOREFRONT_ALLOWED_ORIGINS || "";
@@ -203,7 +209,12 @@ function parseStorefrontAllowedOrigins(): string[] {
 }
 
 function isStorefrontRequest(req: Request): boolean {
-  return req.path === STOREFRONT_PATH_EXACT || req.path.startsWith(STOREFRONT_PATH_PREFIX);
+  return (
+    req.path === STOREFRONT_PATH_EXACT ||
+    req.path.startsWith(STOREFRONT_PATH_PREFIX) ||
+    req.path === CDP_PATH_EXACT ||
+    req.path.startsWith(CDP_PATH_PREFIX)
+  );
 }
 
 // Task #558 — Partner-portalen kjører som egen Vite-app som deployes på
@@ -582,6 +593,15 @@ export async function registerRoutes(
     logger.error("MultiTenant", "ensureMultiTenantBootstrap failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #2300 — CDP MVP. Idempotent CREATE TABLE IF NOT EXISTS for fresh DB-er.
+  try {
+    const { ensureCdpTables } = await import("./services/cdp/ensure-tables");
+    await ensureCdpTables();
+    logger.info("CDP", "Tables ensured");
+  } catch (err: unknown) {
+    logger.error("CDP", "ensureCdpTables failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #2175 — Rydd vekk SSL-/domene-test-fronter (deaktiver, ikke slett —
   // FK-er fra historiske ordre må bevares) og fjern front_feature_flags-rader
   // som dupliserer katalog-defaulten. Begge er idempotente.
@@ -686,6 +706,8 @@ export async function registerRoutes(
 
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);
+  registerCdpPublicRoutes(app);
+  registerAdminCdpRoutes(app);
   registerConversionConfigRoutes(app);
   registerDesignSlotsAdminRoutes(app);
   registerQuizFunnelReportRoutes(app);

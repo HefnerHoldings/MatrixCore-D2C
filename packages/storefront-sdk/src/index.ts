@@ -23,6 +23,17 @@ export {
   type InlineNode as MarkdownInlineNode,
 } from "./markdown";
 
+// Task #2300 — CDP-klient for storefront-tracking.
+export {
+  createCdpClient,
+  installAutoInstrumentation,
+  getOrCreateAnonymousId,
+  type CdpClient,
+  type CdpClientOptions,
+  type CdpTrackInput,
+  type CdpIdentifyInput,
+} from "./cdp";
+
 import {
   STOREFRONT_API_BASE,
   STOREFRONT_ROUTES,

@@ -342,6 +342,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       tilfredshet: "TilfredshetsUndersokelse",
       // Task #846 — Tilfredshets-rapport: per-survey KPI/sentiment/A/B + drill-down + eksport.
       "tilfredshets-rapport": "TilfredshetsRapport",
+      // Task #2300 — CDP MVP: unified profil-søk + segmenter med live-tellere.
+      "cdp-profiler": "CdpProfilSok",
+      "cdp-segmenter": "CdpSegmenter",
     },
   },
   koblinger: {

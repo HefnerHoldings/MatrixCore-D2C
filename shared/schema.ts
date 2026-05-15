@@ -37,3 +37,4 @@ export * from "./schema/subscription-dunning";
 export * from "./schema/subscription-metadata";
 export * from "./schema/support-threads";
 export * from "./schema/multi-tenant";
+export * from "./schema/cdp";
