@@ -29,10 +29,15 @@ declare global {
 
 const KEY_PREFIX_LIVE = "mck_live_";
 const KEY_PREFIX_TEST = "mck_test_";
+const OAUTH_AT_PREFIX = "mco_at_";
 
 export function isBaasKey(raw: string | undefined | null): boolean {
   if (!raw) return false;
   return raw.startsWith(KEY_PREFIX_LIVE) || raw.startsWith(KEY_PREFIX_TEST);
+}
+
+export function isOauthAccessToken(raw: string | undefined | null): boolean {
+  return typeof raw === "string" && raw.startsWith(OAUTH_AT_PREFIX);
 }
 
 export function hashApiKey(raw: string): string {
@@ -83,13 +88,36 @@ export async function requireBaasKey(
         instance: req.originalUrl,
       });
     }
+    if (isOauthAccessToken(raw)) {
+      // Lazy import for å unngå circular import (oauth → middleware).
+      const { resolveOauthAccessToken } = await import("../oauth");
+      const oauth = await resolveOauthAccessToken(raw);
+      if (!oauth) {
+        return sendProblem(res, {
+          type: "https://matrixcore.app/errors/unauthorized",
+          title: "Invalid OAuth access token",
+          status: 401,
+          code: "invalid_oauth_token",
+          instance: req.originalUrl,
+        });
+      }
+      req.apiContext = {
+        tenantId: oauth.tenantId,
+        organizationId: null,
+        apiKeyId: oauth.tokenId,
+        scopes: oauth.scopes,
+        environment: "live",
+        rateLimitPerMin: null,
+      };
+      return next();
+    }
     if (!isBaasKey(raw)) {
       return sendProblem(res, {
         type: "https://matrixcore.app/errors/unauthorized",
         title: "Invalid API key format",
         status: 401,
         code: "invalid_api_key_format",
-        detail: "API key must start with mck_live_ or mck_test_.",
+        detail: "API key must start with mck_live_, mck_test_ or mco_at_.",
         instance: req.originalUrl,
       });
     }

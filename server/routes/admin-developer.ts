@@ -10,9 +10,13 @@ import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import {
-  baasApiKeys, baasWebhookEndpoints, BAAS_SCOPES, BAAS_EVENT_TYPES,
+  baasApiKeys, baasWebhookEndpoints, baasOauthClients, baasOauthTokens,
+  BAAS_SCOPES, BAAS_EVENT_TYPES,
 } from "@shared/schema";
 import { generateApiKey } from "../api-public/middleware/api-key-auth";
+import {
+  generateClientId, generateClientSecret, sha256Hex,
+} from "../api-public/oauth/tokens";
 import { processPendingWebhookDeliveries, replayWebhookDelivery } from "../services/webhook-dispatcher";
 import { tenantScopeMiddleware } from "../middleware/tenant-scope";
 import { assertSafeImportUrl, assertResolvedHostIsPublic } from "../services/store-import/url-guard";
@@ -265,6 +269,161 @@ export function registerAdminDeveloperRoutes(app: Express): void {
       }
       const result = await processPendingWebhookDeliveries(50);
       res.json(result);
+    }),
+  );
+
+  // ===== OAuth clients (Task #2304) =====
+  app.get(
+    "/api/admin/developer/oauth-clients",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const rows = await db.select({
+        id: baasOauthClients.id,
+        clientId: baasOauthClients.clientId,
+        name: baasOauthClients.name,
+        description: baasOauthClients.description,
+        type: baasOauthClients.type,
+        redirectUris: baasOauthClients.redirectUris,
+        scopes: baasOauthClients.scopes,
+        grantTypes: baasOauthClients.grantTypes,
+        revokedAt: baasOauthClients.revokedAt,
+        createdAt: baasOauthClients.createdAt,
+      })
+        .from(baasOauthClients)
+        .where(sql`${baasOauthClients.tenantId} = ${tenantId}`)
+        .orderBy(sql`${baasOauthClients.createdAt} DESC`);
+      res.json({ data: rows });
+    }),
+  );
+
+  const createClientSchema = z.object({
+    name: z.string().min(1).max(120),
+    description: z.string().max(500).optional(),
+    type: z.enum(["public", "confidential"]),
+    redirectUris: z.array(z.string().url()).default([]),
+    scopes: z.array(z.enum(BAAS_SCOPES)).min(1),
+    grantTypes: z.array(z.enum(["authorization_code", "refresh_token", "client_credentials"]))
+      .min(1).default(["authorization_code", "refresh_token"]),
+  });
+
+  app.post(
+    "/api/admin/developer/oauth-clients",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      const ctx = req.tenantContext;
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const parsed = createClientSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(422).json({ error: "validation_error", issues: parsed.error.issues });
+      }
+      const data = parsed.data;
+      // SSRF-vurdering på redirect-URI-er (samme guard som webhooks).
+      for (const u of data.redirectUris) {
+        try { await assertSafeWebhookUrl(u); }
+        catch (err) {
+          return res.status(400).json({ error: "unsafe_redirect_uri", url: u, message: (err as Error).message });
+        }
+      }
+      const clientId = generateClientId();
+      const secret = data.type === "confidential" ? generateClientSecret() : null;
+      const inserted = await db.insert(baasOauthClients).values({
+        tenantId,
+        clientId,
+        clientSecretHash: secret?.hash ?? null,
+        name: data.name,
+        description: data.description ?? null,
+        type: data.type,
+        redirectUris: data.redirectUris,
+        scopes: data.scopes,
+        grantTypes: data.grantTypes,
+        createdByUserId: ctx?.userId ?? null,
+      } as never).returning();
+      res.status(201).json({
+        data: { ...inserted[0], client_id: clientId, client_secret: secret?.raw ?? null },
+      });
+    }),
+  );
+
+  app.post(
+    "/api/admin/developer/oauth-clients/:id/rotate-secret",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const rows = await db.select().from(baasOauthClients)
+        .where(sql`${baasOauthClients.id} = ${req.params.id} AND ${baasOauthClients.tenantId} = ${tenantId}`)
+        .limit(1);
+      const c = rows[0];
+      if (!c) return res.status(404).json({ error: "not_found" });
+      if (c.type !== "confidential") return res.status(400).json({ error: "public_client_has_no_secret" });
+      const secret = generateClientSecret();
+      await db.execute(sql`
+        UPDATE baas_oauth_clients SET client_secret_hash = ${secret.hash}, updated_at = NOW()
+        WHERE id = ${c.id}
+      `);
+      // Revoker eksisterende tokens på roterte secret (CC-tokens er da
+      // umiddelbart ugyldig — de må re-issue).
+      await db.execute(sql`
+        UPDATE baas_oauth_tokens SET revoked_at = NOW()
+        WHERE client_id = ${c.id} AND grant_type = 'client_credentials' AND revoked_at IS NULL
+      `);
+      res.json({ data: { client_secret: secret.raw } });
+    }),
+  );
+
+  app.delete(
+    "/api/admin/developer/oauth-clients/:id",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      await db.execute(sql`
+        UPDATE baas_oauth_clients SET revoked_at = NOW(), updated_at = NOW()
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId} AND revoked_at IS NULL
+      `);
+      // Revoker alle tokens utstedt av denne klienten.
+      await db.execute(sql`
+        UPDATE baas_oauth_tokens SET revoked_at = NOW()
+        WHERE client_id = ${req.params.id} AND tenant_id = ${tenantId} AND revoked_at IS NULL
+      `);
+      res.status(204).end();
+    }),
+  );
+
+  // Aktive tokens for tenant-en — admin kan revokere enkelt-tokens.
+  app.get(
+    "/api/admin/developer/oauth-tokens",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      const rows = await db.execute(sql`
+        SELECT t.id, t.client_id, c.name AS client_name, c.client_id AS client_public_id,
+               t.user_id, t.scopes, t.grant_type, t.expires_at, t.revoked_at, t.last_used_at, t.created_at
+        FROM baas_oauth_tokens t
+        JOIN baas_oauth_clients c ON c.id = t.client_id
+        WHERE t.tenant_id = ${tenantId}
+        ORDER BY t.created_at DESC
+        LIMIT 200
+      `);
+      res.json({ data: (rows as unknown as { rows?: unknown[] }).rows ?? [] });
+    }),
+  );
+
+  app.delete(
+    "/api/admin/developer/oauth-tokens/:id",
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const tenantId = getTenantId(req);
+      if (!tenantId) return res.status(400).json({ error: "no_tenant_context" });
+      await db.execute(sql`
+        UPDATE baas_oauth_tokens SET revoked_at = NOW()
+        WHERE id = ${req.params.id} AND tenant_id = ${tenantId} AND revoked_at IS NULL
+      `);
+      res.status(204).end();
     }),
   );
 
