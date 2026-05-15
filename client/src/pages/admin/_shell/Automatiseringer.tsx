@@ -1,4 +1,6 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
 import { HubTabs, AUTOMATISERING_HUB_TABS } from "./HubTabs";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { AutomatiseringRegelDrawerOverlay, AutomatiseringRegelRecord } from "./AutomatiseringRegelDrawer";
@@ -190,6 +192,8 @@ export default function Automatiseringer() {
         }
       >
       <HubTabs activeId="auto" tabs={AUTOMATISERING_HUB_TABS} />
+        <AutoTuningCard />
+
         {errs.length > 0 && (
           <ErrorBanner
             title="Kunne ikke laste autopilot-data"
@@ -328,5 +332,116 @@ export default function Automatiseringer() {
       </NerveShell>
       {valgtRegel && <AutomatiseringRegelDrawerOverlay record={valgtRegel} onClose={() => setValgtRegel(null)} />}
     </>
+  );
+}
+
+// Task #2380 — Auto-tuning: konfigurerbar fraud-score-terskel + default frakt-vekt.
+// Endringer skrives til system_settings og leses live (30 s cache) av
+// fraud-engine og shipping-aggregatoren — ingen restart trengs.
+interface AutoTuningSnapshot {
+  fraudScoreThreshold: number;
+  shippingDefaultWeightGrams: number;
+  bounds?: {
+    fraudScoreThreshold?: { min: number; max: number };
+    shippingDefaultWeightGrams?: { min: number; max: number };
+  };
+}
+
+function AutoTuningCard() {
+  const qc = useQueryClient();
+  const query = useQuery<AutoTuningSnapshot>({
+    queryKey: ["/api/admin/auto-tuning"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", "/api/admin/auto-tuning");
+      return res.json();
+    },
+  });
+
+  const [fraud, setFraud] = useState<string>("");
+  const [weight, setWeight] = useState<string>("");
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (query.data) {
+      setFraud(String(query.data.fraudScoreThreshold));
+      setWeight(String(query.data.shippingDefaultWeightGrams));
+    }
+  }, [query.data]);
+
+  const mutation = useMutation({
+    mutationFn: async (payload: { fraudScoreThreshold?: number; shippingDefaultWeightGrams?: number }) => {
+      const res = await apiRequest("PUT", "/api/admin/auto-tuning", payload);
+      return res.json() as Promise<AutoTuningSnapshot>;
+    },
+    onSuccess: () => {
+      setSavedAt(Date.now());
+      qc.invalidateQueries({ queryKey: ["/api/admin/auto-tuning"] });
+    },
+  });
+
+  const fraudBounds = query.data?.bounds?.fraudScoreThreshold ?? { min: 0, max: 100 };
+  const weightBounds = query.data?.bounds?.shippingDefaultWeightGrams ?? { min: 1, max: 50000 };
+
+  const fraudNum = Number.parseInt(fraud, 10);
+  const weightNum = Number.parseInt(weight, 10);
+  const fraudInvalid = !Number.isFinite(fraudNum) || fraudNum < fraudBounds.min || fraudNum > fraudBounds.max;
+  const weightInvalid = !Number.isFinite(weightNum) || weightNum < weightBounds.min || weightNum > weightBounds.max;
+
+  const dirty = query.data && (fraudNum !== query.data.fraudScoreThreshold || weightNum !== query.data.shippingDefaultWeightGrams);
+
+  return (
+    <Card title="Auto-tuning" subtitle="Konfigurerbare terskler — endringer tar effekt uten restart" className="col-span-12">
+      {query.isLoading && <LoadingPanel label="Laster …" />}
+      {!query.isLoading && (
+        <div className="grid grid-cols-2 gap-6">
+          <div>
+            <label className="block text-[11px] tracking-wider text-slate-500 uppercase mb-1">Fraud-score-terskel</label>
+            <input
+              type="number"
+              min={fraudBounds.min}
+              max={fraudBounds.max}
+              value={fraud}
+              onChange={(e) => setFraud(e.target.value)}
+              className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm"
+              data-testid="input-fraud-threshold"
+            />
+            <div className="text-[11px] text-slate-500 mt-1">
+              Bestiller med score &gt;= terskel blir holdt for review. Range {fraudBounds.min}–{fraudBounds.max}, default 31.
+            </div>
+            {fraudInvalid && <div className="text-[11px] text-rose-600 mt-1">Må være {fraudBounds.min}–{fraudBounds.max}</div>}
+          </div>
+          <div>
+            <label className="block text-[11px] tracking-wider text-slate-500 uppercase mb-1">Default pakke-vekt (gram)</label>
+            <input
+              type="number"
+              min={weightBounds.min}
+              max={weightBounds.max}
+              value={weight}
+              onChange={(e) => setWeight(e.target.value)}
+              className="w-full border border-slate-200 rounded-md px-3 py-2 text-sm"
+              data-testid="input-shipping-weight"
+            />
+            <div className="text-[11px] text-slate-500 mt-1">
+              Brukes når produkt mangler vekt. Range {weightBounds.min}–{weightBounds.max} g, default 500.
+            </div>
+            {weightInvalid && <div className="text-[11px] text-rose-600 mt-1">Må være {weightBounds.min}–{weightBounds.max}</div>}
+          </div>
+          <div className="col-span-2 flex items-center justify-between border-t border-slate-100 pt-3">
+            <div className="text-[11px] text-slate-500">
+              {mutation.isError && <span className="text-rose-600">{describeError(mutation.error as Error)}</span>}
+              {!mutation.isError && savedAt && <span className="text-emerald-600">Lagret</span>}
+            </div>
+            <button
+              className={`text-sm rounded-md px-3 py-1.5 ${dirty && !fraudInvalid && !weightInvalid ? `${accent.bg} text-white` : "bg-slate-100 text-slate-400 cursor-not-allowed"}`}
+              disabled={!dirty || fraudInvalid || weightInvalid || mutation.isPending}
+              onClick={() => mutation.mutate({ fraudScoreThreshold: fraudNum, shippingDefaultWeightGrams: weightNum })}
+              data-testid="btn-save-auto-tuning"
+            >
+              {mutation.isPending ? "Lagrer …" : "Lagre"}
+            </button>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }

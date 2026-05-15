@@ -27,7 +27,11 @@ export interface FraudCheckResult {
   details: Record<string, number>;
 }
 
-const FRAUD_THRESHOLD = 31;
+// Task #2380 — fallback hvis system_settings-oppslag feiler. Verdien matcher
+// den tidligere hardkodede konstanten. Faktisk live-terskel hentes via
+// `getFraudScoreThreshold()` (system_settings.fraud_score_threshold) med 30 s
+// cache så admin kan justere uten restart.
+const FRAUD_THRESHOLD_FALLBACK = 31;
 
 export function normalizeEmail(email: string): string {
   if (!email) return '';
@@ -384,10 +388,18 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
 
   score = Math.min(score, 100);
 
+  let threshold = FRAUD_THRESHOLD_FALLBACK;
+  try {
+    const { getFraudScoreThreshold } = await import("./services/auto-tuning-config");
+    threshold = await getFraudScoreThreshold();
+  } catch (err) {
+    logger.warn("FraudEngine", "kunne ikke lese fraud_score_threshold — bruker fallback", { error: String(err) });
+  }
+
   return {
     score,
     flags,
-    shouldHold: score >= FRAUD_THRESHOLD,
+    shouldHold: score >= threshold,
     details,
   };
 }

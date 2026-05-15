@@ -6,7 +6,6 @@
 // bruk så vi slipper egen migrasjon for fresh DB-er.
 
 import { sql, and, eq, desc, gte } from "drizzle-orm";
-import OpenAI from "openai";
 import { db } from "../db";
 import { logger } from "../logger";
 import {
@@ -349,6 +348,67 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
     temperature: 0.4,
   },
   {
+    key: "autopilot_text_variant",
+    name: "Autopilot — generér tekst-variant",
+    description:
+      "Task #2380: Genererer én annonse-tekst (primaryText + headline + cta) basert på hook-kategori, tone, CTA-type, funnel-stadium og style-hints. Returnerer JSON.",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du er senior copywriter for en norsk luksus-nettbutikk. Du skriver",
+      "korte, konkrete annonse-tekster på norsk bokmål. Tilpass tone, hook",
+      "og CTA til kontekst. Hold primaryText 60-180 tegn, headline 5-40",
+      "tegn, cta 2-20 tegn. Aldri overdrevne medisinske påstander.",
+      "",
+      "Returner KUN gyldig JSON: { \"primaryText\": string, \"headline\": string, \"cta\": string }",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Hook-kategori: {{hookCategory}}",
+      "Tone: {{tone}}",
+      "CTA-type: {{ctaType}}",
+      "Funnel-stadium: {{funnelStage}}",
+      "Plattform: {{platform}}",
+      "Produkt: {{productName}}",
+      "Strategi-brief: {{briefSummary}}",
+      "",
+      "Style-hints (eksempler — bruk som inspirasjon, ikke kopier):",
+      "{{styleHints}}",
+      "",
+      "Skriv én ny variant som passer brief-en og hook-kategorien.",
+    ].join("\n"),
+    temperature: 0.7,
+  },
+  {
+    key: "autopilot_text_critique",
+    name: "Autopilot — kritikk av tekst-variant",
+    description:
+      "Task #2380: LLM-kritikk av en autopilot-generert tekst-variant. Returnerer JSON med samlet score 0-100 og delkategorier (clarity, hook, brandVoice, length, cta) + reasoning. Erstatter regex+random-scoring.",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du er en streng creative-director som vurderer annonse-tekster for",
+      "en norsk luksus-nettbutikk. Du skårer hver tekst på en skala 0-100",
+      "der 100 = perfekt, 60 = passerer kvalitets-gate, < 40 = forkast.",
+      "",
+      "Returner KUN gyldig JSON:",
+      "{ \"score\": number (0-100), \"clarity\": number (0-100),",
+      "  \"hook\": number (0-100), \"brandVoice\": number (0-100),",
+      "  \"length\": number (0-100), \"cta\": number (0-100),",
+      "  \"reasoning\": string (norsk, <= 240 tegn) }",
+      "",
+      "score skal være et veid snitt av delkategoriene. Vær konsistent.",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Hook-kategori: {{hookCategory}}",
+      "Tone: {{tone}}",
+      "CTA-type: {{ctaType}}",
+      "",
+      "Tekst:",
+      "primaryText: {{primaryText}}",
+      "headline: {{headline}}",
+      "cta: {{cta}}",
+    ].join("\n"),
+    temperature: 0.2,
+  },
+  {
     key: "survey_evaluate_sentiment_supplement",
     name: "Sentiment-evaluator (kosttilskudd)",
     description:
@@ -540,11 +600,22 @@ function estimateCostOre(model: string, inputTokens: number, outputTokens: numbe
   return Math.ceil(usdMicro / 100); // mikro-cent → øre tilnærming
 }
 
-let openaiClient: OpenAI | null = null;
-function getOpenAi(): OpenAI {
-  if (openaiClient) return openaiClient;
-  openaiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-  return openaiClient;
+// Task #2380 — best-effort JSON-ekstraksjon for prompts som forventer JSON.
+// Anthropic støtter ikke `response_format: json_object`, så modellen kan
+// returnere tekst med JSON-blokk (evt. innpakket i ```json ... ```).
+function extractJson(text: string): unknown | null {
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { /* fall through */ }
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence?.[1]) {
+    try { return JSON.parse(fence[1].trim()); } catch { /* fall through */ }
+  }
+  const first = text.indexOf("{");
+  const last = text.lastIndexOf("}");
+  if (first >= 0 && last > first) {
+    try { return JSON.parse(text.slice(first, last + 1)); } catch { /* fall through */ }
+  }
+  return null;
 }
 
 export interface RunTemplateInput {
@@ -574,31 +645,31 @@ export async function runTemplate(input: RunTemplateInput): Promise<RunTemplateR
     throw new Error(`AI-prompt-template '${input.key}' finnes ikke.`);
   }
   const userPrompt = renderTemplate(template.userPromptTemplate, input.variables);
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    throw new Error("OPENAI_API_KEY mangler — kan ikke kjøre AI-prompt.");
-  }
   const startedAt = Date.now();
-  const client = getOpenAi();
   let text = "";
   let inputTokens = 0;
   let outputTokens = 0;
   let success = true;
   let errorMessage: string | null = null;
   try {
-    const resp = await client.chat.completions.create({
+    // Task #2380 — gå via callAI så vi får Anthropic→OpenAI failover ved
+    // overload/credit-feil. systemPrompt forsterkes med JSON-instruks for
+    // Anthropic siden den ikke støtter response_format=json_object.
+    const { callAI } = await import("../ai-provider");
+    const systemPrompt = input.expectJson
+      ? `${template.systemPrompt}\n\nReturner KUN gyldig JSON, uten forklaringstekst og uten markdown-fences.`
+      : template.systemPrompt;
+    const resp = await callAI({
       model: template.model,
-      messages: [
-        { role: "system", content: template.systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
+      maxTokens: 1500,
+      messages: [{ role: "user", content: userPrompt }],
+      system: systemPrompt,
       temperature: template.temperature,
-      max_tokens: 1500,
-      ...(input.expectJson ? { response_format: { type: "json_object" as const } } : {}),
+      frontId: input.frontId ?? null,
     });
-    text = resp.choices?.[0]?.message?.content ?? "";
-    inputTokens = resp.usage?.prompt_tokens ?? 0;
-    outputTokens = resp.usage?.completion_tokens ?? 0;
+    text = resp.text;
+    inputTokens = resp.inputTokens;
+    outputTokens = resp.outputTokens;
   } catch (err) {
     success = false;
     errorMessage = String(err instanceof Error ? err.message : err).slice(0, 500);
@@ -625,11 +696,7 @@ export async function runTemplate(input: RunTemplateInput): Promise<RunTemplateR
   }
   let parsed: unknown = null;
   if (input.expectJson && text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = null;
-    }
+    parsed = extractJson(text);
   }
   const latencyMs = Date.now() - startedAt;
   const costOre = estimateCostOre(template.model, inputTokens, outputTokens);

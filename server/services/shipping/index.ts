@@ -48,13 +48,10 @@ export function getDefaultCarrier(): CarrierId {
   return v === "bring" ? "bring" : "postnord";
 }
 
-// Standardvekt pr. pakke når produktdata mangler vekt. Holdes lavt så
-// vi ikke bommer på Bring/PostNord-prising helt vilt; admin kan justere
-// via env (SHIPPING_DEFAULT_WEIGHT_GRAMS).
-export function getDefaultParcelWeightGrams(): number {
-  const raw = Number.parseInt(process.env.SHIPPING_DEFAULT_WEIGHT_GRAMS ?? "", 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : 500;
-}
+// Task #2380 — Tidligere `getDefaultParcelWeightGrams()` (env-only) er fjernet.
+// Bruk `resolveDefaultParcelWeightGrams()` fra `../auto-tuning-config` —
+// den leser system_settings → env → default 500, med 30 s cache. Endringer
+// fra admin-UI tar effekt uten restart.
 
 export const shippingService = {
   isCarrierConfigured(carrier: CarrierId): boolean {

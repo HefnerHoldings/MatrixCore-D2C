@@ -160,6 +160,13 @@ For task-spesifikke historiske notater, se `docs/architecture/gotchas-archive.md
 - **Audit**: alle sjekker (også cache-treff) skriver `audit_logs` med `action=b2b_credit_check` og `entity_type=business_account`. Cache-treff merkes via `details.fromCache=true`. Bruk dette til "hvorfor godkjente vi denne ordren?"-revisjon.
 - Se `docs/architecture/b2b-credit.md` for mapping, env-vars og provider-skjeletter.
 
+### Konfigurerbare terskler (Task #2380)
+
+- **Fraud-score-terskel** (`shouldHold` i `runFraudCheck`): Lagres i `system_settings.fraud_score_threshold` som `{value, updatedAt, updatedBy}`. Default 31 (matcher tidligere hardkodet konstant). Range 0–100. Endring tar effekt uten restart via 30 s cache i `server/services/auto-tuning-config.ts`. Admin-UI: Automatiseringer-siden, "Auto-tuning"-kort. API: `GET/PUT /api/admin/auto-tuning`. Fallback ved DB-feil: `FRAUD_THRESHOLD_FALLBACK = 31` i `server/fraud-engine.ts`.
+- **Default frakt-vekt** (gram, brukt når produkt mangler vekt): Lagres i `system_settings.shipping_default_weight_grams`. Fallback-rekkefølge: system_settings → env `SHIPPING_DEFAULT_WEIGHT_GRAMS` → 500. `server/services/shipping/parcel.ts` kaller nå `await resolveDefaultParcelWeightGrams()` (async).
+- **Klaviyo API revision**: `KLAVIYO_API_VERSION` env-var (default `2024-10-15`). Sett env + restart for å oppgradere uten kode-deploy.
+- **Autopilot tekst-generering** (`server/engines/autopilot-engine.ts`): `generateTextVariant` og `scoreTextQuality` bruker nå LLM via prompt-keys `autopilot_text_variant` + `autopilot_text_critique` (gjennom `runTemplate`). Cost-control: timeout 20 s, 1 retry, budsjett 50 000 øre / 500 kr per kjøring. Ved timeout/feil/budsjett-overskridelse: fall-back til regel-basert score, markert med `fallback_score=true` (og `fallback_text=true` for variant) i `qualityGateFeedback` på `autopilot_review_items`. Random-scoring er fjernet.
+
 ### Drift
 
 - **AI-kost**: GPT-4o kan bli dyrt — overvåk AI-features.

@@ -1413,6 +1413,10 @@ export async function registerRoutes(
   registerCreativeIntelligenceRoutes(app);
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
+
+  // Task #2380 — admin-API for konfigurerbare terskler (fraud-score + frakt-vekt).
+  const { registerAutoTuningRoutes } = await import("./routes/admin-auto-tuning");
+  registerAutoTuningRoutes(app);
   registerAutomationSuggestionRoutes(app);
   registerAiPulseRoutes(app);
   registerIncomeForecastRoutes(app);

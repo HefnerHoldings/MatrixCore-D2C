@@ -4,7 +4,7 @@ import { orderItems } from "@shared/schema/orders";
 import { inArray } from "drizzle-orm";
 import { logger } from "../../logger";
 import type { Parcel } from "./types";
-import { getDefaultParcelWeightGrams } from "./index";
+import { resolveDefaultParcelWeightGrams } from "../auto-tuning-config";
 
 const TAG = "Shipping/Parcel";
 
@@ -47,7 +47,7 @@ export async function buildParcelForItems(
 async function aggregateFromItems(
   parts: Array<{ productId?: string | null; productSlug?: string | null; quantity: number; description?: string | null }>,
 ): Promise<AggregatedParcel> {
-  const fallback = getDefaultParcelWeightGrams();
+  const fallback = await resolveDefaultParcelWeightGrams();
   if (parts.length === 0) {
     return {
       parcel: { weightGrams: fallback },

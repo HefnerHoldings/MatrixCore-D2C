@@ -19,6 +19,10 @@ import { logger } from "../../../logger";
 
 const TAG = "CDP/Klaviyo";
 
+// Task #2380 — Klaviyo API revision er env-styrt så vi kan oppgradere uten
+// kode-deploy. Default 2024-10-15 matcher det adapteren tidligere brukte.
+const KLAVIYO_API_REVISION = (process.env.KLAVIYO_API_VERSION ?? "2024-10-15").trim() || "2024-10-15";
+
 interface KlaviyoCreds { apiKey?: string }
 interface KlaviyoSettings { listId?: string }
 
@@ -118,7 +122,7 @@ export const klaviyoAdapter: DestinationAdapter = {
         method: "POST",
         headers: {
           Authorization: `Klaviyo-API-Key ${c.apiKey}`,
-          revision: "2024-10-15",
+          revision: KLAVIYO_API_REVISION,
           "Content-Type": "application/json",
           accept: "application/json",
         },
@@ -214,7 +218,7 @@ export const klaviyoAdapter: DestinationAdapter = {
             {
               headers: {
                 Authorization: `Klaviyo-API-Key ${c.apiKey}`,
-                revision: "2024-10-15",
+                revision: KLAVIYO_API_REVISION,
                 accept: "application/json",
               },
             },
@@ -273,7 +277,7 @@ export const klaviyoAdapter: DestinationAdapter = {
               method: "DELETE",
               headers: {
                 Authorization: `Klaviyo-API-Key ${c.apiKey}`,
-                revision: "2024-10-15",
+                revision: KLAVIYO_API_REVISION,
                 "Content-Type": "application/json",
                 accept: "application/json",
               },
