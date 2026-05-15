@@ -6,6 +6,7 @@ import {
 } from "@shared/schema";
 import type { HelpdeskTicket, TicketMessage } from "@shared/schema";
 import { applySlaToNewTicket } from "./sla-clock";
+import { helpdeskEventBus } from "./helpdesk-event-bus";
 
 export interface CreateTicketInput {
   tenantId: string;
@@ -77,6 +78,12 @@ export async function createTicket(input: CreateTicketInput): Promise<HelpdeskTi
       }).returning();
       // Set SLA targets best-effort.
       try { await applySlaToNewTicket(row); } catch { /* non-fatal */ }
+      helpdeskEventBus.publish({
+        kind: "ticket.created",
+        tenantId: row.tenantId,
+        ticketId: row.id,
+        payload: { channel: row.channel, subject: row.subject, status: row.status },
+      });
       return row;
     } catch (err) {
       const msg = String(err instanceof Error ? err.message : err);
@@ -127,6 +134,17 @@ export async function appendMessage(input: AppendMessageInput): Promise<Helpdesk
     }
     await db.update(helpdeskTickets).set(upd).where(eq(helpdeskTickets.id, input.ticketId));
   }
+  helpdeskEventBus.publish({
+    kind: "ticket.message",
+    tenantId: input.tenantId,
+    ticketId: input.ticketId,
+    payload: {
+      messageId: row.id,
+      authorKind: row.authorKind,
+      isInternalNote: row.isInternalNote,
+      sentAt: row.sentAt,
+    },
+  });
   return row;
 }
 

@@ -1,5 +1,7 @@
-// Task #2445 — Helpdesk: kø + ticket-detalj. Polling hvert 8. s.
-import { useMemo, useState } from "react";
+// Task #2445 — Helpdesk: kø + ticket-detalj.
+// Task #2467 — Live-oppdatering via /ws/helpdesk?mode=admin. Polling
+// brukes kun som fallback (60 s) hvis WS-koblingen ikke er åpen.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, nettbutikkNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -57,6 +59,9 @@ export default function HelpdeskInnboks() {
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
 
   const ticketsQ = useQuery({
     queryKey: ["/api/admin/helpdesk/tickets", statusFilter, search],
@@ -66,7 +71,8 @@ export default function HelpdeskInnboks() {
         ...(search ? { search } : {}),
       }).toString()}`,
     ),
-    refetchInterval: 8000,
+    // WS dytter inn nye events; polling kun som sikkerhetsnett.
+    refetchInterval: wsConnected ? 60000 : 8000,
   });
 
   const detailQ = useQuery({
@@ -75,8 +81,61 @@ export default function HelpdeskInnboks() {
       `/api/admin/helpdesk/tickets/${selectedId}`,
     ),
     enabled: !!selectedId,
-    refetchInterval: 8000,
+    refetchInterval: wsConnected ? 60000 : 8000,
   });
+
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let cancelled = false;
+    let reconnectTimer: number | null = null;
+    let attempts = 0;
+
+    const connect = () => {
+      if (cancelled) return;
+      try {
+        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+        ws = new WebSocket(`${proto}//${window.location.host}/ws/helpdesk?mode=admin`);
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+      ws.onopen = () => { attempts = 0; setWsConnected(true); };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg?.type !== "helpdesk.event") return;
+          const event = msg.event as { kind: string; ticketId?: string | null };
+          // Refresh listen ved nye/oppdaterte tickets eller meldinger.
+          qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/tickets"] });
+          if (event.ticketId && event.ticketId === selectedIdRef.current) {
+            qc.invalidateQueries({ queryKey: ["/api/admin/helpdesk/tickets", event.ticketId] });
+          }
+        } catch { /* noop */ }
+      };
+      ws.onclose = () => {
+        setWsConnected(false);
+        scheduleReconnect();
+      };
+      ws.onerror = () => {
+        setWsConnected(false);
+        try { ws?.close(); } catch { /* noop */ }
+      };
+    };
+
+    const scheduleReconnect = () => {
+      if (cancelled) return;
+      attempts += 1;
+      const delay = Math.min(30000, 1000 * 2 ** Math.min(5, attempts));
+      reconnectTimer = window.setTimeout(connect, delay);
+    };
+
+    connect();
+    return () => {
+      cancelled = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (ws) { try { ws.close(); } catch { /* noop */ } }
+    };
+  }, [qc]);
 
   const macrosQ = useQuery({
     queryKey: ["/api/admin/helpdesk/macros"],

@@ -1,6 +1,6 @@
 // Task #2445 — Helpdesk MVP-1: storefront-side chat-boble.
-// Snakker mot /api/storefront/v1/chat/{sessions,messages}. Polling
-// hvert 5. s. mens panelet er åpent. WS-bro spares til seinere.
+// Task #2467 — Live-oppdatering via /ws/helpdesk?mode=visitor. Faller
+// tilbake til polling hvert 5. s. dersom WS-kobling feiler.
 import { useEffect, useRef, useState } from "react";
 
 const STORAGE_KEY_VISITOR = "matrixcore.chat.visitorId";
@@ -31,6 +31,8 @@ export function ChatBubble() {
   const [handoff, setHandoff] = useState<string | null>(null);
   const visitorIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const wsConnectedRef = useRef<boolean>(false);
 
   useEffect(() => {
     visitorIdRef.current = getOrCreateVisitorId();
@@ -40,10 +42,14 @@ export function ChatBubble() {
     } catch { /* noop */ }
   }, []);
 
+  // Hent meldinger fra serveren (brukes både ved første åpning og etter
+  // WS-events, og som fallback-polling når WS er nede).
   useEffect(() => {
     if (!open || !sessionId) return;
     let cancelled = false;
-    const tick = async () => {
+    let pollId: number | null = null;
+
+    const fetchMessages = async () => {
       try {
         const r = await fetch(`/api/storefront/v1/chat/sessions/${sessionId}/messages`);
         if (!r.ok) return;
@@ -51,9 +57,56 @@ export function ChatBubble() {
         if (!cancelled) setMessages(data.messages);
       } catch { /* noop */ }
     };
-    void tick();
-    const id = window.setInterval(tick, 5000);
-    return () => { cancelled = true; window.clearInterval(id); };
+
+    void fetchMessages();
+
+    // WebSocket — push fra server. Hvis det feiler eller ikke connecter,
+    // faller vi tilbake til polling (5 s).
+    let ws: WebSocket | null = null;
+    try {
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${window.location.host}/ws/helpdesk?mode=visitor&sessionId=${encodeURIComponent(sessionId)}&visitorId=${encodeURIComponent(visitorIdRef.current)}`;
+      ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onopen = () => { wsConnectedRef.current = true; };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg?.type === "helpdesk.event") {
+            const k = msg.event?.kind;
+            if (k === "ticket.message" || k === "chat.session.updated" || k === "ticket.updated") {
+              void fetchMessages();
+            }
+          }
+        } catch { /* noop */ }
+      };
+      ws.onerror = () => { wsConnectedRef.current = false; };
+      ws.onclose = () => {
+        wsConnectedRef.current = false;
+        if (cancelled) return;
+        // Start polling som fallback hvis WS døde mens panelet var åpent.
+        if (pollId === null) pollId = window.setInterval(fetchMessages, 5000);
+      };
+    } catch {
+      wsConnectedRef.current = false;
+    }
+
+    // Sikkerhetsnett: hvis WS ikke er åpen innen 1.5 s, start polling.
+    const fallbackTimer = window.setTimeout(() => {
+      if (!wsConnectedRef.current && pollId === null) {
+        pollId = window.setInterval(fetchMessages, 5000);
+      }
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(fallbackTimer);
+      if (pollId !== null) window.clearInterval(pollId);
+      if (ws) { try { ws.close(); } catch { /* noop */ } }
+      wsRef.current = null;
+      wsConnectedRef.current = false;
+    };
   }, [open, sessionId]);
 
   useEffect(() => {

@@ -15,6 +15,7 @@ import {
 } from "../services/helpdesk/ticket-store";
 import { decideHandoff } from "../services/helpdesk/orb-handoff";
 import { searchKbArticles, formatKbContextForPrompt } from "../services/helpdesk/kb";
+import { helpdeskEventBus } from "../services/helpdesk/helpdesk-event-bus";
 
 const TAG = "StorefrontChat";
 
@@ -139,6 +140,13 @@ export function registerStorefrontChatRoutes(app: Express): void {
       ticketId = ticket.id;
       await db.update(helpdeskChatSessions).set({ ticketId, lastActivityAt: new Date() })
         .where(eq(helpdeskChatSessions.id, session.id));
+      helpdeskEventBus.publish({
+        kind: "chat.session.updated",
+        tenantId: front.tenantId,
+        sessionId: session.id,
+        ticketId,
+        payload: { ticketCreated: true },
+      });
     }
 
     await appendMessage({
