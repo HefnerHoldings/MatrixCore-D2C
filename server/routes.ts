@@ -181,6 +181,8 @@ import { registerDesignSlotsAdminRoutes } from "./routes/design-slots-admin";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminBookingRoutes } from "./routes/admin-booking";
+import { registerAdminMobileAppRoutes } from "./routes/admin-mobile-app";
+import { registerWellKnownAppLinksRoutes } from "./routes/well-known-app-links";
 import { registerAdminEventsRoutes } from "./routes/admin-events";
 import { registerStorefrontBookingEventsRoutes } from "./routes/storefront-booking-events";
 import { registerAdminUnifiedOrdersRoutes } from "./routes/admin-unified-orders";
@@ -1331,6 +1333,9 @@ export async function registerRoutes(
   registerSubscriptionAnalyticsRoutes(app);
   registerSalesEngineRoutes(app);
   registerAdminBookingRoutes(app);
+  // Task #2491 — Mobile-app-backend MVP-1.
+  registerAdminMobileAppRoutes(app);
+  registerWellKnownAppLinksRoutes(app);
   registerAdminEventsRoutes(app);
   registerStorefrontBookingEventsRoutes(app);
   registerAdminUnifiedOrdersRoutes(app);

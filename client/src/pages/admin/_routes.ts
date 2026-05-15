@@ -249,6 +249,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "booking-no-show": "BookingNoShow",
       events: "Events",
       "event-scan": "EventScan",
+      // Task #2491 — Mobile-app-backend MVP-1.
+      "mobil-app": "MobilApp",
       // Task #2445 — Helpdesk MVP-1.
       "helpdesk-innboks": "HelpdeskInnboks",
       "helpdesk-makroer": "HelpdeskMakroer",

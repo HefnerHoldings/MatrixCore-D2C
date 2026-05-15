@@ -449,7 +449,13 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
     }
     if (ctx.orderData.phone) {
       const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
-      const minSideUrl = `${baseUrl}/min-side?phone=${encodeURIComponent(ctx.orderData.phone)}`;
+      // Task #2491 — bruk universal-link-bygger så lenken åpnes i den
+      // native appen hvis installert (AASA/assetlinks claim på samme
+      // host), ellers faller den naturlig tilbake til web. Pingen tilbake
+      // for telefon-bekreftelse legges på som query-param.
+      const { buildDeepLink } = await import("./services/push/deep-links");
+      const { universalLink } = buildDeepLink({ publicUrl: baseUrl }, { type: "min-side" });
+      const minSideUrl = `${universalLink}?phone=${encodeURIComponent(ctx.orderData.phone)}`;
       // Task #950 — Render SMS-en med beløpet i den valutaen kunden
       // valgte i kassen, samme «display (base)»-mønster som e-posten.
       // Lookup er best-effort — på feil sendes SMS-en uten beløpsfragment.

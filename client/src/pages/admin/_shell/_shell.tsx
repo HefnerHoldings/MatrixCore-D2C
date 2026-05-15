@@ -280,6 +280,13 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       ],
     },
     {
+      // Task #2491 — Mobil-app-backend MVP-1.
+      label: "Mobil-app",
+      items: [
+        { id: "mobil-app", label: "Enheter & konfig", icon: <span>▢</span>, active: isActive("mobil-app") },
+      ],
+    },
+    {
       label: "nav.sections.economy",
       // Task #1661 — Avstemming, Tvister, Inkasso, MVA per land og Delbetaling
       // og senere er konsolidert til faner under én "Økonomi-detaljer"-side
