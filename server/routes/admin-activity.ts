@@ -446,7 +446,7 @@ export function registerAdminActivityRoutes(app: Express): void {
         res.setHeader("Content-Disposition", `attachment; filename="aktivitet-${new Date().toISOString().slice(0, 10)}.csv"`);
         return res.send(eventsToCsv(events));
       }
-      res.json({ events, total, limit: parsed.limit, offset: parsed.offset });
+      res.json({ events, total, limit: parsed.limit, offset: parsed.offset, masked: !unmasked });
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ error: "Ugyldig filter", details: err.flatten() });

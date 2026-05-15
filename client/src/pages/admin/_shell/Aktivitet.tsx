@@ -107,6 +107,7 @@ export default function Aktivitet() {
   const query = useUnifiedActivity(filters);
   const events = query.data?.events ?? [];
   const total = query.data?.total ?? 0;
+  const isMasked = query.data?.masked === true;
 
   const counts = useMemo(() => {
     const bySource = new Map<ActivitySource, number>();
@@ -178,6 +179,24 @@ export default function Aktivitet() {
           detail={describeError(query.error)}
           onRetry={() => query.refetch()}
         />
+      )}
+
+      {isMasked && (
+        <div
+          className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 flex items-start gap-2"
+          data-testid="banner-activity-masked"
+          role="status"
+        >
+          <span className="text-amber-700 text-sm leading-5 mt-px" aria-hidden>⚠</span>
+          <div className="text-[12px] text-amber-900 leading-5">
+            <div className="font-medium">Maskert visning</div>
+            <div>
+              Personopplysninger som e-post, telefon, IP-adresser og kunde-IDer er skjult fordi du
+              mangler tilgangen <span className="font-mono">audit:read</span>. Be en superadmin om
+              å gi deg tilgang for å se ufiltrert PII.
+            </div>
+          </div>
+        </div>
       )}
 
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
