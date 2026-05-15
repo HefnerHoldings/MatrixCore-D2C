@@ -270,18 +270,31 @@ Vår vinkel: **én norsk plattform som dekker hele kunde-livssyklusen + skalerer
 
 ---
 
-## 6. Spørsmål som må besvares før vi prioriterer
+## 6. Strategiske beslutninger (besluttet mai 2026)
 
-1. **Skal MatrixCORE være ren BaaS** (kun API, kunden bygger sin egen UI), eller fortsette å levere ferdig admin-UI også? (Jeg foreslår: begge — adminen er en av flere klienter mot API-laget.)
-2. **Hvilke vertikaler ønsker vi å åpne aktivt mot SaaS-markedet?** (DTC e-handel, B2B, klinikker/booking, eller alle?)
-3. **Skal vi bygge app-marketplace** (åpner økosystem, men krever sikkerhetsmodell for tredjeparts-kode)?
-4. **Hvor langt skal Orb gå?** Bare admin-assistent, eller også end-customer-fasade på alle storefronter?
-5. **Skal vi prising på AI-bruk** mot SaaS-kunder (pass-through eller marginpåslag)?
+1. **BaaS vs ferdig admin-UI** → **Begge**. MatrixCORE leverer både public API-laget og ferdig admin-UI. Adminen er én av flere klienter mot API-laget; tenanter som vil bygge eget UI kan gjøre det, men får admin-shell på kjøpet.
+2. **Vertikaler mot SaaS-markedet** → **Alle**. DTC e-handel, B2B, klinikker/booking, fysisk retail og medlemskaps-org skal støttes. Konsekvens: kategori E (Booking/events), F (Membership), B5 (POS) og D (B2B) prioriteres for ekte SaaS-readiness, ikke bare for våre egne fronter.
+3. **App-marketplace (kategori N)** → **Ikke nå**. Parkeres inntil videre. Sikkerhetsmodell for tredjeparts-kode er for stor en innsats før kjerne-produktet er bredt nok.
+4. **Orb-rekkevidde** → **Admin-only + kundeservice-bistand**. Orb forblir admin-assistent og førstelinje i Helpdesk-innboksen (Kategori I). Ingen end-customer-fasade på storefronts. Konsekvens: ressurser til Orb går til kundeservice-flow, ikke storefront-widget.
+5. **Pris-modell mot SaaS-kunder** → **Marginpåslag på AI + per-modul månedlig pris**. AI-bruk faktureres med margin oppå rå-kost (ikke pure pass-through). Hver modul (BaaS, PIM, Søk, B2B, Helpdesk, Booking, Membership, POS) har egen månedlig modul-pris. Konsekvens: kategori O (Observability) må levere **cost-attribution per tenant per AI-funksjon** før prismodellen kan håndheves — det blir en blokkerer for SaaS-launch.
 
 ---
 
 ## Anbefaling
 
-Lås Tier 1 inn som del av **post-multi-tenant-arbeidet**. Det er fem leveranser som hver står på 1–3 ukers innsats, til sammen ~2 måneders arbeid, og som **dramatisk** øker hvor mange typer virksomheter MatrixCORE kan være backend for.
+**Tier 1-status (mai 2026):** 4 av 5 leveranser er MERGED — Public API (#2438), PIM (#2439), Søk-Typesense (#2444), Multi-currency (del av #2441). Gjenstår: **GDPR DSR-flow** (juridisk krav før første eksterne SaaS-kunde).
 
-Tier 2 og 3 styres av hvilke vertikaler vi ønsker å bevise oss innen først. Foreslår: **B2B og helpdesk** først (utvider direkte verdien for våre egne fronter), deretter **booking eller POS** basert på første SaaS-kunde sin bransje.
+**Tier 2-status:** B2B-modul (#2441) og Helpdesk (#2445) MERGED. Multi-channel (#2443) og CDP (#2440) MERGED. Recommendation engine (G4) er eneste ikke-startede Tier 2-leveranse.
+
+**Neste prioriteringer basert på beslutningene over:**
+
+1. **GDPR DSR-flow** — siste Tier 1-blokker, juridisk krav for SaaS-launch.
+2. **Cost-attribution per tenant** (Kategori O) — forutsetning for å kunne fakturere marginpåslag på AI og per-modul.
+3. **Kategori E (Booking/events)** — eneste store gap som blokkerer "alle vertikaler"-løftet.
+4. **Recommendation engine (G4)** — siste manglende Tier 2-bit, høy effekt på konvertering.
+5. **Kategori K (Mobile-app-backend)** — åpner native-app-bygging (delvis krav for "alle vertikaler").
+6. **Kategori M (Marketplace/multi-vendor)** — krevd hvis vi vil dekke mediator-virksomheter under "alle vertikaler"-løftet.
+
+**Eksplisitt nedprioritert:**
+- Kategori N (App marketplace) — parkert (Q3).
+- Orb storefront-fasade — droppet (Q4); Orb-budsjett går til Helpdesk-utvidelser.
