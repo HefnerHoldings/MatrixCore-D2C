@@ -484,7 +484,7 @@ export default function ArticleHub() {
               articleNoveltyReport={article.noveltyReport ?? null}
             />
           )}
-          {activeTab === "ai-historie" && <AiHistoryTab logs={hub.auditLogs} />}
+          {activeTab === "ai-historie" && <AiHistoryTab logs={hub.auditLogs} articleId={articleId} />}
           {activeTab === "varianter" && (
             <VariantsTab
               variants={variants}

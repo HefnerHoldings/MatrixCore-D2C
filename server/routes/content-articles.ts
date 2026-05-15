@@ -457,6 +457,18 @@ Svar KUN med valid JSON, ingen annen tekst.`
           imageStatus: "pending",
           ...(categoryId ? { categoryId } : {}),
         });
+        // Task #2414 — logg human-pass-diff for tilbakestilling fra historikken.
+        let humanPassAuditId: string | null = null;
+        if (generated.humanPassDiff) {
+          try {
+            const { logHumanPassAudit } = await import("../services/content-human-pass");
+            humanPassAuditId = await logHumanPassAudit({
+              articleId: article.id,
+              diff: generated.humanPassDiff,
+              source: "ai_generate_article",
+            });
+          } catch (e: unknown) { logger.warn("ContentArticles", "Human-pass audit log failed", { error: String(e) }); }
+        }
 
         let imageStatus: string = "pending";
         const imageWarnings: string[] = [];
@@ -482,6 +494,14 @@ Svar KUN med valid JSON, ingen annen tekst.`
             generated.content = enriched;
           }
           imageStatus = imageWarnings.length === 0 ? "complete" : "partial";
+          // Task #2414 — synk human-pass-audit-rad mot endelig (mulig
+          // bilde-berikede) content så rollback-eksakt-match-sjekken funker.
+          if (humanPassAuditId) {
+            try {
+              const { updateHumanPassAuditFinalContent } = await import("../services/content-human-pass");
+              await updateHumanPassAuditFinalContent(humanPassAuditId, generated.content);
+            } catch (e: unknown) { logger.warn("ContentArticles", "Human-pass audit sync failed", { error: String(e) }); }
+          }
         } catch (ctxErr) {
           logger.error("ContentArticles", "Contextual images failed during AI generate", { error: String(ctxErr) });
           imageWarnings.push("Innholdsbilder kunne ikke genereres");

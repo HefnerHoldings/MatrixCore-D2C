@@ -15,7 +15,7 @@ import { eq, desc } from "drizzle-orm";
 import { articles, articleQualityReports, aiAuditLogs } from "@shared/schema";
 import { runFullCritic, type CriticInput } from "../engines/critic-engine";
 import { generateArticleRefresh } from "../anthropic";
-import { applyHumanPass } from "./content-human-pass";
+import { applyHumanPassWithDiff, logHumanPassAudit } from "./content-human-pass";
 import { logger } from "../logger";
 
 const TAG = "ArticleAutoImprovement";
@@ -79,7 +79,8 @@ export async function runAutoImprovementForArticle(
       improvementSuggestions: baseline.improvementSuggestions ?? [],
     });
 
-    const polished = applyHumanPass(refreshed.content);
+    const humanPassDiff = applyHumanPassWithDiff(refreshed.content);
+    const polished = humanPassDiff.polishedHtml;
 
     // 3) Skriv tilbake. `articles` har ikke `updated_at` i schema, men
     //    Drizzle har defaultNow så det settes automatisk her.
@@ -112,6 +113,14 @@ export async function runAutoImprovementForArticle(
       verdict: after.verdict,
       report: after as unknown as Record<string, unknown>,
       generatedBy: null,
+    });
+
+    // Task #2414 — Logg human-pass-diffen separat så redaktøren kan
+    // se og evt. rulle tilbake fyllord-fjerningen uten å re-generere.
+    await logHumanPassAudit({
+      articleId,
+      diff: humanPassDiff,
+      source: "auto_improvement",
     });
 
     await db.insert(aiAuditLogs).values({

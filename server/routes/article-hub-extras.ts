@@ -25,7 +25,7 @@ import {
 import { isValidId } from "./shared";
 import { reviseArticleSection } from "../anthropic";
 import { recommendWidgets } from "../engines/widget-recommender";
-import { applyHumanPass } from "../services/content-human-pass";
+import { applyHumanPassWithDiff } from "../services/content-human-pass";
 import { logger } from "../logger";
 
 const TAG = "ArticleHubExtras";
@@ -78,7 +78,8 @@ export function registerArticleHubExtrasRoutes(app: Express): void {
         parsed.data.feedback,
         article.title ?? "",
       );
-      const polished = applyHumanPass(revised);
+      const humanPassDiff = applyHumanPassWithDiff(revised);
+      const polished = humanPassDiff.polishedHtml;
 
       await db.insert(aiAuditLogs).values({
         articleId,
@@ -88,7 +89,18 @@ export function registerArticleHubExtrasRoutes(app: Express): void {
         suggestionType: "section_rewrite",
         suggestionPreview: polished.replace(/<[^>]*>/g, " ").slice(0, 240),
         wasApplied: false,
-        metadata: JSON.stringify({ originalLength: parsed.data.sectionHtml.length, newLength: polished.length }),
+        metadata: JSON.stringify({
+          originalLength: parsed.data.sectionHtml.length,
+          newLength: polished.length,
+          // Task #2414 — diff fra human-pass slik at AI-historikken kan
+          // vise hvilke fyllord som ble fjernet under polering.
+          humanPass: {
+            changed: humanPassDiff.changed,
+            removedPhrases: humanPassDiff.removedPhrases,
+            originalAi: humanPassDiff.originalHtml,
+            polishedAi: humanPassDiff.polishedHtml,
+          },
+        }),
       });
 
       res.json({ success: true, html: polished });

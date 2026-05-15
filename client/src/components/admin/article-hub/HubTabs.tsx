@@ -1,5 +1,5 @@
 import i18n from "@/i18n";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -24,6 +24,7 @@ import {
   Gauge,
   X,
   Check,
+  Undo2,
 } from "lucide-react";
 
 export type HubTab =
@@ -78,6 +79,7 @@ interface ArticleData {
 
 interface AuditLog {
   id: string;
+  articleId?: string | null;
   action: string;
   userMessage: string | null;
   aiResponse: string | null;
@@ -126,6 +128,141 @@ function formatDurationMs(ms: number): string {
   const min = Math.floor(sec / 60);
   const restSec = Math.round(sec - min * 60);
   return `${min}m ${restSec}s`;
+}
+
+// Task #2414 — Human-pass diff lagres i `aiAuditLogs.metadata` som JSON.
+// `human_pass`-rader har originalHtml, polishedHtml og removedPhrases; for
+// `section_rewrite` ligger samme info nestet under `humanPass`. Hjelperne
+// pakker trygt ut feltene uten å kaste ved skjema-drift.
+interface HumanPassRemovedPhrase {
+  phrase: string;
+  count: number;
+  category: "filler" | "connector";
+}
+
+interface HumanPassDiffMeta {
+  changed: boolean;
+  removedPhrases: HumanPassRemovedPhrase[];
+  originalHtml: string | null;
+  polishedHtml: string | null;
+}
+
+function parseHumanPassDiff(log: AuditLog): HumanPassDiffMeta | null {
+  if (!log.metadata) return null;
+  try {
+    const parsed = JSON.parse(log.metadata) as Record<string, unknown>;
+    const root = log.action === "human_pass" ? parsed : (parsed.humanPass as Record<string, unknown> | undefined);
+    if (!root || typeof root !== "object") return null;
+
+    const removedRaw = Array.isArray(root.removedPhrases) ? root.removedPhrases : [];
+    const removedPhrases: HumanPassRemovedPhrase[] = removedRaw
+      .filter((r): r is { phrase: string; count?: number; category?: string } =>
+        typeof r === "object" && r !== null && typeof (r as { phrase?: unknown }).phrase === "string",
+      )
+      .map((r) => ({
+        phrase: r.phrase,
+        count: typeof r.count === "number" ? r.count : 1,
+        category: r.category === "connector" ? "connector" : "filler",
+      }));
+
+    const originalKey = log.action === "human_pass" ? "originalHtml" : "originalAi";
+    const polishedKey = log.action === "human_pass" ? "polishedHtml" : "polishedAi";
+    const originalHtml = typeof root[originalKey] === "string" ? (root[originalKey] as string) : null;
+    const polishedHtml = typeof root[polishedKey] === "string" ? (root[polishedKey] as string) : null;
+    const changed = root.changed !== false && (removedPhrases.length > 0 || (originalHtml !== null && polishedHtml !== null && originalHtml !== polishedHtml));
+
+    if (!changed && removedPhrases.length === 0) return null;
+    return { changed, removedPhrases, originalHtml, polishedHtml };
+  } catch {
+    return null;
+  }
+}
+
+// Task #2414 — Token-nivå diff (LCS) som markerer ord/fraser som er
+// lagt til (grønn) eller fjernet (rød/strikethrough). Splitter på mellomrom
+// og bevarer separatorene, og strippper grove HTML-tagger så diff-en
+// holder seg på ord-nivå (vi viser tekst, ikke rendret HTML).
+type DiffOp = { type: "equal" | "added" | "removed"; tokens: string[] };
+
+function tokenizeForDiff(html: string): string[] {
+  const text = html
+    .replace(/<\/?(p|div|h[1-6]|li|ul|ol|br)[^>]*>/gi, " \n ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ");
+  return text.split(/(\s+)/).filter((t) => t.length > 0);
+}
+
+function diffWords(a: string[], b: string[]): DiffOp[] {
+  // Klassisk LCS via dp-tabell. Vi forventer korte tekster (artikkel-
+  // avsnitt), så O(n*m) plass er greit. Ved svært lange tekster (> 4000
+  // token) faller vi tilbake til en grov "alt fjernet, alt lagt til"
+  // for å holde minnet i sjakk.
+  const n = a.length, m = b.length;
+  if (n * m > 4_000_000) {
+    const ops: DiffOp[] = [];
+    if (a.length) ops.push({ type: "removed", tokens: a });
+    if (b.length) ops.push({ type: "added", tokens: b });
+    return ops;
+  }
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops: DiffOp[] = [];
+  let i = 0, j = 0;
+  const push = (type: DiffOp["type"], tok: string) => {
+    const last = ops[ops.length - 1];
+    if (last && last.type === type) last.tokens.push(tok);
+    else ops.push({ type, tokens: [tok] });
+  };
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { push("equal", a[i]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { push("removed", a[i]); i++; }
+    else { push("added", b[j]); j++; }
+  }
+  while (i < n) { push("removed", a[i++]); }
+  while (j < m) { push("added", b[j++]); }
+  return ops;
+}
+
+function InlineWordDiff({ original, polished }: { original: string; polished: string }) {
+  const ops = useMemo(() => diffWords(tokenizeForDiff(original), tokenizeForDiff(polished)), [original, polished]);
+  // Skjul "equal"-segmenter som er lange uten omkringliggende endringer
+  // for å holde diffen kompakt — vi viser maks ~6 tokens kontekst på hver
+  // side av en endring.
+  const compact: DiffOp[] = [];
+  ops.forEach((op, idx) => {
+    if (op.type !== "equal") { compact.push(op); return; }
+    const prev = ops[idx - 1];
+    const next = ops[idx + 1];
+    const hasPrev = prev && prev.type !== "equal";
+    const hasNext = next && next.type !== "equal";
+    if (!hasPrev && !hasNext) {
+      // Helt isolert equal — hopp over (vises som ellipsis hvis nødvendig).
+      if (op.tokens.length > 0) compact.push({ type: "equal", tokens: ["…"] });
+      return;
+    }
+    if (op.tokens.length <= 12) { compact.push(op); return; }
+    const head = op.tokens.slice(0, hasPrev ? 6 : 0);
+    const tail = op.tokens.slice(hasNext ? -6 : op.tokens.length);
+    compact.push({ type: "equal", tokens: [...head, " … ", ...tail] });
+  });
+  return (
+    <div className="font-sans text-[11px] leading-relaxed whitespace-pre-wrap break-words" data-testid="inline-word-diff">
+      {compact.map((op, idx) => {
+        const text = op.tokens.join("");
+        if (op.type === "added") {
+          return <span key={idx} className="bg-emerald-100 text-emerald-900 px-0.5" data-testid={`diff-added-${idx}`}>{text}</span>;
+        }
+        if (op.type === "removed") {
+          return <span key={idx} className="bg-rose-100 text-rose-900 line-through decoration-rose-500 px-0.5" data-testid={`diff-removed-${idx}`}>{text}</span>;
+        }
+        return <span key={idx} className="text-stone-500">{text}</span>;
+      })}
+    </div>
+  );
 }
 
 function formatCostNok(amountNok: number): string {
@@ -946,8 +1083,35 @@ export function PerformanceTab({ article, viewCount }: { article: ArticleData; v
   );
 }
 
-export function AiHistoryTab({ logs }: { logs: AuditLog[] }) {
+export function AiHistoryTab({ logs, articleId }: { logs: AuditLog[]; articleId?: string }) {
   const { t } = useTranslation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [expandedDiff, setExpandedDiff] = useState<string | null>(null);
+
+  const rollbackHumanPass = useMutation({
+    mutationFn: async (auditId: string) => {
+      if (!articleId) throw new Error("articleId mangler");
+      return apiRequest(`/api/admin/article-hub/${articleId}/human-pass/${auditId}/rollback`, {
+        method: "POST",
+      });
+    },
+    onSuccess: () => {
+      toast({
+        title: t("articleHub.aiHistoryTab.rollbackOk", "Tilbakestilt"),
+        description: t("articleHub.aiHistoryTab.rollbackOkDesc", "AI-originalen er gjenopprettet"),
+      });
+      if (articleId) queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({
+        title: t("articleHub.aiHistoryTab.rollbackFailed", "Kunne ikke tilbakestille"),
+        description: msg,
+        variant: "destructive",
+      });
+    },
+  });
 
   // Task #1849 — aggregert «spart vs full-regen»-indikator. Vi sammenligner
   // sum av fix_outline-kostnad/varighet med snittet av regenerate_article-
@@ -1037,6 +1201,14 @@ export function AiHistoryTab({ logs }: { logs: AuditLog[] }) {
             {logs.map(l => {
               const meta = parseAuditCostMeta(l.metadata);
               const showCost = meta.costNok !== null || meta.durationMs !== null;
+              const humanDiff = parseHumanPassDiff(l);
+              const isHumanPass = l.action === "human_pass";
+              const canRollback = isHumanPass
+                && humanDiff !== null
+                && humanDiff.originalHtml !== null
+                && humanDiff.polishedHtml !== null
+                && Boolean(articleId);
+              const isExpanded = expandedDiff === l.id;
               return (
                 <li key={l.id} className="border border-stone-200 px-3 py-2" data-testid={`log-${l.id}`}>
                   <div className="flex items-center justify-between gap-2">
@@ -1046,6 +1218,77 @@ export function AiHistoryTab({ logs }: { logs: AuditLog[] }) {
                       <span className="text-[10px] text-stone-400">{new Date(l.createdAt).toLocaleString("nb-NO")}</span>
                     </div>
                   </div>
+                  {humanDiff && humanDiff.removedPhrases.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1" data-testid={`log-human-pass-removed-${l.id}`}>
+                      {humanDiff.removedPhrases.map((r, idx) => (
+                        <span
+                          key={`${l.id}-rp-${idx}`}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] border ${
+                            r.category === "connector"
+                              ? "border-amber-200 bg-amber-50 text-amber-800"
+                              : "border-rose-200 bg-rose-50 text-rose-800"
+                          }`}
+                          title={r.category === "connector" ? t("articleHub.aiHistoryTab.connectorRemoved", "Konnektor fjernet") : t("articleHub.aiHistoryTab.fillerRemoved", "Fyllord fjernet")}
+                          data-testid={`log-human-pass-phrase-${l.id}-${idx}`}
+                        >
+                          <X size={9} />
+                          <span className="line-through decoration-stone-500">«{r.phrase}»</span>
+                          {r.count > 1 && <span className="opacity-70">×{r.count}</span>}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {humanDiff && (humanDiff.originalHtml || humanDiff.polishedHtml) && (
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedDiff(isExpanded ? null : l.id)}
+                        className="text-[10px] px-2 py-0.5 border border-stone-200 hover:border-stone-400 inline-flex items-center gap-1"
+                        data-testid={`button-toggle-diff-${l.id}`}
+                      >
+                        <Eye size={10} />
+                        {isExpanded
+                          ? t("articleHub.aiHistoryTab.hideDiff", "Skjul diff")
+                          : t("articleHub.aiHistoryTab.showDiff", "Vis diff")}
+                      </button>
+                      {canRollback && (
+                        <button
+                          type="button"
+                          onClick={() => rollbackHumanPass.mutate(l.id)}
+                          disabled={rollbackHumanPass.isPending && rollbackHumanPass.variables === l.id}
+                          className="text-[10px] px-2 py-0.5 border border-stone-300 bg-white hover:bg-stone-50 disabled:opacity-50 inline-flex items-center gap-1"
+                          data-testid={`button-human-pass-rollback-${l.id}`}
+                        >
+                          {rollbackHumanPass.isPending && rollbackHumanPass.variables === l.id
+                            ? <Loader2 size={10} className="animate-spin" />
+                            : <Undo2 size={10} />}
+                          {t("articleHub.aiHistoryTab.rollback", "Tilbakestill")}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {humanDiff && isExpanded && humanDiff.originalHtml !== null && humanDiff.polishedHtml !== null && (
+                    <div
+                      className="mt-2 border border-stone-200 bg-stone-50 p-2 max-h-56 overflow-y-auto"
+                      data-testid={`log-human-pass-diff-${l.id}`}
+                    >
+                      <div className="text-[9px] uppercase tracking-wider text-stone-500 mb-1 flex items-center gap-2">
+                        <span>{t("articleHub.aiHistoryTab.wordDiffLabel", "Ord-diff")}</span>
+                        <span className="inline-flex items-center gap-1 text-rose-700">
+                          <span className="inline-block w-2 h-2 bg-rose-200" />
+                          {t("articleHub.aiHistoryTab.removed", "fjernet")}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-emerald-700">
+                          <span className="inline-block w-2 h-2 bg-emerald-200" />
+                          {t("articleHub.aiHistoryTab.added", "lagt til")}
+                        </span>
+                      </div>
+                      <InlineWordDiff
+                        original={humanDiff.originalHtml}
+                        polished={humanDiff.polishedHtml}
+                      />
+                    </div>
+                  )}
                   {showCost && (
                     <div
                       className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[10px] text-stone-500"

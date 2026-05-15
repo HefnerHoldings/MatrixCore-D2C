@@ -1,5 +1,5 @@
 import { callAI, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
-import { applyHumanPass } from '../services/content-human-pass';
+import { applyHumanPassWithDiff } from '../services/content-human-pass';
 import type {
   ArticleGenerationRequest,
   GeneratedArticle,
@@ -75,8 +75,12 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
   const article = JSON.parse(jsonMatch[0]) as GeneratedArticle;
   // Task #2382 sub-step 8 — kjør human-pass på AI-generert tekst i hovedpipelinen
   // (fjerner AI-fyllord, varierer setningslengde) før artikkelen lagres.
+  // Task #2414 — eksponer diffen så kall-stedet (som har articleId) kan
+  // logge originalen i ai_audit_logs slik at redaktøren kan tilbakestille.
+  let humanPassDiff: ReturnType<typeof applyHumanPassWithDiff> | null = null;
   if (article.content) {
-    article.content = applyHumanPass(article.content);
+    humanPassDiff = applyHumanPassWithDiff(article.content);
+    article.content = humanPassDiff.polishedHtml;
   }
   return {
     ...article,
@@ -84,6 +88,7 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
     },
+    ...(humanPassDiff && humanPassDiff.changed ? { humanPassDiff } : {}),
   };
 }
 

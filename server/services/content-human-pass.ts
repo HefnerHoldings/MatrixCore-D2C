@@ -9,6 +9,19 @@
 //
 // Funksjonen er idempotent og rein — ingen DB- eller API-kall.
 // Brukes av artikkel-pipelinen og section-rewrite-endepunktet i Hub.
+//
+// Task #2414 — Diff-logging av human-pass.
+// I tillegg til selve transformeringen tilbyr modulen nå:
+//   - `applyHumanPassWithDiff(html)` som returnerer både polert tekst,
+//     originalen og en liste med fjernede fyllord/konnektorer.
+//   - `logHumanPassAudit({...})` som skriver en `ai_audit_logs`-rad
+//     med action="human_pass" slik at AI-historie-fanen kan vise diffen
+//     og redaktøren kan trykke "Tilbakestill".
+import { db } from "../db";
+import { aiAuditLogs } from "@shared/schema";
+import { eq } from "drizzle-orm";
+import { logger } from "../logger";
+
 const FILLER_PHRASES: Array<{ pattern: RegExp; replacement: string }> = [
   { pattern: /\bI tillegg til dette,?\s*/gi, replacement: "" },
   { pattern: /\bDet er viktig å merke seg at\s+/gi, replacement: "" },
@@ -34,7 +47,13 @@ function capitalizeFirst(s: string): string {
   return s[0].toUpperCase() + s.slice(1);
 }
 
-function reduceConnectorRepetition(text: string): string {
+interface RemovedPhrase {
+  phrase: string;
+  count: number;
+  category: "filler" | "connector";
+}
+
+function reduceConnectorRepetition(text: string, removed: RemovedPhrase[]): string {
   // Tell forekomster av overbrukte konnektorer og fjern halvparten av
   // dem (de senere) så variasjonen øker uten å miste alle.
   let result = text;
@@ -42,16 +61,21 @@ function reduceConnectorRepetition(text: string): string {
     const matches = Array.from(result.matchAll(re));
     if (matches.length <= 2) continue;
     const toRemove = Math.floor(matches.length / 2);
-    let removed = 0;
+    let removedLocal = 0;
+    let phraseSample: string | null = null;
     result = result.replace(re, (m) => {
       // Behold første halvpart, fjern resten.
-      if (removed < matches.length - toRemove) {
-        removed += 1;
+      if (removedLocal < matches.length - toRemove) {
+        removedLocal += 1;
         return m;
       }
-      removed += 1;
+      removedLocal += 1;
+      if (!phraseSample) phraseSample = m.trim().replace(/[,.\s]+$/, "");
       return "";
     });
+    if (toRemove > 0 && phraseSample) {
+      removed.push({ phrase: phraseSample, count: toRemove, category: "connector" });
+    }
   }
   return result;
 }
@@ -85,13 +109,33 @@ function varySentenceLength(html: string): string {
   });
 }
 
-export function applyHumanPass(html: string): string {
-  if (!html || typeof html !== "string") return html;
+export interface HumanPassDiff {
+  originalHtml: string;
+  polishedHtml: string;
+  removedPhrases: RemovedPhrase[];
+  changed: boolean;
+}
+
+export function applyHumanPassWithDiff(html: string): HumanPassDiff {
+  const empty: HumanPassDiff = {
+    originalHtml: html,
+    polishedHtml: html,
+    removedPhrases: [],
+    changed: false,
+  };
+  if (!html || typeof html !== "string") return empty;
+
+  const removed: RemovedPhrase[] = [];
   let result = html;
 
   // 1) Fjern fyllord. Pas på å bevare påfølgende kapitalisering ved
   //    å re-kapitalisere første bokstav i den resulterende setningen.
   for (const { pattern, replacement } of FILLER_PHRASES) {
+    const matches = Array.from(result.matchAll(pattern));
+    if (matches.length === 0) continue;
+    // Bruk første treff som representativ frase i loggen.
+    const phraseSample = matches[0][0].trim().replace(/[,.\s]+$/, "");
+    removed.push({ phrase: phraseSample, count: matches.length, category: "filler" });
     result = result.replace(pattern, replacement);
   }
 
@@ -101,14 +145,100 @@ export function applyHumanPass(html: string): string {
   result = result.replace(/(<(?:p|li|h[1-6])[^>]*>)\s*([a-zæøå])/g, (_m, tag, ch) => `${tag}${ch.toUpperCase()}`);
 
   // 2) Variér konnektorer.
-  result = reduceConnectorRepetition(result);
+  result = reduceConnectorRepetition(result, removed);
 
   // 3) Variér setningslengde inne i <p>.
   result = varySentenceLength(result);
 
   // Trim doble mellomrom som kan oppstå etter sletting.
   result = result.replace(/[ \t]{2,}/g, " ").replace(/\s+\n/g, "\n");
-  return result.trim();
+  const polished = result.trim();
+
+  return {
+    originalHtml: html,
+    polishedHtml: polished,
+    removedPhrases: removed,
+    changed: polished !== html,
+  };
+}
+
+export function applyHumanPass(html: string): string {
+  return applyHumanPassWithDiff(html).polishedHtml;
+}
+
+// Task #2414 — Logg en human-pass-kjøring som egen audit-rad. Kalles av
+// kall-stedene som faktisk persisterer den polerte teksten (slik at en
+// rollback har en effekt). Skriver original + polert i metadata, merker
+// raden wasApplied=true (innholdet ER skrevet til DB) og returnerer
+// audit-ID-en. Skipper logging når human-pass ikke endret noe.
+export async function logHumanPassAudit(params: {
+  articleId: string;
+  diff: HumanPassDiff;
+  source: string;
+}): Promise<string | null> {
+  const { articleId, diff, source } = params;
+  if (!diff.changed) return null;
+  try {
+    const summaryParts = diff.removedPhrases.map(
+      (r) => `«${r.phrase}»${r.count > 1 ? ` ×${r.count}` : ""}`,
+    );
+    const preview = summaryParts.length > 0
+      ? `Fjernet: ${summaryParts.join(", ")}`
+      : "Justert setningsrytme";
+    const [row] = await db.insert(aiAuditLogs).values({
+      articleId,
+      action: "human_pass",
+      userMessage: null,
+      aiResponse: null,
+      suggestionType: "human_pass",
+      suggestionPreview: preview.slice(0, 240),
+      wasApplied: true,
+      metadata: JSON.stringify({
+        source,
+        removedPhrases: diff.removedPhrases,
+        originalHtml: diff.originalHtml,
+        polishedHtml: diff.polishedHtml,
+      }),
+    }).returning({ id: aiAuditLogs.id });
+    return row?.id ?? null;
+  } catch (error) {
+    logger.warn("HumanPass", "Kunne ikke logge human-pass diff", {
+      articleId, error: String(error),
+    });
+    return null;
+  }
+}
+
+// Task #2414 — Etter at en human-pass-rad er logget kan kall-stedet kjøre
+// videre post-prosessering (bildegenerering, CTA-injeksjon, osv.) som endrer
+// artikkel-innholdet på disk. For at "Tilbakestill" skal være robust må
+// `metadata.polishedHtml` reflektere det som faktisk ligger i artikkelen
+// _akkurat nå_, ellers vil rollback-endepunktets eksakt-match-sjekk
+// returnere 409 selv om editoren ikke har rørt teksten.
+//
+// Denne funksjonen leser audit-raden, bytter ut polishedHtml-feltet og
+// skriver tilbake. originalHtml + removedPhrases beholdes uendret slik at
+// diff-visningen og rollback-effekten fortsatt peker på AI-originalen.
+export async function updateHumanPassAuditFinalContent(
+  auditId: string | null,
+  finalContent: string,
+): Promise<void> {
+  if (!auditId || !finalContent) return;
+  try {
+    const [row] = await db.select().from(aiAuditLogs).where(eq(aiAuditLogs.id, auditId)).limit(1);
+    if (!row || row.action !== "human_pass") return;
+    let meta: Record<string, unknown> = {};
+    try { meta = JSON.parse(row.metadata || "{}"); } catch { meta = {}; }
+    meta.polishedHtml = finalContent;
+    meta.polishedHtmlPostProcessed = true;
+    await db.update(aiAuditLogs)
+      .set({ metadata: JSON.stringify(meta) })
+      .where(eq(aiAuditLogs.id, auditId));
+  } catch (error) {
+    logger.warn("HumanPass", "Kunne ikke oppdatere human-pass polishedHtml", {
+      auditId, error: String(error),
+    });
+  }
 }
 
 export const __testing = { capitalizeFirst, reduceConnectorRepetition, varySentenceLength, FILLER_PHRASES };

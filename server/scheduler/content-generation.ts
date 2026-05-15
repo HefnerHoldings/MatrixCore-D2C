@@ -236,6 +236,19 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Manuell generering fra innholdsplan (kombinert artikkel + CTA)");
     }
 
+    // Task #2414 — logg human-pass-diff for tilbakestilling fra AI-historikken.
+    let humanPassAuditId: string | null = null;
+    if (fullArticle.humanPassDiff) {
+      try {
+        const { logHumanPassAudit } = await import("../services/content-human-pass");
+        humanPassAuditId = await logHumanPassAudit({
+          articleId: article.id,
+          diff: fullArticle.humanPassDiff,
+          source: "manual_pipeline_generation",
+        });
+      } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit log failed", { error: String(e) }); }
+    }
+
     await storage.updateArticle(article.id, {
       ctaHeadline: fullArticle.ctaHeadline,
       ctaSubheadline: fullArticle.ctaSubheadline,
@@ -269,6 +282,15 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       : featuredImageOk || contextualImagesOk ? "partial"
       : "failed";
     await storage.updateArticle(article.id, { imageStatus });
+
+    // Task #2414 — synk human-pass-audit-rad mot endelig artikkel-content
+    // (etter image-enrichment) så rollback kan finne polishedHtml exact-match.
+    if (humanPassAuditId) {
+      try {
+        const { updateHumanPassAuditFinalContent } = await import("../services/content-human-pass");
+        await updateHumanPassAuditFinalContent(humanPassAuditId, currentContent);
+      } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit sync failed", { error: String(e) }); }
+    }
 
     // Task #637 — novelty-sjekk + smart widget-anbefaler. Felles helper
     // brukes av både denne flyten og auto-pipelinen i content-pipeline.ts
@@ -747,6 +769,19 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
       await recordContentCost(article.id, "ai_generation", generatedArticle.usage, "Automatisk artikkelgenerering (scheduler)");
     }
 
+    // Task #2414 — logg human-pass-diff for tilbakestilling fra AI-historikken.
+    let scheduledRunHumanPassAuditId: string | null = null;
+    if (generatedArticle.humanPassDiff) {
+      try {
+        const { logHumanPassAudit } = await import("../services/content-human-pass");
+        scheduledRunHumanPassAuditId = await logHumanPassAudit({
+          articleId: article.id,
+          diff: generatedArticle.humanPassDiff,
+          source: "scheduled_generation",
+        });
+      } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit log failed", { error: String(e) }); }
+    }
+
     try {
       const cta = await generateArticleCTA(
         generatedArticle.title,
@@ -779,6 +814,7 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
       }
     }
 
+    let scheduledFinalContent = generatedArticle.content;
     try {
       const enrichedContent = await processArticleImages(
         article.id,
@@ -787,10 +823,19 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
         generatedArticle.title
       );
       if (enrichedContent !== generatedArticle.content) {
+        scheduledFinalContent = enrichedContent;
         await storage.updateArticle(article.id, { content: enrichedContent });
       }
     } catch (ctxImgErr: unknown) {
       logger.error("Scheduler", "Contextual image processing failed", { error: String(ctxImgErr) });
+    }
+
+    // Task #2414 — synk human-pass-audit-rad mot endelig content (etter image-enrichment).
+    if (scheduledRunHumanPassAuditId) {
+      try {
+        const { updateHumanPassAuditFinalContent } = await import("../services/content-human-pass");
+        await updateHumanPassAuditFinalContent(scheduledRunHumanPassAuditId, scheduledFinalContent);
+      } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit sync failed", { error: String(e) }); }
     }
 
     await storage.updateScheduleRun(runRecord.id, {
@@ -890,6 +935,19 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
       await recordContentCost(article.id, "ai_generation", generatedArticle.usage, "Manuell kjøring (Kjør nå)");
     }
 
+    // Task #2414 — logg human-pass-diff for tilbakestilling fra AI-historikken.
+    let runNowHumanPassAuditId: string | null = null;
+    if (generatedArticle.humanPassDiff) {
+      try {
+        const { logHumanPassAudit } = await import("../services/content-human-pass");
+        runNowHumanPassAuditId = await logHumanPassAudit({
+          articleId: article.id,
+          diff: generatedArticle.humanPassDiff,
+          source: "run_now_generation",
+        });
+      } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit log failed", { error: String(e) }); }
+    }
+
     try {
       const cta = await generateArticleCTA(
         generatedArticle.title,
@@ -922,6 +980,7 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
       }
     }
 
+    let runNowFinalContent = generatedArticle.content;
     try {
       const enrichedContent = await processArticleImages(
         article.id,
@@ -930,10 +989,19 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
         generatedArticle.title
       );
       if (enrichedContent !== generatedArticle.content) {
+        runNowFinalContent = enrichedContent;
         await storage.updateArticle(article.id, { content: enrichedContent });
       }
     } catch (ctxImgErr: unknown) {
       logger.error("Scheduler", "Contextual image processing failed", { error: String(ctxImgErr) });
+    }
+
+    // Task #2414 — synk human-pass-audit-rad mot endelig content (etter image-enrichment).
+    if (runNowHumanPassAuditId) {
+      try {
+        const { updateHumanPassAuditFinalContent } = await import("../services/content-human-pass");
+        await updateHumanPassAuditFinalContent(runNowHumanPassAuditId, runNowFinalContent);
+      } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit sync failed", { error: String(e) }); }
     }
 
     await storage.updateScheduleRun(runRecord.id, {

@@ -664,6 +664,20 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Innholdsplan auto-generering (kombinert artikkel + CTA)");
         }
 
+        // Task #2414 — logg human-pass-diffen mot den ferske article.id
+        // slik at AI-historikken kan vise og rulle den tilbake.
+        let humanPassAuditId: string | null = null;
+        if (fullArticle.humanPassDiff) {
+          try {
+            const { logHumanPassAudit } = await import("../services/content-human-pass");
+            humanPassAuditId = await logHumanPassAudit({
+              articleId: article.id,
+              diff: fullArticle.humanPassDiff,
+              source: "initial_generation_pipeline",
+            });
+          } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit log failed", { error: String(e) }); }
+        }
+
         await storage.updateArticle(article.id, {
           ctaHeadline: fullArticle.ctaHeadline,
           ctaSubheadline: fullArticle.ctaSubheadline,
@@ -713,6 +727,16 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           : "failed";
         await storage.updateArticle(article.id, { imageStatus });
         logger.info("Scheduler", `Article ${article.id} imageStatus: ${imageStatus}`);
+
+        // Task #2414 — etter at bilde-pipelinen er ferdig vil currentContent
+        // sannsynligvis avvike fra det vi logget som polishedHtml. Synk
+        // audit-raden så rollback-eksakt-match-sjekken funker.
+        if (humanPassAuditId) {
+          try {
+            const { updateHumanPassAuditFinalContent } = await import("../services/content-human-pass");
+            await updateHumanPassAuditFinalContent(humanPassAuditId, currentContent);
+          } catch (e: unknown) { logger.warn("Scheduler", "Human-pass audit sync failed", { error: String(e) }); }
+        }
 
         try {
           const { getInternalLinkSuggestions } = await import("../internal-linker");
