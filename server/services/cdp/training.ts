@@ -393,6 +393,8 @@ export async function evaluateMlAccuracy(tenantId: string | null = null): Promis
     const r = await db.execute<{
       profile_id: string;
       score: number;
+      predicted_channel: string | null;
+      predicted_hour: number | null;
       orders_post: number;
       revenue_post: number;
       best_channel_post: string | null;
@@ -401,6 +403,8 @@ export async function evaluateMlAccuracy(tenantId: string | null = null): Promis
       SELECT
         p.profile_id,
         p.score,
+        p.outcome->>'channel' AS predicted_channel,
+        NULLIF(p.outcome->>'hourLocal','')::int AS predicted_hour,
         COALESCE((SELECT COUNT(*) FROM orders o
           JOIN unified_profiles up2 ON up2.customer_id = o.customer_id
           WHERE up2.id = p.profile_id
@@ -439,7 +443,9 @@ export async function evaluateMlAccuracy(tenantId: string | null = null): Promis
       LIMIT 5000
     `);
     return (r as unknown as { rows: Array<{
-      profile_id: string; score: number; orders_post: number; revenue_post: number;
+      profile_id: string; score: number;
+      predicted_channel: string | null; predicted_hour: number | null;
+      orders_post: number; revenue_post: number;
       best_channel_post: string | null; best_hour_post: number | null;
     }> }).rows ?? [];
   };
@@ -479,21 +485,24 @@ export async function evaluateMlAccuracy(tenantId: string | null = null): Promis
         }
         metric = n === 0 ? null : s / n;
       } else if (model === "best_channel") {
+        // Hit-rate: anbefalt kanal (outcome.channel) === kanal kunden
+        // faktisk åpnet/klikket mest på i 30d-vinduet etter prediksjon.
         let hits = 0; let n = 0;
         for (const row of samples) {
-          if (!row.best_channel_post) continue;
-          // outcome.channel ligger i jsonb — vi har bare score her, så vi
-          // matcher ikke exact label. Faller tilbake på "har samples" =
-          // null-metrikk for denne modellen i drift-eval.
+          if (!row.best_channel_post || !row.predicted_channel) continue;
+          if (row.predicted_channel === row.best_channel_post) hits++;
           n++;
         }
-        metric = n === 0 ? null : null;
+        metric = n === 0 ? null : hits / n;
       } else if (model === "best_send_time") {
-        // score = predicted hour. faktisk = best_hour_post.
+        // Predicted hour: foretrekk outcome.hourLocal (ML lagrer hour
+        // både i score og outcome), fall tilbake på score for bakover-
+        // kompatibilitet. Faktisk = best_hour_post (±1 t toleranse).
         let hits = 0; let n = 0;
         for (const row of samples) {
           if (row.best_hour_post == null) continue;
-          if (Math.abs(Number(row.score) - row.best_hour_post) <= 1) hits++;
+          const predicted = row.predicted_hour != null ? row.predicted_hour : Number(row.score);
+          if (Math.abs(predicted - row.best_hour_post) <= 1) hits++;
           n++;
         }
         metric = n === 0 ? null : hits / n;
